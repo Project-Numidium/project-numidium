@@ -19,6 +19,7 @@
 #include "globalscripts.hpp"
 #include "loadscripts.hpp"
 #include "localscripts.hpp"
+#include "luabindings.hpp"
 #include "luaevents.hpp"
 #include "menuscripts.hpp"
 #include "object.hpp"
@@ -171,21 +172,13 @@ namespace MWLua
         void handleConsoleCommand(
             const std::string& consoleMode, const std::string& command, const MWWorld::Ptr& selectedPtr) override;
 
-        // Used to call Lua callbacks from C++
-        void queueCallback(LuaUtil::Callback callback, sol::main_object arg)
+        template <class Push>
+        void queueCallback(LuaUtil::Callback callback, const Push& push)
         {
-            mQueuedCallbacks.push_back({ std::move(callback), std::move(arg) });
-        }
-
-        // Wraps Lua callback into an std::function.
-        // NOTE: Resulted function is not thread safe. Can not be used while LuaManager::update() or
-        //       any other Lua-related function is running.
-        template <class Arg>
-        std::function<void(Arg)> wrapLuaCallback(const LuaUtil::Callback& c)
-        {
-            return [this, c](Arg arg) {
-                this->queueCallback(c, sol::main_object(this->mLua.unsafeState(), sol::in_place, arg));
-            };
+            lua_State* lua = mLua.unsafeState();
+            LuaUtil::Binding::StackGuard stack(lua);
+            push(lua);
+            mQueuedCallbacks.push_back({ std::move(callback), LuaUtil::Binding::RegistryRef(lua, -1) });
         }
 
         LuaUi::ResourceManager* uiResourceManager() { return &mUiResourceManager; }
@@ -198,8 +191,7 @@ namespace MWLua
         LuaUtil::InputAction::Registry& inputActions() { return mInputActions; }
         LuaUtil::InputTrigger::Registry& inputTriggers() { return mInputTriggers; }
 
-        void sendLocalEvent(
-            const MWWorld::Ptr& target, const std::string& name, const std::optional<sol::table>& data = std::nullopt);
+        void sendLocalEvent(const MWWorld::Ptr& target, const std::string& name, lua_State* lua, int index);
 
         bool isSynchronizedUpdateRunning() const { return mRunningSynchronizedUpdates; }
 
@@ -220,8 +212,8 @@ namespace MWLua
         LuaUtil::ScriptsConfiguration mConfiguration;
         LuaUtil::LuaState mLua;
         LuaUi::ResourceManager mUiResourceManager;
-        std::map<std::string, sol::object> mLocalPackages;
-        std::map<std::string, sol::object> mPlayerPackages;
+        Packages mLocalPackages;
+        Packages mPlayerPackages;
 
         LoadScripts mLoadScripts{ &mLua };
         MenuScripts mMenuScripts{ &mLua };
@@ -249,7 +241,7 @@ namespace MWLua
         struct CallbackWithData
         {
             LuaUtil::Callback mCallback;
-            sol::main_object mArg;
+            LuaUtil::Binding::RegistryRef mArg;
         };
         std::vector<CallbackWithData> mQueuedCallbacks;
 

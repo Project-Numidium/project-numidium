@@ -1,4 +1,5 @@
 #include "corebindings.hpp"
+#include "nativefunction.hpp"
 
 #include <stdexcept>
 
@@ -32,142 +33,150 @@
 
 namespace MWLua
 {
-    static sol::table initContentFilesBindings(sol::state_view& lua)
+    static void pushContentFilesBindings(lua_State* lua)
     {
-        const std::vector<std::string>& contentList = MWBase::Environment::get().getWorld()->getContentFiles();
-        sol::table list(lua, sol::create);
-        for (size_t i = 0; i < contentList.size(); ++i)
-            list[LuaUtil::toLuaIndex(i)] = Misc::StringUtils::lowerCase(contentList[i]);
-        sol::table res(lua, sol::create);
-        res["list"] = LuaUtil::makeReadOnly(list);
-        res["indexOf"] = [&contentList](std::string_view contentFile) -> sol::optional<int64_t> {
+        const auto& contentList = MWBase::Environment::get().getWorld()->getContentFiles();
+        lua_newtable(lua);
+        lua_createtable(lua, static_cast<int>(contentList.size()), 0);
+        int index = 1;
+        for (const auto& file : contentList)
+        {
+            LuaUtil::Binding::pushString(lua, Misc::StringUtils::lowerCase(file));
+            lua_rawseti(lua, -2, index++);
+        }
+        LuaUtil::wrapReadOnly(lua);
+        lua_setfield(lua, -2, "list");
+        Native::bind(lua, "indexOf", [&contentList](std::string_view contentFile) -> std::optional<int64_t> {
             for (size_t i = 0; i < contentList.size(); ++i)
                 if (Misc::StringUtils::ciEqual(contentList[i], contentFile))
                     return LuaUtil::toLuaIndex(static_cast<int64_t>(i));
-            return sol::nullopt;
-        };
-        res["has"] = [&contentList](std::string_view contentFile) -> bool {
+            return std::nullopt;
+        });
+        Native::bind(lua, "has", [&contentList](std::string_view contentFile) -> bool {
             for (size_t i = 0; i < contentList.size(); ++i)
                 if (Misc::StringUtils::ciEqual(contentList[i], contentFile))
                     return true;
             return false;
-        };
-        return LuaUtil::makeReadOnly(res);
+        });
+        LuaUtil::wrapReadOnly(lua);
     }
 
-    void addCoreTimeBindings(sol::table& api, const Context& context)
+    void addCoreTimeBindings(lua_State* lua, const Context& context)
     {
         MWWorld::DateTimeManager* timeManager = MWBase::Environment::get().getWorld()->getTimeManager();
 
-        api["getSimulationTime"] = [timeManager]() { return timeManager->getSimulationTime(); };
-        api["getSimulationTimeScale"] = [timeManager]() { return timeManager->getSimulationTimeScale(); };
-        api["getGameTime"] = [timeManager]() { return timeManager->getGameTime(); };
-        api["getGameTimeScale"] = [timeManager]() { return timeManager->getGameTimeScale(); };
-        api["isWorldPaused"] = [timeManager]() { return timeManager->isPaused(); };
-        api["getRealTime"] = []() { return LuaUtil::getRealTime(); };
+        Native::bind(lua, "getSimulationTime", [timeManager]() { return timeManager->getSimulationTime(); });
+        Native::bind(lua, "getSimulationTimeScale", [timeManager]() { return timeManager->getSimulationTimeScale(); });
+        Native::bind(lua, "getGameTime", [timeManager]() { return timeManager->getGameTime(); });
+        Native::bind(lua, "getGameTimeScale", [timeManager]() { return timeManager->getGameTimeScale(); });
+        Native::bind(lua, "isWorldPaused", [timeManager]() { return timeManager->isPaused(); });
+        Native::bind(lua, "getRealTime", []() { return LuaUtil::getRealTime(); });
 
         if (context.mType != Context::Global)
-            api["getRealFrameDuration"] = []() { return MWBase::Environment::get().getFrameDuration(); };
+            Native::bind(lua, "getRealFrameDuration", []() { return MWBase::Environment::get().getFrameDuration(); });
     }
 
-    sol::table initCorePackage(const Context& context)
+    void pushCorePackage(const Context& context)
     {
-        auto lua = context.sol();
-        sol::object cached = context.getTypePackage("openmw_core");
-        if (cached != sol::nil)
-            return cached;
-
-        sol::table api(lua, sol::create);
-        api["API_REVISION"] = Version::getLuaApiRevision(); // specified in CMakeLists.txt
-        api["contentFiles"] = initContentFilesBindings(lua);
-        api["getFormId"] = [](std::string_view contentFile, unsigned int index) -> std::string {
+        using namespace LuaUtil::Binding;
+        lua_State* lua = context.mLua->unsafeState();
+        const std::string cache = "OpenMW.Core." + std::string(context.typeName());
+        lua_getfield(lua, LUA_REGISTRYINDEX, cache.c_str());
+        if (!lua_isnil(lua, -1))
+            return;
+        lua_pop(lua, 1);
+        lua_newtable(lua);
+        Native::push(lua, Version::getLuaApiRevision());
+        lua_setfield(lua, -2, "API_REVISION");
+        pushContentFilesBindings(lua);
+        lua_setfield(lua, -2, "contentFiles");
+        Native::bind(lua, "getFormId", [](std::string_view contentFile, unsigned int index) -> std::string {
             const std::vector<std::string>& contentList = MWBase::Environment::get().getWorld()->getContentFiles();
             for (size_t i = 0; i < contentList.size(); ++i)
                 if (Misc::StringUtils::ciEqual(contentList[i], contentFile))
                     return ESM::RefId(ESM::FormId{ index, int(i) }).serializeText();
             throw std::runtime_error("Content file not found: " + std::string(contentFile));
+        });
+        const auto setPackage = [lua](const char* name, const char* key, auto pushPackage) {
+            lua_getfield(lua, LUA_REGISTRYINDEX, key);
+            if (lua_isnil(lua, -1))
+            {
+                lua_pop(lua, 1);
+                pushPackage();
+                lua_pushvalue(lua, -1);
+                lua_setfield(lua, LUA_REGISTRYINDEX, key);
+            }
+            lua_setfield(lua, -2, name);
         };
         if (context.mType != Context::Load)
         {
-            api["quit"] = [lua = context.mLua]() {
+            Native::bind(lua, "quit", [lua = context.mLua]() {
                 Log(Debug::Warning) << "Quit requested by a Lua script.\n" << lua->debugTraceback();
                 MWBase::Environment::get().getStateManager()->requestQuit();
-            };
-            addCoreTimeBindings(api, context);
+            });
+            addCoreTimeBindings(lua, context);
 
-            api["magic"]
-                = context.cachePackage("openmw_core_magic", [context]() { return initCoreMagicBindings(context); });
+            setPackage("magic", "openmw_core_magic", [lua] { pushCoreMagicBindings(lua); });
 
-            api["stats"]
-                = context.cachePackage("openmw_core_stats", [context]() { return initCoreStatsBindings(context); });
+            setPackage("stats", "openmw_core_stats", [lua] { pushCoreStatsBindings(lua); });
 
-            api["mwscripts"] = context.cachePackage(
-                "openmw_core_mwscripts", [context]() { return initCoreMwScriptBindings(context); });
+            setPackage("mwscripts", "openmw_core_mwscripts", [lua] { pushCoreMwScriptBindings(lua); });
 
-            api["land"]
-                = context.cachePackage("openmw_core_land", [context]() { return initCoreLandBindings(context); });
+            setPackage("land", "openmw_core_land", [lua] { pushCoreLandBindings(lua); });
 
-            api["weather"]
-                = context.cachePackage("openmw_core_weather", [context]() { return initCoreWeatherBindings(context); });
+            setPackage("weather", "openmw_core_weather", [lua] { pushCoreWeatherBindings(lua); });
 
-            api["factions"] = context.cachePackage(
-                "openmw_core_factions", [context]() { return initCoreFactionBindings(context); });
-            api["regions"]
-                = context.cachePackage("openmw_core_regions", [context]() { return initCoreRegionBindings(context); });
-            api["dialogue"] = context.cachePackage(
-                "openmw_core_dialogue", [context]() { return initCoreDialogueBindings(context); });
+            setPackage("factions", "openmw_core_factions", [lua] { pushCoreFactionBindings(lua); });
+            setPackage("regions", "openmw_core_regions", [lua] { pushCoreRegionBindings(lua); });
+            setPackage("dialogue", "openmw_core_dialogue", [lua] { pushCoreDialogueBindings(lua); });
 
-            const MWWorld::Store<ESM::GameSetting>* gmstStore
-                = &MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
-            api["getGMST"] = [lua, gmstStore](const std::string& setting) -> sol::object {
-                const ESM::GameSetting* gmst = gmstStore->search(setting);
-                if (gmst == nullptr)
-                    return sol::nil;
-                const ESM::Variant& value = gmst->mValue;
-                switch (value.getType())
+            setFunction<+[](lua_State* state) -> int {
+                const auto& store = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
+                const auto* gmst = store.search(std::string(checkString(state, 1)));
+                if (!gmst)
+                    lua_pushnil(state);
+                else
                 {
-                    case ESM::VT_Float:
-                        return sol::make_object<float>(lua, value.getFloat());
-                    case ESM::VT_Short:
-                    case ESM::VT_Long:
-                    case ESM::VT_Int:
-                        return sol::make_object<int>(lua, value.getInteger());
-                    case ESM::VT_String:
-                        return sol::make_object<std::string>(lua, value.getString());
-                    case ESM::VT_Unknown:
-                    case ESM::VT_None:
-                        break;
-                }
-                return sol::nil;
-            };
-
-            if (context.mType != Context::Menu)
-            {
-                api["sendGlobalEvent"] = [context](std::string eventName, const sol::object& eventData) {
-                    context.mLuaEvents->addGlobalEvent(
-                        { std::move(eventName), LuaUtil::serialize(eventData, context.mSerializer) });
-                };
-                api["sound"]
-                    = context.cachePackage("openmw_core_sound", [context]() { return initCoreSoundBindings(context); });
-            }
-            else
-            {
-                api["sendGlobalEvent"] = [context](std::string eventName, const sol::object& eventData) {
-                    if (MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame)
+                    const auto& value = gmst->mValue;
+                    switch (value.getType())
                     {
-                        throw std::logic_error("Can't send global events when no game is loaded");
+                        case ESM::VT_Float:
+                            lua_pushnumber(state, value.getFloat());
+                            break;
+                        case ESM::VT_Short:
+                        case ESM::VT_Long:
+                        case ESM::VT_Int:
+                            lua_pushinteger(state, value.getInteger());
+                            break;
+                        case ESM::VT_String:
+                            pushString(state, value.getString());
+                            break;
+                        default:
+                            lua_pushnil(state);
+                            break;
                     }
-                    context.mLuaEvents->addGlobalEvent(
-                        { std::move(eventName), LuaUtil::serialize(eventData, context.mSerializer) });
-                };
-            }
+                }
+                return 1;
+            }>(lua, "getGMST");
+
+            Native::bind(lua, "sendGlobalEvent", [context](std::string eventName, Native::Value eventData) {
+                if (context.mType == Context::Menu
+                    && MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame)
+                    throw std::logic_error("Can't send global events when no game is loaded");
+                if (lua_isnone(eventData.lua, eventData.index))
+                    lua_pushnil(eventData.lua);
+                context.mLuaEvents->addGlobalEvent(
+                    { std::move(eventName), LuaUtil::serialize(eventData.lua, eventData.index, context.mSerializer) });
+            });
+            if (context.mType != Context::Menu)
+                setPackage("sound", "openmw_core_sound", [context] { pushCoreSoundBindings(context); });
         }
-        api["l10n"] = context.cachePackage("openmw_core_l10n",
-            [lua]() { return LuaUtil::initL10nLoader(lua, MWBase::Environment::get().getL10nManager()); });
+        setPackage("l10n", "openmw_core_l10n",
+            [lua]() { LuaUtil::pushL10nLoader(lua, MWBase::Environment::get().getL10nManager()); });
+        Native::bind(lua, "getGameDifficulty", []() { return Settings::game().mDifficulty.get(); });
 
-        api["getGameDifficulty"] = []() { return Settings::game().mDifficulty.get(); };
-
-        sol::table readOnlyApi = LuaUtil::makeReadOnly(api);
-        return context.setTypePackage(readOnlyApi, "openmw_core");
+        LuaUtil::wrapReadOnly(lua);
+        lua_pushvalue(lua, -1);
+        lua_setfield(lua, LUA_REGISTRYINDEX, cache.c_str());
     }
 }

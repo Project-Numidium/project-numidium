@@ -1,6 +1,7 @@
+#include "../nativefunction.hpp"
 #include "types.hpp"
 
-#include "modelproperty.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadclot.hpp>
 #include <components/lua/luastate.hpp>
@@ -11,50 +12,27 @@
 
 #include "apps/openmw/mwbase/environment.hpp"
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Clothing> : std::false_type
-    {
-    };
-}
 namespace
 {
     // Populates a clothing struct from a Lua table.
-    ESM::Clothing tableToClothing(const sol::table& rec)
+    ESM::Clothing tableToClothing(lua_State* lua, int index)
     {
-        ESM::Clothing clothing;
-        if (rec["template"] != sol::nil)
-            clothing = LuaUtil::cast<ESM::Clothing>(rec["template"]);
-        else
-            clothing.blank();
+        const MWLua::Types::DraftTable rec(lua, index);
+        auto clothing = rec.fromTemplate<ESM::Clothing, false>();
 
-        if (rec["name"] != sol::nil)
-            clothing.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            clothing.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["icon"] != sol::nil)
-            clothing.mIcon = rec["icon"].get<std::string_view>();
-        if (rec["mwscript"] != sol::nil)
-        {
-            std::string_view scriptId = rec["mwscript"].get<std::string_view>();
-            clothing.mScript = ESM::RefId::deserializeText(scriptId);
-        }
+        rec.assign("name", clothing.mName);
+        rec.model(clothing.mModel);
+        rec.assign("icon", clothing.mIcon);
+        rec.assign("mwscript", clothing.mScript);
 
-        if (rec["enchant"] != sol::nil)
+        rec.assign("enchant", clothing.mEnchant);
+        if (const auto value = rec.get<float>("enchantCapacity"))
+            clothing.mData.mEnchant = static_cast<int16_t>(std::round(*value * 10));
+        rec.assign("weight", clothing.mData.mWeight);
+        rec.assign("value", clothing.mData.mValue);
+        if (const auto type = rec.get<int>("type"))
         {
-            std::string_view enchantId = rec["enchant"].get<std::string_view>();
-            clothing.mEnchant = ESM::RefId::deserializeText(enchantId);
-        }
-        if (rec["enchantCapacity"] != sol::nil)
-            clothing.mData.mEnchant = static_cast<int16_t>(std::round(rec["enchantCapacity"].get<float>() * 10));
-        if (rec["weight"] != sol::nil)
-            clothing.mData.mWeight = rec["weight"].get<Misc::FiniteFloat>();
-        if (rec["value"] != sol::nil)
-            clothing.mData.mValue = rec["value"];
-        if (rec["type"] != sol::nil)
-        {
-            int clothingType = rec["type"].get<int>();
+            const int clothingType = *type;
             if (clothingType >= 0 && clothingType <= ESM::Clothing::Amulet)
                 clothing.mData.mType = clothingType;
             else
@@ -65,12 +43,11 @@ namespace
 }
 namespace MWLua
 {
-    void addClothingBindings(sol::table clothing, const Context& context)
+    void addClothingBindings(lua_State* lua, const Context&)
     {
-        clothing["createRecordDraft"] = tableToClothing;
+        Types::addDraftFunction<tableToClothing>(lua);
 
-        sol::state_view lua = context.sol();
-        clothing["TYPE"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, int>(lua,
+        Native::constants<int>(lua, "TYPE",
             {
                 { "Amulet", ESM::Clothing::Amulet },
                 { "Belt", ESM::Clothing::Belt },
@@ -82,28 +59,21 @@ namespace MWLua
                 { "Shirt", ESM::Clothing::Shirt },
                 { "Shoes", ESM::Clothing::Shoes },
                 { "Skirt", ESM::Clothing::Skirt },
-            }));
+            });
 
-        auto vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
+        addRecordFunctionBinding<ESM::Clothing>(lua);
 
-        addRecordFunctionBinding<ESM::Clothing>(clothing, context);
-
-        sol::usertype<ESM::Clothing> record = lua.new_usertype<ESM::Clothing>("ESM3_Clothing");
-        record[sol::meta_function::to_string]
-            = [](const ESM::Clothing& rec) -> std::string { return "ESM3_Clothing[" + rec.mId.toDebugString() + "]"; };
-        record["id"]
-            = sol::readonly_property([](const ESM::Clothing& rec) -> std::string { return rec.mId.serializeText(); });
-        record["name"] = sol::readonly_property([](const ESM::Clothing& rec) -> std::string { return rec.mName; });
-        addModelProperty(record);
-        record["icon"] = sol::readonly_property([vfs](const ESM::Clothing& rec) -> std::string {
-            return Misc::ResourceHelpers::correctIconPath(rec.mIcon.getNormalized(), *vfs);
-        });
-        record["enchant"] = sol::readonly_property([](const ESM::Clothing& rec) -> ESM::RefId { return rec.mEnchant; });
-        record["mwscript"] = sol::readonly_property([](const ESM::Clothing& rec) -> ESM::RefId { return rec.mScript; });
-        record["weight"] = sol::readonly_property([](const ESM::Clothing& rec) -> float { return rec.mData.mWeight; });
-        record["value"] = sol::readonly_property([](const ESM::Clothing& rec) -> int { return rec.mData.mValue; });
-        record["type"] = sol::readonly_property([](const ESM::Clothing& rec) -> int { return rec.mData.mType; });
-        record["enchantCapacity"]
-            = sol::readonly_property([](const ESM::Clothing& rec) -> float { return rec.mData.mEnchant * 0.1f; });
+        Types::RecordFields<ESM::Clothing, false> record(lua, "ESM3_Clothing");
+        record.idProperty(true);
+        record.property<[](const ESM::Clothing& rec) -> std::string { return rec.mName; }>("name");
+        record.model();
+        record.icon();
+        record.property<[](const ESM::Clothing& rec) -> ESM::RefId { return rec.mEnchant; }>("enchant");
+        record.property<[](const ESM::Clothing& rec) -> ESM::RefId { return rec.mScript; }>("mwscript");
+        record.property<[](const ESM::Clothing& rec) -> float { return rec.mData.mWeight; }>("weight");
+        record.property<[](const ESM::Clothing& rec) -> int { return rec.mData.mValue; }>("value");
+        record.property<[](const ESM::Clothing& rec) -> int { return rec.mData.mType; }>("type");
+        record.property<[](const ESM::Clothing& rec) -> float { return rec.mData.mEnchant * 0.1f; }>("enchantCapacity");
+        record.finish();
     }
 }

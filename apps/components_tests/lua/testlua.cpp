@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <components/lua/luastate.hpp>
+#include <components/lua/readonly.hpp>
 #include <components/testing/expecterror.hpp>
 #include <components/testing/util.hpp>
 
@@ -41,6 +42,24 @@ return {
         return t.b
     end,
     print = print,
+
+    utf8Package = function()
+        local text = utf8.char(65, 0x20ac, 0x1f600)
+        assert(utf8.len(text, nil, nil) == 3)
+        local a, b, c = utf8.codepoint(text, 1, -1)
+        assert(a == 65 and b == 0x20ac and c == 0x1f600)
+        assert(select('#', utf8.codepoint(text, 2, 1)) == 0)
+        local pos, value = utf8.codes(text)()
+        assert(pos == 1 and value == 65)
+        local nextCode = utf8.codes(text)
+        assert(nextCode() == 1 and nextCode() == 2 and nextCode() == 5 and nextCode() == nil)
+        assert(utf8.offset(text, -1) == 5 and utf8.offset(text, 0, 3) == 2)
+        assert(utf8.offset(text, 1e12) == nil)
+        local invalid = string.char(65, 255)
+        local count, failedAt = utf8.len(invalid)
+        assert(count == nil and failedAt == 2)
+        assert(not pcall(utf8.char, 1.5) and not pcall(utf8.offset, invalid, 1))
+    end,
 
     iteratePlain = function()
         local sum = 0
@@ -132,113 +151,215 @@ return {
         LuaUtil::LuaState mLua{ mVFS.get(), &mCfg };
     };
 
+    using LuaUtil::Binding::RegistryRef;
+    using LuaUtil::Binding::StackGuard;
+
+    RegistryRef runScript(LuaUtil::LuaState& vm, const VFS::Path::Normalized& path,
+        const std::string& envName = "unnamed", const std::map<std::string, RegistryRef>& packages = {})
+    {
+        RegistryRef result;
+        vm.protectedStackCall([&](lua_State* lua) {
+            vm.pushSandboxResult(path, envName, packages);
+            result = RegistryRef(lua, -1);
+        });
+        return result;
+    }
+
+    void pushFunction(lua_State* lua, const RegistryRef& script, const char* name)
+    {
+        script.push(lua);
+        lua_getfield(lua, -1, name);
+        lua_remove(lua, -2);
+    }
+
+    template <class T = void, class... Args>
+    T call(const RegistryRef& script, const char* name, Args... args)
+    {
+        lua_State* lua = script.state();
+        StackGuard stack(lua);
+        pushFunction(lua, script, name);
+        (lua_pushnumber(lua, args), ...);
+        if constexpr (std::is_void_v<T>)
+            LuaUtil::Binding::call(lua, static_cast<int>(sizeof...(Args)), 0);
+        else
+        {
+            LuaUtil::Binding::call(lua, static_cast<int>(sizeof...(Args)), 1);
+            if constexpr (std::is_same_v<T, std::string>)
+                return std::string(LuaUtil::Binding::checkString(lua, -1));
+            else
+                return static_cast<T>(LuaUtil::Binding::checkNumber(lua, -1));
+        }
+    }
+
     TEST_F(LuaStateTest, Sandbox)
     {
         const VFS::Path::Normalized path(counterPath);
-        sol::table script1 = mLua.runInNewSandbox(path);
+        auto script1 = runScript(mLua, path);
 
-        EXPECT_EQ(LuaUtil::call(script1["get"]).get<int>(), 42);
-        LuaUtil::call(script1["inc"], 3);
-        EXPECT_EQ(LuaUtil::call(script1["get"]).get<int>(), 45);
+        EXPECT_EQ(call<int>(script1, "get"), 42);
+        call(script1, "inc", 3);
+        EXPECT_EQ(call<int>(script1, "get"), 45);
 
-        sol::table script2 = mLua.runInNewSandbox(path);
-        EXPECT_EQ(LuaUtil::call(script2["get"]).get<int>(), 42);
-        LuaUtil::call(script2["inc"], 1);
-        EXPECT_EQ(LuaUtil::call(script2["get"]).get<int>(), 43);
+        auto script2 = runScript(mLua, path);
+        EXPECT_EQ(call<int>(script2, "get"), 42);
+        call(script2, "inc", 1);
+        EXPECT_EQ(call<int>(script2, "get"), 43);
 
-        EXPECT_EQ(LuaUtil::call(script1["get"]).get<int>(), 45);
+        EXPECT_EQ(call<int>(script1, "get"), 45);
     }
 
-    TEST_F(LuaStateTest, ToString)
+    TEST_F(LuaStateTest, ArgumentConversion)
     {
-        EXPECT_EQ(LuaUtil::toString(sol::make_object(mLua.unsafeState(), 3.14)), "3.14");
-        EXPECT_EQ(LuaUtil::toString(sol::make_object(mLua.unsafeState(), true)), "true");
-        EXPECT_EQ(LuaUtil::toString(sol::nil), "nil");
-        EXPECT_EQ(LuaUtil::toString(sol::make_object(mLua.unsafeState(), "something")), "\"something\"");
-    }
-
-    TEST_F(LuaStateTest, Cast)
-    {
-        EXPECT_EQ(LuaUtil::cast<int>(sol::make_object(mLua.unsafeState(), 3.14)), 3);
-        EXPECT_ERROR(LuaUtil::cast<int>(sol::make_object(mLua.unsafeState(), "3.14")),
-            "Value \"\"3.14\"\" can not be casted to int");
-        EXPECT_ERROR(LuaUtil::cast<std::string_view>(sol::make_object(mLua.unsafeState(), sol::nil)),
-            "Value \"nil\" can not be casted to string");
-        EXPECT_ERROR(LuaUtil::cast<std::string>(sol::make_object(mLua.unsafeState(), sol::nil)),
-            "Value \"nil\" can not be casted to string");
-        EXPECT_ERROR(LuaUtil::cast<sol::table>(sol::make_object(mLua.unsafeState(), sol::nil)),
-            "Value \"nil\" can not be casted to sol::table");
-        EXPECT_ERROR(LuaUtil::cast<sol::function>(sol::make_object(mLua.unsafeState(), "3.14")),
-            "Value \"\"3.14\"\" can not be casted to sol::function");
-        EXPECT_ERROR(LuaUtil::cast<sol::protected_function>(sol::make_object(mLua.unsafeState(), "3.14")),
-            "Value \"\"3.14\"\" can not be casted to sol::function");
+        lua_State* lua = mLua.unsafeState();
+        StackGuard stack(lua);
+        using namespace LuaUtil::Binding;
+        lua_pushnumber(lua, 3.14);
+        EXPECT_DOUBLE_EQ(checkNumber(lua, -1), 3.14);
+        EXPECT_ERROR(checkInteger(lua, -1), "integer expected");
+        lua_pushliteral(lua, "3.14");
+        EXPECT_EQ(checkString(lua, -1), "3.14");
+        EXPECT_ERROR(checkNumber(lua, -1), "number expected");
+        lua_pushnil(lua);
+        EXPECT_ERROR(checkString(lua, -1), "string expected");
     }
 
     TEST_F(LuaStateTest, ErrorHandling)
     {
         const VFS::Path::Normalized path("invalid.lua");
-        EXPECT_ERROR(mLua.runInNewSandbox(path), "[string \"invalid.lua\"]:1:");
+        EXPECT_ERROR(runScript(mLua, path), "[string \"invalid.lua\"]:1:");
     }
 
     TEST_F(LuaStateTest, CustomRequire)
     {
         const VFS::Path::Normalized path("bbb/tests.lua");
-        sol::table script = mLua.runInNewSandbox(path);
+        auto script = runScript(mLua, path);
 
-        EXPECT_FLOAT_EQ(
-            LuaUtil::call(script["sin"], 1).get<float>(), -LuaUtil::call(script["requireMathSin"], -1).get<float>());
+        EXPECT_FLOAT_EQ(call<float>(script, "sin", 1), -call<float>(script, "requireMathSin", -1));
 
-        EXPECT_EQ(LuaUtil::call(script["useCounter"]).get<int>(), 43);
-        EXPECT_EQ(LuaUtil::call(script["useCounter"]).get<int>(), 44);
+        EXPECT_EQ(call<int>(script, "useCounter"), 43);
+        EXPECT_EQ(call<int>(script, "useCounter"), 44);
         {
-            sol::table script2 = mLua.runInNewSandbox(path);
-            EXPECT_EQ(LuaUtil::call(script2["useCounter"]).get<int>(), 43);
+            auto script2 = runScript(mLua, path);
+            EXPECT_EQ(call<int>(script2, "useCounter"), 43);
         }
-        EXPECT_EQ(LuaUtil::call(script["useCounter"]).get<int>(), 45);
+        EXPECT_EQ(call<int>(script, "useCounter"), 45);
 
-        EXPECT_ERROR(LuaUtil::call(script["incorrectRequire"]), "module not found: counter");
+        EXPECT_ERROR(call(script, "incorrectRequire"), "module not found: counter");
     }
 
     TEST_F(LuaStateTest, ReadOnly)
     {
         const VFS::Path::Normalized path("bbb/tests.lua");
-        sol::table script = mLua.runInNewSandbox(path);
+        auto script = runScript(mLua, path);
 
         // rawset itself is allowed
-        EXPECT_EQ(LuaUtil::call(script["callRawset"]).get<int>(), 3);
+        EXPECT_EQ(call<int>(script, "callRawset"), 3);
 
         // but read-only object can not be modified even with rawset
-        EXPECT_ERROR(
-            LuaUtil::call(script["rawsetSystemLib"]), "bad argument #1 to 'rawset' (table expected, got userdata)");
-        EXPECT_ERROR(LuaUtil::call(script["modifySystemLib"]), "a userdata value");
-        EXPECT_ERROR(LuaUtil::call(script["modifySystemLib2"]), "a nil value");
+        EXPECT_ERROR(call(script, "rawsetSystemLib"), "'rawset' (table expected");
+        EXPECT_ERROR(call(script, "modifySystemLib"), "attempt to index");
+        EXPECT_ERROR(call(script, "modifySystemLib2"), "nil");
 
-        EXPECT_EQ(LuaUtil::getMutableFromReadOnly(LuaUtil::makeReadOnly(script)), script);
+        lua_State* lua = mLua.unsafeState();
+        StackGuard stack(lua);
+        script.push(lua);
+        lua_pushvalue(lua, -1);
+        LuaUtil::wrapReadOnly(lua);
+        ASSERT_TRUE(lua_getmetatable(lua, -1));
+        lua_getfield(lua, -1, "t");
+        EXPECT_TRUE(lua_rawequal(lua, -1, -4));
+    }
+
+    TEST_F(LuaStateTest, Utf8Package)
+    {
+        const auto script = runScript(mLua, VFS::Path::Normalized(testsPath));
+        EXPECT_NO_THROW(call(script, "utf8Package"));
+    }
+
+    TEST_F(LuaStateTest, CoroutineRegistryReference)
+    {
+        lua_State* lua = mLua.unsafeState();
+        lua_State* thread = lua_newthread(lua);
+        lua_newtable(thread);
+        lua_pushliteral(thread, "retained");
+        lua_setfield(thread, -2, "value");
+        LuaUtil::Binding::RegistryRef ref(thread, -1);
+        EXPECT_EQ(lua_gettop(thread), 1);
+        lua_pop(lua, 1);
+        lua_gc(lua, LUA_GCCOLLECT, 0);
+
+        LuaUtil::Binding::RegistryRef moved = std::move(ref);
+        EXPECT_FALSE(ref);
+        moved.push(lua);
+        lua_getfield(lua, -1, "value");
+        EXPECT_STREQ(lua_tostring(lua, -1), "retained");
+        lua_pop(lua, 2);
+
+        LuaUtil::LuaState other(nullptr, nullptr);
+        EXPECT_THROW(moved.push(other.unsafeState()), std::logic_error);
+        EXPECT_EQ(lua_gettop(lua), 0);
+    }
+
+    TEST_F(LuaStateTest, ProtectedHostCallRestoresStack)
+    {
+        lua_State* lua = mLua.unsafeState();
+        lua_pushinteger(lua, 7);
+        auto fail = [](lua_State*) { throw std::runtime_error("host error"); };
+        for (int i = 0; i < 3; ++i)
+        {
+            EXPECT_ERROR(mLua.protectedStackCall(fail), "host error");
+            EXPECT_EQ(lua_gettop(lua), 1);
+        }
+        EXPECT_NO_THROW(mLua.protectedStackCall([](lua_State*) {}));
+        EXPECT_EQ(lua_tointeger(lua, -1), 7);
+        lua_pop(lua, 1);
     }
 
     TEST_F(LuaStateTest, Iteration)
     {
         const VFS::Path::Normalized path("bbb/tests.lua");
-        sol::table script = mLua.runInNewSandbox(path);
+        auto script = runScript(mLua, path);
 
-        EXPECT_EQ(LuaUtil::call(script["iteratePlain"]).get<int>(), 66);
-        EXPECT_EQ(LuaUtil::call(script["honoursCustomPairs"]).get<int>(), 9);
-        EXPECT_EQ(LuaUtil::call(script["iterateHiddenMetatable"]).get<int>(), 18);
+        EXPECT_EQ(call<int>(script, "iteratePlain"), 66);
+        EXPECT_EQ(call<int>(script, "honoursCustomPairs"), 9);
+        EXPECT_EQ(call<int>(script, "iterateHiddenMetatable"), 18);
 
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table hash = LuaUtil::makeReadOnly(view.sol().create_table_with("a", 1, "b", 2, "c", 3));
-            sol::table array = LuaUtil::makeReadOnly(view.sol().create_table_with(1, 10, 2, 20, 3, 30));
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            lua_pushinteger(lua, 1);
+            lua_setfield(lua, -2, "a");
+            lua_pushinteger(lua, 2);
+            lua_setfield(lua, -2, "b");
+            lua_pushinteger(lua, 3);
+            lua_setfield(lua, -2, "c");
+            LuaUtil::wrapReadOnly(lua);
+            const int hash = lua_gettop(lua);
 
-            auto readOnly = LuaUtil::call(script["iterateReadOnly"], hash);
-            EXPECT_EQ(readOnly.get<std::string>(0), "a,b,c");
-            EXPECT_EQ(readOnly.get<int>(1), 6);
-            EXPECT_EQ(readOnly.get<int>(2), 0);
+            pushFunction(lua, script, "iterateReadOnly");
+            lua_pushvalue(lua, hash);
+            LuaUtil::Binding::call(lua, 1, 3);
+            EXPECT_EQ(LuaUtil::Binding::checkString(lua, -3), "a,b,c");
+            EXPECT_EQ(lua_tointeger(lua, -2), 6);
+            EXPECT_EQ(lua_tointeger(lua, -1), 0);
+            lua_pop(lua, 3);
 
-            auto readOnlyArray = LuaUtil::call(script["iterateReadOnlyArray"], array);
-            EXPECT_EQ(readOnlyArray.get<int>(0), 60);
-            EXPECT_EQ(readOnlyArray.get<int>(1), 3);
+            pushFunction(lua, script, "iterateReadOnlyArray");
+            lua_newtable(lua);
+            for (int i = 1; i <= 3; ++i)
+            {
+                lua_pushinteger(lua, i * 10);
+                lua_rawseti(lua, -2, i);
+            }
+            LuaUtil::wrapReadOnly(lua);
+            LuaUtil::Binding::call(lua, 1, 2);
+            EXPECT_EQ(lua_tointeger(lua, -2), 60);
+            EXPECT_EQ(lua_tointeger(lua, -1), 3);
+            lua_pop(lua, 2);
 
-            EXPECT_TRUE(LuaUtil::call(script["readOnlyIterationStateIsGuarded"], hash).get<bool>());
+            pushFunction(lua, script, "readOnlyIterationStateIsGuarded");
+            lua_pushvalue(lua, hash);
+            LuaUtil::Binding::call(lua, 1, 1);
+            EXPECT_TRUE(lua_toboolean(lua, -1));
         });
     }
 
@@ -246,16 +367,16 @@ return {
     {
         const VFS::Path::Normalized path("bbb/tests.lua");
         {
-            sol::table script = mLua.runInNewSandbox(path);
+            auto script = runScript(mLua, path);
             testing::internal::CaptureStdout();
-            LuaUtil::call(script["print"], 1, 2, 3);
+            call(script, "print", 1, 2, 3);
             std::string output = testing::internal::GetCapturedStdout();
             EXPECT_EQ(output, "unnamed:\t1\t2\t3\n");
         }
         {
-            sol::table script = mLua.runInNewSandbox(path, "prefix");
+            auto script = runScript(mLua, path, "prefix");
             testing::internal::CaptureStdout();
-            LuaUtil::call(script["print"]); // print with no arguments
+            call(script, "print"); // print with no arguments
             std::string output = testing::internal::GetCapturedStdout();
             EXPECT_EQ(output, "prefix:\n");
         }
@@ -264,30 +385,40 @@ return {
     TEST_F(LuaStateTest, UnsafeFunction)
     {
         const VFS::Path::Normalized path("bbb/tests.lua");
-        sol::table script = mLua.runInNewSandbox(path);
-        EXPECT_ERROR(LuaUtil::call(script["callLoadstring"]), "a nil value");
+        auto script = runScript(mLua, path);
+        EXPECT_ERROR(call(script, "callLoadstring"), "a nil value");
     }
 
     TEST_F(LuaStateTest, ProvideAPI)
     {
         LuaUtil::LuaState lua(mVFS.get(), &mCfg);
-        lua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table api1 = LuaUtil::makeReadOnly(view.sol().create_table_with("name", "api1"));
-            sol::table api2 = LuaUtil::makeReadOnly(view.sol().create_table_with("name", "api2"));
-
+        lua.protectedStackCall([&](lua_State* state) {
+            const auto makeApi = [state](const char* name) {
+                StackGuard stack(state);
+                lua_newtable(state);
+                lua_pushstring(state, name);
+                lua_setfield(state, -2, "name");
+                LuaUtil::wrapReadOnly(state);
+                std::map<std::string, RegistryRef> api;
+                api.emplace("test.api", RegistryRef(state, -1));
+                return api;
+            };
             const VFS::Path::Normalized path("bbb/tests.lua");
+            const auto script1 = runScript(lua, path, "", makeApi("api1"));
 
-            sol::table script1 = lua.runInNewSandbox(path, "", { { "test.api", api1 } });
+            lua_newtable(state);
+            LuaUtil::Binding::setFunction<+[](lua_State* l) -> int {
+                const auto x = LuaUtil::Binding::checkInteger(l, 1);
+                lua_pushinteger(l, x * x);
+                return 1;
+            }>(state, "sqr");
+            lua.addCommonPackage("sqrlib", state, -1);
+            const auto script2 = runScript(lua, path, "", makeApi("api2"));
 
-            lua.addCommonPackage("sqrlib", view.sol().create_table_with("sqr", [](int x) { return x * x; }));
-
-            sol::table script2 = lua.runInNewSandbox(path, "", { { "test.api", api2 } });
-
-            EXPECT_ERROR(LuaUtil::call(script1["sqr"], 3), "module not found: sqrlib");
-            EXPECT_EQ(LuaUtil::call(script2["sqr"], 3).get<int>(), 9);
-
-            EXPECT_EQ(LuaUtil::call(script1["apiName"]).get<std::string>(), "api1");
-            EXPECT_EQ(LuaUtil::call(script2["apiName"]).get<std::string>(), "api2");
+            EXPECT_ERROR(call(script1, "sqr", 3), "module not found: sqrlib");
+            EXPECT_EQ(call<int>(script2, "sqr", 3), 9);
+            EXPECT_EQ(call<std::string>(script1, "apiName"), "api1");
+            EXPECT_EQ(call<std::string>(script2, "apiName"), "api2");
         });
     }
 
@@ -306,11 +437,11 @@ return {
         int64_t memWithScript;
         const VFS::Path::Normalized path("requireBig.lua");
         {
-            sol::object s = mLua.runInNewSandbox(path);
+            auto s = runScript(mLua, path);
             memWithScript = getMem();
         }
         for (int i = 0; i < 100; ++i) // run many times to make small memory leaks visible
-            mLua.runInNewSandbox(path);
+            runScript(mLua, path);
         int64_t memWithoutScript = getMem();
         // At this moment all instances of the script should be garbage-collected.
         EXPECT_LT(memWithoutScript, memWithScript);
@@ -319,8 +450,11 @@ return {
     TEST_F(LuaStateTest, SafeIndexMetamethod)
     {
         const VFS::Path::Normalized path("metaIndexError.lua");
-        sol::lua_table t = mLua.runInNewSandbox(path);
-        // without safe get we crash here
-        EXPECT_ERROR(LuaUtil::safeGet(t, "any key"), "meta index error");
+        const auto table = runScript(mLua, path);
+        EXPECT_ERROR(mLua.protectedStackCall([&](lua_State* lua) {
+            table.push(lua);
+            lua_getfield(lua, -1, "any key");
+        }),
+            "meta index error");
     }
 }

@@ -1,5 +1,8 @@
 #include "mwscriptbindings.hpp"
 
+#include "nativefunction.hpp"
+#include "recordvalue.hpp"
+
 #include <components/compiler/locals.hpp>
 #include <components/esm3/loaddial.hpp>
 #include <components/lua/luastate.hpp>
@@ -27,7 +30,7 @@ namespace MWLua
     namespace
     {
         bool setLocalScriptEnabled(
-            const Context& context, const GObject& obj, sol::optional<GObject> player, bool enabled)
+            const Context& context, const GObject& obj, std::optional<GObject> player, bool enabled)
         {
             if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
                 throw std::runtime_error("Second argument must either be a player or be missing");
@@ -44,7 +47,7 @@ namespace MWLua
     struct MWScriptRef
     {
         ESM::RefId mId;
-        sol::optional<GObject> mObj;
+        std::optional<GObject> mObj;
 
         MWScript::Locals& getLocals()
         {
@@ -67,22 +70,6 @@ namespace MWLua
     struct MWScriptVariables
     {
         MWScriptRef mRef;
-    };
-}
-
-namespace sol
-{
-    template <>
-    struct is_automagical<MWLua::MWScriptRef> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<MWLua::MWScriptVariables> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<ESM::Global> : std::false_type
-    {
     };
 }
 
@@ -117,59 +104,286 @@ namespace MWLua
         }
     }
 
-    sol::table initMWScriptBindings(const Context& context)
+    namespace
     {
-        sol::state_view lua = context.sol();
-        sol::table api(lua, sol::create);
+        using namespace LuaUtil::Binding;
+        using GlobalStore = MWWorld::Store<ESM::Global>;
+        constexpr char scriptType[] = "OpenMW.MWScript";
+        constexpr char variablesType[] = "OpenMW.MWScript.Variables";
+        constexpr char globalsType[] = "OpenMW.MWScript.Globals";
 
-        api["getGlobalScript"]
-            = [](std::string_view recordId, sol::optional<GObject> player) -> sol::optional<MWScriptRef> {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
-                throw std::runtime_error("Second argument must either be a player or be missing");
-            auto scriptId = ESM::RefId::deserializeText(recordId);
-            if (MWBase::Environment::get().getScriptManager()->getGlobalScripts().getScriptIfPresent(scriptId))
-                return MWScriptRef{ scriptId, sol::nullopt };
-            else
-                return sol::nullopt;
-        };
-        api["startGlobalScript"] = [context](std::string_view recordId, sol::optional<GObject> target,
-                                       sol::optional<GObject> player) -> bool {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
-                throw std::runtime_error("Third argument must either be a player or be missing");
-            ESM::RefId scriptId = ESM::RefId::deserializeText(recordId);
-            if (!MWBase::Environment::get().getESMStore()->get<ESM::Script>().search(scriptId))
-                return false;
-            // Reject an unavailable target before reporting that the script was queued.
-            if (target.has_value())
-                target->ptr();
-            context.mLuaManager->addAction(
-                [scriptId, target] {
-                    MWBase::Environment::get().getScriptManager()->getGlobalScripts().addScript(
-                        scriptId, target ? target->ptr() : MWWorld::Ptr());
-                },
-                "startGlobalScript");
-            return true;
-        };
-        api["stopGlobalScript"] = [context](std::string_view recordId, sol::optional<GObject> player) -> bool {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
-                throw std::runtime_error("Second argument must either be a player or be missing");
-            ESM::RefId scriptId = ESM::RefId::deserializeText(recordId);
-            if (!MWBase::Environment::get().getESMStore()->get<ESM::Script>().search(scriptId))
-                return false;
-            context.mLuaManager->addAction(
-                [scriptId] {
-                    MWBase::Environment::get().getScriptManager()->getGlobalScripts().removeScript(scriptId);
-                },
-                "stopGlobalScript");
-            return true;
-        };
-        api["runResultScript"] = [context](const ESM::DialInfo& info, const GObject& actor) -> bool {
-            if (info.mResultScript.empty())
+        template <class T>
+        T& readUserdata(lua_State* lua, int index, const char* type)
+        {
+            return *static_cast<T*>(luaL_checkudata(lua, index, type));
+        }
+
+        template <class Fn>
+        bool visitVariable(MWScript::Locals& locals, size_t index, const Fn& fn)
+        {
+            if (index < locals.mShorts.size())
+            {
+                fn('s', index, locals.mShorts[index]);
+                return true;
+            }
+            index -= locals.mShorts.size();
+            if (index < locals.mLongs.size())
+            {
+                fn('l', index, locals.mLongs[index]);
+                return true;
+            }
+            index -= locals.mLongs.size();
+            if (index < locals.mFloats.size())
+            {
+                fn('f', index, locals.mFloats[index]);
+                return true;
+            }
+            return false;
+        }
+
+        const GlobalStore& globalStore()
+        {
+            return MWBase::Environment::get().getWorld()->getStore().get<ESM::Global>();
+        }
+
+        const ESM::Global* findGlobal(lua_State* lua)
+        {
+            const auto& store = globalStore();
+            if (lua_type(lua, 2) == LUA_TSTRING)
+                return store.search(ESM::RefId::deserializeText(checkString(lua, 2)));
+            const auto index = collectionIndex(lua, 2, store.getSize());
+            return index ? store.at(*index) : nullptr;
+        }
+
+        void registerTypes(lua_State* lua)
+        {
+            if (luaL_newmetatable(lua, scriptType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& script = readUserdata<MWScriptRef>(state, 1, scriptType);
+                    pushString(state, "MWScript{" + script.mId.toDebugString() + "}");
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& script = readUserdata<MWScriptRef>(state, 1, scriptType);
+                    const auto key = checkString(state, 2);
+                    if (key == "isRunning")
+                        lua_pushboolean(state, script.isRunning());
+                    else if (key == "recordId")
+                        pushString(state, script.mId.serializeText());
+                    else if (key == "variables")
+                        pushUserdata(state, variablesType, MWScriptVariables{ script });
+                    else if (key == "object")
+                    {
+                        if (script.mObj)
+                            return pushCachedObject(state, *script.mObj);
+                        const auto* instance
+                            = MWBase::Environment::get().getScriptManager()->getGlobalScripts().getScriptIfPresent(
+                                script.mId);
+                        if (!instance)
+                            throw std::runtime_error("Invalid MWScriptRef");
+                        const auto* ptr = instance->getPtrIfPresent();
+                        if (ptr && !ptr->isEmpty())
+                            return pushCachedObject(state, GObject(*ptr));
+                        lua_pushnil(state);
+                    }
+                    else if (key == "player")
+                        return pushCachedObject(state, GObject(MWBase::Environment::get().getWorld()->getPlayerPtr()));
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+            }
+            lua_pop(lua, 1);
+
+            if (luaL_newmetatable(lua, variablesType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    auto& script = readUserdata<MWScriptVariables>(state, 1, variablesType).mRef;
+                    lua_pushnumber(state, static_cast<lua_Number>(script.getLocals().getSize(script.mId)));
+                    return 1;
+                }>(lua, "__len");
+                setFunction<+[](lua_State* state) -> int {
+                    auto& script = readUserdata<MWScriptVariables>(state, 1, variablesType).mRef;
+                    auto& locals = script.getLocals();
+                    if (lua_type(state, 2) == LUA_TSTRING)
+                    {
+                        const auto name = Misc::StringUtils::lowerCase(checkString(state, 2));
+                        if (locals.hasVar(script.mId, name))
+                        {
+                            lua_pushnumber(state, locals.getVarAsDouble(script.mId, name));
+                            return 1;
+                        }
+                    }
+                    else if (const auto index = collectionIndex(state, 2, locals.getSize(script.mId)))
+                    {
+                        if (visitVariable(
+                                locals, *index, [state](char, size_t, auto value) { lua_pushnumber(state, value); }))
+                            return 1;
+                    }
+                    lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+                setFunction<+[](lua_State* state) -> int {
+                    auto& script = readUserdata<MWScriptVariables>(state, 1, variablesType).mRef;
+                    auto& locals = script.getLocals();
+                    const double number = checkNumber(state, 3);
+                    if (lua_type(state, 2) == LUA_TSTRING)
+                    {
+                        const auto key = checkString(state, 2);
+                        if (!locals.setVar(script.mId, Misc::StringUtils::lowerCase(key), number))
+                            throw std::runtime_error(
+                                "No variable \"" + std::string(key) + "\" in mwscript " + script.mId.toDebugString());
+                    }
+                    else
+                    {
+                        const auto index = collectionIndex(state, 2, locals.getSize(script.mId));
+                        if (!index)
+                            throw std::runtime_error("Index out of range in mwscript " + script.mId.toDebugString());
+                        visitVariable(locals, *index, [number](char, size_t, auto& value) {
+                            value = static_cast<std::remove_reference_t<decltype(value)>>(number);
+                        });
+                    }
+                    return 0;
+                }>(lua, "__newindex");
+                setFunction<+[](lua_State* state) -> int {
+                    lua_pushvalue(state, 1);
+                    lua_pushinteger(state, 0);
+                    pushFunction<+[](lua_State* iter) -> int {
+                        auto& script = readUserdata<MWScriptVariables>(iter, lua_upvalueindex(1), variablesType).mRef;
+                        auto& locals = script.getLocals();
+                        const auto index = static_cast<size_t>(lua_tointeger(iter, lua_upvalueindex(2)));
+                        lua_pushinteger(iter, static_cast<int>(index + 1));
+                        lua_replace(iter, lua_upvalueindex(2));
+                        const auto& compilerLocals
+                            = MWBase::Environment::get().getScriptManager()->getLocals(script.mId);
+                        return visitVariable(locals, index,
+                                   [&](char type, size_t slot, auto value) {
+                                       pushString(iter, compilerLocals.get(type)[slot]);
+                                       lua_pushnumber(iter, value);
+                                   })
+                            ? 2
+                            : 0;
+                    }>(state, 2);
+                    return 1;
+                }>(lua, "__pairs");
+            }
+            lua_pop(lua, 1);
+
+            if (luaL_newmetatable(lua, globalsType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    pushString(state, "ESM3_GlobalStore{" + std::to_string(globalStore().getSize()) + " globals}");
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    lua_pushnumber(state, static_cast<lua_Number>(globalStore().getSize()));
+                    return 1;
+                }>(lua, "__len");
+                setFunction<+[](lua_State* state) -> int {
+                    if (const auto* value = findGlobal(state))
+                        lua_pushnumber(state, getGlobalVariableValue(value->mId.serializeText()));
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+                setFunction<+[](lua_State* state) -> int {
+                    if (const auto* value = findGlobal(state))
+                        setGlobalVariableValue(value->mId.serializeText(), static_cast<float>(checkNumber(state, 3)));
+                    else if (lua_type(state, 2) == LUA_TSTRING)
+                        throw std::runtime_error(
+                            "No variable \"" + std::string(checkString(state, 2)) + "\" in GlobalStore");
+                    return 0;
+                }>(lua, "__newindex");
+                setFunction<+[](lua_State* state) -> int {
+                    lua_pushinteger(state, 0);
+                    pushFunction<+[](lua_State* iter) -> int {
+                        const auto index = static_cast<size_t>(lua_tointeger(iter, lua_upvalueindex(1)));
+                        const auto& store = globalStore();
+                        if (index >= store.getSize())
+                            return 0;
+                        const auto* global = store.at(index);
+                        if (!global)
+                            return 0;
+                        lua_pushinteger(iter, static_cast<int>(index + 1));
+                        lua_replace(iter, lua_upvalueindex(1));
+                        const auto id = global->mId.serializeText();
+                        pushString(iter, id);
+                        lua_pushnumber(iter, getGlobalVariableValue(id));
+                        return 2;
+                    }>(state, 1);
+                    return 1;
+                }>(lua, "__pairs");
+                lua_getglobal(lua, "ipairsForArray");
+                lua_setfield(lua, -2, "__ipairs");
+            }
+            lua_pop(lua, 1);
+        }
+    }
+
+    void pushNativeValue(lua_State* lua, const MWScriptRef& script)
+    {
+        LuaUtil::Binding::pushUserdata(lua, scriptType, script);
+    }
+
+    void pushMWScriptBindings(const Context& context)
+    {
+        lua_State* lua = context.mLua->unsafeState();
+        registerTypes(lua);
+        lua_newtable(lua);
+
+        Native::bind(lua, "getGlobalScript",
+            [](std::string_view recordId, std::optional<GObject> player) -> std::optional<MWScriptRef> {
+                if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+                    throw std::runtime_error("Second argument must either be a player or be missing");
+                auto scriptId = ESM::RefId::deserializeText(recordId);
+                if (MWBase::Environment::get().getScriptManager()->getGlobalScripts().getScriptIfPresent(scriptId))
+                    return MWScriptRef{ scriptId, std::nullopt };
+                else
+                    return std::nullopt;
+            });
+        Native::bind(lua, "startGlobalScript",
+            [context](std::string_view recordId, std::optional<GObject> target, std::optional<GObject> player) -> bool {
+                if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+                    throw std::runtime_error("Third argument must either be a player or be missing");
+                ESM::RefId scriptId = ESM::RefId::deserializeText(recordId);
+                if (!MWBase::Environment::get().getESMStore()->get<ESM::Script>().search(scriptId))
+                    return false;
+                // Reject an unavailable target before reporting that the script was queued.
+                if (target.has_value())
+                    target->ptr();
+                context.mLuaManager->addAction(
+                    [scriptId, target] {
+                        MWBase::Environment::get().getScriptManager()->getGlobalScripts().addScript(
+                            scriptId, target ? target->ptr() : MWWorld::Ptr());
+                    },
+                    "startGlobalScript");
+                return true;
+            });
+        Native::bind(
+            lua, "stopGlobalScript", [context](std::string_view recordId, std::optional<GObject> player) -> bool {
+                if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+                    throw std::runtime_error("Second argument must either be a player or be missing");
+                ESM::RefId scriptId = ESM::RefId::deserializeText(recordId);
+                if (!MWBase::Environment::get().getESMStore()->get<ESM::Script>().search(scriptId))
+                    return false;
+                context.mLuaManager->addAction(
+                    [scriptId] {
+                        MWBase::Environment::get().getScriptManager()->getGlobalScripts().removeScript(scriptId);
+                    },
+                    "stopGlobalScript");
+                return true;
+            });
+        Native::bind(lua, "runResultScript", [context](Native::Value record, const GObject& actor) -> bool {
+            const auto* info = readNativeRecord<ESM::DialInfo>(record.lua, record.index);
+            if (!info)
+                throw std::runtime_error("Expected a dialogue info record");
+            if (info->mResultScript.empty())
                 return false;
             // Reject an unavailable actor before reporting that execution was queued.
             actor.ptr();
             context.mLuaManager->addAction(
-                [script = info.mResultScript, actor] {
+                [script = info->mResultScript, actor] {
                     const MWWorld::Ptr ptr = actor.ptr();
                     const ESM::RefId& scriptId = ptr.getClass().getScript(ptr);
                     // The attached script may not have run yet, so its locals may be uninitialized.
@@ -180,16 +394,17 @@ namespace MWLua
                 },
                 "runResultScript");
             return true;
-        };
-        api["getLocalScript"] = [](const GObject& obj, sol::optional<GObject> player) -> sol::optional<MWScriptRef> {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
-                throw std::runtime_error("Second argument must either be a player or be missing");
-            auto scriptId = obj.ptr().getRefData().getLocals().getScriptId();
-            if (scriptId.empty())
-                return sol::nullopt;
-            return MWScriptRef{ scriptId, obj };
-        };
-        api["runLocalScript"] = [context](const GObject& obj, sol::optional<GObject> player) -> bool {
+        });
+        Native::bind(
+            lua, "getLocalScript", [](const GObject& obj, std::optional<GObject> player) -> std::optional<MWScriptRef> {
+                if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+                    throw std::runtime_error("Second argument must either be a player or be missing");
+                auto scriptId = obj.ptr().getRefData().getLocals().getScriptId();
+                if (scriptId.empty())
+                    return std::nullopt;
+                return MWScriptRef{ scriptId, obj };
+            });
+        Native::bind(lua, "runLocalScript", [context](const GObject& obj, std::optional<GObject> player) -> bool {
             if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
                 throw std::runtime_error("Second argument must either be a player or be missing");
             const MWWorld::Ptr& object = obj.ptr();
@@ -206,176 +421,21 @@ namespace MWLua
                 },
                 "runLocalScript");
             return true;
-        };
-        api["pauseLocalScript"] = [context](const GObject& obj, sol::optional<GObject> player) -> bool {
-            return setLocalScriptEnabled(context, obj, player, false);
-        };
-        api["resumeLocalScript"] = [context](const GObject& obj, sol::optional<GObject> player) -> bool {
-            return setLocalScriptEnabled(context, obj, player, true);
-        };
-
-        // In multiplayer it will be possible to have several instances (per player) of a single script,
-        // so we will likely add functions returning Lua table of scripts.
-        // api["getGlobalScripts"] = [](std::string_view recordId) -> list of scripts
-        // api["getLocalScripts"] = [](const GObject& obj) -> list of scripts
-
-        sol::usertype<MWScriptRef> mwscript = lua.new_usertype<MWScriptRef>("MWScript");
-        sol::usertype<MWScriptVariables> mwscriptVars = lua.new_usertype<MWScriptVariables>("MWScriptVariables");
-        mwscript[sol::meta_function::to_string]
-            = [](const MWScriptRef& s) { return std::string("MWScript{") + s.mId.toDebugString() + "}"; };
-        mwscript["isRunning"] = sol::readonly_property([](const MWScriptRef& s) { return s.isRunning(); });
-        mwscript["recordId"] = sol::readonly_property([](const MWScriptRef& s) { return s.mId.serializeText(); });
-        mwscript["variables"] = sol::readonly_property([](const MWScriptRef& s) { return MWScriptVariables{ s }; });
-        mwscript["object"] = sol::readonly_property([](const MWScriptRef& s) -> sol::optional<GObject> {
-            if (s.mObj)
-                return s.mObj;
-            const MWScript::GlobalScriptDesc* script
-                = MWBase::Environment::get().getScriptManager()->getGlobalScripts().getScriptIfPresent(s.mId);
-            if (!script)
-                throw std::runtime_error("Invalid MWScriptRef");
-            const MWWorld::Ptr* ptr = script->getPtrIfPresent();
-            if (ptr && !ptr->isEmpty())
-                return GObject(*ptr);
-            else
-                return sol::nullopt;
         });
-        mwscript["player"] = sol::readonly_property(
-            [](const MWScriptRef&) { return GObject(MWBase::Environment::get().getWorld()->getPlayerPtr()); });
-        mwscriptVars[sol::meta_function::length]
-            = [](MWScriptVariables& s) { return s.mRef.getLocals().getSize(s.mRef.mId); };
-        mwscriptVars[sol::meta_function::index] = sol::overload(
-            [](MWScriptVariables& s, std::string_view var) -> sol::optional<double> {
-                const std::string name = Misc::StringUtils::lowerCase(var);
-                if (s.mRef.getLocals().hasVar(s.mRef.mId, name))
-                    return s.mRef.getLocals().getVarAsDouble(s.mRef.mId, name);
-                else
-                    return sol::nullopt;
-            },
-            [](MWScriptVariables& s, std::size_t index) -> sol::optional<double> {
-                auto& locals = s.mRef.getLocals();
-                if (index < 1 || locals.getSize(s.mRef.mId) < index)
-                    return sol::nullopt;
-                if (index <= locals.mShorts.size())
-                    return locals.mShorts[index - 1];
-                index -= locals.mShorts.size();
-                if (index <= locals.mLongs.size())
-                    return locals.mLongs[index - 1];
-                index -= locals.mLongs.size();
-                if (index <= locals.mFloats.size())
-                    return locals.mFloats[index - 1];
-                return sol::nullopt;
-            });
-        mwscriptVars[sol::meta_function::new_index] = sol::overload(
-            [](MWScriptVariables& s, std::string_view var, double val) {
-                MWScript::Locals& locals = s.mRef.getLocals();
-                if (!locals.setVar(s.mRef.mId, Misc::StringUtils::lowerCase(var), val))
-                    throw std::runtime_error(
-                        "No variable \"" + std::string(var) + "\" in mwscript " + s.mRef.mId.toDebugString());
-            },
-            [](MWScriptVariables& s, std::size_t index, double val) {
-                auto& locals = s.mRef.getLocals();
-                if (index < 1 || locals.getSize(s.mRef.mId) < index)
-                    throw std::runtime_error("Index out of range in mwscript " + s.mRef.mId.toDebugString());
-                if (index <= locals.mShorts.size())
-                {
-                    locals.mShorts[index - 1] = static_cast<Interpreter::Type_Short>(val);
-                    return;
-                }
-                index -= locals.mShorts.size();
-                if (index <= locals.mLongs.size())
-                {
-                    locals.mLongs[index - 1] = static_cast<Interpreter::Type_Integer>(val);
-                    return;
-                }
-                index -= locals.mLongs.size();
-                if (index <= locals.mFloats.size())
-                    locals.mFloats[index - 1] = static_cast<Interpreter::Type_Float>(val);
-            });
-        mwscriptVars[sol::meta_function::pairs] = [](MWScriptVariables& s) {
-            std::size_t index = 0;
-            const auto& compilerLocals = MWBase::Environment::get().getScriptManager()->getLocals(s.mRef.mId);
-            auto& locals = s.mRef.getLocals();
-            std::size_t size = locals.getSize(s.mRef.mId);
-            return sol::as_function(
-                [&, index, size](sol::this_state ts) mutable -> sol::optional<std::tuple<std::string_view, double>> {
-                    if (index >= size)
-                        return sol::nullopt;
-                    auto i = index++;
-                    if (i < locals.mShorts.size())
-                        return std::make_tuple<std::string_view, double>(compilerLocals.get('s')[i], locals.mShorts[i]);
-                    i -= locals.mShorts.size();
-                    if (i < locals.mLongs.size())
-                        return std::make_tuple<std::string_view, double>(compilerLocals.get('l')[i], locals.mLongs[i]);
-                    i -= locals.mLongs.size();
-                    if (i < locals.mFloats.size())
-                        return std::make_tuple<std::string_view, double>(compilerLocals.get('f')[i], locals.mFloats[i]);
-                    return sol::nullopt;
-                });
-        };
+        Native::bind(lua, "pauseLocalScript", [context](const GObject& obj, std::optional<GObject> player) -> bool {
+            return setLocalScriptEnabled(context, obj, player, false);
+        });
+        Native::bind(lua, "resumeLocalScript", [context](const GObject& obj, std::optional<GObject> player) -> bool {
+            return setLocalScriptEnabled(context, obj, player, true);
+        });
 
-        using GlobalStore = MWWorld::Store<ESM::Global>;
-        sol::usertype<GlobalStore> globalStoreT = lua.new_usertype<GlobalStore>("ESM3_GlobalStore");
-        const GlobalStore* globalStore = &MWBase::Environment::get().getWorld()->getStore().get<ESM::Global>();
-        globalStoreT[sol::meta_function::to_string] = [](const GlobalStore& store) {
-            return "ESM3_GlobalStore{" + std::to_string(store.getSize()) + " globals}";
-        };
-        globalStoreT[sol::meta_function::length] = [](const GlobalStore& store) { return store.getSize(); };
-        globalStoreT[sol::meta_function::index] = sol::overload(
-            [](const GlobalStore& store, std::string_view globalId) -> sol::optional<float> {
-                auto g = store.search(ESM::RefId::deserializeText(globalId));
-                if (g == nullptr)
-                    return sol::nullopt;
-                return getGlobalVariableValue(globalId);
-            },
-            [](const GlobalStore& store, size_t index) -> sol::optional<float> {
-                if (index < 1 || store.getSize() < index)
-                    return sol::nullopt;
-                auto g = store.at(LuaUtil::fromLuaIndex(index));
-                if (g == nullptr)
-                    return sol::nullopt;
-                std::string globalId = g->mId.serializeText();
-                return getGlobalVariableValue(globalId);
-            });
-        globalStoreT[sol::meta_function::new_index] = sol::overload(
-            [](const GlobalStore& store, std::string_view globalId, float val) -> void {
-                auto g = store.search(ESM::RefId::deserializeText(globalId));
-                if (g == nullptr)
-                    throw std::runtime_error("No variable \"" + std::string(globalId) + "\" in GlobalStore");
-                setGlobalVariableValue(globalId, val);
-            },
-            [](const GlobalStore& store, size_t index, float val) {
-                if (index < 1 || store.getSize() < index)
-                    return;
-                auto g = store.at(LuaUtil::fromLuaIndex(index));
-                if (g == nullptr)
-                    return;
-                std::string globalId = g->mId.serializeText();
-                setGlobalVariableValue(globalId, val);
-            });
-        globalStoreT[sol::meta_function::pairs] = [](const GlobalStore& store) {
-            size_t index = 0;
-            return sol::as_function(
-                [index, &store](sol::this_state ts) mutable -> sol::optional<std::tuple<std::string, float>> {
-                    if (index >= store.getSize())
-                        return sol::nullopt;
-
-                    const ESM::Global* global = store.at(index++);
-                    if (!global)
-                        return sol::nullopt;
-
-                    std::string globalId = global->mId.serializeText();
-                    float value = getGlobalVariableValue(globalId);
-
-                    return std::make_tuple(globalId, value);
-                });
-        };
-        globalStoreT[sol::meta_function::ipairs] = lua["ipairsForArray"].template get<sol::function>();
-        api["getGlobalVariables"] = [globalStore](sol::optional<GObject> player) {
-            if (player.has_value() && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
+        LuaUtil::Binding::setFunction<+[](lua_State* state) -> int {
+            const auto player = Native::read<std::optional<GObject>>(state, 1);
+            if (player && player->ptr() != MWBase::Environment::get().getWorld()->getPlayerPtr())
                 throw std::runtime_error("First argument must either be a player or be missing");
-
-            return globalStore;
-        };
-        return LuaUtil::makeReadOnly(api);
+            LuaUtil::Binding::pushUserdata(state, globalsType, false);
+            return 1;
+        }>(lua, "getGlobalVariables");
+        LuaUtil::wrapReadOnly(lua);
     }
 }

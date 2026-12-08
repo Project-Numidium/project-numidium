@@ -1,13 +1,13 @@
 #ifndef MWLUA_ITEMDATA_H
 #define MWLUA_ITEMDATA_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
     struct Context;
 
-    void addItemDataBindings(sol::table& item, const Context& context);
+    void addItemDataBindings(lua_State* lua, const Context& context);
 
 }
 #endif // MWLUA_ITEMDATA_H

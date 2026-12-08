@@ -1,8 +1,10 @@
 #include "widget.hpp"
-#include "components/lua/utilpackage.hpp"
 #include "components/lua_ui/util.hpp"
 #include "element.hpp"
 #include "resources.hpp"
+#include <components/lua/binding.hpp>
+#include <components/lua/inputevent.hpp>
+#include <components/lua/sharedvalues.hpp>
 
 #include <SDL_events.h>
 #include <components/sdlutil/sdlmappings.hpp>
@@ -29,10 +31,6 @@ namespace LuaUi
         , mLua(nullptr)
         , mWidget(nullptr)
         , mSlot(this)
-        , mLayout(sol::nil)
-        , mProperties(sol::nil)
-        , mTemplateProperties(sol::nil)
-        , mExternal(sol::nil)
         , mParent(nullptr)
         , mTemplateChild(false)
         , mElementRoot(false)
@@ -198,29 +196,32 @@ namespace LuaUi
         return result;
     }
 
-    sol::object WidgetExtension::keyEvent(LuaUtil::LuaView& view, MyGUI::KeyCode code) const
+    void WidgetExtension::pushKeyEvent(lua_State* lua, MyGUI::KeyCode code) const
     {
         auto keySym = SDL_Keysym();
         keySym.sym = SDLUtil::myGuiKeyToSdl(code);
         keySym.scancode = SDL_GetScancodeFromKey(keySym.sym);
         keySym.mod = static_cast<Uint16>(SDL_GetModState());
-        return sol::make_object(view.sol(), keySym);
+        LuaUtil::pushKeyEvent(lua, keySym);
     }
 
-    sol::object WidgetExtension::mouseEvent(
-        LuaUtil::LuaView& view, int left, int top, MyGUI::MouseButton button = MyGUI::MouseButton::None) const
+    void WidgetExtension::pushMouseEvent(lua_State* lua, int left, int top, MyGUI::MouseButton button) const
     {
         glm::vec2 position(static_cast<float>(left), static_cast<float>(top));
         MyGUI::IntPoint absolutePosition = mWidget->getAbsolutePosition();
         glm::vec2 offset
             = position - glm::vec2(static_cast<float>(absolutePosition.left), static_cast<float>(absolutePosition.top));
-        sol::table table = view.newTable();
-        int sdlButton = SDLUtil::myGuiMouseButtonToSdl(button);
-        table["position"] = position;
-        table["offset"] = offset;
-        if (sdlButton != 0) // nil if no button was pressed
-            table["button"] = sdlButton;
-        return table;
+        lua_createtable(lua, 0, 3);
+        const int sdlButton = SDLUtil::myGuiMouseButtonToSdl(button);
+        LuaUtil::pushMathValue(lua, position);
+        lua_setfield(lua, -2, "position");
+        LuaUtil::pushMathValue(lua, offset);
+        lua_setfield(lua, -2, "offset");
+        if (sdlButton != 0)
+        {
+            lua_pushinteger(lua, sdlButton);
+            lua_setfield(lua, -2, "button");
+        }
     }
 
     void WidgetExtension::setChildren(const std::vector<WidgetExtension*>& children)
@@ -316,9 +317,9 @@ namespace LuaUi
         updateChildrenCoord();
     }
 
-    void WidgetExtension::setProperties(const sol::main_object& props)
+    void WidgetExtension::setProperties(LuaUtil::Binding::RegistryRef props)
     {
-        mProperties = props;
+        mProperties = std::move(props);
         updateProperties();
     }
 
@@ -489,11 +490,14 @@ namespace LuaUi
         return widget()->getSize();
     }
 
-    void WidgetExtension::triggerEvent(std::string_view name, sol::object argument) const
+    void WidgetExtension::triggerEvent(std::string_view name, lua_State* lua) const
     {
         auto it = mCallbacks.find(name);
         if (it != mCallbacks.end())
-            it->second.call(argument, mLayout);
+        {
+            mLayout.push(lua);
+            it->second.invoke(lua, 2);
+        }
     }
 
     bool WidgetExtension::collectWarnings(Warnings& warnings, int depth, bool generateWarningStrings) const
@@ -574,84 +578,77 @@ namespace LuaUi
 
     void WidgetExtension::keyPress(MyGUI::Widget*, MyGUI::KeyCode code, MyGUI::Char ch)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            if (code == MyGUI::KeyCode::None)
-            {
-                propagateEvent("textInput", [&](auto w) {
-                    MyGUI::UString uString;
-                    uString.push_back(static_cast<MyGUI::UString::unicode_char>(ch));
-                    return sol::make_object(view.sol(), uString.asUTF8());
-                });
-            }
-            else
-                propagateEvent("keyPress", [&](auto w) { return w->keyEvent(view, code); });
-        });
+        if (code == MyGUI::KeyCode::None)
+        {
+            propagateEvent("textInput", [ch](lua_State* lua, const WidgetExtension*) {
+                MyGUI::UString text;
+                text.push_back(static_cast<MyGUI::UString::unicode_char>(ch));
+                LuaUtil::Binding::pushString(lua, text.asUTF8());
+            });
+        }
+        else
+            propagateEvent(
+                "keyPress", [code](lua_State* lua, const WidgetExtension* widget) { widget->pushKeyEvent(lua, code); });
     }
 
     void WidgetExtension::keyRelease(MyGUI::Widget*, MyGUI::KeyCode code)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("keyRelease", [&](auto w) { return w->keyEvent(view, code); });
-        });
+        propagateEvent(
+            "keyRelease", [code](lua_State* lua, const WidgetExtension* widget) { widget->pushKeyEvent(lua, code); });
     }
 
     void WidgetExtension::mouseMove(MyGUI::Widget*, int left, int top)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("mouseMove", [&](auto w) { return w->mouseEvent(view, left, top); });
-        });
+        propagateEvent("mouseMove",
+            [=](lua_State* lua, const WidgetExtension* widget) { widget->pushMouseEvent(lua, left, top); });
     }
 
     void WidgetExtension::mouseDrag(MyGUI::Widget*, int left, int top, MyGUI::MouseButton button)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("mouseMove", [&](auto w) { return w->mouseEvent(view, left, top, button); });
-        });
+        propagateEvent("mouseMove",
+            [=](lua_State* lua, const WidgetExtension* widget) { widget->pushMouseEvent(lua, left, top, button); });
     }
 
-    void WidgetExtension::mouseClick(MyGUI::Widget* /*widget*/)
+    void WidgetExtension::mouseClick(MyGUI::Widget*)
     {
-        propagateEvent("mouseClick", [](auto) { return sol::nil; });
+        propagateEvent("mouseClick", [](lua_State* lua, const WidgetExtension*) { lua_pushnil(lua); });
     }
 
-    void WidgetExtension::mouseDoubleClick(MyGUI::Widget* /*widget*/)
+    void WidgetExtension::mouseDoubleClick(MyGUI::Widget*)
     {
-        propagateEvent("mouseDoubleClick", [](auto) { return sol::nil; });
+        propagateEvent("mouseDoubleClick", [](lua_State* lua, const WidgetExtension*) { lua_pushnil(lua); });
     }
 
     void WidgetExtension::mousePress(MyGUI::Widget*, int left, int top, MyGUI::MouseButton button)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("mousePress", [&](auto w) { return w->mouseEvent(view, left, top, button); });
-        });
+        propagateEvent("mousePress",
+            [=](lua_State* lua, const WidgetExtension* widget) { widget->pushMouseEvent(lua, left, top, button); });
     }
 
     void WidgetExtension::mouseRelease(MyGUI::Widget*, int left, int top, MyGUI::MouseButton button)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("mouseRelease", [&](auto w) { return w->mouseEvent(view, left, top, button); });
-        });
+        propagateEvent("mouseRelease",
+            [=](lua_State* lua, const WidgetExtension* widget) { widget->pushMouseEvent(lua, left, top, button); });
     }
 
     void WidgetExtension::mouseWheel(MyGUI::Widget*, float left, float top, float x, float y)
     {
-        protectedCall([=, this](LuaUtil::LuaView& view) {
-            propagateEvent("mouseWheel", [&](auto w) {
-                sol::table event = view.newTable();
-                event["position"] = glm::vec2(left, top);
-                event["delta"] = glm::vec2(x, y);
-                return event;
-            });
+        propagateEvent("mouseWheel", [=](lua_State* lua, const WidgetExtension*) {
+            lua_createtable(lua, 0, 2);
+            LuaUtil::pushMathValue(lua, glm::vec2(left, top));
+            lua_setfield(lua, -2, "position");
+            LuaUtil::pushMathValue(lua, glm::vec2(x, y));
+            lua_setfield(lua, -2, "delta");
         });
     }
 
     void WidgetExtension::focusGain(MyGUI::Widget*, MyGUI::Widget*)
     {
-        propagateEvent("focusGain", [](auto) { return sol::nil; });
+        propagateEvent("focusGain", [](lua_State* lua, const WidgetExtension*) { lua_pushnil(lua); });
     }
 
     void WidgetExtension::focusLoss(MyGUI::Widget*, MyGUI::Widget*)
     {
-        propagateEvent("focusLoss", [](auto) { return sol::nil; });
+        propagateEvent("focusLoss", [](lua_State* lua, const WidgetExtension*) { lua_pushnil(lua); });
     }
 }

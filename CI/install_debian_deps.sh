@@ -33,7 +33,7 @@ declare -rA GROUPED_DEPS=(
     libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
     libsdl2-dev libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev
     libunshield-dev libtinyxml-dev libbullet-dev liblz4-dev libpng-dev libjpeg-dev
-    libluajit-5.1-dev librecast-dev libsqlite3-dev ca-certificates libicu-dev
+    librecast-dev libsqlite3-dev ca-certificates libicu-dev
     libyaml-cpp-dev libqt6svg6 libqt6svg6-dev
   "
 
@@ -75,7 +75,6 @@ declare -rA GROUPED_DEPS=(
     libcollada-dom2.5-dp0
     libicu74
     libjpeg8
-    libluajit-5.1-2
     liblz4-1
     libmyguiengine3debian1v5
     libmyguiengine3debian1v5-dbgsym

@@ -1,8 +1,8 @@
+#include "../nativefunction.hpp"
 #include "types.hpp"
 
 #include "../stats.hpp"
 #include "actor.hpp"
-#include "modelproperty.hpp"
 
 #include <components/esm3/loadcrea.hpp>
 #include <components/lua/luastate.hpp>
@@ -12,163 +12,102 @@
 
 namespace
 {
-    ESM::Creature tableToCreature(const sol::table& rec)
+    ESM::Creature tableToCreature(lua_State* lua, int index)
     {
-        ESM::Creature crea;
-        auto setCreatureFlag = [&](std::string_view key, int flag) {
-            if (rec[key] == sol::nil)
-                return;
-
-            bool value = rec[key];
-            if (value)
-                crea.mFlags |= flag;
-            else
-                crea.mFlags &= ~flag;
-        };
-
-        // Start from template if provided
-        if (rec["template"] != sol::nil)
-            crea = LuaUtil::cast<ESM::Creature>(rec["template"]);
-        else
-            crea.blank();
-
-        // Basic fields
-        if (rec["name"] != sol::nil)
-            crea.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            crea.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["mwscript"] != sol::nil)
-            crea.mScript = ESM::RefId::deserializeText(rec["mwscript"].get<std::string_view>());
-        if (rec["baseCreature"] != sol::nil)
-            crea.mOriginal = ESM::RefId::deserializeText(rec["baseCreature"].get<std::string_view>());
-
-        if (rec["soulValue"] != sol::nil)
-            crea.mData.mSoul = rec["soulValue"].get<int>();
-        if (rec["type"] != sol::nil)
-            crea.mData.mType = rec["type"].get<int>();
-        if (rec["baseGold"] != sol::nil)
-            crea.mData.mGold = rec["baseGold"].get<int>();
-        if (rec["combatSkill"] != sol::nil)
-            crea.mData.mCombat = rec["combatSkill"].get<int>();
-        if (rec["magicSkill"] != sol::nil)
-            crea.mData.mMagic = rec["magicSkill"].get<int>();
-        if (rec["stealthSkill"] != sol::nil)
-            crea.mData.mStealth = rec["stealthSkill"].get<int>();
-
-        if (rec["attack"] != sol::nil)
-        {
-            const sol::table atk = rec["attack"];
-            for (int i = 0; i < 6; ++i)
+        const MWLua::Types::DraftTable rec(lua, index);
+        auto creature = rec.fromTemplate<ESM::Creature, false>();
+        rec.assign("name", creature.mName);
+        rec.model(creature.mModel);
+        rec.assign("mwscript", creature.mScript);
+        rec.assign("baseCreature", creature.mOriginal);
+        rec.assign("soulValue", creature.mData.mSoul);
+        rec.assign("type", creature.mData.mType);
+        rec.assign("baseGold", creature.mData.mGold);
+        rec.assign("combatSkill", creature.mData.mCombat);
+        rec.assign("magicSkill", creature.mData.mMagic);
+        rec.assign("stealthSkill", creature.mData.mStealth);
+        rec.withField("attack", [&](lua_State* state, int field) {
+            if (!lua_istable(state, field))
+                throw std::runtime_error("Expected a table of attack values");
+            int slot = 1;
+            for (auto& attack : creature.mData.mAttack)
             {
-                sol::object v = atk[i + 1];
-                if (v != sol::nil)
-                    crea.mData.mAttack[i] = v.as<int>();
+                lua_pushinteger(state, slot++);
+                lua_gettable(state, field);
+                if (!lua_isnil(state, -1))
+                    attack = LuaUtil::Binding::checkInteger(state, -1);
+                lua_pop(state, 1);
             }
-        }
-        setCreatureFlag("canFly", ESM::Creature::Flies);
-        setCreatureFlag("canSwim", ESM::Creature::Swims);
-        setCreatureFlag("canUseWeapons", ESM::Creature::Weapon);
-        setCreatureFlag("canWalk", ESM::Creature::Walks);
-        setCreatureFlag("isBiped", ESM::Creature::Bipedal);
-        setCreatureFlag("isEssential", ESM::Creature::Essential);
-        setCreatureFlag("isRespawning", ESM::Creature::Respawn);
-
-        if (rec["isPersistent"] != sol::nil)
-        {
-            bool persistent = rec["isPersistent"];
-            if (persistent)
-                crea.mRecordFlags |= ESM::FLAG_Persistent;
-            else
-                crea.mRecordFlags &= ~ESM::FLAG_Persistent;
-        }
-
-        if (rec["bloodType"] != sol::nil)
-            crea.mBloodType = rec["bloodType"].get<int>();
-
-        if (rec["servicesOffered"] != sol::nil)
-        {
-            const sol::table services = rec["servicesOffered"];
-            int flags = 0;
-            for (const auto& [mask, key] : MWLua::ServiceNames)
-            {
-                sol::object value = services[key];
-                if (value != sol::nil && value.as<bool>())
-                    flags |= mask;
-            }
-            crea.mAiData.mServices = flags;
-        }
-
-        return crea;
+        });
+        rec.flag("canFly", creature.mFlags, ESM::Creature::Flies);
+        rec.flag("canSwim", creature.mFlags, ESM::Creature::Swims);
+        rec.flag("canUseWeapons", creature.mFlags, ESM::Creature::Weapon);
+        rec.flag("canWalk", creature.mFlags, ESM::Creature::Walks);
+        rec.flag("isBiped", creature.mFlags, ESM::Creature::Bipedal);
+        rec.flag("isEssential", creature.mFlags, ESM::Creature::Essential);
+        rec.flag("isRespawning", creature.mFlags, ESM::Creature::Respawn);
+        rec.flag("isPersistent", creature.mRecordFlags, ESM::FLAG_Persistent);
+        rec.assign("bloodType", creature.mBloodType);
+        rec.withField("servicesOffered",
+            [&](lua_State* state, int field) { creature.mAiData.mServices = MWLua::readActorServices(state, field); });
+        return creature;
     }
-}
-
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Creature> : std::false_type
-    {
-    };
 }
 
 namespace MWLua
 {
-    void addCreatureBindings(sol::table creature, const Context& context)
+    void addCreatureBindings(lua_State* lua, const Context&)
     {
-        sol::state_view lua = context.sol();
-        creature["TYPE"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, int>(lua,
+        Native::constants<int>(lua, "TYPE",
             {
                 { "Creatures", ESM::Creature::Creatures },
                 { "Daedra", ESM::Creature::Daedra },
                 { "Undead", ESM::Creature::Undead },
                 { "Humanoid", ESM::Creature::Humanoid },
-            }));
-        creature["createRecordDraft"] = tableToCreature;
+            });
+        Types::addDraftFunction<tableToCreature>(lua);
 
-        addRecordFunctionBinding<ESM::Creature>(creature, context);
+        addRecordFunctionBinding<ESM::Creature>(lua);
 
-        sol::usertype<ESM::Creature> record = lua.new_usertype<ESM::Creature>("ESM3_Creature");
-        record[sol::meta_function::to_string]
-            = [](const ESM::Creature& rec) { return "ESM3_Creature[" + rec.mId.toDebugString() + "]"; };
-        record["id"]
-            = sol::readonly_property([](const ESM::Creature& rec) -> std::string { return rec.mId.serializeText(); });
-        record["name"] = sol::readonly_property([](const ESM::Creature& rec) -> std::string { return rec.mName; });
-        addModelProperty(record);
-        record["mwscript"] = sol::readonly_property([](const ESM::Creature& rec) -> ESM::RefId { return rec.mScript; });
-        record["baseCreature"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> std::string { return rec.mOriginal.serializeText(); });
-        record["soulValue"] = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mSoul; });
-        record["type"] = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mType; });
-        record["baseGold"] = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mGold; });
-        record["combatSkill"]
-            = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mCombat; });
-        record["magicSkill"] = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mMagic; });
-        record["stealthSkill"]
-            = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mData.mStealth; });
-        record["attack"] = sol::readonly_property([lua = lua.lua_state()](const ESM::Creature& rec) -> sol::table {
-            sol::table res(lua, sol::create);
+        Types::RecordFields<ESM::Creature, false> record(lua, "ESM3_Creature");
+        record.idProperty(true);
+        record.property<[](const ESM::Creature& rec) -> std::string { return rec.mName; }>("name");
+        record.model();
+        record.property<[](const ESM::Creature& rec) -> ESM::RefId { return rec.mScript; }>("mwscript");
+        record.property<[](const ESM::Creature& rec) -> std::string { return rec.mOriginal.serializeText(); }>(
+            "baseCreature");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mSoul; }>("soulValue");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mType; }>("type");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mGold; }>("baseGold");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mCombat; }>("combatSkill");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mMagic; }>("magicSkill");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mData.mStealth; }>("stealthSkill");
+        record.stackProperty<[](lua_State* state, const RecordValue<ESM::Creature>& value) {
+            lua_createtable(state, 6, 0);
             int index = 1;
-            for (auto attack : rec.mData.mAttack)
-                res[index++] = attack;
-            return LuaUtil::makeReadOnly(res);
-        });
-        record["canFly"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Flies; });
-        record["canSwim"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Swims; });
-        record["canUseWeapons"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Weapon; });
-        record["canWalk"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Walks; });
-        record["isBiped"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Bipedal; });
-        record["isEssential"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Essential; });
-        record["isRespawning"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Respawn; });
-        record["isPersistent"] = sol::readonly_property(
-            [](const ESM::Creature& rec) -> bool { return rec.mRecordFlags & ESM::FLAG_Persistent; });
-        record["bloodType"] = sol::readonly_property([](const ESM::Creature& rec) -> int { return rec.mBloodType; });
+            for (const int attack : value.mRecord->mData.mAttack)
+            {
+                lua_pushinteger(state, attack);
+                lua_rawseti(state, -2, index++);
+            }
+            LuaUtil::wrapReadOnly(state);
+        }>("attack");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Flies; }>("canFly");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Swims; }>("canSwim");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Weapon; }>(
+            "canUseWeapons");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Walks; }>("canWalk");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Bipedal; }>(
+            "isBiped");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Essential; }>(
+            "isEssential");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mFlags & ESM::Creature::Respawn; }>(
+            "isRespawning");
+        record.property<[](const ESM::Creature& rec) -> bool { return rec.mRecordFlags & ESM::FLAG_Persistent; }>(
+            "isPersistent");
+        record.property<[](const ESM::Creature& rec) -> int { return rec.mBloodType; }>("bloodType");
 
-        addActorServicesBindings<ESM::Creature>(record, context);
+        addActorServicesBindings(record);
+        record.finish();
     }
 }

@@ -1,7 +1,7 @@
 #ifndef MWLUA_WEATHERBINDINGS_H
 #define MWLUA_WEATHERBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 #include "contentbindings.hpp"
 
@@ -25,11 +25,11 @@ namespace MWLua
 
     struct Context;
 
-    sol::table initCoreWeatherBindings(const Context&);
+    void pushCoreWeatherBindings(lua_State* lua);
 
-    MWWorld::Weather tableToWeather(const sol::table&);
+    MWWorld::Weather tableToWeather(lua_State* lua, int index);
 
-    void addMutableWeatherType(sol::state_view& lua);
+    void addMutableWeatherType(lua_State* lua);
 }
 
 #endif // MWLUA_WEATHERBINDINGS_H

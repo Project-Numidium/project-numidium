@@ -1,11 +1,8 @@
 #include "landbindings.hpp"
+#include "nativefunction.hpp"
 
 #include <span>
 #include <string>
-
-#include <sol/object.hpp>
-#include <sol/table.hpp>
-#include <sol/variadic_results.hpp>
 
 #include <components/esm/refid.hpp>
 #include <components/esm/util.hpp>
@@ -49,18 +46,19 @@ namespace
         return { tex, plugin };
     }
 
-    const ESM::RefId worldspaceAt(sol::object cellOrId)
+    const ESM::RefId worldspaceAt(lua_State* lua, int index)
     {
         const MWWorld::Cell* cell = nullptr;
-        if (cellOrId.is<MWLua::GCell>())
-            cell = cellOrId.as<MWLua::GCell>().mStore->getCell();
-        else if (cellOrId.is<MWLua::LCell>())
-            cell = cellOrId.as<MWLua::LCell>().mStore->getCell();
-        else if (cellOrId.is<std::string_view>() && !cellOrId.as<std::string_view>().empty())
-            cell = MWBase::Environment::get()
-                       .getWorldModel()
-                       ->getCell(ESM::RefId::deserializeText(cellOrId.as<std::string_view>()))
-                       .getCell();
+        if (const auto* global = MWLua::readGlobalCell(lua, index))
+            cell = global->mStore->getCell();
+        else if (const auto* local = MWLua::readLocalCell(lua, index))
+            cell = local->mStore->getCell();
+        else if (lua_type(lua, index) == LUA_TSTRING)
+        {
+            const auto id = LuaUtil::Binding::checkString(lua, index);
+            if (!id.empty())
+                cell = MWBase::Environment::get().getWorldModel()->getCell(ESM::RefId::deserializeText(id)).getCell();
+        }
         if (cell == nullptr)
             throw std::runtime_error("Invalid cell");
         else if (!cell->isExterior())
@@ -72,25 +70,27 @@ namespace
 
 namespace MWLua
 {
-    sol::table initCoreLandBindings(const Context& context)
+    void pushCoreLandBindings(lua_State* lua)
     {
-        sol::state_view lua = context.sol();
-        sol::table landApi(lua, sol::create);
+        using namespace LuaUtil::Binding;
+        lua_newtable(lua);
 
-        landApi["getHeightAt"] = [](const glm::vec3& pos, sol::object cellOrId) {
-            ESM::RefId worldspace = worldspaceAt(cellOrId);
-            return MWBase::Environment::get().getWorld()->getTerrainHeightAt(Misc::Convert::toOsg(pos), worldspace);
-        };
+        setFunction<+[](lua_State* state) -> int {
+            const auto pos = Native::read<glm::vec3>(state, 1);
+            const auto worldspace = worldspaceAt(state, 2);
+            lua_pushnumber(state,
+                MWBase::Environment::get().getWorld()->getTerrainHeightAt(Misc::Convert::toOsg(pos), worldspace));
+            return 1;
+        }>(lua, "getHeightAt");
 
-        landApi["getTextureAt"] = [lua = lua](const glm::vec3& posIn, sol::object cellOrId) {
-            const osg::Vec3f pos = Misc::Convert::toOsg(posIn);
-            sol::variadic_results values;
+        setFunction<+[](lua_State* state) -> int {
+            const auto pos = Misc::Convert::toOsg(Native::read<glm::vec3>(state, 1));
             const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
             const MWWorld::Store<ESM::Land>& landStore = store.get<ESM::Land>();
-            ESM::RefId worldspace = worldspaceAt(cellOrId);
+            ESM::RefId worldspace = worldspaceAt(state, 2);
 
             if (worldspace != ESM::Cell::sDefaultWorldspaceId)
-                return values;
+                return 0;
 
             const int cellSize = ESM::getCellSize(worldspace);
             const float offset = (cellSize / ESM::LandRecordData::sLandTextureSize) * 0.25f;
@@ -110,28 +110,29 @@ namespace MWLua
             // If we fail to preload land data, return, we need to be able to get *any* land to know how to correct
             // the position used to sample terrain
             if (landData == nullptr)
-                return values;
+                return 0;
 
             const ESMTerrain::UniqueTextureId textureId
                 = getTextureAt(landData->mTextures, land->getPlugin(), correctedPos, static_cast<float>(cellSize));
 
             // Need to check for 0, 0 so that we can safely subtract 1 later, as per documentation on UniqueTextureId
             if (textureId.first == 0)
-                return values;
+                return 0;
 
             const ESM::Path* const texturePath
                 = store.get<ESM::LandTexture>().search(textureId.first - 1, textureId.second);
             if (texturePath == nullptr)
-                return values;
+                return 0;
 
-            values.push_back(sol::make_object<std::string>(lua, texturePath->getOriginal()));
-            const std::vector<std::string>& contentList = MWBase::Environment::get().getWorld()->getContentFiles();
+            pushString(state, texturePath->getOriginal());
+            const auto& contentList = MWBase::Environment::get().getWorld()->getContentFiles();
             if (textureId.second >= 0 && static_cast<size_t>(textureId.second) < contentList.size())
-                values.push_back(sol::make_object<std::string>(lua, contentList[textureId.second]));
-
-            return values;
-        };
-
-        return LuaUtil::makeReadOnly(landApi);
+            {
+                pushString(state, contentList[textureId.second]);
+                return 2;
+            }
+            return 1;
+        }>(lua, "getTextureAt");
+        LuaUtil::wrapReadOnly(lua);
     }
 }

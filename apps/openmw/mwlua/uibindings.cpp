@@ -6,7 +6,8 @@
 
 #include <glm/vec2.hpp>
 
-#include <components/lua/util.hpp>
+#include <components/lua/readonly.hpp>
+#include <components/lua/sharedvalues.hpp>
 #include <components/lua_ui/alignment.hpp>
 #include <components/lua_ui/content.hpp>
 #include <components/lua_ui/element.hpp>
@@ -34,18 +35,11 @@
 
 #include <format>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<LuaUi::Layer> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
+        using namespace LuaUtil::Binding;
         constexpr int sMaxCursorSize = 128;
 
         const std::unordered_map<MWGui::GuiMode, std::string_view> modeToName{
@@ -89,98 +83,296 @@ namespace MWLua
                 res[name] = mode;
             return res;
         }();
-    }
 
-    sol::table registerUiApi(const Context& context)
-    {
-        sol::state_view lua = context.sol();
-        bool menu = context.mType == Context::Menu;
+        constexpr char layerType[] = "OpenMW.Ui.Layer";
 
-        MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
-
-        sol::table api(lua, sol::create);
-        api["CursorMode"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWBase::CursorMode>(lua,
-                { { "CONFINED", MWBase::CursorMode::Confined }, { "FREE", MWBase::CursorMode::Free },
-                    { "LOCKED", MWBase::CursorMode::Locked } }));
-        api["setCursorMode"] = [luaManager = context.mLuaManager](MWBase::CursorMode mode) {
-            luaManager->addAction([mode] { MWBase::Environment::get().getInputManager()->setCursorMode(mode); });
-        };
-        api["getCursorMode"] = []() { return MWBase::Environment::get().getInputManager()->getCursorMode(); };
-        api["setCursorPosition"] = [luaManager = context.mLuaManager](const Misc::FiniteVec2f& position) {
-            luaManager->addAction([position = Misc::Convert::toOsg(glm::vec2(position))] {
-                MWBase::Environment::get().getInputManager()->setCursorPosition(position);
-            });
-        };
-        api["getCursorPosition"] = []() -> glm::vec2 {
-            return Misc::Convert::toGlm(MWBase::Environment::get().getInputManager()->getCursorPosition());
-        };
-        api["setCursorVisible"] = [luaManager = context.mLuaManager](bool visible) {
-            luaManager->addAction(
-                [visible] { MWBase::Environment::get().getWindowManager()->setCursorVisible(visible); });
-        };
-        api["getCursorVisible"] = [windowManager]() { return windowManager->getCursorVisible(); };
-        api["_setHudVisibility"] = [luaManager = context.mLuaManager](bool state) {
-            luaManager->addAction([state] { MWBase::Environment::get().getWindowManager()->setHudVisibility(state); });
-        };
-        api["_isHudVisible"] = []() -> bool { return MWBase::Environment::get().getWindowManager()->isHudVisible(); };
-        api["_getDefaultFontSize"] = []() -> int { return Settings::gui().mFontSize; };
-        api["showMessage"]
-            = [luaManager = context.mLuaManager](std::string_view message, const sol::optional<sol::table>& options) {
-                  MWGui::ShowInDialogueMode mode = MWGui::ShowInDialogueMode_IfPossible;
-                  if (options.has_value())
-                  {
-                      auto showInDialogue = options->get<sol::optional<bool>>("showInDialogue");
-                      if (showInDialogue.has_value())
-                      {
-                          if (*showInDialogue)
-                              mode = MWGui::ShowInDialogueMode_Only;
-                          else
-                              mode = MWGui::ShowInDialogueMode_Never;
-                      }
-                  }
-                  luaManager->addUIMessage(message, mode);
-              };
-
-        api["_showInteractiveMessage"] = [windowManager](std::string_view message, sol::optional<sol::table>) {
-            windowManager->interactiveMessageBox(message, { "#{Interface:OK}" });
-        };
-        api["CONSOLE_COLOR"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string, Misc::Color>(lua,
+        template <bool After>
+        int insertLayer(lua_State* lua)
+        {
+            using LuaUtil::Binding::checkString;
+            auto& manager = *static_cast<LuaManager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            std::string reference(checkString(lua, 1));
+            std::string name(checkString(lua, 2));
+            LuaUi::Layer::Options options{ true };
+            if (lua_istable(lua, 3))
             {
-                { "Default", Misc::Color::fromHex(MWBase::WindowManager::sConsoleColor_Default.substr(1)) },
-                { "Error", Misc::Color::fromHex(MWBase::WindowManager::sConsoleColor_Error.substr(1)) },
-                { "Success", Misc::Color::fromHex(MWBase::WindowManager::sConsoleColor_Success.substr(1)) },
-                { "Info", Misc::Color::fromHex(MWBase::WindowManager::sConsoleColor_Info.substr(1)) },
-            }));
-        api["printToConsole"] = [luaManager = context.mLuaManager](std::string_view message, const Misc::Color& color) {
-            luaManager->addInGameConsoleMessage(std::format("{}\n", message), color);
-        };
-        api["setConsoleMode"] = [luaManager = context.mLuaManager, windowManager](std::string_view mode) {
-            luaManager->addAction([mode = std::string(mode), windowManager] { windowManager->setConsoleMode(mode); });
-        };
-        api["getConsoleMode"] = [windowManager]() -> std::string_view { return windowManager->getConsoleMode(); };
-        api["setConsoleSelectedObject"] = [luaManager = context.mLuaManager, windowManager](const sol::object& obj) {
-            if (obj == sol::nil)
-                luaManager->addAction([windowManager] { windowManager->setConsoleSelectedObject(MWWorld::Ptr()); });
-            else
-            {
-                if (!obj.is<LObject>())
-                    throw std::runtime_error("Game object expected");
-                luaManager->addAction(
-                    [windowManager, obj = obj.as<LObject>()] { windowManager->setConsoleSelectedObject(obj.ptr()); });
+                lua_getfield(lua, 3, "interactive");
+                if (!lua_isnil(lua, -1))
+                {
+                    if (!lua_isboolean(lua, -1))
+                        throw std::runtime_error("Layer option 'interactive' must be a boolean");
+                    options.mInteractive = lua_toboolean(lua, -1);
+                }
             }
-        };
-        api["content"] = LuaUi::loadContentConstructor(context.mLua);
+            manager.addAction(
+                [reference = std::move(reference), name = std::move(name), options] {
+                    const std::size_t index = LuaUi::Layer::indexOf(reference);
+                    if (index == LuaUi::Layer::count())
+                        throw std::logic_error(std::format(
+                            "Couldn't insert {} non-existent layer {}", After ? "after" : "before", reference));
+                    LuaUi::Layer::insert(index + After, name, options);
+                },
+                After ? "Insert after UI layer" : "Insert before UI layer");
+            return 0;
+        }
 
-        api["create"]
-            = [luaManager = context.mLuaManager, menu](const sol::table& layout, sol::optional<sol::table> options) {
-                  auto element = LuaUi::Element::make(layout, menu, options, luaManager->uiResourceManager());
-                  luaManager->addAction([element] { element->create(); }, "Create UI");
-                  return element;
-              };
+        LuaUi::Layer& readLayer(lua_State* lua)
+        {
+            return *static_cast<LuaUi::Layer*>(luaL_checkudata(lua, 1, layerType));
+        }
 
-        api["getElements"] = [menu](sol::this_state thisState, sol::optional<std::string_view> layer) {
-            sol::table res(thisState, sol::create);
+        int layerIterator(lua_State* lua)
+        {
+            const auto index = LuaUtil::Binding::checkNumber(lua, 2);
+            if (index < 0 || std::trunc(index) != index || index >= static_cast<lua_Number>(LuaUi::Layer::count()))
+            {
+                lua_pushnil(lua);
+                return 1;
+            }
+            lua_pushnumber(lua, index + 1);
+            LuaUtil::Binding::pushUserdata(lua, layerType, LuaUi::Layer(static_cast<std::size_t>(index)));
+            return 2;
+        }
+
+        int layerPairs(lua_State* lua)
+        {
+            LuaUtil::Binding::pushFunction<layerIterator>(lua);
+            lua_pushvalue(lua, 1);
+            lua_pushinteger(lua, 0);
+            return 3;
+        }
+
+        void pushLayers(lua_State* lua, LuaManager& manager)
+        {
+            using namespace LuaUtil::Binding;
+            if (luaL_newmetatable(lua, layerType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& layer = readLayer(state);
+                    pushString(state, std::format("UiLayer({})", layer.name()));
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    auto& layer = readLayer(state);
+                    const auto key = checkString(state, 2);
+                    if (key == "name")
+                        pushString(state, layer.name());
+                    else if (key == "size")
+                        LuaUtil::pushMathValue(state, layer.size());
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+            }
+            lua_pop(lua, 1);
+
+            lua_createtable(lua, 0, 3);
+            setFunction<+[](lua_State* state) -> int {
+                const auto index = LuaUi::Layer::indexOf(checkString(state, 1));
+                if (index == LuaUi::Layer::count())
+                    lua_pushnil(state);
+                else
+                    lua_pushnumber(state, static_cast<lua_Number>(index + 1));
+                return 1;
+            }>(lua, "indexOf");
+            lua_pushlightuserdata(lua, &manager);
+            setFunction<insertLayer<true>>(lua, "insertAfter", 1);
+            lua_pushlightuserdata(lua, &manager);
+            setFunction<insertLayer<false>>(lua, "insertBefore", 1);
+            LuaUtil::wrapReadOnly(lua);
+            lua_getmetatable(lua, -1);
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushnumber(state, static_cast<lua_Number>(LuaUi::Layer::count()));
+                return 1;
+            }>(lua, "__len");
+            lua_getfield(lua, -1, "t");
+            setFunction<+[](lua_State* state) -> int {
+                if (lua_type(state, 2) == LUA_TNUMBER)
+                {
+                    const auto index = lua_tonumber(state, 2);
+                    if (index < 1 || std::trunc(index) != index
+                        || index > static_cast<lua_Number>(LuaUi::Layer::count()))
+                        throw std::logic_error("Invalid layer index");
+                    pushUserdata(state, layerType, LuaUi::Layer(static_cast<std::size_t>(index) - 1));
+                }
+                else
+                {
+                    lua_pushvalue(state, 2);
+                    lua_rawget(state, lua_upvalueindex(1));
+                }
+                return 1;
+            }>(lua, "__index", 1);
+            setFunction<layerPairs>(lua, "__pairs");
+            setFunction<layerPairs>(lua, "__ipairs");
+            lua_pop(lua, 1);
+        }
+
+        LuaManager& manager(lua_State* lua)
+        {
+            return *static_cast<LuaManager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        bool isMenu(lua_State* lua)
+        {
+            return lua_toboolean(lua, lua_upvalueindex(2));
+        }
+
+        MWBase::WindowManager& windows()
+        {
+            return *MWBase::Environment::get().getWindowManager();
+        }
+
+        template <int (*Function)(lua_State*)>
+        void uiFunction(lua_State* lua, const Context& context, const char* name)
+        {
+            lua_pushlightuserdata(lua, context.mLuaManager);
+            lua_pushboolean(lua, context.mType == Context::Menu);
+            setFunction<Function>(lua, name, 2);
+        }
+
+        template <class T>
+        std::optional<T> readOption(lua_State* lua, const char* name)
+        {
+            StackGuard stack(lua);
+            LuaUi::pushField(lua, 1, name);
+            return LuaUi::readValue<T>(lua, -1);
+        }
+
+        void requireTable(lua_State* lua, int index)
+        {
+            if (!lua_istable(lua, index))
+                throw std::runtime_error("Expected a table");
+        }
+
+        std::shared_ptr<LuaUi::Element> checkElement(lua_State* lua)
+        {
+            auto element = LuaUi::readElement(lua, 1);
+            if (!element)
+                throw std::runtime_error("Expected a UI Element");
+            return element;
+        }
+
+        void registerElement(lua_State* lua, const Context& context)
+        {
+            if (luaL_newmetatable(lua, LuaUi::elementType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto element = checkElement(state);
+                    pushString(state, element->mLayer.empty() ? "UiElement" : "UiElement[" + element->mLayer + "]");
+                    return 1;
+                }>(lua, "__tostring");
+                lua_createtable(lua, 0, 3);
+                lua_createtable(lua, 0, 1);
+                lua_pushliteral(lua, "LuaUi::Element");
+                lua_setfield(lua, -2, "name");
+                lua_setfield(lua, -2, "__type");
+                uiFunction<+[](lua_State* state) -> int {
+                    const auto element = checkElement(state);
+                    if (element->mState == LuaUi::Element::Created)
+                    {
+                        manager(state).addAction([element] { element->update(); }, "Update UI");
+                        element->mState = LuaUi::Element::Update;
+                    }
+                    return 0;
+                }>(lua, context, "update");
+                uiFunction<+[](lua_State* state) -> int {
+                    const auto element = checkElement(state);
+                    if (element->mState != LuaUi::Element::Destroyed)
+                    {
+                        manager(state).addAction([element] { LuaUi::Element::erase(element.get()); }, "Destroy UI");
+                        element->mState = LuaUi::Element::Destroy;
+                    }
+                    return 0;
+                }>(lua, context, "destroy");
+                setFunction<+[](lua_State* state) -> int {
+                    if (lua_type(state, 2) == LUA_TSTRING && checkString(state, 2) == "layout")
+                        checkElement(state)->mLayout.push(state);
+                    else
+                    {
+                        lua_pushvalue(state, 2);
+                        lua_rawget(state, lua_upvalueindex(1));
+                    }
+                    return 1;
+                }>(lua, "__index", 1);
+                setFunction<+[](lua_State* state) -> int {
+                    if (checkString(state, 2) != "layout")
+                        throw std::runtime_error("Invalid UI Element property");
+                    requireTable(state, 3);
+                    checkElement(state)->mLayout = RegistryRef(state, 3);
+                    return 0;
+                }>(lua, "__newindex");
+            }
+            lua_pop(lua, 1);
+        }
+
+        void registerResources(lua_State* lua)
+        {
+            if (luaL_newmetatable(lua, LuaUi::textureType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& texture = **static_cast<std::shared_ptr<LuaUi::TextureResource>*>(
+                        luaL_checkudata(state, 1, LuaUi::textureType));
+                    pushString(state, std::format("TextureResource[{}]", texture.mPath.value()));
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& texture = **static_cast<std::shared_ptr<LuaUi::TextureResource>*>(
+                        luaL_checkudata(state, 1, LuaUi::textureType));
+                    const auto key = checkString(state, 2);
+                    if (key == "path")
+                        pushString(state, texture.mPath.view());
+                    else if (key == "offset")
+                        LuaUtil::pushMathValue(state, texture.mOffset);
+                    else if (key == "size")
+                        LuaUtil::pushMathValue(state, texture.mSize);
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+            }
+            lua_pop(lua, 1);
+
+            if (luaL_newmetatable(lua, LuaUi::cursorType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& cursor = **static_cast<std::shared_ptr<LuaUi::CursorResource>*>(
+                        luaL_checkudata(state, 1, LuaUi::cursorType));
+                    pushString(state, "CursorResource[" + cursor.mName + "]");
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    const auto left = LuaUi::readResource<LuaUi::CursorResource>(state, 1, LuaUi::cursorType);
+                    const auto right = LuaUi::readResource<LuaUi::CursorResource>(state, 2, LuaUi::cursorType);
+                    lua_pushboolean(state, left && right && *left == *right);
+                    return 1;
+                }>(lua, "__eq");
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& cursor = **static_cast<std::shared_ptr<LuaUi::CursorResource>*>(
+                        luaL_checkudata(state, 1, LuaUi::cursorType));
+                    const auto key = checkString(state, 2);
+                    if (key == "name")
+                        pushString(state, cursor.mName);
+                    else if (key == "path")
+                        pushString(state, cursor.mPath.view());
+                    else if (key == "size")
+                        LuaUtil::pushMathValue(state, cursor.mSize);
+                    else if (key == "hotspot")
+                        LuaUtil::pushMathValue(state, cursor.mHotspot);
+                    else if (key == "rotation")
+                        lua_pushnumber(state, cursor.mRotation);
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+            }
+            lua_pop(lua, 1);
+        }
+
+        int getElements(lua_State* state)
+        {
+            const bool menu = isMenu(state);
+            const auto layer = lua_isnoneornil(state, 1) ? std::nullopt : std::optional(checkString(state, 1));
+            lua_newtable(state);
             std::unordered_map<MyGUI::ILayerNode*, std::vector<std::shared_ptr<LuaUi::Element>>> elementsByLayerNode;
             LuaUi::Element::forEachShared(menu, [&](const std::shared_ptr<LuaUi::Element>& element) {
                 if ((element->mState != LuaUi::Element::Created && element->mState != LuaUi::Element::Update)
@@ -190,7 +382,7 @@ namespace MWLua
                 MyGUI::ILayer* elementLayer = nullptr;
                 MyGUI::ILayerNode* layerNode = nullptr;
                 for (LuaUi::WidgetExtension* ext = element->mRoot; ext != nullptr && elementLayer == nullptr;
-                     ext = ext->getParent())
+                    ext = ext->getParent())
                 {
                     elementLayer = ext->widget()->getLayer();
                     layerNode = ext->widget()->getLayerNode();
@@ -213,7 +405,10 @@ namespace MWLua
                     if (it == elementsByLayerNode.end())
                         continue;
                     for (std::shared_ptr<LuaUi::Element>& element : it->second)
-                        res[index++] = std::move(element);
+                    {
+                        LuaUi::pushElement(state, std::move(element));
+                        lua_rawseti(state, -2, static_cast<int>(index++));
+                    }
                     elementsByLayerNode.erase(it);
                 }
             };
@@ -230,129 +425,35 @@ namespace MWLua
             // rather than omitting them, but their render order is no longer available
             for (auto& [_, elements] : elementsByLayerNode)
                 for (std::shared_ptr<LuaUi::Element>& element : elements)
-                    res[index++] = std::move(element);
-            return res;
-        };
+                {
+                    LuaUi::pushElement(state, std::move(element));
+                    lua_rawseti(state, -2, static_cast<int>(index++));
+                }
 
-        api["updateAll"] = [luaManager = context.mLuaManager, menu]() {
-            LuaUi::Element::forEach(menu, [](LuaUi::Element* e) {
-                if (e->mState == LuaUi::Element::Created)
-                    e->mState = LuaUi::Element::Update;
-            });
-            luaManager->addAction([menu]() { LuaUi::Element::forEach(menu, [](LuaUi::Element* e) { e->update(); }); },
-                "Update all menu UI elements");
-        };
-        api["_getMenuTransparency"] = []() -> float { return Settings::gui().mMenuTransparency; };
-
-        sol::table layersTable(lua, sol::create);
-        layersTable["indexOf"] = [](std::string_view name) -> sol::optional<size_t> {
-            size_t index = LuaUi::Layer::indexOf(name);
-            if (index == LuaUi::Layer::count())
-                return sol::nullopt;
-            else
-                return LuaUtil::toLuaIndex(index);
-        };
-        layersTable["insertAfter"] = [context](std::string afterName, std::string name, const sol::object& opt) {
-            LuaUi::Layer::Options options;
-            options.mInteractive = LuaUtil::getValueOrDefault(LuaUtil::getFieldOrNil(opt, "interactive"), true);
-            context.mLuaManager->addAction(
-                [afterName = std::move(afterName), name = std::move(name), options]() {
-                    size_t index = LuaUi::Layer::indexOf(afterName);
-                    if (index == LuaUi::Layer::count())
-                        throw std::logic_error(std::format("Couldn't insert after non-existent layer {}", afterName));
-                    LuaUi::Layer::insert(index + 1, name, options);
-                },
-                "Insert after UI layer");
-        };
-        layersTable["insertBefore"] = [context](std::string beforeName, std::string name, const sol::object& opt) {
-            LuaUi::Layer::Options options;
-            options.mInteractive = LuaUtil::getValueOrDefault(LuaUtil::getFieldOrNil(opt, "interactive"), true);
-            context.mLuaManager->addAction(
-                [beforeName = std::move(beforeName), name = std::move(name), options]() {
-                    size_t index = LuaUi::Layer::indexOf(beforeName);
-                    if (index == LuaUi::Layer::count())
-                        throw std::logic_error(std::format("Couldn't insert before non-existent layer {}", beforeName));
-                    LuaUi::Layer::insert(index, name, options);
-                },
-                "Insert before UI layer");
-        };
-        sol::table layers = LuaUtil::makeReadOnly(layersTable);
-        sol::table layersMeta = layers[sol::metatable_key];
-        layersMeta[sol::meta_function::length] = []() { return LuaUi::Layer::count(); };
-        layersMeta[sol::meta_function::index] = sol::overload(
-            [](const sol::object& self, size_t index) {
-                index = LuaUtil::fromLuaIndex(index);
-                return LuaUi::Layer(index);
-            },
-            [layersTable](
-                const sol::object& self, std::string_view key) { return layersTable.raw_get<sol::object>(key); });
-        {
-            auto pairs = [layers](const sol::object&) {
-                auto next = [](const sol::table& l, size_t i) -> sol::optional<std::tuple<size_t, LuaUi::Layer>> {
-                    if (i < LuaUi::Layer::count())
-                        return std::make_tuple(i + 1, LuaUi::Layer(i));
-                    else
-                        return sol::nullopt;
-                };
-                return std::make_tuple(next, layers, 0);
-            };
-            layersMeta[sol::meta_function::pairs] = pairs;
-            layersMeta[sol::meta_function::ipairs] = pairs;
+            return 1;
         }
-        api["layers"] = layers;
 
-        sol::table typeTable(lua, sol::create);
-        for (const auto& it : LuaUi::widgetTypeToName())
-            typeTable.set(it.second, it.first);
-        api["TYPE"] = LuaUtil::makeStrictReadOnly(typeTable);
-
-        api["ALIGNMENT"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, LuaUi::Alignment>(lua,
-            { { "Start", LuaUi::Alignment::Start }, { "Center", LuaUi::Alignment::Center },
-                { "End", LuaUi::Alignment::End } }));
-
-        api["registerSettingsPage"] = &LuaUi::registerSettingsPage;
-        api["removeSettingsPage"] = &LuaUi::removeSettingsPage;
-
-        api["texture"] = [luaManager = context.mLuaManager](const sol::table& options) {
-            LuaUi::TextureData data;
-            sol::object path = LuaUtil::getFieldOrNil(options, "path");
-            if (path.is<std::string>())
-                data.mPath = VFS::Path::Normalized(path.as<std::string>());
-            if (data.mPath.empty())
-                throw std::logic_error("Invalid texture path");
-            sol::object offset = LuaUtil::getFieldOrNil(options, "offset");
-            if (offset.is<glm::vec2>())
-                data.mOffset = offset.as<glm::vec2>();
-            sol::object size = LuaUtil::getFieldOrNil(options, "size");
-            if (size.is<glm::vec2>())
-                data.mSize = size.as<glm::vec2>();
-            return luaManager->uiResourceManager()->registerTexture(std::move(data));
-        };
-
-        api["cursor"] = [luaManager = context.mLuaManager, menu](const sol::table& options) {
+        int registerCursor(lua_State* state)
+        {
+            requireTable(state, 1);
             LuaUi::CursorData data;
-            data.mName = options.get_or("name", std::string());
-            sol::object path = LuaUtil::getFieldOrNil(options, "path");
-            if (path.is<std::string>())
-                data.mPath = VFS::Path::Normalized(path.as<std::string>());
+            data.mName = readOption<std::string>(state, "name").value_or("");
+            data.mPath = VFS::Path::Normalized(readOption<std::string>(state, "path").value_or(""));
             if (data.mPath.empty())
                 throw std::logic_error("Invalid cursor path");
             if (!MWBase::Environment::get().getResourceSystem()->getVFS()->exists(data.mPath))
                 throw std::logic_error("Cursor texture does not exist: " + std::string(data.mPath));
-
-            sol::object size = LuaUtil::getFieldOrNil(options, "size");
-            sol::object hotspot = LuaUtil::getFieldOrNil(options, "hotspot");
-            if (!size.is<glm::vec2>() || !hotspot.is<glm::vec2>())
+            const auto size = readOption<glm::vec2>(state, "size");
+            const auto hotspot = readOption<glm::vec2>(state, "hotspot");
+            if (!size || !hotspot)
                 throw std::logic_error("Cursor size and hotspot must be vectors");
-            data.mSize = size.as<glm::vec2>();
-            data.mHotspot = hotspot.as<glm::vec2>();
-            data.mPersistent = menu;
-
-            sol::optional<Misc::FiniteDouble> rotation = options.get<sol::optional<Misc::FiniteDouble>>("rotation");
-            if (rotation)
+            data.mSize = *size;
+            data.mHotspot = *hotspot;
+            data.mPersistent = isMenu(state);
+            if (const auto rotation = readOption<double>(state, "rotation"))
             {
                 constexpr double fullTurn = 2 * std::numbers::pi;
-                data.mRotation = std::fmod(static_cast<double>(*rotation), fullTurn);
+                data.mRotation = std::fmod(static_cast<double>(Misc::FiniteDouble(*rotation)), fullTurn);
                 if (data.mRotation < 0)
                     data.mRotation += fullTurn;
             }
@@ -365,8 +466,8 @@ namespace MWLua
             if (data.mSize.x > sMaxCursorSize || data.mSize.y > sMaxCursorSize)
                 throw std::logic_error("Cursor size cannot exceed 128 pixels");
 
-            auto cursor = luaManager->uiResourceManager()->registerCursor(std::move(data));
-            luaManager->addAction([cursor] {
+            auto cursor = manager(state).uiResourceManager()->registerCursor(std::move(data));
+            manager(state).addAction([cursor] {
                 MWBase::Environment::get().getWindowManager()->createLuaCursor(cursor->resourceName(),
                     std::string(cursor->mPath), static_cast<int>(cursor->mSize.x), static_cast<int>(cursor->mSize.y),
                     static_cast<int>(cursor->mHotspot.x), static_cast<int>(cursor->mHotspot.y),
@@ -379,158 +480,325 @@ namespace MWLua
                 LuaUi::Element::forEach(false, updateCursors);
                 LuaUi::WidgetExtension::refreshCursor();
             });
-            return cursor;
-        };
 
-        api["setCursor"]
-            = [luaManager = context.mLuaManager](sol::optional<std::shared_ptr<LuaUi::CursorResource>> cursor) {
-                  luaManager->addAction([cursor = std::move(cursor)] {
-                      MWBase::Environment::get().getWindowManager()->setLuaCursorOverride(
-                          cursor ? (*cursor)->resourceName() : "");
-                  });
-              };
-        api["getCursor"] = [luaManager = context.mLuaManager, windowManager, menu]() {
-            auto cursor = luaManager->uiResourceManager()->findCursor(windowManager->getCurrentCursorName());
-            return cursor && (!menu || cursor->mPersistent) ? std::move(cursor) : nullptr;
-        };
+            pushUserdata(state, LuaUi::cursorType, std::move(cursor));
+            return 1;
+        }
 
-        api["screenSize"] = []() {
-            return glm::vec2(
-                static_cast<float>(Settings::video().mResolutionX), static_cast<float>(Settings::video().mResolutionY));
-        };
+        int setUiModes(lua_State* lua)
+        {
+            requireTable(lua, 1);
+            std::vector<MWGui::GuiMode> newStack(lua_objlen(lua, 1));
+            for (size_t i = 0; i < newStack.size(); ++i)
+            {
+                lua_pushinteger(lua, static_cast<int>(i + 1));
+                lua_gettable(lua, 1);
+                newStack[i] = nameToMode.at(checkString(lua, -1));
+                lua_pop(lua, 1);
+            }
+            std::optional<LObject> arg;
+            if (!lua_isnoneornil(lua, 2))
+            {
+                if (const auto* object = readObjectOrCell<LObject>(lua, 2))
+                    arg = *object;
+                else
+                    throw std::runtime_error("Game object expected");
+            }
+            manager(lua).addAction(
+                [newStack = std::move(newStack), arg = std::move(arg)] {
+                    auto& windowManager = windows();
+                    const MWWorld::Ptr ptr = arg ? arg->ptr() : MWWorld::Ptr{};
+                    const auto& stack = windowManager.getGuiModeStack();
+                    size_t common = 0;
+                    while (common < std::min(stack.size(), newStack.size()) && stack[common] == newStack[common])
+                        ++common;
+                    for (size_t i = stack.size() - common; i > 0; --i)
+                        windowManager.popGuiMode(true);
+                    if (common == newStack.size() && !newStack.empty() && arg)
+                        windowManager.pushGuiMode(newStack.back(), ptr);
+                    for (size_t i = common; i < newStack.size(); ++i)
+                        windowManager.pushGuiMode(newStack[i], ptr);
+                },
+                "Set UI modes");
+            return 0;
+        }
 
-        api["_getAllUiModes"] = [](sol::this_state thisState) {
-            sol::table res(thisState, sol::create);
-            for (const auto& [_, name] : modeToName)
-                res[name] = name;
-            return res;
-        };
-        api["_getUiModeStack"] = [windowManager](sol::this_state thisState) {
-            sol::table res(thisState, sol::create);
-            int i = 1;
-            for (MWGui::GuiMode m : windowManager->getGuiModeStack())
-                res[i++] = modeToName.at(m);
-            return res;
-        };
-        api["_setUiModeStack"]
-            = [windowManager, luaManager = context.mLuaManager](sol::table modes, sol::optional<LObject> arg) {
-                  std::vector<MWGui::GuiMode> newStack(modes.size());
-                  for (unsigned i = 0; i < newStack.size(); ++i)
-                      newStack[i] = nameToMode.at(LuaUtil::cast<std::string_view>(modes[LuaUtil::toLuaIndex(i)]));
-                  luaManager->addAction(
-                      [windowManager, newStack = std::move(newStack), arg = std::move(arg)]() {
-                          MWWorld::Ptr ptr;
-                          if (arg.has_value())
-                              ptr = arg->ptr();
-                          const std::vector<MWGui::GuiMode>& stack = windowManager->getGuiModeStack();
-                          size_t common = 0;
-                          while (common < std::min(stack.size(), newStack.size()) && stack[common] == newStack[common])
-                              common++;
-                          // TODO: Maybe disallow opening/closing special modes (main menu, settings, loading screen)
-                          // from player scripts. Add new Lua context "menu" that can do it.
-                          for (size_t i = stack.size() - common; i > 0; i--)
-                              windowManager->popGuiMode(true);
-                          if (common == newStack.size() && !newStack.empty() && arg.has_value())
-                              windowManager->pushGuiMode(newStack.back(), ptr);
-                          for (size_t i = common; i < newStack.size(); ++i)
-                              windowManager->pushGuiMode(newStack[i], ptr);
-                      },
-                      "Set UI modes");
-              };
-        api["_getAllWindowIds"] = [windowManager](sol::this_state thisState) {
-            sol::table res(thisState, sol::create);
-            for (std::string_view name : windowManager->getAllWindowIds())
-                res[name] = name;
-            return res;
-        };
-        api["_getAllowedWindows"] = [windowManager](sol::this_state thisState, std::string_view mode) {
-            sol::table res(thisState, sol::create);
-            for (std::string_view name : windowManager->getAllowedWindowIds(nameToMode.at(mode)))
-                res[name] = name;
-            return res;
-        };
-        api["_setWindowDisabled"]
-            = [windowManager, luaManager = context.mLuaManager](std::string window, bool disabled) {
-                  luaManager->addAction(
-                      [=, window = std::move(window)]() { windowManager->setDisabledByLua(window, disabled); });
-              };
-        api["_isWindowVisible"]
-            = [windowManager](std::string_view window) { return windowManager->isWindowVisible(window); };
+        void pushNameSet(lua_State* lua, const auto& names)
+        {
+            lua_newtable(lua);
+            for (std::string_view name : names)
+            {
+                pushString(lua, name);
+                lua_pushvalue(lua, -1);
+                lua_rawset(lua, -3);
+            }
+        }
 
-        // TODO
-        // api["_showMouseCursor"] = [](bool) {};
+        void pushUiApi(lua_State* lua, const Context& context)
+        {
+            lua_newtable(lua);
+            lua_newtable(lua);
+            const auto setEnum = [lua](const char* name, auto value) {
+                lua_pushinteger(lua, static_cast<int>(value));
+                lua_setfield(lua, -2, name);
+            };
+            setEnum("CONFINED", MWBase::CursorMode::Confined);
+            setEnum("FREE", MWBase::CursorMode::Free);
+            setEnum("LOCKED", MWBase::CursorMode::Locked);
+            LuaUtil::wrapReadOnly(lua, true);
+            lua_setfield(lua, -2, "CursorMode");
 
-        return api;
+            uiFunction<+[](lua_State* state) -> int {
+                const auto mode = static_cast<MWBase::CursorMode>(checkInteger(state, 1));
+                manager(state).addAction([mode] { MWBase::Environment::get().getInputManager()->setCursorMode(mode); });
+                return 0;
+            }>(lua, context, "setCursorMode");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushinteger(state, static_cast<int>(MWBase::Environment::get().getInputManager()->getCursorMode()));
+                return 1;
+            }>(lua, "getCursorMode");
+            uiFunction<+[](lua_State* state) -> int {
+                const auto value = LuaUtil::readMathValue<glm::vec2>(state, 1);
+                if (!value)
+                    throw std::runtime_error("Expected a cursor position vector");
+                const auto position = Misc::Convert::toOsg(glm::vec2(Misc::FiniteVec2f(*value)));
+                manager(state).addAction(
+                    [position] { MWBase::Environment::get().getInputManager()->setCursorPosition(position); });
+                return 0;
+            }>(lua, context, "setCursorPosition");
+            setFunction<+[](lua_State* state) -> int {
+                LuaUtil::pushMathValue(
+                    state, Misc::Convert::toGlm(MWBase::Environment::get().getInputManager()->getCursorPosition()));
+                return 1;
+            }>(lua, "getCursorPosition");
+            uiFunction<+[](lua_State* state) -> int {
+                const bool visible = checkBoolean(state, 1);
+                manager(state).addAction([visible] { windows().setCursorVisible(visible); });
+                return 0;
+            }>(lua, context, "setCursorVisible");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushboolean(state, windows().getCursorVisible());
+                return 1;
+            }>(lua, "getCursorVisible");
+            uiFunction<+[](lua_State* state) -> int {
+                const bool visible = checkBoolean(state, 1);
+                manager(state).addAction([visible] { windows().setHudVisibility(visible); });
+                return 0;
+            }>(lua, context, "_setHudVisibility");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushboolean(state, windows().isHudVisible());
+                return 1;
+            }>(lua, "_isHudVisible");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushinteger(state, Settings::gui().mFontSize);
+                return 1;
+            }>(lua, "_getDefaultFontSize");
+            uiFunction<+[](lua_State* state) -> int {
+                const auto message = checkString(state, 1);
+                auto mode = MWGui::ShowInDialogueMode_IfPossible;
+                if (!lua_isnoneornil(state, 2))
+                {
+                    requireTable(state, 2);
+                    lua_getfield(state, 2, "showInDialogue");
+                    if (!lua_isnil(state, -1))
+                        mode = checkBoolean(state, -1) ? MWGui::ShowInDialogueMode_Only
+                                                       : MWGui::ShowInDialogueMode_Never;
+                }
+                manager(state).addUIMessage(message, mode);
+                return 0;
+            }>(lua, context, "showMessage");
+            setFunction<+[](lua_State* state) -> int {
+                if (!lua_isnoneornil(state, 2))
+                    requireTable(state, 2);
+                windows().interactiveMessageBox(checkString(state, 1), { "#{Interface:OK}" });
+                return 0;
+            }>(lua, "_showInteractiveMessage");
+            lua_newtable(lua);
+            const auto setColor = [lua](const char* name, std::string_view value) {
+                LuaUtil::pushMathValue(lua, Misc::Color::fromHex(value.substr(1)));
+                lua_setfield(lua, -2, name);
+            };
+            setColor("Default", MWBase::WindowManager::sConsoleColor_Default);
+            setColor("Error", MWBase::WindowManager::sConsoleColor_Error);
+            setColor("Success", MWBase::WindowManager::sConsoleColor_Success);
+            setColor("Info", MWBase::WindowManager::sConsoleColor_Info);
+            LuaUtil::wrapReadOnly(lua, true);
+            lua_setfield(lua, -2, "CONSOLE_COLOR");
+            uiFunction<+[](lua_State* state) -> int {
+                const auto color = LuaUtil::readMathValue<Misc::Color>(state, 2);
+                if (!color)
+                    throw std::runtime_error("Expected a console color");
+                manager(state).addInGameConsoleMessage(std::format("{}\n", checkString(state, 1)), *color);
+                return 0;
+            }>(lua, context, "printToConsole");
+            uiFunction<+[](lua_State* state) -> int {
+                manager(state).addAction(
+                    [mode = std::string(checkString(state, 1))] { windows().setConsoleMode(mode); });
+                return 0;
+            }>(lua, context, "setConsoleMode");
+            setFunction<+[](lua_State* state) -> int {
+                pushString(state, windows().getConsoleMode());
+                return 1;
+            }>(lua, "getConsoleMode");
+            uiFunction<+[](lua_State* state) -> int {
+                if (lua_isnil(state, 1))
+                    manager(state).addAction([] { windows().setConsoleSelectedObject(MWWorld::Ptr()); });
+                else if (const auto* object = readObjectOrCell<LObject>(state, 1))
+                    manager(state).addAction([object = *object] { windows().setConsoleSelectedObject(object.ptr()); });
+                else
+                    throw std::runtime_error("Game object expected");
+                return 0;
+            }>(lua, context, "setConsoleSelectedObject");
+            LuaUi::pushContentConstructor(*context.mLua);
+            lua_setfield(lua, -2, "content");
+
+            uiFunction<+[](lua_State* state) -> int {
+                auto& apiManager = manager(state);
+                auto element = LuaUi::Element::make(state, 1, isMenu(state), 2, apiManager.uiResourceManager());
+                apiManager.addAction([element] { element->create(); }, "Create UI");
+                LuaUi::pushElement(state, std::move(element));
+                return 1;
+            }>(lua, context, "create");
+            uiFunction<getElements>(lua, context, "getElements");
+            uiFunction<+[](lua_State* state) -> int {
+                const bool menu = isMenu(state);
+                LuaUi::Element::forEach(menu, [](LuaUi::Element* element) {
+                    if (element->mState == LuaUi::Element::Created)
+                        element->mState = LuaUi::Element::Update;
+                });
+                manager(state).addAction(
+                    [menu] { LuaUi::Element::forEach(menu, [](LuaUi::Element* element) { element->update(); }); },
+                    "Update all menu UI elements");
+                return 0;
+            }>(lua, context, "updateAll");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushnumber(state, Settings::gui().mMenuTransparency);
+                return 1;
+            }>(lua, "_getMenuTransparency");
+            pushLayers(lua, *context.mLuaManager);
+            lua_setfield(lua, -2, "layers");
+
+            lua_newtable(lua);
+            for (const auto& [type, name] : LuaUi::widgetTypeToName())
+            {
+                pushString(lua, type);
+                lua_setfield(lua, -2, name.c_str());
+            }
+            LuaUtil::wrapReadOnly(lua, true);
+            lua_setfield(lua, -2, "TYPE");
+            lua_newtable(lua);
+            setEnum("Start", LuaUi::Alignment::Start);
+            setEnum("Center", LuaUi::Alignment::Center);
+            setEnum("End", LuaUi::Alignment::End);
+            LuaUtil::wrapReadOnly(lua, true);
+            lua_setfield(lua, -2, "ALIGNMENT");
+            setFunction<LuaUi::registerSettingsPage>(lua, "registerSettingsPage");
+            setFunction<LuaUi::removeSettingsPage>(lua, "removeSettingsPage");
+            uiFunction<+[](lua_State* state) -> int {
+                requireTable(state, 1);
+                LuaUi::TextureData data;
+                data.mPath = VFS::Path::Normalized(readOption<std::string>(state, "path").value_or(""));
+                if (data.mPath.empty())
+                    throw std::logic_error("Invalid texture path");
+                if (auto offset = readOption<glm::vec2>(state, "offset"))
+                    data.mOffset = *offset;
+                if (auto size = readOption<glm::vec2>(state, "size"))
+                    data.mSize = *size;
+                auto texture = manager(state).uiResourceManager()->registerTexture(std::move(data));
+                pushUserdata(state, LuaUi::textureType, std::move(texture));
+                return 1;
+            }>(lua, context, "texture");
+            uiFunction<registerCursor>(lua, context, "cursor");
+            uiFunction<+[](lua_State* state) -> int {
+                auto cursor = LuaUi::readResource<LuaUi::CursorResource>(state, 1, LuaUi::cursorType);
+                if (!cursor && !lua_isnoneornil(state, 1))
+                    throw std::runtime_error("Expected a cursor resource");
+                manager(state).addAction([cursor = std::move(cursor)] {
+                    windows().setLuaCursorOverride(cursor ? cursor->resourceName() : "");
+                });
+                return 0;
+            }>(lua, context, "setCursor");
+            uiFunction<+[](lua_State* state) -> int {
+                auto cursor = manager(state).uiResourceManager()->findCursor(windows().getCurrentCursorName());
+                if (cursor && (!isMenu(state) || cursor->mPersistent))
+                    pushUserdata(state, LuaUi::cursorType, std::move(cursor));
+                else
+                    lua_pushnil(state);
+                return 1;
+            }>(lua, context, "getCursor");
+            setFunction<+[](lua_State* state) -> int {
+                LuaUtil::pushMathValue(state,
+                    glm::vec2(static_cast<float>(Settings::video().mResolutionX),
+                        static_cast<float>(Settings::video().mResolutionY)));
+                return 1;
+            }>(lua, "screenSize");
+            setFunction<+[](lua_State* state) -> int {
+                lua_newtable(state);
+                for (const auto& [_, name] : modeToName)
+                {
+                    pushString(state, name);
+                    lua_pushvalue(state, -1);
+                    lua_rawset(state, -3);
+                }
+                return 1;
+            }>(lua, "_getAllUiModes");
+            setFunction<+[](lua_State* state) -> int {
+                lua_newtable(state);
+                int index = 1;
+                for (auto mode : windows().getGuiModeStack())
+                {
+                    pushString(state, modeToName.at(mode));
+                    lua_rawseti(state, -2, index++);
+                }
+                return 1;
+            }>(lua, "_getUiModeStack");
+            uiFunction<setUiModes>(lua, context, "_setUiModeStack");
+            setFunction<+[](lua_State* state) -> int {
+                pushNameSet(state, windows().getAllWindowIds());
+                return 1;
+            }>(lua, "_getAllWindowIds");
+            setFunction<+[](lua_State* state) -> int {
+                pushNameSet(state, windows().getAllowedWindowIds(nameToMode.at(checkString(state, 1))));
+                return 1;
+            }>(lua, "_getAllowedWindows");
+            uiFunction<+[](lua_State* state) -> int {
+                std::string window(checkString(state, 1));
+                const bool disabled = checkBoolean(state, 2);
+                manager(state).addAction(
+                    [window = std::move(window), disabled] { windows().setDisabledByLua(window, disabled); });
+                return 0;
+            }>(lua, context, "_setWindowDisabled");
+            setFunction<+[](lua_State* state) -> int {
+                lua_pushboolean(state, windows().isWindowVisible(checkString(state, 1)));
+                return 1;
+            }>(lua, "_isWindowVisible");
+            LuaUtil::wrapReadOnly(lua);
+        }
     }
 
-    sol::table initUserInterfacePackage(const Context& context)
+    void pushUserInterfacePackage(const Context& context)
     {
-        if (context.initializeOnce("openmw_ui_usertypes"))
+        lua_State* lua = context.mLua->unsafeState();
+        constexpr char cache[] = "OpenMW.Ui.Packages";
+        lua_getfield(lua, LUA_REGISTRYINDEX, cache);
+        if (lua_isnil(lua, -1))
         {
-            auto textureResource = context.sol().new_usertype<LuaUi::TextureResource>("TextureResource");
-            textureResource[sol::meta_function::to_string] = [](const LuaUi::TextureResource& resource) {
-                return std::format("TextureResource[{}]", resource.mPath.value());
-            };
-            textureResource["path"] = sol::readonly_property(
-                [](const LuaUi::TextureResource& resource) -> std::string_view { return resource.mPath; });
-            textureResource["offset"]
-                = sol::readonly_property([](const LuaUi::TextureResource& resource) { return resource.mOffset; });
-            textureResource["size"]
-                = sol::readonly_property([](const LuaUi::TextureResource& resource) { return resource.mSize; });
-
-            auto cursorResource = context.sol().new_usertype<LuaUi::CursorResource>("CursorResource");
-            cursorResource[sol::meta_function::equal_to] = &LuaUi::CursorResource::operator==;
-            cursorResource[sol::meta_function::to_string]
-                = [](const LuaUi::CursorResource& resource) { return "CursorResource[" + resource.mName + "]"; };
-            cursorResource["name"] = sol::readonly_property(
-                [](const LuaUi::CursorResource& resource) -> std::string_view { return resource.mName; });
-            cursorResource["path"] = sol::readonly_property(
-                [](const LuaUi::CursorResource& resource) -> std::string_view { return resource.mPath; });
-            cursorResource["size"]
-                = sol::readonly_property([](const LuaUi::CursorResource& resource) { return resource.mSize; });
-            cursorResource["hotspot"]
-                = sol::readonly_property([](const LuaUi::CursorResource& resource) { return resource.mHotspot; });
-            cursorResource["rotation"]
-                = sol::readonly_property([](const LuaUi::CursorResource& resource) { return resource.mRotation; });
-
-            auto uiElement = context.sol().new_usertype<LuaUi::Element>("UiElement");
-            uiElement[sol::meta_function::to_string] = [](const LuaUi::Element& element) {
-                std::stringstream res;
-                res << "UiElement";
-                if (element.mLayer != "")
-                    res << "[" << element.mLayer << "]";
-                return res.str();
-            };
-            uiElement["layout"] = sol::property([](const LuaUi::Element& element) { return element.mLayout; },
-                [](LuaUi::Element& element, const sol::main_table& layout) { element.mLayout = layout; });
-            uiElement["update"] = [luaManager = context.mLuaManager](const std::shared_ptr<LuaUi::Element>& element) {
-                if (element->mState != LuaUi::Element::Created)
-                    return;
-                luaManager->addAction([element] { element->update(); }, "Update UI");
-                element->mState = LuaUi::Element::Update;
-            };
-            uiElement["destroy"] = [luaManager = context.mLuaManager](const std::shared_ptr<LuaUi::Element>& element) {
-                if (element->mState == LuaUi::Element::Destroyed)
-                    return;
-                luaManager->addAction([element] { LuaUi::Element::erase(element.get()); }, "Destroy UI");
-                element->mState = LuaUi::Element::Destroy;
-            };
-
-            auto uiLayer = context.sol().new_usertype<LuaUi::Layer>("UiLayer");
-            uiLayer["name"]
-                = sol::readonly_property([](LuaUi::Layer& self) -> std::string_view { return self.name(); });
-            uiLayer["size"] = sol::readonly_property([](LuaUi::Layer& self) { return self.size(); });
-            uiLayer[sol::meta_function::to_string]
-                = [](LuaUi::Layer& self) { return std::format("UiLayer({})", self.name()); };
+            lua_pop(lua, 1);
+            lua_newtable(lua);
+            lua_pushvalue(lua, -1);
+            lua_setfield(lua, LUA_REGISTRYINDEX, cache);
         }
-
-        sol::object cached = context.getTypePackage("openmw_ui");
-        if (cached != sol::nil)
-            return cached;
-        else
+        const int key = static_cast<int>(context.mType);
+        lua_rawgeti(lua, -1, key);
+        if (lua_isnil(lua, -1))
         {
-            sol::table api = LuaUtil::makeReadOnly(registerUiApi(context));
-            return context.setTypePackage(api, "openmw_ui");
+            lua_pop(lua, 1);
+            registerElement(lua, context);
+            registerResources(lua);
+            pushUiApi(lua, context);
+            lua_pushvalue(lua, -1);
+            lua_rawseti(lua, -3, key);
         }
+        lua_remove(lua, -2);
     }
 }

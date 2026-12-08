@@ -1,5 +1,7 @@
 #include "yamlloader.hpp"
 
+#include "binding.hpp"
+
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -8,9 +10,6 @@
 #include <stdexcept>
 #include <system_error>
 #include <vector>
-
-#include <sol/object.hpp>
-#include <sol/state_view.hpp>
 
 #include <yaml-cpp/yaml.h>
 
@@ -35,74 +34,76 @@ namespace LuaUtil
             String
         };
 
-        sol::object loadAll(const std::vector<YAML::Node>& rootNodes, const sol::state_view& lua);
+        void pushNode(lua_State* lua, const YAML::Node& node, uint64_t depth);
 
-        sol::object getNode(const YAML::Node& node, const sol::state_view& lua, uint64_t depth);
+        void pushMap(lua_State* lua, const YAML::Node& node, uint64_t depth);
 
-        sol::table getMap(const YAML::Node& node, const sol::state_view& lua, uint64_t depth);
-
-        sol::table getArray(const YAML::Node& node, const sol::state_view& lua, uint64_t depth);
+        void pushArray(lua_State* lua, const YAML::Node& node, uint64_t depth);
 
         ScalarType getScalarType(const YAML::Node& node);
 
-        sol::object getScalar(const YAML::Node& node, const sol::state_view& lua);
+        void pushScalar(lua_State* lua, const YAML::Node& node);
 
         [[noreturn]] void nodeError(const YAML::Node& node, const std::string& message);
-    }
 
-    sol::object loadYaml(const std::string& input, const sol::state_view& lua)
-    {
-        std::vector<YAML::Node> rootNodes = YAML::LoadAll(input);
-        return loadAll(rootNodes, lua);
-    }
-
-    sol::object loadYaml(std::istream& input, const sol::state_view& lua)
-    {
-        std::vector<YAML::Node> rootNodes = YAML::LoadAll(input);
-        return loadAll(rootNodes, lua);
-    }
-
-    namespace
-    {
-        sol::object loadAll(const std::vector<YAML::Node>& rootNodes, const sol::state_view& lua)
+        void appendNode(lua_State* lua, const YAML::Node& node, uint64_t depth)
         {
-            if (rootNodes.empty())
-                return sol::nil;
-
-            if (rootNodes.size() == 1)
-                return getNode(rootNodes[0], lua, 0);
-
-            sol::table documentsTable(lua, sol::create);
-            for (const auto& root : rootNodes)
-            {
-                documentsTable.add(getNode(root, lua, 1));
-            }
-
-            return documentsTable;
+            const auto index = static_cast<int>(lua_objlen(lua, -1)) + 1;
+            pushNode(lua, node, depth);
+            lua_rawseti(lua, -2, index);
         }
 
-        sol::object getNode(const YAML::Node& node, const sol::state_view& lua, uint64_t depth)
+        void pushDocuments(lua_State* lua, const std::vector<YAML::Node>& rootNodes)
+        {
+            const int top = lua_gettop(lua);
+            if (!lua_checkstack(lua, 1))
+                throw std::runtime_error("not enough Lua stack space to load YAML");
+            try
+            {
+                if (rootNodes.empty())
+                {
+                    lua_pushnil(lua);
+                    return;
+                }
+
+                if (rootNodes.size() == 1)
+                    return pushNode(lua, rootNodes.front(), 0);
+
+                lua_newtable(lua);
+                for (const auto& root : rootNodes)
+                    appendNode(lua, root, 1);
+            }
+            catch (const std::runtime_error&)
+            {
+                lua_settop(lua, top);
+                throw;
+            }
+        }
+
+        void pushNode(lua_State* lua, const YAML::Node& node, uint64_t depth)
         {
             if (depth >= maxDepth)
                 throw std::runtime_error("Maximum layers depth exceeded, probably caused by a circular reference");
+            if (!lua_checkstack(lua, 1))
+                throw std::runtime_error("not enough Lua stack space to load YAML");
 
             ++depth;
 
             if (node.IsMap())
-                return getMap(node, lua, depth);
+                return pushMap(lua, node, depth);
             else if (node.IsSequence())
-                return getArray(node, lua, depth);
+                return pushArray(lua, node, depth);
             else if (node.IsScalar())
-                return getScalar(node, lua);
+                return pushScalar(lua, node);
             else if (node.IsNull())
-                return sol::nil;
+                return lua_pushnil(lua);
 
             nodeError(node, "An unknown YAML node encountered");
         }
 
-        sol::table getMap(const YAML::Node& node, const sol::state_view& lua, uint64_t depth)
+        void pushMap(lua_State* lua, const YAML::Node& node, uint64_t depth)
         {
-            sol::table childTable(lua, sol::create);
+            lua_newtable(lua);
 
             for (const auto& pair : node)
             {
@@ -113,26 +114,22 @@ namespace LuaUtil
                 if (pair.first.IsNull())
                     nodeError(pair.first, "Only scalar nodes can be used as keys, encountered null instead");
 
-                auto key = getNode(pair.first, lua, depth);
-                if (key.get_type() == sol::type::number && std::isnan(key.as<double>()))
+                pushNode(lua, pair.first, depth);
+                if (lua_isnil(lua, -1))
+                    nodeError(pair.first, "Only scalar nodes can be used as keys, encountered null instead");
+                if (lua_type(lua, -1) == LUA_TNUMBER && std::isnan(lua_tonumber(lua, -1)))
                     nodeError(pair.first, "Only scalar nodes can be used as keys, encountered nan instead");
 
-                childTable[key] = getNode(pair.second, lua, depth);
+                pushNode(lua, pair.second, depth);
+                lua_rawset(lua, -3);
             }
-
-            return childTable;
         }
 
-        sol::table getArray(const YAML::Node& node, const sol::state_view& lua, uint64_t depth)
+        void pushArray(lua_State* lua, const YAML::Node& node, uint64_t depth)
         {
-            sol::table childTable(lua, sol::create);
-
+            lua_newtable(lua);
             for (const auto& child : node)
-            {
-                childTable.add(getNode(child, lua, depth));
-            }
-
-            return childTable;
+                appendNode(lua, child, depth);
         }
 
         ScalarType getScalarType(const YAML::Node& node)
@@ -191,7 +188,7 @@ namespace LuaUtil
             return ScalarType::String;
         }
 
-        sol::object getScalar(const YAML::Node& node, const sol::state_view& lua)
+        void pushScalar(lua_State* lua, const YAML::Node& node)
         {
             auto type = getScalarType(node);
             const auto& value = node.Scalar();
@@ -199,25 +196,25 @@ namespace LuaUtil
             switch (type)
             {
                 case ScalarType::Null:
-                    return sol::nil;
+                    return lua_pushnil(lua);
                 case ScalarType::String:
-                    return sol::make_object<std::string>(lua, value);
+                    return Binding::pushString(lua, value);
                 case ScalarType::NotNumber:
-                    return sol::make_object<double>(lua, std::nan(""));
+                    return lua_pushnumber(lua, std::nan(""));
                 case ScalarType::Infinity:
                 {
                     if (!value.empty() && value[0] == '-')
-                        return sol::make_object<double>(lua, -std::numeric_limits<double>::infinity());
+                        return lua_pushnumber(lua, -std::numeric_limits<double>::infinity());
 
-                    return sol::make_object<double>(lua, std::numeric_limits<double>::infinity());
+                    return lua_pushnumber(lua, std::numeric_limits<double>::infinity());
                 }
                 case ScalarType::Boolean:
                 {
                     if (Misc::StringUtils::ciEqual(value, "true"))
-                        return sol::make_object<bool>(lua, true);
+                        return lua_pushboolean(lua, true);
 
                     if (Misc::StringUtils::ciEqual(value, "false"))
-                        return sol::make_object<bool>(lua, false);
+                        return lua_pushboolean(lua, false);
 
                     nodeError(node, "Can not read a boolean value '" + value + "'");
                 }
@@ -232,7 +229,7 @@ namespace LuaUtil
                     int result = 0;
                     const auto status = std::from_chars(value.data() + offset, value.data() + value.size(), result);
                     if (status.ec == std::errc())
-                        return sol::make_object<int>(lua, result);
+                        return lua_pushinteger(lua, result);
 
                     nodeError(node, "Can not read a decimal value '" + value + "'");
                 }
@@ -242,7 +239,7 @@ namespace LuaUtil
                     double result = 0.0;
                     bool success = YAML::convert<double>::decode(node, result);
                     if (success)
-                        return sol::make_object<double>(lua, result);
+                        return lua_pushnumber(lua, result);
 
                     nodeError(node, "Can not read a float value '" + value + "'");
                 }
@@ -251,7 +248,7 @@ namespace LuaUtil
                     int result = 0;
                     const auto status = std::from_chars(value.data() + 2, value.data() + value.size(), result, 16);
                     if (status.ec == std::errc())
-                        return sol::make_object<int>(lua, result);
+                        return lua_pushinteger(lua, result);
 
                     nodeError(node, "Can not read a hexadecimal value '" + value + "'");
                 }
@@ -260,7 +257,7 @@ namespace LuaUtil
                     int result = 0;
                     const auto status = std::from_chars(value.data() + 2, value.data() + value.size(), result, 8);
                     if (status.ec == std::errc())
-                        return sol::make_object<int>(lua, result);
+                        return lua_pushinteger(lua, result);
 
                     nodeError(node, "Can not read an octal value '" + value + "'");
                 }
@@ -276,5 +273,15 @@ namespace LuaUtil
                 = std::format(" at line={} column={} position={}", mark.line + 1, mark.column + 1, mark.pos + 1);
             throw std::runtime_error(message + error);
         }
+    }
+
+    void pushYaml(lua_State* lua, const std::string& input)
+    {
+        pushDocuments(lua, YAML::LoadAll(input));
+    }
+
+    void pushYaml(lua_State* lua, std::istream& input)
+    {
+        pushDocuments(lua, YAML::LoadAll(input));
     }
 }

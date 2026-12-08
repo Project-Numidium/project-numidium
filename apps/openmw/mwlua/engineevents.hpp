@@ -6,7 +6,7 @@
 #include <glm/vec3.hpp>
 
 #include <components/esm3/cellref.hpp> // defines RefNum that is used as a unique id
-#include <components/lua/utilpackage.hpp>
+#include <components/lua/sharedvalues.hpp>
 
 #include "../mwworld/cellstore.hpp"
 

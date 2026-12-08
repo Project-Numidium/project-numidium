@@ -3,7 +3,7 @@
 
 #include <stdexcept>
 
-#include <sol/sol.hpp>
+#include <components/lua/binding.hpp>
 
 #include <components/esm3/cellref.hpp>
 
@@ -11,6 +11,8 @@
 
 namespace MWLua
 {
+    struct SelfObject;
+
     // ObjectId is a unique identifier of a game object.
     // It can change only if the order of content files was change.
     using ObjectId = ESM::RefNum;
@@ -63,6 +65,37 @@ namespace MWLua
         bool isGObject() const override { return true; }
     };
 
+    inline constexpr char localObjectType[] = "OpenMW.LObject";
+    inline constexpr char globalObjectType[] = "OpenMW.GObject";
+    inline constexpr char selfObjectType[] = "OpenMW.SelfObject";
+    inline constexpr char localCellType[] = "OpenMW.LCell";
+    inline constexpr char globalCellType[] = "OpenMW.GCell";
+
+    Object* readGameObject(lua_State* lua, int index);
+    LCell* readLocalCell(lua_State* lua, int index);
+    GCell* readGlobalCell(lua_State* lua, int index);
+
+    template <class T>
+    T* readObjectOrCell(lua_State* lua, int index)
+    {
+        if constexpr (std::is_same_v<T, LCell>)
+            return readLocalCell(lua, index);
+        else if constexpr (std::is_same_v<T, GCell>)
+            return readGlobalCell(lua, index);
+        else
+            return dynamic_cast<T*>(readGameObject(lua, index));
+    }
+
+    template <class T>
+    T& checkObjectOrCell(lua_State* lua, int index)
+    {
+        if (auto* value = readObjectOrCell<T>(lua, index))
+            return *value;
+        throw std::runtime_error(std::is_same_v<T, LCell> || std::is_same_v<T, GCell>
+                ? "Expected a cell for this script context"
+                : "Expected a game object for this script context");
+    }
+
     using ObjectIdList = std::shared_ptr<std::vector<ObjectId>>;
     template <typename Obj>
     struct ObjectList
@@ -72,11 +105,20 @@ namespace MWLua
     using GObjectList = ObjectList<GObject>;
     using LObjectList = ObjectList<LObject>;
 
+    template <class Obj>
+    void pushObjectList(lua_State* lua, ObjectList<Obj> list);
+
+    template <class Obj>
+    const ObjectList<Obj>* readObjectList(lua_State* lua, int index);
+
     template <typename Obj>
     struct Inventory
     {
         Obj mObj;
     };
+
+    template <class Obj>
+    void pushInventory(lua_State* lua, Inventory<Obj> inventory);
 
     template <typename Obj>
     struct Owner
@@ -90,47 +132,21 @@ namespace MWLua
     int pushCachedObject(lua_State* state, const LCell& value);
     int pushCachedObject(lua_State* state, const GCell& value);
 
+    inline void pushEngineArgument(lua_State* lua, const LObject& value)
+    {
+        pushCachedObject(lua, value);
+    }
+    inline void pushEngineArgument(lua_State* lua, const GObject& value)
+    {
+        pushCachedObject(lua, value);
+    }
+    inline void pushEngineArgument(lua_State* lua, const GCell& value)
+    {
+        pushCachedObject(lua, value);
+    }
+
     // Forget world-bound cache entries.
     void clearObjectCaches(lua_State* state);
-}
-
-namespace sol
-{
-    namespace stack
-    {
-        template <>
-        struct unqualified_pusher<MWLua::LObject>
-        {
-            static int push(lua_State* state, const MWLua::LObject& value)
-            {
-                return MWLua::pushCachedObject(state, value);
-            }
-        };
-        template <>
-        struct unqualified_pusher<MWLua::GObject>
-        {
-            static int push(lua_State* state, const MWLua::GObject& value)
-            {
-                return MWLua::pushCachedObject(state, value);
-            }
-        };
-        template <>
-        struct unqualified_pusher<MWLua::LCell>
-        {
-            static int push(lua_State* state, const MWLua::LCell& value)
-            {
-                return MWLua::pushCachedObject(state, value);
-            }
-        };
-        template <>
-        struct unqualified_pusher<MWLua::GCell>
-        {
-            static int push(lua_State* state, const MWLua::GCell& value)
-            {
-                return MWLua::pushCachedObject(state, value);
-            }
-        };
-    }
 }
 
 #endif // MWLUA_OBJECT_H

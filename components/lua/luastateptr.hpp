@@ -1,7 +1,7 @@
 #ifndef OPENMW_COMPONENTS_LUA_LUASTATEPTR_H
 #define OPENMW_COMPONENTS_LUA_LUASTATEPTR_H
 
-#include <sol/state.hpp>
+#include "binding.hpp"
 
 #include <memory>
 

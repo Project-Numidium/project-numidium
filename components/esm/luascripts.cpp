@@ -113,8 +113,9 @@ void ESM::LuaScriptsCfg::adjustRefNums(const ESMReader& esm)
     auto adjustLuaData = [&](std::string& data) {
         if (data.empty())
             return;
-        sol::object luaData = LuaUtil::deserialize(state.get(), data, &serializer);
-        data = LuaUtil::serialize(luaData, &serializer);
+        LuaUtil::pushDeserialized(state.get(), data, &serializer);
+        data = LuaUtil::serialize(state.get(), -1, &serializer);
+        lua_pop(state.get(), 1);
     };
 
     for (LuaScriptCfg& script : mScripts)

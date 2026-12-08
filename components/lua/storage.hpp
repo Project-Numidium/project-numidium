@@ -1,63 +1,52 @@
 #ifndef COMPONENTS_LUA_STORAGE_H
 #define COMPONENTS_LUA_STORAGE_H
 
+#include <filesystem>
 #include <map>
-#include <sol/sol.hpp>
-#include <stdexcept>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include "asyncpackage.hpp"
-#include "serialization.hpp"
+#include "binding.hpp"
 
 namespace LuaUtil
 {
-    class LuaView;
+    struct Callback;
 
     class LuaStorage
     {
     public:
-        static void initLuaBindings(LuaUtil::LuaView& view);
-        static sol::table initGlobalPackage(LuaUtil::LuaView& view, LuaStorage* globalStorage);
-        static sol::table initLocalPackage(LuaUtil::LuaView& view, LuaStorage* globalStorage);
-        static sol::table initPlayerPackage(
-            LuaUtil::LuaView& view, LuaStorage* globalStorage, LuaStorage* playerStorage);
-        static sol::table initMenuPackage(LuaUtil::LuaView& view, LuaStorage* globalStorage, LuaStorage* playerStorage);
-        static sol::table initLoadPackage(LuaUtil::LuaView& view, LuaStorage* playerStorage);
+        enum class Context
+        {
+            Global,
+            Local,
+            Player,
+            Menu,
+            Load
+        };
 
-        explicit LuaStorage() {}
+        LuaStorage() = default;
+        ~LuaStorage();
+        static void pushPackage(lua_State* lua, Context context, LuaStorage* global, LuaStorage* player);
 
         void clearTemporaryAndRemoveCallbacks();
-        void load(lua_State* state, const std::filesystem::path& path);
-        void save(lua_State* state, const std::filesystem::path& path) const;
+        void load(lua_State* lua, const std::filesystem::path& path);
+        void save(lua_State* lua, const std::filesystem::path& path) const;
 
-        sol::object getSection(
-            lua_State* state, std::string_view sectionName, bool readOnly, bool forMenuScripts = false);
-        sol::object getMutableSection(lua_State* state, std::string_view sectionName, bool forMenuScripts = false)
-        {
-            return getSection(state, sectionName, false, forMenuScripts);
-        }
-        sol::object getReadOnlySection(lua_State* state, std::string_view sectionName)
-        {
-            return getSection(state, sectionName, true);
-        }
-        sol::table getAllSections(lua_State* state, bool readOnly = false);
-
-        void setSingleValue(std::string_view section, std::string_view key, const sol::object& value)
-        {
-            getSection(section)->set(key, value);
-        }
-
-        void setSectionValues(std::string_view section, const sol::optional<sol::table>& values)
-        {
-            getSection(section)->setAll(values);
-        }
+        void pushSection(lua_State* lua, std::string_view name, bool readOnly, bool forMenuScripts = false);
+        void pushAllSections(lua_State* lua, bool readOnly = false);
+        void setSingleValue(lua_State* lua, std::string_view section, std::string_view key, int index);
+        void setSectionValues(lua_State* lua, std::string_view section, int index);
 
         class Listener
         {
         public:
             virtual ~Listener() = default;
-            virtual void valueChanged(
-                std::string_view section, std::string_view key, const sol::object& value) const = 0;
-            virtual void sectionReplaced(std::string_view section, const sol::optional<sol::table>& values) const = 0;
+            virtual void valueChanged(lua_State*, std::string_view section, std::string_view key, int index) const = 0;
+            virtual void sectionReplaced(lua_State*, std::string_view section, int index) const = 0;
         };
         void setListener(const Listener* listener) { mListener = listener; }
         void setActive(bool active) { mActive = active; }
@@ -66,17 +55,14 @@ namespace LuaUtil
         class Value
         {
         public:
-            Value() {}
-            Value(const sol::object& value)
-                : mSerializedValue(serialize(value))
-            {
-            }
-            sol::object getCopy(lua_State* state) const;
-            sol::object getReadOnly(lua_State* state) const;
+            Value() = default;
+            Value(lua_State* lua, int index);
+            void pushCopy(lua_State* lua) const;
+            void pushReadOnly(lua_State* lua) const;
 
         private:
             std::string mSerializedValue;
-            mutable sol::main_object mReadOnlyValue = sol::nil;
+            mutable Binding::RegistryRef mReadOnlyValue;
         };
 
         struct Section
@@ -87,51 +73,45 @@ namespace LuaUtil
                 GameSession,
                 Temporary
             };
+            Section(LuaStorage* storage, std::string name);
+            ~Section();
 
-            explicit Section(LuaStorage* storage, std::string name)
-                : mStorage(storage)
-                , mSectionName(std::move(name))
-            {
-            }
             const Value& get(std::string_view key) const;
-            void set(std::string_view key, const sol::object& value);
-            void setAll(const sol::optional<sol::table>& values);
-            sol::table asTable(lua_State* state);
-            void runCallbacks(sol::optional<std::string_view> changedKey);
-            void throwIfCallbackRecursionIsTooDeep();
+            void set(lua_State* lua, std::string_view key, int index);
+            void setAll(lua_State* lua, int index);
+            void pushTable(lua_State* lua) const;
+            void runCallbacks(std::optional<std::string_view> changedKey);
+            void checkCallbackRecursion() const;
 
             LuaStorage* mStorage;
             std::string mSectionName;
             std::map<std::string, Value, std::less<>> mValues;
             std::vector<Callback> mCallbacks;
-            std::vector<Callback> mMenuScriptsCallbacks; // menu callbacks are in a separate vector because we don't
-                                                         // remove them in clear()
+            std::vector<Callback> mMenuScriptsCallbacks;
             LifeTime mLifeTime = Persistent;
-            static Value sEmpty;
-
-            void checkIfActive() const { mStorage->checkIfActive(); }
         };
+
         struct SectionView
         {
             std::shared_ptr<Section> mSection;
             bool mReadOnly;
-            bool mForMenuScripts = false;
+            bool mForMenuScripts;
+            static SectionView& get(lua_State* lua);
+            Section& writable() const;
         };
 
-        const std::shared_ptr<Section>& getSection(std::string_view sectionName);
+        static void registerSection(lua_State* lua);
+        template <bool ReadOnly, bool Menu = false>
+        static int section(lua_State* lua);
+        static int allSections(lua_State* lua);
+        const std::shared_ptr<Section>& getSection(std::string_view name);
+        void checkIfActive() const;
 
         std::map<std::string_view, std::shared_ptr<Section>> mData;
         const Listener* mListener = nullptr;
         std::set<const Section*> mRunningCallbacks;
         bool mActive = false;
-        void checkIfActive() const
-        {
-            if (!mActive)
-                throw std::logic_error("Trying to access inactive storage");
-        }
-        static void registerLifeTime(LuaUtil::LuaView& view, sol::table& res);
     };
-
 }
 
-#endif // COMPONENTS_LUA_STORAGE_H
+#endif

@@ -1,7 +1,8 @@
 #include "soundbindings.hpp"
+#include "nativefunction.hpp"
 #include "recordstore.hpp"
 
-#include "types/usertypeutil.hpp"
+#include "types/nativerecord.hpp"
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/soundmanager.hpp"
@@ -55,7 +56,7 @@ namespace
         return ptr;
     }
 
-    PlaySoundArgs getPlaySoundArgs(const sol::optional<sol::table>& options)
+    PlaySoundArgs getPlaySoundArgs(const std::optional<MWLua::Native::Table>& options)
     {
         PlaySoundArgs args;
 
@@ -88,7 +89,7 @@ namespace
         return MWSound::PlayMode::NoEnv;
     }
 
-    StreamMusicArgs getStreamMusicArgs(const sol::optional<sol::table>& options)
+    StreamMusicArgs getStreamMusicArgs(const std::optional<MWLua::Native::Table>& options)
     {
         StreamMusicArgs args;
 
@@ -104,206 +105,200 @@ namespace MWLua
 {
     namespace
     {
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
-
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Sound[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addProperty(record, "volume", &ESM::Sound::mData, &ESM::SOUNstruct::mVolume);
-            Types::addProperty(record, "minRange", &ESM::Sound::mData, &ESM::SOUNstruct::mMinRange);
-            Types::addProperty(record, "maxRange", &ESM::Sound::mData, &ESM::SOUNstruct::mMaxRange);
-
-            if constexpr (Types::RecordType<T>::isMutable)
-            {
-                record["fileName"] = sol::property(
-                    [](const T& mutRec) -> std::string {
-                        return Misc::ResourceHelpers::correctSoundPath(VFS::Path::Normalized(mutRec.find().mSound));
-                    },
-                    [](T& mutRec, std::string_view path) {
-                        ESM::Sound& recordValue = mutRec.find();
-                        recordValue.mSound = Misc::ResourceHelpers::soundPathForESM3(path);
-                    });
-            }
-            else
-            {
-                record["fileName"] = sol::readonly_property([](const ESM::Sound& rec) -> std::string {
-                    return Misc::ResourceHelpers::correctSoundPath(VFS::Path::Normalized(rec.mSound));
-                });
-            }
+            Types::RecordFields<ESM::Sound, Writable> record(lua, "ESM3_Sound");
+            record.idProperty(false);
+            record.template field<&ESM::Sound::mData, &ESM::SOUNstruct::mVolume>("volume");
+            record.template field<&ESM::Sound::mData, &ESM::SOUNstruct::mMinRange>("minRange");
+            record.template field<&ESM::Sound::mData, &ESM::SOUNstruct::mMaxRange>("maxRange");
+            record.template property<[](const ESM::Sound& value) {
+                return Misc::ResourceHelpers::correctSoundPath(VFS::Path::Normalized(value.mSound));
+            },
+                [](ESM::Sound& value, lua_State* state, int index) {
+                    value.mSound = Misc::ResourceHelpers::soundPathForESM3(LuaUtil::Binding::checkString(state, index));
+                }>("fileName");
+            record.finish();
         }
     }
 
-    sol::table initAmbientPackage(const Context& context)
+    void pushAmbientPackage(const Context& context)
     {
-        sol::state_view lua = context.sol();
-        if (lua["openmw_ambient"] != sol::nil)
-            return lua["openmw_ambient"];
+        lua_State* lua = context.mLua->unsafeState();
+        lua_getfield(lua, LUA_REGISTRYINDEX, "OpenMW.Ambient");
+        if (!lua_isnil(lua, -1))
+            return;
+        lua_pop(lua, 1);
+        lua_newtable(lua);
 
-        sol::table api(lua, sol::create);
+        Native::bind(
+            lua, "playSound", [](std::string_view soundId, const std::optional<MWLua::Native::Table>& options) {
+                auto args = getPlaySoundArgs(options);
+                auto playMode = getPlayMode(args, false);
+                ESM::RefId sound = ESM::RefId::deserializeText(soundId);
 
-        api["playSound"] = [](std::string_view soundId, const sol::optional<sol::table>& options) {
-            auto args = getPlaySoundArgs(options);
-            auto playMode = getPlayMode(args, false);
-            ESM::RefId sound = ESM::RefId::deserializeText(soundId);
+                MWBase::Environment::get().getSoundManager()->playSound(
+                    sound, args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+            });
+        Native::bind(
+            lua, "playSoundFile", [](std::string_view fileName, const std::optional<MWLua::Native::Table>& options) {
+                auto args = getPlaySoundArgs(options);
+                auto playMode = getPlayMode(args, false);
 
-            MWBase::Environment::get().getSoundManager()->playSound(
-                sound, args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
-        };
-        api["playSoundFile"] = [](std::string_view fileName, const sol::optional<sol::table>& options) {
-            auto args = getPlaySoundArgs(options);
-            auto playMode = getPlayMode(args, false);
+                MWBase::Environment::get().getSoundManager()->playSound(VFS::Path::Normalized(fileName), args.mVolume,
+                    args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+            });
 
-            MWBase::Environment::get().getSoundManager()->playSound(VFS::Path::Normalized(fileName), args.mVolume,
-                args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
-        };
-
-        api["stopSound"] = [](std::string_view soundId) {
+        Native::bind(lua, "stopSound", [](std::string_view soundId) {
             ESM::RefId sound = ESM::RefId::deserializeText(soundId);
             MWBase::Environment::get().getSoundManager()->stopSound3D(MWWorld::Ptr(), sound);
-        };
-        api["stopSoundFile"] = [](std::string_view fileName) {
+        });
+        Native::bind(lua, "stopSoundFile", [](std::string_view fileName) {
             MWBase::Environment::get().getSoundManager()->stopSound3D(MWWorld::Ptr(), VFS::Path::Normalized(fileName));
-        };
+        });
 
-        api["isSoundPlaying"] = [](std::string_view soundId) {
+        Native::bind(lua, "isSoundPlaying", [](std::string_view soundId) {
             ESM::RefId sound = ESM::RefId::deserializeText(soundId);
             return MWBase::Environment::get().getSoundManager()->getSoundPlaying(MWWorld::Ptr(), sound);
-        };
-        api["isSoundFilePlaying"] = [](std::string_view fileName) {
+        });
+        Native::bind(lua, "isSoundFilePlaying", [](std::string_view fileName) {
             return MWBase::Environment::get().getSoundManager()->getSoundPlaying(
                 MWWorld::Ptr(), VFS::Path::Normalized(fileName));
-        };
+        });
 
-        api["streamMusic"] = [](std::string_view fileName, const sol::optional<sol::table>& options) {
-            auto args = getStreamMusicArgs(options);
-            MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
-            sndMgr->streamMusic(VFS::Path::Normalized(fileName), MWSound::MusicType::Normal, args.mFade);
-        };
+        Native::bind(
+            lua, "streamMusic", [](std::string_view fileName, const std::optional<MWLua::Native::Table>& options) {
+                auto args = getStreamMusicArgs(options);
+                MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
+                sndMgr->streamMusic(VFS::Path::Normalized(fileName), MWSound::MusicType::Normal, args.mFade);
+            });
 
-        api["say"]
-            = [luaManager = context.mLuaManager](std::string_view fileName, sol::optional<std::string_view> text) {
-                  MWBase::Environment::get().getSoundManager()->say(VFS::Path::Normalized(fileName));
-                  if (text && Settings::gui().mSubtitles)
-                      luaManager->addUIMessage(*text);
-              };
+        Native::bind(lua, "say",
+            [luaManager = context.mLuaManager](std::string_view fileName, std::optional<std::string_view> text) {
+                MWBase::Environment::get().getSoundManager()->say(VFS::Path::Normalized(fileName));
+                if (text && Settings::gui().mSubtitles)
+                    luaManager->addUIMessage(*text);
+            });
 
-        api["stopSay"] = []() { MWBase::Environment::get().getSoundManager()->stopSay(MWWorld::ConstPtr()); };
-        api["isSayActive"]
-            = []() { return MWBase::Environment::get().getSoundManager()->sayActive(MWWorld::ConstPtr()); };
+        Native::bind(
+            lua, "stopSay", []() { MWBase::Environment::get().getSoundManager()->stopSay(MWWorld::ConstPtr()); });
+        Native::bind(lua, "isSayActive",
+            []() { return MWBase::Environment::get().getSoundManager()->sayActive(MWWorld::ConstPtr()); });
 
-        api["isMusicPlaying"] = []() { return MWBase::Environment::get().getSoundManager()->isMusicPlaying(); };
+        Native::bind(
+            lua, "isMusicPlaying", []() { return MWBase::Environment::get().getSoundManager()->isMusicPlaying(); });
 
-        api["stopMusic"] = []() {
+        Native::bind(lua, "stopMusic", []() {
             MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
             if (sndMgr->getMusicType() == MWSound::MusicType::MWScript)
                 return;
 
             sndMgr->stopMusic();
-        };
+        });
 
-        lua["openmw_ambient"] = LuaUtil::makeReadOnly(api);
-        return lua["openmw_ambient"];
+        LuaUtil::wrapReadOnly(lua);
+        lua_pushvalue(lua, -1);
+        lua_setfield(lua, LUA_REGISTRYINDEX, "OpenMW.Ambient");
     }
 
-    sol::table initCoreSoundBindings(const Context& context)
+    void pushCoreSoundBindings(const Context& context)
     {
-        sol::state_view lua = context.sol();
-        sol::table api(lua, sol::create);
+        lua_State* lua = context.mLua->unsafeState();
+        lua_newtable(lua);
 
-        api["isEnabled"] = []() { return MWBase::Environment::get().getSoundManager()->isEnabled(); };
+        Native::bind(lua, "isEnabled", []() { return MWBase::Environment::get().getSoundManager()->isEnabled(); });
 
-        api["playSound3d"] = [](std::string_view soundId, const sol::object& objectOrPosition,
-                                 const sol::optional<sol::table>& options) {
-            auto args = getPlaySoundArgs(options);
-            auto playMode = getPlayMode(args, true);
+        Native::bind(lua, "playSound3d",
+            [](std::string_view soundId, const Native::Value& objectOrPosition,
+                const std::optional<MWLua::Native::Table>& options) {
+                auto args = getPlaySoundArgs(options);
+                auto playMode = getPlayMode(args, true);
 
+                ESM::RefId sound = ESM::RefId::deserializeText(soundId);
+
+                if (readGameObject(objectOrPosition.lua, objectOrPosition.index))
+                {
+                    MWWorld::Ptr ptr
+                        = getMutablePtrOrThrow(ObjectVariant(objectOrPosition.lua, objectOrPosition.index));
+                    MWBase::Environment::get().getSoundManager()->playSound3D(
+                        ptr, sound, args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+                }
+                else if (auto position
+                    = LuaUtil::readMathValue<glm::vec3>(objectOrPosition.lua, objectOrPosition.index))
+                    MWBase::Environment::get().getSoundManager()->playSound3D(Misc::Convert::toOsg(*position), sound,
+                        args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+            });
+        Native::bind(lua, "playSoundFile3d",
+            [](std::string_view fileName, const Native::Value& object,
+                const std::optional<MWLua::Native::Table>& options) {
+                auto args = getPlaySoundArgs(options);
+                auto playMode = getPlayMode(args, true);
+                MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object.lua, object.index));
+
+                MWBase::Environment::get().getSoundManager()->playSound3D(ptr, VFS::Path::Normalized(fileName),
+                    args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
+            });
+
+        Native::bind(lua, "stopSound3d", [](std::string_view soundId, const Native::Value& object) {
             ESM::RefId sound = ESM::RefId::deserializeText(soundId);
-
-            if (objectOrPosition.is<Object>())
-            {
-                MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(objectOrPosition));
-                MWBase::Environment::get().getSoundManager()->playSound3D(
-                    ptr, sound, args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
-            }
-            else if (objectOrPosition.is<glm::vec3>())
-                MWBase::Environment::get().getSoundManager()->playSound3D(
-                    Misc::Convert::toOsg(objectOrPosition.as<glm::vec3>()), sound, args.mVolume, args.mPitch,
-                    MWSound::Type::Sfx, playMode, args.mTimeOffset);
-        };
-        api["playSoundFile3d"]
-            = [](std::string_view fileName, const sol::object& object, const sol::optional<sol::table>& options) {
-                  auto args = getPlaySoundArgs(options);
-                  auto playMode = getPlayMode(args, true);
-                  MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
-
-                  MWBase::Environment::get().getSoundManager()->playSound3D(ptr, VFS::Path::Normalized(fileName),
-                      args.mVolume, args.mPitch, MWSound::Type::Sfx, playMode, args.mTimeOffset);
-              };
-
-        api["stopSound3d"] = [](std::string_view soundId, const sol::object& object) {
-            ESM::RefId sound = ESM::RefId::deserializeText(soundId);
-            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
+            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object.lua, object.index));
             MWBase::Environment::get().getSoundManager()->stopSound3D(ptr, sound);
-        };
-        api["stopSoundFile3d"] = [](std::string_view fileName, const sol::object& object) {
-            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
+        });
+        Native::bind(lua, "stopSoundFile3d", [](std::string_view fileName, const Native::Value& object) {
+            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object.lua, object.index));
             MWBase::Environment::get().getSoundManager()->stopSound3D(ptr, VFS::Path::Normalized(fileName));
-        };
+        });
 
-        api["isSoundPlaying"] = [](std::string_view soundId, const sol::object& object) {
+        Native::bind(lua, "isSoundPlaying", [](std::string_view soundId, const Native::Value& object) {
             ESM::RefId sound = ESM::RefId::deserializeText(soundId);
-            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object));
+            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object.lua, object.index));
             return MWBase::Environment::get().getSoundManager()->getSoundPlaying(ptr, sound);
-        };
-        api["isSoundFilePlaying"] = [](std::string_view fileName, const sol::object& object) {
-            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object));
+        });
+        Native::bind(lua, "isSoundFilePlaying", [](std::string_view fileName, const Native::Value& object) {
+            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object.lua, object.index));
             return MWBase::Environment::get().getSoundManager()->getSoundPlaying(ptr, VFS::Path::Normalized(fileName));
-        };
+        });
 
-        api["say"] = [luaManager = context.mLuaManager](
-                         std::string_view fileName, const sol::object& object, sol::optional<std::string_view> text) {
-            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
-            MWBase::Environment::get().getSoundManager()->say(ptr, VFS::Path::Normalized(fileName));
-            if (text && Settings::gui().mSubtitles)
-                luaManager->addUIMessage(*text);
-        };
-        api["stopSay"] = [](const sol::object& object) {
-            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object));
+        Native::bind(lua, "say",
+            [luaManager = context.mLuaManager](
+                std::string_view fileName, const Native::Value& object, std::optional<std::string_view> text) {
+                MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object.lua, object.index));
+                MWBase::Environment::get().getSoundManager()->say(ptr, VFS::Path::Normalized(fileName));
+                if (text && Settings::gui().mSubtitles)
+                    luaManager->addUIMessage(*text);
+            });
+        Native::bind(lua, "stopSay", [](const Native::Value& object) {
+            MWWorld::Ptr ptr = getMutablePtrOrThrow(ObjectVariant(object.lua, object.index));
             MWBase::Environment::get().getSoundManager()->stopSay(ptr);
-        };
-        api["isSayActive"] = [](const sol::object& object) {
-            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object));
+        });
+        Native::bind(lua, "isSayActive", [](const Native::Value& object) {
+            const MWWorld::Ptr& ptr = getPtrOrThrow(ObjectVariant(object.lua, object.index));
             return MWBase::Environment::get().getSoundManager()->sayActive(ptr);
-        };
+        });
 
-        addRecordFunctionBinding<ESM::Sound>(api, context);
+        addRecordFunctionBinding<ESM::Sound>(lua);
 
         // Sound record
-        addUserType<ESM::Sound>(lua, "ESM3_Sound");
+        addUserType<false>(lua);
 
-        return LuaUtil::makeReadOnly(api);
+        LuaUtil::wrapReadOnly(lua);
     }
 
-    void addMutableSoundType(sol::state_view& lua)
+    void addMutableSoundType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Sound>>(lua, "ESM3_MutableSound");
+        addUserType<true>(lua);
     }
 
-    ESM::Sound tableToSound(const sol::table& rec)
+    ESM::Sound tableToSound(lua_State* lua, int index)
     {
-        auto sound = Types::initFromTemplate<ESM::Sound>(rec);
-        if (rec["volume"] != sol::nil)
-            sound.mData.mVolume = rec["volume"];
-        if (rec["minRange"] != sol::nil)
-            sound.mData.mMinRange = rec["minRange"];
-        if (rec["maxRange"] != sol::nil)
-            sound.mData.mMaxRange = rec["maxRange"];
-        if (rec["fileName"] != sol::nil)
-            sound.mSound = Misc::ResourceHelpers::soundPathForESM3(rec["fileName"].get<std::string_view>());
+        const Types::DraftTable rec(lua, index);
+        auto sound = rec.fromTemplate<ESM::Sound>();
+        rec.assign("volume", sound.mData.mVolume);
+        rec.assign("minRange", sound.mData.mMinRange);
+        rec.assign("maxRange", sound.mData.mMaxRange);
+        if (auto name = rec.get<std::string>("fileName"))
+            sound.mSound = Misc::ResourceHelpers::soundPathForESM3(*name);
         return sound;
     }
 }

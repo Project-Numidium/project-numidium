@@ -17,7 +17,7 @@ namespace LuaUtil
         Frame mFrame = 0;
 
     public:
-        void unloadInactiveScripts(LuaView& lua);
+        void unloadInactiveScripts(lua_State* lua);
 
         void onLoad(ScriptsContainer& container);
 

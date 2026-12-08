@@ -1,7 +1,7 @@
 #ifndef COMPONENTS_LUA_L10N_H
 #define COMPONENTS_LUA_L10N_H
 
-#include <sol/sol.hpp>
+struct lua_State;
 
 namespace L10n
 {
@@ -10,7 +10,7 @@ namespace L10n
 
 namespace LuaUtil
 {
-    sol::function initL10nLoader(lua_State* state, L10n::Manager* manager);
+    void pushL10nLoader(lua_State* lua, L10n::Manager* manager);
 }
 
 #endif // COMPONENTS_LUA_L10N_H

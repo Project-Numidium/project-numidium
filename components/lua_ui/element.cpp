@@ -11,6 +11,8 @@ namespace LuaUi
 {
     namespace
     {
+        using namespace LuaUtil::Binding;
+
         namespace LayoutKeys
         {
             constexpr std::string_view type = "type";
@@ -31,18 +33,34 @@ namespace LuaUi
 
         constexpr uint64_t maxDepth = 250;
 
-        std::string widgetType(const sol::table& layout)
+        std::string readString(lua_State* lua, int layout, std::string_view key, std::string_view fallback = {})
         {
-            sol::object typeField = LuaUtil::getFieldOrNil(layout, LayoutKeys::type);
-            std::string type = LuaUtil::getValueOrDefault(typeField, defaultWidgetType);
-            sol::object templateTypeField
-                = LuaUtil::getFieldOrNil(layout, LayoutKeys::templateLayout, LayoutKeys::type);
-            if (templateTypeField != sol::nil)
+            StackGuard stack(lua);
+            pushField(lua, layout, key);
+            return lua_type(lua, -1) == LUA_TSTRING ? std::string(checkString(lua, -1)) : std::string(fallback);
+        }
+
+        RegistryRef referenceField(lua_State* lua, int layout, std::string_view key)
+        {
+            StackGuard stack(lua);
+            pushField(lua, layout, key);
+            return RegistryRef(lua, -1);
+        }
+
+        std::string widgetType(lua_State* lua, int layout)
+        {
+            StackGuard stack(lua);
+            pushField(lua, layout, LayoutKeys::type);
+            const bool hasType = !lua_isnil(lua, -1);
+            std::string type = readValue<std::string>(lua, -1).value_or(defaultWidgetType);
+            pushField(lua, layout, LayoutKeys::templateLayout);
+            pushField(lua, -1, LayoutKeys::type);
+            if (!lua_isnil(lua, -1))
             {
-                std::string templateType = LuaUtil::getValueOrDefault(templateTypeField, defaultWidgetType);
-                if (typeField != sol::nil && templateType != type)
-                    throw std::logic_error(std::string("Template layout type ") + type
-                        + std::string(" doesn't match template type ") + templateType);
+                std::string templateType = readValue<std::string>(lua, -1).value_or(defaultWidgetType);
+                if (hasType && templateType != type)
+                    throw std::logic_error(
+                        "Template layout type " + type + " doesn't match template type " + templateType);
                 type = std::move(templateType);
             }
             return type;
@@ -91,152 +109,145 @@ namespace LuaUi
             root->updateCoord();
         }
 
-        WidgetExtension* pluckElementRoot(const sol::object& child, uint64_t depth)
+        WidgetExtension* pluckElementRoot(const std::shared_ptr<Element>& element, uint64_t depth)
         {
-            std::shared_ptr<Element> element = child.as<std::shared_ptr<Element>>();
             if (element->mState == Element::Destroyed || element->mState == Element::Destroy)
                 throw std::logic_error("Using a destroyed element as a layout child");
-            // child Element was created in the same frame and its action hasn't been processed yet
+            // The child can have a pending create action from this frame.
             if (element->mState == Element::New)
                 element->create(depth + 1);
-            WidgetExtension* root = element->mRoot;
-            assert(root);
-            return root;
+            assert(element->mRoot);
+            return element->mRoot;
         }
 
         WidgetExtension* createWidget(
-            const sol::table& layout, bool isRoot, uint64_t depth, bool menu, ResourceManager* resources);
-        void updateWidget(WidgetExtension* ext, const sol::table& layout, uint64_t depth);
+            lua_State* lua, int layout, bool isRoot, uint64_t depth, bool menu, ResourceManager* resources);
+        void updateWidget(WidgetExtension* ext, lua_State* lua, int layout, uint64_t depth);
 
-        std::vector<WidgetExtension*> updateContent(const std::vector<WidgetExtension*>& children,
-            const sol::object& contentObj, uint64_t depth, bool menu, ResourceManager* resources)
+        std::vector<WidgetExtension*> updateContent(const std::vector<WidgetExtension*>& children, lua_State* lua,
+            int contentIndex, uint64_t depth, bool menu, ResourceManager* resources)
         {
             ++depth;
-            std::vector<WidgetExtension*> result;
-            if (contentObj == sol::nil)
+            if (lua_isnil(lua, contentIndex))
             {
-                for (WidgetExtension* w : children)
-                    destroyChild(w);
-                return result;
+                for (WidgetExtension* child : children)
+                    destroyChild(child);
+                return {};
             }
-            ContentView content(LuaUtil::cast<sol::table>(contentObj));
-            result.resize(content.size());
-            size_t minSize = std::min(children.size(), content.size());
+            const ContentView content(lua, contentIndex);
+            const size_t size = content.size(lua);
+            std::vector<WidgetExtension*> result(size);
+            const size_t existingSize = std::min(children.size(), size);
             std::vector<WidgetExtension*> toDestroy;
-            for (size_t i = 0; i < minSize; i++)
+            for (size_t i = 0; i < size; ++i)
             {
-                WidgetExtension* ext = children[i];
-                sol::object child = content.at(i);
-                if (child.is<Element>())
+                StackGuard stack(lua);
+                content.pushAt(lua, i);
+                const int child = lua_gettop(lua);
+                WidgetExtension* ext = i < existingSize ? children[i] : nullptr;
+                if (auto element = readElement(lua, child))
+                    result[i] = pluckElementRoot(element, depth);
+                else if (ext && ext->widget()->getTypeName() == widgetType(lua, child))
                 {
-                    WidgetExtension* root = pluckElementRoot(child, depth);
-                    if (ext != root)
-                        toDestroy.emplace_back(ext);
-                    result[i] = root;
-                }
-                else
-                {
-                    sol::table newLayout = child.as<sol::table>();
-                    if (ext->widget()->getTypeName() == widgetType(newLayout))
-                    {
-                        updateWidget(ext, newLayout, depth);
-                    }
-                    else
-                    {
-                        toDestroy.emplace_back(ext);
-                        ext = createWidget(newLayout, false, depth, menu, resources);
-                    }
+                    updateWidget(ext, lua, child, depth);
                     result[i] = ext;
                 }
-            }
-            for (size_t i = minSize; i < content.size(); i++)
-            {
-                sol::object child = content.at(i);
-                if (child.is<Element>())
-                    result[i] = pluckElementRoot(child, depth);
                 else
-                    result[i] = createWidget(child.as<sol::table>(), false, depth, menu, resources);
+                    result[i] = createWidget(lua, child, false, depth, menu, resources);
+                if (ext && ext != result[i])
+                    toDestroy.push_back(ext);
             }
-            // Don't destroy anything until element creation has had a chance to throw
-            for (size_t i = minSize; i < children.size(); i++)
+            // Let the new widgets initialize before removing the old ones.
+            for (size_t i = existingSize; i < children.size(); ++i)
                 destroyChild(children[i]);
             for (WidgetExtension* ext : toDestroy)
                 destroyChild(ext);
             return result;
         }
 
-        void setTemplate(WidgetExtension* ext, const sol::object& templateLayout, uint64_t depth)
+        void setTemplate(WidgetExtension* ext, lua_State* lua, int layout, uint64_t depth)
         {
-            ++depth;
-            sol::object props = LuaUtil::getFieldOrNil(templateLayout, LayoutKeys::props);
-            ext->setTemplateProperties(props);
-            sol::object content = LuaUtil::getFieldOrNil(templateLayout, LayoutKeys::content);
+            StackGuard stack(lua);
+            ext->setTemplateProperties(referenceField(lua, layout, LayoutKeys::props));
+            pushField(lua, layout, LayoutKeys::content);
             ext->setTemplateChildren(
-                updateContent(ext->templateChildren(), content, depth, ext->isMenu(), ext->resourceManager()));
+                updateContent(ext->templateChildren(), lua, -1, depth + 1, ext->isMenu(), ext->resourceManager()));
         }
 
-        void setEventCallbacks(WidgetExtension* ext, const sol::object& eventsObj)
+        void setEventCallbacks(WidgetExtension* ext, lua_State* lua, int events)
         {
             ext->clearCallbacks();
-            if (eventsObj == sol::nil)
+            if (lua_isnil(lua, events))
                 return;
-            if (!eventsObj.is<sol::table>())
+            if (!lua_istable(lua, events))
                 throw std::logic_error("The \"events\" layout field must be a table of callbacks");
-            auto events = eventsObj.as<sol::table>();
-            events.for_each([ext](const sol::object& name, const sol::object& callback) {
-                if (name.is<std::string>() && LuaUtil::Callback::isLuaCallback(callback))
-                    ext->setCallback(name.as<std::string>(), LuaUtil::Callback::fromLua(callback));
-                else if (!name.is<std::string>())
+            events = absoluteIndex(lua, events);
+            lua_pushnil(lua);
+            while (lua_next(lua, events) != 0)
+            {
+                if (lua_type(lua, -2) != LUA_TSTRING)
                     Log(Debug::Warning) << "UI event key must be a string";
+                else if (LuaUtil::Callback::isLuaCallback(lua, -1))
+                    ext->setCallback(std::string(checkString(lua, -2)), LuaUtil::Callback::fromLua(lua, -1));
                 else
-                    Log(Debug::Warning) << "UI event handler for key \"" << name.as<std::string>()
+                    Log(Debug::Warning) << "UI event handler for key \"" << checkString(lua, -2)
                                         << "\" must be an openmw.async.callback";
-            });
+                lua_pop(lua, 1);
+            }
         }
 
         WidgetExtension* createWidget(
-            const sol::table& layout, bool isRoot, uint64_t depth, bool menu, ResourceManager* resources)
+            lua_State* lua, int layout, bool isRoot, uint64_t depth, bool menu, ResourceManager* resources)
         {
-            static auto widgetTypeMap = widgetTypeToName();
-            std::string type = widgetType(layout);
-            if (widgetTypeMap.find(type) == widgetTypeMap.end())
-                throw std::logic_error(std::string("Invalid widget type ") += type);
+            if (!lua_istable(lua, layout))
+                throw std::logic_error("A UI layout must be a table");
+            static const auto widgetTypeMap = widgetTypeToName();
+            std::string type = widgetType(lua, layout);
+            if (!widgetTypeMap.contains(type))
+                throw std::logic_error("Invalid widget type " + type);
 
-            std::string name = layout.get_or(LayoutKeys::name, std::string());
+            std::string name = readString(lua, layout, LayoutKeys::name);
             MyGUI::Widget* widget
                 = MyGUI::Gui::getInstancePtr()->createWidgetT(type, {}, {}, MyGUI::Align::Default, {}, name);
-
             WidgetExtension* ext = dynamic_cast<WidgetExtension*>(widget);
             if (!ext)
                 throw std::runtime_error("Invalid widget!");
-            ext->initialize(layout.lua_state(), widget, isRoot, menu, resources);
-
-            updateWidget(ext, layout, depth);
+            ext->initialize(lua, widget, isRoot, menu, resources);
+            updateWidget(ext, lua, layout, depth);
             return ext;
         }
 
-        void updateWidget(WidgetExtension* ext, const sol::table& layout, uint64_t depth)
+        void updateWidget(WidgetExtension* ext, lua_State* lua, int layout, uint64_t depth)
         {
             if (depth >= maxDepth)
                 throw std::runtime_error("Maximum layout depth exceeded, probably caused by a circular reference");
+            if (!lua_checkstack(lua, 16))
+                throw std::runtime_error("Could not allocate Lua stack for the UI layout");
+            if (!lua_istable(lua, layout))
+                throw std::logic_error("A UI layout must be a table");
+            StackGuard stack(lua);
             ext->reset();
-            ext->setLayout(layout);
-            ext->setExternal(layout.get<sol::object>(LayoutKeys::external));
-            setTemplate(ext, layout.get<sol::object>(LayoutKeys::templateLayout), depth);
-            ext->setProperties(layout.get<sol::object>(LayoutKeys::props));
-            setEventCallbacks(ext, layout.get<sol::object>(LayoutKeys::events));
-            ext->setChildren(updateContent(ext->children(), layout.get<sol::object>(LayoutKeys::content), depth,
-                ext->isMenu(), ext->resourceManager()));
+            ext->setLayout(RegistryRef(lua, layout));
+            ext->setExternal(referenceField(lua, layout, LayoutKeys::external));
+            pushField(lua, layout, LayoutKeys::templateLayout);
+            setTemplate(ext, lua, -1, depth);
+            lua_pop(lua, 1);
+            ext->setProperties(referenceField(lua, layout, LayoutKeys::props));
+            pushField(lua, layout, LayoutKeys::events);
+            setEventCallbacks(ext, lua, -1);
+            lua_pop(lua, 1);
+            pushField(lua, layout, LayoutKeys::content);
+            ext->setChildren(updateContent(ext->children(), lua, -1, depth, ext->isMenu(), ext->resourceManager()));
             ext->updateCoord();
         }
 
-        std::string setLayer(WidgetExtension* ext, const sol::table& layout)
+        std::string setLayer(WidgetExtension* ext, lua_State* lua, int layout)
         {
             MyGUI::ILayer* layerNode = ext->widget()->getLayer();
             std::string_view currentLayer;
             if (layerNode)
                 currentLayer = layerNode->getName();
-            std::string newLayer = layout.get_or(LayoutKeys::layer, std::string());
+            std::string newLayer = readString(lua, layout, LayoutKeys::layer);
             if (!newLayer.empty() && !MyGUI::LayerManager::getInstance().isExist(newLayer))
                 throw std::logic_error(std::string("Layer ") + newLayer + " doesn't exist");
             else if (newLayer != currentLayer)
@@ -250,24 +261,42 @@ namespace LuaUi
     std::map<Element*, std::shared_ptr<Element>> Element::sMenuElements;
     std::map<Element*, std::shared_ptr<Element>> Element::sGameElements;
 
-    Element::Element(sol::table layout, bool menu, sol::optional<sol::table> options, ResourceManager* resources)
+    std::shared_ptr<Element> readElement(lua_State* lua, int index)
+    {
+        return readResource<Element>(lua, index, elementType);
+    }
+
+    void pushElement(lua_State* lua, std::shared_ptr<Element> element)
+    {
+        if (element)
+            pushUserdata(lua, elementType, std::move(element));
+        else
+            lua_pushnil(lua);
+    }
+
+    Element::Element(lua_State* lua, int layout, bool menu, int options, ResourceManager* resources)
         : mRoot(nullptr)
-        , mLayout(std::move(layout))
-        , mLayer()
-        , mState(Element::New)
+        , mLayout(lua, layout)
+        , mState(New)
         , mMenu(menu)
         , mResources(resources)
     {
-        if (options.has_value())
+        if (options)
         {
-            mNoWarnUnused = options->get_or("noWarnUnused", false);
+            StackGuard stack(lua);
+            pushField(lua, options, "noWarnUnused");
+            mNoWarnUnused = readValue<bool>(lua, -1).value_or(false);
         }
     }
 
     std::shared_ptr<Element> Element::make(
-        sol::table layout, bool menu, sol::optional<sol::table> options, ResourceManager* resources)
+        lua_State* lua, int layout, bool menu, int options, ResourceManager* resources)
     {
-        std::shared_ptr<Element> ptr(new Element(std::move(layout), menu, std::move(options), resources));
+        if (!lua_istable(lua, layout))
+            throw std::logic_error("A UI layout must be a table");
+        if (options && !lua_isnoneornil(lua, options) && !lua_istable(lua, options))
+            throw std::logic_error("UI element options must be a table");
+        std::shared_ptr<Element> ptr(new Element(lua, layout, menu, options, resources));
         auto& container = menu ? sMenuElements : sGameElements;
         container[ptr.get()] = ptr;
         return ptr;
@@ -287,24 +316,32 @@ namespace LuaUi
 
     void Element::create(uint64_t depth)
     {
-        if (mState == New)
-        {
+        if (mState != New)
+            return;
+        auto apply = [&](lua_State* lua) {
+            mLayout.push(lua);
+            const int layout = lua_gettop(lua);
             assert(!mRoot);
-            mRoot = createWidget(layout(), true, depth, mMenu, mResources);
-            mLayer = setLayer(mRoot, layout());
+            mRoot = createWidget(lua, layout, true, depth, mMenu, mResources);
+            mLayer = setLayer(mRoot, lua, layout);
             updateRootCoord(mRoot);
             WidgetExtension::refreshCursor();
             mState = Created;
             checkWarnings();
-        }
+        };
+        LuaUtil::Binding::protectedCall(
+            mLayout.state(), [](lua_State* lua, void* data) { (*static_cast<decltype(apply)*>(data))(lua); }, &apply);
     }
 
     void Element::update()
     {
-        if (mState == Update)
-        {
+        if (mState != Update)
+            return;
+        auto apply = [&](lua_State* lua) {
+            mLayout.push(lua);
+            const int layout = lua_gettop(lua);
             assert(mRoot);
-            if (mRoot->widget()->getTypeName() != widgetType(layout()))
+            if (mRoot->widget()->getTypeName() != widgetType(lua, layout))
             {
                 // A root element can either be attached to another UI element or directly to a layer. Keep the
                 // parent information before destroying the old widget: mRoot is no longer valid afterwards.
@@ -315,7 +352,7 @@ namespace LuaUi
                     destroyRoot(oldRoot);
                     try
                     {
-                        mRoot = createWidget(layout(), true, 0, mMenu, mResources);
+                        mRoot = createWidget(lua, layout, true, 0, mMenu, mResources);
                     }
                     catch (...)
                     {
@@ -333,7 +370,7 @@ namespace LuaUi
                     destroyRoot(oldRoot);
                     try
                     {
-                        mRoot = createWidget(layout(), true, 0, mMenu, mResources);
+                        mRoot = createWidget(lua, layout, true, 0, mMenu, mResources);
                         *it = mRoot;
                     }
                     catch (...)
@@ -350,14 +387,16 @@ namespace LuaUi
             }
             else
             {
-                updateWidget(mRoot, layout(), 0);
+                updateWidget(mRoot, lua, layout, 0);
             }
-            mLayer = setLayer(mRoot, layout());
+            mLayer = setLayer(mRoot, lua, layout);
             updateRootCoord(mRoot);
             WidgetExtension::refreshCursor();
             mState = Created;
             checkWarnings();
-        }
+        };
+        LuaUtil::Binding::protectedCall(
+            mLayout.state(), [](lua_State* lua, void* data) { (*static_cast<decltype(apply)*>(data))(lua); }, &apply);
     }
 
     void Element::destroy()
@@ -373,7 +412,7 @@ namespace LuaUi
                 destroyRoot(mRoot);
                 mRoot = nullptr;
             }
-            mLayout.reset();
+            mLayout = {};
         }
         mState = Destroyed;
     }

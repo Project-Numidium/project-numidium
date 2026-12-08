@@ -4,12 +4,12 @@
 #include <chrono>
 #include <cstdint>
 
-#include <sol/sol.hpp>
-
 #include <components/esm/refid.hpp>
 
 namespace LuaUtil
 {
+    void pushRefId(lua_State* lua, const ESM::RefId& id);
+
     inline double getRealTime()
     {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -25,15 +25,6 @@ namespace LuaUtil
     {
         return i + 1;
     }
-}
-
-// ADL-based customization point for sol2 to automatically convert ESM::RefId
-// Empty RefIds are converted to nil, non-empty ones are serialized to strings
-inline int sol_lua_push(sol::types<ESM::RefId>, lua_State* state, const ESM::RefId& id)
-{
-    if (id.empty())
-        return sol::stack::push(state, sol::lua_nil);
-    return sol::stack::push(state, id.serializeText());
 }
 
 #endif

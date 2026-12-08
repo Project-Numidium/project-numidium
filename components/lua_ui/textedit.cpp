@@ -46,8 +46,9 @@ namespace LuaUi
 
     void LuaTextEdit::textChange(MyGUI::EditBox*)
     {
-        protectedCall([this](LuaUtil::LuaView& view) {
-            triggerEvent("textChanged", sol::make_object(view.sol(), mEditBox->getCaption().asUTF8()));
+        protectedCall([this](lua_State* lua) {
+            LuaUtil::Binding::pushString(lua, mEditBox->getCaption().asUTF8());
+            triggerEvent("textChanged", lua);
         });
     }
 

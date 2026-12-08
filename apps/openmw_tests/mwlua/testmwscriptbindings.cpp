@@ -1,3 +1,5 @@
+#include <components/testing/luatestutil.hpp>
+
 #include "apps/openmw/mwbase/environment.hpp"
 #include "apps/openmw/mwclass/npc.hpp"
 #include "apps/openmw/mwdialogue/dialoguemanagerimp.hpp"
@@ -110,10 +112,12 @@ namespace MWLua
                 context.mType = Context::Global;
                 context.mLuaManager = &mLuaManager;
                 context.mLua = &mLua;
-                sol::state_view lua = mLua.unsafeState();
-                lua["dialogue"] = initCoreDialogueBindings(context);
-                lua["mwscript"] = initMWScriptBindings(context);
-                lua.script(
+                lua_State* lua = mLua.unsafeState();
+                pushCoreDialogueBindings(lua);
+                lua_setglobal(lua, "dialogue");
+                pushMWScriptBindings(context);
+                lua_setglobal(lua, "mwscript");
+                TestingOpenMW::runLua(lua,
                     "function infoById(id)\n"
                     "  for _, info in ipairs(dialogue.topic.records['result_topic'].infos) do\n"
                     "    if info.id == id then return info end\n"
@@ -136,13 +140,12 @@ namespace MWLua
             const MWWorld::Ptr ptr(&actor);
             mWorldModel.registerPtr(ptr);
             actor.mData.setLocalScriptEnabled(false);
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result
-                = lua.safe_script("return mwscript.runResultScript(infoById('result_info'), actor)");
-            ASSERT_TRUE(result.valid());
-            ASSERT_TRUE(result.get<bool>());
+            TestingOpenMW::runLua(lua, "return mwscript.runResultScript(infoById('result_info'), actor)", 1);
+            ASSERT_TRUE(LuaUtil::Binding::checkBoolean(lua, -1));
             EXPECT_TRUE(actor.mData.getLocals().getScriptId().empty());
             EXPECT_TRUE(actor.mData.getLocals().mShorts.empty());
 
@@ -162,15 +165,16 @@ namespace MWLua
             actor.mData.setLocals(*mStore.get<ESM::Script>().find(mScriptId));
             ASSERT_EQ(actor.mData.getLocals().mShorts.size(), 1);
             actor.mData.getLocals().mShorts[0] = 7;
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result = lua.safe_script(
+            TestingOpenMW::runLua(lua,
                 "local info = infoById('result_info')\n"
                 "assert(mwscript.runResultScript(info, actor))\n"
-                "return mwscript.runResultScript(info, actor)");
-            ASSERT_TRUE(result.valid());
-            ASSERT_TRUE(result.get<bool>());
+                "return mwscript.runResultScript(info, actor)",
+                1);
+            ASSERT_TRUE(LuaUtil::Binding::checkBoolean(lua, -1));
             EXPECT_EQ(actor.mData.getLocals().mShorts[0], 7);
 
             mLuaManager.applyDelayedActions();
@@ -192,13 +196,12 @@ namespace MWLua
             mWorldModel.registerPtr(ptr);
             auto& globalScripts = mScriptManager.getGlobalScripts();
             globalScripts.addScript(mScriptId);
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result
-                = lua.safe_script("return mwscript.runResultScript(infoById('stop_info'), actor)");
-            ASSERT_TRUE(result.valid());
-            ASSERT_TRUE(result.get<bool>());
+            TestingOpenMW::runLua(lua, "return mwscript.runResultScript(infoById('stop_info'), actor)", 1);
+            ASSERT_TRUE(LuaUtil::Binding::checkBoolean(lua, -1));
             EXPECT_TRUE(globalScripts.isRunning(mScriptId));
 
             mLuaManager.applyDelayedActions();
@@ -213,13 +216,12 @@ namespace MWLua
             auto actor = makeActor();
             const MWWorld::Ptr ptr(&actor);
             mWorldModel.registerPtr(ptr);
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result
-                = lua.safe_script("return mwscript.runResultScript(infoById('empty_info'), actor)");
-            ASSERT_TRUE(result.valid());
-            EXPECT_FALSE(result.get<bool>());
+            TestingOpenMW::runLua(lua, "return mwscript.runResultScript(infoById('empty_info'), actor)", 1);
+            EXPECT_FALSE(LuaUtil::Binding::checkBoolean(lua, -1));
             mLuaManager.applyDelayedActions();
             EXPECT_TRUE(actor.mData.getLocals().getScriptId().empty());
         }
@@ -229,13 +231,13 @@ namespace MWLua
             auto actor = makeActor();
             const MWWorld::Ptr ptr(&actor);
             mWorldModel.registerPtr(ptr);
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result
-                = lua.safe_script("return pcall(mwscript.runResultScript, 'result_topic', 'result_info', actor)");
-            ASSERT_TRUE(result.valid());
-            EXPECT_FALSE(result.get<bool>());
+            TestingOpenMW::runLua(
+                lua, "return pcall(mwscript.runResultScript, 'result_topic', 'result_info', actor)", 1);
+            EXPECT_FALSE(LuaUtil::Binding::checkBoolean(lua, -1));
             mLuaManager.applyDelayedActions();
             EXPECT_TRUE(actor.mData.getLocals().getScriptId().empty());
         }
@@ -246,17 +248,17 @@ namespace MWLua
             const MWWorld::Ptr ptr(&actor);
             mWorldModel.registerPtr(ptr);
             actor.mData.setLocals(*mStore.get<ESM::Script>().find(mScriptId));
-            sol::state_view lua = mLua.unsafeState();
-            lua["actor"] = GObject(ptr);
+            lua_State* lua = mLua.unsafeState();
+            pushCachedObject(lua, GObject(ptr));
+            lua_setglobal(lua, "actor");
 
-            const sol::protected_function_result result = lua.safe_script(
+            TestingOpenMW::runLua(lua,
                 "local variables = mwscript.getLocalScript(actor).variables\n"
                 "variables.Runs = 7\n"
                 "assert(variables.runs == 7)\n"
-                "return variables.Runs");
-
-            ASSERT_TRUE(result.valid());
-            EXPECT_EQ(result.get<double>(), 7);
+                "return variables.Runs",
+                1);
+            EXPECT_EQ(LuaUtil::Binding::checkNumber(lua, -1), 7);
             EXPECT_EQ(actor.mData.getLocals().mShorts[0], 7);
         }
     }

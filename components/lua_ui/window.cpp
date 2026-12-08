@@ -91,11 +91,13 @@ namespace LuaUi
         mPreviousMouse.left = left;
         mPreviousMouse.top = top;
 
-        protectedCall([this](LuaUtil::LuaView& view) {
-            sol::table table = view.newTable();
-            table["position"] = glm::vec2(static_cast<float>(mCoord.left), static_cast<float>(mCoord.top));
-            table["size"] = glm::vec2(static_cast<float>(mCoord.width), static_cast<float>(mCoord.height));
-            triggerEvent("windowDrag", table);
+        protectedCall([this](lua_State* lua) {
+            lua_createtable(lua, 0, 2);
+            LuaUtil::pushMathValue(lua, glm::vec2(static_cast<float>(mCoord.left), static_cast<float>(mCoord.top)));
+            lua_setfield(lua, -2, "position");
+            LuaUtil::pushMathValue(lua, glm::vec2(static_cast<float>(mCoord.width), static_cast<float>(mCoord.height)));
+            lua_setfield(lua, -2, "size");
+            triggerEvent("windowDrag", lua);
         });
     }
 }

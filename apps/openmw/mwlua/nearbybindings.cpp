@@ -2,7 +2,8 @@
 
 #include <components/detournavigator/navigator.hpp>
 #include <components/detournavigator/navigatorutils.hpp>
-#include <components/lua/luastate.hpp>
+#include <components/lua/readonly.hpp>
+#include <components/lua/sharedvalues.hpp>
 #include <components/misc/constants.hpp>
 #include <components/misc/convert.hpp>
 #include <components/settings/values.hpp>
@@ -21,384 +22,386 @@
 #include <optional>
 #include <vector>
 
-namespace
-{
-    template <class T = MWWorld::Ptr>
-    std::vector<T> parseIgnoreList(const sol::table& options)
-    {
-        std::vector<T> ignore;
-
-        if (const auto& ignoreObj = options.get<sol::optional<sol::object>>("ignore"))
-        {
-            if (ignoreObj->is<MWLua::LObject>())
-                ignore.push_back(ignoreObj->as<MWLua::LObject>().ptr());
-            else if (ignoreObj->is<MWLua::LObjectList>())
-            {
-                for (const MWLua::ObjectId& id : *ignoreObj->as<MWLua::LObjectList>().mIds)
-                {
-                    ignore.push_back(MWLua::LObject(id).ptr());
-                }
-            }
-            else
-            {
-                // ignoreObj->as throws if the type doesn't match, but an unchecked value.as crashes...
-                ignoreObj->as<sol::lua_table>().for_each([&](sol::object _, sol::object value) {
-                    if (value.is<MWLua::LObject>())
-                        ignore.push_back(value.as<MWLua::LObject>().ptr());
-                    else
-                        throw std::runtime_error("Table value is not a GameObject");
-                });
-            }
-        }
-
-        return ignore;
-    }
-
-    std::optional<glm::vec3> toGlm(const std::optional<osg::Vec3f>& value)
-    {
-        if (!value.has_value())
-            return std::nullopt;
-        return Misc::Convert::toGlm(*value);
-    }
-}
-
-namespace sol
-{
-    template <>
-    struct is_automagical<MWPhysics::RayCastingResult> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
-    sol::table initNearbyPackage(const Context& context)
+    namespace
     {
-        sol::state_view lua = context.sol();
-        sol::table api(lua, sol::create);
-        ObjectLists* objectLists = context.mObjectLists;
+        using namespace LuaUtil::Binding;
+        constexpr char rayResultType[] = "OpenMW.RaycastResult";
+        constexpr auto defaultFlags = DetourNavigator::Flag_walk | DetourNavigator::Flag_swim
+            | DetourNavigator::Flag_openDoor | DetourNavigator::Flag_usePathgrid;
 
-        sol::usertype<MWPhysics::RayCastingResult> rayResult
-            = lua.new_usertype<MWPhysics::RayCastingResult>("RayCastingResult");
-        rayResult["hit"] = sol::readonly_property([](const MWPhysics::RayCastingResult& r) { return r.mHit; });
-        rayResult["hitPos"]
-            = sol::readonly_property([](const MWPhysics::RayCastingResult& r) -> sol::optional<glm::vec3> {
-                  if (r.mHit)
-                      return Misc::Convert::toGlm(r.mHitPos);
-                  else
-                      return sol::nullopt;
-              });
-        rayResult["hitNormal"]
-            = sol::readonly_property([](const MWPhysics::RayCastingResult& r) -> sol::optional<glm::vec3> {
-                  if (r.mHit)
-                      return Misc::Convert::toGlm(r.mHitNormal);
-                  else
-                      return sol::nullopt;
-              });
-        rayResult["hitObject"]
-            = sol::readonly_property([](const MWPhysics::RayCastingResult& r) -> sol::optional<LObject> {
-                  if (r.mHitObject.isEmpty())
-                      return sol::nullopt;
-                  else
-                      return LObject(getId(r.mHitObject));
-              });
+        MWBase::World& world()
+        {
+            return *MWBase::Environment::get().getWorld();
+        }
 
-        api["COLLISION_TYPE"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWPhysics::CollisionType>(lua,
+        LuaManager& manager(lua_State* lua)
+        {
+            return *static_cast<LuaManager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        osg::Vec3f readVector(lua_State* lua, int index)
+        {
+            if (auto value = LuaUtil::readMathValue<glm::vec3>(lua, index))
+                return Misc::Convert::toOsg(*value);
+            throw std::runtime_error("Expected a vector3");
+        }
+
+        void pushVector(lua_State* lua, const std::optional<osg::Vec3f>& value)
+        {
+            if (value)
+                LuaUtil::pushMathValue(lua, Misc::Convert::toGlm(*value));
+            else
+                lua_pushnil(lua);
+        }
+
+        class Options
+        {
+        public:
+            Options(lua_State* lua, int index)
+                : mLua(lua)
+                , mIndex(absoluteIndex(lua, index))
+            {
+                if (!lua_isnoneornil(lua, index) && !lua_istable(lua, index))
+                    throw std::runtime_error("Expected an options table");
+                if (lua_isnoneornil(lua, index))
+                    mIndex = 0;
+            }
+
+            void withField(const char* key, auto read) const
+            {
+                if (mIndex == 0)
+                    return;
+                StackGuard stack(mLua);
+                lua_getfield(mLua, mIndex, key);
+                if (!lua_isnil(mLua, -1))
+                    read(mLua, lua_gettop(mLua));
+            }
+
+            template <class T>
+            T number(const char* key, T fallback) const
+            {
+                withField(key, [&](lua_State* lua, int index) {
+                    if constexpr (std::is_integral_v<T>)
+                        fallback = checkInteger<T>(lua, index);
+                    else
+                        fallback = static_cast<T>(checkNumber(lua, index));
+                });
+                return fallback;
+            }
+
+        private:
+            lua_State* mLua;
+            int mIndex;
+        };
+
+        template <class T>
+        std::vector<T> parseIgnoreList(const Options& options)
+        {
+            std::vector<T> ignore;
+            options.withField("ignore", [&](lua_State* lua, int index) {
+                if (const auto* object = readObjectOrCell<LObject>(lua, index))
+                    ignore.emplace_back(object->ptr());
+                else if (const auto* list = readObjectList<LObject>(lua, index))
                 {
-                    { "World", MWPhysics::CollisionType_World },
-                    { "Door", MWPhysics::CollisionType_Door },
-                    { "Actor", MWPhysics::CollisionType_Actor },
-                    { "HeightMap", MWPhysics::CollisionType_HeightMap },
-                    { "Projectile", MWPhysics::CollisionType_Projectile },
-                    { "Water", MWPhysics::CollisionType_Water },
-                    { "Default", MWPhysics::CollisionType_Default },
-                    { "AnyPhysical", MWPhysics::CollisionType_AnyPhysical },
-                    { "Camera", MWPhysics::CollisionType_CameraOnly },
-                    { "VisualOnly", MWPhysics::CollisionType_VisualOnly },
-                }));
+                    for (const auto& id : *list->mIds)
+                        ignore.emplace_back(LObject(id).ptr());
+                }
+                else
+                {
+                    if (!lua_istable(lua, index))
+                        throw std::runtime_error("Expected a GameObject, object list, or table for ignore");
+                    lua_pushnil(lua);
+                    while (lua_next(lua, index))
+                    {
+                        const auto* entry = readObjectOrCell<LObject>(lua, -1);
+                        if (!entry)
+                            throw std::runtime_error("Table value is not a GameObject");
+                        ignore.emplace_back(entry->ptr());
+                        lua_pop(lua, 1);
+                    }
+                }
+            });
+            return ignore;
+        }
 
-        api["castRay"] = [](const glm::vec3& fromIn, const glm::vec3& toIn, sol::optional<sol::table> options) {
-            const osg::Vec3f from = Misc::Convert::toOsg(fromIn);
-            const osg::Vec3f to = Misc::Convert::toOsg(toIn);
-            std::vector<MWWorld::ConstPtr> ignore;
-            int collisionType = MWPhysics::CollisionType_Default;
-            float radius = 0;
-            if (options)
-            {
-                ignore = parseIgnoreList<MWWorld::ConstPtr>(*options);
-                collisionType = options->get<sol::optional<int>>("collisionType").value_or(collisionType);
-                radius = options->get<sol::optional<float>>("radius").value_or(0);
-            }
-            const MWPhysics::RayCastingInterface* rayCasting = MWBase::Environment::get().getWorld()->getRayCasting();
+        DetourNavigator::AgentBounds readBounds(const Options& options)
+        {
+            DetourNavigator::AgentBounds bounds{ Settings::game().mActorCollisionShapeType,
+                Settings::game().mDefaultActorPathfindHalfExtents };
+            options.withField("agentBounds", [&](lua_State* lua, int index) {
+                const Options values(lua, index);
+                bounds.mShapeType = static_cast<DetourNavigator::CollisionShapeType>(
+                    values.number("shapeType", static_cast<int>(bounds.mShapeType)));
+                values.withField("halfExtents",
+                    [&](lua_State* state, int value) { bounds.mHalfExtents = readVector(state, value); });
+            });
+            return bounds;
+        }
+
+        DetourNavigator::Flags readFlags(const Options& options)
+        {
+            return options.number("includeFlags", static_cast<DetourNavigator::Flags>(defaultFlags));
+        }
+
+        int castRay(lua_State* lua)
+        {
+            const auto from = readVector(lua, 1);
+            const auto to = readVector(lua, 2);
+            const Options options(lua, 3);
+            const auto ignore = parseIgnoreList<MWWorld::ConstPtr>(options);
+            const auto mask = options.number("collisionType", static_cast<int>(MWPhysics::CollisionType_Default));
+            const auto radius = options.number("radius", 0.f);
+            const auto& rayCasting = *world().getRayCasting();
             if (radius <= 0)
-            {
-                return rayCasting->castRay(from, to, ignore, {}, collisionType);
-            }
+                pushRayResult(lua, rayCasting.castRay(from, to, ignore, {}, mask));
             else
             {
                 for (const auto& ptr : ignore)
-                {
                     if (!ptr.isEmpty())
                         throw std::logic_error("Currently castRay doesn't support `ignore` when radius > 0");
-                }
-                return rayCasting->castSphere(from, to, radius, collisionType);
+                pushRayResult(lua, rayCasting.castSphere(from, to, radius, mask));
             }
-        };
-        // TODO: async raycasting
-        /*api["asyncCastRay"] = [luaManager = context.mLuaManager](
-            const Callback& luaCallback, const osg::Vec3f& from, const osg::Vec3f& to, sol::optional<sol::table>
-        options)
+            return 1;
+        }
+
+        MWPhysics::RayCastingResult renderingRay(
+            const osg::Vec3f& from, const osg::Vec3f& to, const std::vector<MWWorld::Ptr>& ignore)
         {
-            std::function<void(MWPhysics::RayCastingResult)> callback =
-                luaManager->wrapLuaCallback<MWPhysics::RayCastingResult>(luaCallback);
-            MWPhysics::RayCastingInterface* rayCasting = MWBase::Environment::get().getWorld()->getRayCasting();
+            MWPhysics::RayCastingResult result;
+            world().castRenderingRay(result, from, to, false, false, false, ignore);
+            return result;
+        }
 
-            // Handle options the same way as in `castRay`.
-
-            // NOTE: `callback` is not thread safe. If MWPhysics works in separate thread, it must put results to a
-        queue
-            //       and use this callback from the main thread at the beginning of the next frame processing.
-            rayCasting->asyncCastRay(callback, from, to, ignore, std::vector<MWWorld::Ptr>(), collisionType);
-        };*/
-        api["castRenderingRay"] = [manager = context.mLuaManager](const glm::vec3& fromIn, const glm::vec3& toIn,
-                                      const sol::optional<sol::table>& options) {
-            const osg::Vec3f from = Misc::Convert::toOsg(fromIn);
-            const osg::Vec3f to = Misc::Convert::toOsg(toIn);
-            if (!manager->isProcessingInputEvents())
-            {
+        int castRenderingRay(lua_State* lua)
+        {
+            const auto from = readVector(lua, 1);
+            const auto to = readVector(lua, 2);
+            if (!manager(lua).isProcessingInputEvents())
                 throw std::logic_error(
                     "castRenderingRay can be used only in player scripts during processing of input events; "
                     "use asyncCastRenderingRay instead.");
-            }
+            pushRayResult(lua, renderingRay(from, to, parseIgnoreList<MWWorld::Ptr>(Options(lua, 3))));
+            return 1;
+        }
 
-            std::vector<MWWorld::Ptr> ignore;
-            if (options.has_value())
-            {
-                ignore = parseIgnoreList(*options);
-            }
+        int asyncCastRenderingRay(lua_State* lua)
+        {
+            const auto from = readVector(lua, 2);
+            const auto to = readVector(lua, 3);
+            auto ignore = parseIgnoreList<MWWorld::Ptr>(Options(lua, 4));
+            auto callback = LuaUtil::Callback::fromLua(lua, 1);
+            auto& luaManager = manager(lua);
+            luaManager.addAction([&luaManager, callback = std::move(callback), ignore = std::move(ignore), from, to] {
+                const auto result = renderingRay(from, to, ignore);
+                luaManager.queueCallback(callback, [&](lua_State* state) { pushRayResult(state, result); });
+            });
+            return 0;
+        }
 
-            MWPhysics::RayCastingResult res;
-            MWBase::Environment::get().getWorld()->castRenderingRay(res, from, to, false, false, false, ignore);
-            return res;
-        };
-        api["asyncCastRenderingRay"] = [context](const sol::table& callback, const glm::vec3& fromIn,
-                                           const glm::vec3& toIn, const sol::optional<sol::table>& options) {
-            const osg::Vec3f from = Misc::Convert::toOsg(fromIn);
-            const osg::Vec3f to = Misc::Convert::toOsg(toIn);
-            std::vector<MWWorld::Ptr> ignore;
-            if (options.has_value())
-            {
-                ignore = parseIgnoreList(*options);
-            }
-
-            context.mLuaManager->addAction(
-                [context, ignore = std::move(ignore), callback = LuaUtil::Callback::fromLua(callback), from, to] {
-                    MWPhysics::RayCastingResult res;
-                    MWBase::Environment::get().getWorld()->castRenderingRay(res, from, to, false, false, false, ignore);
-                    context.mLuaManager->queueCallback(
-                        callback, sol::main_object(context.mLua->unsafeState(), sol::in_place, res));
-                });
-        };
-
-        api["getObjectByFormId"] = [](std::string_view formIdStr) -> LObject {
-            ESM::RefId refId = ESM::RefId::deserializeText(formIdStr);
-            if (!refId.is<ESM::FormId>())
-                throw std::runtime_error("FormId expected, got " + std::string(formIdStr) + "; use core.getFormId");
-            return LObject(*refId.getIf<ESM::FormId>());
-        };
-
-        api["activators"] = LObjectList{ objectLists->getActivatorsInScene() };
-        api["actors"] = LObjectList{ objectLists->getActorsInScene() };
-        api["containers"] = LObjectList{ objectLists->getContainersInScene() };
-        api["doors"] = LObjectList{ objectLists->getDoorsInScene() };
-        api["items"] = LObjectList{ objectLists->getItemsInScene() };
-        api["players"] = LObjectList{ objectLists->getPlayers() };
-
-        api["NAVIGATOR_FLAGS"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, DetourNavigator::Flag>(lua,
-                {
-                    { "Walk", DetourNavigator::Flag_walk },
-                    { "Swim", DetourNavigator::Flag_swim },
-                    { "OpenDoor", DetourNavigator::Flag_openDoor },
-                    { "UsePathgrid", DetourNavigator::Flag_usePathgrid },
-                }));
-
-        api["COLLISION_SHAPE_TYPE"] = LuaUtil::makeStrictReadOnly(
-            LuaUtil::tableFromPairs<std::string_view, DetourNavigator::CollisionShapeType>(lua,
-                {
-                    { "Aabb", DetourNavigator::CollisionShapeType::Aabb },
-                    { "RotatingBox", DetourNavigator::CollisionShapeType::RotatingBox },
-                    { "Cylinder", DetourNavigator::CollisionShapeType::Cylinder },
-                }));
-
-        api["FIND_PATH_STATUS"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, DetourNavigator::Status>(lua,
-                {
-                    { "Success", DetourNavigator::Status::Success },
-                    { "PartialPath", DetourNavigator::Status::PartialPath },
-                    { "NavMeshNotFound", DetourNavigator::Status::NavMeshNotFound },
-                    { "StartPolygonNotFound", DetourNavigator::Status::StartPolygonNotFound },
-                    { "EndPolygonNotFound", DetourNavigator::Status::EndPolygonNotFound },
-                    { "TargetPolygonNotFound", DetourNavigator::Status::TargetPolygonNotFound },
-                    { "MoveAlongSurfaceFailed", DetourNavigator::Status::MoveAlongSurfaceFailed },
-                    { "FindPathOverPolygonsFailed", DetourNavigator::Status::FindPathOverPolygonsFailed },
-                    { "InitNavMeshQueryFailed", DetourNavigator::Status::InitNavMeshQueryFailed },
-                    { "FindStraightPathFailed", DetourNavigator::Status::FindStraightPathFailed },
-                }));
-
-        static const DetourNavigator::AgentBounds defaultAgentBounds{
-            Settings::game().mActorCollisionShapeType,
-            Settings::game().mDefaultActorPathfindHalfExtents,
-        };
-        static constexpr DetourNavigator::Flags defaultIncludeFlags = DetourNavigator::Flag_walk
-            | DetourNavigator::Flag_swim | DetourNavigator::Flag_openDoor | DetourNavigator::Flag_usePathgrid;
-
-        api["findPath"] = [lua](const glm::vec3& sourceIn, const glm::vec3& destinationIn,
-                              const sol::optional<sol::table>& options) {
-            const osg::Vec3f source = Misc::Convert::toOsg(sourceIn);
-            const osg::Vec3f destination = Misc::Convert::toOsg(destinationIn);
-            DetourNavigator::AgentBounds agentBounds = defaultAgentBounds;
-            DetourNavigator::Flags includeFlags = defaultIncludeFlags;
+        int findPath(lua_State* lua)
+        {
+            const auto source = readVector(lua, 1);
+            const auto destination = readVector(lua, 2);
+            const Options options(lua, 3);
             DetourNavigator::AreaCosts areaCosts{};
-            float destinationTolerance = 1;
+            options.withField("areaCosts", [&](lua_State* state, int index) {
+                const Options costs(state, index);
+                areaCosts.mWater = costs.number("water", areaCosts.mWater);
+                areaCosts.mDoor = costs.number("door", areaCosts.mDoor);
+                areaCosts.mPathgrid = costs.number("pathgrid", areaCosts.mPathgrid);
+                areaCosts.mGround = costs.number("ground", areaCosts.mGround);
+            });
             std::vector<osg::Vec3f> checkpoints;
-
-            if (options.has_value())
-            {
-                if (const auto& t = options->get<sol::optional<sol::table>>("agentBounds"))
+            options.withField("checkpoints", [&](lua_State* state, int index) {
+                if (!lua_istable(state, index))
+                    throw std::runtime_error("Expected a checkpoints table");
+                lua_pushnil(state);
+                while (lua_next(state, index))
                 {
-                    if (const auto& v = t->get<sol::optional<DetourNavigator::CollisionShapeType>>("shapeType"))
-                        agentBounds.mShapeType = *v;
-                    if (const auto& v = t->get<sol::optional<glm::vec3>>("halfExtents"))
-                        agentBounds.mHalfExtents = Misc::Convert::toOsg(*v);
+                    if (checkInteger<size_t>(state, -2) != checkpoints.size() + 1)
+                        throw std::runtime_error("checkpoints is not an array");
+                    checkpoints.push_back(readVector(state, -1));
+                    lua_pop(state, 1);
                 }
-                if (const auto& v = options->get<sol::optional<DetourNavigator::Flags>>("includeFlags"))
-                    includeFlags = *v;
-                if (const auto& t = options->get<sol::optional<sol::table>>("areaCosts"))
-                {
-                    if (const auto& v = t->get<sol::optional<float>>("water"))
-                        areaCosts.mWater = *v;
-                    if (const auto& v = t->get<sol::optional<float>>("door"))
-                        areaCosts.mDoor = *v;
-                    if (const auto& v = t->get<sol::optional<float>>("pathgrid"))
-                        areaCosts.mPathgrid = *v;
-                    if (const auto& v = t->get<sol::optional<float>>("ground"))
-                        areaCosts.mGround = *v;
-                }
-                if (const auto& v = options->get<sol::optional<float>>("destinationTolerance"))
-                    destinationTolerance = *v;
-                if (const auto& t = options->get<sol::optional<sol::table>>("checkpoints"))
-                {
-                    for (const auto& [k, v] : *t)
-                    {
-                        const int index = k.as<int>();
-                        const osg::Vec3f position = Misc::Convert::toOsg(v.as<glm::vec3>());
-                        if (index != static_cast<int>(checkpoints.size() + 1))
-                            throw std::runtime_error("checkpoints is not an array");
-                        checkpoints.push_back(position);
-                    }
-                }
-            }
-
+            });
             std::vector<osg::Vec3f> path;
-
-            const DetourNavigator::Status status
-                = DetourNavigator::findPath(*MWBase::Environment::get().getWorld()->getNavigator(), agentBounds, source,
-                    destination, includeFlags, areaCosts, destinationTolerance, checkpoints, std::back_inserter(path));
-
-            sol::table result(lua, sol::create);
-            for (size_t i = 0; i < path.size(); ++i)
-                result[i + 1] = Misc::Convert::toGlm(path[i]);
-            return std::make_tuple(status, result);
-        };
-
-        api["findRandomPointAroundCircle"] = [](const glm::vec3& positionIn, float maxRadius,
-                                                 const sol::optional<sol::table>& options) {
-            const osg::Vec3f position = Misc::Convert::toOsg(positionIn);
-            DetourNavigator::AgentBounds agentBounds = defaultAgentBounds;
-            DetourNavigator::Flags includeFlags = defaultIncludeFlags;
-
-            if (options.has_value())
+            const auto status = DetourNavigator::findPath(*world().getNavigator(), readBounds(options), source,
+                destination, readFlags(options), areaCosts, options.number("destinationTolerance", 1.f), checkpoints,
+                std::back_inserter(path));
+            lua_pushinteger(lua, static_cast<int>(status));
+            lua_createtable(lua, static_cast<int>(path.size()), 0);
+            int index = 1;
+            for (const auto& value : path)
             {
-                if (const auto& t = options->get<sol::optional<sol::table>>("agentBounds"))
+                LuaUtil::pushMathValue(lua, Misc::Convert::toGlm(value));
+                lua_rawseti(lua, -2, index++);
+            }
+            return 2;
+        }
+
+        int findRandomPoint(lua_State* lua)
+        {
+            const auto position = readVector(lua, 1);
+            const auto radius = static_cast<float>(checkNumber(lua, 2));
+            const Options options(lua, 3);
+            constexpr auto random = [] { return Misc::Rng::rollProbability(world().getPrng()); };
+            pushVector(lua,
+                DetourNavigator::findRandomPointAroundCircle(
+                    *world().getNavigator(), readBounds(options), position, radius, readFlags(options), random));
+            return 1;
+        }
+
+        int castNavigationRay(lua_State* lua)
+        {
+            const auto from = readVector(lua, 1);
+            const auto to = readVector(lua, 2);
+            const Options options(lua, 3);
+            pushVector(lua,
+                DetourNavigator::raycast(*world().getNavigator(), readBounds(options), from, to, readFlags(options)));
+            return 1;
+        }
+
+        int findNearestNavMeshPosition(lua_State* lua)
+        {
+            const auto position = readVector(lua, 1);
+            const Options options(lua, 2);
+            std::optional<osg::Vec3f> searchArea;
+            options.withField(
+                "searchAreaHalfExtents", [&](lua_State* state, int index) { searchArea = readVector(state, index); });
+            if (!searchArea)
+            {
+                const bool esm4 = MWBase::Environment::get().getWorldScene()->getCurrentCell()->getCell()->isEsm4();
+                const auto extent
+                    = static_cast<float>(esm4 ? (1 + 2 * Constants::ESM4CellGridRadius) * Constants::ESM4CellSizeInUnits
+                                              : (1 + 2 * Constants::CellGridRadius) * Constants::CellSizeInUnits);
+                searchArea.emplace(extent, extent, extent);
+            }
+            pushVector(lua,
+                DetourNavigator::findNearestNavMeshPosition(
+                    *world().getNavigator(), readBounds(options), position, *searchArea, readFlags(options)));
+            return 1;
+        }
+
+        void pushConstants(lua_State* lua, const char* name, std::initializer_list<std::pair<const char*, int>> values)
+        {
+            lua_createtable(lua, 0, static_cast<int>(values.size()));
+            for (const auto& [key, value] : values)
+            {
+                lua_pushinteger(lua, value);
+                lua_setfield(lua, -2, key);
+            }
+            LuaUtil::wrapReadOnly(lua, true);
+            lua_setfield(lua, -2, name);
+        }
+    }
+
+    void pushRayResult(lua_State* lua, const MWPhysics::RayCastingResult& value)
+    {
+        using Result = MWPhysics::RayCastingResult;
+        if (luaL_newmetatable(lua, rayResultType))
+        {
+            setFunction<+[](lua_State* state) -> int {
+                const auto& result = *static_cast<const Result*>(luaL_checkudata(state, 1, rayResultType));
+                if (lua_type(state, 2) == LUA_TSTRING)
                 {
-                    if (const auto& v = t->get<sol::optional<DetourNavigator::CollisionShapeType>>("shapeType"))
-                        agentBounds.mShapeType = *v;
-                    if (const auto& v = t->get<sol::optional<glm::vec3>>("halfExtents"))
-                        agentBounds.mHalfExtents = Misc::Convert::toOsg(*v);
+                    const auto key = checkString(state, 2);
+                    if (key == "hit")
+                    {
+                        lua_pushboolean(state, result.mHit);
+                        return 1;
+                    }
+                    if (result.mHit && (key == "hitPos" || key == "hitNormal"))
+                    {
+                        LuaUtil::pushMathValue(
+                            state, Misc::Convert::toGlm(key == "hitPos" ? result.mHitPos : result.mHitNormal));
+                        return 1;
+                    }
+                    if (key == "hitObject" && !result.mHitObject.isEmpty())
+                        return pushCachedObject(state, LObject(getId(result.mHitObject)));
                 }
-                if (const auto& v = options->get<sol::optional<DetourNavigator::Flags>>("includeFlags"))
-                    includeFlags = *v;
-            }
+                lua_pushnil(state);
+                return 1;
+            }>(lua, "__index");
+        }
+        lua_pop(lua, 1);
+        pushUserdata(lua, rayResultType, value);
+    }
 
-            constexpr auto getRandom
-                = [] { return Misc::Rng::rollProbability(MWBase::Environment::get().getWorld()->getPrng()); };
+    void pushNearbyPackage(const Context& context)
+    {
+        lua_State* lua = context.mLua->unsafeState();
+        lua_newtable(lua);
+        setFunction<castRay>(lua, "castRay");
+        lua_pushlightuserdata(lua, context.mLuaManager);
+        setFunction<castRenderingRay>(lua, "castRenderingRay", 1);
+        lua_pushlightuserdata(lua, context.mLuaManager);
+        setFunction<asyncCastRenderingRay>(lua, "asyncCastRenderingRay", 1);
+        setFunction<+[](lua_State* state) -> int {
+            const auto text = checkString(state, 1);
+            const auto id = ESM::RefId::deserializeText(text);
+            if (!id.is<ESM::FormId>())
+                throw std::runtime_error("FormId expected, got " + std::string(text) + "; use core.getFormId");
+            return pushCachedObject(state, LObject(*id.getIf<ESM::FormId>()));
+        }>(lua, "getObjectByFormId");
+        setFunction<findPath>(lua, "findPath");
+        setFunction<findRandomPoint>(lua, "findRandomPointAroundCircle");
+        setFunction<castNavigationRay>(lua, "castNavigationRay");
+        setFunction<findNearestNavMeshPosition>(lua, "findNearestNavMeshPosition");
 
-            return toGlm(
-                DetourNavigator::findRandomPointAroundCircle(*MWBase::Environment::get().getWorld()->getNavigator(),
-                    agentBounds, position, maxRadius, includeFlags, getRandom));
+        auto& lists = *context.mObjectLists;
+        const auto setList = [lua](const char* name, auto ids) {
+            pushObjectList(lua, LObjectList{ std::move(ids) });
+            lua_setfield(lua, -2, name);
         };
+        setList("activators", lists.getActivatorsInScene());
+        setList("actors", lists.getActorsInScene());
+        setList("containers", lists.getContainersInScene());
+        setList("doors", lists.getDoorsInScene());
+        setList("items", lists.getItemsInScene());
+        setList("players", lists.getPlayers());
 
-        api["castNavigationRay"]
-            = [](const glm::vec3& fromIn, const glm::vec3& toIn, const sol::optional<sol::table>& options) {
-                  const osg::Vec3f from = Misc::Convert::toOsg(fromIn);
-                  const osg::Vec3f to = Misc::Convert::toOsg(toIn);
-                  DetourNavigator::AgentBounds agentBounds = defaultAgentBounds;
-                  DetourNavigator::Flags includeFlags = defaultIncludeFlags;
-
-                  if (options.has_value())
-                  {
-                      if (const auto& t = options->get<sol::optional<sol::table>>("agentBounds"))
-                      {
-                          if (const auto& v = t->get<sol::optional<DetourNavigator::CollisionShapeType>>("shapeType"))
-                              agentBounds.mShapeType = *v;
-                          if (const auto& v = t->get<sol::optional<glm::vec3>>("halfExtents"))
-                              agentBounds.mHalfExtents = Misc::Convert::toOsg(*v);
-                      }
-                      if (const auto& v = options->get<sol::optional<DetourNavigator::Flags>>("includeFlags"))
-                          includeFlags = *v;
-                  }
-
-                  return toGlm(DetourNavigator::raycast(
-                      *MWBase::Environment::get().getWorld()->getNavigator(), agentBounds, from, to, includeFlags));
-              };
-
-        api["findNearestNavMeshPosition"] = [](const glm::vec3& positionIn, const sol::optional<sol::table>& options) {
-            const osg::Vec3f position = Misc::Convert::toOsg(positionIn);
-            DetourNavigator::AgentBounds agentBounds = defaultAgentBounds;
-            std::optional<osg::Vec3f> searchAreaHalfExtents;
-            DetourNavigator::Flags includeFlags = defaultIncludeFlags;
-
-            if (options.has_value())
+        pushConstants(lua, "COLLISION_TYPE",
             {
-                if (const auto& t = options->get<sol::optional<sol::table>>("agentBounds"))
-                {
-                    if (const auto& v = t->get<sol::optional<DetourNavigator::CollisionShapeType>>("shapeType"))
-                        agentBounds.mShapeType = *v;
-                    if (const auto& v = t->get<sol::optional<glm::vec3>>("halfExtents"))
-                        agentBounds.mHalfExtents = Misc::Convert::toOsg(*v);
-                }
-                if (const auto& v = options->get<sol::optional<glm::vec3>>("searchAreaHalfExtents"))
-                    searchAreaHalfExtents = Misc::Convert::toOsg(*v);
-                if (const auto& v = options->get<sol::optional<DetourNavigator::Flags>>("includeFlags"))
-                    includeFlags = *v;
-            }
-
-            if (!searchAreaHalfExtents.has_value())
+                { "World", static_cast<int>(MWPhysics::CollisionType_World) },
+                { "Door", static_cast<int>(MWPhysics::CollisionType_Door) },
+                { "Actor", static_cast<int>(MWPhysics::CollisionType_Actor) },
+                { "HeightMap", static_cast<int>(MWPhysics::CollisionType_HeightMap) },
+                { "Projectile", static_cast<int>(MWPhysics::CollisionType_Projectile) },
+                { "Water", static_cast<int>(MWPhysics::CollisionType_Water) },
+                { "Default", static_cast<int>(MWPhysics::CollisionType_Default) },
+                { "AnyPhysical", static_cast<int>(MWPhysics::CollisionType_AnyPhysical) },
+                { "Camera", static_cast<int>(MWPhysics::CollisionType_CameraOnly) },
+                { "VisualOnly", static_cast<int>(MWPhysics::CollisionType_VisualOnly) },
+            });
+        pushConstants(lua, "NAVIGATOR_FLAGS",
             {
-                const bool isEsm4 = MWBase::Environment::get().getWorldScene()->getCurrentCell()->getCell()->isEsm4();
-                const float halfExtents = static_cast<float>(isEsm4
-                        ? (1 + 2 * Constants::ESM4CellGridRadius) * Constants::ESM4CellSizeInUnits
-                        : (1 + 2 * Constants::CellGridRadius) * Constants::CellSizeInUnits);
-                searchAreaHalfExtents = osg::Vec3f(halfExtents, halfExtents, halfExtents);
-            }
+                { "Walk", static_cast<int>(DetourNavigator::Flag_walk) },
+                { "Swim", static_cast<int>(DetourNavigator::Flag_swim) },
+                { "OpenDoor", static_cast<int>(DetourNavigator::Flag_openDoor) },
+                { "UsePathgrid", static_cast<int>(DetourNavigator::Flag_usePathgrid) },
+            });
+        pushConstants(lua, "COLLISION_SHAPE_TYPE",
+            {
+                { "Aabb", static_cast<int>(DetourNavigator::CollisionShapeType::Aabb) },
+                { "RotatingBox", static_cast<int>(DetourNavigator::CollisionShapeType::RotatingBox) },
+                { "Cylinder", static_cast<int>(DetourNavigator::CollisionShapeType::Cylinder) },
+            });
+        pushConstants(lua, "FIND_PATH_STATUS",
+            {
+                { "Success", static_cast<int>(DetourNavigator::Status::Success) },
+                { "PartialPath", static_cast<int>(DetourNavigator::Status::PartialPath) },
+                { "NavMeshNotFound", static_cast<int>(DetourNavigator::Status::NavMeshNotFound) },
+                { "StartPolygonNotFound", static_cast<int>(DetourNavigator::Status::StartPolygonNotFound) },
+                { "EndPolygonNotFound", static_cast<int>(DetourNavigator::Status::EndPolygonNotFound) },
+                { "TargetPolygonNotFound", static_cast<int>(DetourNavigator::Status::TargetPolygonNotFound) },
+                { "MoveAlongSurfaceFailed", static_cast<int>(DetourNavigator::Status::MoveAlongSurfaceFailed) },
+                { "FindPathOverPolygonsFailed", static_cast<int>(DetourNavigator::Status::FindPathOverPolygonsFailed) },
+                { "InitNavMeshQueryFailed", static_cast<int>(DetourNavigator::Status::InitNavMeshQueryFailed) },
+                { "FindStraightPathFailed", static_cast<int>(DetourNavigator::Status::FindStraightPathFailed) },
+            });
 
-            return toGlm(
-                DetourNavigator::findNearestNavMeshPosition(*MWBase::Environment::get().getWorld()->getNavigator(),
-                    agentBounds, position, *searchAreaHalfExtents, includeFlags));
-        };
-
-        return LuaUtil::makeReadOnly(api);
+        LuaUtil::wrapReadOnly(lua);
     }
 }

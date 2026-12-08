@@ -59,8 +59,9 @@ list(APPEND COMPONENT_FILES "${OpenMW_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}
 # source files
 
 add_component_dir (lua
-    luastate scriptscontainer asyncpackage utilpackage serialization configuration l10n storage utf8
-    shapes/box inputactions yamlloader scripttracker luastateptr
+    luastate scriptscontainer asyncpackage utilpackage vfspackage serialization configuration l10n storage utf8
+    shapes/box inputactions inputevent yamlloader scripttracker luastateptr binding readonly sharedvalues
+    callback mathbindings
     )
 copy_resource_file("lua/util.lua" "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/util.lua")
 
@@ -633,7 +634,8 @@ target_link_libraries(components
     SDL2::SDL2
     ${OPENGL_gl_LIBRARY}
     ${MyGUI_LIBRARIES}
-    ${LUA_LIBRARIES}
+    Luau.VM
+    Luau.Compiler
     LZ4::LZ4
     RecastNavigation::DebugUtils
     RecastNavigation::Detour
@@ -718,7 +720,6 @@ endif(USE_QT)
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
     target_precompile_headers(components PUBLIC
-        <sol/sol.hpp>
 
         <osg/State>
         <osg/StateSet>

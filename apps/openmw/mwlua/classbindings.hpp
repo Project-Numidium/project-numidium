@@ -1,7 +1,7 @@
 #ifndef MWLUA_CLASSBINDINGS_H
 #define MWLUA_CLASSBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace ESM
 {
@@ -12,9 +12,9 @@ namespace MWLua
 {
     struct Context;
 
-    sol::table initClassRecordBindings(const Context& context);
-    void addMutableClassType(sol::state_view& lua);
-    ESM::Class tableToClass(const sol::table& rec);
+    void pushClassRecordBindings(lua_State* lua);
+    void addMutableClassType(lua_State* lua);
+    ESM::Class tableToClass(lua_State* lua, int index);
 }
 
 #endif // MWLUA_CLASSBINDINGS_H

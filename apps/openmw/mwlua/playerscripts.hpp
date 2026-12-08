@@ -32,10 +32,17 @@ namespace MWLua
         void onFrame(float dt) { callEngineHandlers(mOnFrameHandlers, dt); }
         void onQuestUpdate(std::string_view questId, int stage) { callEngineHandlers(mQuestUpdate, questId, stage); }
 
-        bool consoleCommand(
-            const std::string& consoleMode, const std::string& command, const sol::object& selectedObject)
+        bool consoleCommand(const std::string& consoleMode, const std::string& command, ObjectId selected)
         {
-            callEngineHandlers(mConsoleCommandHandlers, consoleMode, command, selectedObject);
+            callEngineHandlersWith(mConsoleCommandHandlers, [&](lua_State* lua) {
+                LuaUtil::Binding::pushString(lua, consoleMode);
+                LuaUtil::Binding::pushString(lua, command);
+                if (selected.isZeroOrUnset())
+                    lua_pushnil(lua);
+                else
+                    pushCachedObject(lua, LObject(selected));
+                return 3;
+            });
             return !mConsoleCommandHandlers.mList.empty();
         }
 

@@ -1,76 +1,83 @@
 #include "l10n.hpp"
 
+#include "binding.hpp"
+
 #include <components/debug/debuglog.hpp>
 #include <components/l10n/manager.hpp>
-#include <components/lua/luastate.hpp>
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace
 {
-    struct L10nContext
-    {
-        std::shared_ptr<const L10n::MessageBundles> mData;
-    };
+    using L10nContext = std::shared_ptr<const L10n::MessageBundles>;
+    constexpr char contextMetatable[] = "L10nContext";
 
-    void getICUArgs(std::string_view messageId, const sol::table& table, std::vector<icu::UnicodeString>& argNames,
+    void getICUArgs(lua_State* lua, std::string_view messageId, std::vector<icu::UnicodeString>& argNames,
         std::vector<icu::Formattable>& args)
     {
-        for (auto& [key, value] : table)
+        lua_pushnil(lua);
+        while (lua_next(lua, 3) != 0)
         {
-            // Argument values
-            if (value.is<std::string>())
+            const std::string_view name = LuaUtil::Binding::checkString(lua, -2);
+            const int type = lua_type(lua, -1);
+            if (type == LUA_TSTRING)
             {
-                const auto& str = LuaUtil::cast<std::string>(value);
-                args.push_back(icu::Formattable(icu::UnicodeString::fromUTF8(str.c_str())));
+                args.emplace_back(icu::UnicodeString::fromUTF8(lua_tostring(lua, -1)));
+                argNames.push_back(L10n::toUnicode(name));
             }
-
-            // Note: While we pass all numbers as doubles, they still seem to be handled appropriately.
-            // Numbers can be forced to be integers using the argType number and argStyle integer
-            //     E.g. {var, number, integer}
-            else if (value.is<double>())
-                args.push_back(icu::Formattable(LuaUtil::cast<double>(value)));
+            else if (type == LUA_TNUMBER)
+            {
+                args.emplace_back(lua_tonumber(lua, -1));
+                argNames.push_back(L10n::toUnicode(name));
+            }
             else
             {
-                Log(Debug::Error) << "Unrecognized argument type for key \"" << LuaUtil::cast<std::string>(key)
-                                  << "\" when formatting message \"" << messageId << "\"";
+                Log(Debug::Error) << "Unrecognized argument type for key \"" << name << "\" when formatting message \""
+                                  << messageId << "\"";
             }
-
-            // Argument names
-            const auto str = LuaUtil::cast<std::string>(key);
-            argNames.push_back(
-                icu::UnicodeString::fromUTF8(icu::StringPiece(str.data(), static_cast<int32_t>(str.size()))));
+            lua_pop(lua, 1);
         }
     }
-}
 
-namespace sol
-{
-    template <>
-    struct is_automagical<L10nContext> : std::false_type
+    int formatMessage(lua_State* lua)
     {
-    };
+        const auto& context = *static_cast<const L10nContext*>(luaL_checkudata(lua, 1, contextMetatable));
+        const std::string_view key = LuaUtil::Binding::checkString(lua, 2);
+        std::vector<icu::Formattable> argValues;
+        std::vector<icu::UnicodeString> argNames;
+        if (!lua_isnoneornil(lua, 3))
+        {
+            if (lua_type(lua, 3) != LUA_TTABLE)
+                throw std::runtime_error("formatting arguments must be a table");
+            getICUArgs(lua, key, argNames, argValues);
+        }
+        LuaUtil::Binding::pushString(lua, context->formatMessage(key, argNames, argValues));
+        return 1;
+    }
+
+    int loadContext(lua_State* lua)
+    {
+        auto* manager = static_cast<L10n::Manager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const std::string_view name = LuaUtil::Binding::checkString(lua, 1);
+        L10nContext context = lua_isnoneornil(lua, 2)
+            ? manager->getContext(name)
+            : manager->getContext(name, std::string(LuaUtil::Binding::checkString(lua, 2)));
+        LuaUtil::Binding::pushUserdata(lua, contextMetatable, std::move(context));
+        return 1;
+    }
 }
 
 namespace LuaUtil
 {
-    sol::function initL10nLoader(lua_State* state, L10n::Manager* manager)
+    void pushL10nLoader(lua_State* lua, L10n::Manager* manager)
     {
-        sol::state_view lua(state);
-        sol::usertype<L10nContext> ctxDef = lua.new_usertype<L10nContext>("L10nContext");
-        ctxDef[sol::meta_function::call]
-            = [](const L10nContext& ctx, std::string_view key, sol::optional<sol::table> args) {
-                  std::vector<icu::Formattable> argValues;
-                  std::vector<icu::UnicodeString> argNames;
-                  if (args)
-                      getICUArgs(key, *args, argNames, argValues);
-                  return ctx.mData->formatMessage(key, argNames, argValues);
-              };
-
-        return sol::make_object(
-            lua, [manager](std::string_view contextName, sol::optional<std::string> fallbackLocale) {
-                if (fallbackLocale)
-                    return L10nContext{ manager->getContext(contextName, *fallbackLocale) };
-                else
-                    return L10nContext{ manager->getContext(contextName) };
-            });
+        if (luaL_newmetatable(lua, contextMetatable))
+            Binding::setFunction<formatMessage>(lua, "__call");
+        lua_pop(lua, 1);
+        lua_pushlightuserdata(lua, manager);
+        Binding::pushFunction<loadContext>(lua, 1);
     }
 }

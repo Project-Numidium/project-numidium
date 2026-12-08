@@ -1,7 +1,7 @@
+#include "nativerecord.hpp"
 #include "types.hpp"
-#include "usertypeutil.hpp"
 
-#include "../localscripts.hpp"
+#include "../nativefunction.hpp"
 
 #include <components/esm3/loaddoor.hpp>
 #include <components/esm4/loaddoor.hpp>
@@ -14,61 +14,33 @@
 #include "apps/openmw/mwworld/class.hpp"
 #include "apps/openmw/mwworld/worldmodel.hpp"
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Door> : std::false_type
-    {
-    };
-
-    template <>
-    struct is_automagical<ESM4::Door> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
-        void addPropertyFromTable(const sol::table& rec, std::string_view key, ESM::RefId& value)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            if (rec[key] != sol::nil)
-            {
-                std::string_view id = rec[key].get<std::string_view>();
-                value = ESM::RefId::deserializeText(id);
-            }
-        }
-
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
-        {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
-
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Door[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addProperty(record, "name", &ESM::Door::mName);
-            Types::addModelProperty(record);
-            Types::addProperty(record, "mwscript", &ESM::Door::mScript);
-            Types::addProperty(record, "openSound", &ESM::Door::mOpenSound);
-            Types::addProperty(record, "closeSound", &ESM::Door::mCloseSound);
+            Types::RecordFields<ESM::Door, Writable> record(lua, "ESM3_Door");
+            record.idProperty(false);
+            record.template field<&ESM::Door::mName>("name");
+            record.model();
+            record.template field<&ESM::Door::mScript>("mwscript");
+            record.template field<&ESM::Door::mOpenSound>("openSound");
+            record.template field<&ESM::Door::mCloseSound>("closeSound");
+            record.finish();
         }
     }
 
-    ESM::Door tableToDoor(const sol::table& rec)
+    ESM::Door tableToDoor(lua_State* lua, int index)
     {
-        auto door = Types::initFromTemplate<ESM::Door>(rec);
-
-        if (rec["name"] != sol::nil)
-            door.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            door.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        addPropertyFromTable(rec, "mwscript", door.mScript);
-        addPropertyFromTable(rec, "openSound", door.mOpenSound);
-        addPropertyFromTable(rec, "closeSound", door.mCloseSound);
-
+        const Types::DraftTable rec(lua, index);
+        auto door = rec.fromTemplate<ESM::Door>();
+        rec.assign("name", door.mName);
+        rec.model(door.mModel);
+        rec.assign("mwscript", door.mScript);
+        rec.assign("openSound", door.mOpenSound);
+        rec.assign("closeSound", door.mCloseSound);
         return door;
     }
 
@@ -82,40 +54,39 @@ namespace MWLua
         return verifyType(ESM::REC_DOOR4, o.ptr());
     }
 
-    void addMutableDoorType(sol::state_view& lua)
+    void addMutableDoorType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Door>>(lua, "ESM3_MutableDoor");
+        addUserType<true>(lua);
     }
 
-    void addDoorBindings(sol::table door, const Context& context)
+    void addDoorBindings(lua_State* lua, const Context&)
     {
-        sol::state_view lua = context.sol();
-        door["STATE"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWWorld::DoorState>(lua,
+        Native::constants<MWWorld::DoorState>(lua, "STATE",
             {
                 { "Idle", MWWorld::DoorState::Idle },
                 { "Opening", MWWorld::DoorState::Opening },
                 { "Closing", MWWorld::DoorState::Closing },
-            }));
-        door["createRecordDraft"] = tableToDoor;
-        door["getDoorState"] = [](const Object& o) -> MWWorld::DoorState {
+            });
+        Types::addDraftFunction<tableToDoor>(lua);
+        Native::bind(lua, "getDoorState", [](const Object& o) -> MWWorld::DoorState {
             const MWWorld::Ptr& ptr = doorPtr(o);
             return ptr.getClass().getDoorState(ptr);
-        };
-        door["isOpen"] = [](const Object& o) {
+        });
+        Native::bind(lua, "isOpen", [](const Object& o) {
             const MWWorld::Ptr& ptr = doorPtr(o);
             bool doorIsIdle = ptr.getClass().getDoorState(ptr) == MWWorld::DoorState::Idle;
             bool doorIsOpen = ptr.getRefData().getPosition().rot[2] != ptr.getCellRef().getPosition().rot[2];
 
             return doorIsIdle && doorIsOpen;
-        };
-        door["isClosed"] = [](const Object& o) {
+        });
+        Native::bind(lua, "isClosed", [](const Object& o) {
             const MWWorld::Ptr& ptr = doorPtr(o);
             bool doorIsIdle = ptr.getClass().getDoorState(ptr) == MWWorld::DoorState::Idle;
             bool doorIsOpen = ptr.getRefData().getPosition().rot[2] != ptr.getCellRef().getPosition().rot[2];
 
             return doorIsIdle && !doorIsOpen;
-        };
-        door["activateDoor"] = [](const Object& o, sol::optional<bool> openState) {
+        });
+        Native::bind(lua, "activateDoor", [](const Object& o, std::optional<bool> openState) {
             bool allowChanges = o.isGObject() || o.isSelfObject();
             if (!allowChanges)
                 throw std::runtime_error("Can only be used in global scripts or in local scripts on self.");
@@ -129,69 +100,65 @@ namespace MWLua
                 world->activateDoor(ptr, MWWorld::DoorState::Opening);
             else
                 world->activateDoor(ptr, MWWorld::DoorState::Closing);
-        };
-        door["isTeleport"] = [](const Object& o) { return doorPtr(o).getCellRef().getTeleport(); };
-        door["destPosition"] = [](const Object& o) -> glm::vec3 {
+        });
+        Native::bind(lua, "isTeleport", [](const Object& o) { return doorPtr(o).getCellRef().getTeleport(); });
+        Native::bind(lua, "destPosition", [](const Object& o) -> glm::vec3 {
             return Misc::Convert::toGlm(doorPtr(o).getCellRef().getDoorDest().asVec3());
-        };
-        door["destRotation"] = [](const Object& o) -> LuaUtil::TransformQ {
+        });
+        Native::bind(lua, "destRotation", [](const Object& o) -> LuaUtil::TransformQ {
             return { Misc::Convert::makeGlmQuat(doorPtr(o).getCellRef().getDoorDest().rot) };
-        };
-        door["destCell"] = [](sol::this_state thisState, const Object& o) -> sol::object {
+        });
+        Native::bind(lua, "destCell", [](const Object& o) -> std::optional<std::variant<GCell, LCell>> {
             const MWWorld::CellRef& cellRef = doorPtr(o).getCellRef();
             if (!cellRef.getTeleport())
-                return sol::nil;
+                return std::nullopt;
             MWWorld::CellStore* cell = MWBase::Environment::get().getWorldModel()->findCell(cellRef.getDestCell());
             if (cell == nullptr)
-                return sol::nil;
+                return std::nullopt;
             if (o.isGObject())
-                return sol::make_object(thisState, GCell{ cell });
+                return GCell{ cell };
             else
-                return sol::make_object(thisState, LCell{ cell });
-        };
+                return LCell{ cell };
+        });
 
-        addRecordFunctionBinding<ESM::Door>(door, context);
+        addRecordFunctionBinding<ESM::Door>(lua);
 
-        addUserType<ESM::Door>(lua, "ESM3_Door");
+        addUserType<false>(lua);
     }
 
-    void addESM4DoorBindings(sol::table door, const Context& context)
+    void addESM4DoorBindings(lua_State* lua, const Context&)
     {
-        door["isTeleport"] = [](const Object& o) { return door4Ptr(o).getCellRef().getTeleport(); };
-        door["destPosition"] = [](const Object& o) -> glm::vec3 {
+        Native::bind(lua, "isTeleport", [](const Object& o) { return door4Ptr(o).getCellRef().getTeleport(); });
+        Native::bind(lua, "destPosition", [](const Object& o) -> glm::vec3 {
             return Misc::Convert::toGlm(door4Ptr(o).getCellRef().getDoorDest().asVec3());
-        };
-        door["destRotation"] = [](const Object& o) -> LuaUtil::TransformQ {
+        });
+        Native::bind(lua, "destRotation", [](const Object& o) -> LuaUtil::TransformQ {
             return { Misc::Convert::makeGlmQuat(door4Ptr(o).getCellRef().getDoorDest().rot) };
-        };
-        door["destCell"] = [](sol::this_state lua, const Object& o) -> sol::object {
+        });
+        Native::bind(lua, "destCell", [](const Object& o) -> std::optional<std::variant<GCell, LCell>> {
             const MWWorld::CellRef& cellRef = door4Ptr(o).getCellRef();
             if (!cellRef.getTeleport())
-                return sol::nil;
+                return std::nullopt;
             MWWorld::CellStore* cell = MWBase::Environment::get().getWorldModel()->findCell(cellRef.getDestCell());
             if (cell == nullptr)
-                return sol::nil;
+                return std::nullopt;
             if (o.isGObject())
-                return sol::make_object(lua, GCell{ cell });
+                return GCell{ cell };
             else
-                return sol::make_object(lua, LCell{ cell });
-        };
+                return LCell{ cell };
+        });
 
-        addRecordFunctionBinding<ESM4::Door>(door, context, "ESM4Door");
+        addRecordFunctionBinding<ESM4::Door>(lua, "ESM4Door");
 
-        sol::usertype<ESM4::Door> record = context.sol().new_usertype<ESM4::Door>("ESM4_Door");
-        record[sol::meta_function::to_string] = [](const ESM4::Door& rec) -> std::string {
-            return "ESM4_Door[" + ESM::RefId(rec.mId).toDebugString() + "]";
-        };
-        record["id"] = sol::readonly_property(
-            [](const ESM4::Door& rec) -> std::string { return ESM::RefId(rec.mId).serializeText(); });
-        record["name"] = sol::readonly_property([](const ESM4::Door& rec) -> std::string { return rec.mFullName; });
-        addModelProperty(record);
-        record["isAutomatic"] = sol::readonly_property(
-            [](const ESM4::Door& rec) -> bool { return rec.mDoorFlags & ESM4::Door::Flag_AutomaticDoor; });
-        record["openSound"] = sol::readonly_property(
-            [](const ESM4::Door& rec) -> std::string { return ESM::RefId(rec.mOpenSound).serializeText(); });
-        record["closeSound"] = sol::readonly_property(
-            [](const ESM4::Door& rec) -> std::string { return ESM::RefId(rec.mCloseSound).serializeText(); });
+        Types::RecordFields<ESM4::Door, false> record(lua, "ESM4_Door");
+        record.idProperty(true);
+        record.field<&ESM4::Door::mFullName>("name");
+        record.model();
+        record.flag<ESM4::Door::Flag_AutomaticDoor, &ESM4::Door::mDoorFlags>("isAutomatic");
+        record.property<[](const ESM4::Door& value) { return ESM::RefId(value.mOpenSound).serializeText(); }>(
+            "openSound");
+        record.property<[](const ESM4::Door& value) { return ESM::RefId(value.mCloseSound).serializeText(); }>(
+            "closeSound");
+        record.finish();
     }
 }

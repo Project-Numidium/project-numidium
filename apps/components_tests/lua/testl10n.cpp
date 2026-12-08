@@ -5,6 +5,7 @@
 #include <components/l10n/manager.hpp>
 #include <components/lua/l10n.hpp>
 #include <components/lua/luastate.hpp>
+#include <components/testing/luatestutil.hpp>
 #include <components/testing/util.hpp>
 
 namespace
@@ -13,9 +14,9 @@ namespace
     using namespace TestingOpenMW;
 
     template <typename T>
-    T get(sol::state_view& lua, const std::string& luaCode)
+    T get(lua_State* lua, const std::string& luaCode)
     {
-        return lua.safe_script("return " + luaCode).get<T>();
+        return TestingOpenMW::evalLua<T>(lua, luaCode);
     }
 
     constexpr VFS::Path::NormalizedView test1EnPath("l10n/test1/en.yaml");
@@ -131,23 +132,23 @@ unnamed_string:
     TEST_F(LuaL10nTest, L10n)
     {
         LuaUtil::LuaState lua{ mVFS.get(), &mCfg };
-        lua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::state_view& l = view.sol();
+        lua.protectedStackCall([&](lua_State* l) {
             internal::CaptureStdout();
             L10n::Manager l10nManager(mVFS.get());
             l10nManager.setPreferredLocales({ "de", "en" });
             EXPECT_THAT(internal::GetCapturedStdout(), "Preferred locales: gmst de en\n");
 
-            l["l10n"] = LuaUtil::initL10nLoader(l, &l10nManager);
+            LuaUtil::pushL10nLoader(l, &l10nManager);
+            lua_setglobal(l, "l10n");
 
             internal::CaptureStdout();
-            l.safe_script("t1 = l10n('Test1')");
+            TestingOpenMW::runLua(l, "t1 = l10n('Test1')");
             EXPECT_THAT(internal::GetCapturedStdout(),
                 "Language file \"l10n/Test1/de.yaml\" is enabled\n"
                 "Language file \"l10n/Test1/en.yaml\" is enabled\n");
 
             internal::CaptureStdout();
-            l.safe_script("t2 = l10n('Test2')");
+            TestingOpenMW::runLua(l, "t2 = l10n('Test2')");
             {
                 std::string output = internal::GetCapturedStdout();
                 EXPECT_THAT(output, HasSubstr("Language file \"l10n/Test2/en.yaml\" is enabled"));
@@ -209,16 +210,16 @@ unnamed_string:
             EXPECT_EQ(get<std::string>(l, "t2('you_have_arrows', {count=3})"), "Arrows count: 3");
 
             // Test setting fallback language
-            l.safe_script("t3 = l10n('Test3', 'de')");
+            TestingOpenMW::runLua(l, "t3 = l10n('Test3', 'de')");
             l10nManager.setPreferredLocales({ "en" });
             EXPECT_EQ(get<std::string>(l, "t3('Hello {name}!', {name='World'})"), "Hallo World!");
 
             // Test that formatting arguments use a correct encoding
-            l.safe_script("t4 = l10n('Test4', 'ru')");
+            TestingOpenMW::runLua(l, "t4 = l10n('Test4', 'ru')");
             l10nManager.setPreferredLocales({ "ru", "en" });
-            EXPECT_EQ(get<std::string>(l, "t4('skill_increase', {навык='Акробатика', value=100})"),
+            EXPECT_EQ(get<std::string>(l, "t4('skill_increase', {['навык']='Акробатика', value=100})"),
                 "Ваш навык Акробатика увеличился до 100");
-            EXPECT_EQ(get<std::string>(l, "t4('skill_increase', {навык=t4('acrobatics'), value=100})"),
+            EXPECT_EQ(get<std::string>(l, "t4('skill_increase', {['навык']=t4('acrobatics'), value=100})"),
                 "Ваш навык Акробатика увеличился до 100");
             EXPECT_EQ(get<std::string>(l, "t4('stat_increase', {stat='Speed', value=100})"),
                 "Your Speed has increased to 100");
@@ -230,8 +231,7 @@ unnamed_string:
     TEST_F(LuaL10nTest, L10nGMST)
     {
         LuaUtil::LuaState lua{ mVFS.get(), &mCfg };
-        lua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::state_view& l = view.sol();
+        lua.protectedStackCall([&](lua_State* l) {
             L10n::Manager l10nManager(mVFS.get());
             const std::map<std::string_view, std::string, Misc::StringUtils::CiComp> gmsts{
                 { "sSimpleString", "Hello it's the world" },
@@ -249,8 +249,9 @@ unnamed_string:
             l10nManager.setPreferredLocales({ "en" });
             EXPECT_THAT(internal::GetCapturedStdout(), "Preferred locales: gmst en\n");
 
-            l["l10n"] = LuaUtil::initL10nLoader(l, &l10nManager);
-            l.safe_script("t5 = l10n('Test5')");
+            LuaUtil::pushL10nLoader(l, &l10nManager);
+            lua_setglobal(l, "l10n");
+            TestingOpenMW::runLua(l, "t5 = l10n('Test5')");
 
             EXPECT_EQ(get<std::string>(l, "t5('string')"), "Hello it's the world");
             EXPECT_EQ(get<std::string>(l, "t5('format_string')"), "You have %i %s");

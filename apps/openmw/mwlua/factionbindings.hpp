@@ -1,7 +1,7 @@
 #ifndef MWLUA_FACTIONBINDINGS_H
 #define MWLUA_FACTIONBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace ESM
 {
@@ -12,9 +12,9 @@ namespace MWLua
 {
     struct Context;
 
-    sol::table initCoreFactionBindings(const Context& context);
-    void addMutableFactionType(sol::state_view& lua);
-    ESM::Faction tableToFaction(const sol::table& rec);
+    void pushCoreFactionBindings(lua_State* lua);
+    void addMutableFactionType(lua_State* lua);
+    ESM::Faction tableToFaction(lua_State* lua, int index);
 }
 
 #endif // MWLUA_FACTIONBINDINGS_H

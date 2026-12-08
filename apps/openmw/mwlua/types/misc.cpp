@@ -1,6 +1,7 @@
+#include "../nativefunction.hpp"
 #include "types.hpp"
 
-#include "usertypeutil.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadcrea.hpp>
 #include <components/esm3/loadmisc.hpp>
@@ -11,72 +12,54 @@
 #include "apps/openmw/mwbase/environment.hpp"
 #include "apps/openmw/mwworld/esmstore.hpp"
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Miscellaneous> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
+            Types::RecordFields<ESM::Miscellaneous, Writable> record(lua, "ESM3_Miscellaneous");
+            record.idProperty(false);
 
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Miscellaneous[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addProperty(record, "name", &ESM::Miscellaneous::mName);
-            Types::addModelProperty(record);
-            Types::addProperty(record, "mwscript", &ESM::Miscellaneous::mScript);
-            Types::addIconProperty(record);
-            Types::addProperty(record, "value", &ESM::Miscellaneous::mData, &ESM::Miscellaneous::MCDTstruct::mValue);
-            Types::addProperty(record, "weight", &ESM::Miscellaneous::mData, &ESM::Miscellaneous::MCDTstruct::mWeight);
-            Types::addFlagProperty(record, "isKey", ESM::Miscellaneous::Key, &ESM::Miscellaneous::mData,
-                &ESM::Miscellaneous::MCDTstruct::mFlags);
+            record.template field<&ESM::Miscellaneous::mName>("name");
+            record.model();
+            record.template field<&ESM::Miscellaneous::mScript>("mwscript");
+            record.icon();
+            record.template field<&ESM::Miscellaneous::mData, &ESM::Miscellaneous::MCDTstruct::mValue>("value");
+            record.template field<&ESM::Miscellaneous::mData, &ESM::Miscellaneous::MCDTstruct::mWeight>("weight");
+            record.template flag<ESM::Miscellaneous::Key, &ESM::Miscellaneous::mData,
+                &ESM::Miscellaneous::MCDTstruct::mFlags>("isKey");
+            record.finish();
         }
     }
 
     // Populates a misc struct from a Lua table.
-    ESM::Miscellaneous tableToMisc(const sol::table& rec)
+    ESM::Miscellaneous tableToMisc(lua_State* lua, int index)
     {
-        auto misc = Types::initFromTemplate<ESM::Miscellaneous>(rec);
-        if (rec["name"] != sol::nil)
-            misc.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            misc.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["icon"] != sol::nil)
-            misc.mIcon = rec["icon"].get<std::string_view>();
-        if (rec["mwscript"] != sol::nil)
-        {
-            std::string_view scriptId = rec["mwscript"].get<std::string_view>();
-            misc.mScript = ESM::RefId::deserializeText(scriptId);
-        }
-        if (rec["weight"] != sol::nil)
-            misc.mData.mWeight = rec["weight"].get<Misc::FiniteFloat>();
-        if (rec["value"] != sol::nil)
-            misc.mData.mValue = rec["value"];
+        const Types::DraftTable rec(lua, index);
+        auto misc = rec.fromTemplate<ESM::Miscellaneous>();
+        rec.assign("name", misc.mName);
+        rec.model(misc.mModel);
+        rec.assign("icon", misc.mIcon);
+        rec.assign("mwscript", misc.mScript);
+        rec.assign("weight", misc.mData.mWeight);
+        rec.assign("value", misc.mData.mValue);
         return misc;
     }
 
-    void addMutableMiscType(sol::state_view& lua)
+    void addMutableMiscType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Miscellaneous>>(lua, "ESM3_MutableMiscellaneous");
+        addUserType<true>(lua);
     }
 
-    void addMiscellaneousBindings(sol::table miscellaneous, const Context& context)
+    void addMiscellaneousBindings(lua_State* lua, const Context&)
     {
-        addRecordFunctionBinding<ESM::Miscellaneous>(miscellaneous, context);
-        miscellaneous["createRecordDraft"] = tableToMisc;
+        addRecordFunctionBinding<ESM::Miscellaneous>(lua);
+        Types::addDraftFunction<tableToMisc>(lua);
 
         // Deprecated. Moved to itemData; should be removed later
-        miscellaneous["setSoul"] = [](const GObject& object, std::string_view soulId) {
+        Native::bind(lua, "setSoul", [](const GObject& object, std::string_view soulId) {
             ESM::RefId creature = ESM::RefId::deserializeText(soulId);
             const MWWorld::ESMStore& store = *MWBase::Environment::get().getESMStore();
 
@@ -87,12 +70,12 @@ namespace MWLua
             }
 
             object.ptr().getCellRef().setSoul(creature);
-        };
-        miscellaneous["getSoul"]
-            = [](const Object& object) -> ESM::RefId { return object.ptr().getCellRef().getSoul(); };
-        miscellaneous["soul"] = miscellaneous["getSoul"]; // for compatibility; should be removed later
+        });
+        Native::bind(lua, "getSoul", [](const Object& object) { return object.ptr().getCellRef().getSoul(); });
+        // Compatibility alias.
+        lua_getfield(lua, -1, "getSoul");
+        lua_setfield(lua, -2, "soul");
 
-        sol::state_view lua = context.sol();
-        addUserType<ESM::Miscellaneous>(lua, "ESM3_Miscellaneous");
+        addUserType<false>(lua);
     }
 }

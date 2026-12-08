@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
-#include <sol/sol.hpp>
 
 #include <components/lua/luastate.hpp>
 #include <components/lua_ui/content.hpp>
+#include <components/lua_ui/registerscriptsettings.hpp>
+#include <components/lua_ui/scriptsettings.hpp>
+#include <components/testing/luatestutil.hpp>
 
 namespace
 {
@@ -11,42 +13,50 @@ namespace
     struct LuaUiContentTest : Test
     {
         LuaUtil::LuaState mLuaState{ nullptr, nullptr };
-        sol::protected_function mNew;
+        LuaUtil::Binding::RegistryRef mNew;
         LuaUiContentTest()
         {
             mLuaState.addInternalLibSearchPath(
                 std::filesystem::path{ OPENMW_PROJECT_SOURCE_DIR } / "components" / "lua_ui");
-            mNew = LuaUi::loadContentConstructor(&mLuaState);
+            LuaUi::pushContentConstructor(mLuaState);
+            auto* lua = mLuaState.unsafeState();
+            mNew = LuaUtil::Binding::RegistryRef(lua, -1);
+            lua_pop(lua, 1);
         }
 
-        LuaUi::ContentView makeContent(sol::table source)
+        LuaUi::ContentView makeContent(std::string_view source)
         {
-            auto result = mNew.call(source);
-            if (result.get_type() != sol::type::table)
-                throw std::logic_error("Expected table");
-            return LuaUi::ContentView(result.get<sol::table>());
+            auto* lua = mLuaState.unsafeState();
+            LuaUtil::Binding::StackGuard stack(lua);
+            mNew.push(lua);
+            TestingOpenMW::runLua(lua, source, 1);
+            LuaUtil::Binding::call(lua, 1, 1);
+            return LuaUi::ContentView(lua, -1);
         }
 
-        sol::table makeTable() { return sol::table(mLuaState.unsafeState(), sol::create); }
+        void installConstructor(lua_State* lua)
+        {
+            mNew.push(lua);
+            lua_setglobal(lua, "makeContent");
+        }
     };
 
     TEST_F(LuaUiContentTest, ProtectedMetatable)
     {
-        sol::state_view sol = mLuaState.unsafeState();
-        sol["makeContent"] = mNew;
+        auto* lua = mLuaState.unsafeState();
+        installConstructor(lua);
         std::string testScript = R"(
             assert(not pcall(function() setmetatable(makeContent{}, {}) end), 'Metatable is not protected')
             assert(getmetatable(makeContent{}) == false, 'Metatable is not protected')
         )";
-        EXPECT_NO_THROW(sol.safe_script(testScript));
+        EXPECT_NO_THROW(TestingOpenMW::runLua(lua, testScript));
     }
 
     TEST_F(LuaUiContentTest, Insert)
     {
-        mLuaState.protectedCall([&](LuaUtil::LuaView& state) {
-            sol::state_view& sol = state.sol();
-            sol["makeContent"] = mNew;
-            EXPECT_NO_THROW(sol.safe_script(R"(
+        mLuaState.protectedStackCall([&](lua_State* lua) {
+            installConstructor(lua);
+            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
                 local content = makeContent({ { name = 'a' }, { name = 'b' }, { name = 'c' } })
                 content:insert(2, { name = 'inserted' })
                 assert(#content == 4, 'Not inserted')
@@ -60,10 +70,9 @@ namespace
 
     TEST_F(LuaUiContentTest, MakeHole)
     {
-        mLuaState.protectedCall([&](LuaUtil::LuaView& state) {
-            sol::state_view& sol = state.sol();
-            sol["makeContent"] = mNew;
-            EXPECT_NO_THROW(sol.safe_script(R"(
+        mLuaState.protectedStackCall([&](lua_State* lua) {
+            installConstructor(lua);
+            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
                 local content = makeContent({ {}, {} })
                 local ok, value = pcall(function() return content[4] end)
                 assert(ok, 'Out-of-bounds index raised an error')
@@ -74,29 +83,20 @@ namespace
 
     TEST_F(LuaUiContentTest, Create)
     {
-        auto table = makeTable();
-        table.add(makeTable());
-        table.add(makeTable());
-        table.add(makeTable());
-        LuaUi::ContentView content = makeContent(table);
-        EXPECT_EQ(content.size(), 3);
+        LuaUi::ContentView content = makeContent("return {{}, {}, {}}");
+        EXPECT_EQ(content.size(mLuaState.unsafeState()), 3);
     }
 
     TEST_F(LuaUiContentTest, WrongType)
     {
-        auto table = makeTable();
-        table.add(makeTable());
-        table.add("a");
-        table.add(makeTable());
-        EXPECT_ANY_THROW(makeContent(table));
+        EXPECT_ANY_THROW(makeContent("return {{}, 'a', {}}"));
     }
 
     TEST_F(LuaUiContentTest, NameAccess)
     {
-        mLuaState.protectedCall([&](LuaUtil::LuaView& state) {
-            sol::state_view& sol = state.sol();
-            sol["makeContent"] = mNew;
-            EXPECT_NO_THROW(sol.safe_script(R"(
+        mLuaState.protectedStackCall([&](lua_State* lua) {
+            installConstructor(lua);
+            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
                 local content = makeContent({ {}, { name = 'a' } })
                 assert(content:indexOf('a') ~= nil, 'Could not find named table')
                 content['a'] = nil
@@ -114,10 +114,9 @@ namespace
 
     TEST_F(LuaUiContentTest, IndexOf)
     {
-        mLuaState.protectedCall([&](LuaUtil::LuaView& state) {
-            sol::state_view& sol = state.sol();
-            sol["makeContent"] = mNew;
-            EXPECT_NO_THROW(sol.safe_script(R"(
+        mLuaState.protectedStackCall([&](lua_State* lua) {
+            installConstructor(lua);
+            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
                 local content = makeContent({ {}, {}, {} })
                 local child = {}
                 content[3] = child
@@ -129,19 +128,50 @@ namespace
 
     TEST_F(LuaUiContentTest, BoundsChecks)
     {
+        lua_State* lua = mLuaState.unsafeState();
         {
-            auto table = makeTable();
-            LuaUi::ContentView content = makeContent(table);
-            EXPECT_ANY_THROW(content.at(0));
-            EXPECT_EQ(content.size(), 0);
+            LuaUi::ContentView content = makeContent("return {}");
+            EXPECT_ANY_THROW(content.pushAt(lua, 0));
+            EXPECT_EQ(content.size(lua), 0);
         }
         {
-            auto table = makeTable();
-            table[1] = makeTable();
-            LuaUi::ContentView content = makeContent(table);
-            EXPECT_EQ(content.size(), 1);
-            EXPECT_ANY_THROW(content.at(1));
-            content.at(0);
+            LuaUi::ContentView content = makeContent("return {{}}");
+            EXPECT_EQ(content.size(lua), 1);
+            EXPECT_ANY_THROW(content.pushAt(lua, 1));
+            content.pushAt(lua, 0);
+            EXPECT_TRUE(lua_istable(lua, -1));
+            lua_pop(lua, 1);
         }
+    }
+
+    TEST_F(LuaUiContentTest, SettingsPageUsesLiveOptions)
+    {
+        lua_State* lua = mLuaState.unsafeState();
+        LuaUtil::Binding::pushFunction<LuaUi::registerSettingsPage>(lua);
+        lua_setglobal(lua, "registerPage");
+        LuaUtil::Binding::pushFunction<LuaUi::removeSettingsPage>(lua);
+        lua_setglobal(lua, "removePage");
+        struct ClearSettings
+        {
+            ~ClearSettings() { LuaUi::clearSettings(); }
+        } clear;
+
+        TestingOpenMW::runLua(lua, R"(
+            local metatable = { __eq = function() return true end }
+            options = setmetatable({ name = 'old', searchHints = 'first' }, metatable)
+            registerPage(options)
+            registerPage(options)
+            registerPage(setmetatable({ name = 'new', searchHints = 'first' }, metatable))
+            options.name = 'new'
+            options.searchHints = 'updated'
+        )");
+        ASSERT_EQ(LuaUi::scriptSettingsPageCount(), 3);
+        const auto page = LuaUi::scriptSettingsPageAt(0);
+        EXPECT_EQ(page.mName, "new");
+        EXPECT_EQ(page.mSearchHints, "updated");
+        EXPECT_FALSE(page.mElement);
+        TestingOpenMW::runLua(lua, "removePage(options)");
+        ASSERT_EQ(LuaUi::scriptSettingsPageCount(), 1);
+        EXPECT_EQ(LuaUi::scriptSettingsPageAt(0).mSearchHints, "first");
     }
 }

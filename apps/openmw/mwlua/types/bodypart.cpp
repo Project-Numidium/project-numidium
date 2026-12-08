@@ -1,45 +1,40 @@
 #include "types.hpp"
 
-#include "modelproperty.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadbody.hpp>
 #include <components/lua/luastate.hpp>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::BodyPart> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
-    void addBodyPartBindings(sol::table bodypart, const Context& context)
+    void addBodyPartBindings(lua_State* lua, const Context&)
     {
-        addRecordFunctionBinding<ESM::BodyPart>(bodypart, context);
+        addRecordFunctionBinding<ESM::BodyPart>(lua);
 
-        sol::state_view lua = context.sol();
-        sol::usertype<ESM::BodyPart> record = lua.new_usertype<ESM::BodyPart>("ESM3_BodyPart");
-        record[sol::meta_function::to_string]
-            = [](const ESM::BodyPart& rec) { return "ESM3_BodyPart[" + rec.mId.toDebugString() + "]"; };
-        record["id"] = sol::readonly_property([](const ESM::BodyPart& rec) -> ESM::RefId { return rec.mId; });
-        record["race"] = sol::readonly_property([](const ESM::BodyPart& rec) -> ESM::RefId { return rec.mRace; });
-        addModelProperty(record);
-        record["isFemale"] = sol::readonly_property(
-            [](const ESM::BodyPart& rec) -> bool { return rec.mData.mFlags & ESM::BodyPart::BPF_Female; });
-        record["isPlayable"] = sol::readonly_property(
-            [](const ESM::BodyPart& rec) -> bool { return !(rec.mData.mFlags & ESM::BodyPart::BPF_NotPlayable); });
-        record["isVampire"]
-            = sol::readonly_property([](const ESM::BodyPart& rec) -> bool { return rec.mData.mVampire; });
-        record["type"] = sol::readonly_property([](const ESM::BodyPart& rec) -> std::optional<std::string_view> {
-            if (rec.mData.mType == ESM::BodyPart::MT_Skin)
-                return "skin";
-            else if (rec.mData.mType == ESM::BodyPart::MT_Clothing)
-                return "clothing";
-            else if (rec.mData.mType == ESM::BodyPart::MT_Armor)
-                return "armor";
-            return {};
-        });
+        Types::RecordFields<ESM::BodyPart, false> record(lua, "ESM3_BodyPart");
+        record.idProperty(false);
+        record.field<&ESM::BodyPart::mRace>("race");
+        record.model();
+        record.property<[](const ESM::BodyPart& value) -> bool {
+            return value.mData.mFlags & ESM::BodyPart::BPF_Female;
+        }>("isFemale");
+        record.property<[](const ESM::BodyPart& value) {
+            return !(value.mData.mFlags & ESM::BodyPart::BPF_NotPlayable);
+        }>("isPlayable");
+        record.property<[](const ESM::BodyPart& value) -> bool { return value.mData.mVampire; }>("isVampire");
+        record.property<[](const ESM::BodyPart& value) -> std::optional<std::string_view> {
+            switch (value.mData.mType)
+            {
+                case ESM::BodyPart::MT_Skin:
+                    return "skin";
+                case ESM::BodyPart::MT_Clothing:
+                    return "clothing";
+                case ESM::BodyPart::MT_Armor:
+                    return "armor";
+                default:
+                    return {};
+            }
+        }>("type");
+        record.finish();
     }
 }

@@ -1,31 +1,36 @@
 #include "markupbindings.hpp"
 
-#include <components/lua/luastate.hpp>
+#include <components/lua/binding.hpp>
 #include <components/lua/yamlloader.hpp>
-#include <components/resource/resourcesystem.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/pathutil.hpp>
 
-#include "../mwbase/environment.hpp"
-
-#include "context.hpp"
-
 namespace MWLua
 {
-    sol::table initMarkupPackage(const Context& context)
+    namespace
     {
-        sol::state_view lua = context.sol();
-        sol::table api(lua, sol::create);
-
-        auto vfs = MWBase::Environment::get().getResourceSystem()->getVFS();
-
-        api["loadYaml"] = [lua, vfs](std::string_view fileName) {
+        int loadYaml(lua_State* lua)
+        {
+            const auto* vfs = static_cast<const VFS::Manager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const std::string_view fileName = LuaUtil::Binding::checkString(lua, 1);
             Files::IStreamPtr file = vfs->get(VFS::Path::Normalized(fileName));
-            return LuaUtil::loadYaml(*file, lua);
-        };
-        api["decodeYaml"]
-            = [lua](std::string_view inputData) { return LuaUtil::loadYaml(std::string(inputData), lua); };
+            LuaUtil::pushYaml(lua, *file);
+            return 1;
+        }
 
-        return LuaUtil::makeReadOnly(api);
+        int decodeYaml(lua_State* lua)
+        {
+            const std::string_view input = LuaUtil::Binding::checkString(lua, 1);
+            LuaUtil::pushYaml(lua, std::string(input));
+            return 1;
+        }
+    }
+
+    void pushMarkupPackage(lua_State* lua, const VFS::Manager& vfs)
+    {
+        lua_createtable(lua, 0, 2);
+        lua_pushlightuserdata(lua, const_cast<VFS::Manager*>(&vfs));
+        LuaUtil::Binding::setFunction<loadYaml>(lua, "loadYaml", 1);
+        LuaUtil::Binding::setFunction<decodeYaml>(lua, "decodeYaml");
     }
 }

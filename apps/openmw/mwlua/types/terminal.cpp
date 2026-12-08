@@ -1,6 +1,6 @@
 #include "types.hpp"
 
-#include "modelproperty.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm4/loadterm.hpp>
 #include <components/lua/utilpackage.hpp>
@@ -8,33 +8,20 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM4::Terminal> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
 
-    void addESM4TerminalBindings(sol::table term, const Context& context)
+    void addESM4TerminalBindings(lua_State* lua, const Context&)
     {
-        addRecordFunctionBinding<ESM4::Terminal>(term, context, "ESM4Terminal");
+        addRecordFunctionBinding<ESM4::Terminal>(lua, "ESM4Terminal");
 
-        sol::usertype<ESM4::Terminal> record = context.sol().new_usertype<ESM4::Terminal>("ESM4_Terminal");
-        record[sol::meta_function::to_string] = [](const ESM4::Terminal& rec) -> std::string {
-            return "ESM4_Terminal[" + ESM::RefId(rec.mId).toDebugString() + "]";
-        };
-        record["id"] = sol::readonly_property(
-            [](const ESM4::Terminal& rec) -> std::string { return ESM::RefId(rec.mId).serializeText(); });
-        record["editorId"]
-            = sol::readonly_property([](const ESM4::Terminal& rec) -> std::string { return rec.mEditorId; });
-        record["text"] = sol::readonly_property([](const ESM4::Terminal& rec) -> std::string { return rec.mText; });
-        record["resultText"]
-            = sol::readonly_property([](const ESM4::Terminal& rec) -> std::string { return rec.mResultText; });
-        record["name"] = sol::readonly_property([](const ESM4::Terminal& rec) -> std::string { return rec.mFullName; });
-        addModelProperty(record);
+        Types::RecordFields<ESM4::Terminal, false> record(lua, "ESM4_Terminal");
+        record.idProperty(true);
+        record.field<&ESM4::Terminal::mEditorId>("editorId");
+        record.field<&ESM4::Terminal::mText>("text");
+        record.field<&ESM4::Terminal::mResultText>("resultText");
+        record.field<&ESM4::Terminal::mFullName>("name");
+        record.model();
+        record.finish();
     }
 }

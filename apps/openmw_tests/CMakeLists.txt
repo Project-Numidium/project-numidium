@@ -69,8 +69,6 @@ if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
 
         <gtest/gtest.h>
 
-        <sol/sol.hpp>
-
         <algorithm>
         <filesystem>
         <fstream>

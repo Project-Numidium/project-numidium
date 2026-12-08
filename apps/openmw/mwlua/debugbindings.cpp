@@ -1,109 +1,167 @@
 #include "debugbindings.hpp"
 
-#include "context.hpp"
-#include "luamanagerimp.hpp"
+#include <cmath>
+#include <limits>
+
+#include <components/lua/binding.hpp>
+#include <components/lua/readonly.hpp>
+#include <components/resource/resourcesystem.hpp>
+#include <components/resource/scenemanager.hpp>
+#include <components/shader/shadermanager.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/world.hpp"
-
 #include "../mwinput/actions.hpp"
-
 #include "../mwrender/postprocessor.hpp"
 #include "../mwrender/renderingmanager.hpp"
 
-#include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
-#include <components/shader/shadermanager.hpp>
-
-#include <components/lua/luastate.hpp>
+#include "luamanagerimp.hpp"
 
 namespace MWLua
 {
-    sol::table initDebugPackage(const Context& context)
+    namespace
     {
-        auto view = context.sol();
-        sol::table api(view, sol::create);
+        auto& world()
+        {
+            return *MWBase::Environment::get().getWorld();
+        }
 
-        api["RENDER_MODE"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWRender::RenderMode>(view,
-                {
-                    { "CollisionDebug", MWRender::Render_CollisionDebug },
-                    { "Wireframe", MWRender::Render_Wireframe },
-                    { "Pathgrid", MWRender::Render_Pathgrid },
-                    { "Water", MWRender::Render_Water },
-                    { "Scene", MWRender::Render_Scene },
-                    { "NavMesh", MWRender::Render_NavMesh },
-                    { "ActorsPaths", MWRender::Render_ActorsPaths },
-                    { "RecastMesh", MWRender::Render_RecastMesh },
-                }));
+        auto& mechanics()
+        {
+            return *MWBase::Environment::get().getMechanicsManager();
+        }
 
-        api["toggleRenderMode"] = [context](MWRender::RenderMode value) {
-            context.mLuaManager->addAction([value] { MWBase::Environment::get().getWorld()->toggleRenderMode(value); });
+        LuaManager& manager(lua_State* lua)
+        {
+            return *static_cast<LuaManager*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        int checkInt(lua_State* lua)
+        {
+            const auto number = LuaUtil::Binding::checkNumber(lua, 1);
+            if (!(number >= std::numeric_limits<int>::min() && number <= std::numeric_limits<int>::max())
+                || std::trunc(number) != number)
+                throw std::runtime_error("Expected an integer");
+            return static_cast<int>(number);
+        }
+
+        template <class Enum>
+        void setEnum(lua_State* lua, const char* name, Enum value)
+        {
+            lua_pushinteger(lua, static_cast<int>(value));
+            lua_setfield(lua, -2, name);
+        }
+    }
+
+    void pushDebugPackage(lua_State* lua, LuaManager& luaManager)
+    {
+        using LuaUtil::Binding::setFunction;
+        lua_createtable(lua, 0, 17);
+        const auto withManager = [&]<int (*Function)(lua_State*)>(const char* name) {
+            lua_pushlightuserdata(lua, &luaManager);
+            setFunction<Function>(lua, name, 1);
         };
 
-        api["toggleGodMode"] = []() { MWBase::Environment::get().getWorld()->toggleGodMode(); };
-        api["isGodMode"] = []() { return MWBase::Environment::get().getWorld()->getGodModeState(); };
+        lua_createtable(lua, 0, 8);
+        setEnum(lua, "CollisionDebug", MWRender::Render_CollisionDebug);
+        setEnum(lua, "Wireframe", MWRender::Render_Wireframe);
+        setEnum(lua, "Pathgrid", MWRender::Render_Pathgrid);
+        setEnum(lua, "Water", MWRender::Render_Water);
+        setEnum(lua, "Scene", MWRender::Render_Scene);
+        setEnum(lua, "NavMesh", MWRender::Render_NavMesh);
+        setEnum(lua, "ActorsPaths", MWRender::Render_ActorsPaths);
+        setEnum(lua, "RecastMesh", MWRender::Render_RecastMesh);
+        LuaUtil::wrapReadOnly(lua, true);
+        lua_setfield(lua, -2, "RENDER_MODE");
 
-        api["toggleAI"] = []() { MWBase::Environment::get().getMechanicsManager()->toggleAI(); };
-        api["isAIEnabled"] = []() { return MWBase::Environment::get().getMechanicsManager()->isAIActive(); };
-
-        api["toggleCollision"] = []() { MWBase::Environment::get().getWorld()->toggleCollisionMode(); };
-        api["isCollisionEnabled"] = []() {
-            auto world = MWBase::Environment::get().getWorld();
-            return world->isActorCollisionEnabled(world->getPlayerPtr());
-        };
-
-        api["toggleMWScript"] = []() { MWBase::Environment::get().getWorld()->toggleScripts(); };
-        api["isMWScriptEnabled"] = []() { return MWBase::Environment::get().getWorld()->getScriptsEnabled(); };
-
-        api["reloadLua"] = []() { MWBase::Environment::get().getLuaManager()->reloadAllScripts(); };
-
-        // Same code path as the screenshot key. Deferred, because the screenshot is captured
-        // on the next frame and the input manager is not safe to touch from a Lua thread.
-        api["takeScreenshot"] = [context]() {
-            context.mLuaManager->addAction(
+        withManager.operator()<+[](lua_State* state) -> int {
+            const auto value = static_cast<MWRender::RenderMode>(checkInt(state));
+            manager(state).addAction([value] { world().toggleRenderMode(value); });
+            return 0;
+        }>("toggleRenderMode");
+        setFunction<+[](lua_State*) -> int {
+            world().toggleGodMode();
+            return 0;
+        }>(lua, "toggleGodMode");
+        setFunction<+[](lua_State* state) -> int {
+            lua_pushboolean(state, world().getGodModeState());
+            return 1;
+        }>(lua, "isGodMode");
+        setFunction<+[](lua_State*) -> int {
+            mechanics().toggleAI();
+            return 0;
+        }>(lua, "toggleAI");
+        setFunction<+[](lua_State* state) -> int {
+            lua_pushboolean(state, mechanics().isAIActive());
+            return 1;
+        }>(lua, "isAIEnabled");
+        setFunction<+[](lua_State*) -> int {
+            world().toggleCollisionMode();
+            return 0;
+        }>(lua, "toggleCollision");
+        setFunction<+[](lua_State* state) -> int {
+            lua_pushboolean(state, world().isActorCollisionEnabled(world().getPlayerPtr()));
+            return 1;
+        }>(lua, "isCollisionEnabled");
+        setFunction<+[](lua_State*) -> int {
+            world().toggleScripts();
+            return 0;
+        }>(lua, "toggleMWScript");
+        setFunction<+[](lua_State* state) -> int {
+            lua_pushboolean(state, world().getScriptsEnabled());
+            return 1;
+        }>(lua, "isMWScriptEnabled");
+        setFunction<+[](lua_State*) -> int {
+            MWBase::Environment::get().getLuaManager()->reloadAllScripts();
+            return 0;
+        }>(lua, "reloadLua");
+        withManager.operator()<+[](lua_State* state) -> int {
+            // Use the screenshot key action on the main thread.
+            manager(state).addAction(
                 [] { MWBase::Environment::get().getInputManager()->executeAction(MWInput::A_Screenshot); });
-        };
+            return 0;
+        }>("takeScreenshot");
 
-        api["NAV_MESH_RENDER_MODE"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, Settings::NavMeshRenderMode>(view,
-                {
-                    { "AreaType", Settings::NavMeshRenderMode::AreaType },
-                    { "UpdateFrequency", Settings::NavMeshRenderMode::UpdateFrequency },
-                }));
+        lua_createtable(lua, 0, 2);
+        setEnum(lua, "AreaType", Settings::NavMeshRenderMode::AreaType);
+        setEnum(lua, "UpdateFrequency", Settings::NavMeshRenderMode::UpdateFrequency);
+        LuaUtil::wrapReadOnly(lua, true);
+        lua_setfield(lua, -2, "NAV_MESH_RENDER_MODE");
 
-        api["setNavMeshRenderMode"] = [context](Settings::NavMeshRenderMode value) {
-            context.mLuaManager->addAction(
-                [value] { MWBase::Environment::get().getWorld()->getRenderingManager()->setNavMeshMode(value); });
-        };
-
-        api["triggerShaderReload"] = [context]() {
-            context.mLuaManager->addAction([] {
-                auto world = MWBase::Environment::get().getWorld();
-
-                world->getRenderingManager()
+        withManager.operator()<+[](lua_State* state) -> int {
+            const auto value = static_cast<Settings::NavMeshRenderMode>(checkInt(state));
+            manager(state).addAction([value] { world().getRenderingManager()->setNavMeshMode(value); });
+            return 0;
+        }>("setNavMeshRenderMode");
+        withManager.operator()<+[](lua_State* state) -> int {
+            manager(state).addAction([] {
+                world()
+                    .getRenderingManager()
                     ->getResourceSystem()
                     ->getSceneManager()
                     ->getShaderManager()
                     .triggerShaderReload();
-                world->getPostProcessor()->triggerShaderReload();
+                world().getPostProcessor()->triggerShaderReload();
             });
-        };
-
-        api["setShaderHotReloadEnabled"] = [context](bool value) {
-            context.mLuaManager->addAction([value] {
-                auto world = MWBase::Environment::get().getWorld();
-                world->getRenderingManager()
+            return 0;
+        }>("triggerShaderReload");
+        withManager.operator()<+[](lua_State* state) -> int {
+            if (!lua_isboolean(state, 1))
+                throw std::runtime_error("Expected a boolean");
+            const bool value = lua_toboolean(state, 1);
+            manager(state).addAction([value] {
+                world()
+                    .getRenderingManager()
                     ->getResourceSystem()
                     ->getSceneManager()
                     ->getShaderManager()
                     .setHotReloadEnabled(value);
-                world->getPostProcessor()->mEnableLiveReload = value;
+                world().getPostProcessor()->mEnableLiveReload = value;
             });
-        };
-
-        return LuaUtil::makeReadOnly(api);
+            return 0;
+        }>("setShaderHotReloadEnabled");
+        LuaUtil::wrapReadOnly(lua);
     }
 }

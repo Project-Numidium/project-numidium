@@ -11,6 +11,7 @@
 
 #include "luastate.hpp"
 #include "serialization.hpp"
+#include "sharedvalues.hpp"
 
 namespace LuaUtil
 {
@@ -112,7 +113,8 @@ namespace LuaUtil
 
         // Adds package that will be available (via `require`) for all scripts in the container.
         // Automatically applies LuaUtil::makeReadOnly to the package.
-        void addPackage(std::string packageName, sol::main_object package);
+        void addPackage(std::string packageName, lua_State* lua, int index);
+        void addPackage(std::string packageName, const Binding::RegistryRef& package);
 
         // Gets script with given id from ScriptsConfiguration, finds the source in the virtual file system, starts as a
         // new script, adds it to the container, and calls onInit for this script. Returns `true` if the script was
@@ -159,7 +161,7 @@ namespace LuaUtil
 
         // Callbacks for serializable timers should be registered in advance.
         // The script with the given path should already present in the container.
-        void registerTimerCallback(int scriptId, std::string_view callbackName, sol::main_protected_function callback);
+        void registerTimerCallback(int scriptId, std::string_view callbackName, Binding::RegistryRef callback);
 
         // Sets up a timer, that can be automatically saved and loaded.
         //   type - the type of timer: SIMULATION_TIME, GAME_TIME, or REAL_TIME.
@@ -168,13 +170,13 @@ namespace LuaUtil
         //   in the container. callbackName - callback (should be registered in advance) for this timer. callbackArg -
         //   parameter for the callback (should be serializable).
         void setupSerializableTimer(
-            TimerType type, double time, int scriptId, std::string_view callbackName, sol::main_object callbackArg);
+            TimerType type, double time, int scriptId, std::string_view callbackName, lua_State* lua, int index);
 
         // Creates a timer. `callback` is an arbitrary Lua function. These timers are called "unsavable"
         // because they can not be stored in saves. I.e. loading a saved game will not fully restore the state.
         // type can be SIMULATION_TIME, GAME_TIME, or REAL_TIME.
         // REAL_TIME timers run even when the game is paused.
-        void setupUnsavableTimer(TimerType type, double time, int scriptId, sol::main_protected_function callback);
+        void setupUnsavableTimer(TimerType type, double time, int scriptId, Binding::RegistryRef callback);
 
         // decayedInstructionCount applies deferred decay.
         void statsNextFrame() { ++mStatsFrame; }
@@ -197,17 +199,29 @@ namespace LuaUtil
         std::optional<T> callInterface(std::string_view interfaceName, std::string_view identifier, const Args&... args)
         {
             std::optional<T> res = std::nullopt;
-            mLua.protectedCall([&](LuaUtil::LuaView& view) {
+            mLua.protectedStackCall([&](lua_State* lua) {
                 LoadedData& data = ensureLoaded();
-                auto interface = data.mPublicInterfaces.get<sol::optional<sol::table>>(interfaceName);
-                if (interface)
+                data.mPublicInterfaces.push(lua);
+                Binding::pushString(lua, interfaceName);
+                lua_rawget(lua, -2);
+                if (!lua_isnil(lua, -1))
                 {
-                    auto o = interface->get_or<sol::object>(identifier, sol::nil);
-                    if (o.is<sol::function>())
+                    Binding::pushString(lua, identifier);
+                    lua_gettable(lua, -2);
+                    if (lua_type(lua, -1) == LUA_TFUNCTION)
                     {
-                        sol::object luaRes = o.as<sol::function>().call(args...);
-                        if (luaRes.is<T>())
-                            res = luaRes.as<T>();
+                        (pushHandlerArgument(lua, args), ...);
+                        Binding::call(lua, static_cast<int>(sizeof...(Args)), 1);
+                        if constexpr (std::is_same_v<T, std::string>)
+                        {
+                            if (lua_type(lua, -1) == LUA_TSTRING)
+                                res = std::string(Binding::checkString(lua, -1));
+                        }
+                        else if constexpr (std::is_arithmetic_v<T>)
+                        {
+                            if (lua_type(lua, -1) == LUA_TNUMBER)
+                                res = static_cast<T>(lua_tonumber(lua, -1));
+                        }
                     }
                 }
             });
@@ -218,7 +232,7 @@ namespace LuaUtil
         struct Handler
         {
             int mScriptId;
-            sol::main_function mFn;
+            Binding::RegistryRef mFn;
         };
 
         struct EngineHandlerList
@@ -233,16 +247,44 @@ namespace LuaUtil
             }
         };
 
+        template <class T>
+        static void pushHandlerArgument(lua_State* lua, const T& value)
+        {
+            if constexpr (std::is_same_v<T, bool>)
+                lua_pushboolean(lua, value);
+            else if constexpr (std::is_arithmetic_v<T>)
+                lua_pushnumber(lua, value);
+            else if constexpr (std::is_convertible_v<T, std::string_view>)
+                Binding::pushString(lua, value);
+            else if constexpr (requires { pushEngineArgument(lua, value); })
+                pushEngineArgument(lua, value);
+            else
+                pushMathValue(lua, value);
+        }
+
         // Calls given handlers in direct order.
         template <typename... Args>
         void callEngineHandlers(EngineHandlerList& handlers, const Args&... args)
+        {
+            callEngineHandlersWith(handlers, [&](lua_State* lua) {
+                (pushHandlerArgument(lua, args), ...);
+                return static_cast<int>(sizeof...(Args));
+            });
+        }
+
+        template <class Push>
+        void callEngineHandlersWith(EngineHandlerList& handlers, const Push& push)
         {
             ensureLoaded();
             for (Handler& handler : handlers.mList)
             {
                 try
                 {
-                    LuaUtil::call({ this, handler.mScriptId }, handler.mFn, args...);
+                    lua_State* lua = mLua.unsafeState();
+                    Binding::StackGuard stack(lua);
+                    handler.mFn.push(lua);
+                    const int count = push(lua);
+                    LuaState::callScript({ this, handler.mScriptId }, lua, count, 0);
                 }
                 catch (std::exception& e)
                 {
@@ -260,15 +302,16 @@ namespace LuaUtil
         LuaUtil::LuaState& mLua;
 
     private:
+        struct LoadedData;
         struct Script
         {
-            std::optional<sol::main_function> mOnSave;
-            std::optional<sol::main_function> mOnOverride;
-            std::optional<sol::main_table> mInterface;
+            Binding::RegistryRef mOnSave;
+            Binding::RegistryRef mOnOverride;
+            Binding::RegistryRef mInterface;
             std::string mInterfaceName;
-            sol::main_table mHiddenData;
-            std::map<std::string, sol::main_protected_function> mRegisteredCallbacks;
-            std::map<int64_t, sol::main_protected_function> mTemporaryCallbacks;
+            Binding::RegistryRef mHiddenData;
+            std::map<std::string, Binding::RegistryRef> mRegisteredCallbacks;
+            std::map<int64_t, Binding::RegistryRef> mTemporaryCallbacks;
             VFS::Path::Normalized mPath;
             ScriptStats mStats;
             int64_t mStatsFrame = 0; // frame mStats was last brought up to date
@@ -281,7 +324,7 @@ namespace LuaUtil
             bool mSerializable;
             int mScriptId;
             std::variant<std::string, int64_t> mCallback; // string if serializable, integer otherwise
-            sol::main_object mArg;
+            Binding::RegistryRef mArg;
             std::string mSerializedArg;
 
             bool operator<(const Timer& t) const { return mTime > t.mTime; }
@@ -293,8 +336,7 @@ namespace LuaUtil
         void addMemoryUsage(int scriptId, int64_t memoryDelta);
 
         // Add to container without calling onInit/onLoad.
-        bool addScript(
-            LuaView& view, int scriptId, std::optional<sol::function>& onInit, std::optional<sol::function>& onLoad);
+        bool addScript(lua_State* lua, int scriptId, Binding::RegistryRef& onInit, Binding::RegistryRef& onLoad);
 
         // Returns script by id (throws an exception if doesn't exist)
         Script& getScript(int scriptId);
@@ -306,25 +348,27 @@ namespace LuaUtil
             return mLua.getConfiguration()[scriptId].mScriptPath;
         }
 
-        void callOnInit(LuaView& view, int scriptId, const sol::function& onInit, std::string_view data);
+        void callOnInit(lua_State* lua, int scriptId, const Binding::RegistryRef& onInit, std::string_view data);
         void callTimer(const Timer& t);
         void updateTimerQueue(std::vector<Timer>& timerQueue, double time);
         static void insertTimer(std::vector<Timer>& timerQueue, Timer&& t);
-        static void insertHandler(std::vector<Handler>& list, int scriptId, sol::function fn);
+        static void insertHandler(std::vector<Handler>& list, int scriptId, Binding::RegistryRef fn);
         static void removeHandler(std::vector<Handler>& list, int scriptId);
         void insertInterface(int scriptId, const Script& script);
         void removeInterface(int scriptId, const Script& script);
-        void save(LuaView&, ESM::LuaScripts&);
+        void callOverride(int scriptId, const Binding::RegistryRef& handler, const Binding::RegistryRef* interface);
+        void setPublicInterface(LoadedData& data, std::string_view name, const Binding::RegistryRef* interface);
+        void save(lua_State*, ESM::LuaScripts&);
 
         ScriptIdsWithInitializationData mAutoStartScripts;
         const UserdataSerializer* mSerializer = nullptr;
         const UserdataSerializer* mSavedDataDeserializer = nullptr;
 
-        std::map<std::string, sol::main_object> mAPI;
+        std::map<std::string, Binding::RegistryRef> mAPI;
         struct LoadedData
         {
             std::map<int, Script> mScripts;
-            sol::main_table mPublicInterfaces;
+            Binding::RegistryRef mPublicInterfaces;
 
             std::map<std::string, EventHandlerList, std::less<>> mEventHandlers;
 
@@ -332,13 +376,14 @@ namespace LuaUtil
             std::vector<Timer> mGameTimersQueue;
             std::vector<Timer> mRealTimeTimersQueue;
         };
+        void initInterfaces(lua_State* lua, LoadedData& data);
         using UnloadedData = ESM::LuaScripts;
 
         // Unloads the container to free resources held by the shared Lua state. This method serializes the container's
         // state. The serialized data is automatically restored to the Lua state as required. Unloading and reloading
         // the container is functionally equivalent to saving and loading the game, meaning the appropriate engine
         // handlers are invoked.
-        UnloadedData& ensureUnloaded(LuaView& lua);
+        UnloadedData& ensureUnloaded(lua_State* lua);
         LoadedData& ensureLoaded();
 
         EngineHandlerList mUpdateHandlers{ "onUpdate" };

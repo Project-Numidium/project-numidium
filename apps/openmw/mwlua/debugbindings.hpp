@@ -1,13 +1,13 @@
 #ifndef OPENMW_MWLUA_DEBUGBINDINGS_H
 #define OPENMW_MWLUA_DEBUGBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
-    struct Context;
+    class LuaManager;
 
-    sol::table initDebugPackage(const Context& context);
+    void pushDebugPackage(lua_State* lua, LuaManager& manager);
 }
 
 #endif // OPENMW_MWLUA_DEBUGBINDINGS_H

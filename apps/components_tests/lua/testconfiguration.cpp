@@ -8,7 +8,9 @@
 #include <components/esm3/formatversion.hpp>
 #include <components/esm3/readerscache.hpp>
 #include <components/lua/configuration.hpp>
+#include <components/lua/luastateptr.hpp>
 #include <components/lua/serialization.hpp>
+#include <components/lua/sharedvalues.hpp>
 #include <components/testing/expecterror.hpp>
 #include <components/testing/util.hpp>
 
@@ -146,7 +148,8 @@ namespace
 
     TEST(LuaConfigurationTest, Serialization)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
         LuaUtil::BasicSerializer serializer;
 
         ESM::ESMWriter writer;
@@ -160,11 +163,15 @@ namespace
         ESM::LuaScriptsCfg cfg;
         std::string luaData;
         {
-            sol::table data(lua, sol::create);
-            data["number"] = 5;
-            data["string"] = "some value";
-            data["fargoth"] = ESM::RefNum{ 128964, 1 };
-            luaData = LuaUtil::serialize(data, &serializer);
+            lua_newtable(lua);
+            lua_pushinteger(lua, 5);
+            lua_setfield(lua, -2, "number");
+            lua_pushliteral(lua, "some value");
+            lua_setfield(lua, -2, "string");
+            LuaUtil::pushRefNumValue(lua, ESM::RefNum{ 128964, 1 });
+            lua_setfield(lua, -2, "fargoth");
+            luaData = LuaUtil::serialize(lua, -1, &serializer);
+            lua_pop(lua, 1);
         }
         {
             ESM::LuaScriptCfg& script = cfg.mScripts.emplace_back();
@@ -249,9 +256,9 @@ namespace
         EXPECT_EQ(loadedCfg.mScripts[1].mRefs[0].mRefnumIndex, cfg.mScripts[1].mRefs[0].mRefnumIndex);
         EXPECT_EQ(loadedCfg.mScripts[1].mRefs[0].mRefnumContentFile, 2);
         {
-            sol::table data = LuaUtil::deserialize(
-                lua.lua_state(), loadedCfg.mScripts[1].mRefs[1].mInitializationData, &serializer);
-            ESM::RefNum adjustedRef = data["fargoth"].get<ESM::RefNum>();
+            LuaUtil::pushDeserialized(lua, loadedCfg.mScripts[1].mRefs[1].mInitializationData, &serializer);
+            lua_getfield(lua, -1, "fargoth");
+            const auto adjustedRef = LuaUtil::readRefNumValue(lua, -1);
             EXPECT_EQ(adjustedRef.mIndex, 128964u);
             EXPECT_EQ(adjustedRef.mContentFile, 2);
         }

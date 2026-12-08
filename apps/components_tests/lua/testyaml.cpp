@@ -1,70 +1,84 @@
 #include <gtest/gtest.h>
 
-#include <sol/object.hpp>
-#include <sol/state.hpp>
-#include <sol/table.hpp>
-
 #include <yaml-cpp/yaml.h>
 
+#include <components/lua/luastateptr.hpp>
 #include <components/lua/yamlloader.hpp>
 
 namespace
 {
-    template <typename T>
-    bool checkNumber(sol::state_view& lua, const std::string& inputData, T requiredValue)
-    {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        if (result.get_type() != sol::type::number)
-            return false;
+    using LuaUtil::Binding::StackGuard;
 
-        return result.as<T>() == requiredValue;
+    template <class T>
+    bool checkNumber(lua_State* lua, const std::string& input, T expected)
+    {
+        StackGuard guard(lua);
+        LuaUtil::pushYaml(lua, input);
+        return lua_type(lua, -1) == LUA_TNUMBER && lua_tonumber(lua, -1) == expected;
     }
 
-    bool checkBool(sol::state_view& lua, const std::string& inputData, bool requiredValue)
+    bool checkBool(lua_State* lua, const std::string& input, bool expected)
     {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        if (result.get_type() != sol::type::boolean)
-            return false;
-
-        return result.as<bool>() == requiredValue;
+        StackGuard guard(lua);
+        LuaUtil::pushYaml(lua, input);
+        return lua_isboolean(lua, -1) && (lua_toboolean(lua, -1) != 0) == expected;
     }
 
-    bool checkNil(sol::state_view& lua, const std::string& inputData)
+    bool checkNil(lua_State* lua, const std::string& input)
     {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        return result == sol::nil;
+        StackGuard guard(lua);
+        LuaUtil::pushYaml(lua, input);
+        return lua_isnil(lua, -1);
     }
 
-    bool checkNan(sol::state_view& lua, const std::string& inputData)
+    bool checkNan(lua_State* lua, const std::string& input)
     {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        if (result.get_type() != sol::type::number)
-            return false;
-
-        return std::isnan(result.as<double>());
+        StackGuard guard(lua);
+        LuaUtil::pushYaml(lua, input);
+        return lua_type(lua, -1) == LUA_TNUMBER && std::isnan(lua_tonumber(lua, -1));
     }
 
-    bool checkString(sol::state_view& lua, const std::string& inputData, const std::string& requiredValue)
+    bool checkString(lua_State* lua, const std::string& input, std::string_view expected)
     {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        if (result.get_type() != sol::type::string)
-            return false;
-
-        return result.as<std::string>() == requiredValue;
+        StackGuard guard(lua);
+        LuaUtil::pushYaml(lua, input);
+        return lua_type(lua, -1) == LUA_TSTRING && LuaUtil::Binding::checkString(lua, -1) == expected;
     }
 
-    bool checkString(sol::state_view& lua, const std::string& inputData)
+    bool checkString(lua_State* lua, const std::string& input)
     {
-        sol::object result = LuaUtil::loadYaml(inputData, lua);
-        if (result.get_type() != sol::type::string)
-            return false;
+        return checkString(lua, input, input);
+    }
 
-        return result.as<std::string>() == inputData;
+    void pushField(lua_State* lua, const char* key)
+    {
+        lua_getfield(lua, -1, key);
+    }
+    void pushField(lua_State* lua, int key)
+    {
+        lua_rawgeti(lua, -1, key);
+    }
+
+    template <class T, class... Keys>
+    void expectField(lua_State* lua, int table, const T& expected, Keys... keys)
+    {
+        StackGuard guard(lua);
+        lua_pushvalue(lua, table);
+        (pushField(lua, keys), ...);
+        if constexpr (std::is_same_v<T, std::nullptr_t>)
+            EXPECT_TRUE(lua_isnil(lua, -1));
+        else if constexpr (std::is_same_v<T, bool>)
+            EXPECT_EQ(LuaUtil::Binding::checkBoolean(lua, -1), expected);
+        else if constexpr (std::is_arithmetic_v<T>)
+            EXPECT_EQ(LuaUtil::Binding::checkNumber(lua, -1), expected);
+        else
+            EXPECT_EQ(LuaUtil::Binding::checkString(lua, -1), expected);
     }
 
     TEST(LuaUtilYamlLoader, ScalarTypeDeduction)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
 
         ASSERT_TRUE(checkNil(lua, "null"));
         ASSERT_TRUE(checkNil(lua, "Null"));
@@ -153,7 +167,8 @@ namespace
 
     TEST(LuaUtilYamlLoader, DepthLimit)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
 
         const std::string input = R"(
             array1: &array1_alias
@@ -167,7 +182,7 @@ namespace
         try
         {
             YAML::Node root = YAML::Load(input);
-            sol::object result = LuaUtil::loadYaml(input, lua);
+            LuaUtil::pushYaml(lua, input);
         }
         catch (const std::runtime_error& e)
         {
@@ -180,34 +195,44 @@ namespace
 
     TEST(LuaUtilYamlLoader, Collections)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
 
-        sol::object map = LuaUtil::loadYaml("{ x: , y: 2, 4: 5 }", lua);
-        ASSERT_EQ(map.as<sol::table>()["x"], sol::nil);
-        ASSERT_EQ(map.as<sol::table>()["y"], 2);
-        ASSERT_EQ(map.as<sol::table>()[4], 5);
+        LuaUtil::pushYaml(lua, "{ x: , y: 2, 4: 5 }");
+        const int map = lua_gettop(lua);
+        expectField(lua, map, nullptr, "x");
+        expectField(lua, map, 2, "y");
+        expectField(lua, map, 5, 4);
 
-        sol::object array = LuaUtil::loadYaml("[ 3, 4 ]", lua);
-        ASSERT_EQ(array.as<sol::table>()[1], 3);
+        LuaUtil::pushYaml(lua, "[ 3, 4 ]");
+        const int array = lua_gettop(lua);
+        expectField(lua, array, 3, 1);
 
-        sol::object emptyTable = LuaUtil::loadYaml("{}", lua);
-        ASSERT_TRUE(emptyTable.as<sol::table>().empty());
+        LuaUtil::pushYaml(lua, "{}");
+        const int emptyTable = lua_gettop(lua);
+        lua_pushnil(lua);
+        EXPECT_EQ(lua_next(lua, emptyTable), 0);
 
-        sol::object emptyArray = LuaUtil::loadYaml("[]", lua);
-        ASSERT_TRUE(emptyArray.as<sol::table>().empty());
+        LuaUtil::pushYaml(lua, "[]");
+        const int emptyArray = lua_gettop(lua);
+        lua_pushnil(lua);
+        EXPECT_EQ(lua_next(lua, emptyArray), 0);
 
-        ASSERT_THROW(LuaUtil::loadYaml("{ null: 1 }", lua), std::runtime_error);
-        ASSERT_THROW(LuaUtil::loadYaml("{ .nan: 1 }", lua), std::runtime_error);
+        lua_settop(lua, 0);
+        ASSERT_THROW(LuaUtil::pushYaml(lua, "{ null: 1 }"), std::runtime_error);
+        ASSERT_THROW(LuaUtil::pushYaml(lua, "{ .nan: 1 }"), std::runtime_error);
+        EXPECT_EQ(lua_gettop(lua), 0);
 
         const std::string scalarArrayInput = R"(
             - First Scalar
             - 1
             - true)";
 
-        sol::object scalarArray = LuaUtil::loadYaml(scalarArrayInput, lua);
-        ASSERT_EQ(scalarArray.as<sol::table>()[1], std::string("First Scalar"));
-        ASSERT_EQ(scalarArray.as<sol::table>()[2], 1);
-        ASSERT_EQ(scalarArray.as<sol::table>()[3], true);
+        LuaUtil::pushYaml(lua, scalarArrayInput);
+        const int scalarArray = lua_gettop(lua);
+        expectField(lua, scalarArray, "First Scalar", 1);
+        expectField(lua, scalarArray, 1, 2);
+        expectField(lua, scalarArray, true, 3);
 
         const std::string scalarMapWithCommentsInput = R"(
             string: 'str' # String value
@@ -215,11 +240,12 @@ namespace
             float: 0.278 # Float value
             bool: false # Boolean value)";
 
-        sol::object scalarMapWithComments = LuaUtil::loadYaml(scalarMapWithCommentsInput, lua);
-        ASSERT_EQ(scalarMapWithComments.as<sol::table>()["string"], std::string("str"));
-        ASSERT_EQ(scalarMapWithComments.as<sol::table>()["integer"], 65);
-        ASSERT_EQ(scalarMapWithComments.as<sol::table>()["float"], 0.278);
-        ASSERT_EQ(scalarMapWithComments.as<sol::table>()["bool"], false);
+        LuaUtil::pushYaml(lua, scalarMapWithCommentsInput);
+        const int scalarMapWithComments = lua_gettop(lua);
+        expectField(lua, scalarMapWithComments, "str", "string");
+        expectField(lua, scalarMapWithComments, 65, "integer");
+        expectField(lua, scalarMapWithComments, 0.278, "float");
+        expectField(lua, scalarMapWithComments, false, "bool");
 
         const std::string mapOfArraysInput = R"(
             x:
@@ -231,9 +257,10 @@ namespace
             - false
             - 1)";
 
-        sol::object mapOfArrays = LuaUtil::loadYaml(mapOfArraysInput, lua);
-        ASSERT_EQ(mapOfArrays.as<sol::table>()["x"][3], true);
-        ASSERT_EQ(mapOfArrays.as<sol::table>()["y"][1], std::string("aaa"));
+        LuaUtil::pushYaml(lua, mapOfArraysInput);
+        const int mapOfArrays = lua_gettop(lua);
+        expectField(lua, mapOfArrays, true, "x", 3);
+        expectField(lua, mapOfArrays, "aaa", "y", 1);
 
         const std::string arrayOfMapsInput = R"(
             -
@@ -245,17 +272,19 @@ namespace
               hr:   63
               avg:  0.288)";
 
-        sol::object arrayOfMaps = LuaUtil::loadYaml(arrayOfMapsInput, lua);
-        ASSERT_EQ(arrayOfMaps.as<sol::table>()[1]["avg"], 0.278);
-        ASSERT_EQ(arrayOfMaps.as<sol::table>()[2]["name"], std::string("Name2"));
+        LuaUtil::pushYaml(lua, arrayOfMapsInput);
+        const int arrayOfMaps = lua_gettop(lua);
+        expectField(lua, arrayOfMaps, 0.278, 1, "avg");
+        expectField(lua, arrayOfMaps, "Name2", 2, "name");
 
         const std::string arrayOfArraysInput = R"(
             - [Name1, 65, 0.278]
             - [Name2  , 63, 0.288])";
 
-        sol::object arrayOfArrays = LuaUtil::loadYaml(arrayOfArraysInput, lua);
-        ASSERT_EQ(arrayOfArrays.as<sol::table>()[1][2], 65);
-        ASSERT_EQ(arrayOfArrays.as<sol::table>()[2][1], std::string("Name2"));
+        LuaUtil::pushYaml(lua, arrayOfArraysInput);
+        const int arrayOfArrays = lua_gettop(lua);
+        expectField(lua, arrayOfArrays, 65, 1, 2);
+        expectField(lua, arrayOfArrays, "Name2", 2, 1);
 
         const std::string mapOfMapsInput = R"(
             Name1: {hr: 65, avg: 0.278}
@@ -264,14 +293,16 @@ namespace
                 avg: 0.288,
              })";
 
-        sol::object mapOfMaps = LuaUtil::loadYaml(mapOfMapsInput, lua);
-        ASSERT_EQ(mapOfMaps.as<sol::table>()["Name1"]["hr"], 65);
-        ASSERT_EQ(mapOfMaps.as<sol::table>()["Name2"]["avg"], 0.288);
+        LuaUtil::pushYaml(lua, mapOfMapsInput);
+        const int mapOfMaps = lua_gettop(lua);
+        expectField(lua, mapOfMaps, 65, "Name1", "hr");
+        expectField(lua, mapOfMaps, 0.288, "Name2", "avg");
     }
 
     TEST(LuaUtilYamlLoader, Structures)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
 
         const std::string twoDocumentsInput
             = "---\n"
@@ -284,9 +315,10 @@ namespace
               "    - 3\n"
               "    - false";
 
-        sol::object twoDocuments = LuaUtil::loadYaml(twoDocumentsInput, lua);
-        ASSERT_EQ(twoDocuments.as<sol::table>()[1][1], std::string("First Scalar"));
-        ASSERT_EQ(twoDocuments.as<sol::table>()[2][3], false);
+        LuaUtil::pushYaml(lua, twoDocumentsInput);
+        const int twoDocuments = lua_gettop(lua);
+        expectField(lua, twoDocuments, "First Scalar", 1, 1);
+        expectField(lua, twoDocuments, false, 2, 3);
 
         const std::string anchorInput = R"(---
             x:
@@ -297,8 +329,9 @@ namespace
             - *a # Subsequent occurrence
             - Name2)";
 
-        sol::object anchor = LuaUtil::loadYaml(anchorInput, lua);
-        ASSERT_EQ(anchor.as<sol::table>()["y"][1], std::string("Value1"));
+        LuaUtil::pushYaml(lua, anchorInput);
+        const int anchor = lua_gettop(lua);
+        expectField(lua, anchor, "Value1", "y", 1);
 
         const std::string compoundKeyInput = R"(
             ? - String1
@@ -309,7 +342,7 @@ namespace
                 String4 ]
             : [ 2, 3, 4 ])";
 
-        ASSERT_THROW(LuaUtil::loadYaml(compoundKeyInput, lua), std::runtime_error);
+        ASSERT_THROW(LuaUtil::pushYaml(lua, compoundKeyInput), std::runtime_error);
 
         const std::string compactNestedMappingInput = R"(
             - item    : Item1
@@ -319,13 +352,15 @@ namespace
             - item    : Item3
               quantity: 11)";
 
-        sol::object compactNestedMapping = LuaUtil::loadYaml(compactNestedMappingInput, lua);
-        ASSERT_EQ(compactNestedMapping.as<sol::table>()[2]["quantity"], 4);
+        LuaUtil::pushYaml(lua, compactNestedMappingInput);
+        const int compactNestedMapping = lua_gettop(lua);
+        expectField(lua, compactNestedMapping, 4, 2, "quantity");
     }
 
     TEST(LuaUtilYamlLoader, Scalars)
     {
-        sol::state lua;
+        LuaUtil::LuaStatePtr vm(luaL_newstate());
+        auto* lua = vm.get();
 
         const std::string literalScalarInput = R"(--- |
               a
@@ -349,9 +384,9 @@ namespace
             quoted: "So does this
               quoted scalar.\n")";
 
-        sol::object multiLinePlanarScalars = LuaUtil::loadYaml(multiLinePlanarScalarsInput, lua);
-        ASSERT_TRUE(
-            multiLinePlanarScalars.as<sol::table>()["plain"] == std::string("This unquoted scalar spans many lines."));
-        ASSERT_TRUE(multiLinePlanarScalars.as<sol::table>()["quoted"] == std::string("So does this quoted scalar.\n"));
+        LuaUtil::pushYaml(lua, multiLinePlanarScalarsInput);
+        const int multiLinePlanarScalars = lua_gettop(lua);
+        expectField(lua, multiLinePlanarScalars, "This unquoted scalar spans many lines.", "plain");
+        expectField(lua, multiLinePlanarScalars, "So does this quoted scalar.\n", "quoted");
     }
 }

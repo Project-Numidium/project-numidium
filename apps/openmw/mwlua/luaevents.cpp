@@ -80,7 +80,9 @@ namespace MWLua
             std::string data = loadLuaBinaryData(esm);
             try
             {
-                data = LuaUtil::serialize(LuaUtil::deserialize(lua, data, serializer), serializer);
+                LuaUtil::Binding::StackGuard stack(lua);
+                LuaUtil::pushDeserialized(lua, data, serializer);
+                data = LuaUtil::serialize(lua, -1, serializer);
             }
             catch (std::exception& e)
             {

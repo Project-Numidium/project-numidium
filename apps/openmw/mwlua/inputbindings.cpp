@@ -1,5 +1,7 @@
 #include "inputbindings.hpp"
 
+#include "nativefunction.hpp"
+
 #include <glm/vec2.hpp>
 
 #include <SDL_events.h>
@@ -19,474 +21,468 @@
 #include "context.hpp"
 #include "luamanagerimp.hpp"
 
-namespace sol
-{
-    template <>
-    struct is_automagical<SDL_Keysym> : std::false_type
-    {
-    };
-
-    template <>
-    struct is_automagical<LuaUtil::InputAction::Info> : std::false_type
-    {
-    };
-
-    template <>
-    struct is_automagical<LuaUtil::InputAction::Registry> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
-
-    sol::table initInputPackage(const Context& context)
+    namespace
     {
-        sol::object cached = context.getTypePackage("openmw_input");
-        if (cached != sol::nil)
-            return cached;
-        sol::state_view lua = context.sol();
+        using namespace LuaUtil::Binding;
+        using Action = LuaUtil::InputAction::Registry;
+        using Trigger = LuaUtil::InputTrigger::Registry;
 
-        context.cachePackage("openmw_input_keyevent", [&lua]() {
-            sol::usertype<SDL_Keysym> keyEvent = lua.new_usertype<SDL_Keysym>("KeyEvent");
-            keyEvent["symbol"] = sol::readonly_property([](const SDL_Keysym& e) {
-                if (e.sym > 0 && e.sym <= 255)
-                    return std::string(1, static_cast<char>(e.sym));
-                else
-                    return std::string();
-            });
-            keyEvent["code"] = sol::readonly_property([](const SDL_Keysym& e) -> int { return e.scancode; });
-            keyEvent["withShift"]
-                = sol::readonly_property([](const SDL_Keysym& e) -> bool { return e.mod & KMOD_SHIFT; });
-            keyEvent["withCtrl"]
-                = sol::readonly_property([](const SDL_Keysym& e) -> bool { return e.mod & KMOD_CTRL; });
-            keyEvent["withAlt"] = sol::readonly_property([](const SDL_Keysym& e) -> bool { return e.mod & KMOD_ALT; });
-            keyEvent["withSuper"]
-                = sol::readonly_property([](const SDL_Keysym& e) -> bool { return e.mod & KMOD_GUI; });
-
-            return sol::table(lua, sol::create);
-        });
-
-        context.cachePackage("openmw_input_touchpadevent", [&lua]() {
-            auto touchpadEvent = lua.new_usertype<SDLUtil::TouchEvent>("TouchpadEvent");
-            touchpadEvent["device"]
-                = sol::readonly_property([](const SDLUtil::TouchEvent& e) -> int { return e.mDevice; });
-            touchpadEvent["finger"]
-                = sol::readonly_property([](const SDLUtil::TouchEvent& e) -> int { return e.mFinger; });
-            touchpadEvent["position"] = sol::readonly_property([](const SDLUtil::TouchEvent& e) -> glm::vec2 {
-                return { e.mX, e.mY };
-            });
-            touchpadEvent["pressure"]
-                = sol::readonly_property([](const SDLUtil::TouchEvent& e) -> float { return e.mPressure; });
-            return sol::table(lua, sol::create);
-        });
-
-        context.cachePackage("openmw_input_inputactions", [&lua]() {
-            auto inputActions = lua.new_usertype<LuaUtil::InputAction::Registry>("InputActions");
-            inputActions[sol::meta_function::index]
-                = [](LuaUtil::InputAction::Registry& registry, std::string_view key) { return registry[key]; };
+        template <class Info>
+        void pushInfo(lua_State* lua, std::optional<Info> info)
+        {
+            if (!info)
             {
-                auto pairs = [](LuaUtil::InputAction::Registry& self) {
-                    auto next = [](LuaUtil::InputAction::Registry& registry, sol::optional<std::string_view> key)
-                        -> sol::optional<std::tuple<std::string, LuaUtil::InputAction::Info>> {
-                        std::optional<std::string> nextKey(
-                            key.has_value() ? registry.nextKey(*key) : registry.firstKey());
-                        if (!nextKey.has_value())
-                            return sol::nullopt;
-                        else
-                            return std::make_tuple(*nextKey, registry[*nextKey].value());
-                    };
-                    return std::make_tuple(next, self, sol::nil);
-                };
-                inputActions[sol::meta_function::pairs] = pairs;
+                lua_pushnil(lua);
+                return;
             }
-            return sol::table(lua, sol::create);
-        });
-
-        context.cachePackage("openmw_input_actioninfo", [&lua]() {
-            auto actionInfo = lua.new_usertype<LuaUtil::InputAction::Info>("ActionInfo");
-            actionInfo["key"] = sol::readonly_property(
-                [](const LuaUtil::InputAction::Info& info) -> std::string_view { return info.mKey; });
-            actionInfo["name"] = sol::readonly_property(
-                [](const LuaUtil::InputAction::Info& info) -> std::string_view { return info.mName; });
-            actionInfo["description"] = sol::readonly_property(
-                [](const LuaUtil::InputAction::Info& info) -> std::string_view { return info.mDescription; });
-            actionInfo["l10n"] = sol::readonly_property(
-                [](const LuaUtil::InputAction::Info& info) -> std::string_view { return info.mL10n; });
-            actionInfo["type"]
-                = sol::readonly_property([](const LuaUtil::InputAction::Info& info) { return info.mType; });
-            actionInfo["defaultValue"]
-                = sol::readonly_property([](const LuaUtil::InputAction::Info& info) { return info.mDefaultValue; });
-            return sol::table(lua, sol::create);
-        });
-
-        context.cachePackage("openmw_input_inputtriggers", [&lua]() {
-            auto inputTriggers = lua.new_usertype<LuaUtil::InputTrigger::Registry>("InputTriggers");
-            inputTriggers[sol::meta_function::index]
-                = [](LuaUtil::InputTrigger::Registry& registry, std::string_view key) { return registry[key]; };
+            const char* type = typeid(Info).name();
+            if (luaL_newmetatable(lua, type))
             {
-                auto pairs = [](LuaUtil::InputTrigger::Registry& self) {
-                    auto next = [](LuaUtil::InputTrigger::Registry& registry, sol::optional<std::string_view> key)
-                        -> sol::optional<std::tuple<std::string, LuaUtil::InputTrigger::Info>> {
-                        std::optional<std::string> nextKey(
-                            key.has_value() ? registry.nextKey(*key) : registry.firstKey());
-                        if (!nextKey.has_value())
-                            return sol::nullopt;
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& value = *static_cast<const Info*>(luaL_checkudata(state, 1, typeid(Info).name()));
+                    const auto key = checkString(state, 2);
+                    if (key == "key")
+                        pushString(state, value.mKey);
+                    else if (key == "name")
+                        pushString(state, value.mName);
+                    else if (key == "description")
+                        pushString(state, value.mDescription);
+                    else if (key == "l10n")
+                        pushString(state, value.mL10n);
+                    else if constexpr (std::is_same_v<Info, LuaUtil::InputAction::Info>)
+                    {
+                        if (key == "type")
+                            lua_pushinteger(state, static_cast<int>(value.mType));
+                        else if (key == "defaultValue")
+                            LuaUtil::InputAction::pushValue(state, value.mDefaultValue);
                         else
-                            return std::make_tuple(*nextKey, registry[*nextKey].value());
-                    };
-                    return std::make_tuple(next, self, sol::nil);
-                };
-                inputTriggers[sol::meta_function::pairs] = pairs;
+                            lua_pushnil(state);
+                    }
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
             }
-            return sol::table(lua, sol::create);
-        });
+            lua_pop(lua, 1);
+            pushUserdata(lua, type, std::move(*info));
+        }
 
-        context.cachePackage("openmw_input_triggerinfo", [&lua]() {
-            auto triggerInfo = lua.new_usertype<LuaUtil::InputTrigger::Info>("TriggerInfo");
-            triggerInfo["key"] = sol::readonly_property(
-                [](const LuaUtil::InputTrigger::Info& info) -> std::string_view { return info.mKey; });
-            triggerInfo["name"] = sol::readonly_property(
-                [](const LuaUtil::InputTrigger::Info& info) -> std::string_view { return info.mName; });
-            triggerInfo["description"] = sol::readonly_property(
-                [](const LuaUtil::InputTrigger::Info& info) -> std::string_view { return info.mDescription; });
-            triggerInfo["l10n"] = sol::readonly_property(
-                [](const LuaUtil::InputTrigger::Info& info) -> std::string_view { return info.mL10n; });
-            return sol::table(lua, sol::create);
-        });
+        template <class Registry>
+        Registry& readRegistry(lua_State* lua)
+        {
+            return **static_cast<Registry**>(luaL_checkudata(lua, 1, typeid(Registry).name()));
+        }
 
-        MWBase::InputManager* input = MWBase::Environment::get().getInputManager();
-        sol::table api(lua, sol::create);
+        template <class Registry>
+        void setRegistry(lua_State* lua, const char* name, Registry& registry)
+        {
+            const auto* type = typeid(Registry).name();
+            if (luaL_newmetatable(lua, type))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    pushInfo(state, readRegistry<Registry>(state)[checkString(state, 2)]);
+                    return 1;
+                }>(lua, "__index");
+                setFunction<+[](lua_State* state) -> int {
+                    pushFunction<+[](lua_State* iter) -> int {
+                        auto& source = readRegistry<Registry>(iter);
+                        const auto key
+                            = lua_isnoneornil(iter, 2) ? source.firstKey() : source.nextKey(checkString(iter, 2));
+                        if (!key)
+                            return 0;
+                        pushString(iter, *key);
+                        pushInfo(iter, source[*key]);
+                        return 2;
+                    }>(state);
+                    lua_pushvalue(state, 1);
+                    lua_pushnil(state);
+                    return 3;
+                }>(lua, "__pairs");
+            }
+            lua_pop(lua, 1);
+            pushUserdata(lua, type, &registry);
+            lua_setfield(lua, -2, name);
+        }
+    }
 
-        api["ACTION_TYPE"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, LuaUtil::InputAction::Type>(lua,
+    void pushInputPackage(const Context& context)
+    {
+        lua_State* lua = context.mLua->unsafeState();
+        constexpr char cache[] = "OpenMW.Input.Packages";
+        lua_getfield(lua, LUA_REGISTRYINDEX, cache);
+        if (lua_isnil(lua, -1))
+        {
+            lua_pop(lua, 1);
+            lua_newtable(lua);
+            lua_pushvalue(lua, -1);
+            lua_setfield(lua, LUA_REGISTRYINDEX, cache);
+        }
+        const int key = static_cast<int>(context.mType);
+        lua_rawgeti(lua, -1, key);
+        if (!lua_isnil(lua, -1))
+        {
+            lua_remove(lua, -2);
+            return;
+        }
+        lua_pop(lua, 1);
+        lua_newtable(lua);
+        auto input = MWBase::Environment::get().getInputManager();
+
+        Native::constants(lua, "ACTION_TYPE",
+            {
+                { "Boolean", static_cast<int>(LuaUtil::InputAction::Type::Boolean) },
+                { "Number", static_cast<int>(LuaUtil::InputAction::Type::Number) },
+                { "Range", static_cast<int>(LuaUtil::InputAction::Type::Range) },
+            });
+
+        setRegistry(lua, "actions", context.mLuaManager->inputActions());
+        Native::bind(lua, "registerAction",
+            [manager = context.mLuaManager, persistent = context.mType == Context::Menu](Native::Table options) {
+                LuaUtil::InputAction::Info parsedOptions;
+                parsedOptions.mKey = options.get<std::string_view>("key");
+                parsedOptions.mType = options.get<LuaUtil::InputAction::Type>("type");
+                parsedOptions.mL10n = options.get<std::string_view>("l10n");
+                parsedOptions.mName = options.get<std::string_view>("name");
+                parsedOptions.mDescription = options.get<std::string_view>("description");
                 {
-                    { "Boolean", LuaUtil::InputAction::Type::Boolean },
-                    { "Number", LuaUtil::InputAction::Type::Number },
-                    { "Range", LuaUtil::InputAction::Type::Range },
-                }));
+                    const StackGuard stack(options.lua);
+                    lua_getfield(options.lua, options.index, "defaultValue");
+                    parsedOptions.mDefaultValue = LuaUtil::InputAction::captureValue(options.lua, -1);
+                }
+                parsedOptions.mPersistent = persistent;
+                manager->inputActions().insert(std::move(parsedOptions));
+            });
+        Native::bind(lua, "bindAction",
+            [manager = context.mLuaManager](
+                std::string_view key, const Native::Table& callback, Native::Table dependencies) {
+                std::vector<std::string_view> parsedDependencies;
+                StackGuard stack(dependencies.lua);
+                const auto count = lua_objlen(dependencies.lua, dependencies.index);
+                parsedDependencies.reserve(count);
+                for (size_t i = 1; i <= count; ++i)
+                {
+                    lua_pushinteger(dependencies.lua, static_cast<int>(i));
+                    lua_gettable(dependencies.lua, dependencies.index);
+                    if (lua_type(dependencies.lua, -1) != LUA_TSTRING)
+                        throw std::domain_error("The dependencies argument must be a list of Action keys");
+                    parsedDependencies.push_back(checkString(dependencies.lua, -1));
+                    lua_pop(dependencies.lua, 1);
+                }
+                if (!manager->inputActions().bind(
+                        key, LuaUtil::Callback::fromLua(callback.lua, callback.index), parsedDependencies))
+                    throw std::domain_error("Cyclic action binding");
+            });
+        Native::bind(lua, "registerActionHandler",
+            [manager = context.mLuaManager](std::string_view key, const Native::Table& callback) {
+                manager->inputActions().registerHandler(key, LuaUtil::Callback::fromLua(callback.lua, callback.index));
+            });
+        const auto setActionGetter = [lua, manager = context.mLuaManager](
+                                         const char* name, LuaUtil::InputAction::Type type) {
+            lua_pushlightuserdata(lua, manager);
+            lua_pushinteger(lua, static_cast<int>(type));
+            setFunction<+[](lua_State* state) -> int {
+                auto& mgr = *static_cast<LuaManager*>(lua_touserdata(state, lua_upvalueindex(1)));
+                const auto kind = static_cast<LuaUtil::InputAction::Type>(lua_tointeger(state, lua_upvalueindex(2)));
+                LuaUtil::InputAction::pushValue(state, mgr.inputActions().valueOfType(checkString(state, 1), kind));
+                return 1;
+            }>(lua, name, 2);
+        };
+        setActionGetter("getBooleanActionValue", LuaUtil::InputAction::Type::Boolean);
+        setActionGetter("getNumberActionValue", LuaUtil::InputAction::Type::Number);
+        setActionGetter("getRangeActionValue", LuaUtil::InputAction::Type::Range);
 
-        api["actions"] = std::ref(context.mLuaManager->inputActions());
-        api["registerAction"]
-            = [manager = context.mLuaManager, persistent = context.mType == Context::Menu](sol::table options) {
-                  LuaUtil::InputAction::Info parsedOptions;
-                  parsedOptions.mKey = options["key"].get<std::string_view>();
-                  parsedOptions.mType = options["type"].get<LuaUtil::InputAction::Type>();
-                  parsedOptions.mL10n = options["l10n"].get<std::string_view>();
-                  parsedOptions.mName = options["name"].get<std::string_view>();
-                  parsedOptions.mDescription = options["description"].get<std::string_view>();
-                  parsedOptions.mDefaultValue = options["defaultValue"].get<sol::main_object>();
-                  parsedOptions.mPersistent = persistent;
-                  manager->inputActions().insert(std::move(parsedOptions));
-              };
-        api["bindAction"] = [manager = context.mLuaManager](
-                                std::string_view key, const sol::table& callback, sol::table dependencies) {
-            std::vector<std::string_view> parsedDependencies;
-            parsedDependencies.reserve(dependencies.size());
-            for (size_t i = 1; i <= dependencies.size(); ++i)
-            {
-                sol::object dependency = dependencies[i];
-                if (!dependency.is<std::string_view>())
-                    throw std::domain_error("The dependencies argument must be a list of Action keys");
-                parsedDependencies.push_back(dependency.as<std::string_view>());
-            }
-            if (!manager->inputActions().bind(key, LuaUtil::Callback::fromLua(callback), parsedDependencies))
-                throw std::domain_error("Cyclic action binding");
-        };
-        api["registerActionHandler"]
-            = [manager = context.mLuaManager](std::string_view key, const sol::table& callback) {
-                  manager->inputActions().registerHandler(key, LuaUtil::Callback::fromLua(callback));
-              };
-        api["getBooleanActionValue"] = [manager = context.mLuaManager](std::string_view key) {
-            return manager->inputActions().valueOfType(key, LuaUtil::InputAction::Type::Boolean);
-        };
-        api["getNumberActionValue"] = [manager = context.mLuaManager](std::string_view key) {
-            return manager->inputActions().valueOfType(key, LuaUtil::InputAction::Type::Number);
-        };
-        api["getRangeActionValue"] = [manager = context.mLuaManager](std::string_view key) {
-            return manager->inputActions().valueOfType(key, LuaUtil::InputAction::Type::Range);
-        };
+        setRegistry(lua, "triggers", context.mLuaManager->inputTriggers());
+        Native::bind(lua, "registerTrigger",
+            [manager = context.mLuaManager, persistent = context.mType == Context::Menu](Native::Table options) {
+                LuaUtil::InputTrigger::Info parsedOptions;
+                parsedOptions.mKey = options.get<std::string_view>("key");
+                parsedOptions.mL10n = options.get<std::string_view>("l10n");
+                parsedOptions.mName = options.get<std::string_view>("name");
+                parsedOptions.mDescription = options.get<std::string_view>("description");
+                parsedOptions.mPersistent = persistent;
+                manager->inputTriggers().insert(std::move(parsedOptions));
+            });
+        Native::bind(lua, "registerTriggerHandler",
+            [manager = context.mLuaManager](std::string_view key, const Native::Table& callback) {
+                manager->inputTriggers().registerHandler(key, LuaUtil::Callback::fromLua(callback.lua, callback.index));
+            });
+        Native::bind(lua, "activateTrigger",
+            [manager = context.mLuaManager](std::string_view key) { manager->inputTriggers().activate(key); });
 
-        api["triggers"] = std::ref(context.mLuaManager->inputTriggers());
-        api["registerTrigger"]
-            = [manager = context.mLuaManager, persistent = context.mType == Context::Menu](sol::table options) {
-                  LuaUtil::InputTrigger::Info parsedOptions;
-                  parsedOptions.mKey = options["key"].get<std::string_view>();
-                  parsedOptions.mL10n = options["l10n"].get<std::string_view>();
-                  parsedOptions.mName = options["name"].get<std::string_view>();
-                  parsedOptions.mDescription = options["description"].get<std::string_view>();
-                  parsedOptions.mPersistent = persistent;
-                  manager->inputTriggers().insert(std::move(parsedOptions));
-              };
-        api["registerTriggerHandler"]
-            = [manager = context.mLuaManager](std::string_view key, const sol::table& callback) {
-                  manager->inputTriggers().registerHandler(key, LuaUtil::Callback::fromLua(callback));
-              };
-        api["activateTrigger"]
-            = [manager = context.mLuaManager](std::string_view key) { manager->inputTriggers().activate(key); };
-
-        api["isIdle"] = [input]() { return input->isIdle(); };
-        api["isActionPressed"] = [input](int action) { return input->actionIsActive(action); };
-        api["isKeyPressed"] = [](SDL_Scancode code) -> bool {
+        Native::bind(lua, "isIdle", [input]() { return input->isIdle(); });
+        Native::bind(lua, "isActionPressed", [input](int action) { return input->actionIsActive(action); });
+        Native::bind(lua, "isKeyPressed", [](SDL_Scancode code) -> bool {
             int maxCode;
             const auto* state = SDL_GetKeyboardState(&maxCode);
             if (code >= 0 && code < maxCode)
                 return state[code] != 0;
             else
                 return false;
-        };
-        api["isShiftPressed"] = []() -> bool { return SDL_GetModState() & KMOD_SHIFT; };
-        api["isCtrlPressed"] = []() -> bool { return SDL_GetModState() & KMOD_CTRL; };
-        api["isAltPressed"] = []() -> bool { return SDL_GetModState() & KMOD_ALT; };
-        api["isSuperPressed"] = []() -> bool { return SDL_GetModState() & KMOD_GUI; };
-        api["isControllerButtonPressed"] = [input](int button) {
+        });
+        Native::bind(lua, "isShiftPressed", []() -> bool { return SDL_GetModState() & KMOD_SHIFT; });
+        Native::bind(lua, "isCtrlPressed", []() -> bool { return SDL_GetModState() & KMOD_CTRL; });
+        Native::bind(lua, "isAltPressed", []() -> bool { return SDL_GetModState() & KMOD_ALT; });
+        Native::bind(lua, "isSuperPressed", []() -> bool { return SDL_GetModState() & KMOD_GUI; });
+        Native::bind(lua, "isControllerButtonPressed", [input](int button) {
             return input->isControllerButtonPressed(static_cast<SDL_GameControllerButton>(button));
-        };
-        api["isMouseButtonPressed"]
-            = [](int button) -> bool { return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(button); };
-        api["_isGamepadCursorActive"] = [input]() -> bool { return input->isGamepadGuiCursorEnabled(); };
-        api["_isControllerMenusEnabled"] = []() -> bool { return Settings::gui().mControllerMenus; };
-        api["_setGamepadCursorActive"] = [input](bool v) {
+        });
+        Native::bind(lua, "isMouseButtonPressed",
+            [](int button) -> bool { return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(button); });
+        Native::bind(lua, "_isGamepadCursorActive", [input]() -> bool { return input->isGamepadGuiCursorEnabled(); });
+        Native::bind(lua, "_isControllerMenusEnabled", []() -> bool { return Settings::gui().mControllerMenus; });
+        Native::bind(lua, "_setGamepadCursorActive", [input](bool v) {
             input->setGamepadGuiCursorEnabled(v);
             MWBase::Environment::get().getWindowManager()->setCursorActive(v);
-        };
-        api["getMouseMoveX"] = [input]() { return input->getMouseMoveX(); };
-        api["getMouseMoveY"] = [input]() { return input->getMouseMoveY(); };
-        api["getAxisValue"] = [input](int axis) {
+        });
+        Native::bind(lua, "getMouseMoveX", [input]() { return input->getMouseMoveX(); });
+        Native::bind(lua, "getMouseMoveY", [input]() { return input->getMouseMoveY(); });
+        Native::bind(lua, "getAxisValue", [input](int axis) {
             if (axis < SDL_CONTROLLER_AXIS_MAX)
                 return input->getControllerAxisValue(static_cast<SDL_GameControllerAxis>(axis));
             else
                 return input->getActionValue(axis - SDL_CONTROLLER_AXIS_MAX) * 2 - 1;
-        };
+        });
 
         // input.CONTROL_SWITCH is deprecated, remove after releasing 0.49
-        api["getControlSwitch"] = [input](std::string_view key) { return input->getControlSwitch(key); };
-        api["setControlSwitch"] = [input](std::string_view key, bool v) { input->toggleControlSwitch(key, v); };
+        Native::bind(lua, "getControlSwitch", [input](std::string_view key) { return input->getControlSwitch(key); });
+        Native::bind(
+            lua, "setControlSwitch", [input](std::string_view key, bool v) { input->toggleControlSwitch(key, v); });
 
-        api["getKeyName"] = [](SDL_Scancode code) { return SDL_GetScancodeName(code); };
+        Native::bind(lua, "getKeyName", [](SDL_Scancode code) { return SDL_GetScancodeName(code); });
 
-        api["ACTION"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWInput::Actions>(lua,
+        Native::constants(lua, "ACTION",
             {
-                { "GameMenu", MWInput::A_GameMenu },
-                { "Screenshot", MWInput::A_Screenshot },
-                { "Inventory", MWInput::A_Inventory },
-                { "Console", MWInput::A_Console },
+                { "GameMenu", static_cast<int>(MWInput::A_GameMenu) },
+                { "Screenshot", static_cast<int>(MWInput::A_Screenshot) },
+                { "Inventory", static_cast<int>(MWInput::A_Inventory) },
+                { "Console", static_cast<int>(MWInput::A_Console) },
 
-                { "MoveLeft", MWInput::A_MoveLeft },
-                { "MoveRight", MWInput::A_MoveRight },
-                { "MoveForward", MWInput::A_MoveForward },
-                { "MoveBackward", MWInput::A_MoveBackward },
+                { "MoveLeft", static_cast<int>(MWInput::A_MoveLeft) },
+                { "MoveRight", static_cast<int>(MWInput::A_MoveRight) },
+                { "MoveForward", static_cast<int>(MWInput::A_MoveForward) },
+                { "MoveBackward", static_cast<int>(MWInput::A_MoveBackward) },
 
-                { "Activate", MWInput::A_Activate },
-                { "Use", MWInput::A_Use },
-                { "Jump", MWInput::A_Jump },
-                { "AutoMove", MWInput::A_AutoMove },
-                { "Rest", MWInput::A_Rest },
-                { "Journal", MWInput::A_Journal },
-                { "Run", MWInput::A_Run },
-                { "CycleSpellLeft", MWInput::A_CycleSpellLeft },
-                { "CycleSpellRight", MWInput::A_CycleSpellRight },
-                { "CycleWeaponLeft", MWInput::A_CycleWeaponLeft },
-                { "CycleWeaponRight", MWInput::A_CycleWeaponRight },
-                { "AlwaysRun", MWInput::A_AlwaysRun },
-                { "Sneak", MWInput::A_Sneak },
+                { "Activate", static_cast<int>(MWInput::A_Activate) },
+                { "Use", static_cast<int>(MWInput::A_Use) },
+                { "Jump", static_cast<int>(MWInput::A_Jump) },
+                { "AutoMove", static_cast<int>(MWInput::A_AutoMove) },
+                { "Rest", static_cast<int>(MWInput::A_Rest) },
+                { "Journal", static_cast<int>(MWInput::A_Journal) },
+                { "Run", static_cast<int>(MWInput::A_Run) },
+                { "CycleSpellLeft", static_cast<int>(MWInput::A_CycleSpellLeft) },
+                { "CycleSpellRight", static_cast<int>(MWInput::A_CycleSpellRight) },
+                { "CycleWeaponLeft", static_cast<int>(MWInput::A_CycleWeaponLeft) },
+                { "CycleWeaponRight", static_cast<int>(MWInput::A_CycleWeaponRight) },
+                { "AlwaysRun", static_cast<int>(MWInput::A_AlwaysRun) },
+                { "Sneak", static_cast<int>(MWInput::A_Sneak) },
 
-                { "QuickSave", MWInput::A_QuickSave },
-                { "QuickLoad", MWInput::A_QuickLoad },
-                { "QuickMenu", MWInput::A_QuickMenu },
-                { "ToggleWeapon", MWInput::A_ToggleWeapon },
-                { "ToggleSpell", MWInput::A_ToggleSpell },
-                { "TogglePOV", MWInput::A_TogglePOV },
+                { "QuickSave", static_cast<int>(MWInput::A_QuickSave) },
+                { "QuickLoad", static_cast<int>(MWInput::A_QuickLoad) },
+                { "QuickMenu", static_cast<int>(MWInput::A_QuickMenu) },
+                { "ToggleWeapon", static_cast<int>(MWInput::A_ToggleWeapon) },
+                { "ToggleSpell", static_cast<int>(MWInput::A_ToggleSpell) },
+                { "TogglePOV", static_cast<int>(MWInput::A_TogglePOV) },
 
-                { "QuickKey1", MWInput::A_QuickKey1 },
-                { "QuickKey2", MWInput::A_QuickKey2 },
-                { "QuickKey3", MWInput::A_QuickKey3 },
-                { "QuickKey4", MWInput::A_QuickKey4 },
-                { "QuickKey5", MWInput::A_QuickKey5 },
-                { "QuickKey6", MWInput::A_QuickKey6 },
-                { "QuickKey7", MWInput::A_QuickKey7 },
-                { "QuickKey8", MWInput::A_QuickKey8 },
-                { "QuickKey9", MWInput::A_QuickKey9 },
-                { "QuickKey10", MWInput::A_QuickKey10 },
-                { "QuickKeysMenu", MWInput::A_QuickKeysMenu },
+                { "QuickKey1", static_cast<int>(MWInput::A_QuickKey1) },
+                { "QuickKey2", static_cast<int>(MWInput::A_QuickKey2) },
+                { "QuickKey3", static_cast<int>(MWInput::A_QuickKey3) },
+                { "QuickKey4", static_cast<int>(MWInput::A_QuickKey4) },
+                { "QuickKey5", static_cast<int>(MWInput::A_QuickKey5) },
+                { "QuickKey6", static_cast<int>(MWInput::A_QuickKey6) },
+                { "QuickKey7", static_cast<int>(MWInput::A_QuickKey7) },
+                { "QuickKey8", static_cast<int>(MWInput::A_QuickKey8) },
+                { "QuickKey9", static_cast<int>(MWInput::A_QuickKey9) },
+                { "QuickKey10", static_cast<int>(MWInput::A_QuickKey10) },
+                { "QuickKeysMenu", static_cast<int>(MWInput::A_QuickKeysMenu) },
 
-                { "ToggleHUD", MWInput::A_ToggleHUD },
-                { "ToggleDebug", MWInput::A_ToggleDebug },
-                { "TogglePostProcessorHUD", MWInput::A_TogglePostProcessorHUD },
+                { "ToggleHUD", static_cast<int>(MWInput::A_ToggleHUD) },
+                { "ToggleDebug", static_cast<int>(MWInput::A_ToggleDebug) },
+                { "TogglePostProcessorHUD", static_cast<int>(MWInput::A_TogglePostProcessorHUD) },
 
-                { "ZoomIn", MWInput::A_ZoomIn },
-                { "ZoomOut", MWInput::A_ZoomOut },
-            }));
+                { "ZoomIn", static_cast<int>(MWInput::A_ZoomIn) },
+                { "ZoomOut", static_cast<int>(MWInput::A_ZoomOut) },
+            });
 
         // input.CONTROL_SWITCH is deprecated, remove after releasing 0.49
-        api["CONTROL_SWITCH"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, std::string_view>(lua,
-                {
-                    { "Controls", "playercontrols" },
-                    { "Fighting", "playerfighting" },
-                    { "Jumping", "playerjumping" },
-                    { "Looking", "playerlooking" },
-                    { "Magic", "playermagic" },
-                    { "ViewMode", "playerviewswitch" },
-                    { "VanityMode", "vanitymode" },
-                }));
+        lua_newtable(lua);
+        lua_pushliteral(lua, "playercontrols");
+        lua_setfield(lua, -2, "Controls");
+        lua_pushliteral(lua, "playerfighting");
+        lua_setfield(lua, -2, "Fighting");
+        lua_pushliteral(lua, "playerjumping");
+        lua_setfield(lua, -2, "Jumping");
+        lua_pushliteral(lua, "playerlooking");
+        lua_setfield(lua, -2, "Looking");
+        lua_pushliteral(lua, "playermagic");
+        lua_setfield(lua, -2, "Magic");
+        lua_pushliteral(lua, "playerviewswitch");
+        lua_setfield(lua, -2, "ViewMode");
+        lua_pushliteral(lua, "vanitymode");
+        lua_setfield(lua, -2, "VanityMode");
+        LuaUtil::wrapReadOnly(lua, true);
+        lua_setfield(lua, -2, "CONTROL_SWITCH");
 
-        api["CONTROLLER_BUTTON"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, SDL_GameControllerButton>(lua,
-                {
-                    { "A", SDL_CONTROLLER_BUTTON_A },
-                    { "B", SDL_CONTROLLER_BUTTON_B },
-                    { "X", SDL_CONTROLLER_BUTTON_X },
-                    { "Y", SDL_CONTROLLER_BUTTON_Y },
-                    { "Back", SDL_CONTROLLER_BUTTON_BACK },
-                    { "Guide", SDL_CONTROLLER_BUTTON_GUIDE },
-                    { "Start", SDL_CONTROLLER_BUTTON_START },
-                    { "LeftStick", SDL_CONTROLLER_BUTTON_LEFTSTICK },
-                    { "RightStick", SDL_CONTROLLER_BUTTON_RIGHTSTICK },
-                    { "LeftShoulder", SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
-                    { "RightShoulder", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
-                    { "DPadUp", SDL_CONTROLLER_BUTTON_DPAD_UP },
-                    { "DPadDown", SDL_CONTROLLER_BUTTON_DPAD_DOWN },
-                    { "DPadLeft", SDL_CONTROLLER_BUTTON_DPAD_LEFT },
-                    { "DPadRight", SDL_CONTROLLER_BUTTON_DPAD_RIGHT },
-                    { "Misc1", SDL_CONTROLLER_BUTTON_MISC1 },
-                    { "Paddle1", SDL_CONTROLLER_BUTTON_PADDLE1 },
-                    { "Paddle2", SDL_CONTROLLER_BUTTON_PADDLE2 },
-                    { "Paddle3", SDL_CONTROLLER_BUTTON_PADDLE3 },
-                    { "Paddle4", SDL_CONTROLLER_BUTTON_PADDLE4 },
-                    { "Touchpad", SDL_CONTROLLER_BUTTON_TOUCHPAD },
-                    { "Max", SDL_CONTROLLER_BUTTON_MAX },
-                }));
-
-        api["CONTROLLER_AXIS"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, int>(lua,
+        Native::constants(lua, "CONTROLLER_BUTTON",
             {
-                { "LeftX", SDL_CONTROLLER_AXIS_LEFTX },
-                { "LeftY", SDL_CONTROLLER_AXIS_LEFTY },
-                { "RightX", SDL_CONTROLLER_AXIS_RIGHTX },
-                { "RightY", SDL_CONTROLLER_AXIS_RIGHTY },
-                { "TriggerLeft", SDL_CONTROLLER_AXIS_TRIGGERLEFT },
-                { "TriggerRight", SDL_CONTROLLER_AXIS_TRIGGERRIGHT },
+                { "A", static_cast<int>(SDL_CONTROLLER_BUTTON_A) },
+                { "B", static_cast<int>(SDL_CONTROLLER_BUTTON_B) },
+                { "X", static_cast<int>(SDL_CONTROLLER_BUTTON_X) },
+                { "Y", static_cast<int>(SDL_CONTROLLER_BUTTON_Y) },
+                { "Back", static_cast<int>(SDL_CONTROLLER_BUTTON_BACK) },
+                { "Guide", static_cast<int>(SDL_CONTROLLER_BUTTON_GUIDE) },
+                { "Start", static_cast<int>(SDL_CONTROLLER_BUTTON_START) },
+                { "LeftStick", static_cast<int>(SDL_CONTROLLER_BUTTON_LEFTSTICK) },
+                { "RightStick", static_cast<int>(SDL_CONTROLLER_BUTTON_RIGHTSTICK) },
+                { "LeftShoulder", static_cast<int>(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) },
+                { "RightShoulder", static_cast<int>(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) },
+                { "DPadUp", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_UP) },
+                { "DPadDown", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_DOWN) },
+                { "DPadLeft", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_LEFT) },
+                { "DPadRight", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) },
+                { "Misc1", static_cast<int>(SDL_CONTROLLER_BUTTON_MISC1) },
+                { "Paddle1", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE1) },
+                { "Paddle2", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE2) },
+                { "Paddle3", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE3) },
+                { "Paddle4", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE4) },
+                { "Touchpad", static_cast<int>(SDL_CONTROLLER_BUTTON_TOUCHPAD) },
+                { "Max", static_cast<int>(SDL_CONTROLLER_BUTTON_MAX) },
+            });
 
-                { "LookUpDown", SDL_CONTROLLER_AXIS_MAX + static_cast<int>(MWInput::A_LookUpDown) },
-                { "LookLeftRight", SDL_CONTROLLER_AXIS_MAX + static_cast<int>(MWInput::A_LookLeftRight) },
-                { "MoveForwardBackward", SDL_CONTROLLER_AXIS_MAX + static_cast<int>(MWInput::A_MoveForwardBackward) },
-                { "MoveLeftRight", SDL_CONTROLLER_AXIS_MAX + static_cast<int>(MWInput::A_MoveLeftRight) },
-            }));
-
-        api["KEY"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, SDL_Scancode>(lua,
+        Native::constants(lua, "CONTROLLER_AXIS",
             {
-                { "_0", SDL_SCANCODE_0 },
-                { "_1", SDL_SCANCODE_1 },
-                { "_2", SDL_SCANCODE_2 },
-                { "_3", SDL_SCANCODE_3 },
-                { "_4", SDL_SCANCODE_4 },
-                { "_5", SDL_SCANCODE_5 },
-                { "_6", SDL_SCANCODE_6 },
-                { "_7", SDL_SCANCODE_7 },
-                { "_8", SDL_SCANCODE_8 },
-                { "_9", SDL_SCANCODE_9 },
+                { "LeftX", static_cast<int>(SDL_CONTROLLER_AXIS_LEFTX) },
+                { "LeftY", static_cast<int>(SDL_CONTROLLER_AXIS_LEFTY) },
+                { "RightX", static_cast<int>(SDL_CONTROLLER_AXIS_RIGHTX) },
+                { "RightY", static_cast<int>(SDL_CONTROLLER_AXIS_RIGHTY) },
+                { "TriggerLeft", static_cast<int>(SDL_CONTROLLER_AXIS_TRIGGERLEFT) },
+                { "TriggerRight", static_cast<int>(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) },
 
-                { "NP_0", SDL_SCANCODE_KP_0 },
-                { "NP_1", SDL_SCANCODE_KP_1 },
-                { "NP_2", SDL_SCANCODE_KP_2 },
-                { "NP_3", SDL_SCANCODE_KP_3 },
-                { "NP_4", SDL_SCANCODE_KP_4 },
-                { "NP_5", SDL_SCANCODE_KP_5 },
-                { "NP_6", SDL_SCANCODE_KP_6 },
-                { "NP_7", SDL_SCANCODE_KP_7 },
-                { "NP_8", SDL_SCANCODE_KP_8 },
-                { "NP_9", SDL_SCANCODE_KP_9 },
-                { "NP_Divide", SDL_SCANCODE_KP_DIVIDE },
-                { "NP_Enter", SDL_SCANCODE_KP_ENTER },
-                { "NP_Minus", SDL_SCANCODE_KP_MINUS },
-                { "NP_Multiply", SDL_SCANCODE_KP_MULTIPLY },
-                { "NP_Delete", SDL_SCANCODE_KP_PERIOD },
-                { "NP_Plus", SDL_SCANCODE_KP_PLUS },
+                { "LookUpDown", static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_LookUpDown) },
+                { "LookLeftRight",
+                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_LookLeftRight) },
+                { "MoveForwardBackward",
+                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_MoveForwardBackward) },
+                { "MoveLeftRight",
+                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_MoveLeftRight) },
+            });
 
-                { "F1", SDL_SCANCODE_F1 },
-                { "F2", SDL_SCANCODE_F2 },
-                { "F3", SDL_SCANCODE_F3 },
-                { "F4", SDL_SCANCODE_F4 },
-                { "F5", SDL_SCANCODE_F5 },
-                { "F6", SDL_SCANCODE_F6 },
-                { "F7", SDL_SCANCODE_F7 },
-                { "F8", SDL_SCANCODE_F8 },
-                { "F9", SDL_SCANCODE_F9 },
-                { "F10", SDL_SCANCODE_F10 },
-                { "F11", SDL_SCANCODE_F11 },
-                { "F12", SDL_SCANCODE_F12 },
+        Native::constants(lua, "KEY",
+            {
+                { "_0", static_cast<int>(SDL_SCANCODE_0) },
+                { "_1", static_cast<int>(SDL_SCANCODE_1) },
+                { "_2", static_cast<int>(SDL_SCANCODE_2) },
+                { "_3", static_cast<int>(SDL_SCANCODE_3) },
+                { "_4", static_cast<int>(SDL_SCANCODE_4) },
+                { "_5", static_cast<int>(SDL_SCANCODE_5) },
+                { "_6", static_cast<int>(SDL_SCANCODE_6) },
+                { "_7", static_cast<int>(SDL_SCANCODE_7) },
+                { "_8", static_cast<int>(SDL_SCANCODE_8) },
+                { "_9", static_cast<int>(SDL_SCANCODE_9) },
 
-                { "A", SDL_SCANCODE_A },
-                { "B", SDL_SCANCODE_B },
-                { "C", SDL_SCANCODE_C },
-                { "D", SDL_SCANCODE_D },
-                { "E", SDL_SCANCODE_E },
-                { "F", SDL_SCANCODE_F },
-                { "G", SDL_SCANCODE_G },
-                { "H", SDL_SCANCODE_H },
-                { "I", SDL_SCANCODE_I },
-                { "J", SDL_SCANCODE_J },
-                { "K", SDL_SCANCODE_K },
-                { "L", SDL_SCANCODE_L },
-                { "M", SDL_SCANCODE_M },
-                { "N", SDL_SCANCODE_N },
-                { "O", SDL_SCANCODE_O },
-                { "P", SDL_SCANCODE_P },
-                { "Q", SDL_SCANCODE_Q },
-                { "R", SDL_SCANCODE_R },
-                { "S", SDL_SCANCODE_S },
-                { "T", SDL_SCANCODE_T },
-                { "U", SDL_SCANCODE_U },
-                { "V", SDL_SCANCODE_V },
-                { "W", SDL_SCANCODE_W },
-                { "X", SDL_SCANCODE_X },
-                { "Y", SDL_SCANCODE_Y },
-                { "Z", SDL_SCANCODE_Z },
+                { "NP_0", static_cast<int>(SDL_SCANCODE_KP_0) },
+                { "NP_1", static_cast<int>(SDL_SCANCODE_KP_1) },
+                { "NP_2", static_cast<int>(SDL_SCANCODE_KP_2) },
+                { "NP_3", static_cast<int>(SDL_SCANCODE_KP_3) },
+                { "NP_4", static_cast<int>(SDL_SCANCODE_KP_4) },
+                { "NP_5", static_cast<int>(SDL_SCANCODE_KP_5) },
+                { "NP_6", static_cast<int>(SDL_SCANCODE_KP_6) },
+                { "NP_7", static_cast<int>(SDL_SCANCODE_KP_7) },
+                { "NP_8", static_cast<int>(SDL_SCANCODE_KP_8) },
+                { "NP_9", static_cast<int>(SDL_SCANCODE_KP_9) },
+                { "NP_Divide", static_cast<int>(SDL_SCANCODE_KP_DIVIDE) },
+                { "NP_Enter", static_cast<int>(SDL_SCANCODE_KP_ENTER) },
+                { "NP_Minus", static_cast<int>(SDL_SCANCODE_KP_MINUS) },
+                { "NP_Multiply", static_cast<int>(SDL_SCANCODE_KP_MULTIPLY) },
+                { "NP_Delete", static_cast<int>(SDL_SCANCODE_KP_PERIOD) },
+                { "NP_Plus", static_cast<int>(SDL_SCANCODE_KP_PLUS) },
 
-                { "LeftArrow", SDL_SCANCODE_LEFT },
-                { "RightArrow", SDL_SCANCODE_RIGHT },
-                { "UpArrow", SDL_SCANCODE_UP },
-                { "DownArrow", SDL_SCANCODE_DOWN },
+                { "F1", static_cast<int>(SDL_SCANCODE_F1) },
+                { "F2", static_cast<int>(SDL_SCANCODE_F2) },
+                { "F3", static_cast<int>(SDL_SCANCODE_F3) },
+                { "F4", static_cast<int>(SDL_SCANCODE_F4) },
+                { "F5", static_cast<int>(SDL_SCANCODE_F5) },
+                { "F6", static_cast<int>(SDL_SCANCODE_F6) },
+                { "F7", static_cast<int>(SDL_SCANCODE_F7) },
+                { "F8", static_cast<int>(SDL_SCANCODE_F8) },
+                { "F9", static_cast<int>(SDL_SCANCODE_F9) },
+                { "F10", static_cast<int>(SDL_SCANCODE_F10) },
+                { "F11", static_cast<int>(SDL_SCANCODE_F11) },
+                { "F12", static_cast<int>(SDL_SCANCODE_F12) },
 
-                { "LeftAlt", SDL_SCANCODE_LALT },
-                { "LeftCtrl", SDL_SCANCODE_LCTRL },
-                { "LeftBracket", SDL_SCANCODE_LEFTBRACKET },
-                { "LeftSuper", SDL_SCANCODE_LGUI },
-                { "LeftShift", SDL_SCANCODE_LSHIFT },
-                { "RightAlt", SDL_SCANCODE_RALT },
-                { "RightCtrl", SDL_SCANCODE_RCTRL },
-                { "RightSuper", SDL_SCANCODE_RGUI },
-                { "RightBracket", SDL_SCANCODE_RIGHTBRACKET },
-                { "RightShift", SDL_SCANCODE_RSHIFT },
+                { "A", static_cast<int>(SDL_SCANCODE_A) },
+                { "B", static_cast<int>(SDL_SCANCODE_B) },
+                { "C", static_cast<int>(SDL_SCANCODE_C) },
+                { "D", static_cast<int>(SDL_SCANCODE_D) },
+                { "E", static_cast<int>(SDL_SCANCODE_E) },
+                { "F", static_cast<int>(SDL_SCANCODE_F) },
+                { "G", static_cast<int>(SDL_SCANCODE_G) },
+                { "H", static_cast<int>(SDL_SCANCODE_H) },
+                { "I", static_cast<int>(SDL_SCANCODE_I) },
+                { "J", static_cast<int>(SDL_SCANCODE_J) },
+                { "K", static_cast<int>(SDL_SCANCODE_K) },
+                { "L", static_cast<int>(SDL_SCANCODE_L) },
+                { "M", static_cast<int>(SDL_SCANCODE_M) },
+                { "N", static_cast<int>(SDL_SCANCODE_N) },
+                { "O", static_cast<int>(SDL_SCANCODE_O) },
+                { "P", static_cast<int>(SDL_SCANCODE_P) },
+                { "Q", static_cast<int>(SDL_SCANCODE_Q) },
+                { "R", static_cast<int>(SDL_SCANCODE_R) },
+                { "S", static_cast<int>(SDL_SCANCODE_S) },
+                { "T", static_cast<int>(SDL_SCANCODE_T) },
+                { "U", static_cast<int>(SDL_SCANCODE_U) },
+                { "V", static_cast<int>(SDL_SCANCODE_V) },
+                { "W", static_cast<int>(SDL_SCANCODE_W) },
+                { "X", static_cast<int>(SDL_SCANCODE_X) },
+                { "Y", static_cast<int>(SDL_SCANCODE_Y) },
+                { "Z", static_cast<int>(SDL_SCANCODE_Z) },
 
-                { "Apostrophe", SDL_SCANCODE_APOSTROPHE },
-                { "BackSlash", SDL_SCANCODE_BACKSLASH },
-                { "Backspace", SDL_SCANCODE_BACKSPACE },
-                { "CapsLock", SDL_SCANCODE_CAPSLOCK },
-                { "Comma", SDL_SCANCODE_COMMA },
-                { "Delete", SDL_SCANCODE_DELETE },
-                { "End", SDL_SCANCODE_END },
-                { "Enter", SDL_SCANCODE_RETURN },
-                { "Equals", SDL_SCANCODE_EQUALS },
-                { "Escape", SDL_SCANCODE_ESCAPE },
-                { "Home", SDL_SCANCODE_HOME },
-                { "Insert", SDL_SCANCODE_INSERT },
-                { "Minus", SDL_SCANCODE_MINUS },
-                { "NumLock", SDL_SCANCODE_NUMLOCKCLEAR },
-                { "PageDown", SDL_SCANCODE_PAGEDOWN },
-                { "PageUp", SDL_SCANCODE_PAGEUP },
-                { "Period", SDL_SCANCODE_PERIOD },
-                { "Pause", SDL_SCANCODE_PAUSE },
-                { "PrintScreen", SDL_SCANCODE_PRINTSCREEN },
-                { "ScrollLock", SDL_SCANCODE_SCROLLLOCK },
-                { "Semicolon", SDL_SCANCODE_SEMICOLON },
-                { "Slash", SDL_SCANCODE_SLASH },
-                { "Space", SDL_SCANCODE_SPACE },
-                { "Tab", SDL_SCANCODE_TAB },
-            }));
+                { "LeftArrow", static_cast<int>(SDL_SCANCODE_LEFT) },
+                { "RightArrow", static_cast<int>(SDL_SCANCODE_RIGHT) },
+                { "UpArrow", static_cast<int>(SDL_SCANCODE_UP) },
+                { "DownArrow", static_cast<int>(SDL_SCANCODE_DOWN) },
 
-        sol::table readOnlyApi = LuaUtil::makeReadOnly(api);
-        return context.setTypePackage(readOnlyApi, "openmw_input");
+                { "LeftAlt", static_cast<int>(SDL_SCANCODE_LALT) },
+                { "LeftCtrl", static_cast<int>(SDL_SCANCODE_LCTRL) },
+                { "LeftBracket", static_cast<int>(SDL_SCANCODE_LEFTBRACKET) },
+                { "LeftSuper", static_cast<int>(SDL_SCANCODE_LGUI) },
+                { "LeftShift", static_cast<int>(SDL_SCANCODE_LSHIFT) },
+                { "RightAlt", static_cast<int>(SDL_SCANCODE_RALT) },
+                { "RightCtrl", static_cast<int>(SDL_SCANCODE_RCTRL) },
+                { "RightSuper", static_cast<int>(SDL_SCANCODE_RGUI) },
+                { "RightBracket", static_cast<int>(SDL_SCANCODE_RIGHTBRACKET) },
+                { "RightShift", static_cast<int>(SDL_SCANCODE_RSHIFT) },
+
+                { "Apostrophe", static_cast<int>(SDL_SCANCODE_APOSTROPHE) },
+                { "BackSlash", static_cast<int>(SDL_SCANCODE_BACKSLASH) },
+                { "Backspace", static_cast<int>(SDL_SCANCODE_BACKSPACE) },
+                { "CapsLock", static_cast<int>(SDL_SCANCODE_CAPSLOCK) },
+                { "Comma", static_cast<int>(SDL_SCANCODE_COMMA) },
+                { "Delete", static_cast<int>(SDL_SCANCODE_DELETE) },
+                { "End", static_cast<int>(SDL_SCANCODE_END) },
+                { "Enter", static_cast<int>(SDL_SCANCODE_RETURN) },
+                { "Equals", static_cast<int>(SDL_SCANCODE_EQUALS) },
+                { "Escape", static_cast<int>(SDL_SCANCODE_ESCAPE) },
+                { "Home", static_cast<int>(SDL_SCANCODE_HOME) },
+                { "Insert", static_cast<int>(SDL_SCANCODE_INSERT) },
+                { "Minus", static_cast<int>(SDL_SCANCODE_MINUS) },
+                { "NumLock", static_cast<int>(SDL_SCANCODE_NUMLOCKCLEAR) },
+                { "PageDown", static_cast<int>(SDL_SCANCODE_PAGEDOWN) },
+                { "PageUp", static_cast<int>(SDL_SCANCODE_PAGEUP) },
+                { "Period", static_cast<int>(SDL_SCANCODE_PERIOD) },
+                { "Pause", static_cast<int>(SDL_SCANCODE_PAUSE) },
+                { "PrintScreen", static_cast<int>(SDL_SCANCODE_PRINTSCREEN) },
+                { "ScrollLock", static_cast<int>(SDL_SCANCODE_SCROLLLOCK) },
+                { "Semicolon", static_cast<int>(SDL_SCANCODE_SEMICOLON) },
+                { "Slash", static_cast<int>(SDL_SCANCODE_SLASH) },
+                { "Space", static_cast<int>(SDL_SCANCODE_SPACE) },
+                { "Tab", static_cast<int>(SDL_SCANCODE_TAB) },
+            });
+
+        LuaUtil::wrapReadOnly(lua);
+        lua_pushvalue(lua, -1);
+        lua_rawseti(lua, -3, key);
+        lua_remove(lua, -2);
     }
-
 }

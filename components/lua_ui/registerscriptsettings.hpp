@@ -1,14 +1,14 @@
 #ifndef OPENMW_LUAUI_REGISTERSCRIPTSETTINGS
 #define OPENMW_LUAUI_REGISTERSCRIPTSETTINGS
 
-#include <sol/sol.hpp>
+struct lua_State;
 
 namespace LuaUi
 {
     // implemented in scriptsettings.cpp
-    void registerSettingsPage(const sol::table& options);
+    int registerSettingsPage(lua_State* lua);
     void clearSettings();
-    void removeSettingsPage(const sol::table& options);
+    int removeSettingsPage(lua_State* lua);
 }
 
 #endif // !OPENMW_LUAUI_REGISTERSCRIPTSETTINGS

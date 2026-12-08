@@ -12,19 +12,9 @@ namespace MWLua
     class ObjectVariant
     {
     public:
-        explicit ObjectVariant(const sol::object& obj)
-        {
-            if (obj.is<SelfObject>())
-                mVariant.emplace<SelfObject*>(obj.as<SelfObject*>());
-            else if (obj.is<LObject>())
-                mVariant.emplace<LObject>(obj.as<LObject>());
-            else if (obj.is<GObject>())
-                mVariant.emplace<GObject>(obj.as<GObject>());
-            else
-                throw std::runtime_error("Expected game object, got: " + LuaUtil::toString(obj));
-        }
+        ObjectVariant(lua_State* lua, int index) { assign(lua, index); }
 
-        bool isSelfObject() const { return std::holds_alternative<SelfObject*>(mVariant); }
+        bool isSelfObject() const { return std::holds_alternative<std::shared_ptr<SelfObject*>>(mVariant); }
         bool isLObject() const { return std::holds_alternative<LObject>(mVariant); }
         bool isGObject() const { return std::holds_alternative<GObject>(mVariant); }
 
@@ -32,16 +22,18 @@ namespace MWLua
         {
             if (!isSelfObject())
                 throw std::runtime_error("Allowed only in local scripts for 'openmw.self'.");
-            return std::get<SelfObject*>(mVariant);
+            if (auto* self = *std::get<std::shared_ptr<SelfObject*>>(mVariant))
+                return self;
+            throw std::runtime_error("The object script is no longer available");
         }
 
         const MWWorld::Ptr& ptr() const
         {
             return std::visit(
-                [](auto&& variant) -> const MWWorld::Ptr& {
+                [this](const auto& variant) -> const MWWorld::Ptr& {
                     using T = std::decay_t<decltype(variant)>;
-                    if constexpr (std::is_same_v<T, SelfObject*>)
-                        return variant->ptr();
+                    if constexpr (std::is_same_v<T, std::shared_ptr<SelfObject*>>)
+                        return asSelfObject()->ptr();
                     else
                         return variant.ptr();
                 },
@@ -51,7 +43,19 @@ namespace MWLua
         Object object() const { return Object(ptr()); }
 
     private:
-        std::variant<SelfObject*, LObject, GObject> mVariant;
+        void assign(lua_State* lua, int index)
+        {
+            if (auto handle = readSelfHandle(lua, index))
+                mVariant.emplace<std::shared_ptr<SelfObject*>>(std::move(handle));
+            else if (const auto* local = readObjectOrCell<LObject>(lua, index))
+                mVariant.emplace<LObject>(*local);
+            else if (const auto* global = readObjectOrCell<GObject>(lua, index))
+                mVariant.emplace<GObject>(*global);
+            else
+                throw std::runtime_error("Expected game object");
+        }
+
+        std::variant<std::shared_ptr<SelfObject*>, LObject, GObject> mVariant;
     };
 
 } // namespace MWLua

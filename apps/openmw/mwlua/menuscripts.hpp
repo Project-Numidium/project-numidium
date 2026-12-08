@@ -15,7 +15,7 @@ namespace MWLua
 {
     struct Context;
 
-    sol::table initMenuPackage(const Context& context);
+    void pushMenuPackage(const Context& context);
 
     class MenuScripts : public LuaUtil::ScriptsContainer
     {

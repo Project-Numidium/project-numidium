@@ -1,41 +1,27 @@
 #ifndef COMPONENTS_LUAUI_CONTENT
 #define COMPONENTS_LUAUI_CONTENT
 
-#include <sol/sol.hpp>
+#include <components/lua/binding.hpp>
 
-#include <components/lua/luastate.hpp>
+namespace LuaUtil
+{
+    class LuaState;
+}
 
 namespace LuaUi
 {
-    sol::protected_function loadContentConstructor(LuaUtil::LuaState* state);
-
-    bool isValidContent(const sol::object& object);
+    void pushContentConstructor(LuaUtil::LuaState& state);
 
     class ContentView
     {
     public:
         // accepts only Lua tables returned by ui.content
-        explicit ContentView(sol::main_table table)
-            : mTable(std::move(table))
-        {
-            if (!isValidContent(mTable))
-                throw std::domain_error("Invalid UI Content");
-        }
-
-        size_t size() const { return mTable.size(); }
-
-        sol::object at(size_t index) const
-        {
-            if (index < size())
-                return mTable.get<sol::object>(toLua(index));
-            else
-                throw std::range_error("Invalid Content index");
-        }
+        ContentView(lua_State* lua, int index);
+        std::size_t size(lua_State* lua) const;
+        void pushAt(lua_State* lua, std::size_t index) const;
 
     private:
-        sol::main_table mTable;
-
-        static inline size_t toLua(size_t index) { return index + 1; }
+        LuaUtil::Binding::RegistryRef mTable;
     };
 }
 

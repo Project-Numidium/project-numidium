@@ -12,7 +12,7 @@ namespace LuaUi
     struct Element
     {
         static std::shared_ptr<Element> make(
-            sol::table layout, bool menu, sol::optional<sol::table> options, ResourceManager* resources = nullptr);
+            lua_State* lua, int layout, bool menu, int options = 0, ResourceManager* resources = nullptr);
         static void erase(Element* element);
 
         template <class Callback>
@@ -34,7 +34,7 @@ namespace LuaUi
         static const std::vector<std::string_view>& allLayoutProperties();
 
         WidgetExtension* mRoot;
-        sol::main_object mLayout;
+        LuaUtil::Binding::RegistryRef mLayout;
         std::string mLayer;
         bool mWarnedOnce{ false };
 
@@ -63,13 +63,15 @@ namespace LuaUi
         void checkWarnings();
 
     private:
-        Element(sol::table layout, bool menu, sol::optional<sol::table> options, ResourceManager* resources);
+        Element(lua_State* lua, int layout, bool menu, int options, ResourceManager* resources);
         bool mMenu;
         ResourceManager* mResources;
-        sol::table layout() { return LuaUtil::cast<sol::table>(mLayout); }
         static std::map<Element*, std::shared_ptr<Element>> sGameElements;
         static std::map<Element*, std::shared_ptr<Element>> sMenuElements;
     };
+    std::shared_ptr<Element> readElement(lua_State* lua, int index);
+    void pushElement(lua_State* lua, std::shared_ptr<Element> element);
+    inline constexpr char elementType[] = "OpenMW.Ui.Element";
 }
 
 #endif // !OPENMW_LUAUI_ELEMENT

@@ -47,9 +47,14 @@ namespace MWLua
             callEngineHandlers(mOnUseItemHandlers, obj, actor, force);
         }
         void onNewExterior(const GCell& cell) { callEngineHandlers(mOnNewExteriorHandlers, cell); }
-        void onProjectileHit(const sol::table& projectile, const sol::table& hitResult)
+        void onProjectileHit(
+            const LuaUtil::Binding::RegistryRef& projectile, const LuaUtil::Binding::RegistryRef& hitResult)
         {
-            callEngineHandlers(mOnProjectileHit, projectile, hitResult);
+            callEngineHandlersWith(mOnProjectileHit, [&](lua_State* lua) {
+                projectile.push(lua);
+                hitResult.push(lua);
+                return 2;
+            });
         }
 
     private:

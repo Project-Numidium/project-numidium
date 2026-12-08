@@ -6,10 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include <sol/sol.hpp>
-
-#include <components/lua/asyncpackage.hpp>
-#include <components/lua/scriptscontainer.hpp>
+#include <components/lua/callback.hpp>
 #include <components/misc/algorithm.hpp>
 
 namespace LuaUtil::InputAction
@@ -21,6 +18,8 @@ namespace LuaUtil::InputAction
         Range,
     };
 
+    using Value = std::shared_ptr<const Binding::RegistryRef>;
+
     struct Info
     {
         std::string mKey;
@@ -28,9 +27,12 @@ namespace LuaUtil::InputAction
         std::string mL10n;
         std::string mName;
         std::string mDescription;
-        sol::main_object mDefaultValue;
+        Value mDefaultValue;
         bool mPersistent;
     };
+
+    Value captureValue(lua_State* lua, int index);
+    void pushValue(lua_State* lua, const Value& value);
 
     class MultiTree
     {
@@ -68,7 +70,7 @@ namespace LuaUtil::InputAction
         std::optional<Info> operator[](std::string_view actionKey);
         bool bind(
             std::string_view key, const LuaUtil::Callback& callback, const std::vector<std::string_view>& dependencies);
-        sol::object valueOfType(std::string_view key, Type type);
+        Value valueOfType(std::string_view key, Type type);
         void update(double dt);
         void registerHandler(std::string_view key, const LuaUtil::Callback& handler)
         {
@@ -89,7 +91,7 @@ namespace LuaUtil::InputAction
         std::vector<Info> mInfo;
         std::vector<std::vector<LuaUtil::Callback>> mHandlers;
         std::vector<std::vector<Binding>> mBindings;
-        std::vector<sol::object> mValues;
+        std::vector<Value> mValues;
         MultiTree mBindingTree;
     };
 }

@@ -1,7 +1,7 @@
 #ifndef MWLUA_RACEBINDINGS_H
 #define MWLUA_RACEBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace ESM
 {
@@ -12,9 +12,9 @@ namespace MWLua
 {
     struct Context;
 
-    sol::table initRaceRecordBindings(const Context& context);
-    void addMutableRaceType(sol::state_view& lua);
-    ESM::Race tableToRace(const sol::table& rec);
+    void pushRaceRecordBindings(lua_State* lua);
+    void addMutableRaceType(lua_State* lua);
+    ESM::Race tableToRace(lua_State* lua, int index);
 }
 
 #endif // MWLUA_RACEBINDINGS_H

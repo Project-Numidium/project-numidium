@@ -1,4 +1,5 @@
 #include "types.hpp"
+#include "../nativefunction.hpp"
 
 #include <components/lua/luastate.hpp>
 #include <components/misc/resourcehelpers.hpp>
@@ -147,125 +148,160 @@ namespace MWLua
         return ptr;
     }
 
-    sol::table getTypeToPackageTable(lua_State* state)
+    namespace
     {
-        constexpr std::string_view key = "typeToPackage";
-        sol::state_view lua(state);
-        if (lua[key] == sol::nil)
-            lua[key] = sol::table(lua, sol::create);
-        return lua[key];
+        void pushTypeMapping(lua_State* lua, const char* key)
+        {
+            lua_getfield(lua, LUA_REGISTRYINDEX, key);
+            if (lua_isnil(lua, -1))
+            {
+                lua_pop(lua, 1);
+                lua_newtable(lua);
+                lua_pushvalue(lua, -1);
+                lua_setfield(lua, LUA_REGISTRYINDEX, key);
+            }
+        }
     }
 
-    sol::table getPackageToTypeTable(lua_State* state)
+    void pushTypeToPackageTable(lua_State* lua)
     {
-        constexpr std::string_view key = "packageToType";
-        sol::state_view lua(state);
-        if (lua[key] == sol::nil)
-            lua[key] = sol::table(lua, sol::create);
-        return lua[key];
+        pushTypeMapping(lua, "OpenMW.TypeToPackage");
     }
 
-    sol::table initTypesPackage(const Context& context)
+    void pushPackageToTypeTable(lua_State* lua)
     {
-        auto lua = context.sol();
+        pushTypeMapping(lua, "OpenMW.PackageToType");
+    }
 
-        if (lua["openmw_types"] != sol::nil)
-            return lua["openmw_types"];
+    void pushTypesPackage(const Context& context)
+    {
+        lua_State* lua = context.mLua->unsafeState();
+        constexpr char packageKey[] = "OpenMW.Types";
+        lua_getfield(lua, LUA_REGISTRYINDEX, packageKey);
+        if (!lua_isnil(lua, -1))
+            return;
+        lua_pop(lua, 1);
 
-        sol::table types(lua, sol::create);
+        lua_newtable(lua);
+        const int types = lua_gettop(lua);
         auto addType = [&](std::string_view name, std::vector<ESM::RecNameInts> recTypes,
-                           std::optional<std::string_view> base = std::nullopt) -> sol::table {
-            sol::table table(lua, sol::create);
-            sol::table ro = LuaUtil::makeReadOnly(table);
-            sol::table meta = ro[sol::metatable_key];
-            meta[sol::meta_function::to_string] = [name]() { return name; };
+                           std::optional<std::string_view> base = std::nullopt) {
+            lua_newtable(lua);
             if (base)
             {
-                table["baseType"] = types[*base];
-                sol::table baseMeta(lua, sol::create);
-                baseMeta[sol::meta_function::index] = LuaUtil::getMutableFromReadOnly(types[*base]);
-                table[sol::metatable_key] = baseMeta;
+                LuaUtil::Binding::pushString(lua, *base);
+                lua_rawget(lua, types);
+                lua_pushvalue(lua, -1);
+                lua_setfield(lua, -3, "baseType");
+                lua_newtable(lua);
+                lua_pushvalue(lua, -2);
+                lua_setfield(lua, -2, "__index");
+                lua_remove(lua, -2);
+                lua_setmetatable(lua, -2);
             }
-            table["objectIsInstance"] = [types = recTypes](const Object& o) {
-                unsigned int type = getLiveCellRefType(o.ptr().mRef);
-                for (ESM::RecNameInts t : types)
-                    if (t == type)
-                        return true;
-                return false;
-            };
-            types[name] = ro;
-            return table;
+            Native::bind(lua, "objectIsInstance", [recTypes = std::move(recTypes)](const Object& object) {
+                const unsigned int type = getLiveCellRefType(object.ptr().mRef);
+                return std::ranges::find(recTypes, type) != recTypes.end();
+            });
+
+            lua_pushvalue(lua, -1);
+            LuaUtil::wrapReadOnly(lua);
+            lua_getmetatable(lua, -1);
+            Native::bind(lua, "__tostring", [name] { return name; });
+            lua_pop(lua, 1);
+            LuaUtil::Binding::pushString(lua, name);
+            lua_insert(lua, -2);
+            lua_rawset(lua, types);
+        };
+        auto add = [&](auto init, std::string_view name, std::vector<ESM::RecNameInts> recTypes,
+                       std::optional<std::string_view> base = std::nullopt) {
+            addType(name, std::move(recTypes), base);
+            if constexpr (std::is_invocable_v<decltype(init), lua_State*, const Context&>)
+                init(lua, context);
+            else
+                init(lua);
+            lua_pop(lua, 1);
+        };
+        auto addEmpty = [&](std::string_view name, std::vector<ESM::RecNameInts> recTypes) {
+            addType(name, std::move(recTypes));
+            lua_pop(lua, 1);
         };
 
-        addActorBindings(
-            addType(ObjectTypeName::Actor, { ESM::REC_INTERNAL_PLAYER, ESM::REC_CREA, ESM::REC_NPC_ }), context);
-        addItemBindings(
-            addType(ObjectTypeName::Item,
-                { ESM::REC_ARMO, ESM::REC_BOOK, ESM::REC_CLOT, ESM::REC_INGR, ESM::REC_LIGH, ESM::REC_MISC,
-                    ESM::REC_ALCH, ESM::REC_WEAP, ESM::REC_APPA, ESM::REC_LOCK, ESM::REC_PROB, ESM::REC_REPA }),
-            context);
-        addLockableBindings(
-            addType(ObjectTypeName::Lockable, { ESM::REC_CONT, ESM::REC_DOOR, ESM::REC_CONT4, ESM::REC_DOOR4 }));
+        add(addActorBindings, ObjectTypeName::Actor, { ESM::REC_INTERNAL_PLAYER, ESM::REC_CREA, ESM::REC_NPC_ });
+        add(addItemBindings, ObjectTypeName::Item,
+            { ESM::REC_ARMO, ESM::REC_BOOK, ESM::REC_CLOT, ESM::REC_INGR, ESM::REC_LIGH, ESM::REC_MISC, ESM::REC_ALCH,
+                ESM::REC_WEAP, ESM::REC_APPA, ESM::REC_LOCK, ESM::REC_PROB, ESM::REC_REPA });
+        add(addLockableBindings, ObjectTypeName::Lockable,
+            { ESM::REC_CONT, ESM::REC_DOOR, ESM::REC_CONT4, ESM::REC_DOOR4 });
 
-        addBodyPartBindings(addType(ObjectTypeName::BodyPart, { ESM::REC_BODY }), context);
-        addCreatureBindings(addType(ObjectTypeName::Creature, { ESM::REC_CREA }, ObjectTypeName::Actor), context);
-        addNpcBindings(
-            addType(ObjectTypeName::NPC, { ESM::REC_INTERNAL_PLAYER, ESM::REC_NPC_ }, ObjectTypeName::Actor), context);
-        addPlayerBindings(addType(ObjectTypeName::Player, { ESM::REC_INTERNAL_PLAYER }, ObjectTypeName::NPC), context);
+        add(addBodyPartBindings, ObjectTypeName::BodyPart, { ESM::REC_BODY });
+        add(addCreatureBindings, ObjectTypeName::Creature, { ESM::REC_CREA }, ObjectTypeName::Actor);
+        add(addNpcBindings, ObjectTypeName::NPC, { ESM::REC_INTERNAL_PLAYER, ESM::REC_NPC_ }, ObjectTypeName::Actor);
+        add(addPlayerBindings, ObjectTypeName::Player, { ESM::REC_INTERNAL_PLAYER }, ObjectTypeName::NPC);
 
-        addLevelledCreatureBindings(addType(ObjectTypeName::LevelledCreature, { ESM::REC_LEVC }), context);
+        add(addLevelledCreatureBindings, ObjectTypeName::LevelledCreature, { ESM::REC_LEVC });
 
-        addArmorBindings(addType(ObjectTypeName::Armor, { ESM::REC_ARMO }, ObjectTypeName::Item), context);
-        addClothingBindings(addType(ObjectTypeName::Clothing, { ESM::REC_CLOT }, ObjectTypeName::Item), context);
-        addIngredientBindings(addType(ObjectTypeName::Ingredient, { ESM::REC_INGR }, ObjectTypeName::Item), context);
-        addLightBindings(addType(ObjectTypeName::Light, { ESM::REC_LIGH }, ObjectTypeName::Item), context);
-        addMiscellaneousBindings(addType(ObjectTypeName::MiscItem, { ESM::REC_MISC }, ObjectTypeName::Item), context);
-        addPotionBindings(addType(ObjectTypeName::Potion, { ESM::REC_ALCH }, ObjectTypeName::Item), context);
-        addWeaponBindings(addType(ObjectTypeName::Weapon, { ESM::REC_WEAP }, ObjectTypeName::Item), context);
-        addBookBindings(addType(ObjectTypeName::Book, { ESM::REC_BOOK }, ObjectTypeName::Item), context);
-        addLockpickBindings(addType(ObjectTypeName::Lockpick, { ESM::REC_LOCK }, ObjectTypeName::Item), context);
-        addProbeBindings(addType(ObjectTypeName::Probe, { ESM::REC_PROB }, ObjectTypeName::Item), context);
-        addApparatusBindings(addType(ObjectTypeName::Apparatus, { ESM::REC_APPA }, ObjectTypeName::Item), context);
-        addRepairBindings(addType(ObjectTypeName::Repair, { ESM::REC_REPA }, ObjectTypeName::Item), context);
+        add(addArmorBindings, ObjectTypeName::Armor, { ESM::REC_ARMO }, ObjectTypeName::Item);
+        add(addClothingBindings, ObjectTypeName::Clothing, { ESM::REC_CLOT }, ObjectTypeName::Item);
+        add(addIngredientBindings, ObjectTypeName::Ingredient, { ESM::REC_INGR }, ObjectTypeName::Item);
+        add(addLightBindings, ObjectTypeName::Light, { ESM::REC_LIGH }, ObjectTypeName::Item);
+        add(addMiscellaneousBindings, ObjectTypeName::MiscItem, { ESM::REC_MISC }, ObjectTypeName::Item);
+        add(addPotionBindings, ObjectTypeName::Potion, { ESM::REC_ALCH }, ObjectTypeName::Item);
+        add(addWeaponBindings, ObjectTypeName::Weapon, { ESM::REC_WEAP }, ObjectTypeName::Item);
+        add(addBookBindings, ObjectTypeName::Book, { ESM::REC_BOOK }, ObjectTypeName::Item);
+        add(addLockpickBindings, ObjectTypeName::Lockpick, { ESM::REC_LOCK }, ObjectTypeName::Item);
+        add(addProbeBindings, ObjectTypeName::Probe, { ESM::REC_PROB }, ObjectTypeName::Item);
+        add(addApparatusBindings, ObjectTypeName::Apparatus, { ESM::REC_APPA }, ObjectTypeName::Item);
+        add(addRepairBindings, ObjectTypeName::Repair, { ESM::REC_REPA }, ObjectTypeName::Item);
 
-        addActivatorBindings(addType(ObjectTypeName::Activator, { ESM::REC_ACTI }), context);
-        addContainerBindings(addType(ObjectTypeName::Container, { ESM::REC_CONT }, ObjectTypeName::Lockable), context);
-        addDoorBindings(addType(ObjectTypeName::Door, { ESM::REC_DOOR }, ObjectTypeName::Lockable), context);
-        addStaticBindings(addType(ObjectTypeName::Static, { ESM::REC_STAT }), context);
+        add(addActivatorBindings, ObjectTypeName::Activator, { ESM::REC_ACTI });
+        add(addContainerBindings, ObjectTypeName::Container, { ESM::REC_CONT }, ObjectTypeName::Lockable);
+        add(addDoorBindings, ObjectTypeName::Door, { ESM::REC_DOOR }, ObjectTypeName::Lockable);
+        add(addStaticBindings, ObjectTypeName::Static, { ESM::REC_STAT });
 
-        addType(ObjectTypeName::ESM4Activator, { ESM::REC_ACTI4 });
-        addType(ObjectTypeName::ESM4Ammunition, { ESM::REC_AMMO4 });
-        addType(ObjectTypeName::ESM4Armor, { ESM::REC_ARMO4 });
-        addType(ObjectTypeName::ESM4Book, { ESM::REC_BOOK4 });
-        addType(ObjectTypeName::ESM4Clothing, { ESM::REC_CLOT4 });
-        addType(ObjectTypeName::ESM4Container, { ESM::REC_CONT4 });
-        addESM4DoorBindings(addType(ObjectTypeName::ESM4Door, { ESM::REC_DOOR4 }, ObjectTypeName::Lockable), context);
-        addType(ObjectTypeName::ESM4Flora, { ESM::REC_FLOR4 });
-        addType(ObjectTypeName::ESM4Furniture, { ESM::REC_FURN4 });
-        addType(ObjectTypeName::ESM4Ingredient, { ESM::REC_INGR4 });
-        addType(ObjectTypeName::ESM4ItemMod, { ESM::REC_IMOD4 });
-        addType(ObjectTypeName::ESM4Light, { ESM::REC_LIGH4 });
-        addType(ObjectTypeName::ESM4MiscItem, { ESM::REC_MISC4 });
-        addType(ObjectTypeName::ESM4MovableStatic, { ESM::REC_MSTT4 });
-        addType(ObjectTypeName::ESM4Potion, { ESM::REC_ALCH4 });
-        addType(ObjectTypeName::ESM4Static, { ESM::REC_STAT4 });
-        addType(ObjectTypeName::ESM4StaticCollection, { ESM::REC_SCOL4 });
-        addESM4TerminalBindings(addType(ObjectTypeName::ESM4Terminal, { ESM::REC_TERM4 }), context);
-        addType(ObjectTypeName::ESM4Tree, { ESM::REC_TREE4 });
-        addType(ObjectTypeName::ESM4Weapon, { ESM::REC_WEAP4 });
+        addEmpty(ObjectTypeName::ESM4Activator, { ESM::REC_ACTI4 });
+        addEmpty(ObjectTypeName::ESM4Ammunition, { ESM::REC_AMMO4 });
+        addEmpty(ObjectTypeName::ESM4Armor, { ESM::REC_ARMO4 });
+        addEmpty(ObjectTypeName::ESM4Book, { ESM::REC_BOOK4 });
+        addEmpty(ObjectTypeName::ESM4Clothing, { ESM::REC_CLOT4 });
+        addEmpty(ObjectTypeName::ESM4Container, { ESM::REC_CONT4 });
+        add(addESM4DoorBindings, ObjectTypeName::ESM4Door, { ESM::REC_DOOR4 }, ObjectTypeName::Lockable);
+        addEmpty(ObjectTypeName::ESM4Flora, { ESM::REC_FLOR4 });
+        addEmpty(ObjectTypeName::ESM4Furniture, { ESM::REC_FURN4 });
+        addEmpty(ObjectTypeName::ESM4Ingredient, { ESM::REC_INGR4 });
+        addEmpty(ObjectTypeName::ESM4ItemMod, { ESM::REC_IMOD4 });
+        addEmpty(ObjectTypeName::ESM4Light, { ESM::REC_LIGH4 });
+        addEmpty(ObjectTypeName::ESM4MiscItem, { ESM::REC_MISC4 });
+        addEmpty(ObjectTypeName::ESM4MovableStatic, { ESM::REC_MSTT4 });
+        addEmpty(ObjectTypeName::ESM4Potion, { ESM::REC_ALCH4 });
+        addEmpty(ObjectTypeName::ESM4Static, { ESM::REC_STAT4 });
+        addEmpty(ObjectTypeName::ESM4StaticCollection, { ESM::REC_SCOL4 });
+        add(addESM4TerminalBindings, ObjectTypeName::ESM4Terminal, { ESM::REC_TERM4 });
+        addEmpty(ObjectTypeName::ESM4Tree, { ESM::REC_TREE4 });
+        addEmpty(ObjectTypeName::ESM4Weapon, { ESM::REC_WEAP4 });
 
-        sol::table typeToPackage = getTypeToPackageTable(lua);
-        sol::table packageToType = getPackageToTypeTable(lua);
+        pushTypeToPackageTable(lua);
+        const int typeToPackage = lua_gettop(lua);
+        pushPackageToTypeTable(lua);
+        const int packageToType = lua_gettop(lua);
         for (const auto& [type, name] : luaObjectTypeInfo)
         {
-            sol::object t = types[name];
-            if (t == sol::nil)
-                continue;
-            typeToPackage[type] = t;
-            packageToType[t] = type;
+            LuaUtil::Binding::pushString(lua, name);
+            lua_rawget(lua, types);
+            if (!lua_isnil(lua, -1))
+            {
+                lua_pushnumber(lua, type);
+                lua_pushvalue(lua, -2);
+                lua_rawset(lua, typeToPackage);
+                lua_pushvalue(lua, -1);
+                lua_pushnumber(lua, type);
+                lua_rawset(lua, packageToType);
+            }
+            lua_pop(lua, 1);
         }
-
-        lua["openmw_types"] = LuaUtil::makeReadOnly(types);
-        return lua["openmw_types"];
+        lua_pop(lua, 2);
+        LuaUtil::wrapReadOnly(lua);
+        lua_pushvalue(lua, -1);
+        lua_setfield(lua, LUA_REGISTRYINDEX, packageKey);
     }
 }

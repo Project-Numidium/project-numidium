@@ -1,7 +1,9 @@
 #include "scriptsettings.hpp"
 
-#include <map>
-#include <sol/sol.hpp>
+#include <vector>
+
+#include <components/debug/debuglog.hpp>
+#include <components/lua/binding.hpp>
 
 #include "adapter.hpp"
 #include "element.hpp"
@@ -11,15 +13,24 @@ namespace LuaUi
 {
     namespace
     {
-        std::vector<sol::table> allPages;
-        ScriptSettingsPage parse(const sol::table& options)
+        std::vector<LuaUtil::Binding::RegistryRef> allPages;
+
+        std::string readString(lua_State* lua, int options, const char* field)
         {
-            auto name = options.get_or("name", std::string());
-            auto searchHints = options.get_or("searchHints", std::string());
-            auto element = options.get_or<std::shared_ptr<LuaUi::Element>>("element", nullptr);
-            if (name.empty())
-                Log(Debug::Warning) << "A script settings page has an empty name";
-            return { std::move(name), std::move(searchHints), std::move(element) };
+            lua_getfield(lua, options, field);
+            std::string result;
+            if (lua_type(lua, -1) == LUA_TSTRING)
+                result = LuaUtil::Binding::checkString(lua, -1);
+            lua_pop(lua, 1);
+            return result;
+        }
+
+        std::shared_ptr<Element> readPageElement(lua_State* lua, int options)
+        {
+            lua_getfield(lua, options, "element");
+            auto element = LuaUi::readElement(lua, -1);
+            lua_pop(lua, 1);
+            return element;
         }
     }
 
@@ -30,17 +41,41 @@ namespace LuaUi
 
     ScriptSettingsPage scriptSettingsPageAt(size_t index)
     {
-        return parse(allPages[index]);
+        ScriptSettingsPage page;
+        const auto& options = allPages[index];
+        auto read = [&](lua_State* lua) {
+            options.push(lua);
+            const int table = lua_gettop(lua);
+            page.mName = readString(lua, table, "name");
+            page.mSearchHints = readString(lua, table, "searchHints");
+            page.mElement = readPageElement(lua, table);
+        };
+        LuaUtil::Binding::protectedCall(
+            options.state(), [](lua_State* lua, void* fn) { (*static_cast<decltype(read)*>(fn))(lua); }, &read);
+        if (page.mName.empty())
+            Log(Debug::Warning) << "A script settings page has an empty name";
+        return page;
     }
 
-    void registerSettingsPage(const sol::table& options)
+    int registerSettingsPage(lua_State* lua)
     {
-        allPages.push_back(options);
+        if (!lua_istable(lua, 1))
+            throw std::runtime_error("Settings page options must be a table");
+        allPages.emplace_back(lua, 1);
+        return 0;
     }
 
-    void removeSettingsPage(const sol::table& options)
+    int removeSettingsPage(lua_State* lua)
     {
-        std::erase_if(allPages, [options](const sol::table& it) { return it == options; });
+        if (!lua_istable(lua, 1))
+            throw std::runtime_error("Settings page options must be a table");
+        std::erase_if(allPages, [lua](const auto& options) {
+            options.push(lua);
+            const bool equal = lua_rawequal(lua, 1, -1);
+            lua_pop(lua, 1);
+            return equal;
+        });
+        return 0;
     }
 
     void clearSettings()
@@ -53,15 +88,23 @@ namespace LuaUi
         if (index >= allPages.size())
             return;
 
-        sol::table options = allPages[index];
-        auto element = options.get_or<std::shared_ptr<Element>>("element", nullptr);
-        if (!element)
-        {
-            auto layout = options.get<sol::table>("layout");
-            element = Element::make(std::move(layout), true, std::nullopt);
+        const auto& options = allPages[index];
+        auto ensure = [&](lua_State* lua) {
+            options.push(lua);
+            const int table = lua_gettop(lua);
+            if (readPageElement(lua, table))
+                return;
+            lua_getfield(lua, table, "layout");
+            if (!lua_istable(lua, -1))
+                throw std::runtime_error("Settings page layout must be a table");
+            auto element = Element::make(lua, -1, true);
+            lua_pop(lua, 1);
             element->create();
-            options["element"] = std::move(element);
-        }
+            pushElement(lua, std::move(element));
+            lua_setfield(lua, table, "element");
+        };
+        LuaUtil::Binding::protectedCall(
+            options.state(), [](lua_State* lua, void* fn) { (*static_cast<decltype(ensure)*>(fn))(lua); }, &ensure);
     }
 
     void attachPageAt(size_t index, LuaAdapter* adapter)
@@ -70,7 +113,7 @@ namespace LuaUi
         if (index < allPages.size())
         {
             ensureScriptSettingsPage(index);
-            ScriptSettingsPage page = parse(allPages[index]);
+            ScriptSettingsPage page = scriptSettingsPageAt(index);
             if (page.mElement.get())
                 adapter->attach(page.mElement);
         }

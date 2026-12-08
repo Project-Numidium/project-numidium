@@ -1,7 +1,7 @@
 #ifndef MWLUA_SOUNDBINDINGS_H
 #define MWLUA_SOUNDBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace ESM
 {
@@ -12,13 +12,13 @@ namespace MWLua
 {
     struct Context;
 
-    sol::table initCoreSoundBindings(const Context& context);
+    void pushCoreSoundBindings(const Context& context);
 
-    sol::table initAmbientPackage(const Context& context);
+    void pushAmbientPackage(const Context& context);
 
-    void addMutableSoundType(sol::state_view& lua);
+    void addMutableSoundType(lua_State* lua);
 
-    ESM::Sound tableToSound(const sol::table&);
+    ESM::Sound tableToSound(lua_State* lua, int index);
 }
 
 #endif // MWLUA_SOUNDBINDINGS_H

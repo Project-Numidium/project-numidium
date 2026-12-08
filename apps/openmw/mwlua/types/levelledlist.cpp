@@ -1,8 +1,9 @@
 #include "types.hpp"
 
-#include "usertypeutil.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadlevlist.hpp>
+#include <components/lua/readonly.hpp>
 #include <components/lua/util.hpp>
 
 #include "../../mwbase/environment.hpp"
@@ -20,14 +21,12 @@ namespace
 
         std::vector<ESM::LevelledListBase::LevelItem>& find()
         {
-            return std::visit(
-                [](auto& rec) -> auto& { return rec.find().mList; }, mRecord);
+            return std::visit([](auto& rec) -> auto& { return rec.find().mList; }, mRecord);
         }
 
         const std::vector<ESM::LevelledListBase::LevelItem>& find() const
         {
-            return std::visit(
-                [](const auto& rec) -> const auto& { return rec.find().mList; }, mRecord);
+            return std::visit([](const auto& rec) -> const auto& { return rec.find().mList; }, mRecord);
         }
     };
 
@@ -42,262 +41,237 @@ namespace
     };
 }
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::CreatureLevList> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<ESM::LevelledListBase::LevelItem> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<MutableLevelItemList> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<MutableLevelItem> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
-    template <>
-    struct Types::RecordType<MutableLevelItem>
-    {
-        using Record = ESM::LevelledListBase::LevelItem;
-        constexpr static bool isMutable = true;
-
-        static const Record& asRecord(const MutableLevelItem& rec) { return rec.find(); }
-    };
-
     namespace
     {
-        ESM::LevelledListBase::LevelItem tableToLevelItem(const sol::object& value)
+        using namespace LuaUtil::Binding;
+        using LevelItem = ESM::LevelledListBase::LevelItem;
+        constexpr char itemType[] = "ESM3_LevelledListItem";
+        constexpr char mutableItemType[] = "ESM3_MutableLevelledListItem";
+        constexpr char listType[] = "ESM3_MutableLevelItemList";
+
+        LevelItem readItem(lua_State* lua, int index)
         {
-            if (value.is<MutableLevelItem>())
-                return value.as<MutableLevelItem>().find();
-            else if (value.is<ESM::LevelledListBase::LevelItem>())
-                return value.as<ESM::LevelledListBase::LevelItem>();
-            sol::lua_table table = value.as<sol::lua_table>();
-            ESM::LevelledListBase::LevelItem out;
-            out.mLevel = table.get_or("level", uint16_t{});
-            if (table["id"] != sol::nil)
-            {
-                std::string_view id = table["id"].get<std::string_view>();
-                out.mId = ESM::RefId::deserializeText(id);
-            }
-            return out;
+            if (const auto* item = static_cast<const MutableLevelItem*>(testUserdata(lua, index, mutableItemType)))
+                return item->find();
+            if (const auto* item = static_cast<const LevelItem*>(testUserdata(lua, index, itemType)))
+                return *item;
+            const Types::DraftTable draft(lua, index);
+            LevelItem item{};
+            draft.assign("level", item.mLevel);
+            draft.assign("id", item.mId);
+            return item;
         }
 
-        std::vector<ESM::LevelledListBase::LevelItem> tableToLevelItemList(const sol::table& itemTable)
+        std::vector<LevelItem> readItems(lua_State* lua, int index)
         {
-            size_t numEffects = itemTable.size();
-            std::vector<ESM::LevelledListBase::LevelItem> out;
-            out.resize(numEffects);
-            for (size_t i = 0; i < numEffects; ++i)
+            if (const auto* view = static_cast<const MutableLevelItemList*>(testUserdata(lua, index, listType)))
+                return view->find();
+            if (!lua_istable(lua, index))
+                throw std::runtime_error("Expected a table of levelled entries");
+            const int count = static_cast<int>(lua_objlen(lua, index));
+            std::vector<LevelItem> result;
+            result.reserve(count);
+            for (int i = 1; i <= count; ++i)
             {
-                out[i] = tableToLevelItem(itemTable[LuaUtil::toLuaIndex(i)]);
+                lua_pushinteger(lua, i);
+                lua_gettable(lua, index);
+                result.push_back(readItem(lua, -1));
+                lua_pop(lua, 1);
             }
-            return out;
+            return result;
         }
 
-        template <class T>
-        void addLevelItemBindings(sol::state_view& lua, std::string_view name)
+        void pushItemField(lua_State* lua, const LevelItem& item)
         {
-            auto item = lua.new_usertype<T>(name);
-            if constexpr (!Types::RecordType<T>::isMutable)
-            {
-                item[sol::meta_function::to_string] = [](const ESM::LevelledListBase::LevelItem& rec) -> std::string {
-                    return std::format("ESM3_LevelledListItem[{}, {}]", rec.mId.toDebugString(), rec.mLevel);
-                };
-            }
-            Types::addProperty(item, "id", &ESM::LevelledListBase::LevelItem::mId);
-            Types::addProperty(item, "level", &ESM::LevelledListBase::LevelItem::mLevel);
+            const auto key = checkString(lua, 2);
+            if (key == "id")
+                LuaUtil::pushRefId(lua, item.mId);
+            else if (key == "level")
+                lua_pushinteger(lua, item.mLevel);
+            else
+                lua_pushnil(lua);
         }
 
-        template <class T>
-        void addLevListProps(sol::state_view& lua, sol::usertype<T>& record, std::string_view items)
+        void registerItems(lua_State* lua)
         {
-            using List = Types::RecordType<T>::Record;
-            const auto getChanceNone = [](const T& rec) -> float {
-                const List& list = Types::RecordType<T>::asRecord(rec);
-                return std::clamp(list.mChanceNone / 100.f, 0.f, 1.f);
-            };
-            if constexpr (Types::RecordType<T>::isMutable)
+            if (luaL_newmetatable(lua, itemType))
             {
-                record["chanceNone"] = sol::property(std::move(getChanceNone), [](T& rec, float chance) {
-                    List& list = rec.find();
-                    list.mChanceNone = static_cast<unsigned char>(std::clamp(chance, 0.f, 1.f) * 100.f);
-                });
-
-                record[items] = sol::property([](const T& rec) { return MutableLevelItemList{ rec }; },
-                    [](T& rec, const sol::object& value) {
-                        auto& list = rec.find();
-                        if (value == sol::nil)
-                            list.mList.clear();
-                        else if (value.is<MutableLevelItemList>())
-                            list.mList = value.as<MutableLevelItemList>().find();
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& item = *static_cast<const LevelItem*>(luaL_checkudata(state, 1, itemType));
+                    pushString(
+                        state, std::format("ESM3_LevelledListItem[{}, {}]", item.mId.toDebugString(), item.mLevel));
+                    return 1;
+                }>(lua, "__tostring");
+                setFunction<+[](lua_State* state) -> int {
+                    pushItemField(state, *static_cast<const LevelItem*>(luaL_checkudata(state, 1, itemType)));
+                    return 1;
+                }>(lua, "__index");
+            }
+            lua_pop(lua, 1);
+            if (luaL_newmetatable(lua, mutableItemType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& view
+                        = *static_cast<const MutableLevelItem*>(luaL_checkudata(state, 1, mutableItemType));
+                    pushItemField(state, view.find());
+                    return 1;
+                }>(lua, "__index");
+                setFunction<+[](lua_State* state) -> int {
+                    auto& item = static_cast<MutableLevelItem*>(luaL_checkudata(state, 1, mutableItemType))->find();
+                    const auto key = checkString(state, 2);
+                    if (key == "id")
+                        item.mId = Types::readField<ESM::RefId>(state, 3);
+                    else if (key == "level")
+                        item.mLevel = checkInteger<uint16_t>(state, 3);
+                    else
+                        throw std::runtime_error("Levelled entry property is read-only");
+                    return 0;
+                }>(lua, "__newindex");
+            }
+            lua_pop(lua, 1);
+            if (luaL_newmetatable(lua, listType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& view = *static_cast<const MutableLevelItemList*>(luaL_checkudata(state, 1, listType));
+                    lua_pushnumber(state, static_cast<lua_Number>(view.find().size()));
+                    return 1;
+                }>(lua, "__len");
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& view = *static_cast<const MutableLevelItemList*>(luaL_checkudata(state, 1, listType));
+                    if (const auto index = collectionIndex(state, 2, view.find().size()))
+                        pushUserdata(state, mutableItemType, MutableLevelItem{ view, static_cast<uint32_t>(*index) });
+                    else
+                        lua_pushnil(state);
+                    return 1;
+                }>(lua, "__index");
+                setFunction<+[](lua_State* state) -> int {
+                    auto& values = static_cast<MutableLevelItemList*>(luaL_checkudata(state, 1, listType))->find();
+                    const auto index = collectionIndex(state, 2, values.size() + 1);
+                    if (!index)
+                        throw std::runtime_error("index out of range");
+                    if (lua_isnil(state, 3))
+                    {
+                        if (*index < values.size())
+                            values.erase(values.begin() + *index);
+                    }
+                    else
+                    {
+                        auto value = readItem(state, 3);
+                        if (*index == values.size())
+                            values.emplace_back(std::move(value));
                         else
-                            list.mList = tableToLevelItemList(value);
-                    });
+                            values[*index] = std::move(value);
+                    }
+                    return 0;
+                }>(lua, "__newindex");
+                setArrayIteration(lua);
             }
+            lua_pop(lua, 1);
+        }
+
+        unsigned char chanceNone(float chance)
+        {
+            return static_cast<unsigned char>(std::clamp(chance, 0.f, 1.f) * 100.f);
+        }
+
+        template <class T, bool Writable>
+        void registerLevelledList(lua_State* lua)
+        {
+            constexpr bool creature = std::is_same_v<T, ESM::CreatureLevList>;
+            registerItems(lua);
+            Types::RecordFields<T, Writable> record(
+                lua, creature ? "ESM3_CreatureLevelledList" : "ESM3_ItemLevelledList");
+            record.idProperty(false);
+            record.template flag<T::AllLevels, &T::mFlags>("calculateFromAllLevels");
+            if constexpr (!creature)
+                record.template flag<T::Each, &T::mFlags>("calculateForEach");
+            record.template property<[](const T& list) { return std::clamp(list.mChanceNone / 100.f, 0.f, 1.f); },
+                [](T& list, lua_State* state, int index) {
+                    list.mChanceNone = chanceNone(Types::readField<float>(state, index));
+                }>("chanceNone");
+            const char* key = creature ? "creatures" : "items";
+            if constexpr (Writable)
+                record.template stackProperty<[](lua_State* state, const MutableRecord<T>& list) {
+                    pushUserdata(state, listType, MutableLevelItemList{ list });
+                },
+                    [](lua_State* state, MutableRecord<T>& list, int index) {
+                        if (lua_isnil(state, index))
+                            list.find().mList.clear();
+                        else
+                            list.find().mList = readItems(state, index);
+                    }>(key);
             else
             {
-                record["chanceNone"] = sol::readonly_property(std::move(getChanceNone));
-
-                record[items] = sol::readonly_property([lua = lua.lua_state()](const List& rec) -> sol::table {
-                    sol::table res(lua, sol::create);
-                    for (size_t i = 0; i < rec.mList.size(); ++i)
-                        res[LuaUtil::toLuaIndex(i)] = rec.mList[i];
-                    return res;
-                });
-
-                record["getRandomId"] = [](const List& rec, int level) -> ESM::RefId {
-                    auto& prng = MWBase::Environment::get().getWorld()->getPrng();
-                    constexpr bool creatureList = std::is_same_v<List, ESM::CreatureLevList>;
-                    return MWMechanics::getLevelledItem(&rec, creatureList, prng, level);
-                };
+                record.template stackProperty<[](lua_State* state, const RecordValue<T>& list) {
+                    const auto& items = list.mRecord->mList;
+                    lua_createtable(state, static_cast<int>(items.size()), 0);
+                    int i = 1;
+                    for (const auto& item : items)
+                    {
+                        pushUserdata(state, itemType, item);
+                        lua_rawseti(state, -2, i++);
+                    }
+                }>(key);
+                record.template method<[](lua_State* state, const T& list) -> int {
+                    auto& rng = MWBase::Environment::get().getWorld()->getPrng();
+                    LuaUtil::pushRefId(
+                        state, MWMechanics::getLevelledItem(&list, creature, rng, checkInteger(state, 2)));
+                    return 1;
+                }>("getRandomId");
             }
+            record.finish();
         }
 
         template <class T>
-        void addCreatureUserType(sol::state_view& lua, std::string_view name)
+        T readList(lua_State* lua, int index, const char* key)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
-
-            record[sol::meta_function::to_string] = [](const T& rec) -> std::string {
-                return std::format("ESM3_CreatureLevelledList[{}]", rec.mId.toDebugString());
-            };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addFlagProperty(
-                record, "calculateFromAllLevels", ESM::CreatureLevList::AllLevels, &ESM::CreatureLevList::mFlags);
-
-            addLevListProps(lua, record, "creatures");
-        }
-
-        void setFlagProperty(const sol::table& rec, std::string_view key, int32_t& flags, int flag)
-        {
-            if (rec[key] != sol::nil)
-            {
-                if (rec[key])
-                    flags |= flag;
-                else
-                    flags &= ~flag;
-            }
-        }
-
-        void addLevelItemListBindings(sol::state_view& lua)
-        {
-            auto listType = lua.new_usertype<MutableLevelItemList>("ESM3_MutableLevelItemList");
-            listType[sol::meta_function::length] = [](const MutableLevelItemList& list) { return list.find().size(); };
-            listType[sol::meta_function::index]
-                = [](const MutableLevelItemList& list, uint32_t index) -> std::optional<MutableLevelItem> {
-                const auto& entries = list.find();
-                if (index == 0 || index > entries.size())
-                    return {};
-                return MutableLevelItem{ list, index - 1 };
-            };
-            listType[sol::meta_function::new_index]
-                = [](MutableLevelItemList& list, uint32_t i, const sol::object& value) {
-                      auto& entries = list.find();
-                      if (i == 0 || i > entries.size() + 1)
-                          throw std::runtime_error("index out of range");
-                      --i;
-                      if (value == sol::nil)
-                      {
-                          if (i >= entries.size())
-                              return;
-                          entries.erase(entries.begin() + i);
-                      }
-                      else if (i == entries.size())
-                          entries.emplace_back(tableToLevelItem(value));
-                      else
-                          entries[i] = tableToLevelItem(value);
-                  };
-            listType[sol::meta_function::ipairs] = lua["ipairsForArray"].template get<sol::function>();
-            listType[sol::meta_function::pairs] = lua["ipairsForArray"].template get<sol::function>();
-
-            addLevelItemBindings<MutableLevelItem>(lua, "ESM3_MutableLevelledListItem");
-        }
-
-        template <class T>
-        void addItemUserType(sol::state_view& lua, std::string_view name)
-        {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
-
-            record[sol::meta_function::to_string] = [](const T& rec) -> std::string {
-                return std::format("ESM3_ItemLevelledList[{}]", rec.mId.toDebugString());
-            };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addFlagProperty(
-                record, "calculateFromAllLevels", ESM::ItemLevList::AllLevels, &ESM::ItemLevList::mFlags);
-            Types::addFlagProperty(record, "calculateForEach", ESM::ItemLevList::Each, &ESM::ItemLevList::mFlags);
-
-            addLevListProps(lua, record, "items");
+            const Types::DraftTable draft(lua, index);
+            auto value = draft.fromTemplate<T>();
+            if (const auto chance = draft.get<float>("chanceNone"))
+                value.mChanceNone = chanceNone(*chance);
+            draft.withField(key, [&](lua_State* state, int field) { value.mList = readItems(state, field); });
+            draft.flag("calculateFromAllLevels", value.mFlags, T::AllLevels);
+            if constexpr (std::is_same_v<T, ESM::ItemLevList>)
+                draft.flag("calculateForEach", value.mFlags, T::Each);
+            return value;
         }
     }
 
-    ESM::CreatureLevList tableToCreatureLevList(const sol::table& rec)
+    ESM::CreatureLevList tableToCreatureLevList(lua_State* lua, int index)
     {
-        auto list = Types::initFromTemplate<ESM::CreatureLevList>(rec);
-        if (rec["chanceNone"] != sol::nil)
-        {
-            float chance = rec["chanceNone"];
-            list.mChanceNone = static_cast<unsigned char>(std::clamp(chance, 0.f, 1.f) * 100.f);
-        }
-        if (rec["creatures"] != sol::nil)
-            list.mList = tableToLevelItemList(rec["creatures"]);
-        setFlagProperty(rec, "calculateFromAllLevels", list.mFlags, ESM::CreatureLevList::AllLevels);
-        return list;
+        return readList<ESM::CreatureLevList>(lua, index, "creatures");
     }
 
-    void addLevelledCreatureBindings(sol::table list, const Context& context)
+    void addLevelledCreatureBindings(lua_State* lua, const Context&)
     {
-        sol::state_view lua = context.sol();
-        list["createRecordDraft"] = tableToCreatureLevList;
-        addLevelItemBindings<ESM::LevelledListBase::LevelItem>(lua, "ESM3_LevelledListItem");
-        addRecordFunctionBinding<ESM::CreatureLevList>(list, context);
-        addCreatureUserType<ESM::CreatureLevList>(lua, "ESM3_CreatureLevelledList");
+        registerLevelledList<ESM::CreatureLevList, false>(lua);
+        Types::addDraftFunction<tableToCreatureLevList>(lua);
+        addRecordFunctionBinding<ESM::CreatureLevList>(lua);
     }
 
-    void addMutableCreatureLevListType(sol::state_view& lua)
+    void addMutableCreatureLevListType(lua_State* lua)
     {
-        addLevelItemListBindings(lua);
-        addCreatureUserType<MutableRecord<ESM::CreatureLevList>>(lua, "ESM3_MutableCreatureLevelledList");
+        registerLevelledList<ESM::CreatureLevList, true>(lua);
     }
 
-    ESM::ItemLevList tableToItemLevList(const sol::table& rec)
+    ESM::ItemLevList tableToItemLevList(lua_State* lua, int index)
     {
-        auto list = Types::initFromTemplate<ESM::ItemLevList>(rec);
-        if (rec["chanceNone"] != sol::nil)
-        {
-            float chance = rec["chanceNone"];
-            list.mChanceNone = static_cast<unsigned char>(std::clamp(chance, 0.f, 1.f) * 100.f);
-        }
-        if (rec["items"] != sol::nil)
-            list.mList = tableToLevelItemList(rec["items"]);
-        setFlagProperty(rec, "calculateFromAllLevels", list.mFlags, ESM::ItemLevList::AllLevels);
-        setFlagProperty(rec, "calculateForEach", list.mFlags, ESM::ItemLevList::Each);
-        return list;
+        return readList<ESM::ItemLevList>(lua, index, "items");
     }
 
-    sol::table addLevelledItemBindings(const Context& context)
+    void pushLevelledItemBindings(lua_State* lua)
     {
-        sol::state_view lua = context.sol();
-        sol::table lists(lua, sol::create);
-        lists["createRecordDraft"] = tableToItemLevList;
-        addRecordFunctionBinding<ESM::ItemLevList>(lists, context);
-        addItemUserType<ESM::ItemLevList>(lua, "ESM3_ItemLevelledList");
-        return LuaUtil::makeReadOnly(lists);
+        lua_newtable(lua);
+        registerLevelledList<ESM::ItemLevList, false>(lua);
+        Types::addDraftFunction<tableToItemLevList>(lua);
+        addRecordFunctionBinding<ESM::ItemLevList>(lua);
+        LuaUtil::wrapReadOnly(lua);
     }
 
-    void addMutableItemLevListType(sol::state_view& lua)
+    void addMutableItemLevListType(lua_State* lua)
     {
-        addItemUserType<MutableRecord<ESM::ItemLevList>>(lua, "ESM3_MutableItemLevelledList");
+        registerLevelledList<ESM::ItemLevList, true>(lua);
     }
 }

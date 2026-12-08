@@ -1,79 +1,58 @@
 #include "types.hpp"
 
-#include "usertypeutil.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadrepa.hpp>
 #include <components/lua/luastate.hpp>
 #include <components/lua/util.hpp>
 #include <components/misc/resourcehelpers.hpp>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Repair> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
+            Types::RecordFields<ESM::Repair, Writable> record(lua, "ESM3_Repair");
+            record.idProperty(false);
 
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Repair[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addProperty(record, "name", &ESM::Repair::mName);
-            Types::addModelProperty(record);
-            Types::addProperty(record, "mwscript", &ESM::Repair::mScript);
-            Types::addIconProperty(record);
-            Types::addProperty(record, "maxCondition", &ESM::Repair::mData, &ESM::Repair::Data::mUses);
-            Types::addProperty(record, "value", &ESM::Repair::mData, &ESM::Repair::Data::mValue);
-            Types::addProperty(record, "weight", &ESM::Repair::mData, &ESM::Repair::Data::mWeight);
-            Types::addProperty(record, "quality", &ESM::Repair::mData, &ESM::Repair::Data::mQuality);
+            record.template field<&ESM::Repair::mName>("name");
+            record.model();
+            record.template field<&ESM::Repair::mScript>("mwscript");
+            record.icon();
+            record.template field<&ESM::Repair::mData, &ESM::Repair::Data::mUses>("maxCondition");
+            record.template field<&ESM::Repair::mData, &ESM::Repair::Data::mValue>("value");
+            record.template field<&ESM::Repair::mData, &ESM::Repair::Data::mWeight>("weight");
+            record.template field<&ESM::Repair::mData, &ESM::Repair::Data::mQuality>("quality");
+            record.finish();
         }
     }
 
-    ESM::Repair tableToRepair(const sol::table& rec)
+    ESM::Repair tableToRepair(lua_State* lua, int index)
     {
-        auto repair = Types::initFromTemplate<ESM::Repair>(rec);
-        if (rec["name"] != sol::nil)
-            repair.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            repair.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["mwscript"] != sol::nil)
-        {
-            std::string_view scriptId = rec["mwscript"].get<std::string_view>();
-            repair.mScript = ESM::RefId::deserializeText(scriptId);
-        }
-        if (rec["icon"] != sol::nil)
-            repair.mIcon = rec["icon"].get<std::string_view>();
-        if (rec["maxCondition"] != sol::nil)
-            repair.mData.mUses = rec["maxCondition"];
-        if (rec["value"] != sol::nil)
-            repair.mData.mValue = rec["value"];
-        if (rec["weight"] != sol::nil)
-            repair.mData.mWeight = rec["weight"].get<Misc::FiniteFloat>();
-        if (rec["quality"] != sol::nil)
-            repair.mData.mQuality = rec["quality"].get<Misc::FiniteFloat>();
+        const Types::DraftTable rec(lua, index);
+        auto repair = rec.fromTemplate<ESM::Repair>();
+        rec.assign("name", repair.mName);
+        rec.model(repair.mModel);
+        rec.assign("mwscript", repair.mScript);
+        rec.assign("icon", repair.mIcon);
+        rec.assign("maxCondition", repair.mData.mUses);
+        rec.assign("value", repair.mData.mValue);
+        rec.assign("weight", repair.mData.mWeight);
+        rec.assign("quality", repair.mData.mQuality);
         return repair;
     }
 
-    void addMutableRepairType(sol::state_view& lua)
+    void addMutableRepairType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Repair>>(lua, "ESM3_MutableRepair");
+        addUserType<true>(lua);
     }
 
-    void addRepairBindings(sol::table repair, const Context& context)
+    void addRepairBindings(lua_State* lua, const Context&)
     {
-        addRecordFunctionBinding<ESM::Repair>(repair, context);
+        addRecordFunctionBinding<ESM::Repair>(lua);
 
-        sol::state_view lua = context.sol();
-        addUserType<ESM::Repair>(lua, "ESM3_Repair");
+        addUserType<false>(lua);
     }
 }

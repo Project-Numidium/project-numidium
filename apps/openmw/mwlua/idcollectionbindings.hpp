@@ -4,21 +4,26 @@
 #include <functional>
 
 #include <components/esm/refid.hpp>
-#include <components/lua/luastate.hpp>
+#include <components/lua/binding.hpp>
+#include <components/lua/readonly.hpp>
 
 namespace MWLua
 {
     template <class C, class P = std::identity>
-    sol::table createReadOnlyRefIdTable(lua_State* lua, const C& container, P projection = {})
+    void pushReadOnlyRefIdTable(lua_State* lua, const C& container, P projection = {})
     {
-        sol::table res(lua, sol::create);
+        lua_newtable(lua);
+        int index = 1;
         for (const auto& element : container)
         {
             ESM::RefId id = projection(element);
             if (!id.empty())
-                res.add(id.serializeText());
+            {
+                LuaUtil::Binding::pushString(lua, id.serializeText());
+                lua_rawseti(lua, -2, index++);
+            }
         }
-        return LuaUtil::makeReadOnly(res);
+        LuaUtil::wrapReadOnly(lua);
     }
 }
 

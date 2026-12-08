@@ -1,9 +1,13 @@
 #ifndef COMPONENTS_LUA_SERIALIZATION_H
 #define COMPONENTS_LUA_SERIALIZATION_H
 
-#include <sol/sol.hpp>
+#include <functional>
+#include <string>
+#include <string_view>
 
-#include <components/esm3/cellref.hpp>
+#include <components/esm3/refnum.hpp>
+
+struct lua_State;
 
 namespace LuaUtil
 {
@@ -16,12 +20,11 @@ namespace LuaUtil
     public:
         virtual ~UserdataSerializer() {}
 
-        // Appends serialized sol::userdata to the end of BinaryData.
+        // Appends serialized userdata at index to the end of BinaryData.
         // Returns false if this type of userdata is not supported by this serializer.
-        virtual bool serialize(BinaryData&, const sol::userdata&) const = 0;
+        virtual bool serialize(BinaryData&, lua_State*, int index) const = 0;
 
-        // Deserializes userdata of type "typeName" from binaryData. Should push the result on stack using
-        // sol::stack::push. Returns false if this type is not supported by this serializer.
+        // Pushes the decoded userdata onto the stack. Returns false for an unsupported type.
         virtual bool deserialize(std::string_view typeName, std::string_view binaryData, lua_State*) const = 0;
 
     protected:
@@ -44,14 +47,14 @@ namespace LuaUtil
         }
 
     private:
-        bool serialize(LuaUtil::BinaryData& out, const sol::userdata& data) const override;
+        bool serialize(LuaUtil::BinaryData& out, lua_State* lua, int index) const override;
         bool deserialize(std::string_view typeName, std::string_view binaryData, lua_State* lua) const override;
 
         std::function<int(int)> mAdjustContentFilesIndexFn;
     };
 
-    BinaryData serialize(const sol::object&, const UserdataSerializer* customSerializer = nullptr);
-    sol::object deserialize(lua_State* lua, std::string_view binaryData,
+    BinaryData serialize(lua_State* lua, int index, const UserdataSerializer* customSerializer = nullptr);
+    void pushDeserialized(lua_State* lua, std::string_view binaryData,
         const UserdataSerializer* customSerializer = nullptr, bool readOnly = false);
 
 }

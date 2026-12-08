@@ -1,4 +1,6 @@
 #include "worldbindings.hpp"
+#include "collectionbindings.hpp"
+#include "nativefunction.hpp"
 
 #include <components/esm3/loadacti.hpp>
 #include <components/esm3/loadalch.hpp>
@@ -41,21 +43,7 @@
 #include "context.hpp"
 #include "corebindings.hpp"
 #include "mwscriptbindings.hpp"
-
-namespace MWLua
-{
-    struct CellsStore
-    {
-    };
-}
-
-namespace sol
-{
-    template <>
-    struct is_automagical<MWLua::CellsStore> : std::false_type
-    {
-    };
-}
+#include "recordstore.hpp"
 
 namespace MWLua
 {
@@ -67,14 +55,42 @@ namespace MWLua
                 "This function cannot be used until the game is fully initialized.\n" + lua->debugTraceback());
     }
 
-    static void addWorldTimeBindings(sol::table& api, const Context& context)
+    template <class T>
+    bool tryCreateRecord(lua_State* lua, LuaUtil::LuaState* owner)
+    {
+        const T* record = readNativeRecord<T>(lua, 1);
+        if (!record)
+            return false;
+        checkGameInitialized(owner);
+        auto& store = *MWBase::Environment::get().getESMStore();
+        if constexpr (std::is_same_v<T, ESM::NPC>)
+        {
+            if (!record->mId.empty())
+            {
+                auto copy = *record;
+                copy.mId = {};
+                pushRecord(lua, store.insert(copy));
+                return true;
+            }
+        }
+        pushRecord(lua, store.insert(*record));
+        return true;
+    }
+
+    template <class... T>
+    bool createRecordFromLua(lua_State* lua, LuaUtil::LuaState* owner)
+    {
+        return (tryCreateRecord<T>(lua, owner) || ...);
+    }
+
+    static void addWorldTimeBindings(lua_State* lua, const Context& context)
     {
         using Misc::FiniteFloat;
 
         Misc::NotNullPtr<MWBase::World> world = MWBase::Environment::get().getWorld();
         MWWorld::DateTimeManager* timeManager = world->getTimeManager();
 
-        api["advanceTime"] = [context, world](const FiniteFloat hours) {
+        Native::bind(lua, "advanceTime", [context, world](const FiniteFloat hours) {
             if (hours <= 0.0f)
                 throw std::runtime_error("Time may only be advanced forward");
 
@@ -82,39 +98,47 @@ namespace MWLua
                 world->advanceTime(hours);
                 MWBase::Environment::get().getMechanicsManager()->fastForwardAi();
             });
-        };
+        });
 
-        api["setGameTimeScale"] = [timeManager](const FiniteFloat scale) { timeManager->setGameTimeScale(scale); };
-        api["setSimulationTimeScale"] = [context, timeManager](const FiniteFloat scale) {
+        Native::bind(
+            lua, "setGameTimeScale", [timeManager](const FiniteFloat scale) { timeManager->setGameTimeScale(scale); });
+        Native::bind(lua, "setSimulationTimeScale", [context, timeManager](const FiniteFloat scale) {
             context.mLuaManager->addAction([scale, timeManager] { timeManager->setSimulationTimeScale(scale); });
-        };
+        });
 
-        api["pause"]
-            = [timeManager](sol::optional<std::string_view> tag) { timeManager->pause(tag.value_or("paused")); };
-        api["unpause"]
-            = [timeManager](sol::optional<std::string_view> tag) { timeManager->unpause(tag.value_or("paused")); };
-        api["getPausedTags"] = [timeManager](sol::this_state lua) {
-            sol::table res(lua, sol::create);
-            for (const std::string& tag : timeManager->getPausedTags())
-                res[tag] = tag;
-            return res;
-        };
+        Native::bind(lua, "pause",
+            [timeManager](std::optional<std::string_view> tag) { timeManager->pause(tag.value_or("paused")); });
+        Native::bind(lua, "unpause",
+            [timeManager](std::optional<std::string_view> tag) { timeManager->unpause(tag.value_or("paused")); });
+        lua_pushlightuserdata(lua, timeManager);
+        LuaUtil::Binding::setFunction<+[](lua_State* state) -> int {
+            const auto& time = *static_cast<MWWorld::DateTimeManager*>(lua_touserdata(state, lua_upvalueindex(1)));
+            lua_newtable(state);
+            for (const auto& tag : time.getPausedTags())
+            {
+                LuaUtil::Binding::pushString(state, tag);
+                lua_pushvalue(state, -1);
+                lua_rawset(state, -3);
+            }
+            return 1;
+        }>(lua, "getPausedTags", 1);
     }
 
-    static void addCellGetters(sol::table& api, const Context& context)
+    static void addCellGetters(lua_State* lua)
     {
-        api["getCellByName"] = [](std::string_view name) {
+        Native::bind(lua, "getCellByName", [](std::string_view name) {
             return GCell{ &MWBase::Environment::get().getWorldModel()->getCell(name, /*forceLoad=*/false) };
-        };
-        api["getCellById"] = [](std::string_view stringId) {
+        });
+        Native::bind(lua, "getCellById", [](std::string_view stringId) {
             return GCell{ &MWBase::Environment::get().getWorldModel()->getCell(
                 ESM::RefId::deserializeText(stringId), /*forceLoad=*/false) };
-        };
-        api["getExteriorCell"] = [](int x, int y, sol::object cellOrName) {
+        });
+        Native::bind(lua, "getExteriorCell", [](int x, int y, Native::Value cellOrName) {
             ESM::RefId worldspace;
-            if (cellOrName.is<GCell>())
-                worldspace = cellOrName.as<GCell>().mStore->getCell()->getWorldSpace();
-            else if (cellOrName.is<std::string_view>() && !cellOrName.as<std::string_view>().empty())
+            if (const auto* cell = readGlobalCell(cellOrName.lua, cellOrName.index))
+                worldspace = cell->mStore->getCell()->getWorldSpace();
+            else if (lua_type(cellOrName.lua, cellOrName.index) == LUA_TSTRING
+                && !cellOrName.as<std::string_view>().empty())
                 worldspace = MWBase::Environment::get()
                                  .getWorldModel()
                                  ->getCell(cellOrName.as<std::string_view>())
@@ -124,52 +148,57 @@ namespace MWLua
                 worldspace = ESM::Cell::sDefaultWorldspaceId;
             return GCell{ &MWBase::Environment::get().getWorldModel()->getExterior(
                 ESM::ExteriorCellLocation(x, y, worldspace), /*forceLoad=*/false) };
-        };
+        });
 
-        const MWWorld::Store<ESM::Cell>* cells3Store = &MWBase::Environment::get().getESMStore()->get<ESM::Cell>();
-        const MWWorld::Store<ESM4::Cell>* cells4Store = &MWBase::Environment::get().getESMStore()->get<ESM4::Cell>();
-        auto view = context.sol();
-        sol::usertype<CellsStore> cells = view.new_usertype<CellsStore>("Cells");
-        cells[sol::meta_function::length]
-            = [cells3Store, cells4Store](const CellsStore&) { return cells3Store->getSize() + cells4Store->getSize(); };
-        cells[sol::meta_function::index]
-            = [cells3Store, cells4Store](const CellsStore&, size_t index) -> sol::optional<GCell> {
-            if (index > cells3Store->getSize() + cells4Store->getSize() || index == 0)
-                return sol::nullopt;
-
-            index--; // Translate from Lua's 1-based indexing.
-            if (index < cells3Store->getSize())
-            {
-                const ESM::Cell* cellRecord = cells3Store->at(index);
-                return GCell{ &MWBase::Environment::get().getWorldModel()->getCell(
-                    cellRecord->mId, /*forceLoad=*/false) };
-            }
-            else
-            {
-                const ESM4::Cell* cellRecord = cells4Store->at(index - cells3Store->getSize());
-                return GCell{ &MWBase::Environment::get().getWorldModel()->getCell(
-                    cellRecord->mId, /*forceLoad=*/false) };
-            }
-        };
-        cells[sol::meta_function::pairs] = view["ipairsForArray"].template get<sol::function>();
-        cells[sol::meta_function::ipairs] = view["ipairsForArray"].template get<sol::function>();
-        api["cells"] = CellsStore{};
+        using namespace LuaUtil::Binding;
+        constexpr char cellsType[] = "OpenMW.World.Cells";
+        if (luaL_newmetatable(lua, cellsType))
+        {
+            setFunction<+[](lua_State* state) -> int {
+                const auto& store = *MWBase::Environment::get().getESMStore();
+                lua_pushnumber(state,
+                    static_cast<lua_Number>(store.get<ESM::Cell>().getSize() + store.get<ESM4::Cell>().getSize()));
+                return 1;
+            }>(lua, "__len");
+            setFunction<+[](lua_State* state) -> int {
+                const auto& store = *MWBase::Environment::get().getESMStore();
+                const auto& oldCells = store.get<ESM::Cell>();
+                const auto& newCells = store.get<ESM4::Cell>();
+                const auto index = collectionIndex(state, 2, oldCells.getSize() + newCells.getSize());
+                if (!index)
+                {
+                    lua_pushnil(state);
+                    return 1;
+                }
+                ESM::RefId id = *index < oldCells.getSize() ? oldCells.at(*index)->mId
+                                                            : newCells.at(*index - oldCells.getSize())->mId;
+                return pushCachedObject(
+                    state, GCell{ &MWBase::Environment::get().getWorldModel()->getCell(id, /*forceLoad=*/false) });
+            }>(lua, "__index");
+            setArrayIteration(lua);
+        }
+        lua_pop(lua, 1);
+        pushUserdata(lua, cellsType, false);
+        lua_setfield(lua, -2, "cells");
     }
 
-    sol::table initWorldPackage(const Context& context)
+    void pushWorldPackage(const Context& context)
     {
-        sol::table api(context.mLua->unsafeState(), sol::create);
+        lua_State* lua = context.mLua->unsafeState();
+        lua_newtable(lua);
 
-        addCoreTimeBindings(api, context);
-        addWorldTimeBindings(api, context);
-        addCellGetters(api, context);
-        api["mwscript"] = initMWScriptBindings(context);
+        addCoreTimeBindings(lua, context);
+        addWorldTimeBindings(lua, context);
+        addCellGetters(lua);
+        pushMWScriptBindings(context);
+        lua_setfield(lua, -2, "mwscript");
 
-        ObjectLists* objectLists = context.mObjectLists;
-        api["activeActors"] = GObjectList{ objectLists->getActorsInScene() };
-        api["players"] = GObjectList{ objectLists->getPlayers() };
+        pushObjectList(lua, GObjectList{ context.mObjectLists->getActorsInScene() });
+        lua_setfield(lua, -2, "activeActors");
+        pushObjectList(lua, GObjectList{ context.mObjectLists->getPlayers() });
+        lua_setfield(lua, -2, "players");
 
-        api["getObjectsInRange"] = [](const glm::vec3& position, Misc::FiniteFloat range) -> GObjectList {
+        Native::bind(lua, "getObjectsInRange", [](const glm::vec3& position, Misc::FiniteFloat range) -> GObjectList {
             std::vector<MWWorld::Ptr> objects;
             MWBase::Environment::get().getMechanicsManager()->getObjectsInRange(
                 Misc::Convert::toOsg(position), range, objects);
@@ -179,128 +208,62 @@ namespace MWLua
             for (const auto& object : objects)
                 objList.mIds->push_back(getId(object));
             return objList;
-        };
-        api["createObject"] = [lua = context.mLua](std::string_view recordId, sol::optional<int> count) -> GObject {
-            checkGameInitialized(lua);
-            MWWorld::ManualRef mref(*MWBase::Environment::get().getESMStore(), ESM::RefId::deserializeText(recordId));
-            const MWWorld::Ptr& ptr = mref.getPtr();
-            ptr.getRefData().disable();
-            MWWorld::CellStore& cell = MWBase::Environment::get().getWorldModel()->getDraftCell();
-            MWWorld::Ptr newPtr = ptr.getClass().copyToCell(ptr, cell, count.value_or(1));
-            return GObject(newPtr);
-        };
-        api["getObjectByFormId"] = [](std::string_view formIdStr) -> GObject {
+        });
+        Native::bind(
+            lua, "createObject", [lua = context.mLua](std::string_view recordId, std::optional<int> count) -> GObject {
+                checkGameInitialized(lua);
+                MWWorld::ManualRef mref(
+                    *MWBase::Environment::get().getESMStore(), ESM::RefId::deserializeText(recordId));
+                const MWWorld::Ptr& ptr = mref.getPtr();
+                ptr.getRefData().disable();
+                MWWorld::CellStore& cell = MWBase::Environment::get().getWorldModel()->getDraftCell();
+                MWWorld::Ptr newPtr = ptr.getClass().copyToCell(ptr, cell, count.value_or(1));
+                return GObject(newPtr);
+            });
+        Native::bind(lua, "getObjectByFormId", [](std::string_view formIdStr) -> GObject {
             ESM::RefId refId = ESM::RefId::deserializeText(formIdStr);
             if (!refId.is<ESM::FormId>())
                 throw std::runtime_error("FormId expected, got " + std::string(formIdStr) + "; use core.getFormId");
             return GObject(*refId.getIf<ESM::FormId>());
-        };
-        api["getObjectsByRecordId"]
-            = [](sol::this_state thisState, std::string_view serializedId, std::optional<std::string_view> worldSpace,
-                  std::optional<bool> loadedOnly) -> sol::table {
-            ESM::RefId id = ESM::RefId::deserializeText(serializedId);
-            sol::table objects(thisState, sol::create);
+        });
+        LuaUtil::Binding::setFunction<+[](lua_State* state) -> int {
+            const auto id = ESM::RefId::deserializeText(LuaUtil::Binding::checkString(state, 1));
+            const auto worldSpace = Native::read<std::optional<std::string_view>>(state, 2);
+            const bool searchUnloaded = !Native::read<std::optional<bool>>(state, 3).value_or(false);
+            lua_newtable(state);
             if (id.empty())
-                return objects;
+                return 1;
             ESM::RefId worldSpaceId;
             if (worldSpace)
             {
                 worldSpaceId = ESM::RefId::deserializeText(*worldSpace);
                 if (worldSpaceId.empty())
-                    return objects;
+                    return 1;
             }
-            const bool searchUnloaded = !loadedOnly.value_or(false);
-            std::vector<MWWorld::Ptr> ptrs
-                = MWBase::Environment::get().getWorldModel()->getAll(id, worldSpaceId, searchUnloaded);
-            for (const MWWorld::Ptr& ptr : ptrs)
-                objects.add(GObject(ptr));
-            return objects;
-        };
+            const auto ptrs = MWBase::Environment::get().getWorldModel()->getAll(id, worldSpaceId, searchUnloaded);
+            int index = 1;
+            for (const auto& ptr : ptrs)
+            {
+                pushCachedObject(state, GObject(ptr));
+                lua_rawseti(state, -2, index++);
+            }
+            return 1;
+        }>(lua, "getObjectsByRecordId");
 
-        // Creates a new record in the world database.
-        api["createRecord"] = sol::overload(
-            [lua = context.mLua](const ESM::Activator& activator) -> const ESM::Activator* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(activator);
-            },
-            [lua = context.mLua](const ESM::Armor& armor) -> const ESM::Armor* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(armor);
-            },
-            [lua = context.mLua](const ESM::Clothing& clothing) -> const ESM::Clothing* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(clothing);
-            },
-            [lua = context.mLua](const ESM::CreatureLevList& list) -> const ESM::CreatureLevList* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(list);
-            },
-            [lua = context.mLua](const ESM::Book& book) -> const ESM::Book* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(book);
-            },
-            [lua = context.mLua](const ESM::Enchantment& enchantment) -> const ESM::Enchantment* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(enchantment);
-            },
-            [lua = context.mLua](const ESM::Ingredient& ingred) -> const ESM::Ingredient* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(ingred);
-            },
-            [lua = context.mLua](const ESM::ItemLevList& list) -> const ESM::ItemLevList* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(list);
-            },
-            [lua = context.mLua](const ESM::Miscellaneous& misc) -> const ESM::Miscellaneous* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(misc);
-            },
-            [lua = context.mLua](const ESM::Potion& potion) -> const ESM::Potion* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(potion);
-            },
-            [lua = context.mLua](const ESM::Probe& probe) -> const ESM::Probe* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(probe);
-            },
-            [lua = context.mLua](const ESM::Spell& spell) -> const ESM::Spell* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(spell);
-            },
-            [lua = context.mLua](const ESM::Static& stat) -> const ESM::Static* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(stat);
-            },
-            [lua = context.mLua](const ESM::NPC& npc) -> const ESM::NPC* {
-                checkGameInitialized(lua);
-                if (npc.mId.empty())
-                    return MWBase::Environment::get().getESMStore()->insert(npc);
-                ESM::NPC copy = npc;
-                copy.mId = {};
-                return MWBase::Environment::get().getESMStore()->insert(copy);
-            },
-            [lua = context.mLua](const ESM::Creature& crea) -> const ESM::Creature* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(crea);
-            },
-            [lua = context.mLua](const ESM::Container& cont) -> const ESM::Container* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(cont);
-            },
-            [lua = context.mLua](const ESM::Door& cont) -> const ESM::Door* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(cont);
-            },
-            [lua = context.mLua](const ESM::Weapon& weapon) -> const ESM::Weapon* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(weapon);
-            },
-            [lua = context.mLua](const ESM::Light& light) -> const ESM::Light* {
-                checkGameInitialized(lua);
-                return MWBase::Environment::get().getESMStore()->insert(light);
-            });
+        lua_State* state = lua;
+        lua_pushlightuserdata(state, context.mLua);
+        LuaUtil::Binding::pushFunction<+[](lua_State* lua) -> int {
+            auto* owner = static_cast<LuaUtil::LuaState*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            if (!createRecordFromLua<ESM::Activator, ESM::Armor, ESM::Clothing, ESM::CreatureLevList, ESM::Book,
+                    ESM::Enchantment, ESM::Ingredient, ESM::ItemLevList, ESM::Miscellaneous, ESM::Potion, ESM::Probe,
+                    ESM::Spell, ESM::Static, ESM::NPC, ESM::Creature, ESM::Container, ESM::Door, ESM::Weapon,
+                    ESM::Light>(lua, owner))
+                throw std::runtime_error("Expected a supported record draft");
+            return 1;
+        }>(state, 1);
+        lua_setfield(state, -2, "createRecord");
 
-        api["_runStandardActivationAction"] = [context](const GObject& object, const GObject& actor) {
+        Native::bind(lua, "_runStandardActivationAction", [context](const GObject& object, const GObject& actor) {
             if (!object.ptr().getRefData().activate())
                 return;
             context.mLuaManager->addAction(
@@ -310,8 +273,8 @@ namespace MWLua
                     objPtr.getClass().activate(objPtr, actorPtr)->execute(actorPtr);
                 },
                 "_runStandardActivationAction");
-        };
-        api["_runStandardUseAction"] = [context](const GObject& object, const GObject& actor, bool force) {
+        });
+        Native::bind(lua, "_runStandardUseAction", [context](const GObject& object, const GObject& actor, bool force) {
             context.mLuaManager->addAction(
                 [object, actor, force] {
                     const MWWorld::Ptr& actorPtr = actor.ptr();
@@ -325,10 +288,11 @@ namespace MWLua
                     }
                 },
                 "_runStandardUseAction");
-        };
+        });
 
-        api["vfx"] = initWorldVfxBindings(context);
+        pushWorldVfxBindings(context);
+        lua_setfield(lua, -2, "vfx");
 
-        return LuaUtil::makeReadOnly(api);
+        LuaUtil::wrapReadOnly(lua);
     }
 }

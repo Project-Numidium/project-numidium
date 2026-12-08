@@ -1,6 +1,6 @@
 #include "types.hpp"
 
-#include "usertypeutil.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadbook.hpp>
 #include <components/esm3/loadskil.hpp>
@@ -11,107 +11,74 @@
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Book> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
+            Types::RecordFields<ESM::Book, Writable> record(lua, "ESM3_Book");
+            record.idProperty(false);
 
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Book[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
+            record.template field<&ESM::Book::mName>("name");
+            record.model();
+            record.template field<&ESM::Book::mScript>("mwscript");
+            record.icon();
+            record.template field<&ESM::Book::mText>("text");
+            record.template field<&ESM::Book::mEnchant>("enchant");
+            record.template field<&ESM::Book::mData, &ESM::Book::BKDTstruct::mValue>("value");
+            record.template field<&ESM::Book::mData, &ESM::Book::BKDTstruct::mWeight>("weight");
+            record.template field<&ESM::Book::mData, &ESM::Book::BKDTstruct::mSkillId>("skill");
 
-            Types::addProperty(record, "name", &ESM::Book::mName);
-            Types::addModelProperty(record);
-            Types::addProperty(record, "mwscript", &ESM::Book::mScript);
-            Types::addIconProperty(record);
-            Types::addProperty(record, "text", &ESM::Book::mText);
-            Types::addProperty(record, "enchant", &ESM::Book::mEnchant);
-            Types::addProperty(record, "value", &ESM::Book::mData, &ESM::Book::BKDTstruct::mValue);
-            Types::addProperty(record, "weight", &ESM::Book::mData, &ESM::Book::BKDTstruct::mWeight);
-            Types::addProperty(record, "skill", &ESM::Book::mData, &ESM::Book::BKDTstruct::mSkillId);
-
-            const auto getScroll
-                = [](const T& rec) -> bool { return Types::RecordType<T>::asRecord(rec).mData.mIsScroll; };
-            const auto getEnchant
-                = [](const T& rec) -> float { return Types::RecordType<T>::asRecord(rec).mData.mEnchant * 0.1f; };
-            if constexpr (Types::RecordType<T>::isMutable)
-            {
-                record["isScroll"] = sol::property(
-                    std::move(getScroll), [](T& rec, bool value) { rec.find().mData.mIsScroll = value; });
-                record["enchantCapacity"] = sol::property(std::move(getEnchant), [](T& rec, Misc::FiniteFloat value) {
-                    rec.find().mData.mEnchant = static_cast<int32_t>(std::round(value.mValue * 10));
-                });
-            }
-            else
-            {
-                record["isScroll"] = sol::readonly_property(std::move(getScroll));
-                record["enchantCapacity"] = sol::readonly_property(std::move(getEnchant));
-            }
+            record.template property<[](const ESM::Book& value) { return value.mData.mIsScroll != 0; },
+                [](ESM::Book& value, lua_State* state, int index) {
+                    value.mData.mIsScroll = Types::readField<bool>(state, index);
+                }>("isScroll");
+            record.template property<[](const ESM::Book& value) { return value.mData.mEnchant * 0.1f; },
+                [](ESM::Book& value, lua_State* state, int index) {
+                    value.mData.mEnchant
+                        = static_cast<int32_t>(std::round(Types::readFinite<float>(state, index) * 10));
+                }>("enchantCapacity");
+            record.finish();
         }
     }
 
     // Populates a book struct from a Lua table.
-    ESM::Book tableToBook(const sol::table& rec)
+    ESM::Book tableToBook(lua_State* lua, int index)
     {
-        auto book = Types::initFromTemplate<ESM::Book>(rec);
-        if (rec["name"] != sol::nil)
-            book.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            book.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["icon"] != sol::nil)
-            book.mIcon = rec["icon"].get<std::string_view>();
-        if (rec["text"] != sol::nil)
-            book.mText = rec["text"];
-        if (rec["enchant"] != sol::nil)
-        {
-            std::string_view enchantId = rec["enchant"].get<std::string_view>();
-            book.mEnchant = ESM::RefId::deserializeText(enchantId);
-        }
+        const Types::DraftTable rec(lua, index);
+        auto book = rec.fromTemplate<ESM::Book>();
+        rec.assign("name", book.mName);
+        rec.model(book.mModel);
+        rec.assign("icon", book.mIcon);
+        rec.assign("text", book.mText);
+        rec.assign("enchant", book.mEnchant);
 
-        if (rec["enchantCapacity"] != sol::nil)
-            book.mData.mEnchant
-                = static_cast<int32_t>(std::round(rec["enchantCapacity"].get<Misc::FiniteFloat>() * 10));
-        if (rec["mwscript"] != sol::nil)
-        {
-            std::string_view scriptId = rec["mwscript"].get<std::string_view>();
-            book.mScript = ESM::RefId::deserializeText(scriptId);
-        }
-        if (rec["weight"] != sol::nil)
-            book.mData.mWeight = rec["weight"].get<Misc::FiniteFloat>();
-        if (rec["value"] != sol::nil)
-            book.mData.mValue = rec["value"];
-        if (rec["isScroll"] != sol::nil)
-            book.mData.mIsScroll = rec["isScroll"] ? 1 : 0;
+        rec.withField("enchantCapacity", [&](lua_State* state, int value) {
+            book.mData.mEnchant = static_cast<int32_t>(std::round(Types::readFinite<float>(state, value) * 10));
+        });
+        rec.assign("mwscript", book.mScript);
+        rec.assign("weight", book.mData.mWeight);
+        rec.assign("value", book.mData.mValue);
+        if (const auto value = rec.get<bool>("isScroll"))
+            book.mData.mIsScroll = *value ? 1 : 0;
 
-        if (rec["skill"] != sol::nil)
-            book.mData.mSkillId = ESM::RefId::deserializeText(rec["skill"].get<std::string_view>());
+        rec.assign("skill", book.mData.mSkillId);
 
         return book;
     }
 
-    void addMutableBookType(sol::state_view& lua)
+    void addMutableBookType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Book>>(lua, "ESM3_MutableBook");
+        addUserType<true>(lua);
     }
 
-    void addBookBindings(sol::table book, const Context& context)
+    void addBookBindings(lua_State* lua, const Context&)
     {
-        sol::state_view lua = context.sol();
-        book["createRecordDraft"] = tableToBook;
+        Types::addDraftFunction<tableToBook>(lua);
 
-        addRecordFunctionBinding<ESM::Book>(book, context);
-        addUserType<ESM::Book>(lua, "ESM3_Book");
+        addRecordFunctionBinding<ESM::Book>(lua);
+        addUserType<false>(lua);
     }
 }

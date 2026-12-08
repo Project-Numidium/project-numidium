@@ -1,20 +1,15 @@
 #include "object.hpp"
 
-#include <limits>
+#include "collectionbindings.hpp"
+#include "localscripts.hpp"
+
+#include <array>
+#include <bit>
 
 namespace MWLua
 {
     namespace
     {
-        // Lua number keys use packed doubles.
-        static_assert(std::numeric_limits<double>::digits >= 53);
-
-        constexpr double packId(const ObjectId& id)
-        {
-            return static_cast<double>(
-                static_cast<int64_t>(id.mIndex) + static_cast<int64_t>(id.mContentFile) * (int64_t{ 1 } << 33));
-        }
-
         enum CacheSlot
         {
             LocalObjects,
@@ -40,15 +35,21 @@ namespace MWLua
                 return;
             lua_pop(state, 1);
 
-            sol::table cache = sol::table::create(state);
-            cache[sol::metatable_key] = sol::table::create_with(state, "__mode", "v");
-            sol::state_view(state).registry().raw_set(sol::lightuserdata_value(slotKey(slot)), cache);
-            cache.push();
+            lua_newtable(state);
+            lua_createtable(state, 0, 1);
+            lua_pushliteral(state, "v");
+            lua_setfield(state, -2, "__mode");
+            lua_setmetatable(state, -2);
+            lua_pushlightuserdata(state, slotKey(slot));
+            lua_pushvalue(state, -2);
+            lua_rawset(state, LUA_REGISTRYINDEX);
         }
 
-        void pushKey(lua_State* state, double key)
+        void pushKey(lua_State* state, const ObjectId& key)
         {
-            lua_pushnumber(state, key);
+            static_assert(sizeof(ObjectId) == sizeof(key.mIndex) + sizeof(key.mContentFile));
+            const auto bytes = std::bit_cast<std::array<char, sizeof(ObjectId)>>(key);
+            lua_pushlstring(state, bytes.data(), bytes.size());
         }
 
         // Cell addresses stay unique until cache clearing.
@@ -58,7 +59,7 @@ namespace MWLua
         }
 
         template <class T, class Key>
-        int pushCached(lua_State* state, const T& value, CacheSlot slot, Key key)
+        int pushCached(lua_State* state, const T& value, CacheSlot slot, Key key, const char* type)
         {
             pushCacheTable(state, slot);
             pushKey(state, key);
@@ -69,7 +70,9 @@ namespace MWLua
                 return 1;
             }
             lua_pop(state, 1); // the nil
-            sol::stack::push<sol::detail::as_value_tag<T>>(state, value);
+            luaL_newmetatable(state, type);
+            lua_pop(state, 1);
+            LuaUtil::Binding::pushUserdata(state, type, value);
             pushKey(state, key);
             lua_pushvalue(state, -2);
             lua_rawset(state, -4); // table[key] = object
@@ -80,29 +83,61 @@ namespace MWLua
 
     int pushCachedObject(lua_State* state, const LObject& value)
     {
-        return pushCached(state, value, LocalObjects, packId(value.id()));
+        return pushCached(state, value, LocalObjects, value.id(), localObjectType);
     }
 
     int pushCachedObject(lua_State* state, const GObject& value)
     {
-        return pushCached(state, value, GlobalObjects, packId(value.id()));
+        return pushCached(state, value, GlobalObjects, value.id(), globalObjectType);
     }
 
     int pushCachedObject(lua_State* state, const LCell& value)
     {
-        return pushCached(state, value, LocalCells, value.mStore);
+        return pushCached(state, value, LocalCells, value.mStore, localCellType);
     }
 
     int pushCachedObject(lua_State* state, const GCell& value)
     {
-        return pushCached(state, value, GlobalCells, value.mStore);
+        return pushCached(state, value, GlobalCells, value.mStore, globalCellType);
+    }
+
+    Object* readGameObject(lua_State* lua, int index)
+    {
+        if (auto* value = testUserdata(lua, index, localObjectType))
+            return static_cast<LObject*>(value);
+        if (auto* value = testUserdata(lua, index, globalObjectType))
+            return static_cast<GObject*>(value);
+        if (const auto value = readSelfHandle(lua, index))
+            return *value;
+        return nullptr;
+    }
+
+    std::shared_ptr<SelfObject*> readSelfHandle(lua_State* lua, int index)
+    {
+        if (const auto* value
+            = static_cast<const std::shared_ptr<SelfObject*>*>(testUserdata(lua, index, selfObjectType)))
+            return *value;
+        return {};
+    }
+
+    LCell* readLocalCell(lua_State* lua, int index)
+    {
+        return static_cast<LCell*>(testUserdata(lua, index, localCellType));
+    }
+
+    GCell* readGlobalCell(lua_State* lua, int index)
+    {
+        return static_cast<GCell*>(testUserdata(lua, index, globalCellType));
     }
 
     // Prevent reused cell addresses from aliasing.
     void clearObjectCaches(lua_State* state)
     {
-        sol::table registry = sol::state_view(state).registry();
         for (int slot = 0; slot < SlotCount; ++slot)
-            registry.raw_set(sol::lightuserdata_value(slotKey(static_cast<CacheSlot>(slot))), sol::nil);
+        {
+            lua_pushlightuserdata(state, slotKey(static_cast<CacheSlot>(slot)));
+            lua_pushnil(state);
+            lua_rawset(state, LUA_REGISTRYINDEX);
+        }
     }
 }

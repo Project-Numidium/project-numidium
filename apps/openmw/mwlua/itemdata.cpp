@@ -1,5 +1,7 @@
 #include "itemdata.hpp"
 
+#include "nativefunction.hpp"
+
 #include <components/esm3/loadcrea.hpp>
 #include <components/esm3/loadench.hpp>
 
@@ -36,7 +38,7 @@ namespace MWLua
             {
             }
 
-            sol::object get(const Context& context, std::string_view prop) const
+            StatValue get(std::string_view prop) const
             {
                 if (mObject.isSelfObject())
                 {
@@ -44,10 +46,10 @@ namespace MWLua
                     if (auto value = self->getCachedStat({ &ItemData::setValue, std::monostate{}, prop }))
                         return *value;
                 }
-                return sol::make_object(context.mLua->unsafeState(), getValue(context, prop, mObject.ptr()));
+                return getValue(prop, mObject.ptr());
             }
 
-            void set(const Context& context, std::string_view prop, const sol::object& value) const
+            void set(const Context& context, std::string_view prop, const Native::Value& value) const
             {
                 if (mObject.isGObject())
                     setValue({}, prop, mObject.ptr(), value);
@@ -61,52 +63,50 @@ namespace MWLua
                     throw std::runtime_error("Only global or self scripts can set the value");
             }
 
-            static sol::object getValue(const Context& context, std::string_view prop, const MWWorld::Ptr& ptr)
+            static StatValue getValue(std::string_view prop, const MWWorld::Ptr& ptr)
             {
                 if (prop == "condition")
                 {
                     if (ptr.mRef->getType() == ESM::REC_LIGH)
-                        return sol::make_object(context.mLua->unsafeState(), ptr.getClass().getRemainingUsageTime(ptr));
+                        return ptr.getClass().getRemainingUsageTime(ptr);
                     else if (ptr.getClass().hasItemHealth(ptr))
-                        return sol::make_object(context.mLua->unsafeState(),
-                            ptr.getClass().getItemHealth(ptr) + ptr.getCellRef().getChargeIntRemainder());
+                        return ptr.getClass().getItemHealth(ptr) + ptr.getCellRef().getChargeIntRemainder();
                 }
                 else if (prop == "enchantmentCharge")
                 {
                     const ESM::RefId& enchantmentName = ptr.getClass().getEnchantment(ptr);
 
                     if (enchantmentName.empty())
-                        return sol::lua_nil;
+                        return {};
 
                     float charge = ptr.getCellRef().getEnchantmentCharge();
                     const auto& store = MWBase::Environment::get().getESMStore();
                     const auto* enchantment = store->get<ESM::Enchantment>().find(enchantmentName);
 
                     if (charge == -1) // return the full charge
-                        return sol::make_object(
-                            context.mLua->unsafeState(), MWMechanics::getEnchantmentCharge(*enchantment));
+                        return MWMechanics::getEnchantmentCharge(*enchantment);
 
-                    return sol::make_object(context.mLua->unsafeState(), charge);
+                    return charge;
                 }
                 else if (prop == "soul")
                 {
                     ESM::RefId soul = ptr.getCellRef().getSoul();
                     if (soul.empty())
-                        return sol::lua_nil;
+                        return {};
 
-                    return sol::make_object(context.mLua->unsafeState(), soul.serializeText());
+                    return soul.serializeText();
                 }
 
-                return sol::lua_nil;
+                return {};
             }
 
-            static void setValue(Index i, std::string_view prop, const MWWorld::Ptr& ptr, const sol::object& value)
+            static void setValue(Index i, std::string_view prop, const MWWorld::Ptr& ptr, const Native::Value& value)
             {
                 if (prop == "condition")
                 {
-                    if (value.get_type() == sol::type::number)
+                    if (lua_type(value.lua, value.index) == LUA_TNUMBER)
                     {
-                        float cond = LuaUtil::cast<float>(value);
+                        float cond = value.as<float>();
                         if (ptr.mRef->getType() == ESM::REC_LIGH)
                             ptr.getClass().setRemainingUsageTime(ptr, cond);
                         else if (ptr.getClass().hasItemHealth(ptr))
@@ -117,24 +117,24 @@ namespace MWLua
                         }
                     }
                     else
-                        valueErr(prop, sol::type_name(value.lua_state(), value.get_type()));
+                        valueErr(prop, lua_typename(value.lua, lua_type(value.lua, value.index)));
                 }
                 else if (prop == "enchantmentCharge")
                 {
-                    if (value.get_type() == sol::type::lua_nil)
+                    if (lua_type(value.lua, value.index) == LUA_TNIL)
                         ptr.getCellRef().setEnchantmentCharge(-1);
-                    else if (value.get_type() == sol::type::number)
-                        ptr.getCellRef().setEnchantmentCharge(std::max(0.0f, LuaUtil::cast<float>(value)));
+                    else if (lua_type(value.lua, value.index) == LUA_TNUMBER)
+                        ptr.getCellRef().setEnchantmentCharge(std::max(0.0f, value.as<float>()));
                     else
-                        valueErr(prop, sol::type_name(value.lua_state(), value.get_type()));
+                        valueErr(prop, lua_typename(value.lua, lua_type(value.lua, value.index)));
                 }
                 else if (prop == "soul")
                 {
-                    if (value.get_type() == sol::type::lua_nil)
+                    if (lua_type(value.lua, value.index) == LUA_TNIL)
                         ptr.getCellRef().setSoul(ESM::RefId{});
-                    else if (value.get_type() == sol::type::string)
+                    else if (lua_type(value.lua, value.index) == LUA_TSTRING)
                     {
-                        std::string_view souldId = LuaUtil::cast<std::string_view>(value);
+                        std::string_view souldId = value.as<std::string_view>();
                         ESM::RefId creature = ESM::RefId::deserializeText(souldId);
                         const auto& store = *MWBase::Environment::get().getESMStore();
 
@@ -146,41 +146,33 @@ namespace MWLua
                                 "Cannot use non-existent creature as a soul: " + std::string(souldId));
                     }
                     else
-                        valueErr(prop, sol::type_name(value.lua_state(), value.get_type()));
+                        valueErr(prop, lua_typename(value.lua, lua_type(value.lua, value.index)));
                 }
             }
         };
     }
 }
 
-namespace sol
-{
-    template <>
-    struct is_automagical<MWLua::ItemData> : std::false_type
-    {
-    };
-}
+template <>
+inline constexpr bool MWLua::Native::isUserdata<MWLua::ItemData> = true;
 
 namespace MWLua
 {
-    void addItemDataBindings(sol::table& item, const Context& context)
+    void addItemDataBindings(lua_State* lua, const Context& context)
     {
-        item["itemData"] = [](const sol::object& object) -> sol::optional<ItemData> {
-            ObjectVariant o(object);
+        Native::bind(lua, "itemData", [](Native::Value object) -> std::optional<ItemData> {
+            ObjectVariant o(object.lua, object.index);
             if (o.ptr().getClass().isItem(o.ptr()) || o.ptr().mRef->getType() == ESM::REC_LIGH)
                 return ItemData(o);
             return {};
-        };
-
-        sol::usertype<ItemData> itemData = context.sol().new_usertype<ItemData>("ItemData");
-        itemData[sol::meta_function::new_index] = [](const ItemData& stat, const sol::variadic_args args) {
-            throw std::runtime_error("Unknown ItemData property '" + args.get<std::string>() + "'");
-        };
-
+        });
+        Native::Properties<ItemData> binding(lua);
         for (std::string_view prop : properties)
         {
-            itemData[prop] = sol::property([context, prop](const ItemData& stat) { return stat.get(context, prop); },
-                [context, prop](const ItemData& stat, const sol::object& value) { stat.set(context, prop, value); });
+            binding.add(
+                prop, [prop](const ItemData& stat) { return stat.get(prop); },
+                [context, prop](const ItemData& stat, Native::Value value) { stat.set(context, prop, value); });
         }
+        binding.finish();
     }
 }

@@ -5,8 +5,6 @@
 
 #include <components/debug/debuglog.hpp>
 
-#include "luastate.hpp"
-
 namespace LuaUtil
 {
     namespace InputAction
@@ -92,23 +90,70 @@ namespace LuaUtil
             return validTree;
         }
 
+        Value captureValue(lua_State* lua, int index)
+        {
+            if (lua_isnoneornil(lua, index))
+                return {};
+            return std::make_shared<Binding::RegistryRef>(lua, index);
+        }
+
+        void pushValue(lua_State* lua, const Value& value)
+        {
+            if (value)
+                value->push(lua);
+            else
+                lua_pushnil(lua);
+        }
+
         namespace
         {
-            bool validateActionValue(sol::object value, Type type)
+            bool validateActionValue(const Value& value, Type type)
             {
+                if (!value)
+                    return false;
+                lua_State* lua = value->state();
+                LuaUtil::Binding::StackGuard stack(lua);
+                value->push(lua);
                 switch (type)
                 {
                     case Type::Boolean:
-                        return value.get_type() == sol::type::boolean;
+                        return lua_isboolean(lua, -1);
                     case Type::Number:
-                        return value.get_type() == sol::type::number;
+                        return lua_type(lua, -1) == LUA_TNUMBER;
                     case Type::Range:
-                        if (value.get_type() != sol::type::number)
+                    {
+                        if (lua_type(lua, -1) != LUA_TNUMBER)
                             return false;
-                        double d = value.as<double>();
-                        return 0.0 <= d && d <= 1.0;
+                        const auto number = lua_tonumber(lua, -1);
+                        return number >= 0 && number <= 1;
+                    }
                 }
                 throw std::invalid_argument("Unknown action type");
+            }
+
+            std::string describe(const Value& value)
+            {
+                if (!value)
+                    return "nil";
+                lua_State* lua = value->state();
+                LuaUtil::Binding::StackGuard stack(lua);
+                value->push(lua);
+                if (lua_isboolean(lua, -1))
+                    return lua_toboolean(lua, -1) ? "true" : "false";
+                if (const char* text = lua_tostring(lua, -1))
+                    return text;
+                return lua_typename(lua, lua_type(lua, -1));
+            }
+
+            bool equal(const Value& first, const Value& second)
+            {
+                if (!first || !second)
+                    return first == second;
+                lua_State* lua = first->state();
+                LuaUtil::Binding::StackGuard stack(lua);
+                first->push(lua);
+                second->push(lua);
+                return lua_equal(lua, -2, -1);
             }
         }
 
@@ -121,8 +166,8 @@ namespace LuaUtil
             if (info.mL10n.empty())
                 throw std::domain_error("Localization context can't be empty");
             if (!validateActionValue(info.mDefaultValue, info.mType))
-                throw std::logic_error("Invalid value: \"" + LuaUtil::toString(info.mDefaultValue) + "\" for action \""
-                    + info.mKey + "\"");
+                throw std::logic_error(
+                    "Invalid value: \"" + describe(info.mDefaultValue) + "\" for action \"" + info.mKey + "\"");
             Id id = mBindingTree.insert();
             mKeys.push_back(info.mKey);
             mIds[std::string(info.mKey)] = id;
@@ -176,7 +221,7 @@ namespace LuaUtil
             return validEdge;
         }
 
-        sol::object Registry::valueOfType(std::string_view key, Type type)
+        Value Registry::valueOfType(std::string_view key, Type type)
         {
             Id id = safeIdByKey(key);
             Info info = mInfo[id];
@@ -196,52 +241,56 @@ namespace LuaUtil
 
         void Registry::update(double dt)
         {
-            std::vector<sol::object> dependencyValues;
-            mBindingTree.traverse([this, &dependencyValues, dt](Id node) {
-                sol::main_object newValue = mValues[node];
-                std::vector<Binding>& bindings = mBindings[node];
-                bindings.erase(std::remove_if(bindings.begin(), bindings.end(),
-                                   [&](const Binding& binding) {
-                                       if (!binding.mCallback.isValid())
-                                           return true;
-
-                                       dependencyValues.clear();
-                                       for (Id parent : binding.mDependencies)
-                                           dependencyValues.push_back(mValues[parent]);
-                                       try
-                                       {
-                                           newValue = sol::main_object(
-                                               binding.mCallback.call(dt, newValue, sol::as_args(dependencyValues)));
-                                       }
-                                       catch (std::exception& e)
-                                       {
-                                           if (!validateActionValue(newValue, mInfo[node].mType))
-                                               Log(Debug::Error)
-                                                   << "Error due to invalid value of action \"" << mKeys[node]
-                                                   << "\"(\"" << LuaUtil::toString(newValue) << "\"): " << e.what();
-                                           else
-                                               Log(Debug::Error) << "Error in callback: " << e.what();
-                                       }
-                                       return false;
-                                   }),
-                    bindings.end());
+            mBindingTree.traverse([this, dt](Id node) {
+                auto newValue = mValues[node];
+                std::erase_if(mBindings[node], [&](const Binding& binding) {
+                    if (!binding.mCallback.isValid())
+                        return true;
+                    lua_State* lua = binding.mCallback.state();
+                    LuaUtil::Binding::StackGuard stack(lua);
+                    try
+                    {
+                        if (!lua_checkstack(lua, static_cast<int>(binding.mDependencies.size()) + 8))
+                            throw std::runtime_error("Could not allocate Lua stack for input action");
+                        lua_pushnumber(lua, dt);
+                        pushValue(lua, newValue);
+                        for (Id parent : binding.mDependencies)
+                            pushValue(lua, mValues[parent]);
+                        binding.mCallback.invoke(lua, static_cast<int>(binding.mDependencies.size()) + 2);
+                        newValue = captureValue(lua, -1);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        if (!validateActionValue(newValue, mInfo[node].mType))
+                            Log(Debug::Error) << "Error due to invalid value of action \"" << mKeys[node] << "\"(\""
+                                              << describe(newValue) << "\"): " << e.what();
+                        else
+                            Log(Debug::Error) << "Error in callback: " << e.what();
+                    }
+                    return false;
+                });
 
                 if (!validateActionValue(newValue, mInfo[node].mType))
-                    Log(Debug::Error) << "Invalid value of action \"" << mKeys[node]
-                                      << "\": " << LuaUtil::toString(newValue);
-                if (mValues[node] != newValue)
-                {
-                    mValues[node] = sol::object(newValue);
-                    std::vector<LuaUtil::Callback>& handlers = mHandlers[node];
-                    handlers.erase(std::remove_if(handlers.begin(), handlers.end(),
-                                       [&](const LuaUtil::Callback& handler) {
-                                           if (!handler.isValid())
-                                               return true;
-                                           handler.tryCall(newValue);
-                                           return false;
-                                       }),
-                        handlers.end());
-                }
+                    Log(Debug::Error) << "Invalid value of action \"" << mKeys[node] << "\": " << describe(newValue);
+                if (equal(mValues[node], newValue))
+                    return;
+                mValues[node] = newValue;
+                std::erase_if(mHandlers[node], [&](const Callback& handler) {
+                    if (!handler.isValid())
+                        return true;
+                    lua_State* lua = handler.state();
+                    LuaUtil::Binding::StackGuard stack(lua);
+                    try
+                    {
+                        pushValue(lua, newValue);
+                        handler.invoke(lua, 1);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        Log(Debug::Error) << "Error in callback: " << e.what();
+                    }
+                    return false;
+                });
             });
         }
 
@@ -315,7 +364,16 @@ namespace LuaUtil
                                [&](const LuaUtil::Callback& handler) {
                                    if (!handler.isValid())
                                        return true;
-                                   handler.tryCall();
+                                   lua_State* lua = handler.state();
+                                   LuaUtil::Binding::StackGuard stack(lua);
+                                   try
+                                   {
+                                       handler.invoke(lua, 0);
+                                   }
+                                   catch (const std::exception& e)
+                                   {
+                                       Log(Debug::Error) << "Error in callback: " << e.what();
+                                   }
                                    return false;
                                }),
                 handlers.end());

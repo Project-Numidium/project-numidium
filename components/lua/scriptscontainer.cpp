@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "readonly.hpp"
 #include "scripttracker.hpp"
 #include "util.hpp"
 
@@ -43,10 +44,7 @@ namespace LuaUtil
         if (load)
         {
             LoadedData& data = mData.emplace<LoadedData>();
-            mLua.protectedCall([&](LuaView& view) {
-                data.mPublicInterfaces = sol::table(view.sol(), sol::create);
-                addPackage("openmw.interfaces", makeReadOnly(data.mPublicInterfaces));
-            });
+            mLua.protectedStackCall([&](lua_State* lua) { initInterfaces(lua, data); });
         }
     }
 
@@ -55,41 +53,58 @@ namespace LuaUtil
         Log(Debug::Error) << mNamePrefix << "[" << scriptPath(scriptId) << "] " << msg << ": " << e.what();
     }
 
-    void ScriptsContainer::addPackage(std::string packageName, sol::main_object package)
+    void ScriptsContainer::addPackage(std::string packageName, lua_State* lua, int index)
     {
-        if (!package.is<sol::userdata>())
+        if (lua_type(lua, index) != LUA_TUSERDATA)
             throw std::logic_error("Expected package to be read-only: " + packageName);
-        mAPI.insert_or_assign(std::move(packageName), std::move(package));
+        mAPI.insert_or_assign(std::move(packageName), Binding::RegistryRef(lua, index));
+    }
+
+    void ScriptsContainer::addPackage(std::string packageName, const Binding::RegistryRef& package)
+    {
+        auto* lua = mLua.unsafeState();
+        Binding::StackGuard guard(lua);
+        package.push(lua);
+        addPackage(std::move(packageName), lua, -1);
+    }
+
+    void ScriptsContainer::initInterfaces(lua_State* lua, LoadedData& data)
+    {
+        lua_newtable(lua);
+        data.mPublicInterfaces = Binding::RegistryRef(lua, -1);
+        wrapReadOnly(lua);
+        addPackage("openmw.interfaces", lua, -1);
+        lua_pop(lua, 1);
     }
 
     bool ScriptsContainer::addCustomScript(int scriptId, std::string_view initData)
     {
         assert(mLua.getConfiguration().isCustomScript(scriptId));
         bool ok = false;
-        mLua.protectedCall([&](LuaView& view) {
-            std::optional<sol::function> onInit, onLoad;
-            ok = addScript(view, scriptId, onInit, onLoad);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            Binding::RegistryRef onInit, onLoad;
+            ok = addScript(lua, scriptId, onInit, onLoad);
             if (ok && onInit)
-                callOnInit(view, scriptId, *onInit, initData);
+                callOnInit(lua, scriptId, onInit, initData);
         });
         return ok;
     }
 
     void ScriptsContainer::addAutoStartedScripts()
     {
-        mLua.protectedCall([&](LuaView& view) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             for (const auto& [scriptId, data] : mAutoStartScripts)
             {
-                std::optional<sol::function> onInit, onLoad;
-                bool ok = addScript(view, scriptId, onInit, onLoad);
+                Binding::RegistryRef onInit, onLoad;
+                bool ok = addScript(lua, scriptId, onInit, onLoad);
                 if (ok && onInit)
-                    callOnInit(view, scriptId, *onInit, data);
+                    callOnInit(lua, scriptId, onInit, data);
             }
         });
     }
 
     bool ScriptsContainer::addScript(
-        LuaView& view, int scriptId, std::optional<sol::function>& onInit, std::optional<sol::function>& onLoad)
+        lua_State* lua, int scriptId, Binding::RegistryRef& onInit, Binding::RegistryRef& onLoad)
     {
         assert(scriptId >= 0 && scriptId < static_cast<int>(mLua.getConfiguration().size()));
         if (hasScript(scriptId))
@@ -106,9 +121,12 @@ namespace LuaUtil
         debugName.push_back(']');
 
         Script& script = data.mScripts[scriptId];
-        script.mHiddenData = view.newTable();
-        script.mHiddenData[sScriptIdKey] = ScriptId{ this, scriptId };
-        script.mHiddenData[sScriptDebugNameKey] = debugName;
+        lua_newtable(lua);
+        setScriptId(lua, -1, ScriptId{ this, scriptId });
+        Binding::pushString(lua, debugName);
+        lua_setfield(lua, -2, sScriptDebugNameKey.data());
+        script.mHiddenData = Binding::RegistryRef(lua, -1);
+        lua_pop(lua, 1);
         script.mPath = path;
         script.mStats.mAvgInstructionCount = 0;
 
@@ -121,32 +139,53 @@ namespace LuaUtil
         else
             script.mStats.mMemoryUsage = 0;
 
+        const int top = lua_gettop(lua);
         try
         {
-            sol::object scriptOutput = mLua.runInNewSandbox(path, debugName, mAPI, script.mHiddenData);
-            if (scriptOutput == sol::nil)
-                return true;
-            sol::object engineHandlers = sol::nil, eventHandlers = sol::nil;
-            for (const auto& [key, value] : cast<sol::table>(scriptOutput))
+            mLua.pushSandboxResult(path, debugName, mAPI, script.mHiddenData);
+            if (lua_isnil(lua, -1))
             {
-                std::string_view sectionName = cast<std::string_view>(key);
+                lua_pop(lua, 1);
+                return true;
+            }
+            if (lua_type(lua, -1) != LUA_TTABLE)
+                throw std::runtime_error("A script must return a table");
+            Binding::RegistryRef engineHandlers, eventHandlers;
+            lua_pushnil(lua);
+            while (lua_next(lua, top + 1))
+            {
+                const auto sectionName = Binding::checkString(lua, -2);
                 if (sectionName == ENGINE_HANDLERS)
-                    engineHandlers = value;
+                    engineHandlers = Binding::RegistryRef(lua, -1);
                 else if (sectionName == EVENT_HANDLERS)
-                    eventHandlers = value;
+                    eventHandlers = Binding::RegistryRef(lua, -1);
                 else if (sectionName == INTERFACE_NAME)
-                    script.mInterfaceName = cast<std::string>(value);
+                    script.mInterfaceName = Binding::checkString(lua, -1);
                 else if (sectionName == INTERFACE)
-                    script.mInterface = cast<sol::table>(value);
+                {
+                    if (lua_type(lua, -1) == LUA_TTABLE)
+                        wrapReadOnly(lua);
+                    else if (lua_type(lua, -1) != LUA_TUSERDATA)
+                        throw std::runtime_error("Expected a script interface table");
+                    script.mInterface = Binding::RegistryRef(lua, -1);
+                }
                 else
                     Log(Debug::Error) << "Not supported section '" << sectionName << "' in " << debugName;
+                lua_pop(lua, 1);
             }
-            if (engineHandlers != sol::nil)
+            lua_pop(lua, 1);
+            if (engineHandlers)
             {
-                for (const auto& [key, handler] : cast<sol::table>(engineHandlers))
+                engineHandlers.push(lua);
+                if (lua_type(lua, -1) != LUA_TTABLE)
+                    throw std::runtime_error("Expected a table of engine handlers");
+                lua_pushnil(lua);
+                while (lua_next(lua, top + 1))
                 {
-                    std::string_view handlerName = cast<std::string_view>(key);
-                    sol::function fn = cast<sol::function>(handler);
+                    const auto handlerName = Binding::checkString(lua, -2);
+                    if (lua_type(lua, -1) != LUA_TFUNCTION)
+                        throw std::runtime_error("Expected an engine handler function");
+                    Binding::RegistryRef fn(lua, -1);
                     if (handlerName == HANDLER_INIT)
                         onInit = std::move(fn);
                     else if (handlerName == HANDLER_LOAD)
@@ -163,36 +202,48 @@ namespace LuaUtil
                         else
                             insertHandler(it->second->mList, scriptId, std::move(fn));
                     }
+                    lua_pop(lua, 1);
                 }
+                lua_pop(lua, 1);
             }
-            if (eventHandlers != sol::nil)
+            if (eventHandlers)
             {
-                for (const auto& [key, fn] : cast<sol::table>(eventHandlers))
+                eventHandlers.push(lua);
+                if (lua_type(lua, -1) != LUA_TTABLE)
+                    throw std::runtime_error("Expected a table of event handlers");
+                lua_pushnil(lua);
+                while (lua_next(lua, top + 1))
                 {
-                    std::string_view eventName = cast<std::string_view>(key);
+                    const auto eventName = Binding::checkString(lua, -2);
+                    if (lua_type(lua, -1) != LUA_TFUNCTION)
+                        throw std::runtime_error("Expected an event handler function");
                     auto it = data.mEventHandlers.find(eventName);
                     if (it == data.mEventHandlers.end())
                         it = data.mEventHandlers.emplace(std::string(eventName), EventHandlerList()).first;
-                    insertHandler(it->second, scriptId, cast<sol::function>(fn));
+                    insertHandler(it->second, scriptId, Binding::RegistryRef(lua, -1));
+                    lua_pop(lua, 1);
                 }
+                lua_pop(lua, 1);
             }
 
-            if (script.mInterfaceName.empty() == script.mInterface.has_value())
+            if (script.mInterfaceName.empty() == static_cast<bool>(script.mInterface))
             {
                 Log(Debug::Error) << debugName << ": 'interfaceName' should always be used together with 'interface'";
                 script.mInterfaceName.clear();
-                script.mInterface = sol::nil;
+                script.mInterface = {};
             }
             else if (script.mInterface)
-            {
-                script.mInterface = makeReadOnly(*script.mInterface);
                 insertInterface(scriptId, script);
-            }
 
             return true;
         }
         catch (std::exception& e)
         {
+            lua_settop(lua, top);
+            for (auto& [_, handlers] : mEngineHandlers)
+                removeHandler(handlers->mList, scriptId);
+            for (auto& [_, handlers] : data.mEventHandlers)
+                removeHandler(handlers, scriptId);
             auto iter = data.mScripts.find(scriptId);
             mRemovedScriptsMemoryUsage[scriptId] = iter->second.mStats.mMemoryUsage;
             data.mScripts.erase(iter);
@@ -262,29 +313,11 @@ namespace LuaUtil
             }
         }
         if (prev && script.mOnOverride)
-        {
-            try
-            {
-                LuaUtil::call({ this, scriptId }, *script.mOnOverride, *prev->mInterface);
-            }
-            catch (std::exception& e)
-            {
-                printError(scriptId, "onInterfaceOverride failed", e);
-            }
-        }
+            callOverride(scriptId, script.mOnOverride, &prev->mInterface);
         if (next && next->mOnOverride)
-        {
-            try
-            {
-                LuaUtil::call({ this, nextId }, *next->mOnOverride, *script.mInterface);
-            }
-            catch (std::exception& e)
-            {
-                printError(nextId, "onInterfaceOverride failed", e);
-            }
-        }
+            callOverride(nextId, next->mOnOverride, &script.mInterface);
         if (next == nullptr)
-            data.mPublicInterfaces[script.mInterfaceName] = *script.mInterface;
+            setPublicInterface(data, script.mInterfaceName, &script.mInterface);
     }
 
     void ScriptsContainer::removeInterface(int scriptId, const Script& script)
@@ -310,27 +343,48 @@ namespace LuaUtil
         if (next)
         {
             if (next->mOnOverride)
-            {
-                sol::main_object prevInterface = sol::nil;
-                if (prev)
-                    prevInterface = *prev->mInterface;
-                try
-                {
-                    LuaUtil::call({ this, nextId }, *next->mOnOverride, prevInterface);
-                }
-                catch (std::exception& e)
-                {
-                    printError(nextId, "onInterfaceOverride failed", e);
-                }
-            }
+                callOverride(nextId, next->mOnOverride, prev ? &prev->mInterface : nullptr);
         }
-        else if (prev)
-            data.mPublicInterfaces[script.mInterfaceName] = *prev->mInterface;
         else
-            data.mPublicInterfaces[script.mInterfaceName] = sol::nil;
+            setPublicInterface(data, script.mInterfaceName, prev ? &prev->mInterface : nullptr);
     }
 
-    void ScriptsContainer::insertHandler(std::vector<Handler>& list, int scriptId, sol::function fn)
+    void ScriptsContainer::callOverride(
+        int scriptId, const Binding::RegistryRef& handler, const Binding::RegistryRef* interface)
+    {
+        lua_State* lua = mLua.unsafeState();
+        const int top = lua_gettop(lua);
+        try
+        {
+            handler.push(lua);
+            if (interface)
+                interface->push(lua);
+            else
+                lua_pushnil(lua);
+            LuaState::callScript({ this, scriptId }, lua, 1, 0);
+        }
+        catch (const std::exception& e)
+        {
+            lua_settop(lua, top);
+            printError(scriptId, "onInterfaceOverride failed", e);
+        }
+    }
+
+    void ScriptsContainer::setPublicInterface(
+        LoadedData& data, std::string_view name, const Binding::RegistryRef* interface)
+    {
+        lua_State* lua = mLua.unsafeState();
+        data.mPublicInterfaces.push(lua);
+        Binding::pushString(lua, name);
+        if (interface)
+            interface->push(lua);
+        else
+            lua_pushnil(lua);
+        lua_rawset(lua, -3);
+        lua_pop(lua, 1);
+    }
+
+    void ScriptsContainer::insertHandler(std::vector<Handler>& list, int scriptId, Binding::RegistryRef fn)
     {
         size_t pos = list.size();
         list.emplace_back();
@@ -356,25 +410,29 @@ namespace LuaUtil
         auto it = data.mEventHandlers.find(eventName);
         if (it == data.mEventHandlers.end())
             return;
-        mLua.protectedCall([&](LuaView& view) {
-            sol::object object;
+        mLua.protectedStackCall([&](lua_State* lua) {
             try
             {
-                object = LuaUtil::deserialize(view.sol(), eventData, mSerializer);
+                LuaUtil::pushDeserialized(lua, eventData, mSerializer);
             }
             catch (std::exception& e)
             {
                 Log(Debug::Error) << mNamePrefix << " can not parse eventData for '" << eventName << "': " << e.what();
                 return;
             }
+            const int argument = lua_gettop(lua);
             EventHandlerList& list = it->second;
             for (size_t i = list.size(); i > 0; --i)
             {
                 const Handler& h = list[i - 1];
                 try
                 {
-                    sol::object res = LuaUtil::call({ this, h.mScriptId }, h.mFn, object);
-                    if (res.is<bool>() && !res.as<bool>())
+                    h.mFn.push(lua);
+                    lua_pushvalue(lua, argument);
+                    LuaState::callScript({ this, h.mScriptId }, lua, 1, 1);
+                    const bool stop = lua_type(lua, -1) == LUA_TBOOLEAN && !lua_toboolean(lua, -1);
+                    lua_pop(lua, 1);
+                    if (stop)
                         break; // Skip other handlers if 'false' was returned.
                 }
                 catch (std::exception& e)
@@ -392,14 +450,19 @@ namespace LuaUtil
             mEngineHandlers[h->mName] = h;
     }
 
-    void ScriptsContainer::callOnInit(LuaView& view, int scriptId, const sol::function& onInit, std::string_view data)
+    void ScriptsContainer::callOnInit(
+        lua_State* lua, int scriptId, const Binding::RegistryRef& onInit, std::string_view data)
     {
+        const int top = lua_gettop(lua);
         try
         {
-            LuaUtil::call({ this, scriptId }, onInit, deserialize(view.sol(), data, mSerializer));
+            onInit.push(lua);
+            pushDeserialized(lua, data, mSerializer);
+            LuaState::callScript({ this, scriptId }, lua, 1, 0);
         }
         catch (std::exception& e)
         {
+            lua_settop(lua, top);
             printError(scriptId, "onInit failed", e);
         }
     }
@@ -411,10 +474,10 @@ namespace LuaUtil
             data.mScripts = unloadedData->mScripts;
             return;
         }
-        mLua.protectedCall([&](LuaView& view) { save(view, data); });
+        mLua.protectedStackCall([&](lua_State* lua) { save(lua, data); });
     }
 
-    void ScriptsContainer::save(LuaView&, ESM::LuaScripts& data)
+    void ScriptsContainer::save(lua_State* lua, ESM::LuaScripts& data)
     {
         if (const UnloadedData* unloadedData = std::get_if<UnloadedData>(&mData))
         {
@@ -449,13 +512,17 @@ namespace LuaUtil
             savedScript.mScriptId = scriptId;
             if (script.mOnSave)
             {
+                const int top = lua_gettop(lua);
                 try
                 {
-                    sol::object state = LuaUtil::call({ this, scriptId }, *script.mOnSave);
-                    savedScript.mData = serialize(state, mSerializer);
+                    script.mOnSave.push(lua);
+                    LuaState::callScript({ this, scriptId }, lua, 0, 1);
+                    savedScript.mData = serialize(lua, -1, mSerializer);
+                    lua_pop(lua, 1);
                 }
                 catch (std::exception& e)
                 {
+                    lua_settop(lua, top);
                     printError(scriptId, "onSave failed", e);
                 }
             }
@@ -492,8 +559,8 @@ namespace LuaUtil
                                     << "]; this script is not allowed here";
         }
 
-        mLua.protectedCall([&](LuaView& view) {
-            UnloadedData& container = ensureUnloaded(view);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            UnloadedData& container = ensureUnloaded(lua);
 
             for (const auto& [scriptId, scriptInfo] : scripts)
             {
@@ -503,30 +570,36 @@ namespace LuaUtil
                 script.mScriptId = scriptId;
                 if (!script.mData.empty())
                 {
+                    const int top = lua_gettop(lua);
                     try
                     {
-                        sol::object state = deserialize(view.sol(), script.mData, mSavedDataDeserializer);
-                        script.mData = serialize(state, mSerializer);
+                        pushDeserialized(lua, script.mData, mSavedDataDeserializer);
+                        script.mData = serialize(lua, -1, mSerializer);
+                        lua_pop(lua, 1);
                     }
                     catch (std::exception& e)
                     {
+                        lua_settop(lua, top);
                         printError(scriptId, "onLoad failed", e);
                         script.mData.clear();
                     }
                 }
                 for (auto it = script.mTimers.begin(); it != script.mTimers.end();)
                 {
+                    const int top = lua_gettop(lua);
                     try
                     {
-                        sol::object arg = deserialize(view.sol(), it->mCallbackArgument, mSavedDataDeserializer);
+                        pushDeserialized(lua, it->mCallbackArgument, mSavedDataDeserializer);
                         // It is important if the order of content files was changed. The deserialize-serialize
                         // procedure updates refnums, so timer.mSerializedArg may be not equal to
                         // savedTimer.mCallbackArgument.
-                        it->mCallbackArgument = serialize(arg, mSerializer);
+                        it->mCallbackArgument = serialize(lua, -1, mSerializer);
+                        lua_pop(lua, 1);
                         ++it;
                     }
                     catch (std::exception& e)
                     {
+                        lua_settop(lua, top);
                         printError(scriptId, "can not load timer", e);
                         it = script.mTimers.erase(it);
                     }
@@ -558,33 +631,35 @@ namespace LuaUtil
                 scripts[s.mScriptId] = { cfg[s.mScriptId].mInitializationData, &s };
         }
 
-        mLua.protectedCall([&](LuaView& view) {
-            data.mPublicInterfaces = sol::table(view.sol(), sol::create);
-            addPackage("openmw.interfaces", makeReadOnly(data.mPublicInterfaces));
+        mLua.protectedStackCall([&](lua_State* lua) {
+            initInterfaces(lua, data);
 
             const double currentRealTime = getRealTime();
 
             for (const auto& [scriptId, scriptInfo] : scripts)
             {
-                std::optional<sol::function> onInit, onLoad;
-                if (!addScript(view, scriptId, onInit, onLoad))
+                Binding::RegistryRef onInit, onLoad;
+                if (!addScript(lua, scriptId, onInit, onLoad))
                     continue;
                 if (scriptInfo.mSavedData == nullptr)
                 {
                     if (onInit)
-                        callOnInit(view, scriptId, *onInit, scriptInfo.mInitData);
+                        callOnInit(lua, scriptId, onInit, scriptInfo.mInitData);
                     continue;
                 }
                 if (onLoad)
                 {
+                    const int top = lua_gettop(lua);
                     try
                     {
-                        sol::object state = deserialize(view.sol(), scriptInfo.mSavedData->mData, mSerializer);
-                        sol::object initializationData = deserialize(view.sol(), scriptInfo.mInitData, mSerializer);
-                        LuaUtil::call({ this, scriptId }, *onLoad, state, initializationData);
+                        onLoad.push(lua);
+                        pushDeserialized(lua, scriptInfo.mSavedData->mData, mSerializer);
+                        pushDeserialized(lua, scriptInfo.mInitData, mSerializer);
+                        LuaState::callScript({ this, scriptId }, lua, 2, 0);
                     }
                     catch (std::exception& e)
                     {
+                        lua_settop(lua, top);
                         printError(scriptId, "onLoad failed", e);
                     }
                 }
@@ -597,14 +672,16 @@ namespace LuaUtil
                     timer.mTime = savedTimer.mType == TimerType::REAL_TIME ? (currentRealTime + savedTimer.mTime)
                                                                            : savedTimer.mTime;
 
+                    const int top = lua_gettop(lua);
                     try
                     {
-                        timer.mArg
-                            = sol::main_object(deserialize(view.sol(), savedTimer.mCallbackArgument, mSerializer));
+                        pushDeserialized(lua, savedTimer.mCallbackArgument, mSerializer);
+                        timer.mArg = Binding::RegistryRef(lua, -1);
                         // It is important if the order of content files was changed. The deserialize-serialize
                         // procedure updates refnums, so timer.mSerializedArg may be not equal to
                         // savedTimer.mCallbackArgument.
-                        timer.mSerializedArg = serialize(timer.mArg, mSerializer);
+                        timer.mSerializedArg = serialize(lua, -1, mSerializer);
+                        lua_pop(lua, 1);
 
                         if (savedTimer.mType == TimerType::GAME_TIME)
                             data.mGameTimersQueue.push_back(std::move(timer));
@@ -615,6 +692,7 @@ namespace LuaUtil
                     }
                     catch (std::exception& e)
                     {
+                        lua_settop(lua, top);
                         printError(scriptId, "can not load timer", e);
                     }
                 }
@@ -631,12 +709,12 @@ namespace LuaUtil
         return data;
     }
 
-    ScriptsContainer::UnloadedData& ScriptsContainer::ensureUnloaded(LuaView& view)
+    ScriptsContainer::UnloadedData& ScriptsContainer::ensureUnloaded(lua_State* lua)
     {
         if (UnloadedData* data = std::get_if<UnloadedData>(&mData))
             return *data;
         UnloadedData data;
-        save(view, data);
+        save(lua, data);
         mAPI.erase("openmw.interfaces");
         UnloadedData& out = mData.emplace<UnloadedData>(std::move(data));
         for (auto& [_, handlers] : mEngineHandlers)
@@ -675,7 +753,17 @@ namespace LuaUtil
                     variant.mSimulationTimersQueue.clear();
                     variant.mGameTimersQueue.clear();
                     variant.mRealTimeTimersQueue.clear();
-                    variant.mPublicInterfaces.clear();
+                    lua_State* lua = mLua.unsafeState();
+                    variant.mPublicInterfaces.push(lua);
+                    lua_pushnil(lua);
+                    while (lua_next(lua, -2))
+                    {
+                        lua_pop(lua, 1);
+                        lua_pushvalue(lua, -1);
+                        lua_pushnil(lua);
+                        lua_rawset(lua, -4);
+                    }
+                    lua_pop(lua, 1);
                 }
             },
             mData);
@@ -691,7 +779,7 @@ namespace LuaUtil
     }
 
     void ScriptsContainer::registerTimerCallback(
-        int scriptId, std::string_view callbackName, sol::main_protected_function callback)
+        int scriptId, std::string_view callbackName, Binding::RegistryRef callback)
     {
         getScript(scriptId).mRegisteredCallbacks.emplace(std::string(callbackName), std::move(callback));
     }
@@ -703,15 +791,15 @@ namespace LuaUtil
     }
 
     void ScriptsContainer::setupSerializableTimer(
-        TimerType type, double time, int scriptId, std::string_view callbackName, sol::main_object callbackArg)
+        TimerType type, double time, int scriptId, std::string_view callbackName, lua_State* lua, int index)
     {
         Timer t;
         t.mCallback = std::string(callbackName);
         t.mScriptId = scriptId;
         t.mSerializable = true;
         t.mTime = time;
-        t.mArg = std::move(callbackArg);
-        t.mSerializedArg = serialize(t.mArg, mSerializer);
+        t.mArg = Binding::RegistryRef(lua, index);
+        t.mSerializedArg = serialize(lua, index, mSerializer);
         LoadedData& data = ensureLoaded();
 
         if (type == TimerType::REAL_TIME)
@@ -721,8 +809,7 @@ namespace LuaUtil
                 type == TimerType::GAME_TIME ? data.mGameTimersQueue : data.mSimulationTimersQueue, std::move(t));
     }
 
-    void ScriptsContainer::setupUnsavableTimer(
-        TimerType type, double time, int scriptId, sol::main_protected_function callback)
+    void ScriptsContainer::setupUnsavableTimer(TimerType type, double time, int scriptId, Binding::RegistryRef callback)
     {
         Timer t;
         t.mScriptId = scriptId;
@@ -746,19 +833,23 @@ namespace LuaUtil
         try
         {
             Script& script = getScript(t.mScriptId);
+            lua_State* lua = mLua.unsafeState();
             if (t.mSerializable)
             {
                 const std::string& callbackName = std::get<std::string>(t.mCallback);
                 auto it = script.mRegisteredCallbacks.find(callbackName);
                 if (it == script.mRegisteredCallbacks.end())
                     throw std::logic_error("Callback '" + callbackName + "' doesn't exist");
-                LuaUtil::call({ this, t.mScriptId }, it->second, t.mArg);
+                it->second.push(lua);
+                t.mArg.push(lua);
+                LuaState::callScript({ this, t.mScriptId }, lua, 1, 0);
             }
             else
             {
                 int64_t id = std::get<int64_t>(t.mCallback);
-                LuaUtil::call({ this, t.mScriptId }, script.mTemporaryCallbacks.at(id));
+                script.mTemporaryCallbacks.at(id).push(lua);
                 script.mTemporaryCallbacks.erase(id);
+                LuaState::callScript({ this, t.mScriptId }, lua, 0, 0);
             }
         }
         catch (std::exception& e)
@@ -780,7 +871,7 @@ namespace LuaUtil
 
     void ScriptsContainer::processTimers(double simulationTime, double gameTime, double realTime, bool isPaused)
     {
-        mLua.protectedCall([&](LuaView& view) {
+        mLua.protectedStackCall([&](lua_State*) {
             LoadedData& data = ensureLoaded();
             if (!isPaused)
             {
@@ -872,7 +963,12 @@ namespace LuaUtil
 
     ScriptsContainer::Script::~Script()
     {
-        if (mHiddenData != sol::nil)
-            mHiddenData[sScriptIdKey] = sol::nil;
+        if (mHiddenData)
+        {
+            lua_State* lua = mHiddenData.state();
+            mHiddenData.push(lua);
+            setScriptId(lua, -1, std::nullopt);
+            lua_pop(lua, 1);
+        }
     }
 }

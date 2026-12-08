@@ -1,30 +1,33 @@
 #include "utf8.hpp"
 
+#include "binding.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <format>
+#include <string>
+#include <vector>
 
 namespace
 {
     constexpr std::string_view UTF8PATT = "[%z\x01-\x7F\xC2-\xF4][\x80-\xBF]*"; // %z is deprecated in Lua5.2
-    // constexpr uint32_t MAXUTF = 0x7FFFFFFFu;
     constexpr uint32_t MAXUNICODE = 0x10FFFFu;
 
-    inline bool isNilOrNone(const sol::stack_proxy arg)
+    std::int64_t getInteger(lua_State* lua, int index, std::string_view name)
     {
-        return (arg.get_type() == sol::type::lua_nil || arg.get_type() == sol::type::none);
-    }
+        const int type = lua_type(lua, index);
+        if (type != LUA_TNUMBER)
+            throw std::runtime_error(std::format(
+                "bad argument #{} to '{}' (number expected, got {})", index, name, lua_typename(lua, type)));
 
-    inline std::int64_t getInteger(const sol::stack_proxy arg, const size_t n, std::string_view name)
-    {
-        double integer;
-        if (!arg.is<double>())
-            throw std::runtime_error(std::format("bad argument #{} to '{}' (number expected, got {})", n, name,
-                sol::type_name(arg.lua_state(), arg.get_type())));
-
-        if (std::modf(arg, &integer) != 0)
+        const double number = lua_tonumber(lua, index);
+        constexpr double maxExclusive = 0x1p63;
+        if (std::trunc(number) != number || number < -maxExclusive || number >= maxExclusive)
             throw std::runtime_error(
-                std::format("bad argument #{} to '{}' (number has no integer representation)", n, name));
+                std::format("bad argument #{} to '{}' (number has no integer representation)", index, name));
 
-        return static_cast<std::int64_t>(integer);
+        return static_cast<std::int64_t>(number);
     }
 
     // If the input 'pos' is negative, it is treated as counting from the end of the string,
@@ -33,7 +36,7 @@ namespace
     inline void relativePosition(int64_t& pos, const size_t len)
     {
         if (pos < 0)
-            pos = std::max<int64_t>(0, pos + len + 1);
+            pos = std::max<int64_t>(0, pos + static_cast<int64_t>(len) + 1);
     }
 
     inline void codepointToUTF8(char32_t codepoint, std::string& str)
@@ -64,10 +67,10 @@ namespace
             throw std::runtime_error("Invalid codepoint");
     }
 
-    // returns: first - character pos in bytes, second - character codepoint
-    std::pair<int64_t, int64_t> decodeNextUTF8Character(std::string_view s, std::vector<int64_t>& posByte)
+    // Advance the 1-based byte position on success.
+    int64_t decodeNextUTF8Character(std::string_view s, int64_t& posByte)
     {
-        const int64_t pos = posByte.back() - 1;
+        const auto pos = static_cast<size_t>(posByte - 1);
         const unsigned char ch = static_cast<unsigned char>(s[pos]);
         int64_t codepoint = -1;
         size_t byteSize = 0;
@@ -99,160 +102,164 @@ namespace
             // if not a continuation byte
             if ((pos + i) >= s.size() || (static_cast<unsigned char>(s[pos + i]) & 0b11000000) != 0b10000000)
             {
-                return std::make_pair(0, -1);
+                return -1;
             }
             codepoint = (codepoint << 6) | (static_cast<unsigned char>(s[pos + i]) & 0b00111111);
         }
 
-        std::pair<size_t, int64_t> res = std::make_pair(posByte.back(), codepoint);
-
-        posByte.push_back(posByte.back() + byteSize); /* the next character (if exists) starts at this byte */
-
-        return res;
+        posByte += byteSize;
+        return codepoint;
     }
 
+    int utf8Char(lua_State* lua)
+    {
+        std::string result;
+        for (int i = 1; i <= lua_gettop(lua); ++i)
+        {
+            const int64_t codepoint = getInteger(lua, i, "char");
+            if (codepoint < 0 || codepoint > MAXUNICODE)
+                throw std::runtime_error(std::format("bad argument #{} to 'char' (value out of range)", i));
+            codepointToUTF8(static_cast<char32_t>(codepoint), result);
+        }
+        LuaUtil::Binding::pushString(lua, result);
+        return 1;
+    }
+
+    int nextCode(lua_State* lua)
+    {
+        const std::string_view s = LuaUtil::Binding::checkString(lua, lua_upvalueindex(1));
+        auto next = static_cast<int64_t>(lua_tonumber(lua, lua_upvalueindex(2)));
+        if (next > static_cast<int64_t>(s.size()))
+        {
+            lua_pushnil(lua);
+            return 1;
+        }
+        const int64_t pos = next;
+        const lua_Number index = lua_tonumber(lua, lua_upvalueindex(3));
+        const int64_t codepoint = decodeNextUTF8Character(s, next);
+        if (codepoint == -1)
+            throw std::runtime_error(std::format("Invalid UTF-8 code at position {}", static_cast<int64_t>(index)));
+
+        lua_pushnumber(lua, static_cast<lua_Number>(next));
+        lua_replace(lua, lua_upvalueindex(2));
+        lua_pushnumber(lua, index + 1);
+        lua_replace(lua, lua_upvalueindex(3));
+        lua_pushnumber(lua, static_cast<lua_Number>(pos));
+        lua_pushnumber(lua, static_cast<lua_Number>(codepoint));
+        return 2;
+    }
+
+    int utf8Codes(lua_State* lua)
+    {
+        LuaUtil::Binding::checkString(lua, 1);
+        // Keep the original Lua string alive for as long as the iterator is reachable.
+        lua_pushvalue(lua, 1);
+        lua_pushnumber(lua, 1);
+        lua_pushnumber(lua, 1);
+        LuaUtil::Binding::pushFunction<nextCode>(lua, 3);
+        return 1;
+    }
+
+    int utf8Len(lua_State* lua)
+    {
+        const std::string_view s = LuaUtil::Binding::checkString(lua, 1);
+        int64_t first = lua_isnoneornil(lua, 2) ? 1 : getInteger(lua, 2, "len");
+        int64_t last = lua_isnoneornil(lua, 3) ? -1 : getInteger(lua, 3, "len");
+        relativePosition(first, s.size());
+        relativePosition(last, s.size());
+        if (first <= 0)
+            throw std::runtime_error("bad argument #2 to 'len' (initial position out of bounds)");
+        if (last > static_cast<int64_t>(s.size()))
+            throw std::runtime_error("bad argument #3 to 'len' (final position out of bounds)");
+
+        int64_t count = 0;
+        for (int64_t pos = first; pos <= last; ++count)
+        {
+            if (decodeNextUTF8Character(s, pos) == -1)
+            {
+                lua_pushnil(lua);
+                lua_pushnumber(lua, static_cast<lua_Number>(pos));
+                return 2;
+            }
+        }
+        lua_pushnumber(lua, static_cast<lua_Number>(count));
+        return 1;
+    }
+
+    int utf8Codepoint(lua_State* lua)
+    {
+        const std::string_view s = LuaUtil::Binding::checkString(lua, 1);
+        int64_t first = lua_isnoneornil(lua, 2) ? 1 : getInteger(lua, 2, "codepoint");
+        int64_t last = lua_isnoneornil(lua, 3) ? first : getInteger(lua, 3, "codepoint");
+        relativePosition(first, s.size());
+        relativePosition(last, s.size());
+        if (first <= 0)
+            throw std::runtime_error("bad argument #2 to 'codepoint' (initial position out of bounds)");
+        if (last > static_cast<int64_t>(s.size()))
+            throw std::runtime_error("bad argument #3 to 'codepoint' (final position out of bounds)");
+
+        int count = 0;
+        for (int64_t pos = first; pos <= last; ++count)
+        {
+            const int64_t codepoint = decodeNextUTF8Character(s, pos);
+            if (codepoint == -1)
+                throw std::runtime_error(std::format("Invalid UTF-8 code at position {}", count + 1));
+            if (!lua_checkstack(lua, 1))
+                throw std::runtime_error("too many UTF-8 codepoints to return");
+            lua_pushnumber(lua, static_cast<lua_Number>(codepoint));
+        }
+        return count;
+    }
+
+    int utf8Offset(lua_State* lua)
+    {
+        const std::string_view s = LuaUtil::Binding::checkString(lua, 1);
+        const int64_t n = getInteger(lua, 2, "offset");
+        const auto len = static_cast<int64_t>(s.size());
+        int64_t first = n >= 0 ? 1 : len + 1;
+        if (!lua_isnoneornil(lua, 3))
+            first = getInteger(lua, 3, "offset");
+        relativePosition(first, s.size());
+        if (first < 1 || first > len + 1)
+            throw std::runtime_error("bad argument #3 to 'offset' (position out of bounds)");
+
+        std::vector<int64_t> positions{ 1 };
+        for (int64_t pos = 1; pos <= len;)
+        {
+            if (decodeNextUTF8Character(s, pos) == -1)
+                throw std::runtime_error(std::format("Invalid UTF-8 code at position {}", positions.size()));
+            positions.push_back(pos);
+        }
+
+        const auto it = std::lower_bound(positions.begin(), positions.end(), first);
+        if (*it != first)
+        {
+            if (n != 0)
+                throw std::runtime_error("initial position is a continuation byte");
+            lua_pushnumber(lua, static_cast<lua_Number>(*(it - 1)));
+            return 1;
+        }
+
+        const int64_t delta = n > 0 ? n - 1 : n;
+        if (delta < positions.begin() - it || delta >= positions.end() - it)
+            lua_pushnil(lua);
+        else
+            lua_pushnumber(lua, static_cast<lua_Number>(*(it + delta)));
+        return 1;
+    }
 }
 
 namespace LuaUtf8
 {
-    sol::table initUtf8Package(sol::state_view& lua)
+    void pushPackage(lua_State* lua)
     {
-        sol::table utf8(lua, sol::create);
-
-        utf8["charpattern"] = UTF8PATT;
-
-        utf8["char"] = [](const sol::variadic_args args) -> std::string {
-            std::string result{};
-            for (size_t i = 0; i < args.size(); ++i)
-            {
-                int64_t codepoint = getInteger(args[i], (i + 1), "char");
-                if (codepoint < 0 || codepoint > MAXUNICODE)
-                    throw std::runtime_error(std::format("bad argument #{} to 'char' (value out of range)", i + 1));
-
-                codepointToUTF8(static_cast<char32_t>(codepoint), result);
-            }
-            return result;
-        };
-
-        utf8["codes"] = [](std::string_view s) {
-            return sol::as_function(
-                [s, posByte = std::vector<int64_t>{ 1 }]() mutable -> sol::optional<std::pair<int64_t, int64_t>> {
-                    if (posByte.back() <= static_cast<int64_t>(s.size()))
-                    {
-                        const auto pair = decodeNextUTF8Character(s, posByte);
-                        if (pair.second == -1)
-                            throw std::runtime_error(std::format("Invalid UTF-8 code at position {}", posByte.size()));
-
-                        return pair;
-                    }
-                    return sol::nullopt;
-                });
-        };
-
-        utf8["len"] = [](std::string_view s,
-                          const sol::variadic_args args) -> std::variant<size_t, std::pair<sol::object, int64_t>> {
-            const size_t len = s.size();
-            int64_t iv = isNilOrNone(args[0]) ? 1 : getInteger(args[0], 2, "len");
-            int64_t fv = isNilOrNone(args[1]) ? -1 : getInteger(args[1], 3, "len");
-
-            relativePosition(iv, len);
-            relativePosition(fv, len);
-
-            if (iv <= 0)
-                throw std::runtime_error("bad argument #2 to 'len' (initial position out of bounds)");
-            if (fv > static_cast<int64_t>(len))
-                throw std::runtime_error("bad argument #3 to 'len' (final position out of bounds)");
-
-            if (len == 0)
-                return len;
-
-            std::vector<int64_t> posByte = { iv };
-
-            while (posByte.back() <= fv)
-            {
-                if (decodeNextUTF8Character(s, posByte).second == -1)
-                    return std::pair(sol::lua_nil, posByte.back());
-            }
-            return posByte.size() - 1;
-        };
-
-        utf8["codepoint"]
-            = [](std::string_view s, const sol::variadic_args args) -> sol::as_returns_t<std::vector<int64_t>> {
-            size_t len = s.size();
-            int64_t iv = isNilOrNone(args[0]) ? 1 : getInteger(args[0], 2, "codepoint");
-            int64_t fv = isNilOrNone(args[1]) ? iv : getInteger(args[1], 3, "codepoint");
-
-            relativePosition(iv, len);
-            relativePosition(fv, len);
-
-            if (iv <= 0)
-                throw std::runtime_error("bad argument #2 to 'codepoint' (initial position out of bounds)");
-            if (fv > static_cast<int64_t>(len))
-                throw std::runtime_error("bad argument #3 to 'codepoint' (final position out of bounds)");
-
-            if (iv > fv)
-                return sol::as_returns(std::vector<int64_t>{}); /* empty interval; return nothing */
-
-            std::vector<int64_t> posByte = { iv };
-            std::vector<int64_t> codepoints;
-
-            while (posByte.back() <= fv)
-            {
-                codepoints.push_back(decodeNextUTF8Character(s, posByte).second);
-                if (codepoints.back() == -1)
-                    throw std::runtime_error(std::format("Invalid UTF-8 code at position {}", posByte.size()));
-            }
-
-            return sol::as_returns(std::move(codepoints));
-        };
-
-        utf8["offset"]
-            = [](std::string_view s, const int64_t n, const sol::variadic_args args) -> sol::optional<int64_t> {
-            size_t len = s.size();
-            int64_t iv;
-
-            if (isNilOrNone(args[0]))
-            {
-                if (n >= 0)
-                    iv = 1;
-                else
-                    iv = s.size() + 1;
-            }
-            else
-                iv = getInteger(args[0], 3, "offset");
-
-            std::vector<int64_t> posByte = { 1 };
-
-            relativePosition(iv, len);
-
-            if (iv > static_cast<int64_t>(len) + 1)
-                throw std::runtime_error("bad argument #3 to 'offset' (position out of bounds)");
-
-            while (posByte.back() <= static_cast<int64_t>(len))
-                decodeNextUTF8Character(s, posByte);
-
-            for (auto it = posByte.begin(); it != posByte.end(); ++it)
-            {
-                if (*it == iv)
-                {
-                    if (n <= 0 && it + n >= posByte.begin())
-                        return *(it + n);
-                    if (n > 0 && it + n - 1 < posByte.end())
-                        return *(it + n - 1);
-                    break;
-                }
-                else if (*it > iv) /* a continuation byte */
-                {
-                    if (n == 0)
-                        return *(it - 1); /* special case */
-                    else
-                        throw std::runtime_error("initial position is a continuation byte");
-                }
-            }
-
-            return sol::nullopt;
-        };
-
-        return utf8;
+        lua_createtable(lua, 0, 6);
+        LuaUtil::Binding::pushString(lua, UTF8PATT);
+        lua_setfield(lua, -2, "charpattern");
+        LuaUtil::Binding::setFunction<utf8Char>(lua, "char");
+        LuaUtil::Binding::setFunction<utf8Codes>(lua, "codes");
+        LuaUtil::Binding::setFunction<utf8Len>(lua, "len");
+        LuaUtil::Binding::setFunction<utf8Codepoint>(lua, "codepoint");
+        LuaUtil::Binding::setFunction<utf8Offset>(lua, "offset");
     }
 }

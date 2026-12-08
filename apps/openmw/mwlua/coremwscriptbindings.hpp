@@ -1,13 +1,13 @@
 #ifndef MWLUA_COREMWSCRIPTBINDINGS_H
 #define MWLUA_COREMWSCRIPTBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
     struct Context;
 
-    sol::table initCoreMwScriptBindings(const Context& context);
+    void pushCoreMwScriptBindings(lua_State* lua);
 }
 
 #endif // MWLUA_COREMWSCRIPTBINDINGS_H

@@ -6,9 +6,9 @@
 #include <vector>
 
 #include <MyGUI_Widget.h>
-#include <sol/sol.hpp>
 
-#include <components/lua/asyncpackage.hpp>
+#include <components/debug/debuglog.hpp>
+#include <components/lua/callback.hpp>
 
 #include "padding.hpp"
 #include "properties.hpp"
@@ -56,10 +56,10 @@ namespace LuaUi
         void setCallback(const std::string&, const LuaUtil::Callback&);
         void clearCallbacks();
 
-        void setProperties(const sol::main_object& props);
-        void setTemplateProperties(const sol::main_object& props) { mTemplateProperties = props; }
+        void setProperties(LuaUtil::Binding::RegistryRef props);
+        void setTemplateProperties(LuaUtil::Binding::RegistryRef props) { mTemplateProperties = std::move(props); }
 
-        void setExternal(const sol::main_object& external) { mExternal = external; }
+        void setExternal(LuaUtil::Binding::RegistryRef external) { mExternal = std::move(external); }
 
         MyGUI::IntCoord forcedCoord();
         void forceCoord(const MyGUI::IntCoord& offset);
@@ -71,8 +71,7 @@ namespace LuaUi
         void updateCursors();
         static void refreshCursor();
 
-        const sol::main_table& getLayout() { return mLayout; }
-        void setLayout(const sol::table& layout) { mLayout = layout; }
+        void setLayout(LuaUtil::Binding::RegistryRef layout) { mLayout = std::move(layout); }
 
         template <typename T>
         T externalValue(std::string_view name, const T& defaultValue) const
@@ -94,8 +93,9 @@ namespace LuaUi
         void registerEvents(MyGUI::Widget* w);
         void clearEvents(MyGUI::Widget* w);
 
-        sol::object keyEvent(LuaUtil::LuaView& view, MyGUI::KeyCode) const;
-        sol::object mouseEvent(LuaUtil::LuaView& view, int left, int top, MyGUI::MouseButton button) const;
+        void pushKeyEvent(lua_State* lua, MyGUI::KeyCode) const;
+        void pushMouseEvent(
+            lua_State* lua, int left, int top, MyGUI::MouseButton button = MyGUI::MouseButton::None) const;
 
         MyGUI::IntSize parentSize() const;
         // Size available for content, i.e., parent size minus padding
@@ -119,27 +119,33 @@ namespace LuaUi
         virtual void updateProperties();
         virtual void updateChildren() {}
 
-        template <class Lambda>
-        void protectedCall(Lambda&& f) const
+        template <class Function>
+        void protectedCall(Function function) const
         {
-            LuaUtil::protectedCall(mLua, std::forward<Lambda>(f));
+            if (mLua)
+                LuaUtil::Binding::protectedCall(
+                    mLua, [](lua_State* lua, void* data) { (*static_cast<Function*>(data))(lua); }, &function);
         }
 
-        void triggerEvent(std::string_view name, sol::object argument) const;
+        void triggerEvent(std::string_view name, lua_State* lua) const;
         template <class ArgFactory>
-        void propagateEvent(std::string_view name, const ArgFactory& argumentFactory) const
+        void propagateEvent(std::string_view name, const ArgFactory& pushArgument) const
         {
-            const WidgetExtension* w = this;
-            while (w)
+            const WidgetExtension* widget = this;
+            while (widget)
             {
                 bool shouldPropagate = true;
-                auto it = w->mCallbacks.find(name);
-                if (it != w->mCallbacks.end())
+                auto it = widget->mCallbacks.find(name);
+                if (it != widget->mCallbacks.end())
                 {
                     try
                     {
-                        sol::object res = it->second.call(argumentFactory(w), w->mLayout);
-                        shouldPropagate = res.is<bool>() && res.as<bool>();
+                        widget->protectedCall([&](lua_State* lua) {
+                            pushArgument(lua, widget);
+                            widget->mLayout.push(lua);
+                            it->second.invoke(lua, 2);
+                            shouldPropagate = lua_isboolean(lua, -1) && lua_toboolean(lua, -1);
+                        });
                     }
                     catch (const std::exception& e)
                     {
@@ -147,10 +153,7 @@ namespace LuaUi
                         shouldPropagate = false;
                     }
                 }
-                if (w->mParent && w->mPropagateEvents && shouldPropagate)
-                    w = w->mParent;
-                else
-                    w = nullptr;
+                widget = widget->mPropagateEvents && shouldPropagate ? widget->mParent : nullptr;
             }
         }
 
@@ -175,17 +178,16 @@ namespace LuaUi
         bool mVisible; // used to implement updateVisible
 
     private:
-        // use lua_State* instead of sol::state_view because MyGUI requires a default constructor
         lua_State* mLua;
         MyGUI::Widget* mWidget;
         std::vector<WidgetExtension*> mChildren;
         std::vector<WidgetExtension*> mTemplateChildren;
         WidgetExtension* mSlot;
         std::map<std::string, LuaUtil::Callback, std::less<>> mCallbacks;
-        sol::main_table mLayout;
-        sol::main_object mProperties;
-        sol::main_object mTemplateProperties;
-        sol::main_object mExternal;
+        LuaUtil::Binding::RegistryRef mLayout;
+        LuaUtil::Binding::RegistryRef mProperties;
+        LuaUtil::Binding::RegistryRef mTemplateProperties;
+        LuaUtil::Binding::RegistryRef mExternal;
         WidgetExtension* mParent;
         bool mTemplateChild;
         bool mElementRoot;

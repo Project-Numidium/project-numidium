@@ -1,4 +1,5 @@
 #include "luamanagerimp.hpp"
+#include "nativefunction.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -6,10 +7,6 @@
 #include <functional>
 
 #include <MyGUI_InputManager.h>
-
-#include <sol/object.hpp>
-#include <sol/table.hpp>
-#include <sol/types.hpp>
 
 #include <components/debug/debuglog.hpp>
 
@@ -141,21 +138,20 @@ namespace MWLua
 
     void LuaManager::initPreLoad()
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             Context context;
             context.mType = Context::Load;
             context.mLuaManager = this;
             context.mLua = &mLua;
 
-            for (const auto& [name, package] : initCommonPackages(context))
-                mLua.addCommonPackage(name, package);
+            initCommonPackages(context);
 
             for (const auto& [name, package] : initLoadPackages(context))
-                mLoadScripts.addPackage(name, package);
+                mLoadScripts.addPackage(name, *package);
 
-            mLoadScripts.addPackage("openmw.storage", LuaUtil::LuaStorage::initLoadPackage(view, &mPlayerStorage));
-
-            LuaUtil::LuaStorage::initLuaBindings(view);
+            LuaUtil::LuaStorage::pushPackage(lua, LuaUtil::LuaStorage::Context::Load, nullptr, &mPlayerStorage);
+            mLoadScripts.addPackage("openmw.storage", lua, -1);
+            lua_pop(lua, 1);
         });
     }
 
@@ -170,7 +166,7 @@ namespace MWLua
 
     void LuaManager::initPostLoad()
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             Context globalContext;
             globalContext.mType = Context::Global;
             globalContext.mLuaManager = this;
@@ -187,21 +183,30 @@ namespace MWLua
             menuContext.mType = Context::Menu;
 
             for (const auto& [name, package] : initGlobalPackages(globalContext))
-                mGlobalScripts.addPackage(name, package);
+                mGlobalScripts.addPackage(name, *package);
             for (const auto& [name, package] : initMenuPackages(menuContext))
-                mMenuScripts.addPackage(name, package);
+                mMenuScripts.addPackage(name, *package);
 
             mLocalPackages = initLocalPackages(localContext);
 
             mPlayerPackages = initPlayerPackages(localContext);
             mPlayerPackages.insert(mLocalPackages.begin(), mLocalPackages.end());
 
-            mGlobalScripts.addPackage("openmw.storage", LuaUtil::LuaStorage::initGlobalPackage(view, &mGlobalStorage));
-            mMenuScripts.addPackage(
-                "openmw.storage", LuaUtil::LuaStorage::initMenuPackage(view, &mGlobalStorage, &mPlayerStorage));
-            mLocalPackages["openmw.storage"] = LuaUtil::LuaStorage::initLocalPackage(view, &mGlobalStorage);
-            mPlayerPackages["openmw.storage"]
-                = LuaUtil::LuaStorage::initPlayerPackage(view, &mGlobalStorage, &mPlayerStorage);
+            const auto storagePackage = [&](LuaUtil::LuaStorage::Context context) {
+                LuaUtil::LuaStorage::pushPackage(lua, context, &mGlobalStorage, &mPlayerStorage);
+            };
+            storagePackage(LuaUtil::LuaStorage::Context::Global);
+            mGlobalScripts.addPackage("openmw.storage", lua, -1);
+            lua_pop(lua, 1);
+            storagePackage(LuaUtil::LuaStorage::Context::Menu);
+            mMenuScripts.addPackage("openmw.storage", lua, -1);
+            lua_pop(lua, 1);
+            storagePackage(LuaUtil::LuaStorage::Context::Local);
+            mLocalPackages["openmw.storage"] = std::make_shared<LuaUtil::Binding::RegistryRef>(lua, -1);
+            lua_pop(lua, 1);
+            storagePackage(LuaUtil::LuaStorage::Context::Player);
+            mPlayerPackages["openmw.storage"] = std::make_shared<LuaUtil::Binding::RegistryRef>(lua, -1);
+            lua_pop(lua, 1);
 
             mPlayerStorage.setActive(true);
             mGlobalStorage.setActive(false);
@@ -218,32 +223,26 @@ namespace MWLua
         const auto globalPath = userConfigPath / "global_storage.bin";
         const auto playerPath = userConfigPath / "player_storage.bin";
 
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             if (std::filesystem::exists(globalPath))
-                mGlobalStorage.load(view.sol(), globalPath);
+                mGlobalStorage.load(lua, globalPath);
             if (std::filesystem::exists(playerPath))
-                mPlayerStorage.load(view.sol(), playerPath);
+                mPlayerStorage.load(lua, playerPath);
         });
     }
 
     void LuaManager::savePermanentStorage(const std::filesystem::path& userConfigPath)
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             if (mGlobalScriptsStarted)
-                mGlobalStorage.save(view.sol(), userConfigPath / "global_storage.bin");
-            mPlayerStorage.save(view.sol(), userConfigPath / "player_storage.bin");
+                mGlobalStorage.save(lua, userConfigPath / "global_storage.bin");
+            mPlayerStorage.save(lua, userConfigPath / "player_storage.bin");
         });
     }
 
-    void LuaManager::sendLocalEvent(
-        const MWWorld::Ptr& target, const std::string& name, const std::optional<sol::table>& data)
+    void LuaManager::sendLocalEvent(const MWWorld::Ptr& target, const std::string& name, lua_State* lua, int index)
     {
-        LuaUtil::BinaryData binary = {};
-        if (data)
-        {
-            binary = LuaUtil::serialize(*data, mLocalSerializer.get());
-        }
-        mLuaEvents.addLocalEvent({ getId(target), name, std::move(binary) });
+        mLuaEvents.addLocalEvent({ getId(target), name, LuaUtil::serialize(lua, index, mLocalSerializer.get()) });
     }
 
     void LuaManager::update()
@@ -296,10 +295,21 @@ namespace MWLua
         // Run event handlers for events that were sent before `finalizeEventBatch`.
         mLuaEvents.callEventHandlers();
 
-        mLua.protectedCall([&](LuaUtil::LuaView& lua) {
+        mLua.protectedStackCall([&](lua_State* state) {
             // Run queued callbacks
-            for (CallbackWithData& c : mQueuedCallbacks)
-                c.mCallback.tryCall(c.mArg);
+            for (const CallbackWithData& callback : mQueuedCallbacks)
+            {
+                LuaUtil::Binding::StackGuard stack(state);
+                try
+                {
+                    callback.mArg.push(state);
+                    callback.mCallback.invoke(state, 1);
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Error) << "Error in callback: " << e.what();
+                }
+            }
             mQueuedCallbacks.clear();
 
             // Run engine handlers
@@ -311,7 +321,7 @@ namespace MWLua
                 mActiveLocalScripts, [&](LocalScripts* scripts) { scripts->update(isPaused ? 0 : frameDuration); });
             mGlobalScripts.update(isPaused ? 0 : frameDuration);
 
-            mScriptTracker.unloadInactiveScripts(lua);
+            mScriptTracker.unloadInactiveScripts(state);
         });
     }
 
@@ -347,7 +357,7 @@ namespace MWLua
 
     void LuaManager::synchronizedUpdate()
     {
-        mLua.protectedCall([&](LuaUtil::LuaView&) { synchronizedUpdateUnsafe(); });
+        mLua.protectedStackCall([&](lua_State*) { synchronizedUpdateUnsafe(); });
     }
 
     void LuaManager::synchronizedUpdateUnsafe()
@@ -547,22 +557,23 @@ namespace MWLua
     void LuaManager::onDialogueResponse(
         const MWWorld::Ptr& actor, const ESM::DialInfo& info, const ESM::Dialogue& record)
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table data = view.newTable();
-            data["actor"] = LObject(actor);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            const int data = lua_gettop(lua);
+            Native::setField(lua, data, "actor", LObject(actor));
             if (record.mType == ESM::Dialogue::Type::Greeting)
-                data["type"] = "greeting";
+                Native::setField(lua, data, "type", "greeting");
             else if (record.mType == ESM::Dialogue::Type::Journal)
-                data["type"] = "journal";
+                Native::setField(lua, data, "type", "journal");
             else if (record.mType == ESM::Dialogue::Type::Persuasion)
-                data["type"] = "persuasion";
+                Native::setField(lua, data, "type", "persuasion");
             else if (record.mType == ESM::Dialogue::Type::Topic)
-                data["type"] = "topic";
+                Native::setField(lua, data, "type", "topic");
             else if (record.mType == ESM::Dialogue::Type::Voice)
-                data["type"] = "voice";
-            data["infoId"] = info.mId.serializeText();
-            data["recordId"] = record.mId.serializeText();
-            sendLocalEvent(mPlayer, "DialogueResponse", data);
+                Native::setField(lua, data, "type", "voice");
+            Native::setField(lua, data, "infoId", info.mId.serializeText());
+            Native::setField(lua, data, "recordId", record.mId.serializeText());
+            sendLocalEvent(mPlayer, "DialogueResponse", lua, data);
         });
     }
 
@@ -572,25 +583,36 @@ namespace MWLua
     {
         if (!target.isEmpty() && !effects.empty())
         {
-            mLua.protectedCall([&](LuaUtil::LuaView& view) {
+            mLua.protectedStackCall([&](lua_State* lua) {
                 // Preserve calculated magnitudes and durations, e.g. when consuming an ingredient.
-                sol::table luaEffects = view.newTable();
+                lua_newtable(lua);
+                const int luaEffects = lua_gettop(lua);
+                int effectIndex = 1;
                 for (const ESM::IndexedENAMstruct& enam : effects)
-                    luaEffects.add(view.sol().create_table_with("index", enam.mIndex, "magnitudeMin",
-                        enam.mData.mMagnMin, "magnitudeMax", enam.mData.mMagnMax, "duration", enam.mData.mDuration));
-                sol::table data = view.newTable();
+                {
+                    lua_newtable(lua);
+                    const int effect = lua_gettop(lua);
+                    Native::setField(lua, effect, "index", enam.mIndex);
+                    Native::setField(lua, effect, "magnitudeMin", enam.mData.mMagnMin);
+                    Native::setField(lua, effect, "magnitudeMax", enam.mData.mMagnMax);
+                    Native::setField(lua, effect, "duration", enam.mData.mDuration);
+                    lua_rawseti(lua, luaEffects, effectIndex++);
+                }
+                lua_newtable(lua);
+                const int data = lua_gettop(lua);
                 if (!caster.isEmpty())
-                    data["caster"] = LObject(caster);
+                    Native::setField(lua, data, "caster", LObject(caster));
                 if (!item.isZeroOrUnset())
-                    data["item"] = LObject(item);
-                data["id"] = id.serializeText();
-                data["target"] = LObject(target);
-                data["effects"] = luaEffects;
-                data["ignoreReflect"] = ignoreReflect;
-                data["ignoreSpellAbsorption"] = ignoreSpellAbsorption;
-                data["stackable"] = stackable;
-                data["isReflect"] = isReflect;
-                sendLocalEvent(target, "ApplyMagicEffects", data);
+                    Native::setField(lua, data, "item", LObject(item));
+                Native::setField(lua, data, "id", id.serializeText());
+                Native::setField(lua, data, "target", LObject(target));
+                lua_pushvalue(lua, luaEffects);
+                lua_setfield(lua, data, "effects");
+                Native::setField(lua, data, "ignoreReflect", ignoreReflect);
+                Native::setField(lua, data, "ignoreSpellAbsorption", ignoreSpellAbsorption);
+                Native::setField(lua, data, "stackable", stackable);
+                Native::setField(lua, data, "isReflect", isReflect);
+                sendLocalEvent(target, "ApplyMagicEffects", lua, data);
             });
         }
     }
@@ -598,24 +620,29 @@ namespace MWLua
     void LuaManager::magicProjectileHit(ESM::RefId spellId, const MWWorld::Ptr& caster, ESM::RefNum item,
         const MWWorld::Ptr& victim, const osg::Vec3f& position, const osg::Vec3f& normal)
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table projectile = view.newTable();
-            sol::table hitResult = view.newTable();
-            sol::table spellcast = view.newTable();
-            hitResult["hit"] = true;
-            hitResult["hitPos"] = Misc::Convert::toGlm(position);
-            hitResult["hitNormal"] = Misc::Convert::toGlm(normal);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            const int projectile = lua_gettop(lua);
+            lua_newtable(lua);
+            const int hitResult = lua_gettop(lua);
+            lua_newtable(lua);
+            const int spellcast = lua_gettop(lua);
+            Native::setField(lua, hitResult, "hit", true);
+            Native::setField(lua, hitResult, "hitPos", Misc::Convert::toGlm(position));
+            Native::setField(lua, hitResult, "hitNormal", Misc::Convert::toGlm(normal));
             if (!victim.isEmpty())
-                hitResult["hitObject"] = GObject(victim);
-            spellcast["id"] = spellId.serializeText();
+                Native::setField(lua, hitResult, "hitObject", GObject(victim));
+            Native::setField(lua, spellcast, "id", spellId.serializeText());
             if (!caster.isEmpty())
-                spellcast["caster"] = GObject(caster);
+                Native::setField(lua, spellcast, "caster", GObject(caster));
             if (item.isSet())
-                spellcast["item"] = GObject(item);
-            projectile["type"] = "Magic";
-            projectile["userData"] = spellcast;
+                Native::setField(lua, spellcast, "item", GObject(item));
+            Native::setField(lua, projectile, "type", "Magic");
+            lua_pushvalue(lua, spellcast);
+            lua_setfield(lua, projectile, "userData");
 
-            mGlobalScripts.onProjectileHit(projectile, hitResult);
+            mGlobalScripts.onProjectileHit(
+                LuaUtil::Binding::RegistryRef(lua, projectile), LuaUtil::Binding::RegistryRef(lua, hitResult));
         });
     }
 
@@ -653,16 +680,17 @@ namespace MWLua
         const MWRender::AnimPriority& priority, int blendMask, bool autodisable, float speedmult,
         std::string_view start, std::string_view stop, float startpoint, uint32_t loops, bool loopfallback)
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table options = view.newTable();
-            options["blendMask"] = blendMask;
-            options["autoDisable"] = autodisable;
-            options["speed"] = speedmult;
-            options["startKey"] = start;
-            options["stopKey"] = stop;
-            options["startPoint"] = startpoint;
-            options["loops"] = loops;
-            options["forceLoop"] = loopfallback;
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            const int options = lua_gettop(lua);
+            Native::setField(lua, options, "blendMask", blendMask);
+            Native::setField(lua, options, "autoDisable", autodisable);
+            Native::setField(lua, options, "speed", speedmult);
+            Native::setField(lua, options, "startKey", start);
+            Native::setField(lua, options, "stopKey", stop);
+            Native::setField(lua, options, "startPoint", startpoint);
+            Native::setField(lua, options, "loops", loops);
+            Native::setField(lua, options, "forceLoop", loopfallback);
 
             bool priorityAsTable = false;
             for (uint32_t i = 1; i < MWRender::sNumBlendMasks; i++)
@@ -670,19 +698,24 @@ namespace MWLua
                     priorityAsTable = true;
             if (priorityAsTable)
             {
-                sol::table priorityTable = view.newTable();
-                for (uint32_t i = 0; i < MWRender::sNumBlendMasks; i++)
-                    priorityTable[static_cast<MWRender::BoneGroup>(i)] = priority[static_cast<MWRender::BoneGroup>(i)];
-                options["priority"] = priorityTable;
+                lua_newtable(lua);
+                const int priorityTable = lua_gettop(lua);
+                for (uint32_t i = 0; i < MWRender::sNumBlendMasks; ++i)
+                {
+                    Native::push(lua, priority[static_cast<MWRender::BoneGroup>(i)]);
+                    lua_rawseti(lua, priorityTable, static_cast<int>(i));
+                }
+                lua_pushvalue(lua, priorityTable);
+                lua_setfield(lua, options, "priority");
             }
             else
-                options["priority"] = priority[MWRender::BoneGroup_LowerBody];
+                Native::setField(lua, options, "priority", priority[MWRender::BoneGroup_LowerBody]);
 
             // mEngineEvents.addToQueue(event);
             //  Has to be called immediately, otherwise engine details that depend on animations playing immediately
             //  break.
             if (auto* scripts = actor.getRefData().getLuaScripts())
-                scripts->onPlayAnimation(groupname, options);
+                scripts->onPlayAnimation(groupname, LuaUtil::Binding::RegistryRef(lua, options));
         });
     }
 
@@ -713,43 +746,46 @@ namespace MWLua
         const MWWorld::Ptr& ammo, int attackType, float attackStrength, float attackWindUp, float damage, bool isHealth,
         const osg::Vec3f& hitPos, bool successful, MWMechanics::DamageSourceType sourceType)
     {
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            sol::table damageTable = view.newTable();
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            const int damageTable = lua_gettop(lua);
             if (isHealth)
-                damageTable["health"] = damage;
+                Native::setField(lua, damageTable, "health", damage);
             else
-                damageTable["fatigue"] = damage;
+                Native::setField(lua, damageTable, "fatigue", damage);
 
-            sol::table data = view.newTable();
+            lua_newtable(lua);
+            const int data = lua_gettop(lua);
             if (!attacker.isEmpty())
-                data["attacker"] = LObject(attacker);
+                Native::setField(lua, data, "attacker", LObject(attacker));
             if (!weapon.isEmpty())
-                data["weapon"] = LObject(weapon);
+                Native::setField(lua, data, "weapon", LObject(weapon));
             if (!ammo.isEmpty())
-                data["ammo"] = ammo.getCellRef().getRefId().serializeText();
-            data["type"] = attackType;
-            data["strength"] = attackStrength;
-            data["windUp"] = attackWindUp;
-            data["damage"] = damageTable;
-            data["hitPos"] = Misc::Convert::toGlm(hitPos);
-            data["successful"] = successful;
+                Native::setField(lua, data, "ammo", ammo.getCellRef().getRefId().serializeText());
+            Native::setField(lua, data, "type", attackType);
+            Native::setField(lua, data, "strength", attackStrength);
+            Native::setField(lua, data, "windUp", attackWindUp);
+            lua_pushvalue(lua, damageTable);
+            lua_setfield(lua, data, "damage");
+            Native::setField(lua, data, "hitPos", Misc::Convert::toGlm(hitPos));
+            Native::setField(lua, data, "successful", successful);
             switch (sourceType)
             {
                 case MWMechanics::DamageSourceType::Unspecified:
-                    data["sourceType"] = "unspecified";
+                    Native::setField(lua, data, "sourceType", "unspecified");
                     break;
                 case MWMechanics::DamageSourceType::Melee:
-                    data["sourceType"] = "melee";
+                    Native::setField(lua, data, "sourceType", "melee");
                     break;
                 case MWMechanics::DamageSourceType::Ranged:
-                    data["sourceType"] = "ranged";
+                    Native::setField(lua, data, "sourceType", "ranged");
                     break;
                 case MWMechanics::DamageSourceType::Magical:
-                    data["sourceType"] = "magic";
+                    Native::setField(lua, data, "sourceType", "magic");
                     break;
             }
 
-            sendLocalEvent(victim, "Hit", data);
+            sendLocalEvent(victim, "Hit", lua, data);
         });
     }
 
@@ -834,7 +870,7 @@ namespace MWLua
             scripts = std::make_shared<PlayerScripts>(&mLua, LObject(getId(ptr)));
             scripts->setAutoStartConf(mConfiguration.getPlayerConf());
             for (const auto& [name, package] : mPlayerPackages)
-                scripts->addPackage(name, package);
+                scripts->addPackage(name, *package);
         }
         else
         {
@@ -843,7 +879,7 @@ namespace MWLua
                 autoStartConf = mConfiguration.getLocalConf(type, ptr.getCellRef().getRefId(), getId(ptr));
             scripts->setAutoStartConf(std::move(*autoStartConf));
             for (const auto& [name, package] : mLocalPackages)
-                scripts->addPackage(name, package);
+                scripts->addPackage(name, *package);
         }
         scripts->setSerializer(mLocalSerializer.get());
 
@@ -888,9 +924,8 @@ namespace MWLua
 
         ESM::LuaScripts globalScripts;
         globalScripts.load(reader);
-        mLua.protectedCall([&](LuaUtil::LuaView& view) {
-            mLuaEvents.load(view.sol(), reader, mContentFileMapping, mGlobalLoader.get());
-        });
+        mLua.protectedStackCall(
+            [&](lua_State* lua) { mLuaEvents.load(lua, reader, mContentFileMapping, mGlobalLoader.get()); });
 
         mGlobalScripts.setSavedDataDeserializer(mGlobalLoader.get());
         mGlobalScripts.load(globalScripts);
@@ -997,11 +1032,7 @@ namespace MWLua
         bool processed = mMenuScripts.consoleCommand(consoleMode, command);
         if (playerScripts)
         {
-            sol::object selected = sol::nil;
-            if (!selectedPtr.isEmpty())
-                mLua.protectedCall([&](LuaUtil::LuaView& view) {
-                    selected = sol::make_object(view.sol(), LObject(getId(selectedPtr)));
-                });
+            const ObjectId selected = selectedPtr.isEmpty() ? ObjectId{} : getId(selectedPtr);
             if (playerScripts->consoleCommand(consoleMode, command, selected))
                 processed = true;
         }

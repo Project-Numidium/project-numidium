@@ -20,23 +20,21 @@ namespace MWLua
         }
 
     private:
-        // Appends serialized sol::userdata to the end of BinaryData.
-        // Returns false if this type of userdata is not supported by this serializer.
-        bool serialize(LuaUtil::BinaryData& out, const sol::userdata& data) const override
+        bool serialize(LuaUtil::BinaryData& out, lua_State* lua, int index) const override
         {
-            if (data.is<GObject>() || data.is<LObject>())
+            if (const auto* list = readObjectList<GObject>(lua, index))
             {
-                appendRefNum(out, data.as<Object>().id());
+                appendObjectIdList(out, list->mIds);
                 return true;
             }
-            if (data.is<GObjectList>())
+            if (const auto* list = readObjectList<LObject>(lua, index))
             {
-                appendObjectIdList(out, data.as<GObjectList>().mIds);
+                appendObjectIdList(out, list->mIds);
                 return true;
             }
-            if (data.is<LObjectList>())
+            if (const Object* object = readGameObject(lua, index))
             {
-                appendObjectIdList(out, data.as<LObjectList>().mIds);
+                appendRefNum(out, object->id());
                 return true;
             }
             return false;
@@ -68,8 +66,6 @@ namespace MWLua
             }
         }
 
-        // Deserializes userdata of type "typeName" from binaryData. Should push the result on stack using
-        // sol::stack::push. Returns false if this type is not supported by this serializer.
         bool deserialize(std::string_view typeName, std::string_view binaryData, lua_State* lua) const override
         {
             if (typeName == sRefNumTypeName)
@@ -77,9 +73,9 @@ namespace MWLua
                 ObjectId id = loadRefNum(binaryData);
                 adjustRefNum(id);
                 if (mLocalSerializer)
-                    sol::stack::push<LObject>(lua, LObject(id));
+                    pushCachedObject(lua, LObject(id));
                 else
-                    sol::stack::push<GObject>(lua, GObject(id));
+                    pushCachedObject(lua, GObject(id));
                 return true;
             }
             if (typeName == sObjListTypeName)
@@ -96,9 +92,9 @@ namespace MWLua
                     adjustRefNum(id);
                 }
                 if (mLocalSerializer)
-                    sol::stack::push<LObjectList>(lua, LObjectList{ std::move(objList) });
+                    pushObjectList(lua, LObjectList{ std::move(objList) });
                 else
-                    sol::stack::push<GObjectList>(lua, GObjectList{ std::move(objList) });
+                    pushObjectList(lua, GObjectList{ std::move(objList) });
                 return true;
             }
             return false;

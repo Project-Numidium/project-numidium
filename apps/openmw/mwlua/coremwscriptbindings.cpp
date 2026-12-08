@@ -1,29 +1,54 @@
 #include "coremwscriptbindings.hpp"
 
+#include <components/lua/readonly.hpp>
+
 #include <components/esm3/loadscpt.hpp>
 
-#include "../mwworld/esmstore.hpp"
-
-#include "context.hpp"
 #include "recordstore.hpp"
 
 namespace MWLua
 {
-    sol::table initCoreMwScriptBindings(const Context& context)
+    namespace
     {
-        sol::state_view lua = context.sol();
-        sol::table api(lua, sol::create);
+        constexpr char scriptType[] = "ESM3_Script";
+    }
 
-        auto recordBindingsClass = lua.new_usertype<ESM::Script>("ESM3_Script");
-        recordBindingsClass[sol::meta_function::to_string]
-            = [](const ESM::Script& rec) { return "ESM3_Script[" + rec.mId.toDebugString() + "]"; };
-        recordBindingsClass["id"]
-            = sol::readonly_property([](const ESM::Script& rec) { return rec.mId.serializeText(); });
-        recordBindingsClass["text"]
-            = sol::readonly_property([](const ESM::Script& rec) -> std::string_view { return rec.mScriptText; });
+    template <>
+    void pushRecord(lua_State* lua, const ESM::Script* record)
+    {
+        using namespace LuaUtil::Binding;
+        if (!record)
+        {
+            lua_pushnil(lua);
+            return;
+        }
+        if (luaL_newmetatable(lua, scriptType))
+        {
+            setFunction<+[](lua_State* state) -> int {
+                const auto& script = checkRecord<ESM::Script>(state, scriptType);
+                pushString(state, "ESM3_Script[" + script.mId.toDebugString() + "]");
+                return 1;
+            }>(lua, "__tostring");
+            setFunction<+[](lua_State* state) -> int {
+                const auto& script = checkRecord<ESM::Script>(state, scriptType);
+                const auto key = checkString(state, 2);
+                if (key == "id")
+                    pushString(state, script.mId.serializeText());
+                else if (key == "text")
+                    pushString(state, script.mScriptText);
+                else
+                    lua_pushnil(state);
+                return 1;
+            }>(lua, "__index");
+        }
+        lua_pop(lua, 1);
+        pushUserdata(lua, scriptType, record);
+    }
 
-        addRecordFunctionBinding<ESM::Script>(api, context);
-
-        return LuaUtil::makeReadOnly(api);
+    void pushCoreMwScriptBindings(lua_State* lua)
+    {
+        lua_newtable(lua);
+        addRecordFunctionBinding<ESM::Script>(lua);
+        LuaUtil::wrapReadOnly(lua);
     }
 }

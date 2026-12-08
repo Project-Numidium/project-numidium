@@ -1,3 +1,4 @@
+#include "../nativefunction.hpp"
 #include "types.hpp"
 
 #include <array>
@@ -177,41 +178,46 @@ namespace MWLua
         MWBase::Environment::get().getWindowManager()->setSelectedEnchantItem(*it);
     }
 
-    void addActorBindings(sol::table actor, const Context& context)
+    void addActorBindings(lua_State* lua, const Context& context)
     {
-        sol::state_view lua = context.sol();
-        actor["STANCE"]
-            = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, MWMechanics::DrawState>(lua,
-                {
-                    { "Nothing", MWMechanics::DrawState::Nothing },
-                    { "Weapon", MWMechanics::DrawState::Weapon },
-                    { "Spell", MWMechanics::DrawState::Spell },
-                }));
-        actor["EQUIPMENT_SLOT"] = LuaUtil::makeStrictReadOnly(LuaUtil::tableFromPairs<std::string_view, int>(lua,
-            { { "Helmet", MWWorld::InventoryStore::Slot_Helmet }, { "Cuirass", MWWorld::InventoryStore::Slot_Cuirass },
-                { "Greaves", MWWorld::InventoryStore::Slot_Greaves },
-                { "LeftPauldron", MWWorld::InventoryStore::Slot_LeftPauldron },
-                { "RightPauldron", MWWorld::InventoryStore::Slot_RightPauldron },
-                { "LeftGauntlet", MWWorld::InventoryStore::Slot_LeftGauntlet },
-                { "RightGauntlet", MWWorld::InventoryStore::Slot_RightGauntlet },
-                { "Boots", MWWorld::InventoryStore::Slot_Boots }, { "Shirt", MWWorld::InventoryStore::Slot_Shirt },
-                { "Pants", MWWorld::InventoryStore::Slot_Pants }, { "Skirt", MWWorld::InventoryStore::Slot_Skirt },
-                { "Robe", MWWorld::InventoryStore::Slot_Robe }, { "LeftRing", MWWorld::InventoryStore::Slot_LeftRing },
-                { "RightRing", MWWorld::InventoryStore::Slot_RightRing },
-                { "Amulet", MWWorld::InventoryStore::Slot_Amulet }, { "Belt", MWWorld::InventoryStore::Slot_Belt },
-                { "CarriedRight", MWWorld::InventoryStore::Slot_CarriedRight },
-                { "CarriedLeft", MWWorld::InventoryStore::Slot_CarriedLeft },
-                { "Ammunition", MWWorld::InventoryStore::Slot_Ammunition } }));
+        using namespace LuaUtil::Binding;
+        Native::constants(lua, "STANCE",
+            {
+                { "Nothing", static_cast<int>(MWMechanics::DrawState::Nothing) },
+                { "Weapon", static_cast<int>(MWMechanics::DrawState::Weapon) },
+                { "Spell", static_cast<int>(MWMechanics::DrawState::Spell) },
+            });
+        Native::constants(lua, "EQUIPMENT_SLOT",
+            { { "Helmet", static_cast<int>(MWWorld::InventoryStore::Slot_Helmet) },
+                { "Cuirass", static_cast<int>(MWWorld::InventoryStore::Slot_Cuirass) },
+                { "Greaves", static_cast<int>(MWWorld::InventoryStore::Slot_Greaves) },
+                { "LeftPauldron", static_cast<int>(MWWorld::InventoryStore::Slot_LeftPauldron) },
+                { "RightPauldron", static_cast<int>(MWWorld::InventoryStore::Slot_RightPauldron) },
+                { "LeftGauntlet", static_cast<int>(MWWorld::InventoryStore::Slot_LeftGauntlet) },
+                { "RightGauntlet", static_cast<int>(MWWorld::InventoryStore::Slot_RightGauntlet) },
+                { "Boots", static_cast<int>(MWWorld::InventoryStore::Slot_Boots) },
+                { "Shirt", static_cast<int>(MWWorld::InventoryStore::Slot_Shirt) },
+                { "Pants", static_cast<int>(MWWorld::InventoryStore::Slot_Pants) },
+                { "Skirt", static_cast<int>(MWWorld::InventoryStore::Slot_Skirt) },
+                { "Robe", static_cast<int>(MWWorld::InventoryStore::Slot_Robe) },
+                { "LeftRing", static_cast<int>(MWWorld::InventoryStore::Slot_LeftRing) },
+                { "RightRing", static_cast<int>(MWWorld::InventoryStore::Slot_RightRing) },
+                { "Amulet", static_cast<int>(MWWorld::InventoryStore::Slot_Amulet) },
+                { "Belt", static_cast<int>(MWWorld::InventoryStore::Slot_Belt) },
+                { "CarriedRight", static_cast<int>(MWWorld::InventoryStore::Slot_CarriedRight) },
+                { "CarriedLeft", static_cast<int>(MWWorld::InventoryStore::Slot_CarriedLeft) },
+                { "Ammunition", static_cast<int>(MWWorld::InventoryStore::Slot_Ammunition) } });
 
-        actor["getStance"] = [](const Object& o) {
+        Native::bind(lua, "getStance", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             if (cls.isActor())
                 return cls.getCreatureStats(o.ptr()).getDrawState();
             else
                 throw std::runtime_error("Actor expected");
-        };
-        actor["stance"] = actor["getStance"]; // for compatibility; should be removed later
-        actor["setStance"] = [](const SelfObject& self, int stance) {
+        });
+        lua_getfield(lua, -1, "getStance");
+        lua_setfield(lua, -2, "stance"); // for compatibility; should be removed later
+        Native::bind(lua, "setStance", [](const SelfObject& self, int stance) {
             const MWWorld::Class& cls = self.ptr().getClass();
             if (!cls.isActor())
                 throw std::runtime_error("Actor expected");
@@ -251,114 +257,127 @@ namespace MWLua
             else if (mechanics->isAttackingOrSpell(self.ptr()))
                 return; // can't be interrupted; ignore setStance
             stats.setDrawState(newDrawState);
-        };
+        });
 
-        actor["getSelectedEnchantedItem"] = [](sol::this_state thisState, const Object& o) -> sol::object {
-            const MWWorld::Ptr& ptr = o.ptr();
-            if (!ptr.getClass().isActor())
-                return sol::nil;
-            MWWorld::ContainerStore& store = ptr.getClass().getContainerStore(ptr);
-            auto it = store.getSelectedEnchantItem();
-            if (it == store.end())
-                return sol::nil;
-            MWBase::Environment::get().getWorldModel()->registerPtr(*it);
-            if (o.isGObject())
-                return sol::make_object(thisState, GObject(*it));
-            else
-                return sol::make_object(thisState, LObject(*it));
-        };
-        actor["setSelectedEnchantedItem"] = [context](const SelfObject& obj, const sol::object& item) {
+        setFunction<+[](lua_State* state) -> int {
+            const auto& actor = Native::read<Object>(state, 1);
+            const auto& ptr = actor.ptr();
+            if (ptr.getClass().isActor())
+            {
+                auto& store = ptr.getClass().getContainerStore(ptr);
+                const auto it = store.getSelectedEnchantItem();
+                if (it != store.end())
+                {
+                    MWBase::Environment::get().getWorldModel()->registerPtr(*it);
+                    return actor.isGObject() ? pushCachedObject(state, GObject(*it))
+                                             : pushCachedObject(state, LObject(*it));
+                }
+            }
+            lua_pushnil(state);
+            return 1;
+        }>(lua, "getSelectedEnchantedItem");
+        Native::bind(lua, "setSelectedEnchantedItem", [context](const SelfObject& obj, Native::Value item) {
             const MWWorld::Ptr& ptr = obj.ptr();
             if (!ptr.getClass().isActor())
                 return;
 
             EquipmentItem ei;
-            if (item.is<Object>())
+            if (const auto* value = readGameObject(item.lua, item.index))
             {
-                ei = LuaUtil::cast<Object>(item).id();
+                ei = value->id();
             }
             else
             {
-                ei = LuaUtil::cast<std::string>(item);
+                ei = item.as<std::string>();
             }
             context.mLuaManager->addAction(
                 [obj = Object(ptr), ei = std::move(ei)] { setSelectedEnchantedItem(obj.ptr(), ei); },
                 "setSelectedEnchantedItemAction");
-        };
+        });
 
-        actor["canMove"] = [](const Object& o) {
+        Native::bind(lua, "canMove", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             return cls.getMaxSpeed(o.ptr()) > 0;
-        };
-        actor["getRunSpeed"] = [](const Object& o) {
+        });
+        Native::bind(lua, "getRunSpeed", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             return cls.getRunSpeed(o.ptr());
-        };
-        actor["getWalkSpeed"] = [](const Object& o) {
+        });
+        Native::bind(lua, "getWalkSpeed", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             return cls.getWalkSpeed(o.ptr());
-        };
-        actor["getCurrentSpeed"] = [](const Object& o) {
+        });
+        Native::bind(lua, "getCurrentSpeed", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             return cls.getCurrentSpeed(o.ptr());
-        };
+        });
 
         // for compatibility; should be removed later
-        actor["runSpeed"] = actor["getRunSpeed"];
-        actor["walkSpeed"] = actor["getWalkSpeed"];
-        actor["currentSpeed"] = actor["getCurrentSpeed"];
+        lua_getfield(lua, -1, "getRunSpeed");
+        lua_setfield(lua, -2, "runSpeed");
+        lua_getfield(lua, -1, "getWalkSpeed");
+        lua_setfield(lua, -2, "walkSpeed");
+        lua_getfield(lua, -1, "getCurrentSpeed");
+        lua_setfield(lua, -2, "currentSpeed");
 
-        actor["isOnGround"]
-            = [](const LObject& o) { return MWBase::Environment::get().getWorld()->isOnGround(o.ptr()); };
-        actor["isSwimming"]
-            = [](const LObject& o) { return MWBase::Environment::get().getWorld()->isSwimming(o.ptr()); };
+        Native::bind(lua, "isOnGround",
+            [](const LObject& o) { return MWBase::Environment::get().getWorld()->isOnGround(o.ptr()); });
+        Native::bind(lua, "isSwimming",
+            [](const LObject& o) { return MWBase::Environment::get().getWorld()->isSwimming(o.ptr()); });
 
-        actor["inventory"] = sol::overload([](const LObject& o) { return Inventory<LObject>{ o }; },
-            [](const GObject& o) { return Inventory<GObject>{ o }; });
-        auto getAllEquipment = [](sol::this_state thisState, const Object& o) {
-            const MWWorld::Ptr& ptr = o.ptr();
-            sol::table equipment(thisState, sol::create);
-            if (!ptr.getClass().hasInventoryStore(ptr))
-                return equipment;
-
-            MWWorld::InventoryStore& store = ptr.getClass().getInventoryStore(ptr);
-            for (int slot = 0; slot < MWWorld::InventoryStore::Slots; ++slot)
-            {
-                auto it = store.getSlot(slot);
-                if (it == store.end())
-                    continue;
-                MWBase::Environment::get().getWorldModel()->registerPtr(*it);
-                if (o.isGObject())
-                    equipment[slot] = sol::make_object(thisState, GObject(*it));
-                else
-                    equipment[slot] = sol::make_object(thisState, LObject(*it));
-            }
-            return equipment;
-        };
-        auto getEquipmentFromSlot = [](sol::this_state thisState, const Object& o, int slot) -> sol::object {
-            const MWWorld::Ptr& ptr = o.ptr();
-            if (!ptr.getClass().hasInventoryStore(ptr))
-                return sol::nil;
-            MWWorld::InventoryStore& store = ptr.getClass().getInventoryStore(ptr);
-            auto it = store.getSlot(slot);
-            if (it == store.end())
-                return sol::nil;
-            MWBase::Environment::get().getWorldModel()->registerPtr(*it);
-            if (o.isGObject())
-                return sol::make_object(thisState, GObject(*it));
+        setFunction<+[](lua_State* state) -> int {
+            if (const auto* object = readObjectOrCell<LObject>(state, 1))
+                pushInventory(state, Inventory<LObject>{ *object });
             else
-                return sol::make_object(thisState, LObject(*it));
-        };
-        actor["getEquipment"] = sol::overload(getAllEquipment, getEquipmentFromSlot);
-        actor["equipment"] = actor["getEquipment"]; // for compatibility; should be removed later
-        actor["hasEquipped"] = [](const Object& o, const Object& item) {
+                pushInventory(state, Inventory<GObject>{ Native::read<GObject>(state, 1) });
+            return 1;
+        }>(lua, "inventory");
+        setFunction<+[](lua_State* state) -> int {
+            const auto& actor = Native::read<Object>(state, 1);
+            const auto& ptr = actor.ptr();
+            const auto slot = Native::read<std::optional<int>>(state, 2);
+            if (!slot)
+                lua_newtable(state);
+            if (ptr.getClass().hasInventoryStore(ptr))
+            {
+                auto& store = ptr.getClass().getInventoryStore(ptr);
+                const auto push = [&](int index) {
+                    const auto it = store.getSlot(index);
+                    if (it == store.end())
+                        return false;
+                    MWBase::Environment::get().getWorldModel()->registerPtr(*it);
+                    if (actor.isGObject())
+                        pushCachedObject(state, GObject(*it));
+                    else
+                        pushCachedObject(state, LObject(*it));
+                    return true;
+                };
+                if (slot)
+                {
+                    if (push(*slot))
+                        return 1;
+                }
+                else
+                {
+                    for (int index = 0; index < MWWorld::InventoryStore::Slots; ++index)
+                        if (push(index))
+                            lua_rawseti(state, -2, index);
+                }
+            }
+            if (slot)
+                lua_pushnil(state);
+            return 1;
+        }>(lua, "getEquipment");
+        lua_getfield(lua, -1, "getEquipment");
+        lua_setfield(lua, -2, "equipment"); // for compatibility; should be removed later
+        Native::bind(lua, "hasEquipped", [](const Object& o, const Object& item) {
             const MWWorld::Ptr& ptr = o.ptr();
             if (!ptr.getClass().hasInventoryStore(ptr))
                 return false;
             MWWorld::InventoryStore& store = ptr.getClass().getInventoryStore(ptr);
             return store.isEquipped(item.ptr());
-        };
-        actor["setEquipment"] = [context](const SelfObject& obj, const sol::table& equipment) {
+        });
+        Native::bind(lua, "setEquipment", [context](const SelfObject& obj, const Native::Table& equipment) {
             const MWWorld::Ptr& ptr = obj.ptr();
             if (!ptr.getClass().hasInventoryStore(ptr))
             {
@@ -367,26 +386,27 @@ namespace MWLua
                 return;
             }
             Equipment eqp;
-            for (auto& [key, value] : equipment)
-            {
-                int slot = LuaUtil::cast<int>(key);
-                if (value.is<Object>())
-                    eqp[slot] = LuaUtil::cast<Object>(value).id();
+            equipment.forEach([&](Native::Value key, Native::Value value) {
+                const auto slot = key.as<int>();
+                if (const auto* item = readGameObject(value.lua, value.index))
+                    eqp[slot] = item->id();
                 else
-                    eqp[slot] = LuaUtil::cast<std::string>(value);
-            }
+                    eqp[slot] = value.as<std::string>();
+            });
             context.mLuaManager->addAction(
                 [obj = Object(ptr), eqp = std::move(eqp)] { setEquipment(obj.ptr(), eqp); }, "SetEquipmentAction");
-        };
-        actor["getPathfindingAgentBounds"] = [](sol::this_state thisState, const LObject& o) {
-            const DetourNavigator::AgentBounds agentBounds
-                = MWBase::Environment::get().getWorld()->getPathfindingAgentBounds(o.ptr());
-            sol::table result(thisState, sol::create);
-            result["shapeType"] = agentBounds.mShapeType;
-            result["halfExtents"] = Misc::Convert::toGlm(agentBounds.mHalfExtents);
-            return result;
-        };
-        actor["isInActorsProcessingRange"] = [](const Object& o) {
+        });
+        setFunction<+[](lua_State* state) -> int {
+            const auto& actor = Native::read<LObject>(state, 1);
+            const auto bounds = MWBase::Environment::get().getWorld()->getPathfindingAgentBounds(actor.ptr());
+            lua_createtable(state, 0, 2);
+            lua_pushinteger(state, static_cast<int>(bounds.mShapeType));
+            lua_setfield(state, -2, "shapeType");
+            LuaUtil::pushMathValue(state, Misc::Convert::toGlm(bounds.mHalfExtents));
+            lua_setfield(state, -2, "halfExtents");
+            return 1;
+        }>(lua, "getPathfindingAgentBounds");
+        Native::bind(lua, "isInActorsProcessingRange", [](const Object& o) {
             const MWWorld::Ptr player = MWMechanics::getPlayer();
             const auto& target = o.ptr();
             if (target == player)
@@ -403,34 +423,34 @@ namespace MWLua
 
             const float dist = (playerPos - target.getRefData().getPosition().asVec3()).length2();
             return dist <= (actorsProcessingRange * actorsProcessingRange);
-        };
+        });
 
-        actor["isDead"] = [](const Object& o) {
+        Native::bind(lua, "isDead", [](const Object& o) {
             const auto& target = o.ptr();
             return target.getClass().getCreatureStats(target).isDead();
-        };
+        });
 
-        actor["isDeathFinished"] = [](const Object& o) {
+        Native::bind(lua, "isDeathFinished", [](const Object& o) {
             const auto& target = o.ptr();
             return target.getClass().getCreatureStats(target).isDeathAnimationFinished();
-        };
+        });
 
-        actor["getEncumbrance"] = [](const Object& object) -> float {
+        Native::bind(lua, "getEncumbrance", [](const Object& object) -> float {
             const MWWorld::Ptr ptr = object.ptr();
             return ptr.getClass().getEncumbrance(ptr);
-        };
+        });
 
-        actor["getCapacity"] = [](const Object& object) -> float {
+        Native::bind(lua, "getCapacity", [](const Object& object) -> float {
             const MWWorld::Ptr ptr = object.ptr();
             return ptr.getClass().getCapacity(ptr);
-        };
+        });
 
-        actor["getBarterGold"] = [](const Object& object) -> int {
+        Native::bind(lua, "getBarterGold", [](const Object& object) -> int {
             const MWWorld::Ptr ptr = object.ptr();
             return ptr.getClass().getCreatureStats(ptr).getGoldPool();
-        };
+        });
 
-        actor["setBarterGold"] = [context](const Object& object, int gold) {
+        Native::bind(lua, "setBarterGold", [context](const Object& object, int gold) {
             if (gold < 0)
                 throw std::runtime_error("Barter gold must be positive");
             if (!object.isGObject() && !object.isSelfObject())
@@ -441,18 +461,15 @@ namespace MWLua
                     ptr.getClass().getCreatureStats(ptr).setGoldPool(gold);
                 },
                 "SetBarterGoldAction");
-        };
+        });
 
-        actor["_onHit"] = [context](const SelfObject& self, const sol::table& options) {
-            sol::optional<sol::table> damageLua = options.get<sol::optional<sol::table>>("damage");
+        Native::bind(lua, "_onHit", [context](const SelfObject& self, const Native::Table& options) {
             std::map<std::string, float> damageCpp;
-            if (damageLua)
-            {
-                for (auto& [key, value] : damageLua.value())
-                {
+            options.withField("damage", [&](Native::Value damage) {
+                damage.as<Native::Table>().forEach([&](Native::Value key, Native::Value value) {
                     damageCpp[key.as<std::string>()] = value.as<Misc::FiniteFloat>();
-                }
-            }
+                });
+            });
             std::string sourceTypeStr = options.get_or<std::string>("sourceType", "unspecified");
             MWMechanics::DamageSourceType sourceType = MWMechanics::DamageSourceType::Unspecified;
             if (sourceTypeStr == "melee")
@@ -465,7 +482,7 @@ namespace MWLua
             ESM::RefId weaponId = ESM::RefId::deserializeText(ammoId);
             if (weaponId.empty())
             {
-                if (sol::optional<Object> weapon = options.get<sol::optional<Object>>("weapon"))
+                if (std::optional<Object> weapon = options.get<std::optional<Object>>("weapon"))
                 {
                     MWWorld::Ptr weaponPtr = weapon->ptrOrEmpty();
                     if (!weaponPtr.isEmpty())
@@ -475,7 +492,7 @@ namespace MWLua
 
             context.mLuaManager->addAction(
                 [self = Object(self), damages = std::move(damageCpp),
-                    attacker = options.get<sol::optional<Object>>("attacker"), weaponId,
+                    attacker = options.get<std::optional<Object>>("attacker"), weaponId,
                     successful = options.get<bool>("successful"), sourceType = sourceType] {
                     MWWorld::Ptr attackerPtr;
                     MWWorld::Ptr weaponPtr;
@@ -484,9 +501,9 @@ namespace MWLua
                     self.ptr().getClass().onHit(self.ptr(), damages, weaponId, attackerPtr, successful, sourceType);
                 },
                 "HitAction");
-        };
+        });
 
-        actor["setKnockedDown"] = [context](const Object& object, bool value) {
+        Native::bind(lua, "setKnockedDown", [context](const Object& object, bool value) {
             if (!object.isGObject() && !object.isSelfObject())
                 throw std::runtime_error("Can only be used in global scripts or in local scripts on self.");
             context.mLuaManager->addAction(
@@ -495,14 +512,14 @@ namespace MWLua
                     ptr.getClass().getCreatureStats(ptr).setKnockedDown(value);
                 },
                 "SetKnockedDownAction");
-        };
+        });
 
-        actor["getKnockedDown"] = [](const Object& object) {
+        Native::bind(lua, "getKnockedDown", [](const Object& object) {
             const MWWorld::Ptr ptr = object.ptr();
             return ptr.getClass().getCreatureStats(ptr).getKnockedDown();
-        };
+        });
 
-        actor["setHitRecovery"] = [context](const Object& object, bool value) {
+        Native::bind(lua, "setHitRecovery", [context](const Object& object, bool value) {
             if (!object.isGObject() && !object.isSelfObject())
                 throw std::runtime_error("Can only be used in global scripts or in local scripts on self.");
             context.mLuaManager->addAction(
@@ -511,14 +528,14 @@ namespace MWLua
                     ptr.getClass().getCreatureStats(ptr).setHitRecovery(value);
                 },
                 "SetHitRecoveryAction");
-        };
+        });
 
-        actor["getHitRecovery"] = [](const Object& object) {
+        Native::bind(lua, "getHitRecovery", [](const Object& object) {
             const MWWorld::Ptr ptr = object.ptr();
             return ptr.getClass().getCreatureStats(ptr).getHitRecovery();
-        };
+        });
 
-        addActorStatsBindings(actor, context);
-        addActorMagicBindings(actor, context);
+        addActorStatsBindings(lua, context);
+        addActorMagicBindings(lua, context);
     }
 }

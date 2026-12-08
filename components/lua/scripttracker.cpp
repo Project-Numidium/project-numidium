@@ -16,7 +16,7 @@ namespace LuaUtil
         mLoadedScripts.emplace(container.getWeakPointer(), sMinLoadedFrames + mFrame);
     }
 
-    void ScriptTracker::unloadInactiveScripts(LuaView& lua)
+    void ScriptTracker::unloadInactiveScripts(lua_State* lua)
     {
         // This code is technically incorrect if mFrame overflows... but at 300fps that takes about half a year
         std::size_t toProcess = std::max(mLoadedScripts.size() / sToProcessDiv, sMinToProcess);

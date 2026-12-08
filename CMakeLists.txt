@@ -203,9 +203,7 @@ if ((NOT CMAKE_GENERATOR MATCHES "Visual Studio") OR ("UseMultiToolTask=true" IN
 endif()
 
 if (MSVC)
-    # \bigobj is required:
-    #  1) for OPENMW_UNITY_BUILD;
-    #  2) to compile lua bindings in components, openmw and tests, because sol3 is heavily templated.
+    # /bigobj is required for OPENMW_UNITY_BUILD.
     # there should be no relevant downsides to having it on:
     # https://docs.microsoft.com/en-us/cpp/build/reference/bigobj-increase-number-of-sections-in-dot-obj-file
     add_compile_options(/bigobj)
@@ -538,31 +536,13 @@ find_package(SDL2 2.26 REQUIRED)
 find_package(OpenAL REQUIRED)
 find_package(ZLIB REQUIRED)
 
-option(USE_LUAJIT "Switch Lua/LuaJit (TRUE is highly recommended)" TRUE)
-if(USE_LUAJIT)
-    find_package(LuaJit REQUIRED)
-    set(LUA_INCLUDE_DIR ${LuaJit_INCLUDE_DIR})
-    set(LUA_LIBRARIES ${LuaJit_LIBRARIES})
-else(USE_LUAJIT)
-    find_package(Lua REQUIRED)
-    add_compile_definitions(NO_LUAJIT)
-endif(USE_LUAJIT)
-if (NOT WIN32 AND NOT ANDROID)
-    include(cmake/CheckLuaCustomAllocator.cmake)
-endif()
-
-# C++ library binding to Lua
-set(SOL_INCLUDE_DIR ${OpenMW_SOURCE_DIR}/extern/sol3)
-set(SOL_CONFIG_DIR ${OpenMW_SOURCE_DIR}/extern/sol_config)
+include(cmake/OpenMWLuau.cmake)
 
 include_directories(
     BEFORE SYSTEM
     ${MyGUI_INCLUDE_DIRS}
     ${OPENGL_INCLUDE_DIR}
     ${BULLET_INCLUDE_DIRS}
-    ${LUA_INCLUDE_DIR}
-    ${SOL_INCLUDE_DIR}
-    ${SOL_CONFIG_DIR}
     ${ICU_INCLUDE_DIRS}
 )
 include_directories(".")
@@ -979,6 +959,8 @@ if (APPLE)
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/CHANGELOG.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/README.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
+    install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Luau.txt")
+    install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Lua.txt")
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
 
     set(PLUGINS ${PLUGINS} "${INSTALLED_OPENMW_APP}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}")
@@ -1088,6 +1070,8 @@ elseif(NOT APPLE)
     install(FILES "${OpenMW_SOURCE_DIR}/CHANGELOG.md" TYPE DOC)
     install(FILES "${OpenMW_SOURCE_DIR}/README.md" TYPE DOC)
     install(FILES "${OpenMW_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
+    install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" TYPE DOC RENAME "LICENSE.Luau.txt")
+    install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" TYPE DOC RENAME "LICENSE.Lua.txt")
     install(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" TYPE DOC)
 
     install(FILES "${RUNTIME_OUTPUT_DIRECTORY}/CI-ID.txt" TYPE DOC OPTIONAL)

@@ -10,6 +10,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <components/lua/binding.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/vfs/pathutil.hpp>
 
@@ -54,6 +55,22 @@ namespace LuaUi
     };
 
     using CursorResource = CursorData;
+
+    inline constexpr char textureType[] = "OpenMW.Ui.TextureResource";
+    inline constexpr char cursorType[] = "OpenMW.Ui.CursorResource";
+
+    template <class Resource>
+    std::shared_ptr<Resource> readResource(lua_State* lua, int index, const char* type)
+    {
+        if (lua_type(lua, index) != LUA_TUSERDATA || !lua_getmetatable(lua, index))
+            return {};
+        luaL_getmetatable(lua, type);
+        const bool sameType = lua_rawequal(lua, -1, -2);
+        lua_pop(lua, 2);
+        if (!sameType)
+            return {};
+        return *static_cast<std::shared_ptr<Resource>*>(lua_touserdata(lua, index));
+    }
 
     class ResourceManager
     {

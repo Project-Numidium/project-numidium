@@ -1,12 +1,12 @@
 #ifndef MWLUA_REGIONBINDINGS_H
 #define MWLUA_REGIONBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
     struct Context;
-    sol::table initCoreRegionBindings(const Context& context);
+    void pushCoreRegionBindings(lua_State* lua);
 }
 
 #endif // MWLUA_REGIONBINDINGS_H

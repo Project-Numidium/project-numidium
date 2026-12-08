@@ -1,7 +1,8 @@
+#include "../nativefunction.hpp"
 #include "types.hpp"
 
 #include "actor.hpp"
-#include "modelproperty.hpp"
+
 #include "servicesoffered.hpp"
 
 #include <components/esm3/loadfact.hpp>
@@ -23,14 +24,6 @@
 #include "../racebindings.hpp"
 #include "../stats.hpp"
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::NPC> : std::false_type
-    {
-    };
-}
-
 namespace
 {
     size_t getValidRanksCount(const ESM::Faction* faction)
@@ -46,133 +39,48 @@ namespace
 
         return faction->mRanks.size();
     }
-    ESM::NPC tableToNPC(const sol::table& rec)
+    ESM::NPC tableToNPC(lua_State* lua, int index)
     {
-        ESM::NPC npc;
-
-        // Start from template if provided
-        if (rec["template"] != sol::nil)
-            npc = LuaUtil::cast<ESM::NPC>(rec["template"]);
-        else
-            npc.blank();
-
+        const MWLua::Types::DraftTable rec(lua, index);
+        auto npc = rec.fromTemplate<ESM::NPC, false>();
         npc.mId = {};
-
-        // Basic fields
-        if (rec["name"] != sol::nil)
-            npc.mName = rec["name"];
-        if (rec["model"] != sol::nil)
-            npc.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
-        if (rec["mwscript"] != sol::nil)
-            npc.mScript = ESM::RefId::deserializeText(rec["mwscript"].get<std::string_view>());
-        if (rec["race"] != sol::nil)
-            npc.mRace = ESM::RefId::deserializeText(rec["race"].get<std::string_view>());
-        if (rec["class"] != sol::nil)
-            npc.mClass = ESM::RefId::deserializeText(rec["class"].get<std::string_view>());
-        if (rec["head"] != sol::nil)
-            npc.mHead = ESM::RefId::deserializeText(rec["head"].get<std::string_view>());
-        if (rec["hair"] != sol::nil)
-            npc.mHair = ESM::RefId::deserializeText(rec["hair"].get<std::string_view>());
-        if (rec["primaryFaction"] != sol::nil)
+        rec.assign("name", npc.mName);
+        rec.model(npc.mModel);
+        rec.assign("mwscript", npc.mScript);
+        rec.assign("race", npc.mRace);
+        rec.assign("class", npc.mClass);
+        rec.assign("head", npc.mHead);
+        rec.assign("hair", npc.mHair);
+        if (const auto faction = rec.get<std::string>("primaryFaction"))
         {
-            auto factionStr = rec["primaryFaction"].get<std::string_view>();
-            ESM::RefId factionId = ESM::RefId::deserializeText(factionStr);
-
-            const auto& factionStore = MWBase::Environment::get().getESMStore()->get<ESM::Faction>();
-            if (!factionStore.search(factionId))
-                throw std::runtime_error("Invalid faction '" + std::string(factionStr) + "' in primaryFaction");
-
-            npc.mFaction = factionId;
+            const auto id = ESM::RefId::deserializeText(*faction);
+            const auto& store = MWBase::Environment::get().getESMStore()->get<ESM::Faction>();
+            if (!store.search(id))
+                throw std::runtime_error("Invalid faction '" + *faction + "' in primaryFaction");
+            npc.mFaction = id;
         }
-        if (rec["isMale"] != sol::nil)
+        rec.reverseFlag("isMale", npc.mFlags, ESM::NPC::Female);
+        rec.flag("isEssential", npc.mFlags, ESM::NPC::Essential);
+        rec.flag("isPersistent", npc.mRecordFlags, ESM::FLAG_Persistent);
+        rec.flag("isAutocalc", npc.mFlags, ESM::NPC::Autocalc);
+        rec.flag("isRespawning", npc.mFlags, ESM::NPC::Respawn);
+        rec.assign("baseDisposition", npc.mNpdt.mDisposition);
+        rec.assign("baseGold", npc.mNpdt.mGold);
+        rec.assign("bloodType", npc.mBloodType);
+        if (!npc.mFaction.empty())
         {
-            bool male = rec["isMale"];
-            if (male)
-                npc.mFlags &= ~ESM::NPC::Female;
-            else
-                npc.mFlags |= ESM::NPC::Female;
-        }
-
-        if (rec["isEssential"] != sol::nil)
-        {
-            bool essential = rec["isEssential"];
-            if (essential)
-                npc.mFlags |= ESM::NPC::Essential;
-            else
-                npc.mFlags &= ~ESM::NPC::Essential;
-        }
-
-        if (rec["isPersistent"] != sol::nil)
-        {
-            bool persistent = rec["isPersistent"];
-            if (persistent)
-                npc.mRecordFlags |= ESM::FLAG_Persistent;
-            else
-                npc.mRecordFlags &= ~ESM::FLAG_Persistent;
-        }
-
-        if (rec["isAutocalc"] != sol::nil)
-        {
-            bool autoCalc = rec["isAutocalc"];
-            if (autoCalc)
-                npc.mFlags |= ESM::NPC::Autocalc;
-            else
-                npc.mFlags &= ~ESM::NPC::Autocalc;
-        }
-
-        if (rec["isRespawning"] != sol::nil)
-        {
-            bool respawn = rec["isRespawning"];
-            if (respawn)
-                npc.mFlags |= ESM::NPC::Respawn;
-            else
-                npc.mFlags &= ~ESM::NPC::Respawn;
-        }
-
-        if (rec["baseDisposition"] != sol::nil)
-            npc.mNpdt.mDisposition = rec["baseDisposition"].get<unsigned char>();
-
-        if (rec["baseGold"] != sol::nil)
-            npc.mNpdt.mGold = rec["baseGold"].get<int>();
-
-        if (rec["bloodType"] != sol::nil)
-            npc.mBloodType = rec["bloodType"].get<int>();
-
-        if (rec["primaryFactionRank"] != sol::nil)
-        {
-            if (!npc.mFaction.empty())
+            if (const auto value = rec.get<int>("primaryFactionRank"))
             {
-                const ESM::Faction* faction
-                    = MWBase::Environment::get().getESMStore()->get<ESM::Faction>().find(npc.mFaction);
-
-                int luaValue = rec["primaryFactionRank"];
-                int64_t rank = LuaUtil::fromLuaIndex(luaValue);
-
-                int maxRank = static_cast<int>(getValidRanksCount(faction));
-
-                if (rank < 0 || rank >= maxRank)
+                const auto* faction = MWBase::Environment::get().getESMStore()->get<ESM::Faction>().find(npc.mFaction);
+                const auto rank = LuaUtil::fromLuaIndex(*value);
+                if (rank < 0 || rank >= static_cast<int64_t>(getValidRanksCount(faction)))
                     throw std::runtime_error("primaryFactionRank: Requested rank " + std::to_string(rank)
                         + " is out of bounds for faction " + npc.mFaction.toDebugString());
-
                 npc.mNpdt.mRank = static_cast<unsigned char>(rank);
             }
         }
-
-        if (rec["servicesOffered"] != sol::nil)
-        {
-            const sol::table services = rec["servicesOffered"];
-            int flags = 0;
-
-            for (const auto& [mask, key] : MWLua::ServiceNames)
-            {
-                sol::object value = services[key];
-                if (value != sol::nil && value.as<bool>())
-                    flags |= mask;
-            }
-
-            npc.mAiData.mServices = flags;
-        }
-
+        rec.withField("servicesOffered",
+            [&](lua_State* state, int field) { npc.mAiData.mServices = MWLua::readActorServices(state, field); });
         return npc;
     }
 
@@ -200,65 +108,54 @@ namespace
 
 namespace MWLua
 {
-    void addNpcBindings(sol::table npc, const Context& context)
+    void addNpcBindings(lua_State* lua, const Context& context)
     {
-        addNpcStatsBindings(npc, context);
+        addNpcStatsBindings(lua, context);
 
-        addRecordFunctionBinding<ESM::NPC>(npc, context);
+        addRecordFunctionBinding<ESM::NPC>(lua);
 
-        sol::state_view lua = context.sol();
-
-        sol::usertype<ESM::NPC> record = lua.new_usertype<ESM::NPC>("ESM3_NPC");
-        record[sol::meta_function::to_string]
-            = [](const ESM::NPC& rec) { return "ESM3_NPC[" + rec.mId.toDebugString() + "]"; };
-        record["id"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mId.serializeText(); });
-        record["name"] = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mName; });
-        record["race"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mRace.serializeText(); });
-        record["class"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mClass.serializeText(); });
-        record["mwscript"] = sol::readonly_property([](const ESM::NPC& rec) -> ESM::RefId { return rec.mScript; });
-        record["hair"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mHair.serializeText(); });
-        record["baseDisposition"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> int { return (int)rec.mNpdt.mDisposition; });
-        record["head"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> std::string { return rec.mHead.serializeText(); });
-        record["primaryFaction"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> ESM::RefId { return rec.mFaction; });
-        record["primaryFactionRank"] = sol::readonly_property([](const ESM::NPC& rec, sol::this_state s) -> int64_t {
+        Types::RecordFields<ESM::NPC, false> record(lua, "ESM3_NPC");
+        record.idProperty(true);
+        record.property<[](const ESM::NPC& rec) -> std::string { return rec.mName; }>("name");
+        record.property<[](const ESM::NPC& rec) -> std::string { return rec.mRace.serializeText(); }>("race");
+        record.property<[](const ESM::NPC& rec) -> std::string { return rec.mClass.serializeText(); }>("class");
+        record.property<[](const ESM::NPC& rec) -> ESM::RefId { return rec.mScript; }>("mwscript");
+        record.property<[](const ESM::NPC& rec) -> std::string { return rec.mHair.serializeText(); }>("hair");
+        record.property<[](const ESM::NPC& rec) -> int { return (int)rec.mNpdt.mDisposition; }>("baseDisposition");
+        record.property<[](const ESM::NPC& rec) -> std::string { return rec.mHead.serializeText(); }>("head");
+        record.property<[](const ESM::NPC& rec) -> ESM::RefId { return rec.mFaction; }>("primaryFaction");
+        record.property<[](const ESM::NPC& rec) -> int64_t {
             if (rec.mFaction.empty())
                 return 0;
             return LuaUtil::toLuaIndex(rec.mNpdt.mRank);
-        });
-        addModelProperty(record);
-        record["isEssential"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Essential; });
-        record["isAutocalc"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Autocalc; });
-        record["isMale"] = sol::readonly_property([](const ESM::NPC& rec) -> bool { return rec.isMale(); });
-        record["isRespawning"]
-            = sol::readonly_property([](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Respawn; });
-        record["isPersistent"] = sol::readonly_property(
-            [](const ESM::NPC& rec) -> bool { return rec.mRecordFlags & ESM::FLAG_Persistent; });
-        record["baseGold"] = sol::readonly_property([](const ESM::NPC& rec) -> int { return rec.mNpdt.mGold; });
-        record["bloodType"] = sol::readonly_property([](const ESM::NPC& rec) -> int { return rec.mBloodType; });
-        addActorServicesBindings<ESM::NPC>(record, context);
+        }>("primaryFactionRank");
+        record.model();
+        record.property<[](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Essential; }>("isEssential");
+        record.property<[](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Autocalc; }>("isAutocalc");
+        record.property<[](const ESM::NPC& rec) -> bool { return rec.isMale(); }>("isMale");
+        record.property<[](const ESM::NPC& rec) -> bool { return rec.mFlags & ESM::NPC::Respawn; }>("isRespawning");
+        record.property<[](const ESM::NPC& rec) -> bool { return rec.mRecordFlags & ESM::FLAG_Persistent; }>(
+            "isPersistent");
+        record.property<[](const ESM::NPC& rec) -> int { return rec.mNpdt.mGold; }>("baseGold");
+        record.property<[](const ESM::NPC& rec) -> int { return rec.mBloodType; }>("bloodType");
+        addActorServicesBindings(record);
+        record.finish();
 
-        npc["classes"] = initClassRecordBindings(context);
-        npc["races"] = initRaceRecordBindings(context);
+        pushClassRecordBindings(lua);
+        lua_setfield(lua, -2, "classes");
+        pushRaceRecordBindings(lua);
+        lua_setfield(lua, -2, "races");
 
         // This function is game-specific, in future we should replace it with something more universal.
-        npc["isWerewolf"] = [](const Object& o) {
+        Native::bind(lua, "isWerewolf", [](const Object& o) {
             const MWWorld::Class& cls = o.ptr().getClass();
             if (cls.isNpc())
                 return cls.getNpcStats(o.ptr()).isWerewolf();
             else
                 throw std::runtime_error("NPC or Player expected");
-        };
+        });
 
-        npc["setWerewolf"] = [context](const Object& obj, bool werewolf) -> void {
+        Native::bind(lua, "setWerewolf", [context](const Object& obj, bool werewolf) -> void {
             if (obj.isLObject() && !obj.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -270,23 +167,23 @@ namespace MWLua
                     MWBase::Environment::get().getMechanicsManager()->setWerewolf(obj.ptr(), werewolf);
                 },
                 "setWerewolfAction");
-        };
+        });
 
-        npc["getDisposition"] = [](const Object& o, const Object& player) -> int {
+        Native::bind(lua, "getDisposition", [](const Object& o, const Object& player) -> int {
             const MWWorld::Class& cls = o.ptr().getClass();
             verifyPlayer(player);
             verifyNpc(cls);
             return MWBase::Environment::get().getMechanicsManager()->getDerivedDisposition(o.ptr());
-        };
+        });
 
-        npc["getBaseDisposition"] = [](const Object& o, const Object& player) -> int {
+        Native::bind(lua, "getBaseDisposition", [](const Object& o, const Object& player) -> int {
             const MWWorld::Class& cls = o.ptr().getClass();
             verifyPlayer(player);
             verifyNpc(cls);
             return cls.getNpcStats(o.ptr()).getBaseDisposition();
-        };
+        });
 
-        npc["setBaseDisposition"] = [](Object& o, const Object& player, int value) {
+        Native::bind(lua, "setBaseDisposition", [](Object& o, const Object& player, int value) {
             if (o.isLObject() && !o.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -294,9 +191,9 @@ namespace MWLua
             verifyPlayer(player);
             verifyNpc(cls);
             cls.getNpcStats(o.ptr()).setBaseDisposition(value);
-        };
+        });
 
-        npc["modifyBaseDisposition"] = [](Object& o, const Object& player, int value) {
+        Native::bind(lua, "modifyBaseDisposition", [](Object& o, const Object& player, int value) {
             if (o.isLObject() && !o.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -305,10 +202,10 @@ namespace MWLua
             verifyNpc(cls);
             auto& stats = cls.getNpcStats(o.ptr());
             stats.setBaseDisposition(stats.getBaseDisposition() + value);
-        };
+        });
 
-        npc["createRecordDraft"] = tableToNPC;
-        npc["getFactionRank"] = [](const Object& actor, std::string_view faction) -> size_t {
+        Types::addDraftFunction<tableToNPC>(lua);
+        Native::bind(lua, "getFactionRank", [](const Object& actor, std::string_view faction) -> size_t {
             const MWWorld::Ptr ptr = actor.ptr();
             ESM::RefId factionId = parseFactionId(faction);
 
@@ -328,9 +225,9 @@ namespace MWLua
                     return LuaUtil::toLuaIndex(ptr.getClass().getPrimaryFactionRank(ptr));
             }
             return 0;
-        };
+        });
 
-        npc["setFactionRank"] = [](Object& actor, std::string_view faction, int value) {
+        Native::bind(lua, "setFactionRank", [](Object& actor, std::string_view faction, int value) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -358,9 +255,9 @@ namespace MWLua
                 throw std::runtime_error("Target actor is not a member of faction " + factionId.toDebugString());
 
             npcStats.setFactionRank(factionId, static_cast<int>(targetRank));
-        };
+        });
 
-        npc["modifyFactionRank"] = [](Object& actor, std::string_view faction, int value) {
+        Native::bind(lua, "modifyFactionRank", [](Object& actor, std::string_view faction, int value) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -404,9 +301,9 @@ namespace MWLua
             }
 
             npcStats.setFactionRank(factionId, std::clamp(currentRank + value, 0, ranksCount - 1));
-        };
+        });
 
-        npc["joinFaction"] = [](Object& actor, std::string_view faction) {
+        Native::bind(lua, "joinFaction", [](Object& actor, std::string_view faction) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -423,9 +320,9 @@ namespace MWLua
             }
 
             throw std::runtime_error("Only player can join factions");
-        };
+        });
 
-        npc["leaveFaction"] = [](Object& actor, std::string_view faction) {
+        Native::bind(lua, "leaveFaction", [](Object& actor, std::string_view faction) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -439,16 +336,16 @@ namespace MWLua
             }
 
             throw std::runtime_error("Only player can leave factions");
-        };
+        });
 
-        npc["getFactionReputation"] = [](const Object& actor, std::string_view faction) {
+        Native::bind(lua, "getFactionReputation", [](const Object& actor, std::string_view faction) {
             const MWWorld::Ptr ptr = actor.ptr();
             ESM::RefId factionId = parseFactionId(faction);
 
             return ptr.getClass().getNpcStats(ptr).getFactionReputation(factionId);
-        };
+        });
 
-        npc["setFactionReputation"] = [](Object& actor, std::string_view faction, int value) {
+        Native::bind(lua, "setFactionReputation", [](Object& actor, std::string_view faction, int value) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -456,9 +353,9 @@ namespace MWLua
             ESM::RefId factionId = parseFactionId(faction);
 
             ptr.getClass().getNpcStats(ptr).setFactionReputation(factionId, value);
-        };
+        });
 
-        npc["modifyFactionReputation"] = [](Object& actor, std::string_view faction, int value) {
+        Native::bind(lua, "modifyFactionReputation", [](Object& actor, std::string_view faction, int value) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
@@ -468,47 +365,49 @@ namespace MWLua
             MWMechanics::NpcStats& npcStats = ptr.getClass().getNpcStats(ptr);
             int existingReputation = npcStats.getFactionReputation(factionId);
             npcStats.setFactionReputation(factionId, existingReputation + value);
-        };
+        });
 
-        npc["expel"] = [](Object& actor, std::string_view faction) {
+        Native::bind(lua, "expel", [](Object& actor, std::string_view faction) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
             const MWWorld::Ptr ptr = actor.ptr();
             ESM::RefId factionId = parseFactionId(faction);
             ptr.getClass().getNpcStats(ptr).expell(factionId, false);
-        };
-        npc["clearExpelled"] = [](Object& actor, std::string_view faction) {
+        });
+        Native::bind(lua, "clearExpelled", [](Object& actor, std::string_view faction) {
             if (actor.isLObject() && !actor.isSelfObject())
                 throw std::runtime_error("Local scripts can modify only self");
 
             const MWWorld::Ptr ptr = actor.ptr();
             ESM::RefId factionId = parseFactionId(faction);
             ptr.getClass().getNpcStats(ptr).clearExpelled(factionId);
-        };
-        npc["isExpelled"] = [](const Object& actor, std::string_view faction) {
+        });
+        Native::bind(lua, "isExpelled", [](const Object& actor, std::string_view faction) {
             const MWWorld::Ptr ptr = actor.ptr();
             ESM::RefId factionId = parseFactionId(faction);
             return ptr.getClass().getNpcStats(ptr).getExpelled(factionId);
-        };
-        npc["getFactions"] = [](sol::this_state thisState, const Object& actor) {
+        });
+        LuaUtil::Binding::setFunction<+[](lua_State* state) -> int {
+            const auto& actor = Native::read<Object>(state, 1);
             const MWWorld::Ptr ptr = actor.ptr();
-            MWMechanics::NpcStats& npcStats = ptr.getClass().getNpcStats(ptr);
-            sol::table res(thisState, sol::create);
+            const auto& npcStats = ptr.getClass().getNpcStats(ptr);
+            lua_newtable(state);
             if (ptr == MWBase::Environment::get().getWorld()->getPlayerPtr())
             {
-                for (const auto& [factionId, _] : npcStats.getFactionRanks())
-                    res.add(factionId.serializeText());
-                return res;
+                int index = 1;
+                for (const auto& [id, _] : npcStats.getFactionRanks())
+                {
+                    LuaUtil::Binding::pushString(state, id.serializeText());
+                    lua_rawseti(state, -2, index++);
+                }
             }
-
-            ESM::RefId primaryFactionId = ptr.getClass().getPrimaryFaction(ptr);
-            if (primaryFactionId.empty())
-                return res;
-
-            res.add(primaryFactionId.serializeText());
-
-            return res;
-        };
+            else if (const auto id = ptr.getClass().getPrimaryFaction(ptr); !id.empty())
+            {
+                LuaUtil::Binding::pushString(state, id.serializeText());
+                lua_rawseti(state, -2, 1);
+            }
+            return 1;
+        }>(lua, "getFactions");
     }
 }

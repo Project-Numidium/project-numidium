@@ -1,58 +1,47 @@
 #include "types.hpp"
 
 #include "../contentbindings.hpp"
-#include "usertypeutil.hpp"
+#include "nativerecord.hpp"
 
 #include <components/esm3/loadstat.hpp>
 #include <components/lua/luastate.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/resource/resourcesystem.hpp>
 
-namespace sol
-{
-    template <>
-    struct is_automagical<ESM::Static> : std::false_type
-    {
-    };
-}
-
 namespace MWLua
 {
     namespace
     {
-        template <class T>
-        void addUserType(sol::state_view& lua, std::string_view name)
+        template <bool Writable>
+        void addUserType(lua_State* lua)
         {
-            sol::usertype<T> record = lua.new_usertype<T>(name);
+            Types::RecordFields<ESM::Static, Writable> record(lua, "ESM3_Static");
+            record.idProperty(false);
 
-            record[sol::meta_function::to_string]
-                = [](const T& rec) -> std::string { return "ESM3_Static[" + rec.mId.toDebugString() + "]"; };
-            record["id"] = sol::readonly_property([](const T& rec) -> ESM::RefId { return rec.mId; });
-
-            Types::addModelProperty(record);
+            record.model();
+            record.finish();
         }
     }
 
-    ESM::Static tableToStatic(const sol::table& rec)
+    ESM::Static tableToStatic(lua_State* lua, int index)
     {
-        auto stat = Types::initFromTemplate<ESM::Static>(rec);
+        const Types::DraftTable rec(lua, index);
+        auto stat = rec.fromTemplate<ESM::Static>();
 
-        if (rec["model"] != sol::nil)
-            stat.mModel = Misc::ResourceHelpers::meshPathForESM3(rec["model"].get<std::string_view>());
+        rec.model(stat.mModel);
 
         return stat;
     }
 
-    void addMutableStaticType(sol::state_view& lua)
+    void addMutableStaticType(lua_State* lua)
     {
-        addUserType<MutableRecord<ESM::Static>>(lua, "ESM3_MutableStatic");
+        addUserType<true>(lua);
     }
 
-    void addStaticBindings(sol::table stat, const Context& context)
+    void addStaticBindings(lua_State* lua, const Context&)
     {
-        stat["createRecordDraft"] = tableToStatic;
-        addRecordFunctionBinding<ESM::Static>(stat, context);
-        sol::state_view lua = context.sol();
-        addUserType<ESM::Static>(lua, "ESM3_Static");
+        Types::addDraftFunction<tableToStatic>(lua);
+        addRecordFunctionBinding<ESM::Static>(lua);
+        addUserType<false>(lua);
     }
 }

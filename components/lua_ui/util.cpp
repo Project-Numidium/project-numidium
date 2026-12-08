@@ -75,25 +75,32 @@ namespace LuaUi
             root->updateCoord();
     }
 
-    bool warnUnused(std::vector<std::string>& warnings, sol::object object, const std::string& tableName,
-        const std::vector<std::string_view>& usedKeys, bool generateWarningStrings)
+    bool warnUnused(std::vector<std::string>& warnings, const LuaUtil::Binding::RegistryRef& object,
+        const std::string& tableName, const std::vector<std::string_view>& usedKeys, bool generateWarningStrings)
     {
-        auto beginningSize = warnings.size();
-        if (!object.is<sol::table>())
+        if (!object)
             return false;
-        sol::table table = object.as<sol::table>();
-        for (const auto& [key, value] : table)
+        lua_State* lua = object.state();
+        LuaUtil::Binding::StackGuard stack(lua);
+        object.push(lua);
+        if (!lua_istable(lua, -1))
+            return false;
+        const int table = lua_gettop(lua);
+        const size_t beginningSize = warnings.size();
+        lua_pushnil(lua);
+        while (lua_next(lua, table) != 0)
         {
-            if (!key.is<std::string>())
-                continue;
-            auto keyStr = key.as<std::string>();
-
-            if (std::ranges::find(usedKeys, keyStr) == usedKeys.end())
+            if (lua_type(lua, -2) == LUA_TSTRING)
             {
-                if (!generateWarningStrings)
-                    return true;
-                warnings.push_back("unused key '" + keyStr + "' in " + tableName);
+                const auto key = LuaUtil::Binding::checkString(lua, -2);
+                if (std::ranges::find(usedKeys, key) == usedKeys.end())
+                {
+                    if (!generateWarningStrings)
+                        return true;
+                    warnings.push_back("unused key '" + std::string(key) + "' in " + tableName);
+                }
             }
+            lua_pop(lua, 1);
         }
         return beginningSize != warnings.size();
     }

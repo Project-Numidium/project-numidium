@@ -1,7 +1,7 @@
 #ifndef MWLUA_CONTENTBINDINGS_H
 #define MWLUA_CONTENTBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 #include <components/esm/refid.hpp>
 
@@ -21,7 +21,7 @@ namespace MWLua
         T& find() { return *const_cast<T*>(mStore.find(mId)); }
     };
 
-    sol::table initContentPackage(const Context& context);
+    void pushContentPackage(const Context& context);
 }
 
 #endif // MWLUA_CONTENTBINDINGS_H

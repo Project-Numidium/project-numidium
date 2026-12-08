@@ -3,17 +3,48 @@
 
 #include <components/esm/luascripts.hpp>
 
-#include <components/lua/asyncpackage.hpp>
+#include <components/lua/callback.hpp>
 #include <components/lua/luastate.hpp>
 #include <components/lua/scriptscontainer.hpp>
 #include <components/lua/scripttracker.hpp>
 
+#include <components/testing/luatestutil.hpp>
 #include <components/testing/util.hpp>
 
 namespace
 {
     using namespace testing;
     using namespace TestingOpenMW;
+    using LuaUtil::Binding::RegistryRef;
+    using LuaUtil::Binding::StackGuard;
+
+    LuaUtil::BinaryData serializeTable(lua_State* lua, std::string_view source)
+    {
+        StackGuard stack(lua);
+        runLua(lua, source, 1);
+        return LuaUtil::serialize(lua, -1);
+    }
+
+    RegistryRef counterFunction(lua_State* lua, int& counter, bool useArgument = false)
+    {
+        StackGuard stack(lua);
+        lua_pushlightuserdata(lua, &counter);
+        lua_pushboolean(lua, useArgument);
+        LuaUtil::Binding::pushFunction<+[](lua_State* state) -> int {
+            auto& result = *static_cast<int*>(lua_touserdata(state, lua_upvalueindex(1)));
+            result += lua_toboolean(state, lua_upvalueindex(2)) ? LuaUtil::Binding::checkInteger(state, 1) : 1;
+            return 0;
+        }>(lua, 2);
+        return RegistryRef(lua, -1);
+    }
+
+    RegistryRef retain(const RegistryRef& fn)
+    {
+        auto* lua = fn.state();
+        StackGuard stack(lua);
+        fn.push(lua);
+        return RegistryRef(lua, -1);
+    }
 
     constexpr VFS::Path::NormalizedView invalidPath("invalid.lua");
 
@@ -46,6 +77,21 @@ return {
 )X");
 
     constexpr VFS::Path::NormalizedView stopEventPath("stopevent.lua");
+
+    constexpr VFS::Path::NormalizedView nativeTimerPath("nativetimer.lua");
+    VFSTestFile nativeTimerScript(R"lua(
+local async = require('openmw.async')
+local count = 0
+local named = async:registerTimerCallback('timer', function(arg) count = count + arg.amount end)
+return { engineHandlers = {
+    onInit = function()
+        async:newSimulationTimer(2, named, { amount = 7 })
+        async:newUnsavableSimulationTimer(1, function() count = count + 3 end)
+    end,
+    onSave = function() return count end,
+    onLoad = function(saved) count = saved end,
+} }
+)lua");
 
     VFSTestFile stopEventScript(R"X(
 return {
@@ -195,6 +241,7 @@ return {
             { test1Path, &testScript },
             { test2Path, &testScript },
             { stopEventPath, &stopEventScript },
+            { nativeTimerPath, &nativeTimerScript },
             { loadSave1Path, &loadSaveScript },
             { loadSave2Path, &loadSaveScript },
             { testInterfacePath, &interfaceScript },
@@ -216,6 +263,7 @@ CUSTOM: incorrect.lua
 CUSTOM: empty.lua
 CUSTOM: test1.lua
 CUSTOM: stopEvent.lua
+CUSTOM: nativetimer.lua
 CUSTOM: test2.lua
 NPC: loadSave1.lua
 CUSTOM, NPC: loadSave2.lua
@@ -239,11 +287,18 @@ CUSTOM: customdata.lua
 
     TEST_F(LuaScriptsContainerTest, addCustomScriptShouldNotStartInvalidScript)
     {
+        int packageLoads = 0;
+        mLua.protectedStackCall([&](lua_State* lua) {
+            auto loader = counterFunction(lua, packageLoads);
+            loader.push(lua);
+            mLua.addCommonPackage("test.initializer", lua, -1);
+        });
         LuaUtil::ScriptsContainer scripts(&mLua, "Test");
         testing::internal::CaptureStdout();
         EXPECT_FALSE(scripts.addCustomScript(getId(invalidPath)));
         std::string output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, HasSubstr("Can't start Test[invalid.lua]"));
+        EXPECT_EQ(packageLoads, 0);
     }
 
     TEST_F(LuaScriptsContainerTest, addCustomScriptShouldNotSuportScriptsWithInvalidHandlerAndSection)
@@ -284,9 +339,9 @@ CUSTOM: customdata.lua
         EXPECT_TRUE(scripts.addCustomScript(getId(stopEventPath)));
         EXPECT_TRUE(scripts.addCustomScript(getId(test2Path)));
 
-        sol::state_view sol = mLua.unsafeState();
-        std::string x0 = LuaUtil::serialize(sol.create_table_with("x", 0.5));
-        std::string x1 = LuaUtil::serialize(sol.create_table_with("x", 1.5));
+        auto* lua = mLua.unsafeState();
+        std::string x0 = serializeTable(lua, "return {x = 0.5}");
+        std::string x1 = serializeTable(lua, "return {x = 1.5}");
 
         {
             testing::internal::CaptureStdout();
@@ -332,8 +387,8 @@ CUSTOM: customdata.lua
         EXPECT_TRUE(scripts.addCustomScript(getId(stopEventPath)));
         EXPECT_TRUE(scripts.addCustomScript(getId(test2Path)));
 
-        sol::state_view sol = mLua.unsafeState();
-        std::string x = LuaUtil::serialize(sol.create_table_with("x", 0.5));
+        auto* lua = mLua.unsafeState();
+        std::string x = serializeTable(lua, "return {x = 0.5}");
 
         {
             testing::internal::CaptureStdout();
@@ -424,9 +479,9 @@ CUSTOM: customdata.lua
         scripts1.addAutoStartedScripts();
         EXPECT_TRUE(scripts1.addCustomScript(getId(test1Path)));
 
-        sol::state_view sol = mLua.unsafeState();
-        scripts1.receiveEvent("Set", LuaUtil::serialize(sol.create_table_with("n", 1, "x", 0.5, "y", 3.5)));
-        scripts1.receiveEvent("Set", LuaUtil::serialize(sol.create_table_with("n", 2, "x", 2.5, "y", 1.5)));
+        auto* lua = mLua.unsafeState();
+        scripts1.receiveEvent("Set", serializeTable(lua, "return {n = 1, x = 0.5, y = 3.5}"));
+        scripts1.receiveEvent("Set", serializeTable(lua, "return {n = 2, x = 2.5, y = 1.5}"));
 
         ESM::LuaScripts data;
         scripts1.save(data);
@@ -470,34 +525,37 @@ CUSTOM: customdata.lua
         EXPECT_EQ(internal::GetCapturedStdout(), "");
 
         int counter1 = 0, counter2 = 0, counter3 = 0, counter4 = 0;
-        sol::function fn1 = sol::make_object(mLua.unsafeState(), [&]() { counter1++; });
-        sol::function fn2 = sol::make_object(mLua.unsafeState(), [&]() { counter2++; });
-        sol::function fn3 = sol::make_object(mLua.unsafeState(), [&](int d) { counter3 += d; });
-        sol::function fn4 = sol::make_object(mLua.unsafeState(), [&](int d) { counter4 += d; });
+        const auto fn1 = counterFunction(mLua.unsafeState(), counter1);
+        const auto fn2 = counterFunction(mLua.unsafeState(), counter2);
+        const auto fn3 = counterFunction(mLua.unsafeState(), counter3, true);
+        const auto fn4 = counterFunction(mLua.unsafeState(), counter4, true);
 
-        scripts.registerTimerCallback(test1Id, "A", fn3);
-        scripts.registerTimerCallback(test1Id, "B", fn4);
-        scripts.registerTimerCallback(test2Id, "B", fn3);
-        scripts.registerTimerCallback(test2Id, "A", fn4);
+        scripts.registerTimerCallback(test1Id, "A", retain(fn3));
+        scripts.registerTimerCallback(test1Id, "B", retain(fn4));
+        scripts.registerTimerCallback(test2Id, "B", retain(fn3));
+        scripts.registerTimerCallback(test2Id, "A", retain(fn4));
 
         scripts.processTimers(1, 2, 0.5);
 
-        scripts.setupSerializableTimer(
-            TimerType::SIMULATION_TIME, 10, test1Id, "B", sol::make_object(mLua.unsafeState(), 3));
-        scripts.setupSerializableTimer(TimerType::GAME_TIME, 10, test2Id, "B", sol::make_object(mLua.unsafeState(), 4));
-        scripts.setupSerializableTimer(
-            TimerType::SIMULATION_TIME, 5, test1Id, "A", sol::make_object(mLua.unsafeState(), 1));
-        scripts.setupSerializableTimer(TimerType::GAME_TIME, 5, test2Id, "A", sol::make_object(mLua.unsafeState(), 2));
-        scripts.setupSerializableTimer(
-            TimerType::SIMULATION_TIME, 15, test1Id, "A", sol::make_object(mLua.unsafeState(), 10));
-        scripts.setupSerializableTimer(
-            TimerType::SIMULATION_TIME, 15, test1Id, "B", sol::make_object(mLua.unsafeState(), 20));
+        const auto addTimer = [&](TimerType type, double time, int id, std::string_view name, int arg) {
+            auto* lua = mLua.unsafeState();
+            StackGuard stack(lua);
+            lua_pushinteger(lua, arg);
+            scripts.setupSerializableTimer(type, time, id, name, lua, -1);
+        };
 
-        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 10, test2Id, fn2);
-        scripts.setupUnsavableTimer(TimerType::GAME_TIME, 10, test1Id, fn2);
-        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 5, test2Id, fn1);
-        scripts.setupUnsavableTimer(TimerType::GAME_TIME, 5, test1Id, fn1);
-        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 15, test2Id, fn1);
+        addTimer(TimerType::SIMULATION_TIME, 10, test1Id, "B", 3);
+        addTimer(TimerType::GAME_TIME, 10, test2Id, "B", 4);
+        addTimer(TimerType::SIMULATION_TIME, 5, test1Id, "A", 1);
+        addTimer(TimerType::GAME_TIME, 5, test2Id, "A", 2);
+        addTimer(TimerType::SIMULATION_TIME, 15, test1Id, "A", 10);
+        addTimer(TimerType::SIMULATION_TIME, 15, test1Id, "B", 20);
+
+        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 10, test2Id, retain(fn2));
+        scripts.setupUnsavableTimer(TimerType::GAME_TIME, 10, test1Id, retain(fn2));
+        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 5, test2Id, retain(fn1));
+        scripts.setupUnsavableTimer(TimerType::GAME_TIME, 5, test1Id, retain(fn1));
+        scripts.setupUnsavableTimer(TimerType::SIMULATION_TIME, 15, test2Id, retain(fn1));
 
         EXPECT_EQ(counter1, 0);
         EXPECT_EQ(counter3, 0);
@@ -526,7 +584,7 @@ CUSTOM: customdata.lua
         ESM::LuaScripts data;
         scripts.save(data);
         scripts.load(data);
-        scripts.registerTimerCallback(test1Id, "B", fn4);
+        scripts.registerTimerCallback(test1Id, "B", retain(fn4));
         EXPECT_EQ(internal::GetCapturedStdout(), "Test[test1.lua]:\tload\nTest[test2.lua]:\tload\n");
 
         testing::internal::CaptureStdout();
@@ -540,16 +598,15 @@ CUSTOM: customdata.lua
 
         // Test REAL_TIME timers
         int counter5 = 0, counter6 = 0;
-        sol::function fn5 = sol::make_object(mLua.unsafeState(), [&]() { counter5++; });
-        sol::function fn6 = sol::make_object(mLua.unsafeState(), [&]() { counter6++; });
+        const auto fn5 = counterFunction(mLua.unsafeState(), counter5);
+        const auto fn6 = counterFunction(mLua.unsafeState(), counter6);
 
-        scripts.registerTimerCallback(test1Id, "RT1", fn5);
-        scripts.registerTimerCallback(test2Id, "RT2", fn6);
+        scripts.registerTimerCallback(test1Id, "RT1", retain(fn5));
+        scripts.registerTimerCallback(test2Id, "RT2", retain(fn6));
 
         // Real-time timers should fire based on real time, independent of sim/game time
-        scripts.setupSerializableTimer(
-            TimerType::REAL_TIME, 5, test1Id, "RT1", sol::make_object(mLua.unsafeState(), 1));
-        scripts.setupUnsavableTimer(TimerType::REAL_TIME, 10, test2Id, fn6);
+        addTimer(TimerType::REAL_TIME, 5, test1Id, "RT1", 1);
+        scripts.setupUnsavableTimer(TimerType::REAL_TIME, 10, test2Id, retain(fn6));
 
         EXPECT_EQ(counter5, 0);
         EXPECT_EQ(counter6, 0);
@@ -572,27 +629,64 @@ CUSTOM: customdata.lua
 
     TEST_F(LuaScriptsContainerTest, CallbackWrapper)
     {
-        sol::state_view view = mLua.unsafeState();
-        LuaUtil::Callback callback{ view["print"], sol::table(view, sol::create) };
-        callback.mHiddenData[LuaUtil::ScriptsContainer::sScriptDebugNameKey] = "some_script.lua";
-        callback.mHiddenData[LuaUtil::ScriptsContainer::sScriptIdKey] = LuaUtil::ScriptId{ nullptr, 0 };
+        auto* lua = mLua.unsafeState();
+        StackGuard stack(lua);
+        lua_newtable(lua);
+        lua_pushliteral(lua, "some_script.lua");
+        lua_setfield(lua, -2, LuaUtil::ScriptsContainer::sScriptDebugNameKey.data());
+        LuaUtil::setScriptId(lua, -1, LuaUtil::ScriptId{ nullptr, 0 });
+        lua_getglobal(lua, "print");
+        const auto callback = LuaUtil::Callback::capture(lua, -1, -2);
+        lua_pop(lua, 1);
+        const auto invoke = [&](auto... args) {
+            StackGuard callStack(lua);
+            (lua_pushnumber(lua, args), ...);
+            callback.invoke(lua, static_cast<int>(sizeof...(args)));
+        };
 
         testing::internal::CaptureStdout();
-        callback.call(1.5);
+        invoke(1.5);
         EXPECT_EQ(internal::GetCapturedStdout(), "1.5\n");
 
         testing::internal::CaptureStdout();
-        callback.call(1.5, 2.5);
+        invoke(1.5, 2.5);
         EXPECT_EQ(internal::GetCapturedStdout(), "1.5\t2.5\n");
 
         const Debug::Level level = std::exchange(Log::sMinDebugLevel, Debug::All);
 
         testing::internal::CaptureStdout();
-        callback.mHiddenData[LuaUtil::ScriptsContainer::sScriptIdKey] = sol::nil;
-        callback.call(1.5, 2.5);
+        LuaUtil::setScriptId(lua, -1, std::nullopt);
+        invoke(1.5, 2.5);
         EXPECT_EQ(internal::GetCapturedStdout(), "Ignored callback to the removed script some_script.lua\n");
 
         Log::sMinDebugLevel = level;
+    }
+
+    TEST_F(LuaScriptsContainerTest, LuaTimerSurvivesSaveAndLoad)
+    {
+        mLua.protectedStackCall([&](lua_State* lua) {
+            LuaUtil::pushAsyncInitializer(lua, [] { return 0.; }, [] { return 0.; });
+            mLua.addCommonPackage("openmw.async", lua, -1);
+        });
+        LuaUtil::ScriptsContainer scripts(&mLua, "Test");
+        ASSERT_TRUE(scripts.addCustomScript(getId(nativeTimerPath)));
+        scripts.processTimers(1, 0, 0);
+        ESM::LuaScripts saved;
+        scripts.save(saved);
+        ASSERT_EQ(saved.mScripts.size(), 1);
+        ASSERT_EQ(saved.mScripts.front().mTimers.size(), 1);
+        EXPECT_EQ(saved.mScripts.front().mTimers.front().mCallbackName, "timer");
+
+        scripts.load(saved);
+        scripts.processTimers(2, 0, 0);
+        ESM::LuaScripts reloaded;
+        scripts.save(reloaded);
+        ASSERT_EQ(reloaded.mScripts.size(), 1);
+        EXPECT_TRUE(reloaded.mScripts.front().mTimers.empty());
+        mLua.protectedStackCall([&](lua_State* lua) {
+            LuaUtil::pushDeserialized(lua, reloaded.mScripts.front().mData);
+            EXPECT_EQ(LuaUtil::Binding::checkInteger(lua, -1), 10);
+        });
     }
 
     TEST_F(LuaScriptsContainerTest, Unload)
@@ -603,13 +697,13 @@ CUSTOM: customdata.lua
         EXPECT_TRUE(scripts1.addCustomScript(*mCfg.findId(unloadPath)));
         EXPECT_EQ(tracker.size(), 1);
 
-        mLua.protectedCall([&](LuaUtil::LuaView& lua) {
-            scripts1.receiveEvent("Set", LuaUtil::serialize(lua.sol().create_table_with("x", 3, "y", 2, "z", 1)));
+        mLua.protectedStackCall([&](lua_State* lua) {
+            scripts1.receiveEvent("Set", serializeTable(lua, "return {x = 3, y = 2, z = 1}"));
             testing::internal::CaptureStdout();
             for (int i = 0; i < 600; ++i)
                 tracker.unloadInactiveScripts(lua);
             EXPECT_EQ(tracker.size(), 0);
-            scripts1.receiveEvent("Set", LuaUtil::serialize(lua.sol().create_table_with("x", 10, "y", 20, "z", 30)));
+            scripts1.receiveEvent("Set", serializeTable(lua, "return {x = 10, y = 20, z = 30}"));
             EXPECT_EQ(internal::GetCapturedStdout(),
                 "Test[unload.lua]:\tsaving\t3\t2\t1\n"
                 "Test[unload.lua]:\tloaded\t3\t2\t0\n");
@@ -618,7 +712,7 @@ CUSTOM: customdata.lua
         ESM::LuaScripts data;
         scripts1.save(data);
         EXPECT_EQ(tracker.size(), 1);
-        mLua.protectedCall([&](LuaUtil::LuaView& lua) {
+        mLua.protectedStackCall([&](lua_State* lua) {
             for (int i = 0; i < 600; ++i)
                 tracker.unloadInactiveScripts(lua);
         });
@@ -642,12 +736,12 @@ CUSTOM: customdata.lua
         scripts1.setSerializer(&serializer1);
         scripts1.setSavedDataDeserializer(&serializer2);
 
-        mLua.protectedCall([&](LuaUtil::LuaView& lua) {
-            sol::object id1 = sol::make_object_userdata(lua.sol(), ESM::RefNum{ 42, 12 });
-            sol::object id2 = sol::make_object_userdata(lua.sol(), ESM::RefNum{ 13, 37 });
-            sol::table table = lua.newTable();
-            table[id1] = id2;
-            LuaUtil::BinaryData serialized = LuaUtil::serialize(table, &serializer1);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_newtable(lua);
+            LuaUtil::pushRefNumValue(lua, ESM::RefNum{ 42, 12 });
+            LuaUtil::pushRefNumValue(lua, ESM::RefNum{ 13, 37 });
+            lua_rawset(lua, -3);
+            const auto serialized = LuaUtil::serialize(lua, -1, &serializer1);
 
             EXPECT_TRUE(scripts1.addCustomScript(*mCfg.findId(customDataPath), serialized));
             EXPECT_EQ(tracker.size(), 1);
@@ -665,20 +759,13 @@ CUSTOM: customdata.lua
         scripts1.save(data2);
         EXPECT_NE(data1.mScripts[0].mData, data2.mScripts[0].mData);
 
-        mLua.protectedCall([&](LuaUtil::LuaView& lua) {
-            sol::object deserialized = LuaUtil::deserialize(lua.sol(), data2.mScripts[0].mData, &serializer1);
-            EXPECT_TRUE(deserialized.is<sol::table>());
-            sol::table table = deserialized;
-            if (!table.empty())
-            {
-                const auto [key, value] = *table.cbegin();
-                EXPECT_TRUE(key.is<ESM::RefNum>());
-                EXPECT_TRUE(value.is<ESM::RefNum>());
-                EXPECT_EQ(key.as<ESM::RefNum>(), (ESM::RefNum{ 42, 34 }));
-                EXPECT_EQ(value.as<ESM::RefNum>(), (ESM::RefNum{ 13, 12 }));
-                return;
-            }
-            EXPECT_FALSE(true);
+        mLua.protectedStackCall([&](lua_State* lua) {
+            LuaUtil::pushDeserialized(lua, data2.mScripts[0].mData, &serializer1);
+            ASSERT_TRUE(lua_istable(lua, -1));
+            lua_pushnil(lua);
+            ASSERT_NE(lua_next(lua, -2), 0);
+            EXPECT_EQ(LuaUtil::readRefNumValue(lua, -2), (ESM::RefNum{ 42, 34 }));
+            EXPECT_EQ(LuaUtil::readRefNumValue(lua, -1), (ESM::RefNum{ 13, 12 }));
         });
     }
 

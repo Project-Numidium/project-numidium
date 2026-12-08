@@ -40,6 +40,7 @@
 #include <components/esm4/loadtree.hpp>
 #include <components/esm4/loadweap.hpp>
 
+#include <components/lua/sharedvalues.hpp>
 #include <components/misc/convert.hpp>
 
 #include <components/translation/translation.hpp>
@@ -50,298 +51,337 @@
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/worldmodel.hpp"
 
+#include "collectionbindings.hpp"
+#include "object.hpp"
 #include "types/types.hpp"
-
-namespace sol
-{
-    template <>
-    struct is_automagical<MWLua::LCell> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<MWLua::GCell> : std::false_type
-    {
-    };
-    template <>
-    struct is_automagical<ESM::Pathgrid> : std::false_type
-    {
-    };
-}
 
 namespace MWLua
 {
-
-    template <class CellT, class ObjectT>
-    static void initCellBindings(const std::string& prefix, const Context& context)
+    namespace
     {
-        auto view = context.sol();
-        sol::usertype<CellT> cellT = view.new_usertype<CellT>(prefix + "Cell");
+        using namespace LuaUtil::Binding;
+        constexpr char pathGridType[] = "ESM3_PathGrid";
 
-        cellT[sol::meta_function::equal_to] = [](const CellT& a, const CellT& b) { return a.mStore == b.mStore; };
-        cellT[sol::meta_function::to_string] = [](const CellT& c) {
-            auto cell = c.mStore->getCell();
-            std::stringstream res;
-            if (cell->isExterior())
-                res << "exterior(" << cell->getGridX() << ", " << cell->getGridY() << ", "
-                    << cell->getWorldSpace().toDebugString() << ")";
-            else
-                res << "interior(" << cell->getNameId() << ")";
-            return res.str();
-        };
-
-        cellT["name"] = sol::readonly_property([](const CellT& c) { return c.mStore->getCell()->getNameId(); });
-        cellT["displayName"] = sol::readonly_property([](const CellT& c) -> std::string_view {
-            const auto& storage = MWBase::Environment::get().getWindowManager()->getTranslationDataStorage();
-            return storage.translateCellName(c.mStore->getCell()->getNameId());
-        });
-        cellT["id"] = sol::readonly_property([](const CellT& c) -> ESM::RefId { return c.mStore->getCell()->getId(); });
-        cellT["region"]
-            = sol::readonly_property([](const CellT& c) -> ESM::RefId { return c.mStore->getCell()->getRegion(); });
-        cellT["worldSpaceId"]
-            = sol::readonly_property([](const CellT& c) -> ESM::RefId { return c.mStore->getCell()->getWorldSpace(); });
-        cellT["gridX"] = sol::readonly_property([](const CellT& c) { return c.mStore->getCell()->getGridX(); });
-        cellT["gridY"] = sol::readonly_property([](const CellT& c) { return c.mStore->getCell()->getGridY(); });
-        cellT["hasWater"] = sol::readonly_property([](const CellT& c) { return c.mStore->getCell()->hasWater(); });
-        cellT["hasSky"] = sol::readonly_property([](const CellT& c) {
-            return c.mStore->getCell()->isExterior() || (c.mStore->getCell()->isQuasiExterior()) != 0;
-        });
-        cellT["isExterior"] = sol::readonly_property([](const CellT& c) { return c.mStore->isExterior(); });
-        cellT["hasBeenLoaded"] = sol::readonly_property(
-            [](const CellT& c) -> bool { return c.mStore->getState() == MWWorld::CellStore::State::State_Loaded; });
-
-        // deprecated, use cell:hasTag("QuasiExterior") instead
-        cellT["isQuasiExterior"]
-            = sol::readonly_property([](const CellT& c) { return (c.mStore->getCell()->isQuasiExterior()) != 0; });
-
-        cellT["hasTag"] = [](const CellT& c, std::string_view tag) -> bool {
-            if (tag == "NoSleep")
-                return (c.mStore->getCell()->noSleep()) != 0;
-            else if (tag == "QuasiExterior")
-                return (c.mStore->getCell()->isQuasiExterior()) != 0;
-            return false;
-        };
-
-        cellT["isInSameSpace"] = [](const CellT& c, const ObjectT& obj) {
-            const MWWorld::Ptr& ptr = obj.ptr();
-            if (!ptr.isInCell())
-                return false;
-            MWWorld::CellStore* cell = ptr.getCell();
-            return cell == c.mStore || (cell->getCell()->getWorldSpace() == c.mStore->getCell()->getWorldSpace());
-        };
-
-        cellT["waterLevel"] = sol::readonly_property([](const CellT& c) -> sol::optional<float> {
-            if (c.mStore->getCell()->hasWater())
-                return c.mStore->getWaterLevel();
-            else
-                return sol::nullopt;
-        });
-
-        cellT["pathGrid"] = sol::readonly_property([](const CellT& c) -> const ESM::Pathgrid* {
-            const ESM::Pathgrid* grid
-                = MWBase::Environment::get().getESMStore()->get<ESM::Pathgrid>().search(*c.mStore->getCell());
-            if (grid && grid->mPoints.empty())
-                return nullptr;
-            return grid;
-        });
-
-        if constexpr (std::is_same_v<CellT, GCell>)
-        { // only for global scripts
-            cellT["getAll"] = [ids = getPackageToTypeTable(view)](const CellT& cell, sol::optional<sol::table> type) {
-                if (cell.mStore->getState() != MWWorld::CellStore::State_Loaded)
-                    cell.mStore->load();
-                ObjectIdList res = std::make_shared<std::vector<ObjectId>>();
-                auto visitor = [&](const MWWorld::Ptr& ptr) {
-                    if (ptr.mRef->isDeleted())
-                        return true;
-                    MWBase::Environment::get().getWorldModel()->registerPtr(ptr);
-                    if (getLiveCellRefType(ptr.mRef) == ptr.getType())
-                        res->push_back(getId(ptr));
+        int getAll(lua_State* lua)
+        {
+            const auto& cell = checkObjectOrCell<GCell>(lua, 1);
+            if (cell.mStore->getState() != MWWorld::CellStore::State_Loaded)
+                cell.mStore->load();
+            ObjectIdList res = std::make_shared<std::vector<ObjectId>>();
+            auto visitor = [&](const MWWorld::Ptr& ptr) {
+                if (ptr.mRef->isDeleted())
                     return true;
-                };
+                MWBase::Environment::get().getWorldModel()->registerPtr(ptr);
+                if (getLiveCellRefType(ptr.mRef) == ptr.getType())
+                    res->push_back(getId(ptr));
+                return true;
+            };
 
-                bool ok = true;
-                if (!type.has_value())
-                    cell.mStore->forEach(std::move(visitor));
-                else if (ids[*type] == sol::nil)
-                    ok = false;
-                else
+            bool ok = true;
+            if (lua_isnoneornil(lua, 2))
+                cell.mStore->forEach(std::move(visitor));
+            else
+            {
+                lua_pushvalue(lua, 2);
+                lua_rawget(lua, lua_upvalueindex(1));
+                const auto typeId = lua_type(lua, -1) == LUA_TNUMBER ? lua_tointeger(lua, -1) : 0;
+                lua_pop(lua, 1);
+                switch (typeId)
                 {
-                    uint32_t typeId = ids[*type];
-                    switch (typeId)
+                    case ESM::REC_INTERNAL_PLAYER:
                     {
-                        case ESM::REC_INTERNAL_PLAYER:
-                        {
-                            MWWorld::Ptr player = MWBase::Environment::get().getWorld()->getPlayerPtr();
-                            if (player.getCell() == cell.mStore)
-                                res->push_back(getId(player));
-                        }
+                        MWWorld::Ptr player = MWBase::Environment::get().getWorld()->getPlayerPtr();
+                        if (player.getCell() == cell.mStore)
+                            res->push_back(getId(player));
+                    }
+                    break;
+
+                    case ESM::REC_CREA:
+                        cell.mStore->forEachType<ESM::Creature>(visitor);
+                        break;
+                    case ESM::REC_NPC_:
+                        cell.mStore->forEachType<ESM::NPC>(visitor);
+                        break;
+                    case ESM::REC_ACTI:
+                        cell.mStore->forEachType<ESM::Activator>(visitor);
+                        break;
+                    case ESM::REC_DOOR:
+                        cell.mStore->forEachType<ESM::Door>(visitor);
+                        break;
+                    case ESM::REC_CONT:
+                        cell.mStore->forEachType<ESM::Container>(visitor);
                         break;
 
-                        case ESM::REC_CREA:
-                            cell.mStore->template forEachType<ESM::Creature>(visitor);
-                            break;
-                        case ESM::REC_NPC_:
-                            cell.mStore->template forEachType<ESM::NPC>(visitor);
-                            break;
-                        case ESM::REC_ACTI:
-                            cell.mStore->template forEachType<ESM::Activator>(visitor);
-                            break;
-                        case ESM::REC_DOOR:
-                            cell.mStore->template forEachType<ESM::Door>(visitor);
-                            break;
-                        case ESM::REC_CONT:
-                            cell.mStore->template forEachType<ESM::Container>(visitor);
-                            break;
+                    case ESM::REC_ALCH:
+                        cell.mStore->forEachType<ESM::Potion>(visitor);
+                        break;
+                    case ESM::REC_ARMO:
+                        cell.mStore->forEachType<ESM::Armor>(visitor);
+                        break;
+                    case ESM::REC_BOOK:
+                        cell.mStore->forEachType<ESM::Book>(visitor);
+                        break;
+                    case ESM::REC_CLOT:
+                        cell.mStore->forEachType<ESM::Clothing>(visitor);
+                        break;
+                    case ESM::REC_INGR:
+                        cell.mStore->forEachType<ESM::Ingredient>(visitor);
+                        break;
+                    case ESM::REC_LIGH:
+                        cell.mStore->forEachType<ESM::Light>(visitor);
+                        break;
+                    case ESM::REC_MISC:
+                        cell.mStore->forEachType<ESM::Miscellaneous>(visitor);
+                        break;
+                    case ESM::REC_WEAP:
+                        cell.mStore->forEachType<ESM::Weapon>(visitor);
+                        break;
+                    case ESM::REC_APPA:
+                        cell.mStore->forEachType<ESM::Apparatus>(visitor);
+                        break;
+                    case ESM::REC_LOCK:
+                        cell.mStore->forEachType<ESM::Lockpick>(visitor);
+                        break;
+                    case ESM::REC_PROB:
+                        cell.mStore->forEachType<ESM::Probe>(visitor);
+                        break;
+                    case ESM::REC_REPA:
+                        cell.mStore->forEachType<ESM::Repair>(visitor);
+                        break;
+                    case ESM::REC_STAT:
+                        cell.mStore->forEachType<ESM::Static>(visitor);
+                        break;
+                    case ESM::REC_LEVC:
+                        cell.mStore->forEachType<ESM::CreatureLevList>(visitor);
+                        break;
 
-                        case ESM::REC_ALCH:
-                            cell.mStore->template forEachType<ESM::Potion>(visitor);
-                            break;
-                        case ESM::REC_ARMO:
-                            cell.mStore->template forEachType<ESM::Armor>(visitor);
-                            break;
-                        case ESM::REC_BOOK:
-                            cell.mStore->template forEachType<ESM::Book>(visitor);
-                            break;
-                        case ESM::REC_CLOT:
-                            cell.mStore->template forEachType<ESM::Clothing>(visitor);
-                            break;
-                        case ESM::REC_INGR:
-                            cell.mStore->template forEachType<ESM::Ingredient>(visitor);
-                            break;
-                        case ESM::REC_LIGH:
-                            cell.mStore->template forEachType<ESM::Light>(visitor);
-                            break;
-                        case ESM::REC_MISC:
-                            cell.mStore->template forEachType<ESM::Miscellaneous>(visitor);
-                            break;
-                        case ESM::REC_WEAP:
-                            cell.mStore->template forEachType<ESM::Weapon>(visitor);
-                            break;
-                        case ESM::REC_APPA:
-                            cell.mStore->template forEachType<ESM::Apparatus>(visitor);
-                            break;
-                        case ESM::REC_LOCK:
-                            cell.mStore->template forEachType<ESM::Lockpick>(visitor);
-                            break;
-                        case ESM::REC_PROB:
-                            cell.mStore->template forEachType<ESM::Probe>(visitor);
-                            break;
-                        case ESM::REC_REPA:
-                            cell.mStore->template forEachType<ESM::Repair>(visitor);
-                            break;
-                        case ESM::REC_STAT:
-                            cell.mStore->template forEachType<ESM::Static>(visitor);
-                            break;
-                        case ESM::REC_LEVC:
-                            cell.mStore->template forEachType<ESM::CreatureLevList>(visitor);
-                            break;
+                    case ESM::REC_ACTI4:
+                        cell.mStore->forEachType<ESM4::Activator>(visitor);
+                        break;
+                    case ESM::REC_AMMO4:
+                        cell.mStore->forEachType<ESM4::Ammunition>(visitor);
+                        break;
+                    case ESM::REC_ARMO4:
+                        cell.mStore->forEachType<ESM4::Armor>(visitor);
+                        break;
+                    case ESM::REC_BOOK4:
+                        cell.mStore->forEachType<ESM4::Book>(visitor);
+                        break;
+                    case ESM::REC_CLOT4:
+                        cell.mStore->forEachType<ESM4::Clothing>(visitor);
+                        break;
+                    case ESM::REC_CONT4:
+                        cell.mStore->forEachType<ESM4::Container>(visitor);
+                        break;
+                    case ESM::REC_DOOR4:
+                        cell.mStore->forEachType<ESM4::Door>(visitor);
+                        break;
+                    case ESM::REC_FLOR4:
+                        cell.mStore->forEachType<ESM4::Flora>(visitor);
+                        break;
+                    case ESM::REC_FURN4:
+                        cell.mStore->forEachType<ESM4::Furniture>(visitor);
+                        break;
+                    case ESM::REC_IMOD4:
+                        cell.mStore->forEachType<ESM4::ItemMod>(visitor);
+                        break;
+                    case ESM::REC_INGR4:
+                        cell.mStore->forEachType<ESM4::Ingredient>(visitor);
+                        break;
+                    case ESM::REC_LIGH4:
+                        cell.mStore->forEachType<ESM4::Light>(visitor);
+                        break;
+                    case ESM::REC_MISC4:
+                        cell.mStore->forEachType<ESM4::MiscItem>(visitor);
+                        break;
+                    case ESM::REC_MSTT4:
+                        cell.mStore->forEachType<ESM4::MovableStatic>(visitor);
+                        break;
+                    case ESM::REC_ALCH4:
+                        cell.mStore->forEachType<ESM4::Potion>(visitor);
+                        break;
+                    case ESM::REC_SCOL4:
+                        cell.mStore->forEachType<ESM4::StaticCollection>(visitor);
+                        break;
+                    case ESM::REC_STAT4:
+                        cell.mStore->forEachType<ESM4::Static>(visitor);
+                        break;
+                    case ESM::REC_TREE4:
+                        cell.mStore->forEachType<ESM4::Tree>(visitor);
+                        break;
+                    case ESM::REC_WEAP4:
+                        cell.mStore->forEachType<ESM4::Weapon>(visitor);
+                        break;
 
-                        case ESM::REC_ACTI4:
-                            cell.mStore->template forEachType<ESM4::Activator>(visitor);
-                            break;
-                        case ESM::REC_AMMO4:
-                            cell.mStore->template forEachType<ESM4::Ammunition>(visitor);
-                            break;
-                        case ESM::REC_ARMO4:
-                            cell.mStore->template forEachType<ESM4::Armor>(visitor);
-                            break;
-                        case ESM::REC_BOOK4:
-                            cell.mStore->template forEachType<ESM4::Book>(visitor);
-                            break;
-                        case ESM::REC_CLOT4:
-                            cell.mStore->template forEachType<ESM4::Clothing>(visitor);
-                            break;
-                        case ESM::REC_CONT4:
-                            cell.mStore->template forEachType<ESM4::Container>(visitor);
-                            break;
-                        case ESM::REC_DOOR4:
-                            cell.mStore->template forEachType<ESM4::Door>(visitor);
-                            break;
-                        case ESM::REC_FLOR4:
-                            cell.mStore->template forEachType<ESM4::Flora>(visitor);
-                            break;
-                        case ESM::REC_FURN4:
-                            cell.mStore->template forEachType<ESM4::Furniture>(visitor);
-                            break;
-                        case ESM::REC_IMOD4:
-                            cell.mStore->template forEachType<ESM4::ItemMod>(visitor);
-                            break;
-                        case ESM::REC_INGR4:
-                            cell.mStore->template forEachType<ESM4::Ingredient>(visitor);
-                            break;
-                        case ESM::REC_LIGH4:
-                            cell.mStore->template forEachType<ESM4::Light>(visitor);
-                            break;
-                        case ESM::REC_MISC4:
-                            cell.mStore->template forEachType<ESM4::MiscItem>(visitor);
-                            break;
-                        case ESM::REC_MSTT4:
-                            cell.mStore->template forEachType<ESM4::MovableStatic>(visitor);
-                            break;
-                        case ESM::REC_ALCH4:
-                            cell.mStore->template forEachType<ESM4::Potion>(visitor);
-                            break;
-                        case ESM::REC_SCOL4:
-                            cell.mStore->template forEachType<ESM4::StaticCollection>(visitor);
-                            break;
-                        case ESM::REC_STAT4:
-                            cell.mStore->template forEachType<ESM4::Static>(visitor);
-                            break;
-                        case ESM::REC_TREE4:
-                            cell.mStore->template forEachType<ESM4::Tree>(visitor);
-                            break;
-                        case ESM::REC_WEAP4:
-                            cell.mStore->template forEachType<ESM4::Weapon>(visitor);
-                            break;
-
-                        default:
-                            ok = false;
-                    }
+                    default:
+                        ok = false;
                 }
-                if (!ok)
-                    throw std::runtime_error(
-                        std::string("Incorrect type argument in cell:getAll: " + LuaUtil::toString(*type)));
-                return GObjectList{ std::move(res) };
-            };
+            }
+            if (!ok)
+                throw std::runtime_error("Incorrect type argument in cell:getAll");
+            pushObjectList(lua, GObjectList{ std::move(res) });
+            return 1;
         }
 
-        if (context.initializeOnce("openmw_cellbindings"))
+        const ESM::Pathgrid& getPathGrid(lua_State* lua)
         {
-            auto pathGridT = view.new_usertype<ESM::Pathgrid>("ESM3_PathGrid");
-            pathGridT[sol::meta_function::to_string] = [](const ESM::Pathgrid& rec) -> std::string {
-                return "ESM3_PathGrid[" + rec.mCell.toDebugString() + "]";
-            };
-            pathGridT["getPoints"] = [](sol::this_state lua, const ESM::Pathgrid& rec) -> sol::table {
-                sol::table points(lua, sol::create);
-                for (const ESM::Pathgrid::Point& point : rec.mPoints)
+            return **static_cast<const ESM::Pathgrid**>(luaL_checkudata(lua, 1, pathGridType));
+        }
+
+        void pushPathGrid(lua_State* lua, const ESM::Pathgrid* pathgrid)
+        {
+            if (!pathgrid || pathgrid->mPoints.empty())
+            {
+                lua_pushnil(lua);
+                return;
+            }
+            if (luaL_newmetatable(lua, pathGridType))
+            {
+                setFunction<+[](lua_State* state) -> int {
+                    pushString(state, "ESM3_PathGrid[" + getPathGrid(state).mCell.toDebugString() + "]");
+                    return 1;
+                }>(lua, "__tostring");
+                lua_createtable(lua, 0, 1);
+                setFunction<+[](lua_State* state) -> int {
+                    const auto& grid = getPathGrid(state);
+                    lua_createtable(state, static_cast<int>(grid.mPoints.size()), 0);
+                    const int points = lua_gettop(state);
+                    int i = 1;
+                    for (const auto& point : grid.mPoints)
+                    {
+                        lua_createtable(state, 0, 3);
+                        lua_pushboolean(state, point.mAutogenerated == 0);
+                        lua_setfield(state, -2, "autoGenerated");
+                        LuaUtil::pushMathValue(state, Misc::Convert::toGlm(Misc::Convert::makeOsgVec3f(point)));
+                        lua_setfield(state, -2, "relativePosition");
+                        lua_newtable(state);
+                        lua_setfield(state, -2, "connections");
+                        lua_rawseti(state, points, i++);
+                    }
+                    const auto connect = [&](std::size_t from, std::size_t to) {
+                        if (from >= grid.mPoints.size() || to >= grid.mPoints.size())
+                            throw std::runtime_error("Invalid path grid edge");
+                        lua_rawgeti(state, points, static_cast<int>(from + 1));
+                        lua_getfield(state, -1, "connections");
+                        lua_rawgeti(state, points, static_cast<int>(to + 1));
+                        lua_rawseti(state, -2, static_cast<int>(lua_objlen(state, -2)) + 1);
+                        lua_pop(state, 2);
+                    };
+                    for (const auto& edge : grid.mEdges)
+                    {
+                        connect(edge.mV0, edge.mV1);
+                        connect(edge.mV1, edge.mV0);
+                    }
+                    return 1;
+                }>(lua, "getPoints");
+                lua_setfield(lua, -2, "__index");
+            }
+            lua_pop(lua, 1);
+            pushUserdata(lua, pathGridType, pathgrid);
+        }
+
+        template <class CellT, class ObjectT>
+        void initCellBindings(const Context& context, const char* type)
+        {
+            lua_State* lua = context.mLua->unsafeState();
+            luaL_newmetatable(lua, type);
+            setFunction<+[](lua_State* state) -> int {
+                const auto& lhs = checkObjectOrCell<CellT>(state, 1);
+                const auto* rhs = readObjectOrCell<CellT>(state, 2);
+                lua_pushboolean(state, rhs && lhs.mStore == rhs->mStore);
+                return 1;
+            }>(lua, "__eq");
+            setFunction<+[](lua_State* state) -> int {
+                const auto* cell = checkObjectOrCell<CellT>(state, 1).mStore->getCell();
+                if (cell->isExterior())
+                    pushString(state,
+                        std::format("exterior({}, {}, {})", cell->getGridX(), cell->getGridY(),
+                            cell->getWorldSpace().toDebugString()));
+                else
+                    pushString(state, std::format("interior({})", cell->getNameId()));
+                return 1;
+            }>(lua, "__tostring");
+            lua_createtable(lua, 0, 3);
+            setFunction<+[](lua_State* state) -> int {
+                const auto* cell = checkObjectOrCell<CellT>(state, 1).mStore->getCell();
+                const auto tag = checkString(state, 2);
+                lua_pushboolean(state,
+                    (tag == "NoSleep" && cell->noSleep()) || (tag == "QuasiExterior" && cell->isQuasiExterior()));
+                return 1;
+            }>(lua, "hasTag");
+            setFunction<+[](lua_State* state) -> int {
+                const auto* cell = checkObjectOrCell<CellT>(state, 1).mStore;
+                const auto& ptr = checkObjectOrCell<ObjectT>(state, 2).ptr();
+                lua_pushboolean(state,
+                    ptr.isInCell()
+                        && (ptr.getCell() == cell
+                            || ptr.getCell()->getCell()->getWorldSpace() == cell->getCell()->getWorldSpace()));
+                return 1;
+            }>(lua, "isInSameSpace");
+            if constexpr (std::is_same_v<CellT, GCell>)
+            {
+                pushPackageToTypeTable(lua);
+                setFunction<getAll>(lua, "getAll", 1);
+            }
+            setFunction<+[](lua_State* state) -> int {
+                const auto* store = checkObjectOrCell<CellT>(state, 1).mStore;
+                const auto* cell = store->getCell();
+                const auto key = checkString(state, 2);
+                if (key == "name")
+                    pushString(state, cell->getNameId());
+                else if (key == "displayName")
                 {
-                    sol::table table(lua, sol::create);
-                    table["autoGenerated"] = point.mAutogenerated == 0;
-                    table["relativePosition"] = Misc::Convert::makeOsgVec3f(point);
-                    sol::table edges(lua, sol::create);
-                    table["connections"] = edges;
-                    points.add(table);
+                    const auto& translations
+                        = MWBase::Environment::get().getWindowManager()->getTranslationDataStorage();
+                    pushString(state, translations.translateCellName(cell->getNameId()));
                 }
-                for (const ESM::Pathgrid::Edge& edge : rec.mEdges)
+                else if (key == "id")
+                    LuaUtil::pushRefId(state, cell->getId());
+                else if (key == "region")
+                    LuaUtil::pushRefId(state, cell->getRegion());
+                else if (key == "worldSpaceId")
+                    LuaUtil::pushRefId(state, cell->getWorldSpace());
+                else if (key == "gridX")
+                    lua_pushinteger(state, cell->getGridX());
+                else if (key == "gridY")
+                    lua_pushinteger(state, cell->getGridY());
+                else if (key == "hasWater")
+                    lua_pushboolean(state, cell->hasWater());
+                else if (key == "hasSky")
+                    lua_pushboolean(state, cell->isExterior() || cell->isQuasiExterior());
+                else if (key == "isExterior")
+                    lua_pushboolean(state, store->isExterior());
+                else if (key == "hasBeenLoaded")
+                    lua_pushboolean(state, store->getState() == MWWorld::CellStore::State_Loaded);
+                else if (key == "isQuasiExterior")
+                    lua_pushboolean(state, cell->isQuasiExterior());
+                else if (key == "waterLevel")
                 {
-                    sol::table p1 = points[edge.mV0 + 1];
-                    sol::table p2 = points[edge.mV1 + 1];
-                    p1.get<sol::table>("connections").add(p2);
-                    p2.get<sol::table>("connections").add(p1);
+                    if (cell->hasWater())
+                        lua_pushnumber(state, store->getWaterLevel());
+                    else
+                        lua_pushnil(state);
                 }
-                return points;
-            };
+                else if (key == "pathGrid")
+                    pushPathGrid(state, MWBase::Environment::get().getESMStore()->get<ESM::Pathgrid>().search(*cell));
+                else
+                {
+                    lua_pushvalue(state, 2);
+                    lua_rawget(state, lua_upvalueindex(1));
+                }
+                return 1;
+            }>(lua, "__index", 1);
+            lua_pop(lua, 1);
         }
     }
 
     void initCellBindingsForLocalScripts(const Context& context)
     {
-        initCellBindings<LCell, LObject>("L", context);
+        initCellBindings<LCell, LObject>(context, localCellType);
     }
 
     void initCellBindingsForGlobalScripts(const Context& context)
     {
-        initCellBindings<GCell, GObject>("G", context);
+        initCellBindings<GCell, GObject>(context, globalCellType);
     }
-
 }

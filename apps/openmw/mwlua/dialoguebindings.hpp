@@ -1,13 +1,13 @@
 #ifndef MWLUA_DIALOGUEBINDINGS_H
 #define MWLUA_DIALOGUEBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
     struct Context;
 
-    sol::table initCoreDialogueBindings(const Context& context);
+    void pushCoreDialogueBindings(lua_State* lua);
 }
 
 #endif // MWLUA_DIALOGUEBINDINGS_H

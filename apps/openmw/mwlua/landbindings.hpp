@@ -1,13 +1,11 @@
 #ifndef MWLUA_LANDBINDINGS_H
 #define MWLUA_LANDBINDINGS_H
 
-#include <sol/forward.hpp>
+struct lua_State;
 
 namespace MWLua
 {
-    struct Context;
-
-    sol::table initCoreLandBindings(const Context& context);
+    void pushCoreLandBindings(lua_State* lua);
 }
 
-#endif // MWLUA_LANDBINDINGS_H
+#endif
