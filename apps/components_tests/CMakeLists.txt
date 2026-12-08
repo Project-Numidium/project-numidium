@@ -20,6 +20,7 @@ file(GLOB UNITTEST_SRC_FILES
     lua/testuicontent.cpp
     lua/testuiresources.cpp
     lua/testutilpackage.cpp
+    lua/testvfspackage.cpp
     lua/testyaml.cpp
 
     misc/compression.cpp
@@ -147,8 +148,6 @@ if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
         <boost/program_options/options_description.hpp>
 
         <gtest/gtest.h>
-
-        <sol/sol.hpp>
 
         <algorithm>
         <filesystem>
