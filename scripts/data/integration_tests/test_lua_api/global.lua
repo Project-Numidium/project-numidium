@@ -156,6 +156,7 @@ testing.registerGlobalTest('record stores', function()
     testRecordStore(core.sound, "sound")
     testRecordStore(core.factions, "factions")
     testRecordStore(core.regions, "regions")
+    testRecordStore(core.mwscripts, "mwscripts")
     testRecordStore(core.dialogue.greeting, "dialogue greeting")
     testRecordStore(core.dialogue.topic, "dialogue topic")
     testRecordStore(core.dialogue.journal, "dialogue journal")
@@ -374,8 +375,16 @@ testing.registerGlobalTest('world.setGameTimeScale should not accept nan', funct
 end)
 
 testing.registerGlobalTest('weather.stormDirection should not accept a vector with a nan component', function()
+    local weather = core.weather.records[1]
+    local original = weather.stormDirection
+    local direction = util.vector3(1, 0, 0)
+    weather.stormDirection = direction
+    local assigned = weather.stormDirection
+    weather.stormDirection = original
+    testing.expectEqual(assigned, direction)
+
     local nan = 0.0 / 0.0
-    local ok, err = pcall(function() core.weather.records[1].stormDirection = util.vector3(nan, nan, nan) end)
+    local ok, err = pcall(function() weather.stormDirection = util.vector3(nan, nan, nan) end)
     testing.expectEqual(ok, false)
     testing.expectEqual(err, 'Vector must contain finite numbers')
 end)
