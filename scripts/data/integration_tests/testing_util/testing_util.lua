@@ -255,13 +255,13 @@ end
 
 function M.expectEqual(v1, v2, msg)
     if not (v1 == v2) then
-        error(string.format('%s: %s ~= %s', msg or '', v1, v2), 2)
+        error(string.format('%s: %s ~= %s', msg or '', tostring(v1), tostring(v2)), 2)
     end
 end
 
 function M.expectNotEqual(v1, v2, msg)
     if v1 == v2 then
-        error(string.format('%s: %s == %s', msg or '', v1, v2), 2)
+        error(string.format('%s: %s == %s', msg or '', tostring(v1), tostring(v2)), 2)
     end
 end
 
@@ -287,7 +287,7 @@ function M.expectThat(value, matcher, msg)
 end
 
 function M.formatActualExpected(actual, expected)
-    return string.format('actual: %s, expected: %s', actual, expected)
+    return string.format('actual: %s, expected: %s', tostring(actual), tostring(expected))
 end
 
 -- used only in menu scripts
