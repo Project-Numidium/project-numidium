@@ -1,17 +1,16 @@
-OpenMW
+OpenMW - Expanded
 ======
 
 OpenMW is an open-source open-world RPG game engine that supports playing Morrowind by Bethesda Softworks. You need to own the game for OpenMW to play Morrowind.
 
 OpenMW also comes with OpenMW-CS, a replacement for Bethesda's Construction Set.
 
+This fork of OpenMW focuses on using AI-assisted programming and code to expand the Lua API and engine capabilities without purely vibecoding it into existence. An AGENTS.md file has been added to keep LLMs sane. An `ai-notes` directory is the home for AI jargon and general hand-offs and context compaction reallocation for when your LLM agent needs to re-learn or learn from a new chat for this repository.
+
 * Version: 0.53.0
 * License: GPLv3 (see [LICENSE](https://gitlab.com/OpenMW/openmw/-/raw/master/LICENSE) for more information)
 * Website: https://www.openmw.org
-* IRC: [#openmw on irc.libera.chat](https://web.libera.chat/#openmw)
 * Discord: [official server](https://discord.com/servers/openmw-260439894298460160)
-* Matrix #openmw-space:openmw.org
-* _Note_: IRC, Discord, and Matrix are bridged to each other.
 
 Font Licenses:
 * DejaVuLGCSansMono.ttf: custom (see [files/data/fonts/DejaVuFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DejaVuFontLicense.txt) for more information)
@@ -37,14 +36,6 @@ The officially supported platforms at this time are:
 We do not support 32-bit platforms.
 
 We welcome efforts to add more supported platforms!
-
-Getting Started
----------------
-
-* [Installation instructions](https://openmw.readthedocs.io/en/latest/manuals/installation/index.html)
-* [Build from source](https://wiki.openmw.org/index.php?title=Development_Environment_Setup)
-* [Report a bug](https://gitlab.com/OpenMW/openmw/issues) - read the [guidelines](https://wiki.openmw.org/index.php?title=Bug_Reporting_Guidelines) before submitting your first bug!
-* [Known issues](https://gitlab.com/OpenMW/openmw/issues?label_name%5B%5D=Bug)
 
 Contributing
 ---------
