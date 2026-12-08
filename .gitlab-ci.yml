@@ -507,7 +507,7 @@ Fedora_GCC_Ninja:
         libswscale-free-devel libswresample-free-devel
         qt6-qtbase-devel qt6-qttools-devel qt6-qtsvg qt6-qtsvg-devel
         unshield-devel tinyxml-devel lz4-devel
-        libpng-devel libjpeg-turbo-devel luajit-devel
+        libpng-devel libjpeg-turbo-devel
         sqlite-devel libicu-devel yaml-cpp-devel
         collada-dom-devel libGL-devel libX11-devel
         libXcursor-devel libXft-devel libXext-devel libXrandr-devel libxkbcommon-devel libXinerama-devel
@@ -921,6 +921,8 @@ macOS26_Xcode26_arm64:
     - ccache --show-stats -vv
     - cd $config
     - Copy-Item ..\..\LICENSE license.txt
+    - Copy-Item ..\luau-patched\LICENSE.txt LICENSE.Luau.txt
+    - Copy-Item ..\luau-patched\lua_LICENSE.txt LICENSE.Lua.txt
     - echo "CI_COMMIT_REF_NAME ${CI_COMMIT_REF_NAME}`r`nCI_JOB_ID ${CI_JOB_ID}`r`nCI_COMMIT_SHA ${CI_COMMIT_SHA}" | Out-File -Encoding UTF8 CI-ID.txt
     - $artifactDirectory = "$(Make-SafeFileName("${CI_PROJECT_NAMESPACE}"))/$(Make-SafeFileName("${CI_COMMIT_REF_NAME}"))/$(Make-SafeFileName("${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"))/"
     - Get-ChildItem -Recurse *.ilk | Remove-Item
@@ -1187,6 +1189,8 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
     - ccache --show-stats -vv
     - cd $config
     - Copy-Item ..\..\LICENSE license.txt
+    - Copy-Item ..\luau-patched\LICENSE.txt LICENSE.Luau.txt
+    - Copy-Item ..\luau-patched\lua_LICENSE.txt LICENSE.Lua.txt
     - echo "CI_COMMIT_REF_NAME ${CI_COMMIT_REF_NAME}`r`nCI_JOB_ID ${CI_JOB_ID}`r`nCI_COMMIT_SHA ${CI_COMMIT_SHA}" | Out-File -Encoding UTF8 CI-ID.txt
     - $artifactDirectory = "$(Make-SafeFileName("${CI_PROJECT_NAMESPACE}"))/$(Make-SafeFileName("${CI_COMMIT_REF_NAME}"))/$(Make-SafeFileName("${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"))/"
     - Get-ChildItem -Recurse *.ilk | Remove-Item
