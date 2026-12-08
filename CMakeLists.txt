@@ -140,13 +140,8 @@ else()
 endif()
 option(OSG_STATIC "Link static build of OpenSceneGraph into the binaries" ${_osg_static_default})
 
-option(OPENMW_USE_SYSTEM_MYGUI "Use system provided mygui library" ON)
-if(OPENMW_USE_SYSTEM_MYGUI)
-    set(_mygui_static_default OFF)
-else()
-    set(_mygui_static_default ON)
-endif()
-option(MYGUI_STATIC "Link static build of Mygui into the binaries" ${_mygui_static_default})
+option(OPENMW_USE_SYSTEM_MYGUI "Use system provided MyGUI library" OFF)
+option(MYGUI_STATIC "Link the bundled MyGUI library statically" ON)
 
 option(OPENMW_USE_SYSTEM_RECASTNAVIGATION "Use system provided recastnavigation library" OFF)
 if(OPENMW_USE_SYSTEM_RECASTNAVIGATION)
@@ -531,7 +526,8 @@ set(BOOST_COMPONENTS iostreams program_options)
 find_package(Boost 1.70.0 CONFIG REQUIRED COMPONENTS ${BOOST_COMPONENTS} OPTIONAL_COMPONENTS ${BOOST_OPTIONAL_COMPONENTS})
 
 if(OPENMW_USE_SYSTEM_MYGUI)
-    find_package(MyGUI 3.4.3 REQUIRED)
+    find_package(MyGUI 3.5.4 CONFIG REQUIRED HINTS ENV MYGUI_HOME)
+    set(MyGUI_LIBRARIES MyGUI::MyGUI)
 endif()
 find_package(SDL2 2.26 REQUIRED)
 find_package(OpenAL REQUIRED)
@@ -541,16 +537,11 @@ include(cmake/OpenMWLuau.cmake)
 
 include_directories(
     BEFORE SYSTEM
-    ${MyGUI_INCLUDE_DIRS}
     ${OPENGL_INCLUDE_DIR}
     ${BULLET_INCLUDE_DIRS}
     ${ICU_INCLUDE_DIRS}
 )
 include_directories(".")
-
-if(MYGUI_STATIC)
-    add_compile_definitions(MYGUI_STATIC)
-endif (MYGUI_STATIC)
 
 if (APPLE)
     configure_file(${OpenMW_SOURCE_DIR}/files/mac/openmw-Info.plist.in
@@ -586,6 +577,13 @@ else (APPLE)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
 endif (APPLE)
+
+if(WIN32 AND NOT OPENMW_USE_SYSTEM_MYGUI AND NOT MYGUI_STATIC)
+    set_target_properties(MyGUIEngine PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
+    if(TARGET pugixml-shared)
+        set_target_properties(pugixml-shared PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
+    endif()
+endif()
 
 # Other files
 
@@ -980,6 +978,9 @@ if (APPLE)
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Lua.txt")
+    if(OPENMW_MYGUI_NOTICES)
+        install(FILES "${OPENMW_MYGUI_NOTICES}" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
+    endif()
     INSTALL(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
 
     set(PLUGINS ${PLUGINS} "${INSTALLED_OPENMW_APP}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}")
@@ -1091,6 +1092,9 @@ elseif(NOT APPLE)
     install(FILES "${OpenMW_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" TYPE DOC RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" TYPE DOC RENAME "LICENSE.Lua.txt")
+    if(OPENMW_MYGUI_NOTICES)
+        install(FILES "${OPENMW_MYGUI_NOTICES}" TYPE DOC)
+    endif()
     install(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" TYPE DOC)
 
     install(FILES "${RUNTIME_OUTPUT_DIRECTORY}/CI-ID.txt" TYPE DOC OPTIONAL)

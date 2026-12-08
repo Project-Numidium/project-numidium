@@ -582,7 +582,7 @@ namespace LuaUi
         {
             propagateEvent("textInput", [ch](lua_State* lua, const WidgetExtension*) {
                 MyGUI::UString text;
-                text.push_back(static_cast<MyGUI::UString::unicode_char>(ch));
+                text.push_back(static_cast<char32_t>(ch));
                 LuaUtil::Binding::pushString(lua, text.asUTF8());
             });
         }

@@ -34,11 +34,11 @@ declare -rA GROUPED_DEPS=(
     libsdl2-dev libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev
     libunshield-dev libtinyxml-dev libbullet-dev liblz4-dev libpng-dev libjpeg-dev
     librecast-dev libsqlite3-dev ca-certificates libicu-dev
-    libyaml-cpp-dev libqt6svg6 libqt6svg6-dev
+    libyaml-cpp-dev libqt6svg6 libqt6svg6-dev libfreetype6-dev
   "
 
   # These dependencies can alternatively be built and linked statically.
-  [openmw-deps-dynamic]="libmygui-dev libopenscenegraph-dev libsqlite3-dev libcollada-dom-dev"
+  [openmw-deps-dynamic]="libopenscenegraph-dev libsqlite3-dev libcollada-dom-dev"
   [clang-tidy]="clang-tidy-19"
 
   # Pre-requisites for building MyGUI and OSG for static linking.
@@ -73,11 +73,10 @@ declare -rA GROUPED_DEPS=(
     libbullet3.24t64-dbgsym
     libc6-dbg
     libcollada-dom2.5-dp0
+    libfreetype6
     libicu74
     libjpeg8
     liblz4-1
-    libmyguiengine3debian1v5
-    libmyguiengine3debian1v5-dbgsym
     libopenal1
     libopenscenegraph162
     libopenscenegraph162-dbgsym

@@ -36,7 +36,7 @@ namespace MWGui
 {
     namespace
     {
-        std::shared_ptr<Fx::Technique>& getTechnique(const MyGUI::ListBox& list, size_t selected)
+        const std::shared_ptr<Fx::Technique>& getTechnique(const MyGUI::ListBox& list, size_t selected)
         {
             return *list.getItemDataAt<std::shared_ptr<Fx::Technique>>(selected);
         }
@@ -267,12 +267,11 @@ namespace MWGui
         mConfigArea->setCoord({ padding, totalHeight, mShaderInfo->getSize().width, mConfigLayout->getHeight() });
 
         int childHeights = 0;
-        MyGUI::EnumeratorWidgetPtr enumerator = mConfigArea->getEnumerator();
-        while (enumerator.next())
+        for (MyGUI::Widget* child : mConfigArea->getChildWidgets())
         {
-            enumerator.current()->setCoord(padding, childHeights + padding, mShaderInfo->getSize().width - padding2,
-                enumerator.current()->getHeight());
-            childHeights += enumerator.current()->getHeight() + padding;
+            child->setCoord(
+                padding, childHeights + padding, mShaderInfo->getSize().width - padding2, child->getHeight());
+            childHeights += child->getHeight() + padding;
         }
         totalHeight += childHeights;
 

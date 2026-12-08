@@ -8,8 +8,9 @@
         <BasisSkin type="SimpleText" offset = "0 0 16 16"  align = "ALIGN_STRETCH"/>
     </Resource>
 
+    <!-- Preserve the skin name for custom layouts. Rotation is handled by the widget. -->
     <Resource type="ResourceSkin" name="RotatingSkin" size="16 16">
-        <BasisSkin type="RotatingSkin" offset="0 0 16 16" align="Stretch"/>
+        <BasisSkin type="MainSkin" offset="0 0 16 16"/>
     </Resource>
 
     <Resource type="ResourceSkin" name="ImageBox" size="16 16">

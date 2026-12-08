@@ -52,31 +52,46 @@ if(NOT OPENMW_USE_SYSTEM_BULLET)
 endif()
 
 if(NOT OPENMW_USE_SYSTEM_MYGUI)
+    block(SCOPE_FOR VARIABLES)
+        if(MYGUI_STATIC)
+            set(BUILD_SHARED_LIBS OFF)
+        else()
+            set(BUILD_SHARED_LIBS ON)
+        endif()
+        # OpenMW supplies its own OpenSceneGraph renderer.
+        set(MYGUI_RENDERSYSTEM 1)
+        set(MYGUI_STATIC OFF)
+        set(MYGUI_BUILD_DEMOS OFF)
+        set(MYGUI_BUILD_ADVANCED_DEMOS OFF)
+        set(MYGUI_BUILD_TOOLS OFF)
+        set(MYGUI_BUILD_UNITTESTS OFF)
+        set(MYGUI_DONT_USE_OBSOLETE ON)
 
-    set(MYGUI_RENDERSYSTEM 4 CACHE STRING "")
-    set(MYGUI_DISABLE_PLUGINS TRUE CACHE BOOL "")
-    set(MYGUI_BUILD_DEMOS OFF CACHE BOOL "")
-    set(MYGUI_BUILD_PLUGINS OFF CACHE BOOL "")
-    set(MYGUI_BUILD_TOOLS OFF CACHE BOOL "")
-    set(MYGUI_DONT_USE_OBSOLETE ON CACHE BOOL "")
+        include(FetchContent)
+        FetchContent_Declare(mygui
+            URL https://github.com/MyGUI/mygui/archive/refs/tags/v3.5.4.zip
+            URL_HASH SHA512=032c71a3856e768ee43a426b736d77b4ab652d19b1bcdefbc32f843f77b0d8b08ec1b0caf5531334bb7ca0d6952527d49d8a7175dd8cb1d5c93ec452b7db868e
+            SOURCE_DIR fetched/mygui
+            SYSTEM EXCLUDE_FROM_ALL
+        )
+        FetchContent_MakeAvailable(mygui)
 
-    if(MYGUI_STATIC)
-        set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-    else()
-        set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
-    endif()
+        file(READ "${mygui_SOURCE_DIR}/COPYING.MIT" _mygui_notices)
+        FetchContent_GetProperties(pugixml SOURCE_DIR _mygui_pugixml_source)
+        FetchContent_GetProperties(utfcpp SOURCE_DIR _mygui_utfcpp_source)
+        if(_mygui_pugixml_source)
+            file(READ "${_mygui_pugixml_source}/LICENSE.md" _pugixml_notice)
+            string(APPEND _mygui_notices "\n\npugixml\n\n${_pugixml_notice}")
+        endif()
+        if(_mygui_utfcpp_source)
+            file(READ "${_mygui_utfcpp_source}/LICENSE" _utfcpp_notice)
+            string(APPEND _mygui_notices "\n\nUTF8-CPP\n\n${_utfcpp_notice}")
+        endif()
+        file(GENERATE OUTPUT "${OpenMW_BINARY_DIR}/MyGUI-Licenses.txt" CONTENT "${_mygui_notices}")
+        set(OPENMW_MYGUI_NOTICES "${OpenMW_BINARY_DIR}/MyGUI-Licenses.txt" PARENT_SCOPE)
+    endblock()
 
-    include(FetchContent)
-    FetchContent_Declare(mygui
-        URL https://github.com/MyGUI/mygui/archive/refs/tags/MyGUI3.4.3.zip
-        URL_HASH SHA512=c804ef665e786076582367f171082cd2181fdbd214300ddcca4a4245c5a0f45e62e72778ee2d96ec46b393e22477dd729f9bb3006e6eecbf536674e34a057721
-        SOURCE_DIR fetched/mygui
-        SYSTEM EXCLUDE_FROM_ALL
-    )
-    FetchContent_MakeAvailable(mygui)
-
-    set(MyGUI_INCLUDE_DIRS ${mygui_SOURCE_DIR}/MyGUIEngine/include PARENT_SCOPE)
-    set(MyGUI_LIBRARIES MyGUIEngine PARENT_SCOPE)
+    set(MyGUI_LIBRARIES MyGUI::MyGUI PARENT_SCOPE)
 endif()
 
 if(NOT OPENMW_USE_SYSTEM_OSG)

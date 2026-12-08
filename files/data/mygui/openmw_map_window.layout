@@ -6,7 +6,7 @@
 
         <!-- Local map -->
         <Widget type="ScrollView" skin="MW_MapView" position="0 0 284 264" align="Stretch" name="LocalMap">
-            <Widget type="ImageBox" skin="RotatingSkin" position="0 0 32 32" align="Top Left" name="CompassLocal">
+            <Widget type="ImageBox" skin="ImageBox" position="0 0 32 32" align="Top Left" name="CompassLocal">
                 <Property key="ImageTexture" value="textures\compass.dds"/>
             </Widget>
 
@@ -21,7 +21,7 @@
                 <Widget type="ImageBox" skin="ImageBox" position_real="0 0 1 1" align="Stretch" name="GlobalMapOverlay"/>
             </Widget>
 
-            <Widget type="ImageBox" skin="RotatingSkin" position="0 0 32 32" align="Top Left" name="CompassGlobal">
+            <Widget type="ImageBox" skin="ImageBox" position="0 0 32 32" align="Top Left" name="CompassGlobal">
                 <Property key="ImageTexture" value="textures\compass.dds"/>
             </Widget>
 

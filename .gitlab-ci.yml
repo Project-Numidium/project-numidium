@@ -923,6 +923,7 @@ macOS26_Xcode26_arm64:
     - Copy-Item ..\..\LICENSE license.txt
     - Copy-Item ..\luau-patched\LICENSE.txt LICENSE.Luau.txt
     - Copy-Item ..\luau-patched\lua_LICENSE.txt LICENSE.Lua.txt
+    - if (Test-Path ..\MyGUI-Licenses.txt) { Copy-Item ..\MyGUI-Licenses.txt . }
     - echo "CI_COMMIT_REF_NAME ${CI_COMMIT_REF_NAME}`r`nCI_JOB_ID ${CI_JOB_ID}`r`nCI_COMMIT_SHA ${CI_COMMIT_SHA}" | Out-File -Encoding UTF8 CI-ID.txt
     - $artifactDirectory = "$(Make-SafeFileName("${CI_PROJECT_NAMESPACE}"))/$(Make-SafeFileName("${CI_COMMIT_REF_NAME}"))/$(Make-SafeFileName("${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"))/"
     - Get-ChildItem -Recurse *.ilk | Remove-Item
@@ -1191,6 +1192,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
     - Copy-Item ..\..\LICENSE license.txt
     - Copy-Item ..\luau-patched\LICENSE.txt LICENSE.Luau.txt
     - Copy-Item ..\luau-patched\lua_LICENSE.txt LICENSE.Lua.txt
+    - if (Test-Path ..\MyGUI-Licenses.txt) { Copy-Item ..\MyGUI-Licenses.txt . }
     - echo "CI_COMMIT_REF_NAME ${CI_COMMIT_REF_NAME}`r`nCI_JOB_ID ${CI_JOB_ID}`r`nCI_COMMIT_SHA ${CI_COMMIT_SHA}" | Out-File -Encoding UTF8 CI-ID.txt
     - $artifactDirectory = "$(Make-SafeFileName("${CI_PROJECT_NAMESPACE}"))/$(Make-SafeFileName("${CI_COMMIT_REF_NAME}"))/$(Make-SafeFileName("${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"))/"
     - Get-ChildItem -Recurse *.ilk | Remove-Item

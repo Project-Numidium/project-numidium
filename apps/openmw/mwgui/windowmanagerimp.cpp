@@ -1259,7 +1259,7 @@ namespace MWGui
         else if (tagView.starts_with(tokenToFind))
         {
             std::string_view cellName = mTranslationDataStorage.translateCellName(tagView.substr(tokenToFind.length()));
-            result.assign(cellName.data(), cellName.size());
+            result.assign(cellName);
             result = MyGUI::TextIterator::toTagsString(result);
         }
         else if (Gui::replaceTag(tagView, result))
@@ -1285,7 +1285,7 @@ namespace MWGui
             {
                 Log(Debug::Error) << "Error: WindowManager::onRetrieveTag: no Store set up yet, can not replace '"
                                   << tagView << "'";
-                result.assign(tagView.data(), tagView.size());
+                result.assign(tagView);
                 return;
             }
             const ESM::GameSetting* setting = mStore->get<ESM::GameSetting>().search(tagView);
@@ -1293,7 +1293,7 @@ namespace MWGui
             if (setting && setting->mValue.getType() == ESM::VT_String)
                 result = setting->mValue.getString();
             else
-                result.assign(tagView.data(), tagView.size());
+                result.assign(tagView);
         }
     }
 
@@ -2499,10 +2499,8 @@ namespace MWGui
 
     void WindowManager::createCursors()
     {
-        MyGUI::ResourceManager::EnumeratorPtr enumerator = MyGUI::ResourceManager::getInstance().getEnumerator();
-        while (enumerator.next())
+        for (const auto& [name, resource] : MyGUI::ResourceManager::getInstance().getResources())
         {
-            MyGUI::IResource* resource = enumerator.current().second;
             ResourceImageSetPointerFix* imgSetPointer = resource->castType<ResourceImageSetPointerFix>(false);
             if (!imgSetPointer)
                 continue;

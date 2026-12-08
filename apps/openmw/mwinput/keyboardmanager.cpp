@@ -24,9 +24,8 @@ namespace MWInput
     void KeyboardManager::textInput(const SDL_TextInputEvent& arg)
     {
         MyGUI::UString ustring(&arg.text[0]);
-        MyGUI::UString::utf32string utf32string = ustring.asUTF32();
-        for (MyGUI::UString::utf32string::const_iterator it = utf32string.begin(); it != utf32string.end(); ++it)
-            MyGUI::InputManager::getInstance().injectKeyPress(MyGUI::KeyCode::None, *it);
+        for (char32_t character : ustring.asUTF32())
+            MyGUI::InputManager::getInstance().injectKeyPress(MyGUI::KeyCode::None, character);
     }
 
     void KeyboardManager::keyPressed(const SDL_KeyboardEvent& arg)
