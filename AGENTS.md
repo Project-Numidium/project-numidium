@@ -5,4 +5,5 @@
 - Preserve the functions, methods, and data in `files/lua_api` except where Luau requires a change. API cleanup, expansion, and multiplayer come later.
 - Use `RelWithDebInfo|x64` in `MSVC2026_64/OpenMW.slnx`. From the shell, run `cmake --build MSVC2026_64 --config RelWithDebInfo --target openmw` to reuse the Visual Studio 2026 build outputs. Make project changes in CMake.
 - Follow `CODESTYLE.md`. Lua tests are in `apps/components_tests/lua` and `apps/openmw_tests/mwlua`.
+- Use the Nox API in new dehardcoded Luau scripts. Ask for direction if a missing capability has no clear Nox API design.
 - Put AI-generated plans, notes, and documentation in `ai-notes/` unless the user specifies another location.
