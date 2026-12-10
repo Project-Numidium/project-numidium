@@ -33,7 +33,11 @@ files/windows/*.aps
 ## qt-creator
 CMakeLists.txt.user*
 .vs
-.vscode
+/.vscode/*
+!/.vscode/settings.json
+!/.vscode/extensions.json
+!/.vscode/openmw-nox.d.luau
+!/.vscode/nox-require.luau
 
 ## resources
 resources
