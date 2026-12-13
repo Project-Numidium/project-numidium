@@ -1,4 +1,4 @@
-OpenMW - Expanded
+OpenMW-N - An Expanded OpenMW Engine and Luau API
 ======
 
 OpenMW is an open-source open-world RPG game engine that supports playing Morrowind by Bethesda Softworks. You need to own the game for OpenMW to play Morrowind.
@@ -7,7 +7,9 @@ OpenMW also comes with OpenMW-CS, a replacement for Bethesda's Construction Set.
 
 This fork of OpenMW focuses on using AI-assisted programming and code to expand the Lua API and engine capabilities without purely vibecoding it into existence. An AGENTS.md file has been added to keep LLMs sane. An `ai-notes` directory is the home for AI jargon and general hand-offs and context compaction reallocation for when your LLM agent needs to re-learn or learn from a new chat for this repository.
 
-* Version: 0.53.0
+**Vibecoding is not allowed.**
+
+* Version: 1.0.0
 * License: GPLv3 (see [LICENSE](https://gitlab.com/OpenMW/openmw/-/raw/master/LICENSE) for more information)
 * Website: https://www.openmw.org
 * Discord: [official server](https://discord.com/servers/openmw-260439894298460160)
@@ -16,6 +18,12 @@ Font Licenses:
 * DejaVuLGCSansMono.ttf: custom (see [files/data/fonts/DejaVuFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DejaVuFontLicense.txt) for more information)
 * DemonicLetters.ttf: SIL Open Font License (see [files/data/fonts/DemonicLettersFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DemonicLettersFontLicense.txt) for more information)
 * MysticCards.ttf: SIL Open Font License (see [files/data/fonts/MysticCardsFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/MysticCardsFontLicense.txt) for more information)
+
+Documentation and Luau Declaration Parsing for Docs
+---------------------------------------------------
+The documentation website is an Angular project that can be staticly compiled. It is found in the `docs-v2` directory with its own `docs-v2/README.md`.
+
+Luau declarations are parsed into JSON by the `apps/luau-spec-exporter`. This process is automated by the `luau-spec` project as a Node build step. Read the `luau-spec/README.md` for more information on managing Luau declarations and outputting the JSON for use in the docs.
 
 Current Status
 --------------
