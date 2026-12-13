@@ -1,0 +1,80 @@
+# First-party Luau style
+
+These conventions apply to `omw-v2`. The original `omw/` scripts keep their existing style.
+Use the `OpenMW` v2 API for new scripts. Check `luau-spec/src/` for the public API.
+If a capability is missing and the design is unclear, ask for direction. Keep new scripts free of legacy API calls.
+
+## Names and formatting
+
+- Indent with four spaces. Put one statement on each line and separate logical steps with a blank line.
+- Use PascalCase for new locals, parameters, functions, methods, and module names in code.
+  Keep `self`, `_`, `.new()`, and existing public names and calling conventions intact.
+- Use `snake_case.lua` for modules and `.v2.lua` for script entry points.
+- Keep aliases recognizable. Alias a namespace, service, or data type and call its methods by name.
+  Use `LayoutVector.new(...)` and `GridTrack.Fraction(...)`. Avoid aliases like `layout`, `size`, or `fraction` for constructors.
+- Name functions for the action they perform. Use `CreateTextLabel`, `CreateBorderSegment`,
+  `GetThumbTravelDistance`, `SetSliderValue`, `UpdateAppearance`, and `IsActiveDrag`.
+- Use `OnPointerDown` for a handler and `FireActivated` for event dispatch. Give unrelated operations
+  distinct names, even in separate scopes. A slider's `CreateArrowButton` and `OnArrowKeyPressed` are different operations.
+- Use names like `LocalizeEngine` for translation functions. Prefer named fields such as
+  `Channel.Setting` and `Channel.LocalizationKey` over positional entries like `Row[1]` and `Row[2]`.
+
+## Module structure
+
+Keep dependencies and constants first, followed by the component definition, constructor,
+and named methods. Return the module at the end. A reader should be able to scan `.new()`
+to see how the component is assembled and jump directly to the behavior they want to change.
+
+- Give each substantial component its own file. Keep generic controls in `ui/components/`,
+  Morrowind controls and theme resources in `ui/morrowind/`, and screen-specific logic with its screen.
+  These are the target locations as the existing files are refactored.
+- Keep `ui/morrowind.lua` focused on assembling `OpenMW.UI.Morrowind`. Require specific dependencies
+  directly within theme modules to avoid circular imports through that namespace.
+- For stateful components, keep instance state on `self` and share methods through a metatable.
+  Keep substantial logic such as appearance updates, input handling, and validation out of nested functions.
+  Short callbacks that forward an event to a named method are fine.
+- Keep texture paths, colors, and cursor definitions in named theme tables. Keep game-specific
+  assets and sounds out of generic controls.
+- Register new or moved scripts in `files/data/CMakeLists.txt` and update their `require` paths.
+
+## Construction and layout
+
+Show widget creation, configuration, and parenting together. A component parents its internal
+children. The caller places the component's root. Defer calculations that need a resolved
+parent size until the widget has been attached and laid out.
+
+```luau
+local UI = OpenMW.UI
+local LayoutVector = UI.LayoutVector
+local MorrowindUI = UI.Morrowind
+
+local Label = MorrowindUI.Label.new()
+Label.Name = 'ChannelLabel'
+Label.Text = LocalizeEngine(Channel.LocalizationKey)
+Label.Size = LayoutVector.new(1, 0, 0, 18)
+Label.Parent = ChannelRow
+```
+
+- Prefer explicit property assignments over long positional argument lists with `nil` placeholders.
+  Use named options for configuration needed during construction.
+- Return the widget directly for a styled primitive. Expose `.Root` and the relevant public
+  methods, properties, and events for a composite component.
+- Use Flex or Grid for ordinary layout. Prefer padding, gaps, alignment, and content sizing
+  over manual offsets. Explicit positioning is appropriate for moving parts such as a slider thumb.
+- Extract helpers when they express a shared behavior or layout rule. Keep simple assignments
+  visible when a helper would only save a few lines.
+
+## Events and lifetime
+
+- Keep input state in the generic button. Let the themed component or caller decide how to
+  display that state. Prefer named state fields and a change signal over passing several
+  booleans to a constructor callback. Apply the initial appearance after assembling the widgets.
+- Let panels raise events for actions such as requesting confirmation. The settings shell
+  decides which dialog to show. Avoid passing a chain of unrelated callbacks into `.new()`.
+- When consolidating Luau events, use a shared signal implementation. Preserve `:Connect()` and `:Disconnect()`
+  semantics, including when a listener disconnects during dispatch.
+- Tie subscriptions to the relevant widget where supported. Disconnect remaining listeners
+  and release resources when the component is destroyed.
+
+During refactors, preserve public APIs, visual appearance, focus behavior, and input handling.
+Check the affected screens with the existing RelWithDebInfo build.
