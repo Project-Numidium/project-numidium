@@ -114,7 +114,7 @@ namespace MWWorld
         bool mGodMode;
         bool mScriptsEnabled;
         bool mDiscardMovements;
-        std::vector<std::string> mContentFiles;
+        const std::vector<std::string> mContentFiles;
 
         std::filesystem::path mUserDataPath;
 
@@ -199,11 +199,10 @@ namespace MWWorld
         void removeContainerScripts(const Ptr& reference) override;
 
         World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride, const std::string& startCell,
-            const std::filesystem::path& userDataPath);
+            const std::filesystem::path& userDataPath, const std::vector<std::string>& contentFiles);
 
-        void loadData(const Files::Collections& fileCollections, const std::vector<std::string>& contentFiles,
-            const std::vector<std::string>& groundcoverFiles, ToUTF8::Utf8Encoder* encoder,
-            Loading::Listener* listener);
+        void loadData(const Files::Collections& fileCollections, const std::vector<std::string>& groundcoverFiles,
+            ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener);
 
         // Must be called after `loadData`.
         void init(Debug::Level maxRecastLogLevel, osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,

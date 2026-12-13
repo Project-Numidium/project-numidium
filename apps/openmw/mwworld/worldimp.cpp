@@ -201,7 +201,7 @@ namespace MWWorld
     }
 
     World::World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride, const std::string& startCell,
-        const std::filesystem::path& userDataPath)
+        const std::filesystem::path& userDataPath, const std::vector<std::string>& contentFiles)
         : mResourceSystem(resourceSystem)
         , mLocalScripts(mStore)
         , mWorldModel(mStore, mReaders)
@@ -211,6 +211,7 @@ namespace MWWorld
         , mGodMode(false)
         , mScriptsEnabled(true)
         , mDiscardMovements(true)
+        , mContentFiles(contentFiles)
         , mUserDataPath(userDataPath)
         , mActivationDistanceOverride(activationDistanceOverride)
         , mStartCell(startCell)
@@ -226,13 +227,12 @@ namespace MWWorld
     {
     }
 
-    void World::loadData(const Files::Collections& fileCollections, const std::vector<std::string>& contentFiles,
-        const std::vector<std::string>& groundcoverFiles, ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener)
+    void World::loadData(const Files::Collections& fileCollections, const std::vector<std::string>& groundcoverFiles,
+        ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener)
     {
-        mContentFiles = contentFiles;
         mGameFormats.resize(mContentFiles.size(), ESM::GameFormat::Unknown);
 
-        loadContentFiles(fileCollections, contentFiles, encoder, listener);
+        loadContentFiles(fileCollections, mContentFiles, encoder, listener);
         loadGroundcoverFiles(fileCollections, groundcoverFiles, encoder, listener);
 
         // The load scripts can still write GMSTs, so a translated label can't be shown yet

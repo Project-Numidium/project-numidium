@@ -7,9 +7,10 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
 
+#include "classes/services/contentservice.hpp"
+#include "classes/services/fontservice.hpp"
 #include "datatypes/colors.hpp"
 #include "enums/enums.hpp"
-#include "classes/services/fontservice.hpp"
 
 namespace LuaV2
 {
@@ -31,6 +32,7 @@ namespace LuaV2
             pushEnums(lua);
             lua_setfield(lua, -2, "Enum");
             lua_newtable(lua);
+            registerContentService(lua);
             registerFontService(lua);
             lua_setreadonly(lua, -1, true);
             lua_setfield(lua, -2, "Services");
@@ -44,13 +46,17 @@ namespace LuaV2
             }
             lua_setreadonly(lua, -1, true);
             call(lua, 2, 1);
-            mUpdate = RegistryRef(lua, -1);
+            if (!lua_isnil(lua, -1))
+                mUpdate = RegistryRef(lua, -1);
         });
     }
 
     void LoadingView::draw(std::string_view label, double progress, double elapsed, bool centerPanel, bool stretch,
         const std::shared_ptr<MyGUI::ITexture>& background)
     {
+        if (!mUpdate)
+            return;
+
         mLua.protectedStackCall([&](lua_State* lua) {
             const auto size = MyGUI::RenderManager::getInstance().getViewSize();
             mUi.setViewportSize(size.width, size.height);
