@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const spec = JSON.parse(readFileSync(new URL('../dist/openmw-v2.json', import.meta.url), 'utf8'));
+const types = new Map(spec.declarations.map(entry => [entry.name, entry]));
+
+function member(type, group, name) {
+    const entry = types.get(type)[group].find(item => item.name === name);
+    assert.ok(entry, 'Missing ' + type + '.' + name);
+    return entry;
+}
+
+test('every declaration has a unique name and points to its original fragment', () => {
+    assert.equal(spec.schemaVersion, 1);
+    assert.equal(types.size, spec.declarations.length);
+    for (const { name, source } of spec.declarations) {
+        const file = new URL('../' + source.file, import.meta.url);
+        const lines = readFileSync(file, 'utf8').split('\n');
+        assert.ok(lines[source.line - 1].includes(name), name);
+    }
+    assert.equal(types.get('OpenMW').kind, 'Global');
+    assert.equal(types.get('Alignment').kind, 'Enum');
+    assert.deepEqual(types.get('Alignment').items, ['Start', 'Center', 'End', 'Stretch']);
+    assert.equal(types.get('Frame').extends, 'Widget');
+    assert.equal(types.get('CursorService').kind, 'Service');
+    assert.equal(types.get('Cursor').kind, 'DataType');
+});
+
+test('Morrowind components, their namespace and supporting aliases share an interface group', () => {
+    for (const name of ['Button', 'MorrowindUI', 'Picker', 'ScrollPanelOptions']) {
+        const entry = types.get(name);
+        assert.equal(entry.kind, 'Interface');
+        assert.equal(entry.interfaceGroup, 'morrowind');
+        assert.match(entry.source.file, /^src\/interfaces\/morrowind\//);
+    }
+    assert.equal(types.get('Frame').kind, 'Object');
+    assert.equal(types.get('UI').kind, 'Namespace');
+});
+
+test('sandbox libraries expose constants and overloaded functions', () => {
+    const libraries = spec.declarations.filter(entry => entry.kind === 'Library');
+    assert.deepEqual(libraries.map(entry => entry.name).sort(), ['coroutine', 'math', 'os', 'string', 'table', 'utf8']);
+    assert.deepEqual(types.get('os').functions.map(fn => fn.name).sort(), ['date', 'difftime', 'time']);
+    assert.equal(member('utf8', 'properties', 'charpattern').type.name, 'string');
+    const insert = member('table', 'functions', 'insert');
+    assert.deepEqual(insert.parameters.map(p => p.name), ['values', 'value']);
+    assert.deepEqual(insert.overloads[0].parameters.map(p => p.name), ['values', 'position', 'value']);
+    assert.equal(member('math', 'functions', 'random').overloads.length, 2);
+});
+
+test('comments attach to named parameters and returns across methods and overloads', () => {
+    const convert = member('lua', 'functions', 'tonumber');
+    assert.equal(convert.description, 'Converts a value to a number.');
+    assert.match(convert.parameters[1].description, /2 to 36/);
+    assert.match(convert.returnDescription, /nil/);
+    const rgb = member('Colors', 'methods', 'FromRGB');
+    assert.equal(rgb.parameters[0].description, 'Red intensity.');
+    const insert = member('table', 'functions', 'insert');
+    assert.equal(insert.parameters[1].description, insert.overloads[0].parameters[2].description);
+    assert.match(insert.overloads[0].parameters[1].description, /index/);
+    assert.equal(insert.returnDescription, undefined);
+});
+
+test('properties, events and inherited methods preserve their signatures', () => {
+    const size = member('Widget', 'properties', 'AbsoluteSize');
+    assert.equal(size.readOnly, true);
+    assert.equal(size.type.name, 'PixelVector');
+    const event = member('Widget', 'events', 'PointerDown');
+    assert.equal(event.type.arguments[0].name, 'InputEvent');
+    const find = member('Widget', 'methods', 'FindFirstChildByName');
+    assert.deepEqual(find.parameters.map(p => p.name), ['name']);
+    assert.deepEqual(find.returns, [{ kind: 'Optional', value: { kind: 'Reference', name: 'Widget' } }]);
+});
+
+test('methods omit self, dot functions keep their arguments and comments survive', () => {
+    const rgb = member('Colors', 'methods', 'FromRGB');
+    assert.deepEqual(rgb.parameters.map(p => p.name), ['r', 'g', 'b']);
+    assert.match(rgb.description, /255/);
+    const sound = member('SoundService', 'functions', 'playSound');
+    assert.equal(sound.parameters[0].name, 'id');
+    const fonts = member('FontService', 'methods', 'GetFonts');
+    assert.deepEqual(fonts.returns, [{ kind: 'Array', element: { kind: 'Primitive', name: 'string' } }]);
+});
+
+test('nested tables, generic packs and multiple returns remain structured', () => {
+    const size = member('CursorOptions', 'properties', 'Size');
+    assert.deepEqual(size.type.fields.map(field => field.name), ['X', 'Y']);
+    const connect = member('Signal', 'methods', 'Connect');
+    const callback = connect.parameters[0].type;
+    assert.equal(callback.kind, 'Function');
+    assert.equal(callback.parameters[0].type.kind, 'GenericPack');
+    assert.equal(member('SaveService', 'methods', 'CreateSave').returns.length, 2);
+    assert.equal(member('SettingsService', 'properties', 'Video').type.kind, 'Intersection');
+});

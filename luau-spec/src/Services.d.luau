@@ -1,0 +1,17 @@
+export type Services = {
+    MenuService: MenuService,
+    RunService: RunService,
+    ContentService: ContentService,
+    VFSService: VFSService,
+    L10NService: L10NService,
+    FontService: FontService,
+    SettingsService: SettingsService,
+    SaveService: SaveService,
+    UserInputService: UserInputService,
+    InputActionService: InputActionService,
+    ScriptSettingsService: ScriptSettingsService,
+    CursorService: CursorService,
+    DisplayService: DisplayService,
+    RenderService: RenderService,
+    SoundService: SoundService,
+}

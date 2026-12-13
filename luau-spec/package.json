@@ -1,0 +1,17 @@
+{
+  "name": "openmw-luau-spec",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.ts",
+    "build:types": "node build.ts --types-only",
+    "watch": "node build.ts --watch",
+    "check": "node build.ts --check && node --test tests/export.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}
