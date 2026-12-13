@@ -1,0 +1,20 @@
+@let member = Member();
+@let docs = Docs();
+<h3>
+  <i [class]="'bi ' + Group().icon" aria-hidden="true"></i>
+  {{ member.name }}
+  @if ('readOnly' in member && member.readOnly) { <small>Read only</small> }
+  @if ('writeOnly' in member && member.writeOnly) { <small>Write only</small> }
+</h3>
+@if (!docs?.description && member.description) { <p>{{ member.description }}</p> }
+<app-markdown [Content]="docs?.description" />
+
+@for (entry of Signatures(); track $index) {
+  <div class="signature"><code>{{ Prefix() }}{{ member.name }}<app-reference-signature [Content]="entry.parts" /></code></div>
+  <app-signature-details [Signature]="entry.signature" [Docs]="docs" />
+} @empty {
+  <div class="signature">
+    <code>{{ Prefix() }}{{ member.name }}{{ Value().length ? ': ' : '' }}<app-reference-signature [Content]="Value()" /></code>
+  </div>
+}
+<app-markdown [Content]="docs?.extra" />

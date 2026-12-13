@@ -1,0 +1,7 @@
+:host {
+  display: block;
+  padding-bottom: 1.25rem;
+
+  h3 { font-size: 1.3rem; }
+  small { color: var(--muted); font-size: 0.8rem; margin-left: 10px; }
+}

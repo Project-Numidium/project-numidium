@@ -1,0 +1,53 @@
+.panel-header {
+  display: flex;
+  align-items: stretch;
+}
+
+button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  flex: 1 0 auto;
+  border: none;
+  padding: 8px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+
+  i {
+    transition: transform 0.3s ease;
+    transform: rotate(-90deg);
+  }
+
+  &:hover {
+    cursor: pointer;
+  }
+
+  &.hover-effect {
+    &:hover {
+      background-color: color-mix(in srgb, var(--white) 70%, var(--black));
+    }
+  }
+
+  &.open {
+    i {
+      transform: rotate(0deg);
+    }
+  }
+}
+
+.panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s ease;
+
+  & > .panel-content-wrapper {
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 0 0 10px;
+  }
+
+  &.open {
+    grid-template-rows: 1fr;
+  }
+}

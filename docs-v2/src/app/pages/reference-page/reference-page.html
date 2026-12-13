@@ -1,0 +1,89 @@
+<div class="reference-docs">
+  <app-sidebar />
+
+  @if (Spec.IsLoading() || Documentation.IsLoading()) {
+    <main role="status">Loading reference…</main>
+  } @else if (Spec.Error()) {
+    <main role="alert">Could not load the API specification.</main>
+  } @else if (Page(); as page) {
+    <main #article>
+      <article>
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a routerLink="/">Lua API</a>
+          <span>{{ page.declaration.kind }}</span>
+          @for (parent of page.ancestors; track parent.name) {
+            <a [routerLink]="parent.path">{{ parent.name }}</a>
+          }
+          <span>{{ page.name }}</span>
+        </nav>
+        <h1 id="top">{{ page.name }}{{ page.generics }}</h1>
+        @if (Documentation.Error()) {
+          <p role="alert">Additional documentation could not be loaded.</p>
+        }
+        @if (!page.docs?.introduction && page.declaration.description) { <p>{{ page.declaration.description }}</p> }
+        <app-markdown [Content]="page.docs?.introduction" />
+        @if (page.alias) {
+          <div class="signature"><code>type {{ page.name }}{{ page.generics }} = <app-reference-signature [Content]="page.alias" /></code></div>
+          @if (page.callable) {
+            <app-signature-details [Signature]="page.callable" [Docs]="page.docs?.members?.get(page.name)" />
+          }
+        }
+
+        @if (page.groups.length || page.ancestors.length) {
+          <h2 id="summary">Summary</h2>
+        }
+        @for (group of page.groups; track group.title) {
+          <section [id]="'summary-' + group.title" [attr.data-group]="group.title">
+            <app-reference-summary [Group]="group" [Path]="page.path" />
+            <app-markdown [Content]="page.docs?.placements?.get('After' + group.title)" />
+          </section>
+        }
+        @for (parent of page.ancestors; track parent.name) {
+          <details>
+            <summary>Inherited from {{ parent.name }}</summary>
+            @for (group of parent.groups; track group.title) {
+              <app-reference-summary [attr.data-group]="group.title" [Group]="group" [Path]="parent.path" />
+            }
+          </details>
+        }
+        <app-markdown [Content]="page.docs?.placements?.get('AfterSummary')" />
+
+        @if (page.groups.length) { <hr> }
+        <app-markdown [Content]="page.docs?.placements?.get('BeforeMembers')" />
+        @for (group of page.groups; track group.title) {
+          <section [attr.data-group]="group.title">
+            <h2 [id]="'details-' + group.title">{{ group.title }}</h2>
+            @for (member of group.members; track member.name) {
+              <app-reference-member [id]="member.name" [Owner]="page.declaration" [Group]="group"
+                [Member]="member" [Docs]="page.docs?.members?.get(member.name)" />
+            }
+          </section>
+        }
+        <app-markdown [Content]="page.docs?.placements?.get('AfterMembers')" />
+      </article>
+    </main>
+
+    <nav class="outline" aria-label="On this page">
+      <a [routerLink]="page.path" fragment="top">{{ page.name }}</a>
+      @if (page.groups.length || page.ancestors.length) {
+        <a [routerLink]="page.path" fragment="summary">Summary</a>
+      }
+      @for (group of page.groups; track group.title) {
+        <a class="child" [routerLink]="page.path" [fragment]="'summary-' + group.title">{{ group.title }}</a>
+      }
+      @for (group of page.groups; track group.title) {
+        <a [routerLink]="page.path" [fragment]="'details-' + group.title">{{ group.title }}</a>
+        @for (member of group.members; track member.name) {
+          <a class="child" [attr.data-group]="group.title" [routerLink]="page.path" [fragment]="member.name">
+            <i [class]="'bi ' + group.icon" aria-hidden="true"></i>{{ member.name }}
+          </a>
+        }
+      }
+    </nav>
+  } @else {
+    <main #article>
+      <h1>Reference not found</h1>
+      <a routerLink="/">Return to the OpenMW API</a>
+    </main>
+  }
+</div>

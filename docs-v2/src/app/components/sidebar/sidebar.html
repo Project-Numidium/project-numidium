@@ -1,0 +1,89 @@
+<aside>
+
+  <section class="title-section">
+    <div class="logo">
+      <img src="banner-logo.webp" alt="OpenMW banner logo">
+    </div>
+    <div class="input-wrap">
+      <app-input></app-input>
+    </div>
+    <div class="separator"></div>
+  </section>
+
+  <section class="links">
+    <div class="link-section">
+      <a routerLink="/">Home</a>
+    </div>
+  </section>
+
+  <section class="links">
+    <div class="section-title">
+      <h3>Lua Docs</h3>
+    </div>
+
+    @if (Spec.IsLoading()) {
+      <div class="link-section" role="status">Loading reference…</div>
+    } @else if (Spec.Error()) {
+      <div class="link-section" role="alert">Could not load the Lua reference.</div>
+    } @else {
+      @for (section of Sections(); track section.path) {
+        <div class="link-section">
+          <app-expansion-panel>
+            <span class="panel-title">{{ section.title }}</span>
+            <div class="panel-content">
+              @for (group of section.groups; track group.title) {
+                <app-expansion-panel>
+                  <span class="panel-title">{{ group.title }}</span>
+                  <div class="panel-content">
+                    <ng-container *ngTemplateOutlet="tree; context: { nodes: group.nodes, path: section.path }" />
+                  </div>
+                </app-expansion-panel>
+              }
+              <ng-container *ngTemplateOutlet="tree; context: { nodes: section.nodes, path: section.path }" />
+            </div>
+          </app-expansion-panel>
+        </div>
+      }
+
+      <div class="link-section">
+        <app-expansion-panel>
+          <span class="panel-title">Globals</span>
+          <div class="panel-content">
+            @for (global of Globals(); track global.name) {
+              @if (global.name === "lua") {
+                <a [routerLink]="['/reference/globals', 'lua']" routerLinkActive="active">Lua</a>
+              } @else {
+                <app-expansion-panel>
+                  <span class="panel-title">{{ global.name === 'lua' ? 'Lua' : global.name }} Globals</span>
+                  <div class="panel-content">
+                    <a [routerLink]="['/reference/globals', global.name]" routerLinkActive="active">{{ global.name }}</a>
+                    @if (global.name === 'OpenMW') {
+                      <ng-container *ngTemplateOutlet="tree; context: { nodes: Namespaces(), path: 'namespaces' }" />
+                    }
+                  </div>
+                </app-expansion-panel>
+              }
+            }
+          </div>
+        </app-expansion-panel>
+      </div>
+    }
+
+  </section>
+</aside>
+
+<ng-template #tree let-nodes="nodes" let-path="path">
+  @for (node of nodes; track node.declaration.name) {
+    @let name = node.declaration.name;
+    @if (node.children.length) {
+      <div class="parent-object-link-wrapper">
+        <a class="panel-link" [routerLink]="['/reference', path, name]" routerLinkActive="active">{{ name }}</a>
+        <div>
+          <ng-container *ngTemplateOutlet="tree; context: { nodes: node.children, path: path }" />
+        </div>
+      </div>
+    } @else {
+      <a [routerLink]="['/reference', path, name]" routerLinkActive="active">{{ name }}</a>
+    }
+  }
+</ng-template>

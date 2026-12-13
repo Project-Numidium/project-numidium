@@ -1,0 +1,23 @@
+<div class="panel-header">
+  <ng-content select=".panel-link"></ng-content>
+  <button
+    type="button"
+    [attr.aria-label]="ToggleLabel()"
+    [attr.aria-expanded]="Open()"
+    [class.open]="Open()"
+    [class.hover-effect]="HasButtonHoverEffect()"
+    (click)="TogglePanel()"
+  >
+    <ng-content select=".panel-title"></ng-content>
+    <i class="bi bi-chevron-down"></i>
+  </button>
+</div>
+<div 
+  [class.open]="Open()"
+  [inert]="!Open()"
+  class="panel"
+  >
+  <div class="panel-content-wrapper">
+    <ng-content select=".panel-content"></ng-content>
+  </div>
+</div>

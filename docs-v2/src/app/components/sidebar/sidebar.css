@@ -1,0 +1,64 @@
+:host {
+  min-height: 0;
+}
+
+aside {
+  --x-padding: 20px;
+  background-color: var(--secondary);
+  border-right: 2px solid color-mix(in srgb, var(--primary) 86%, var(--black));
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding-bottom: 20px;
+}
+
+.separator {
+  width: calc(100% - 2 * var(--x-padding));
+  margin: 20px auto;
+  height: 1px;
+  background-color: color-mix(in srgb, var(--white) 65%, var(--black));
+}
+
+.title-section {
+  .logo {
+    padding: var(--x-padding);
+  }
+  
+  .input-wrap {
+    padding: 0 var(--x-padding);
+  }
+}
+
+.links {
+  .section-title {
+    h3 {
+      padding: 18px 16px 12px 16px;
+      margin: 0;
+    }
+  }
+
+  a {
+    display: flex;
+    width: 100%;
+    color: inherit;
+    text-decoration: none;
+    font-size: 0.9rem;
+    padding: 8px;
+    border-radius: 6px;
+
+    &:hover, &.active {
+      background-color: color-mix(in srgb, var(--white) 70%, var(--black));
+    }
+  }
+
+  .link-section {
+    padding: 0 var(--x-padding);
+    overflow-wrap: anywhere;
+
+    .parent-object-link-wrapper {
+      & > div {
+        padding: 0 0 0 10px;
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+<h3>{{ Group().title }}</h3>
+<ul class="summary-list">
+  @for (row of Rows(); track row.name) {
+    <li>
+      <i [class]="'bi ' + Group().icon" aria-hidden="true"></i>
+      <div>
+        @for (line of row.lines; track $index) {
+          <code><a [routerLink]="Path()" [fragment]="row.name">{{ row.name }}</a><app-reference-signature [Content]="line" /></code>
+        }
+      </div>
+    </li>
+  }
+</ul>

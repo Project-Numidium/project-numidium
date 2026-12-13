@@ -1,0 +1,8 @@
+dl { margin: 0; }
+dt { margin-top: 6px; color: var(--muted); }
+dd { margin-left: 18px; }
+
+.comment {
+  margin-block: 0.6rem 1.25rem;
+  white-space: pre-line;
+}
