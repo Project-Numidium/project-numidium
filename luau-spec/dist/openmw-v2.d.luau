@@ -171,7 +171,7 @@ export type Signal<Args...> = {
     Connect: (self: Signal<Args...>, callback: (Args...) -> (), owner: Widget?) -> Connection,
 }
 
--- src/objects/Widget.d.luau
+-- src/classes/Widget.d.luau
 declare extern type Widget with
     Name: string
     Parent: Widget?
@@ -237,7 +237,22 @@ declare extern type Widget with
     read SelectionLost: Signal<>
 end
 
--- src/objects/Flex.d.luau
+-- src/classes/Character.d.luau
+export type Character = PlayerDetails & { Handle: SaveCharacter }
+
+-- src/classes/Constructor.d.luau
+type Constructor<T> = { new: () -> T }
+
+-- src/classes/CursorOptions.d.luau
+export type CursorOptions = {
+    Name: string?,
+    Source: string,
+    Size: { X: number, Y: number },
+    Hotspot: { X: number, Y: number },
+    Rotation: number?,
+}
+
+-- src/classes/Flex.d.luau
 declare extern type Flex extends Widget with
     FlexDirection: FlexDirection
     FlexAlignItems: Alignment
@@ -247,12 +262,12 @@ declare extern type Flex extends Widget with
     FlexWrap: boolean
 end
 
--- src/objects/Frame.d.luau
+-- src/classes/Frame.d.luau
 declare extern type Frame extends Widget with
     Overlay: boolean
 end
 
--- src/objects/Grid.d.luau
+-- src/classes/Grid.d.luau
 declare extern type Grid extends Widget with
     GridTemplateRows: { GridTrack }
     GridTemplateColumns: { GridTrack }
@@ -262,7 +277,7 @@ declare extern type Grid extends Widget with
     GridColumnGap: number
 end
 
--- src/objects/ImageLabel.d.luau
+-- src/classes/ImageLabel.d.luau
 declare extern type ImageLabel extends Widget with
     Source: (string | ImageResource)?
     --- Multiplies the image RGB channels. Opacity controls transparency separately.
@@ -271,18 +286,59 @@ declare extern type ImageLabel extends Widget with
     TileVertical: boolean
 end
 
--- src/objects/ScriptSettingsPage.d.luau
+-- src/classes/InputAction.d.luau
+export type InputAction = { Id: string, DisplayName: string }
+
+-- src/classes/InputBinding.d.luau
+export type InputBinding = { Kind: string, Code: number, DisplayName: string }
+
+-- src/classes/InputDeviceInfo.d.luau
+export type InputDeviceInfo = { Type: InputDevice, Id: string, Name: string }
+
+-- src/classes/InputSet.d.luau
+export type InputSet = "KeyboardMouse" | "Controller"
+
+-- src/classes/Locale.d.luau
+export type Locale = { Code: string, DisplayName: string }
+
+-- src/classes/PlayerDetails.d.luau
+type PlayerDetails = { PlayerName: string, Level: number, ClassName: string? }
+
+-- src/classes/Rebind.d.luau
+export type Rebind = { Finished: Signal<"Applied" | "Cancelled">, Cancel: (self: Rebind) -> () }
+
+-- src/classes/SaveEntry.d.luau
+export type SaveEntry = {
+    Handle: SaveSlot, Description: string, HasScreenshot: boolean, Timestamp: number, TimestampText: string?,
+    Metadata: SaveMetadata,
+}
+
+-- src/classes/SaveMetadata.d.luau
+export type SaveMetadata = PlayerDetails & {
+    CellName: string?, CurrentDay: number?, InGameDate: string?, TimePlayed: number?, Health: number?, MaximumHealth: number?,
+}
+
+-- src/classes/SaveRequest.d.luau
+export type SaveRequest = { Completed: Signal<string> }
+
+-- src/classes/ScriptSettingsPage.d.luau
 declare extern type ScriptSettingsPage extends Widget with
     PageId: number?
 end
 
--- src/objects/TextBox.d.luau
+-- src/classes/ScriptSettingsPageInfo.d.luau
+export type ScriptSettingsPageInfo = { Id: number, Name: string, SearchHints: string }
+
+-- src/classes/SettingsWatch.d.luau
+type SettingsWatch = { GetChangedSignal: (self: SettingsWatch, name: string) -> Signal<any, any> }
+
+-- src/classes/TextBox.d.luau
 declare extern type TextBox extends Widget with
     Text: string
     read TextChanged: Signal<string>
 end
 
--- src/objects/TextLabel.d.luau
+-- src/classes/TextLabel.d.luau
 declare extern type TextLabel extends Widget with
     Text: string
     Font: string
@@ -293,51 +349,38 @@ declare extern type TextLabel extends Widget with
     TextAlignment: Alignment
 end
 
--- src/objects/VideoFrame.d.luau
+-- src/classes/Translate.d.luau
+export type Translate = (key: string, args: { [string]: string | number | boolean }?) -> string
+
+-- src/classes/VideoFrame.d.luau
 declare extern type VideoFrame extends Widget with
     Source: string?
     Looped: boolean
     read PlaybackState: "Stopped" | "Pending" | "Playing" | "Ended" | "Failed"
 end
 
--- src/services/ContentService.d.luau
+-- src/classes/services/ContentService.d.luau
 export type ContentService = { HasFile: (name: string) -> boolean }
 
--- src/services/CursorService.d.luau
-export type CursorOptions = {
-    Name: string?,
-    Source: string,
-    Size: { X: number, Y: number },
-    Hotspot: { X: number, Y: number },
-    Rotation: number?,
-}
-
+-- src/classes/services/CursorService.d.luau
 export type CursorService = {
     DefaultCursor: Cursor?,
     RegisterCursor: (self: CursorService, options: CursorOptions) -> Cursor,
 }
 
--- src/services/DisplayService.d.luau
+-- src/classes/services/DisplayService.d.luau
 export type DisplayService = {
     GetDisplayModes: (self: DisplayService) -> { Resolution },
     SupportsGammaCorrection: boolean,
 }
 
--- src/services/FontService.d.luau
+-- src/classes/services/FontService.d.luau
 export type FontService = {
     GetFonts: (self: FontService) -> { string },
     MeasureText: (self: FontService, text: string, options: { Font: string?, TextSize: number? }?) -> PixelVector,
 }
 
--- src/services/InputActionService.d.luau
-export type InputSet = "KeyboardMouse" | "Controller"
-
-export type InputAction = { Id: string, DisplayName: string }
-
-export type InputBinding = { Kind: string, Code: number, DisplayName: string }
-
-export type Rebind = { Finished: Signal<"Applied" | "Cancelled">, Cancel: (self: Rebind) -> () }
-
+-- src/classes/services/InputActionService.d.luau
 export type InputActionService = {
     BindingChanged: Signal<string, InputSet>,
     GetBindableActions: (self: InputActionService, set: InputSet) -> { InputAction },
@@ -347,17 +390,13 @@ export type InputActionService = {
     SaveBindings: (self: InputActionService) -> (),
 }
 
--- src/services/L10NService.d.luau
-export type Locale = { Code: string, DisplayName: string }
-
-export type Translate = (key: string, args: { [string]: string | number | boolean }?) -> string
-
+-- src/classes/services/L10NService.d.luau
 export type L10NService = {
     GetContext: (name: string, fallbackLocale: string?) -> Translate,
     GetAvailableLocales: (self: L10NService) -> { Locale },
 }
 
--- src/services/MenuService.d.luau
+-- src/classes/services/MenuService.d.luau
 export type MenuService = {
     ClaimTitle: () -> boolean?,
     ReleaseTitle: () -> (),
@@ -379,31 +418,16 @@ export type MenuService = {
     IsMusicPlaying: () -> boolean,
 }
 
--- src/services/RenderService.d.luau
+-- src/classes/services/RenderService.d.luau
 export type RenderService = {
     SupportsClusteredLighting: (self: RenderService) -> boolean,
     UsesDistantTerrain: (self: RenderService) -> boolean,
 }
 
--- src/services/RunService.d.luau
+-- src/classes/services/RunService.d.luau
 export type RunService = { PreRender: Signal<number> }
 
--- src/services/SaveService.d.luau
-type PlayerDetails = { PlayerName: string, Level: number, ClassName: string? }
-
-export type Character = PlayerDetails & { Handle: SaveCharacter }
-
-export type SaveMetadata = PlayerDetails & {
-    CellName: string?, CurrentDay: number?, InGameDate: string?, TimePlayed: number?, Health: number?, MaximumHealth: number?,
-}
-
-export type SaveEntry = {
-    Handle: SaveSlot, Description: string, HasScreenshot: boolean, Timestamp: number, TimestampText: string?,
-    Metadata: SaveMetadata,
-}
-
-export type SaveRequest = { Completed: Signal<string> }
-
+-- src/classes/services/SaveService.d.luau
 export type SaveService = {
     GetCurrentCharacter: (self: SaveService) -> SaveCharacter?,
     GetSuggestedName: (self: SaveService) -> string?,
@@ -417,18 +441,14 @@ export type SaveService = {
     Delete: (self: SaveService, slot: SaveSlot) -> (boolean, string?),
 }
 
--- src/services/ScriptSettingsService.d.luau
-export type ScriptSettingsPageInfo = { Id: number, Name: string, SearchHints: string }
-
+-- src/classes/services/ScriptSettingsService.d.luau
 export type ScriptSettingsService = {
     GetPages: (self: ScriptSettingsService) -> { ScriptSettingsPageInfo },
     GetRevision: (self: ScriptSettingsService) -> number,
     Save: (self: ScriptSettingsService) -> (),
 }
 
--- src/services/SettingsService.d.luau
-type SettingsWatch = { GetChangedSignal: (self: SettingsWatch, name: string) -> Signal<any, any> }
-
+-- src/classes/services/SettingsService.d.luau
 export type SettingsService = {
     Audio: SettingsWatch & {
         Master: number,
@@ -513,12 +533,10 @@ export type SettingsService = {
     Save: () -> (),
 }
 
--- src/services/SoundService.d.luau
+-- src/classes/services/SoundService.d.luau
 export type SoundService = { playSound: (id: string) -> boolean }
 
--- src/services/UserInputService.d.luau
-export type InputDeviceInfo = { Type: InputDevice, Id: string, Name: string }
-
+-- src/classes/services/UserInputService.d.luau
 export type UserInputService = {
     GetConnectedDevices: (self: UserInputService) -> { InputDeviceInfo },
     GetLastInputDevice: (self: UserInputService) -> (InputDevice?, string?),
@@ -557,7 +575,7 @@ export type UserInputService = {
     LastInputDeviceChanged: Signal<InputDevice?, string?>,
 }
 
--- src/services/VFSService.d.luau
+-- src/classes/services/VFSService.d.luau
 export type VFSService = { FileExists: (path: string) -> boolean }
 
 -- src/interfaces/morrowind/Button.d.luau
@@ -703,8 +721,6 @@ export type Services = {
 }
 
 -- src/UI.d.luau
-type Constructor<T> = { new: () -> T }
-
 export type UI = {
     Root: Widget,
     Frame: Constructor<Frame>,
@@ -1129,7 +1145,7 @@ declare utf8: {
     offset: (text: string, n: number, position: number?) -> number?,
 }
 
--- src/OpenMW.d.luau
+-- src/globals/OpenMW.d.luau
 -- Menu scripts have access to additional services.
 declare OpenMW: {
     UI: UI,

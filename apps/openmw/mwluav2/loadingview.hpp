@@ -7,7 +7,7 @@
 #include <components/lua/luastate.hpp>
 
 #include "datatypes/imageresource.hpp"
-#include "objects/ui.hpp"
+#include "classes/ui.hpp"
 
 namespace LuaV2
 {

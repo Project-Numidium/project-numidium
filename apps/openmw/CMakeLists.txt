@@ -122,13 +122,13 @@ add_openmw_dir (mwluav2
     bindings bindingcontext loadingview
     )
 
-add_openmw_dir (mwluav2/services
+add_openmw_dir (mwluav2/classes/services
     contentservice cursorservice displayservice fontservice inputactionservice l10nservice menuservice
     renderservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
     userinput userinputservice vfsservice
     )
 
-add_openmw_dir (mwluav2/objects
+add_openmw_dir (mwluav2/classes
     ui uibindings widget layoutbindings
     )
 

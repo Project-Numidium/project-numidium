@@ -54,7 +54,7 @@ export interface Members {
 }
 
 interface Definition extends Named {
-    kind: 'Global' | 'Namespace' | 'Service' | 'Object' | 'DataType' | 'Enum' | 'Type' | 'Library' | 'Interface';
+    kind: 'Global' | 'Namespace' | 'Service' | 'Class' | 'DataType' | 'Enum' | 'Library' | 'Interface';
     interfaceGroup?: string;
     extends?: string;
     exported?: boolean;

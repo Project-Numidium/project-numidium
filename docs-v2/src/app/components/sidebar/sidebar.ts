@@ -19,7 +19,7 @@ export class Sidebar {
     {
       title: 'Classes',
       path: 'classes',
-      nodes: this.Spec.GetHierarchy('Object', 'Type'),
+      nodes: this.Spec.GetHierarchy('Class'),
       groups: [
         { title: 'Services', nodes: this.Spec.GetHierarchy('Service') },
       ],

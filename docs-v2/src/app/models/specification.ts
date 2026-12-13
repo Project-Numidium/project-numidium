@@ -5,9 +5,8 @@ export type DeclarationKind = Declaration['kind'];
 
 const Categories: Record<DeclarationKind, string> = {
   DataType: 'datatypes',
-  Object: 'classes',
+  Class: 'classes',
   Service: 'classes',
-  Type: 'classes',
   Enum: 'enums',
   Library: 'libraries',
   Global: 'globals',

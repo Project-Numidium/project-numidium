@@ -1,5 +1,3 @@
-type Constructor<T> = { new: () -> T }
-
 export type UI = {
     Root: Widget,
     Frame: Constructor<Frame>,

@@ -11,7 +11,7 @@
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "datatypes/signal.hpp"
-#include "objects/ui.hpp"
+#include "classes/ui.hpp"
 
 namespace LuaV2
 {

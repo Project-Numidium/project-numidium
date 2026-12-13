@@ -27,6 +27,26 @@ test('every declaration has a unique name and points to its original fragment', 
     assert.equal(types.get('Cursor').kind, 'DataType');
 });
 
+test('classes and services use explicit directories regardless of declaration syntax', () => {
+    for (const entry of spec.declarations) {
+        const file = entry.source.file;
+        if (file.startsWith('src/classes/services/')) {
+            assert.equal(entry.kind, 'Service');
+            assert.equal(file, 'src/classes/services/' + entry.name + '.d.luau');
+        } else if (file.startsWith('src/classes/')) {
+            assert.equal(entry.kind, 'Class');
+            assert.equal(file, 'src/classes/' + entry.name + '.d.luau');
+        } else if (file.startsWith('src/datatypes/')) {
+            assert.equal(entry.kind, 'DataType');
+        }
+        assert.notEqual(entry.kind, 'Type');
+        assert.notEqual(entry.kind, 'Object');
+    }
+    for (const name of ['Widget', 'CursorOptions', 'Translate', 'InputSet', 'Constructor']) {
+        assert.equal(types.get(name).kind, 'Class');
+    }
+});
+
 test('Morrowind components, their namespace and supporting aliases share an interface group', () => {
     for (const name of ['Button', 'MorrowindUI', 'Picker', 'ScrollPanelOptions']) {
         const entry = types.get(name);
@@ -34,7 +54,7 @@ test('Morrowind components, their namespace and supporting aliases share an inte
         assert.equal(entry.interfaceGroup, 'morrowind');
         assert.match(entry.source.file, /^src\/interfaces\/morrowind\//);
     }
-    assert.equal(types.get('Frame').kind, 'Object');
+    assert.equal(types.get('Frame').kind, 'Class');
     assert.equal(types.get('UI').kind, 'Namespace');
 });
 

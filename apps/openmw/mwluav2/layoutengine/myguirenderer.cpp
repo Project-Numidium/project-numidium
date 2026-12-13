@@ -1,7 +1,7 @@
 #include "myguirenderer.hpp"
 
-#include "../objects/widget.hpp"
-#include "../services/fontservice.hpp"
+#include "../classes/widget.hpp"
+#include "../classes/services/fontservice.hpp"
 
 #include <array>
 #include <cmath>

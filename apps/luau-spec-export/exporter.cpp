@@ -10,23 +10,27 @@ namespace LuaSpec
     {
         constexpr std::string_view interfacesPath = "src/interfaces/";
 
-        std::string_view category(std::string_view file, std::string_view name, bool external)
+        std::string_view category(std::string_view file, std::string_view name)
         {
             if (file.starts_with(interfacesPath))
                 return "Interface";
-            if (file.starts_with("src/globals/"))
+            const auto directory = file.substr(0, file.rfind('/'));
+            if (directory == "src/globals")
                 return "Global";
-            if (file.starts_with("src/enums/"))
+            if (directory == "src/libraries")
+                return "Library";
+            if (directory == "src/enums")
                 return "Enum";
-            if (name.ends_with("Service"))
-                return "Service";
-            if (name.ends_with("UI") || file == "src/" + std::string(name) + ".d.luau")
-                return "Namespace";
-            if (file.starts_with("src/objects/") && file.ends_with("/" + std::string(name) + ".d.luau"))
-                return "Object";
-            if (file.starts_with("src/datatypes/"))
+            if (directory == "src/datatypes")
                 return "DataType";
-            return external ? "Object" : "Type";
+            if (directory == "src/classes")
+                return "Class";
+            if (directory == "src/classes/services")
+                return "Service";
+            if (directory == "src" && (name.ends_with("UI") || file == "src/" + std::string(name) + ".d.luau"))
+                return "Namespace";
+            throw std::runtime_error("Cannot classify " + std::string(name) + " in "
+                + (file.empty() ? "input without a -- src/...d.luau marker" : std::string(file)));
         }
 
         bool hasSelf(const AstTypeFunction& function)
@@ -161,7 +165,7 @@ namespace LuaSpec
         if (const auto* external = statement.as<AstStatDeclareExternType>())
         {
             out.writePair("name", external->name.value);
-            const auto kind = category(mFile, external->name.value, true);
+            const auto kind = category(mFile, external->name.value);
             out.writePair("kind", kind);
             if (kind == "Enum")
             {
@@ -181,7 +185,7 @@ namespace LuaSpec
             if (const auto* alias = statement.as<AstStatTypeAlias>())
             {
                 out.writePair("name", alias->name.value);
-                out.writePair("kind", category(mFile, alias->name.value, false));
+                out.writePair("kind", category(mFile, alias->name.value));
                 out.writePair("exported", alias->exported);
                 generics(alias->generics, alias->genericPacks);
                 value = alias->type;
@@ -189,9 +193,7 @@ namespace LuaSpec
             else if (const auto* global = statement.as<AstStatDeclareGlobal>())
             {
                 out.writePair("name", global->name.value);
-                const auto kind = mFile.starts_with(interfacesPath) ? "Interface"
-                    : mFile.starts_with("src/libraries/") ? "Library" : "Global";
-                out.writePair("kind", kind);
+                out.writePair("kind", category(mFile, global->name.value));
                 value = global->type;
             }
             else

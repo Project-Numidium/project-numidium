@@ -12,7 +12,7 @@
 #include <components/lua_ui/resources.hpp>
 #include <components/misc/color.hpp>
 
-#include "../mwluav2/objects/ui.hpp"
+#include "../mwluav2/classes/ui.hpp"
 
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/windowmanager.hpp"

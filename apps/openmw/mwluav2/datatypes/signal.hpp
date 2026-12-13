@@ -8,8 +8,8 @@
 #include <components/lua/callback.hpp>
 
 #include "../../mwbase/inputmanager.hpp"
-#include "../objects/ui.hpp"
-#include "../services/userinput.hpp"
+#include "../classes/ui.hpp"
+#include "../classes/services/userinput.hpp"
 
 namespace LuaV2
 {

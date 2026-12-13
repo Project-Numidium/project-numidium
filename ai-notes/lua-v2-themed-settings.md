@@ -54,7 +54,7 @@ Add a native primitive when a component needs renderer or input behavior that th
 
 ## Settings migration
 
-The title Options button opens the Luau shell directly. The existing native pause menu queues `MenuService.OptionsRequested`, and the pause Options script opens the same shell. `MenuService.SetOptionsOpen()` suspends the pause menu's controls until the shell closes. [Pause Options script](../files/data/scripts/omw-v2/pause_options.v2.lua) · [Settings application](../apps/openmw/mwluav2/services/settingsstore.cpp)
+The title Options button opens the Luau shell directly. The existing native pause menu queues `MenuService.OptionsRequested`, and the pause Options script opens the same shell. `MenuService.SetOptionsOpen()` suspends the pause menu's controls until the shell closes. [Pause Options script](../files/data/scripts/omw-v2/pause_options.v2.lua) · [Settings application](../apps/openmw/mwluav2/classes/services/settingsstore.cpp)
 
 1. **Prove the theme with the Audio page.** Write a Morrowind window, button, label, and slider in Luau. Build one reusable setting-row component and a Settings shell with a heading and a close action. Use that shell from the title screen during verification.
 2. **Expose the settings operations the page needs.** Let a menu script read and change an explicit set of settings through typed properties. Keep validation, applying changes on the engine thread, and persistence in the existing settings system. Luau chooses labels, ordering, descriptions, and when each control writes its value. Start with audio so live changes and persistence can be checked without changing display modes.

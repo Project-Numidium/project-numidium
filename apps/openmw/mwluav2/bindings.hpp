@@ -1,7 +1,7 @@
 #ifndef OPENMW_MWLUAV2_BINDINGS_HPP
 #define OPENMW_MWLUAV2_BINDINGS_HPP
 
-#include "objects/ui.hpp"
+#include "classes/ui.hpp"
 
 namespace LuaUtil
 {

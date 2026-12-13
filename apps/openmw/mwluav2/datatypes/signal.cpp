@@ -1,7 +1,7 @@
 #include "signal.hpp"
 
 #include "../bindingcontext.hpp"
-#include "../services/userinputservice.hpp"
+#include "../classes/services/userinputservice.hpp"
 
 #include <algorithm>
 #include <components/debug/debuglog.hpp>

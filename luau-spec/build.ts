@@ -17,11 +17,11 @@ const suffix = '.d.luau';
 function order(path: string): number {
     if (path.startsWith('enums/')) return 0;
     if (path.startsWith('datatypes/')) return 1;
-    if (path === 'objects/Widget.d.luau') return 2;
-    if (path.startsWith('objects/')) return 3;
-    if (path.startsWith('services/')) return 4;
+    if (path === 'classes/Widget.d.luau') return 2;
+    if (path.startsWith('classes/services/')) return 4;
+    if (path.startsWith('classes/')) return 3;
     if (path.startsWith('interfaces/')) return 5;
-    if (path === 'OpenMW.d.luau') return 7;
+    if (path === 'globals/OpenMW.d.luau') return 7;
     return 6;
 }
 
