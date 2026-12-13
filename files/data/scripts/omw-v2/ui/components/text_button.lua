@@ -4,14 +4,17 @@ local LayoutVector = UI.LayoutVector
 local Button = require('scripts.omw-v2.ui.components.button')
 
 local function new()
-    local Control = Button.new()
-    local Label = UI.TextLabel.new()
-    Label.TextAlignH = Alignment.Center
-    Label.TextAlignV = Alignment.Center
-    Label.Size = LayoutVector.new(1, 0, 1, 0)
-    Label.Parent = Control.Root
-    Control.Label = Label
-    return Control
+    local control = Button.new()
+
+    local label = UI.TextLabel.new()
+    label.TextAlignH = Alignment.Center
+    label.TextAlignV = Alignment.Center
+    label.Size = LayoutVector.new(1, 0, 1, 0)
+    label.Parent = control.Root
+
+    control.Label = label
+
+    return control
 end
 
 return table.freeze({ new = new })

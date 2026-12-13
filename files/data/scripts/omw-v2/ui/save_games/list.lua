@@ -5,7 +5,7 @@ local GridTrack = UI.GridTrack
 local Layout = require('scripts.omw-v2.ui.layout')
 
 local MorrowindUI = UI.Morrowind
-local RowHeight = MorrowindUI.ListItem.GetHeight()
+local rowHeight = MorrowindUI.ListItem.GetHeight()
 local LocalizeMenu = OpenMW.Services.L10NService.GetContext('LuaV2Title')
 
 local SaveList = {}
@@ -16,88 +16,125 @@ function SaveList.new()
     self.SelectionChanged = Signal.new()
     self.Accepted = Signal.new()
     self.DeleteRequested = Signal.new()
-    local List = MorrowindUI.Box.new()
-    List.Name = 'SaveList'
-    List.GridColumn = 1
-    self.Scroll = MorrowindUI.ScrollPanel.new({WheelStep = RowHeight * 3})
-    self.Scroll.Root.Parent = Layout.Cell(List, UI.Insets.new(4, 4, 4, 4))
+
+    local list = MorrowindUI.Box.new()
+    list.Name = 'SaveList'
+    list.GridColumn = 1
+
+    self.Scroll = MorrowindUI.ScrollPanel.new({WheelStep = rowHeight * 3})
+    self.Scroll.Root.Parent = Layout.Cell(list, UI.Insets.new(4, 4, 4, 4))
+
     self.Column = Layout.Column(self.Scroll.Content)
-    local EmptyHost = Layout.Grid(List, {GridTrack.Fraction(1)}, {GridTrack.Pixels(24)}, UI.Insets.new(8, 8, 8, 0))
+
+    local emptyHost = Layout.Grid(list, {GridTrack.Fraction(1)}, {GridTrack.Pixels(24)}, UI.Insets.new(8, 8, 8, 0))
 
     self.Empty = MorrowindUI.Label.new()
     self.Empty.Name = 'NoSavedGames'
     self.Empty.Text = LocalizeMenu('NoSavedGames')
-    self.Empty.Parent = EmptyHost
+    self.Empty.Parent = emptyHost
+
     self.Rows, self.Slots, self.Selected = {}, {}, nil
 
     return table.freeze({
-        Root = List,
+        Root = list,
         SelectionChanged = self.SelectionChanged.Event,
         Accepted = self.Accepted.Event,
         DeleteRequested = self.DeleteRequested.Event,
-        Select = function(Index) self:SelectSlot(Index) end,
-        SetSlots = function(Entries, Initial) self:SetSlots(Entries, Initial) end,
+        Select = function(index) self:SelectSlot(index) end,
+        SetSlots = function(entries, initial) self:SetSlots(entries, initial) end,
         GetSelected = function() return self.Slots[self.Selected], self.Selected end,
         GetSelectedWidget = function() return self.Rows[self.Selected] and self.Rows[self.Selected].Root end,
     })
 end
 
-function SaveList:SelectSlot(Index)
-    if self.Selected == Index then return end
-    self.Selected = Index
-    for RowIndex, Row in self.Rows do
-        Row.SetSelected(RowIndex == Index)
+function SaveList:SelectSlot(index)
+    if self.Selected == index then
+        return
     end
-    self.SelectionChanged:Fire(self.Slots[Index], Index)
+
+    self.Selected = index
+
+    for rowIndex, row in self.Rows do
+        row.SetSelected(rowIndex == index)
+    end
+
+    self.SelectionChanged:Fire(self.Slots[index], index)
 end
 
-function SaveList:FocusRow(Index)
-    if self.Rows[Index] then
-        self.Scroll.Reveal(self.Rows[Index].Root)
-        self.Rows[Index].Root:Focus()
+function SaveList:FocusRow(index)
+    if self.Rows[index] then
+        self.Scroll.Reveal(self.Rows[index].Root)
+        self.Rows[index].Root:Focus()
     end
 end
 
-function SaveList:SetSlots(Entries, Initial)
-    for _, Row in self.Rows do Row.Root:Destroy() end
+function SaveList:SetSlots(entries, initial)
+    for _, row in self.Rows do
+        row.Root:Destroy()
+    end
+
     table.clear(self.Rows)
-    self.Slots = Entries
-    self.Scroll.Content.Size = LayoutVector.new(1, 0, 0, #self.Slots * RowHeight)
+
+    self.Slots = entries
+    self.Scroll.Content.Size = LayoutVector.new(1, 0, 0, #self.Slots * rowHeight)
+
     self.Scroll.SetPosition(0, 0)
     self.Empty.Visible = #self.Slots == 0
-    for Index, Slot in self.Slots do
-        local Row = MorrowindUI.ListItem.new()
-        Row.Root.Name = 'SaveRow' .. Index
-        Row.Root.Size = LayoutVector.new(1, 0, 0, RowHeight)
-        Row.Root.Parent = self.Column
-        Row.Label.Text = Slot.Description
-        self.Rows[Index] = Row
-        self.Scroll.RevealOnFocus(Row.Root)
-        Row.Root.SelectionGained:Connect(function() self:SelectSlot(Index) end)
-        Row.Activated:Connect(function(Event)
-            self:SelectSlot(Index)
-            if ((Event.Clicks or 0) >= 2 or Event.ScanCodeName == 'Return'
-                or Event.ScanCodeName == 'Keypad Enter' or Event.ButtonName == 'a') then
+
+    for index, slot in self.Slots do
+        local row = MorrowindUI.ListItem.new()
+        row.Root.Name = 'SaveRow' .. index
+        row.Root.Size = LayoutVector.new(1, 0, 0, rowHeight)
+        row.Root.Parent = self.Column
+        row.Label.Text = slot.Description
+
+        self.Rows[index] = row
+
+        self.Scroll.RevealOnFocus(row.Root)
+        row.Root.SelectionGained:Connect(function() self:SelectSlot(index) end)
+        row.Activated:Connect(function(event)
+            self:SelectSlot(index)
+
+            if ((event.Clicks or 0) >= 2 or event.ScanCodeName == 'Return'
+                or event.ScanCodeName == 'Keypad Enter' or event.ButtonName == 'a') then
                 self.Accepted:Fire()
             end
         end)
-        local function OnArrowKey(Event)
-            if Event.ScanCodeName == 'Up' then self:FocusRow(Index - 1) end
-            if Event.ScanCodeName == 'Down' then self:FocusRow(Index + 1) end
+
+        local function OnArrowKey(event)
+            if event.ScanCodeName == 'Up' then
+                self:FocusRow(index - 1)
+            end
+
+            if event.ScanCodeName == 'Down' then
+                self:FocusRow(index + 1)
+            end
         end
-        Row.Root.KeyDown:Connect(function(Event)
-            if Event.ScanCodeName == 'Delete' then self.DeleteRequested:Fire() else OnArrowKey(Event) end
+
+        row.Root.KeyDown:Connect(function(event)
+            if event.ScanCodeName == 'Delete' then
+                self.DeleteRequested:Fire()
+            else
+                OnArrowKey(event)
+            end
         end)
-        Row.Root.KeyRepeated:Connect(OnArrowKey)
-        Row.Root.GamepadButtonDown:Connect(function(Event)
-            if Event.ButtonName == 'dpup' then self:FocusRow(Index - 1) end
-            if Event.ButtonName == 'dpdown' then self:FocusRow(Index + 1) end
+        row.Root.KeyRepeated:Connect(OnArrowKey)
+        row.Root.GamepadButtonDown:Connect(function(event)
+            if event.ButtonName == 'dpup' then
+                self:FocusRow(index - 1)
+            end
+
+            if event.ButtonName == 'dpdown' then
+                self:FocusRow(index + 1)
+            end
         end)
     end
+
     self.Selected = nil
-    if self.Rows[Initial] then
-        self:SelectSlot(Initial)
-        self:FocusRow(Initial)
+
+    if self.Rows[initial] then
+        self:SelectSlot(initial)
+        self:FocusRow(initial)
     else
         self.SelectionChanged:Fire(nil, nil)
     end

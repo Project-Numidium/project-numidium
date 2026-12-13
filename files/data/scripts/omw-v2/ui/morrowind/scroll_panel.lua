@@ -1,41 +1,45 @@
 local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 local GridTrack = UI.GridTrack
-local Fill = LayoutVector.new(1, 0, 1, 0)
-local PreRender = OpenMW.Services.RunService.PreRender
+local fill = LayoutVector.new(1, 0, 1, 0)
+local preRender = OpenMW.Services.RunService.PreRender
 local Layout = require('scripts.omw-v2.ui.layout')
 local ScrollBar = require('scripts.omw-v2.ui.morrowind.scroll_bar')
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 
-local Thickness = ScrollBar.Thickness
+local thickness = ScrollBar.Thickness
 
-local function ResolveLength(Scale, Offset, Available)
-    return math.clamp(math.round(Scale * Available + Offset), 0, 65535)
+local function ResolveLength(scale, offset, available)
+    return math.clamp(math.round(scale * available + offset), 0, 65535)
 end
 
 local ScrollPanel = {}
 ScrollPanel.__index = ScrollPanel
 
-function ScrollPanel.new(Options)
+function ScrollPanel.new(options)
     local self = setmetatable({}, ScrollPanel)
-    Options = Options or {}
-    self.AlwaysShowHorizontal = Options.AutoHideHorizontalScroll == false
-    self.AlwaysShowVertical = Options.AutoHideVerticalScroll == false
-    self.WheelStep = Options.WheelStep or 36
+    options = options or {}
+    self.AlwaysShowHorizontal = options.AutoHideHorizontalScroll == false
+    self.AlwaysShowVertical = options.AutoHideVerticalScroll == false
+    self.WheelStep = options.WheelStep or 36
+
     self.Root = UI.Frame.new()
     self.Root.Name = 'ScrollPanel'
-    self.Root.Size = Fill
+    self.Root.Size = fill
+
     self.Grid = Layout.Grid(self.Root,
         {GridTrack.Fraction(1), GridTrack.Pixels(0)},
         {GridTrack.Fraction(1), GridTrack.Pixels(0)})
-    local Viewport = UI.Frame.new()
-    Viewport.Name = 'Viewport'
-    Viewport.GridRow, Viewport.GridColumn = 1, 1
-    Viewport.Parent = self.Grid
+
+    local viewport = UI.Frame.new()
+    viewport.Name = 'Viewport'
+    viewport.GridRow, viewport.GridColumn = 1, 1
+    viewport.Parent = self.Grid
+
     self.Content = UI.Frame.new()
     self.Content.Name = 'Content'
-    self.Content.Size = Fill
-    self.Content.Parent = Viewport
+    self.Content.Size = fill
+    self.Content.Parent = viewport
 
     self.X, self.Y = 0, 0
 
@@ -44,13 +48,18 @@ function ScrollPanel.new(Options)
     self.HorizontalBar = ScrollBar.new(self, 'Horizontal', true, Textures.ScrollTextures.Horizontal)
     self.VerticalBar = ScrollBar.new(self, 'Vertical', false, Textures.ScrollTextures.Vertical)
 
-    Viewport.PointerWheel:Connect(function(Event) self:OnWheel(Event) end)
-    PreRender:Connect(function()
-        local Widget = self.Root
-        while Widget do
-            if not Widget.Visible then return end
-            Widget = Widget.Parent
+    viewport.PointerWheel:Connect(function(event) self:OnWheel(event) end)
+    preRender:Connect(function()
+        local widget = self.Root
+
+        while widget do
+            if not widget.Visible then
+                return
+            end
+
+            widget = widget.Parent
         end
+
         self:RefreshLayout()
     end, self.Root)
 
@@ -58,57 +67,86 @@ function ScrollPanel.new(Options)
         Root = self.Root,
         Content = self.Content,
         GetPosition = function() return self.X, self.Y end,
-        SetPosition = function(NextX, NextY) self:SetPosition(NextX, NextY) end,
-        Reveal = function(Widget) self:Reveal(Widget) end,
-        RevealOnFocus = function(Widget) Widget.SelectionGained:Connect(function() self:Reveal(Widget) end) end,
+        SetPosition = function(nextX, nextY) self:SetPosition(nextX, nextY) end,
+        Reveal = function(widget) self:Reveal(widget) end,
+        RevealOnFocus = function(widget) widget.SelectionGained:Connect(function() self:Reveal(widget) end) end,
     })
 end
 
-function ScrollPanel:UpdatePosition(NextX, NextY)
-    self.X = math.clamp(math.round(NextX), 0, self.RangeX)
-    self.Y = math.clamp(math.round(NextY), 0, self.RangeY)
+function ScrollPanel:UpdatePosition(nextX, nextY)
+    self.X = math.clamp(math.round(nextX), 0, self.RangeX)
+    self.Y = math.clamp(math.round(nextY), 0, self.RangeY)
     self.Content.Position = LayoutVector.new(0, -self.X, 0, -self.Y)
+
     self.HorizontalBar:Update(self.ShowHorizontal, self.ViewWidth, self.RangeX, self.X)
     self.VerticalBar:Update(self.ShowVertical, self.ViewHeight, self.RangeY, self.Y)
 end
 
 function ScrollPanel:RefreshLayout()
-    local Bounds, Size = self.Root.AbsoluteSize, self.Content.Size
-    if self.Width == Bounds.X and self.Height == Bounds.Y and Size == self.LastSize then return end
-    self.Width, self.Height, self.LastSize = Bounds.X, Bounds.Y, Size
+    local bounds, size = self.Root.AbsoluteSize, self.Content.Size
+
+    if self.Width == bounds.X and self.Height == bounds.Y and size == self.LastSize then
+        return
+    end
+
+    self.Width, self.Height, self.LastSize = bounds.X, bounds.Y, size
     self.ShowHorizontal, self.ShowVertical = self.AlwaysShowHorizontal, self.AlwaysShowVertical
+
+    local verticalWidth, horizontalHeight
+
     -- Either bar can reduce the available space enough to require the other.
     while true do
-        self.ViewWidth = math.max(0, self.Width - (if self.ShowVertical then Thickness else 0))
-        self.ViewHeight = math.max(0, self.Height - (if self.ShowHorizontal then Thickness else 0))
-        self.RangeX = math.max(0, ResolveLength(Size.XScale, Size.XOffset, self.ViewWidth) - self.ViewWidth)
-        self.RangeY = math.max(0, ResolveLength(Size.YScale, Size.YOffset, self.ViewHeight) - self.ViewHeight)
-        if (self.ShowHorizontal or self.RangeX == 0) and (self.ShowVertical or self.RangeY == 0) then break end
+        verticalWidth = if self.ShowVertical then thickness else 0
+
+        horizontalHeight = if self.ShowHorizontal then thickness else 0
+
+        self.ViewWidth = math.max(0, self.Width - verticalWidth)
+        self.ViewHeight = math.max(0, self.Height - horizontalHeight)
+
+        self.RangeX = math.max(0, ResolveLength(size.XScale, size.XOffset, self.ViewWidth) - self.ViewWidth)
+        self.RangeY = math.max(0, ResolveLength(size.YScale, size.YOffset, self.ViewHeight) - self.ViewHeight)
+
+        if (self.ShowHorizontal or self.RangeX == 0) and (self.ShowVertical or self.RangeY == 0) then
+            break
+        end
+
         self.ShowHorizontal, self.ShowVertical = self.ShowHorizontal or self.RangeX > 0, self.ShowVertical or self.RangeY > 0
     end
-    self.Grid.GridTemplateColumns = {GridTrack.Fraction(1), GridTrack.Pixels(if self.ShowVertical then Thickness else 0)}
-    self.Grid.GridTemplateRows = {GridTrack.Fraction(1), GridTrack.Pixels(if self.ShowHorizontal then Thickness else 0)}
+
+    self.Grid.GridTemplateColumns = {GridTrack.Fraction(1), GridTrack.Pixels(verticalWidth)}
+    self.Grid.GridTemplateRows = {GridTrack.Fraction(1), GridTrack.Pixels(horizontalHeight)}
+
     self:UpdatePosition(self.X, self.Y)
 end
 
-function ScrollPanel:SetPosition(NextX, NextY)
+function ScrollPanel:SetPosition(nextX, nextY)
     self:RefreshLayout()
-    if NextX ~= self.X or NextY ~= self.Y then self:UpdatePosition(NextX, NextY) end
+
+    if nextX ~= self.X or nextY ~= self.Y then
+        self:UpdatePosition(nextX, nextY)
+    end
 end
 
-function ScrollPanel:OnWheel(Event, Horizontal)
+function ScrollPanel:OnWheel(event, horizontal)
     self:RefreshLayout()
-    local DeltaX, DeltaY = Event.DeltaX, Event.DeltaY
-    if Horizontal or self.RangeY == 0 then DeltaX, DeltaY = DeltaX + DeltaY, 0 end
-    self:SetPosition(self.X - DeltaX * self.WheelStep, self.Y - DeltaY * self.WheelStep)
+
+    local deltaX, deltaY = event.DeltaX, event.DeltaY
+
+    if horizontal or self.RangeY == 0 then
+        deltaX, deltaY = deltaX + deltaY, 0
+    end
+
+    self:SetPosition(self.X - deltaX * self.WheelStep, self.Y - deltaY * self.WheelStep)
 end
 
-function ScrollPanel:Reveal(Widget)
+function ScrollPanel:Reveal(widget)
     self:RefreshLayout()
-    local Origin, Bounds, Size = self.Content.AbsolutePosition, Widget.AbsolutePosition, Widget.AbsoluteSize
-    local Left, Top = Bounds.X - Origin.X, Bounds.Y - Origin.Y
-    self:SetPosition(math.clamp(self.X, math.min(Left, Left + Size.X - self.ViewWidth), Left),
-        math.clamp(self.Y, math.min(Top, Top + Size.Y - self.ViewHeight), Top))
+
+    local origin, bounds, size = self.Content.AbsolutePosition, widget.AbsolutePosition, widget.AbsoluteSize
+    local left, top = bounds.X - origin.X, bounds.Y - origin.Y
+
+    self:SetPosition(math.clamp(self.X, math.min(left, left + size.X - self.ViewWidth), left),
+        math.clamp(self.Y, math.min(top, top + size.Y - self.ViewHeight), top))
 end
 
 return table.freeze({new = ScrollPanel.new})

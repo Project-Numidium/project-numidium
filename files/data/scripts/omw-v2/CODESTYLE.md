@@ -6,8 +6,12 @@ If a capability is missing and the design is unclear, ask for direction. Keep ne
 
 ## Names and formatting
 
-- Indent with four spaces. Put one statement on each line and separate logical steps with a blank line.
-- Use PascalCase for new locals, parameters, functions, methods, and module names in code.
+- Indent with four spaces. Put one statement on each line.
+- Use camelCase for local values, including widget instances, constants, loop variables,
+  and parameters in functions and callbacks.
+- Use PascalCase for classes, named functions, methods, properties, and events. Keep
+  module, namespace, service, enum, and data type aliases in PascalCase too.
+  In `local slider = MorrowindUI.Slider.new()`, `Slider` is the class and `slider` is the instance.
   Keep `self`, `_`, `.new()`, and existing public names and calling conventions intact.
 - Use `snake_case.lua` for modules and `.v2.lua` for script entry points.
 - Keep aliases recognizable. Alias a namespace, service, or data type and call its methods by name.
@@ -17,7 +21,35 @@ If a capability is missing and the design is unclear, ask for direction. Keep ne
 - Use `OnPointerDown` for a handler and `FireActivated` for event dispatch. Give unrelated operations
   distinct names, even in separate scopes. A slider's `CreateArrowButton` and `OnArrowKeyPressed` are different operations.
 - Use names like `LocalizeEngine` for translation functions. Prefer named fields such as
-  `Channel.Setting` and `Channel.LocalizationKey` over positional entries like `Row[1]` and `Row[2]`.
+  `channel.Setting` and `channel.LocalizationKey` over positional entries like `row[1]` and `row[2]`.
+
+## Spacing inside functions
+
+- In an `if` statement, put each branch body on its own indented lines, even for a guard
+  that only returns.
+- Keep conditional assignments on one line, as in `handle.GridColumn = if horizontal < 0 then 1 else 3`.
+  For long chains, wrap at `elseif` and `else`. Luau conditional expressions have no trailing `end`.
+- Keep assignments for the same widget together. Leave a blank line before configuring
+  another widget or moving on to a different task, such as connecting events.
+- Inside functions and callbacks, leave a blank line after two or more consecutive
+  local declarations. Top-level imports and constants can stay together.
+- When an `if` interrupts assignments to the same object, leave a blank line above
+  the `if` and below its `end`.
+- Short groups of three lines or fewer can stay together without extra blank lines.
+
+```luau
+local function CreateLabel(parent, text, size)
+    local label = MorrowindUI.Label.new()
+    label.Text = text
+
+    if size then
+        label.Size = size
+    end
+
+    label.Parent = parent
+    return label
+end
+```
 
 ## Module structure
 
@@ -27,7 +59,6 @@ to see how the component is assembled and jump directly to the behavior they wan
 
 - Give each substantial component its own file. Keep generic controls in `ui/components/`,
   Morrowind controls and theme resources in `ui/morrowind/`, and screen-specific logic with its screen.
-  These are the target locations as the existing files are refactored.
 - Keep `ui/morrowind.lua` focused on assembling `OpenMW.UI.Morrowind`. Require specific dependencies
   directly within theme modules to avoid circular imports through that namespace.
 - For stateful components, keep instance state on `self` and share methods through a metatable.
@@ -48,11 +79,11 @@ local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 local MorrowindUI = UI.Morrowind
 
-local Label = MorrowindUI.Label.new()
-Label.Name = 'ChannelLabel'
-Label.Text = LocalizeEngine(Channel.LocalizationKey)
-Label.Size = LayoutVector.new(1, 0, 0, 18)
-Label.Parent = ChannelRow
+local label = MorrowindUI.Label.new()
+label.Name = 'ChannelLabel'
+label.Text = LocalizeEngine(channel.LocalizationKey)
+label.Size = LayoutVector.new(1, 0, 0, 18)
+label.Parent = channelRow
 ```
 
 - Prefer explicit property assignments over long positional argument lists with `nil` placeholders.

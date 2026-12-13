@@ -1,23 +1,25 @@
 local FontService = OpenMW.Services.FontService
 
-local function Wrap(Label, Message, Width)
-    local Font = {Font = Label.Font, TextSize = Label.TextSize}
-    local Lines = {}
-    local Line = ''
+local function Wrap(label, message, width)
+    local font = {Font = label.Font, TextSize = label.TextSize}
+    local lines = {}
+    local line = ''
 
-    for Word in Message:gmatch('%S+') do
-        local Candidate = if Line == '' then Word else Line .. ' ' .. Word
-        if Line ~= '' and FontService:MeasureText(Candidate, Font).X > Width then
-            table.insert(Lines, Line)
-            Line = Word
+    for word in message:gmatch('%S+') do
+        local candidate = if line == '' then word else line .. ' ' .. word
+
+        if line ~= '' and FontService:MeasureText(candidate, font).X > width then
+            table.insert(lines, line)
+            line = word
         else
-            Line = Candidate
+            line = candidate
         end
     end
 
-    table.insert(Lines, Line)
-    Label.Text = table.concat(Lines, '\n')
-    return #Lines
+    table.insert(lines, line)
+    label.Text = table.concat(lines, '\n')
+
+    return #lines
 end
 
 return table.freeze({Wrap = Wrap})

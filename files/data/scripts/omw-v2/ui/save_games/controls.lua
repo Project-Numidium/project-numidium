@@ -4,74 +4,90 @@ local LocalizeInterface = OpenMW.Services.L10NService.GetContext('Interface')
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.omw-v2.ui.layout')
 local GridTrack = UI.GridTrack
-local Center = OpenMW.Enum.Alignment.Center
+local center = OpenMW.Enum.Alignment.Center
 
-local function CreateLayout(Content)
-    local Shell = Layout.Grid(Content, {GridTrack.Fraction(1)},
+local function CreateLayout(content)
+    local shell = Layout.Grid(content, {GridTrack.Fraction(1)},
         {GridTrack.Pixels(24), GridTrack.Pixels(8), GridTrack.Fraction(1), GridTrack.Pixels(8), GridTrack.Pixels(24)},
-            UI.Insets.new(8, 6, 8, 6))
-    local Header = Layout.Cell(Shell)
-    Header.GridRow = 1
-    local Body = Layout.Grid(Shell, {GridTrack.Fraction(.54), GridTrack.Fraction(.46)}, {GridTrack.Fraction(1)})
-    Body.GridRow = 3
-    Body.GridColumnGap = 8
-    local Footer = Layout.Row(Shell, 8)
-    Footer.Name = 'Footer'
-    Footer.GridRow = 5
-    Footer.FlexAlignItems = Center
-    return Header, Body, Footer
+        UI.Insets.new(8, 6, 8, 6))
+
+    local header = Layout.Cell(shell)
+    header.GridRow = 1
+
+    local body = Layout.Grid(shell, {GridTrack.Fraction(.54), GridTrack.Fraction(.46)}, {GridTrack.Fraction(1)})
+    body.GridRow = 3
+    body.GridColumnGap = 8
+
+    local footer = Layout.Row(shell, 8)
+    footer.Name = 'Footer'
+    footer.GridRow = 5
+    footer.FlexAlignItems = center
+
+    return header, body, footer
 end
 
-local function CreateButton(Container, Name, Caption, Width)
-    local Item = MorrowindUI.Button.new({FitWidthToContent = Width == nil})
-    Item.Root.Name = Name
-    Item.Root.Size = LayoutVector.new(0, Width or 0, 0, 24)
-    Item.Root.Parent = Container
-    Item.Label.Text = Caption
-    return Item
+local function CreateButton(container, name, caption, width)
+    local item = MorrowindUI.Button.new({FitWidthToContent = width == nil})
+    item.Root.Name = name
+    item.Root.Size = LayoutVector.new(0, width or 0, 0, 24)
+    item.Root.Parent = container
+    item.Label.Text = caption
+
+    return item
 end
 
-local function CreateConfirmation(Window, Content)
-    local Modal = MorrowindUI.MessageModal.new(Window.Root, {Width = 440, Height = 112, Background = Content})
-    Modal.Root.Name = 'SaveConfirmation'
-    local Body = Layout.Grid(Modal.Content,
+local function CreateConfirmation(window, content)
+    local modal = MorrowindUI.MessageModal.new(window.Root, {Width = 440, Height = 112, Background = content})
+    modal.Root.Name = 'SaveConfirmation'
+
+    local body = Layout.Grid(modal.Content,
         {GridTrack.Fraction(1)},
         {GridTrack.Pixels(60), GridTrack.Fraction(1), GridTrack.Pixels(24)},
         UI.Insets.new(8, 4, 8, 6))
 
-    local Message = MorrowindUI.Label.new()
-    Message.Name = 'SaveConfirmationText'
-    Message.Parent = Body
-    Message.TextAlignH, Message.TextAlignV = Center, Center
-    local Actions = Layout.Row(Body, 12)
-    Actions.GridRow = 3
-    Actions.FlexJustifyContent = OpenMW.Enum.Justification.Center
-    local Yes = CreateButton(Actions, 'ConfirmSaveAction', LocalizeInterface('Yes'), 70)
-    local No = CreateButton(Actions, 'CancelSaveAction', LocalizeInterface('No'), 70)
-    local Dismiss = CreateButton(Actions, 'DismissSaveError', LocalizeInterface('OK'), 70)
-    local OnYes
+    local message = MorrowindUI.Label.new()
+    message.Name = 'SaveConfirmationText'
+    message.Parent = body
+    message.TextAlignH, message.TextAlignV = center, center
+
+    local actions = Layout.Row(body, 12)
+    actions.GridRow = 3
+    actions.FlexJustifyContent = OpenMW.Enum.Justification.Center
+
+    local yes = CreateButton(actions, 'ConfirmSaveAction', LocalizeInterface('Yes'), 70)
+    local no = CreateButton(actions, 'CancelSaveAction', LocalizeInterface('No'), 70)
+    local dismiss = CreateButton(actions, 'DismissSaveError', LocalizeInterface('OK'), 70)
+    local onYes
 
     local function CloseConfirmation()
-        OnYes = nil
-        return Modal.Close()
+        onYes = nil
+        return modal.Close()
     end
-    Yes.Activated:Connect(function()
-        local Callback = OnYes
-        if CloseConfirmation() and Callback then Callback() end
+
+    yes.Activated:Connect(function()
+        local callback = onYes
+
+        if CloseConfirmation() and callback then
+            callback()
+        end
     end)
-    No.Activated:Connect(CloseConfirmation)
-    Dismiss.Activated:Connect(CloseConfirmation)
+    no.Activated:Connect(CloseConfirmation)
+    dismiss.Activated:Connect(CloseConfirmation)
 
     return table.freeze({
-        Open = function(Caption, Action, ReturnFocus)
-            Window.CancelDrag()
-            OnYes = Action
-            Message.Text = Caption
-            Yes.Root.Visible, No.Root.Visible, Dismiss.Root.Visible = Action ~= nil, Action ~= nil, Action == nil
-            Modal.Open(if Action then No.Root else Dismiss.Root, ReturnFocus)
+        Open = function(caption, action, returnFocus)
+            window.CancelDrag()
+
+            onYes = action
+            message.Text = caption
+            yes.Root.Visible, no.Root.Visible, dismiss.Root.Visible = action ~= nil, action ~= nil, action == nil
+
+            local initialFocus = if action then no.Root else dismiss.Root
+
+            modal.Open(initialFocus, returnFocus)
         end,
         Close = CloseConfirmation,
-        IsOpen = function() return Modal.Root.Visible end,
+        IsOpen = function() return modal.Root.Visible end,
     })
 end
 

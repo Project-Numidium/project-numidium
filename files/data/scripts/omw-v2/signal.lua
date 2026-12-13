@@ -7,52 +7,59 @@ function Signal.new()
     local self = setmetatable({ Listeners = {}, Destroyed = false }, Signal)
 
     self.Event = table.freeze({
-        Connect = function(_, Callback)
-            return self:Connect(Callback)
+        Connect = function(_, callback)
+            return self:Connect(callback)
         end,
     })
 
     return self
 end
 
-function Signal:Connect(Callback)
+function Signal:Connect(callback)
     assert(not self.Destroyed, 'Signal was destroyed')
-    assert(type(Callback) == 'function', 'Expected a callback')
+    assert(type(callback) == 'function', 'Expected a callback')
 
-    local Listener = { Callback = Callback }
-    table.insert(self.Listeners, Listener)
+    local listener = { Callback = callback }
+    table.insert(self.Listeners, listener)
 
     return table.freeze({
         Disconnect = function()
-            if not Listener.Callback then return end
-            Listener.Callback = nil
-            table.remove(self.Listeners, table.find(self.Listeners, Listener))
+            if not listener.Callback then
+                return
+            end
+
+            listener.Callback = nil
+            table.remove(self.Listeners, table.find(self.Listeners, listener))
         end,
     })
 end
 
 function Signal:Fire(...)
     -- New connections wait for the next dispatch. Disconnected listeners are skipped.
-    local FirstError
-    for _, Listener in table.clone(self.Listeners) do
-        if Listener.Callback then
-            local Success, Message = pcall(Listener.Callback, ...)
-            if not Success and not FirstError then
-                FirstError = tostring(Message)
+    local firstError
+
+    for _, listener in table.clone(self.Listeners) do
+        if listener.Callback then
+            local success, message = pcall(listener.Callback, ...)
+
+            if not success and not firstError then
+                firstError = tostring(message)
             end
         end
     end
 
-    if FirstError then
-        error(FirstError, 0)
+    if firstError then
+        error(firstError, 0)
     end
 end
 
 function Signal:Destroy()
     self.Destroyed = true
-    for _, Listener in self.Listeners do
-        Listener.Callback = nil
+
+    for _, listener in self.Listeners do
+        listener.Callback = nil
     end
+
     table.clear(self.Listeners)
 end
 

@@ -2,9 +2,9 @@ local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.omw-v2.ui.layout')
 local GridTrack = UI.GridTrack
-local PreRender = OpenMW.Services.RunService.PreRender
+local preRender = OpenMW.Services.RunService.PreRender
 
-local Handles = {
+local handles = {
     {Name = 'Left', Horizontal = -1, Vertical = 0, Cursor = 'HorizontalResize'},
     {Name = 'Right', Horizontal = 1, Vertical = 0, Cursor = 'HorizontalResize'},
     {Name = 'Top', Horizontal = 0, Vertical = -1, Cursor = 'VerticalResize'},
@@ -15,44 +15,59 @@ local Handles = {
     {Name = 'BottomLeft', Horizontal = -1, Vertical = 1, Cursor = 'DiagonalResizeReverse'},
 }
 
-local CornerSize = 14
+local cornerSize = 14
 
 local WindowDrag = {}
 WindowDrag.__index = WindowDrag
 
-function WindowDrag.new(Root, Caption, Cursors, BorderWidth, Options)
+function WindowDrag.new(root, caption, cursors, borderWidth, options)
     local self = setmetatable({}, WindowDrag)
-    self.Root = Root
-    self.Caption = Caption
-    self.Options = Options
+    self.Root = root
+    self.Caption = caption
+    self.Options = options
     self.MinWidth = self.Options.MinimumWidth or 160
     self.MinHeight = self.Options.MinimumHeight or 96
     self.Margin = self.Options.ViewportMargin
 
     self.UserAdjusted = false
 
-    PreRender:Connect(function() self:FitViewport() end, self.Root)
+    preRender:Connect(function() self:FitViewport() end, self.Root)
 
     self:ConnectDrag(self.Caption, 0, 0)
-    local SideColumns = {GridTrack.Pixels(BorderWidth), GridTrack.Fraction(1), GridTrack.Pixels(BorderWidth)}
-    local SideRows = {GridTrack.Pixels(BorderWidth), GridTrack.Fraction(1), GridTrack.Pixels(BorderWidth)}
-    local HorizontalEdges = Layout.Grid(self.Root, SideColumns, {GridTrack.Fraction(1)},
-        UI.Insets.new(0, BorderWidth, 0, CornerSize))
-    local VerticalEdges = Layout.Grid(self.Root,
-        {GridTrack.Fraction(1)}, SideRows, UI.Insets.new(CornerSize, 0, CornerSize, 0))
-    local Corners = Layout.Grid(self.Root,
-        {GridTrack.Pixels(CornerSize), GridTrack.Fraction(1), GridTrack.Pixels(CornerSize)},
-        {GridTrack.Pixels(BorderWidth), GridTrack.Fraction(1), GridTrack.Pixels(CornerSize)})
-    HorizontalEdges.ZIndex, VerticalEdges.ZIndex, Corners.ZIndex = 2, 2, 2
-    for _, Definition in Handles do
-        local Horizontal, Vertical = Definition.Horizontal, Definition.Vertical
-        local Handle = UI.Frame.new()
-        Handle.Name = 'Resize' .. Definition.Name
-        Handle.Cursor = Cursors[Definition.Cursor]
-        if Horizontal ~= 0 then Handle.GridColumn = if Horizontal < 0 then 1 else 3 end
-        if Vertical ~= 0 then Handle.GridRow = if Vertical < 0 then 1 else 3 end
-        Handle.Parent = if Vertical == 0 then HorizontalEdges elseif Horizontal == 0 then VerticalEdges else Corners
-        self:ConnectDrag(Handle, Horizontal, Vertical)
+
+    local sideColumns = {GridTrack.Pixels(borderWidth), GridTrack.Fraction(1), GridTrack.Pixels(borderWidth)}
+    local sideRows = {GridTrack.Pixels(borderWidth), GridTrack.Fraction(1), GridTrack.Pixels(borderWidth)}
+
+    local horizontalEdges = Layout.Grid(self.Root, sideColumns, {GridTrack.Fraction(1)},
+        UI.Insets.new(0, borderWidth, 0, cornerSize))
+
+    local verticalEdges = Layout.Grid(self.Root,
+        {GridTrack.Fraction(1)}, sideRows, UI.Insets.new(cornerSize, 0, cornerSize, 0))
+
+    local corners = Layout.Grid(self.Root,
+        {GridTrack.Pixels(cornerSize), GridTrack.Fraction(1), GridTrack.Pixels(cornerSize)},
+        {GridTrack.Pixels(borderWidth), GridTrack.Fraction(1), GridTrack.Pixels(cornerSize)})
+
+    horizontalEdges.ZIndex, verticalEdges.ZIndex, corners.ZIndex = 2, 2, 2
+
+    for _, definition in handles do
+        local horizontal, vertical = definition.Horizontal, definition.Vertical
+
+        local handle = UI.Frame.new()
+        handle.Name = 'Resize' .. definition.Name
+        handle.Cursor = cursors[definition.Cursor]
+
+        if horizontal ~= 0 then
+            handle.GridColumn = if horizontal < 0 then 1 else 3
+        end
+
+        if vertical ~= 0 then
+            handle.GridRow = if vertical < 0 then 1 else 3
+        end
+
+        handle.Parent = if vertical == 0 then horizontalEdges elseif horizontal == 0 then verticalEdges else corners
+
+        self:ConnectDrag(handle, horizontal, vertical)
     end
 
     return {
@@ -62,108 +77,135 @@ function WindowDrag.new(Root, Caption, Cursors, BorderWidth, Options)
 end
 
 function WindowDrag:GetBounds()
-    local Position, Size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
-    return {Left = Position.X, Top = Position.Y, Right = Position.X + Size.X, Bottom = Position.Y + Size.Y}
+    local position, size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
+    return {Left = position.X, Top = position.Y, Right = position.X + size.X, Bottom = position.Y + size.Y}
 end
 
-function WindowDrag:SetBounds(Left, Top, Right, Bottom)
-    local Position, Size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
-    local Width, Height = Right - Left, Bottom - Top
-    if Width ~= Size.X or Height ~= Size.Y then
-        self.Root.Size = LayoutVector.new(0, Width, 0, Height)
+function WindowDrag:SetBounds(left, top, right, bottom)
+    local position, size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
+    local width, height = right - left, bottom - top
+
+    if width ~= size.X or height ~= size.Y then
+        self.Root.Size = LayoutVector.new(0, width, 0, height)
     end
-    if Left ~= Position.X or Top ~= Position.Y then
-        local Parent = self.Root.Parent
-        local Origin, ParentSize, Padding = Parent.AbsolutePosition, Parent.AbsoluteSize, Parent.Padding
-        local X = Left - Origin.X - math.min(Padding.Left, ParentSize.X)
-        local Y = Top - Origin.Y - math.min(Padding.Top, ParentSize.Y)
-        self.Root.Position = LayoutVector.new(0, X, 0, Y)
+
+    if left ~= position.X or top ~= position.Y then
+        local parent = self.Root.Parent
+        local origin, parentSize, padding = parent.AbsolutePosition, parent.AbsoluteSize, parent.Padding
+        local x = left - origin.X - math.min(padding.Left, parentSize.X)
+        local y = top - origin.Y - math.min(padding.Top, parentSize.Y)
+
+        self.Root.Position = LayoutVector.new(0, x, 0, y)
     end
 end
 
-function WindowDrag:ClampToViewport(Width, Height)
-    local Current = self:GetBounds()
-    local ClampedWidth = math.min(Current.Right - Current.Left, Width)
-    local ClampedHeight = math.min(Current.Bottom - Current.Top, Height)
-    local Left = math.clamp(Current.Left, 0, Width - ClampedWidth)
-    local Top = math.clamp(Current.Top, 0, Height - ClampedHeight)
-    self:SetBounds(Left, Top, Left + ClampedWidth, Top + ClampedHeight)
+function WindowDrag:ClampToViewport(width, height)
+    local current = self:GetBounds()
+    local clampedWidth = math.min(current.Right - current.Left, width)
+    local clampedHeight = math.min(current.Bottom - current.Top, height)
+    local left = math.clamp(current.Left, 0, width - clampedWidth)
+    local top = math.clamp(current.Top, 0, height - clampedHeight)
+
+    self:SetBounds(left, top, left + clampedWidth, top + clampedHeight)
 end
 
 function WindowDrag:FitViewport()
-    local Parent = self.Root.Parent
-    if not Parent then
+    local parent = self.Root.Parent
+
+    if not parent then
         self.ViewportParent, self.Drag = nil, nil
         return
     end
-    local Width, Height = UI.GetViewportSize()
-    if Width == self.ViewportWidth and Height == self.ViewportHeight and Parent == self.ViewportParent then return end
-    self.ViewportWidth, self.ViewportHeight, self.ViewportParent = Width, Height, Parent
+
+    local width, height = UI.GetViewportSize()
+
+    if width == self.ViewportWidth and height == self.ViewportHeight and parent == self.ViewportParent then
+        return
+    end
+
+    self.ViewportWidth, self.ViewportHeight, self.ViewportParent = width, height, parent
     self.Drag = nil
+
     if self.Margin and not self.UserAdjusted then
-        local AvailableWidth, AvailableHeight = math.max(0, Width - 2 * self.Margin), math.max(0, Height - 2 * self.Margin)
-        local ClampedWidth = math.min(self.Options.InitialWidth or AvailableWidth, AvailableWidth)
-        local ClampedHeight = math.min(self.Options.InitialHeight or AvailableHeight, AvailableHeight)
-        local Left, Top = math.floor((Width - ClampedWidth) / 2), math.floor((Height - ClampedHeight) / 2)
-        self:SetBounds(Left, Top, Left + ClampedWidth, Top + ClampedHeight)
+        local availableWidth, availableHeight = math.max(0, width - 2 * self.Margin), math.max(0, height - 2 * self.Margin)
+        local clampedWidth = math.min(self.Options.InitialWidth or availableWidth, availableWidth)
+        local clampedHeight = math.min(self.Options.InitialHeight or availableHeight, availableHeight)
+        local left, top = math.floor((width - clampedWidth) / 2), math.floor((height - clampedHeight) / 2)
+
+        self:SetBounds(left, top, left + clampedWidth, top + clampedHeight)
     else
-        self:ClampToViewport(Width, Height)
+        self:ClampToViewport(width, height)
     end
 end
 
-function WindowDrag:MoveWindow(Event)
-    local Start = self.Drag.Bounds
-    local DeltaX, DeltaY = math.round(Event.UiX - self.Drag.X), math.round(Event.UiY - self.Drag.Y)
-    local Width, Height = Start.Right - Start.Left, Start.Bottom - Start.Top
-    local Left, Top, Right, Bottom = Start.Left, Start.Top, Start.Right, Start.Bottom
+function WindowDrag:MoveWindow(event)
+    local start = self.Drag.Bounds
+    local deltaX, deltaY = math.round(event.UiX - self.Drag.X), math.round(event.UiY - self.Drag.Y)
+    local width, height = start.Right - start.Left, start.Bottom - start.Top
+    local left, top, right, bottom = start.Left, start.Top, start.Right, start.Bottom
+
     if self.Drag.Handle == self.Caption then
-        Left = math.clamp(Left + DeltaX, 0, self.ViewportWidth - Width)
-        Top = math.clamp(Top + DeltaY, 0, self.ViewportHeight - Height)
-        Right, Bottom = Left + Width, Top + Height
+        left = math.clamp(left + deltaX, 0, self.ViewportWidth - width)
+        top = math.clamp(top + deltaY, 0, self.ViewportHeight - height)
+        right, bottom = left + width, top + height
     else
-        local ClampedWidth, ClampedHeight = math.min(self.MinWidth, Width), math.min(self.MinHeight, Height)
+        local clampedWidth, clampedHeight = math.min(self.MinWidth, width), math.min(self.MinHeight, height)
+
         if self.Drag.Horizontal < 0 then
-            Left = math.clamp(Left + DeltaX, 0, Right - ClampedWidth)
+            left = math.clamp(left + deltaX, 0, right - clampedWidth)
         elseif self.Drag.Horizontal > 0 then
-            Right = math.clamp(Right + DeltaX, Left + ClampedWidth, self.ViewportWidth)
+            right = math.clamp(right + deltaX, left + clampedWidth, self.ViewportWidth)
         end
+
         if self.Drag.Vertical < 0 then
-            Top = math.clamp(Top + DeltaY, 0, Bottom - ClampedHeight)
+            top = math.clamp(top + deltaY, 0, bottom - clampedHeight)
         elseif self.Drag.Vertical > 0 then
-            Bottom = math.clamp(Bottom + DeltaY, Top + ClampedHeight, self.ViewportHeight)
+            bottom = math.clamp(bottom + deltaY, top + clampedHeight, self.ViewportHeight)
         end
     end
-    if Left ~= Start.Left or Right ~= Start.Right or Top ~= Start.Top or Bottom ~= Start.Bottom then
+
+    if left ~= start.Left or right ~= start.Right or top ~= start.Top or bottom ~= start.Bottom then
         self.UserAdjusted = true
     end
-    self:SetBounds(Left, Top, Right, Bottom)
+
+    self:SetBounds(left, top, right, bottom)
 end
 
-function WindowDrag:IsActiveDrag(Handle, Event)
-    return self.Drag and self.Drag.Handle == Handle and self.Drag.Device == Event.DeviceId and self.Root.Parent
+function WindowDrag:IsActiveDrag(handle, event)
+    return self.Drag and self.Drag.Handle == handle and self.Drag.Device == event.DeviceId and self.Root.Parent
 end
 
-function WindowDrag:ConnectDrag(Handle, Horizontal, Vertical)
-    Handle.PointerDown:Connect(function(Event)
-        if self.Drag or Event.ButtonName ~= 'Left' or not self.Root.Parent then return end
+function WindowDrag:ConnectDrag(handle, horizontal, vertical)
+    handle.PointerDown:Connect(function(event)
+        if self.Drag or event.ButtonName ~= 'Left' or not self.Root.Parent then
+            return
+        end
+
         self:FitViewport()
         self:ClampToViewport(self.ViewportWidth, self.ViewportHeight)
         self.Drag = {
-            Handle = Handle, Device = Event.DeviceId, X = Event.UiX, Y = Event.UiY, Bounds = self:GetBounds(),
-            Horizontal = Horizontal, Vertical = Vertical,
+            Handle = handle, Device = event.DeviceId, X = event.UiX, Y = event.UiY, Bounds = self:GetBounds(),
+            Horizontal = horizontal, Vertical = vertical,
         }
     end)
-    Handle.PointerMove:Connect(function(Event)
-        if self:IsActiveDrag(Handle, Event) then self:MoveWindow(Event) end
+
+    handle.PointerMove:Connect(function(event)
+        if self:IsActiveDrag(handle, event) then
+            self:MoveWindow(event)
+        end
     end)
-    Handle.PointerUp:Connect(function(Event)
-        if Event.ButtonName == 'Left' and self:IsActiveDrag(Handle, Event) then
-            self:MoveWindow(Event)
+
+    handle.PointerUp:Connect(function(event)
+        if event.ButtonName == 'Left' and self:IsActiveDrag(handle, event) then
+            self:MoveWindow(event)
             self.Drag = nil
         end
     end)
-    Handle.InputCancelled:Connect(function(Event)
-        if Event.ButtonName == 'Left' and self:IsActiveDrag(Handle, Event) then self.Drag = nil end
+
+    handle.InputCancelled:Connect(function(event)
+        if event.ButtonName == 'Left' and self:IsActiveDrag(handle, event) then
+            self.Drag = nil
+        end
     end)
 end
 

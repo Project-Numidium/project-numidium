@@ -1,32 +1,38 @@
 local UI = OpenMW.UI
 local GridTrack = UI.GridTrack
 local LayoutVector = UI.LayoutVector
-local Fill = LayoutVector.new(1, 0, 1, 0)
+local fill = LayoutVector.new(1, 0, 1, 0)
 local VFSService = OpenMW.Services.VFSService
 local Layout = require('scripts.omw-v2.ui.layout')
 local Image = require('scripts.omw-v2.ui.morrowind.image')
 
-local FallbackBorderTexture = 'textures/omw_menu_scroll_center_h.dds'
+local fallbackBorderTexture = 'textures/omw_menu_scroll_center_h.dds'
 
-local function CreateBorderSegment(Edges, Path, Row, Column, TileHorizontal, TileVertical)
-    local Texture = if VFSService.FileExists(Path) then Path else FallbackBorderTexture
-    local Segment = Image.new(Edges, Texture, Fill, TileHorizontal, TileVertical)
-    Segment.GridRow, Segment.GridColumn = Row, Column
-    if Texture ~= Path then Segment.Opacity = .55 end
+local function CreateBorderSegment(edges, path, row, column, tileHorizontal, tileVertical)
+    local texture = if VFSService.FileExists(path) then path else fallbackBorderTexture
+
+    local segment = Image.new(edges, texture, fill, tileHorizontal, tileVertical)
+    segment.GridRow, segment.GridColumn = row, column
+
+    if texture ~= path then
+        segment.Opacity = .55
+    end
 end
 
-local function CreateBorder(Parent, Paths, Thickness, TileEdges)
-    local Tracks = {GridTrack.Pixels(Thickness), GridTrack.Fraction(1), GridTrack.Pixels(Thickness)}
-    local Edges = Layout.Grid(Parent, Tracks, Tracks)
-    Edges.ContributesToContentSize = false
-    CreateBorderSegment(Edges, Paths.Top, 1, 2, TileEdges)
-    CreateBorderSegment(Edges, Paths.Bottom, 3, 2, TileEdges)
-    CreateBorderSegment(Edges, Paths.Left, 2, 1, false, TileEdges)
-    CreateBorderSegment(Edges, Paths.Right, 2, 3, false, TileEdges)
-    CreateBorderSegment(Edges, Paths.TopLeft, 1, 1)
-    CreateBorderSegment(Edges, Paths.TopRight, 1, 3)
-    CreateBorderSegment(Edges, Paths.BottomLeft, 3, 1)
-    CreateBorderSegment(Edges, Paths.BottomRight, 3, 3)
+local function CreateBorder(parent, paths, thickness, tileEdges)
+    local tracks = {GridTrack.Pixels(thickness), GridTrack.Fraction(1), GridTrack.Pixels(thickness)}
+
+    local edges = Layout.Grid(parent, tracks, tracks)
+    edges.ContributesToContentSize = false
+
+    CreateBorderSegment(edges, paths.Top, 1, 2, tileEdges)
+    CreateBorderSegment(edges, paths.Bottom, 3, 2, tileEdges)
+    CreateBorderSegment(edges, paths.Left, 2, 1, false, tileEdges)
+    CreateBorderSegment(edges, paths.Right, 2, 3, false, tileEdges)
+    CreateBorderSegment(edges, paths.TopLeft, 1, 1)
+    CreateBorderSegment(edges, paths.TopRight, 1, 3)
+    CreateBorderSegment(edges, paths.BottomLeft, 3, 1)
+    CreateBorderSegment(edges, paths.BottomRight, 3, 3)
 end
 
 return table.freeze({new = CreateBorder})

@@ -11,36 +11,41 @@ local LocalizeInterface = Services.L10NService.GetContext('Interface')
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
 local Enum = OpenMW.Enum
 local LayoutVector = UI.LayoutVector
-local Fill = LayoutVector.new(1, 0, 1, 0)
+local fill = LayoutVector.new(1, 0, 1, 0)
 local Layout = require('scripts.omw-v2.ui.layout')
 local GridTrack = UI.GridTrack
 
-local function CreateChoices(Values, Caption)
-    local Result = {}
-    for Index, Value in Values do
-        local Name = if type(Value) == 'userdata' then Value.Name else tostring(Value)
-        Result[Index] = {Name = Name, Value = Value, Label = Caption and Caption(Value, Index) or Name}
+local function CreateChoices(values, caption)
+    local result = {}
+
+    for index, value in values do
+        local name = if type(value) == 'userdata' then value.Name else tostring(value)
+
+        result[index] = {Name = name, Value = value, Label = caption and caption(value, index) or name}
     end
-    return Result
+
+    return result
 end
 
-local function FormatResolution(Mode)
-    return string.format('%d × %d', Mode.Width, Mode.Height)
+local function FormatResolution(mode)
+    return string.format('%d × %d', mode.Width, mode.Height)
 end
 
-local function RegisterFocus(Section, Widget)
-    Section.First = Section.First or Widget
-    Section.Scroll.RevealOnFocus(Widget)
-    return Widget
+local function RegisterFocus(section, widget)
+    section.First = section.First or widget
+    section.Scroll.RevealOnFocus(widget)
+    return widget
 end
 
-local function CreateRow(Section, Height)
-    local Container = UI.Frame.new()
-    Container.Size = LayoutVector.new(1, 0, 0, Height)
-    Container.FlexShrink = 0
-    Container.Parent = Section.Body
-    Section.Height += Height
-    return Container
+local function CreateRow(section, height)
+    local container = UI.Frame.new()
+    container.Size = LayoutVector.new(1, 0, 0, height)
+    container.FlexShrink = 0
+    container.Parent = section.Body
+
+    section.Height += height
+
+    return container
 end
 
 local VideoSettings = {}
@@ -49,16 +54,23 @@ VideoSettings.__index = VideoSettings
 function VideoSettings.new()
     local self = setmetatable({}, VideoSettings)
     self.ConfirmationRequested = Signal.new()
+
     self.Root = UI.Frame.new()
     self.Root.Name = 'VideoPage'
-    self.Root.Size = Fill
+    self.Root.Size = fill
+
     self.Sections, self.Active = {}, nil
-    self.Dropdowns = MorrowindUI.Dropdown.new(self.Root, function(Open)
-        if self.Active then self.Active.Root.Enabled = not Open end
+
+    self.Dropdowns = MorrowindUI.Dropdown.new(self.Root, function(open)
+        if self.Active then
+            self.Active.Root.Enabled = not open
+        end
     end)
+
     self.Shell = Layout.Grid(self.Root,
         {GridTrack.Fraction(1)},
         {GridTrack.Pixels(6), GridTrack.Pixels(24), GridTrack.Pixels(8), GridTrack.Fraction(1)})
+
     self.Header = Layout.Row(self.Shell, 4, UI.Insets.new(8, 0, 8, 0))
     self.Header.GridRow = 2
 
@@ -76,274 +88,369 @@ function VideoSettings.new()
     }
 end
 
-function VideoSettings:CreateSection(Name)
-    local Tab = MorrowindUI.Button.new({FitWidthToContent = true})
-    Tab.Root.Name = Name .. 'Tab'
-    Tab.Label.Text = LocalizeEngine(Name)
-    Tab.Root.Size = LayoutVector.new(0, 0, 0, 24)
-    Tab.Root.Parent = self.Header
-    local View = MorrowindUI.ScrollPanel.new()
-    local Page = View.Root
-    Page.GridRow = 4
-    Page.Visible = false
-    Page.Parent = self.Shell
-    local Body = Layout.Column(View.Content, 0, UI.Insets.new(8, 2, 8, 4))
-    Body.Name = Name .. 'Settings'
-    local Item = {Root = Page, Body = Body, Tab = Tab, Height = 6, Scroll = View, First = nil}
-    table.insert(self.Sections, Item)
-    Tab.Activated:Connect(function()
+function VideoSettings:CreateSection(name)
+    local tab = MorrowindUI.Button.new({FitWidthToContent = true})
+    tab.Root.Name = name .. 'Tab'
+    tab.Label.Text = LocalizeEngine(name)
+    tab.Root.Size = LayoutVector.new(0, 0, 0, 24)
+    tab.Root.Parent = self.Header
+
+    local view = MorrowindUI.ScrollPanel.new()
+    local page = view.Root
+
+    page.GridRow = 4
+    page.Visible = false
+    page.Parent = self.Shell
+
+    local body = Layout.Column(view.Content, 0, UI.Insets.new(8, 2, 8, 4))
+    body.Name = name .. 'Settings'
+
+    local item = {Root = page, Body = body, Tab = tab, Height = 6, Scroll = view, First = nil}
+
+    table.insert(self.Sections, item)
+
+    tab.Activated:Connect(function()
         self.Dropdowns.Close(false)
-        for _, Other in self.Sections do
-            Other.Root.Visible = Other == Item
-            Other.Tab.SetSelected(Other == Item)
+
+        for _, other in self.Sections do
+            other.Root.Visible = other == item
+            other.Tab.SetSelected(other == item)
         end
-        self.Active = Item
-        if Item.First then Item.First:Focus() end
+
+        self.Active = item
+
+        if item.First then
+            item.First:Focus()
+        end
     end)
-    return Item
+
+    return item
 end
 
-function VideoSettings:CreatePicker(Section, Group, Name, Caption, Entries, Options)
-    Options = Options or {}
-    local Columns = Layout.Grid(CreateRow(Section, 32),
+function VideoSettings:CreatePicker(section, group, name, caption, entries, options)
+    options = options or {}
+
+    local columns = Layout.Grid(CreateRow(section, 32),
         {GridTrack.Fraction(.52), GridTrack.Fraction(.48)},
         {GridTrack.Pixels(24)})
-    Columns.GridColumnGap = 2
-    MorrowindUI.Label.new(Columns, Caption)
-    local Control = self.Dropdowns.Add({
-        Name = Name, Parent = Columns, Choices = Entries, Size = LayoutVector.new(1, 0, 1, 0),
-        Select = Options.Select or function(Value) Group[Name] = Value end,
+    columns.GridColumnGap = 2
+
+    MorrowindUI.Label.new(columns, caption)
+
+    local control = self.Dropdowns.Add({
+        Name = name, Parent = columns, Choices = entries, Size = LayoutVector.new(1, 0, 1, 0),
+        Select = options.Select or function(value) group[name] = value end,
     })
 
-    self:UpdatePicker(Control, Group[Name], Options)
-    Group:GetChangedSignal(Name):Connect(function(Value)
-        self:UpdatePicker(Control, Value, Options)
-    end, Control.Root)
-    RegisterFocus(Section, Control.Root)
-    return Control
+    self:UpdatePicker(control, group[name], options)
+
+    group:GetChangedSignal(name):Connect(function(value)
+        self:UpdatePicker(control, value, options)
+    end, control.Root)
+
+    RegisterFocus(section, control.Root)
+
+    return control
 end
 
-function VideoSettings:UpdatePicker(Control, Value, Options)
-    if Options.Format then
-        local Formatted = Options.Format(Value)
-        Control.SetValue(Formatted, Formatted)
+function VideoSettings:UpdatePicker(control, value, options)
+    if options.Format then
+        local formatted = options.Format(value)
+        control.SetValue(formatted, formatted)
     else
-        Control.SetValue(Value, Options.Fallback or tostring(Value))
+        control.SetValue(value, options.Fallback or tostring(value))
     end
 end
 
-function VideoSettings:CreateToggle(Section, Group, Name, Key)
-    local Columns = Layout.Grid(CreateRow(Section, 28),
+function VideoSettings:CreateToggle(section, group, name, key)
+    local columns = Layout.Grid(CreateRow(section, 28),
         {GridTrack.Pixels(60), GridTrack.Fraction(1)},
         {GridTrack.Pixels(24)})
-    Columns.GridColumnGap = 8
-    local Item = MorrowindUI.Button.new()
-    Item.Root.Name = Name
-    Item.Root.GridColumn = 1
-    Item.Root.Parent = Columns
-    local Caption = MorrowindUI.Label.new(Columns, LocalizeEngine(Key))
-    Caption.GridColumn = 2
+    columns.GridColumnGap = 8
 
-    local function UpdateToggleLabel(Value)
-        Item.Label.Text = LocalizeInterface(if Value then 'On' else 'Off')
+    local item = MorrowindUI.Button.new()
+    item.Root.Name = name
+    item.Root.GridColumn = 1
+    item.Root.Parent = columns
+
+    local caption = MorrowindUI.Label.new(columns, LocalizeEngine(key))
+    caption.GridColumn = 2
+
+    local function UpdateToggleLabel(value)
+        item.Label.Text = LocalizeInterface(if value then 'On' else 'Off')
     end
-    UpdateToggleLabel(Group[Name])
-    Group:GetChangedSignal(Name):Connect(UpdateToggleLabel, Item.Root)
-    Item.Activated:Connect(function() Group[Name] = not Group[Name] end)
-    RegisterFocus(Section, Item.Root)
-    return Item, Caption
+
+    UpdateToggleLabel(group[name])
+    group:GetChangedSignal(name):Connect(UpdateToggleLabel, item.Root)
+    item.Activated:Connect(function() group[name] = not group[name] end)
+    RegisterFocus(section, item.Root)
+
+    return item, caption
 end
 
-function VideoSettings:CreateSlider(Section, Group, Name, Key, Range, Format)
-    local Fields = Layout.Grid(CreateRow(Section, 44),
+function VideoSettings:CreateSlider(section, group, name, key, range, format)
+    local fields = Layout.Grid(CreateRow(section, 44),
         {GridTrack.Fraction(1)},
         {GridTrack.Pixels(20), GridTrack.Pixels(1), GridTrack.Pixels(18)})
-    local Caption = MorrowindUI.Label.new(Fields, '')
-    local Item = MorrowindUI.Slider.new()
-    Item.Root.Name = Name
-    Item.Root.GridRow = 3
-    Item.Root.Parent = Fields
-    Item.Maximum = Range.Maximum
-    Item.Minimum = Range.Minimum
-    Item.Step = Range.Step
 
-    local function UpdateSlider(Value)
-        Item.Value = Value
-        Caption.Text = LocalizeEngine(Key, Format and Format(Value) or {value = Value})
+    local caption = MorrowindUI.Label.new(fields, '')
+
+    local item = MorrowindUI.Slider.new()
+    item.Root.Name = name
+    item.Root.GridRow = 3
+    item.Root.Parent = fields
+    item.Maximum = range.Maximum
+    item.Minimum = range.Minimum
+    item.Step = range.Step
+
+    local function UpdateSlider(value)
+        item.Value = value
+        caption.Text = LocalizeEngine(key, format and format(value) or {value = value})
     end
-    UpdateSlider(Group[Name])
-    Group:GetChangedSignal(Name):Connect(UpdateSlider, Item.Root)
-    Item.ValueChanged:Connect(function(Value) Group[Name] = Value end)
-    RegisterFocus(Section, Item.Root)
-    return Item, Caption
+
+    UpdateSlider(group[name])
+    group:GetChangedSignal(name):Connect(UpdateSlider, item.Root)
+    item.ValueChanged:Connect(function(value) group[name] = value end)
+    RegisterFocus(section, item.Root)
+
+    return item, caption
 end
 
 function VideoSettings:CreateVideoPage()
-    local Video = self:CreateSection('Video')
-    self.Active = Video
-    Video.Root.Visible = true
-    Video.Tab.SetSelected(true)
-    local Modes, ByName = {}, {}
-    for Index, Mode in DisplayService:GetDisplayModes() do
-        local Name = FormatResolution(Mode)
-        Modes[Index] = {Name = Name, Value = Name, Label = Name}
-        ByName[Name] = Mode
+    local video = self:CreateSection('Video')
+    self.Active = video
+    video.Root.Visible = true
+
+    video.Tab.SetSelected(true)
+
+    local modes, byName = {}, {}
+
+    for index, mode in DisplayService:GetDisplayModes() do
+        local name = FormatResolution(mode)
+        modes[index] = {Name = name, Value = name, Label = name}
+        byName[name] = mode
     end
-    Video.Resolution = self:CreatePicker(Video, SettingsService.Video, 'Resolution', LocalizeMenu('Resolution'), Modes, {
+
+    video.Resolution = self:CreatePicker(video, SettingsService.Video, 'Resolution', LocalizeMenu('Resolution'), modes, {
         Format = FormatResolution,
-        Select = function(Value, Trigger)
-            self.ConfirmationRequested:Fire(LocalizeEngine('ConfirmResolution'), Trigger, function()
-                SettingsService.Video.Resolution = ByName[Value]
+        Select = function(value, trigger)
+            self.ConfirmationRequested:Fire(LocalizeEngine('ConfirmResolution'), trigger, function()
+                SettingsService.Video.Resolution = byName[value]
             end)
         end,
     })
+
     local WindowMode = Enum.WindowMode
-    local ModePicker = self:CreatePicker(Video, SettingsService.Video, 'WindowMode', LocalizeEngine('WindowMode'),
-        CreateChoices({WindowMode.Fullscreen, WindowMode.BorderlessFullscreen, WindowMode.Windowed}, function(_, Index)
-            return LocalizeEngine(({'WindowModeFullscreen', 'WindowModeWindowedFullscreen', 'WindowModeWindowed'})[Index])
+
+    local modePicker = self:CreatePicker(video, SettingsService.Video, 'WindowMode', LocalizeEngine('WindowMode'),
+        CreateChoices({WindowMode.Fullscreen, WindowMode.BorderlessFullscreen, WindowMode.Windowed}, function(_, index)
+            return LocalizeEngine(({'WindowModeFullscreen', 'WindowModeWindowedFullscreen', 'WindowModeWindowed'})[index])
         end))
+
     local Sync = Enum.VSyncMode
-    self:CreatePicker(Video, SettingsService.Video, 'VSyncMode', LocalizeEngine('VSync'),
-        CreateChoices({Sync.Disabled, Sync.Enabled, Sync.Adaptive}, function(_, Index)
-            return if Index == 3 then LocalizeEngine('VSyncAdaptive') else LocalizeInterface(if Index == 1 then 'Off' else 'On')
+
+    self:CreatePicker(video, SettingsService.Video, 'VSyncMode', LocalizeEngine('VSync'),
+        CreateChoices({Sync.Disabled, Sync.Enabled, Sync.Adaptive}, function(_, index)
+            if index == 3 then
+                return LocalizeEngine('VSyncAdaptive')
+            elseif index == 1 then
+                return LocalizeInterface('Off')
+            else
+                return LocalizeInterface('On')
+            end
         end))
-    Video.WindowBorder = self:CreateToggle(Video, SettingsService.Video, 'WindowBorder', 'WindowBorder')
-    self:CreateToggle(Video, SettingsService.Graphics, 'PostProcessing', 'PostProcessing')
-    self:CreateSlider(Video, SettingsService.Camera, 'FieldOfView', 'FieldOfViewValue',
+
+    video.WindowBorder = self:CreateToggle(video, SettingsService.Video, 'WindowBorder', 'WindowBorder')
+    self:CreateToggle(video, SettingsService.Graphics, 'PostProcessing', 'PostProcessing')
+
+    self:CreateSlider(video, SettingsService.Camera, 'FieldOfView', 'FieldOfViewValue',
         {Minimum = 30, Maximum = 110, Step = 1})
+
     if DisplayService.SupportsGammaCorrection then
-        self:CreateSlider(Video, SettingsService.Video, 'Gamma', 'GammaCorrectionValue',
+        self:CreateSlider(video, SettingsService.Video, 'Gamma', 'GammaCorrectionValue',
             {Minimum = .1, Maximum = 3, Step = .01})
     end
-    MorrowindUI.Label.new(CreateRow(Video, 38), LocalizeEngine('FrameRateHint'), LayoutVector.new(1, 0, 0, 36))
-    Video.Hint = MorrowindUI.Label.new(Video.Body, LocalizeEngine('WindowModeHint'), LayoutVector.new(1, 0, 0, 36))
-    Video.Hint.FlexShrink = 0
-    self:UpdateWindowMode(Video, SettingsService.Video.WindowMode)
-    SettingsService.Video:GetChangedSignal('WindowMode'):Connect(function(Value)
-        self:UpdateWindowMode(Video, Value)
+
+    MorrowindUI.Label.new(CreateRow(video, 38), LocalizeEngine('FrameRateHint'), LayoutVector.new(1, 0, 0, 36))
+
+    video.Hint = MorrowindUI.Label.new(video.Body, LocalizeEngine('WindowModeHint'), LayoutVector.new(1, 0, 0, 36))
+    video.Hint.FlexShrink = 0
+
+    self:UpdateWindowMode(video, SettingsService.Video.WindowMode)
+
+    SettingsService.Video:GetChangedSignal('WindowMode'):Connect(function(value)
+        self:UpdateWindowMode(video, value)
     end, self.Root)
-    if not Video.Resolution.Root.Enabled then Video.First = ModePicker.Root end
+
+    if not video.Resolution.Root.Enabled then
+        video.First = modePicker.Root
+    end
 end
 
-function VideoSettings:UpdateWindowMode(Video, Value)
-    local Borderless = Value == Enum.WindowMode.BorderlessFullscreen
-    Video.Resolution.SetEnabled(not Borderless)
-    Video.WindowBorder.SetEnabled(Value == Enum.WindowMode.Windowed)
-    Video.Hint.Visible = Borderless
-    Video.Scroll.Content.Size = LayoutVector.new(1, 0, 0, Video.Height + (if Borderless then 38 else 0))
+function VideoSettings:UpdateWindowMode(video, value)
+    local borderless = value == Enum.WindowMode.BorderlessFullscreen
+    video.Resolution.SetEnabled(not borderless)
+    video.WindowBorder.SetEnabled(value == Enum.WindowMode.Windowed)
+
+    video.Hint.Visible = borderless
+
+    local hintHeight = if borderless then 38 else 0
+
+    video.Scroll.Content.Size = LayoutVector.new(1, 0, 0, video.Height + hintHeight)
 end
 
 function VideoSettings:CreateDetailPage()
-    local Detail = self:CreateSection('DetailLevel')
-    self:CreatePicker(Detail, SettingsService.Graphics, 'TextureFiltering', LocalizeEngine('TextureFiltering'),
-        CreateChoices({'Bilinear', 'Trilinear'}, function(Value) return LocalizeEngine('TextureFiltering' .. Value) end),
+    local detail = self:CreateSection('DetailLevel')
+    self:CreatePicker(detail, SettingsService.Graphics, 'TextureFiltering', LocalizeEngine('TextureFiltering'),
+        CreateChoices({'Bilinear', 'Trilinear'}, function(value) return LocalizeEngine('TextureFiltering' .. value) end),
         {Fallback = LocalizeEngine('TextureFilteringOther')})
-    self:CreatePicker(Detail, SettingsService.Graphics, 'Anisotropy', LocalizeEngine('Anisotropy'), CreateChoices({0, 2, 4, 8, 16}, function(Value)
-        return if Value == 0 then LocalizeInterface('Off') else tostring(Value) .. '×'
+
+    self:CreatePicker(detail, SettingsService.Graphics, 'Anisotropy', LocalizeEngine('Anisotropy'), CreateChoices({0, 2, 4, 8, 16}, function(value)
+        return if value == 0 then
+            LocalizeInterface('Off')
+        else
+            tostring(value) .. '×'
     end))
+
     if RenderService:UsesDistantTerrain() then
-        self:CreateSlider(Detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValue',
+        self:CreateSlider(detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValue',
             {Minimum = 2500, Maximum = 7168, Step = 1})
     else
-        self:CreateSlider(Detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValueCells',
+        self:CreateSlider(detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValueCells',
             {Minimum = 2500, Maximum = 81920, Step = 1},
-            function(Value) return {cells = Value / 8192} end)
+            function(value) return {cells = value / 8192} end)
     end
-    Detail.Scroll.Content.Size = LayoutVector.new(1, 0, 0, Detail.Height)
+
+    detail.Scroll.Content.Size = LayoutVector.new(1, 0, 0, detail.Height)
 end
 
 function VideoSettings:CreateWaterPage()
-    local Water = self:CreateSection('Water')
-    self:CreateToggle(Water, SettingsService.Water, 'Shader', 'WaterShader')
-    self:CreateToggle(Water, SettingsService.Water, 'Refraction', 'Refraction')
-    self:CreateToggle(Water, SettingsService.Water, 'SunlightScattering', 'SunlightScattering')
-    self:CreateToggle(Water, SettingsService.Water, 'WobblyShores', 'WobblyShores')
-    self:CreatePicker(Water, SettingsService.Water, 'TextureSize', LocalizeEngine('WaterShaderTextureQuality'),
-        CreateChoices({512, 1024, 2048}, function(_, Index) return LocalizeEngine(({'QualityLow', 'QualityMedium', 'QualityHigh'})[Index]) end),
-        {Format = function(Value) return if Value >= 2048 then 2048 elseif Value >= 1024 then 1024 else 512 end})
-    self:CreatePicker(Water, SettingsService.Water, 'ReflectionDetail', LocalizeEngine('ReflectionShaderDetail'),
-        CreateChoices({0, 1, 2, 3, 4, 5}, function(_, Index)
-            return LocalizeEngine('ReflectionShaderDetail' .. ({'Sky', 'Terrain', 'World', 'Objects', 'Actors', 'Groundcover'})[Index])
+    local water = self:CreateSection('Water')
+    self:CreateToggle(water, SettingsService.Water, 'Shader', 'WaterShader')
+    self:CreateToggle(water, SettingsService.Water, 'Refraction', 'Refraction')
+    self:CreateToggle(water, SettingsService.Water, 'SunlightScattering', 'SunlightScattering')
+    self:CreateToggle(water, SettingsService.Water, 'WobblyShores', 'WobblyShores')
+
+    self:CreatePicker(water, SettingsService.Water, 'TextureSize', LocalizeEngine('WaterShaderTextureQuality'),
+        CreateChoices({512, 1024, 2048}, function(_, index) return LocalizeEngine(({'QualityLow', 'QualityMedium', 'QualityHigh'})[index]) end),
+        {Format = function(value)
+            return if value >= 2048 then
+                2048
+            elseif value >= 1024 then
+                1024
+            else
+                512
+        end})
+
+    self:CreatePicker(water, SettingsService.Water, 'ReflectionDetail', LocalizeEngine('ReflectionShaderDetail'),
+        CreateChoices({0, 1, 2, 3, 4, 5}, function(_, index)
+            return LocalizeEngine('ReflectionShaderDetail' .. ({'Sky', 'Terrain', 'World', 'Objects', 'Actors', 'Groundcover'})[index])
         end))
-    self:CreatePicker(Water, SettingsService.Water, 'RainRippleDetail', LocalizeEngine('RainRippleDetail'),
-        CreateChoices({0, 1, 2}, function(_, Index) return LocalizeEngine('RainRippleDetail' .. ({'Simple', 'Sparse', 'Dense'})[Index]) end))
-    Water.Scroll.Content.Size = LayoutVector.new(1, 0, 0, Water.Height)
+
+    self:CreatePicker(water, SettingsService.Water, 'RainRippleDetail', LocalizeEngine('RainRippleDetail'),
+        CreateChoices({0, 1, 2}, function(_, index) return LocalizeEngine('RainRippleDetail' .. ({'Simple', 'Sparse', 'Dense'})[index]) end))
+
+    water.Scroll.Content.Size = LayoutVector.new(1, 0, 0, water.Height)
 end
 
 function VideoSettings:CreateLightsPage()
-    local Lights = self:CreateSection('Lights')
-    local Clustered = self:CreateToggle(Lights, SettingsService.Lighting, 'ClusteredLighting', 'LightsClusteredLighting')
-    Clustered.SetEnabled(RenderService:SupportsClusteredLighting())
-    local PerPixel = self:CreateToggle(Lights, SettingsService.Lighting, 'ForcePerPixelLighting', 'ForcePerPixelLighting')
-    if not Clustered.Root.Enabled then Lights.First = PerPixel.Root end
-    self:CreateToggle(Lights, SettingsService.Lighting, 'ParticlePointLighting', 'ParticlePointLighting')
-    self:CreateToggle(Lights, SettingsService.Lighting, 'ClampLighting', 'ClampLighting')
-    self:CreateToggle(Lights, SettingsService.Lighting, 'MatchSunlightToSun', 'MatchSunlightToSun')
-    Lights.Falloff, Lights.FalloffLabel = self:CreateToggle(Lights, SettingsService.Lighting, 'ClassicFalloff', 'ClassicFalloff')
-    self:CreatePicker(Lights, SettingsService.Lighting, 'MaxLights', LocalizeEngine('MaxLights'), CreateChoices({8, 16, 24, 32, 40, 48, 56, 64}))
-    self:CreateSlider(Lights, SettingsService.Lighting, 'MaximumLightDistance', 'LightsMaximumDistanceValue',
+    local lights = self:CreateSection('Lights')
+    local clustered = self:CreateToggle(lights, SettingsService.Lighting, 'ClusteredLighting', 'LightsClusteredLighting')
+
+    clustered.SetEnabled(RenderService:SupportsClusteredLighting())
+
+    local perPixel = self:CreateToggle(lights, SettingsService.Lighting, 'ForcePerPixelLighting', 'ForcePerPixelLighting')
+
+    if not clustered.Root.Enabled then
+        lights.First = perPixel.Root
+    end
+
+    self:CreateToggle(lights, SettingsService.Lighting, 'ParticlePointLighting', 'ParticlePointLighting')
+    self:CreateToggle(lights, SettingsService.Lighting, 'ClampLighting', 'ClampLighting')
+    self:CreateToggle(lights, SettingsService.Lighting, 'MatchSunlightToSun', 'MatchSunlightToSun')
+
+    lights.Falloff, lights.FalloffLabel = self:CreateToggle(lights, SettingsService.Lighting, 'ClassicFalloff', 'ClassicFalloff')
+    self:CreatePicker(lights, SettingsService.Lighting, 'MaxLights', LocalizeEngine('MaxLights'), CreateChoices({8, 16, 24, 32, 40, 48, 56, 64}))
+
+    self:CreateSlider(lights, SettingsService.Lighting, 'MaximumLightDistance', 'LightsMaximumDistanceValue',
         {Minimum = 0, Maximum = 8192, Step = 1})
-    self:CreateSlider(Lights, SettingsService.Lighting, 'LightRadiusMultiplier', 'LightRadiusMultiplierValue',
+
+    self:CreateSlider(lights, SettingsService.Lighting, 'LightRadiusMultiplier', 'LightRadiusMultiplierValue',
         {Minimum = 1, Maximum = 5, Step = .01})
-    Lights.Brightness, Lights.BrightnessLabel = self:CreateSlider(Lights, SettingsService.Lighting, 'MinimumInteriorBrightness',
+
+    lights.Brightness, lights.BrightnessLabel = self:CreateSlider(lights, SettingsService.Lighting, 'MinimumInteriorBrightness',
         'LightsMinimumInteriorBrightnessValue',
         {Minimum = 0, Maximum = 1, Step = .01})
 
-    for _, Setting in {'ClusteredLighting', 'ClassicFalloff'} do
-        SettingsService.Lighting:GetChangedSignal(Setting):Connect(function()
-            self:UpdateLightControls(Lights)
-        end, Lights.Root)
+    for _, setting in {'ClusteredLighting', 'ClassicFalloff'} do
+        SettingsService.Lighting:GetChangedSignal(setting):Connect(function()
+            self:UpdateLightControls(lights)
+        end, lights.Root)
     end
-    self:UpdateLightControls(Lights)
 
-    local Reset = MorrowindUI.Button.new()
-    Reset.Root.Name = 'ResetLighting'
-    Reset.Root.Size = LayoutVector.new(0, 108, 0, 24)
-    Reset.Root.Parent = CreateRow(Lights, 24)
-    Reset.Label.Text = LocalizeInterface('Reset')
-    RegisterFocus(Lights, Reset.Root)
-    Reset.Activated:Connect(function()
-        self.ConfirmationRequested:Fire(LocalizeEngine('LightingResetToDefaults'), Reset.Root, function()
+    self:UpdateLightControls(lights)
+
+    local reset = MorrowindUI.Button.new()
+    reset.Root.Name = 'ResetLighting'
+    reset.Root.Size = LayoutVector.new(0, 108, 0, 24)
+    reset.Root.Parent = CreateRow(lights, 24)
+    reset.Label.Text = LocalizeInterface('Reset')
+
+    RegisterFocus(lights, reset.Root)
+
+    reset.Activated:Connect(function()
+        self.ConfirmationRequested:Fire(LocalizeEngine('LightingResetToDefaults'), reset.Root, function()
             SettingsService.Lighting:ResetToDefaults()
         end)
     end)
-    Lights.Scroll.Content.Size = LayoutVector.new(1, 0, 0, Lights.Height)
+
+    lights.Scroll.Content.Size = LayoutVector.new(1, 0, 0, lights.Height)
 end
 
-function VideoSettings:UpdateLightControls(Lights)
-    local Clustered = SettingsService.Lighting.ClusteredLighting
-    Lights.Falloff.Root.Visible = not Clustered
-    Lights.FalloffLabel.Visible = not Clustered
+function VideoSettings:UpdateLightControls(lights)
+    local clustered = SettingsService.Lighting.ClusteredLighting
 
-    local ShowBrightness = Clustered or not SettingsService.Lighting.ClassicFalloff
-    Lights.Brightness.Root.Visible = ShowBrightness
-    Lights.BrightnessLabel.Visible = ShowBrightness
+    lights.Falloff.Root.Visible = not clustered
+    lights.FalloffLabel.Visible = not clustered
+
+    local showBrightness = clustered or not SettingsService.Lighting.ClassicFalloff
+
+    lights.Brightness.Root.Visible = showBrightness
+    lights.BrightnessLabel.Visible = showBrightness
 end
 
 function VideoSettings:CreateShadowsPage()
-    local Shadows = self:CreateSection('Shadows')
-    for _, Name in {'ActorShadows', 'PlayerShadows', 'TerrainShadows', 'ObjectShadows', 'IndoorShadows'} do
-        self:CreateToggle(Shadows, SettingsService.Shadows, Name, Name)
+    local shadows = self:CreateSection('Shadows')
+
+    for _, name in {'ActorShadows', 'PlayerShadows', 'TerrainShadows', 'ObjectShadows', 'IndoorShadows'} do
+        self:CreateToggle(shadows, SettingsService.Shadows, name, name)
     end
-    local Warned = false
-    self:CreatePicker(Shadows, SettingsService.Shadows, 'ComputeSceneBounds', LocalizeEngine('ShadowPlanesComputationMethod'),
-        CreateChoices({'bounds', 'primitives', 'none'}, function(_, Index)
-            return LocalizeEngine('ShadowPlanesComputationMethod' .. ({'Bounds', 'Primitives', 'None'})[Index])
-        end), {Select = function(Value, Trigger)
-            SettingsService.Shadows.ComputeSceneBounds = Value
-            if Value == 'primitives' and not Warned then
-                Warned = true
-                self.ConfirmationRequested:Fire(LocalizeEngine('ShadowPlanesComputationMethodWarning'), Trigger)
+
+    local warned = false
+    self:CreatePicker(shadows, SettingsService.Shadows, 'ComputeSceneBounds', LocalizeEngine('ShadowPlanesComputationMethod'),
+        CreateChoices({'bounds', 'primitives', 'none'}, function(_, index)
+            return LocalizeEngine('ShadowPlanesComputationMethod' .. ({'Bounds', 'Primitives', 'None'})[index])
+        end), {Select = function(value, trigger)
+            SettingsService.Shadows.ComputeSceneBounds = value
+
+            if value == 'primitives' and not warned then
+                warned = true
+                self.ConfirmationRequested:Fire(LocalizeEngine('ShadowPlanesComputationMethodWarning'), trigger)
             end
         end})
-    local ShadowResolutions = {512, 1024, 2048, 4096}
-    if not table.find(ShadowResolutions, SettingsService.Shadows.ShadowMapResolution) then
-        table.insert(ShadowResolutions, SettingsService.Shadows.ShadowMapResolution)
+
+    local shadowResolutions = {512, 1024, 2048, 4096}
+
+    if not table.find(shadowResolutions, SettingsService.Shadows.ShadowMapResolution) then
+        table.insert(shadowResolutions, SettingsService.Shadows.ShadowMapResolution)
     end
-    self:CreatePicker(Shadows, SettingsService.Shadows, 'ShadowMapResolution', LocalizeEngine('ShadowMapResolution'), CreateChoices(ShadowResolutions))
-    self:CreateSlider(Shadows, SettingsService.Shadows, 'MaximumShadowMapDistance', 'ShadowsMaxDistanceValue',
+
+    self:CreatePicker(shadows, SettingsService.Shadows, 'ShadowMapResolution', LocalizeEngine('ShadowMapResolution'), CreateChoices(shadowResolutions))
+
+    self:CreateSlider(shadows, SettingsService.Shadows, 'MaximumShadowMapDistance', 'ShadowsMaxDistanceValue',
         {Minimum = 0, Maximum = 16384, Step = 1})
-    Shadows.Scroll.Content.Size = LayoutVector.new(1, 0, 0, Shadows.Height)
+
+    shadows.Scroll.Content.Size = LayoutVector.new(1, 0, 0, shadows.Height)
 end
 
 return table.freeze({new = VideoSettings.new})

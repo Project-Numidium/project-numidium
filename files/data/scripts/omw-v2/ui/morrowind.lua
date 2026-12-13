@@ -1,10 +1,10 @@
-local Constants = table.freeze({
+local constants = table.freeze({
     TextColor = OpenMW.Colors:FromRGB(202, 165, 96),
     ProgressBarColor = OpenMW.Colors:FromRGB(0, 160, 163),
 })
 
 return table.freeze({
-    Constants = Constants,
+    Constants = constants,
     Cursors = require('scripts.omw-v2.ui.morrowind.cursors'),
     TitledWindow = require('scripts.omw-v2.ui.morrowind.titled_window'),
     MessageModal = require('scripts.omw-v2.ui.morrowind.message_modal'),

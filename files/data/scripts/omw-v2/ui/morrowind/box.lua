@@ -1,16 +1,28 @@
 local UI = OpenMW.UI
-local ThinBorderWidth = 2
+local thinBorderWidth = 2
 local Border = require('scripts.omw-v2.ui.morrowind.border')
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 
-local function CreateBox(Parent, Size, Position, Thick)
-    local Frame = UI.Frame.new()
-    if Size then Frame.Size = Size end
-    if Position then Frame.Position = Position end
-    Frame.Parent = Parent
-    local Paths = if Thick then Textures.BorderTextures.Thick else Textures.BorderTextures.Thin
-    Border.new(Frame, Paths, if Thick then 4 else ThinBorderWidth)
-    return Frame
+local function CreateBox(parent, size, position, thick)
+    local frame = UI.Frame.new()
+
+    if size then
+        frame.Size = size
+    end
+
+    if position then
+        frame.Position = position
+    end
+
+    frame.Parent = parent
+
+    if thick then
+        Border.new(frame, Textures.BorderTextures.Thick, 4)
+    else
+        Border.new(frame, Textures.BorderTextures.Thin, thinBorderWidth)
+    end
+
+    return frame
 end
 
 return table.freeze({new = CreateBox})

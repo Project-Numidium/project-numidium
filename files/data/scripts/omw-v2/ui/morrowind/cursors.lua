@@ -2,16 +2,19 @@ local CursorService = OpenMW.Services.CursorService
 local VFSService = OpenMW.Services.VFSService
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 
-local Cursors = {}
+local cursors = {}
 
-local function RegisterCursor(Name, Source, X, Y, Rotation)
-    if not VFSService.FileExists(Source) then return end
-    Cursors[Name] = CursorService:RegisterCursor({
-        Name = 'Morrowind.' .. Name,
-        Source = Source,
+local function RegisterCursor(name, source, x, y, rotation)
+    if not VFSService.FileExists(source) then
+        return
+    end
+
+    cursors[name] = CursorService:RegisterCursor({
+        Name = 'Morrowind.' .. name,
+        Source = source,
         Size = {X = 32, Y = 32},
-        Hotspot = {X = X, Y = Y},
-        Rotation = Rotation,
+        Hotspot = {X = x, Y = y},
+        Rotation = rotation,
     })
 end
 
@@ -24,8 +27,8 @@ if OpenMW.Services.ContentService.HasFile('Morrowind.esm') then
     RegisterCursor('DropGround', Textures.CursorTextures.DropGround, 0, 24, 0)
 
     if not CursorService.DefaultCursor then
-        CursorService.DefaultCursor = Cursors.Arrow
+        CursorService.DefaultCursor = cursors.Arrow
     end
 end
 
-return table.freeze(Cursors)
+return table.freeze(cursors)

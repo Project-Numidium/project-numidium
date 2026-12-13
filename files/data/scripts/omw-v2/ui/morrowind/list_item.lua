@@ -7,31 +7,36 @@ local Layout = require('scripts.omw-v2.ui.layout')
 local Label = require('scripts.omw-v2.ui.morrowind.label')
 local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
 
-local RowHeight
+local rowHeight
 
 local function GetRowHeight()
-    RowHeight = RowHeight or FontService:MeasureText('Ag').Y + 2
-    return RowHeight
+    rowHeight = rowHeight or FontService:MeasureText('Ag').Y + 2
+    return rowHeight
 end
 
-local function CreateListItem(LeadingText)
-    local Leading = if LeadingText then Label.new() else nil
-    local Item = ThemedTextButton.new(Leading)
-    Item.Root.Size = LayoutVector.new(0, 140, 0, GetRowHeight())
-    Item.Label.TextAlignH = Enum.Alignment.Start
-    if Leading then
-        local Fields = Layout.Grid(Item.Root, {GridTrack.Fraction(.62), GridTrack.Fraction(.38)}, {GridTrack.Fraction(1)})
-        local LeadingCell = Layout.Cell(Fields, UI.Insets.new(2, 0, 4, 0))
-        local BindingCell = Layout.Cell(Fields, UI.Insets.new(0, 0, 2, 0))
-        Leading.Text = LeadingText
-        Leading.TextAlignV = Enum.Alignment.Center
-        Leading.Parent = LeadingCell
-        Item.Label.Parent = BindingCell
-        Item.Label.TextAlignH = Enum.Alignment.End
+local function CreateListItem(leadingText)
+    local leading = if leadingText then Label.new() else nil
+
+    local item = ThemedTextButton.new(leading)
+    item.Root.Size = LayoutVector.new(0, 140, 0, GetRowHeight())
+    item.Label.TextAlignH = Enum.Alignment.Start
+
+    if leading then
+        local fields = Layout.Grid(item.Root, {GridTrack.Fraction(.62), GridTrack.Fraction(.38)}, {GridTrack.Fraction(1)})
+        local leadingCell = Layout.Cell(fields, UI.Insets.new(2, 0, 4, 0))
+        local bindingCell = Layout.Cell(fields, UI.Insets.new(0, 0, 2, 0))
+
+        leading.Text = leadingText
+        leading.TextAlignV = Enum.Alignment.Center
+        leading.Parent = leadingCell
+
+        item.Label.Parent = bindingCell
+        item.Label.TextAlignH = Enum.Alignment.End
     else
-        Item.Label.Parent = Layout.Cell(Item.Root, UI.Insets.new(2, 0, 2, 0))
+        item.Label.Parent = Layout.Cell(item.Root, UI.Insets.new(2, 0, 2, 0))
     end
-    return Item
+
+    return item
 end
 
 return table.freeze({new = CreateListItem, GetHeight = GetRowHeight})

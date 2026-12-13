@@ -2,7 +2,7 @@ local Colors = OpenMW.Colors
 local SoundService = OpenMW.Services.SoundService
 local TextButton = require('scripts.omw-v2.ui.components.text_button')
 
-local ButtonTextColors = {
+local buttonTextColors = {
     Disabled = Colors:FromHex('#b3a887'),
     SelectedPressed = Colors:FromHex('#dfe2f4'),
     SelectedHighlighted = Colors:FromHex('#9fa9df'),
@@ -12,30 +12,38 @@ local ButtonTextColors = {
     Normal = Colors:FromHex('#caa560'),
 }
 
-local function UpdateButtonText(Control)
-    local Highlighted = Control.Hovered or Control.Focused
-    local Color
-    if not Control.Root.Enabled then
-        Color = ButtonTextColors.Disabled
-    elseif Control.Selected then
-        Color = if Control.Pressed then ButtonTextColors.SelectedPressed
-            elseif Highlighted then ButtonTextColors.SelectedHighlighted else ButtonTextColors.Selected
+local function UpdateButtonText(control)
+    local highlighted = control.Hovered or control.Focused
+    local color
+
+    if not control.Root.Enabled then
+        color = buttonTextColors.Disabled
+    elseif control.Selected then
+        color = if control.Pressed then buttonTextColors.SelectedPressed
+            elseif highlighted then buttonTextColors.SelectedHighlighted
+            else buttonTextColors.Selected
     else
-        Color = if Control.Pressed then ButtonTextColors.Pressed
-            elseif Highlighted then ButtonTextColors.Highlighted else ButtonTextColors.Normal
+        color = if control.Pressed then buttonTextColors.Pressed
+            elseif highlighted then buttonTextColors.Highlighted
+            else buttonTextColors.Normal
     end
 
-    Control.Label.TextColor = Color
-    if Control.LeadingLabel then Control.LeadingLabel.TextColor = Color end
+    control.Label.TextColor = color
+
+    if control.LeadingLabel then
+        control.LeadingLabel.TextColor = color
+    end
 end
 
-local function CreateTextButton(LeadingLabel)
-    local Control = TextButton.new()
-    Control.LeadingLabel = LeadingLabel
-    Control.StateChanged:Connect(UpdateButtonText)
-    Control.Activated:Connect(function() SoundService.playSound('Menu Click') end)
-    UpdateButtonText(Control)
-    return Control
+local function CreateTextButton(leadingLabel)
+    local control = TextButton.new()
+    control.LeadingLabel = leadingLabel
+
+    control.StateChanged:Connect(UpdateButtonText)
+    control.Activated:Connect(function() SoundService.playSound('Menu Click') end)
+    UpdateButtonText(control)
+
+    return control
 end
 
 return table.freeze({new = CreateTextButton})

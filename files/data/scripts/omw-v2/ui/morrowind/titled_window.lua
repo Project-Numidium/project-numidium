@@ -1,8 +1,8 @@
 local UI = OpenMW.UI
 local Enum = OpenMW.Enum
 local LayoutVector = UI.LayoutVector
-local Fill = LayoutVector.new(1, 0, 1, 0)
-local InterfaceSettings = OpenMW.Services.SettingsService.Interface
+local fill = LayoutVector.new(1, 0, 1, 0)
+local interfaceSettings = OpenMW.Services.SettingsService.Interface
 local VFSService = OpenMW.Services.VFSService
 local FontService = OpenMW.Services.FontService
 local Layout = require('scripts.omw-v2.ui.layout')
@@ -13,74 +13,88 @@ local Label = require('scripts.omw-v2.ui.morrowind.label')
 local WindowDrag = require('scripts.omw-v2.ui.morrowind.window_drag')
 local Cursors = require('scripts.omw-v2.ui.morrowind.cursors')
 
-local function CreateCaptionBlock(Caption)
-    local Block = UI.Frame.new()
-    Block.Size = LayoutVector.new(0, 0, 0, 0)
-    Block.FlexGrow = 1
-    Block.Parent = Caption
-    local CaptionTextures = Textures.BorderTextures.Caption
-    if VFSService.FileExists(CaptionTextures.Middle) then
-        local Face = Layout.Cell(Block, UI.Insets.new(2, 2, 2, 2))
-        Image.new(Face, CaptionTextures.Middle, Fill, true)
+local function CreateCaptionBlock(caption)
+    local block = UI.Frame.new()
+    block.Size = LayoutVector.new(0, 0, 0, 0)
+    block.FlexGrow = 1
+    block.Parent = caption
+
+    local captionTextures = Textures.BorderTextures.Caption
+
+    if VFSService.FileExists(captionTextures.Middle) then
+        local face = Layout.Cell(block, UI.Insets.new(2, 2, 2, 2))
+        Image.new(face, captionTextures.Middle, fill, true)
     end
-    Border.new(Block, CaptionTextures, 2, true)
+
+    Border.new(block, captionTextures, 2, true)
 end
 
-local function CreateTitledWindow(Title, Options)
-    local BorderWidth = 4
-    local Root = UI.Frame.new()
-    Root.Name = 'TitledWindow'
-    Root.Size = LayoutVector.new(0, 480, 0, 328)
-    local Background = Image.new(Root, 'black', Fill)
-    Background.Name = 'Background'
-    Background.Opacity = InterfaceSettings.MenuOpacity
-    InterfaceSettings:GetChangedSignal('MenuOpacity'):Connect(function(Value)
-        Background.Opacity = Value
-    end, Background)
-    Border.new(Root, Textures.BorderTextures.Thick, BorderWidth, true)
+local function CreateTitledWindow(title, options)
+    local borderWidth = 4
 
-    local Body = Layout.Column(Root, 0, UI.Insets.new(BorderWidth, BorderWidth, BorderWidth, BorderWidth))
-    Body.ZIndex = 1
+    local root = UI.Frame.new()
+    root.Name = 'TitledWindow'
+    root.Size = LayoutVector.new(0, 480, 0, 328)
 
-    local Caption = UI.Flex.new()
-    Caption.Name = 'Caption'
-    Caption.Size = LayoutVector.new(0, 0, 0, 20)
-    Caption.FlexAlignItems = Enum.Alignment.Stretch
-    Caption.Parent = Body
+    local background = Image.new(root, 'black', fill)
+    background.Name = 'Background'
+    background.Opacity = interfaceSettings.MenuOpacity
 
-    CreateCaptionBlock(Caption)
-    local Heading = Label.new()
-    Heading.Name = 'Heading'
-    Heading.Text = Title or ''
-    Heading.TextAlignH = Enum.Alignment.Center
-    Heading.TextAlignV = Enum.Alignment.Center
+    interfaceSettings:GetChangedSignal('MenuOpacity'):Connect(function(value)
+        background.Opacity = value
+    end, background)
+
+    Border.new(root, Textures.BorderTextures.Thick, borderWidth, true)
+
+    local body = Layout.Column(root, 0, UI.Insets.new(borderWidth, borderWidth, borderWidth, borderWidth))
+    body.ZIndex = 1
+
+    local caption = UI.Flex.new()
+    caption.Name = 'Caption'
+    caption.Size = LayoutVector.new(0, 0, 0, 20)
+    caption.FlexAlignItems = Enum.Alignment.Stretch
+    caption.Parent = body
+
+    CreateCaptionBlock(caption)
+
+    local heading = Label.new()
+    heading.Name = 'Heading'
+    heading.Text = title or ''
+    heading.TextAlignH = Enum.Alignment.Center
+    heading.TextAlignV = Enum.Alignment.Center
+
     -- Center one pixel above the middle of the 20-pixel artwork.
-    Heading.FlexAlignSelf = Enum.Alignment.Start
-    local TextSize = FontService:MeasureText(Heading.Text, {Font = Heading.Font, TextSize = Heading.TextSize})
-    Heading.Size = LayoutVector.new(0, TextSize.X + 24, 0, 18)
-    Heading.Parent = Caption
-    CreateCaptionBlock(Caption)
+    heading.FlexAlignSelf = Enum.Alignment.Start
 
-    local Inner = UI.Frame.new()
-    Inner.Name = 'InnerFrame'
-    Inner.Size = LayoutVector.new(0, 0, 0, 0)
-    Inner.FlexGrow = 1
-    Inner.Parent = Body
-    Border.new(Inner, Textures.BorderTextures.Thick, BorderWidth, true)
+    local textSize = FontService:MeasureText(heading.Text, {Font = heading.Font, TextSize = heading.TextSize})
 
-    local Content = UI.Frame.new()
-    Content.Name = 'InnerContent'
-    Content.Size = Fill
-    Content.Parent = Layout.Cell(Inner,
-        UI.Insets.new(BorderWidth, BorderWidth, BorderWidth, BorderWidth))
+    heading.Size = LayoutVector.new(0, textSize.X + 24, 0, 18)
+    heading.Parent = caption
 
-    local Interaction = WindowDrag.new(Root, Caption, Cursors, BorderWidth, Options or {})
+    CreateCaptionBlock(caption)
+
+    local inner = UI.Frame.new()
+    inner.Name = 'InnerFrame'
+    inner.Size = LayoutVector.new(0, 0, 0, 0)
+    inner.FlexGrow = 1
+    inner.Parent = body
+
+    Border.new(inner, Textures.BorderTextures.Thick, borderWidth, true)
+
+    local content = UI.Frame.new()
+    content.Name = 'InnerContent'
+    content.Size = fill
+    content.Parent = Layout.Cell(inner,
+        UI.Insets.new(borderWidth, borderWidth, borderWidth, borderWidth))
+
+    local interaction = WindowDrag.new(root, caption, Cursors, borderWidth, options or {})
+
     return table.freeze({
-        Root = Root,
-        Heading = Heading,
-        RefreshAppearance = function() Background.Opacity = InterfaceSettings.MenuOpacity end,
-        FitViewport = Interaction.FitViewport,
-        CancelDrag = Interaction.CancelDrag,
+        Root = root,
+        Heading = heading,
+        RefreshAppearance = function() background.Opacity = interfaceSettings.MenuOpacity end,
+        FitViewport = interaction.FitViewport,
+        CancelDrag = interaction.CancelDrag,
     })
 end
 
