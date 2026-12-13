@@ -2,6 +2,7 @@
 
 #include "actorprotocol.hpp"
 #include "doorprotocol.hpp"
+#include "identityprotocol.hpp"
 #include "protocol.hpp"
 
 #include <array>
@@ -27,6 +28,7 @@ namespace Network
         constexpr int serverFull = invalidHandshake + 2;
         constexpr int invalidContent = invalidHandshake + 3;
         constexpr int invalidRequest = invalidHandshake + 4;
+        constexpr int invalidAccount = invalidHandshake + 5;
     }
 
     Transport::Transport()
@@ -207,34 +209,44 @@ namespace Network
 
         void admit(HSteamNetConnection connection, Peer& peer, std::span<const std::uint8_t> bytes)
         {
-            const auto hello = makeHello(mWorld ? mWorld->fingerprint() : ContentFingerprint{});
-            if (!isPacket(bytes, MessageType::Hello, hello.size()))
-                disconnect(connection, invalidHandshake, "Expected a compatible OpenMW-Nox hello");
-            else if (!std::ranges::equal(bytes, hello))
-                disconnect(connection, invalidContent, "World content does not match the server");
-            else if (!send(connection, makePacket(MessageType::Welcome))
-                || (mWorld && !send(connection, makeDoorSnapshot(mWorld->door()))))
-                disconnect(connection, 0, "Could not send initial world state");
-            else
-            {
+            if (!isPacket(bytes, MessageType::Hello, Hello{}.size()))
+                return disconnect(connection, invalidHandshake, "Expected a compatible OpenMW-Nox hello");
+
+            const auto expected = mWorld ? mWorld->fingerprint() : ContentFingerprint{};
+            if (!matchesContent(bytes, expected))
+                return disconnect(connection, invalidContent, "World content does not match the server");
+
+            const auto account = AccountId::fromBytes(bytes.subspan(accountOffset));
+            if (!account)
+                return disconnect(connection, invalidAccount, "Invalid account ID");
+
+            if (mWorld)
+                spawnPlayer(connection, peer, *account);
+            else if (send(connection, makePacket(MessageType::Welcome)))
                 peer.mDeadline.reset();
-                if (mWorld)
-                    spawnPlayer(connection, peer);
-            }
+            else
+                disconnect(connection, 0, "Could not send welcome");
         }
 
-        void spawnPlayer(HSteamNetConnection connection, Peer& peer)
+        void spawnPlayer(HSteamNetConnection connection, Peer& peer, AccountId account)
         {
-            const auto actor = mWorld->addPlayer();
+            const auto* player = mWorld->addPlayer(account);
+            if (!player)
+                return disconnect(connection, invalidAccount, "Account already connected");
+
+            const auto actor = player->mActor.mId;
             peer.mActor = actor;
-            if (!send(connection, makeActorMessage(MessageType::PlayerAssigned, actor))
+            const PlayerAssignment assignment{ mWorld->identity().mId, player->mCharacter, actor };
+            if (!send(connection, makePlayerAssignment(assignment))
+                || !send(connection, makeDoorSnapshot(mWorld->door()))
                 || !std::ranges::all_of(mWorld->players(),
-                    [&](const auto& entry) { return send(connection, makeActorSnapshot(entry.second)); }))
+                    [&](const auto& entry) { return send(connection, makeActorSnapshot(entry.second.mActor)); }))
             {
                 disconnect(connection, 0, "Could not send initial player state");
                 return;
             }
-            broadcast(makeActorSnapshot(mWorld->players().at(actor)), connection);
+            peer.mDeadline.reset();
+            broadcast(makeActorSnapshot(player->mActor), connection);
         }
 
         void tick()

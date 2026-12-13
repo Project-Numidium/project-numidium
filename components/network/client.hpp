@@ -3,7 +3,7 @@
 
 #include "actor.hpp"
 #include "door.hpp"
-#include "protocol.hpp"
+#include "identityprotocol.hpp"
 
 #include <map>
 #include <memory>
@@ -34,6 +34,7 @@ namespace Network
 
         std::optional<DoorState> door() const;
         std::size_t doorUpdates() const;
+        std::optional<PlayerAssignment> assignment() const;
         std::optional<ActorId> actorId() const;
         const std::map<ActorId, ActorState>& actors() const;
 

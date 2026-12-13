@@ -16,6 +16,7 @@ namespace Network
         Impl(std::uint16_t port, Hello hello)
             : mSockets(*SteamNetworkingSockets())
             , mHello(hello)
+            , mExpectsWorld(!matchesContent(hello, ContentFingerprint{}))
         {
             SteamNetworkingIPAddr address;
             address.SetIPv4(0x7f000001, port);
@@ -74,7 +75,13 @@ namespace Network
         {
             if (!mConnected)
             {
-                if (!isPacket(bytes, MessageType::Welcome))
+                if (mExpectsWorld)
+                {
+                    mAssignment = readPlayerAssignment(bytes);
+                    if (!mAssignment)
+                        throw ConnectionClosed("Expected player assignment");
+                }
+                else if (!isPacket(bytes, MessageType::Welcome))
                     throw ConnectionClosed("Expected server welcome");
                 mConnected = true;
             }
@@ -83,8 +90,6 @@ namespace Network
                 mDoor = door;
                 ++mDoorUpdates;
             }
-            else if (const auto assigned = readActorMessage(bytes, MessageType::PlayerAssigned))
-                mActorId = assigned;
             else if (const auto actor = readActorSnapshot(bytes))
                 mActors.insert_or_assign(actor->mId, *actor);
             else if (const auto removed = readActorMessage(bytes, MessageType::ActorRemoved))
@@ -96,11 +101,12 @@ namespace Network
         ISteamNetworkingSockets& mSockets;
         HSteamNetConnection mConnection;
         std::optional<Hello> mHello;
+        const bool mExpectsWorld;
         Clock::time_point mDeadline = Clock::now() + std::chrono::seconds(10);
         bool mConnected = false;
         std::optional<DoorState> mDoor;
         std::size_t mDoorUpdates = 0;
-        std::optional<ActorId> mActorId;
+        std::optional<PlayerAssignment> mAssignment;
         std::map<ActorId, ActorState> mActors;
     };
 
@@ -138,9 +144,16 @@ namespace Network
         return mImpl->mDoorUpdates;
     }
 
+    std::optional<PlayerAssignment> Client::assignment() const
+    {
+        return mImpl->mAssignment;
+    }
+
     std::optional<ActorId> Client::actorId() const
     {
-        return mImpl->mActorId;
+        if (!mImpl->mAssignment)
+            return {};
+        return mImpl->mAssignment->mActor;
     }
 
     const std::map<ActorId, ActorState>& Client::actors() const

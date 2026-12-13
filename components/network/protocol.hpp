@@ -21,7 +21,7 @@ namespace Network
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;
-    inline constexpr std::uint16_t protocolVersion = 4;
+    inline constexpr std::uint16_t protocolVersion = 5;
     inline constexpr std::size_t headerSize = 7;
 
     template <std::size_t Size = headerSize>
@@ -53,15 +53,6 @@ namespace Network
         for (std::size_t i = 0; i < sizeof(value); ++i)
             value = (value << 8) | in[i];
         return value;
-    }
-
-    using Hello = std::array<std::uint8_t, headerSize + ContentFingerprint{}.size()>;
-
-    constexpr Hello makeHello(ContentFingerprint fingerprint)
-    {
-        auto packet = makePacket<headerSize + ContentFingerprint{}.size()>(MessageType::Hello);
-        std::ranges::copy(fingerprint, packet.begin() + headerSize);
-        return packet;
     }
 }
 

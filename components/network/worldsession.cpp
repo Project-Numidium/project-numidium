@@ -1,7 +1,10 @@
 #include "worldsession.hpp"
 
+#include <algorithm>
 #include <limits>
+#include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace Network
 {
@@ -21,6 +24,17 @@ namespace Network
         }
     }
 
+    WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity)
+        : mIdentity(std::move(identity))
+        , mFingerprint(fingerprint)
+        , mDoor{ doorId }
+    {
+        std::set<CharacterId> characters;
+        for (const auto& entry : mIdentity.mDefaultCharacters)
+            if (!characters.insert(entry.second).second)
+                throw std::invalid_argument("A character cannot be assigned to multiple accounts");
+    }
+
     bool WorldSession::activate(DoorActivation request)
     {
         if (request.mId != mDoor.mId || request.mExpectedRevision != mDoor.mRevision
@@ -31,13 +45,21 @@ namespace Network
         return true;
     }
 
-    ActorId WorldSession::addPlayer()
+    const ActivePlayer* WorldSession::addPlayer(AccountId account)
     {
+        if (std::ranges::any_of(mPlayers, [&](const auto& entry) { return entry.second.mAccount == account; }))
+            return nullptr;
         if (mNextActor == 0)
             throw std::runtime_error("Session actor IDs exhausted");
+
+        auto& roster = mIdentity.mDefaultCharacters;
+        auto character = roster.find(account);
+        if (character == roster.end())
+            character = roster.emplace(account, CharacterId::generate()).first;
+
         const auto id = mNextActor++;
-        mPlayers.emplace(id, ActorState{ id });
-        return id;
+        const ActivePlayer player{ account, character->second, ActorState{ id } };
+        return &mPlayers.emplace(id, player).first->second;
     }
 
     void WorldSession::removePlayer(ActorId id)
@@ -48,9 +70,11 @@ namespace Network
     std::optional<ActorState> WorldSession::movePlayer(ActorId id, MovementIntent intent)
     {
         const auto player = mPlayers.find(id);
-        if (player == mPlayers.end() || intent.mSequence <= player->second.mMovementSequence)
+        if (player == mPlayers.end())
             return {};
-        auto& actor = player->second;
+        auto& actor = player->second.mActor;
+        if (intent.mSequence <= actor.mMovementSequence)
+            return {};
         const auto step
             = intent.mX != MoveAxis::Neutral && intent.mY != MoveAxis::Neutral ? diagonalStep : straightStep;
         actor.mX = moveAxis(actor.mX, intent.mX, step);

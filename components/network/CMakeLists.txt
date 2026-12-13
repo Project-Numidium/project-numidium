@@ -7,6 +7,9 @@ add_library(openmw-network STATIC
     content.hpp
     door.hpp
     doorprotocol.hpp
+    identity.cpp
+    identity.hpp
+    identityprotocol.hpp
     protocol.hpp
     server.cpp
     server.hpp
