@@ -37,7 +37,7 @@ namespace Version
 
     std::string getOpenmwVersionDescription()
     {
-        std::string str = "OpenMW version ";
+        std::string str = "OpenMW-Nox version ";
         str += getVersion();
         if (!getCommitHash().empty())
         {
