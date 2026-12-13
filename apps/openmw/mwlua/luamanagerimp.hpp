@@ -53,9 +53,10 @@ namespace MWLua
         void contentFilesLoaded() override;
         void initPostLoad();
         void updateLuaV2(float dt);
-        void initializeNetwork(const Files::Collections& files, const std::vector<std::string>& content)
+        void initializeNetwork(const Files::Collections& files, const std::vector<std::string>& content,
+            const std::filesystem::path& userData)
         {
-            mNetwork.initialize(files, content);
+            mNetwork.initialize(files, content, userData);
         }
         void requestOptions() override { mLuaV2Ui.requestOptions(); }
         void requestLoadMenu() override { mLuaV2Ui.requestLoadMenu(); }

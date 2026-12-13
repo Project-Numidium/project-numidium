@@ -3,6 +3,8 @@
 
 #include "../ui.hpp"
 
+#include <filesystem>
+
 namespace Files
 {
     class Collections;
@@ -15,7 +17,8 @@ namespace LuaV2
     public:
         NetworkService();
         ~NetworkService();
-        void initialize(const Files::Collections& files, const std::vector<std::string>& content);
+        void initialize(const Files::Collections& files, const std::vector<std::string>& content,
+            const std::filesystem::path& userData);
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
         void update(lua_State* lua);
 

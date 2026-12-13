@@ -7,8 +7,9 @@ namespace Network
 {
     using namespace std::chrono_literals;
 
-    Session::Session(std::vector<std::filesystem::path> content)
+    Session::Session(std::vector<std::filesystem::path> content, std::filesystem::path userData)
         : mContent(std::move(content))
+        , mUserData(std::move(userData))
     {
     }
 
@@ -57,12 +58,14 @@ namespace Network
     {
         if (!mPreparation.valid())
         {
-            mPreparation = std::async(std::launch::async, [config = Content::Config{ mContent, mCell, mPort }] {
-                if (config.mCell.empty())
-                    return PreparedContent{ Content::fingerprint(config.mContent), {} };
-                auto world = Content::loadWorld(config);
-                return PreparedContent{ world.fingerprint(), std::move(world) };
-            });
+            mPreparation = std::async(
+                std::launch::async, [config = Content::Config{ mContent, mCell, mPort }, userData = mUserData] {
+                    const auto account = loadOrCreateAccountId(userData);
+                    if (config.mCell.empty())
+                        return PreparedContent{ account, Content::fingerprint(config.mContent), {} };
+                    auto world = Content::loadWorld(config);
+                    return PreparedContent{ account, world.fingerprint(), std::move(world) };
+                });
             return;
         }
         if (mPreparation.wait_for(0s) != std::future_status::ready)
@@ -73,7 +76,7 @@ namespace Network
             mTransport.emplace();
         if (content.mWorld)
             mServer.emplace(*mTransport, mPort, std::move(content.mWorld));
-        mClient.emplace(*mTransport, mPort, makeHello(content.mFingerprint));
+        mClient.emplace(*mTransport, mPort, makeHello(content.mFingerprint, content.mAccount));
     }
 
     std::optional<Session::Event> Session::poll()

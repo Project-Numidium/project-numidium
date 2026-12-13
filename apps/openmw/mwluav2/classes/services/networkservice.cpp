@@ -23,8 +23,8 @@ namespace LuaV2
 
     struct NetworkService::Impl
     {
-        explicit Impl(std::vector<std::filesystem::path> content)
-            : mSession(std::move(content))
+        Impl(std::vector<std::filesystem::path> content, const std::filesystem::path& userData)
+            : mSession(std::move(content), userData)
         {
         }
 
@@ -35,7 +35,8 @@ namespace LuaV2
     NetworkService::NetworkService() = default;
     NetworkService::~NetworkService() = default;
 
-    void NetworkService::initialize(const Files::Collections& files, const std::vector<std::string>& content)
+    void NetworkService::initialize(
+        const Files::Collections& files, const std::vector<std::string>& content, const std::filesystem::path& userData)
     {
         if (mImpl)
             throw std::logic_error("Network service is already initialized");
@@ -47,7 +48,7 @@ namespace LuaV2
                 continue;
             paths.push_back(files.getCollection(Misc::getFileExtension(name)).getPath(name));
         }
-        mImpl = std::make_unique<Impl>(std::move(paths));
+        mImpl = std::make_unique<Impl>(std::move(paths), userData);
     }
 
     void NetworkService::registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen)
@@ -169,7 +170,10 @@ namespace LuaV2
     };
     NetworkService::NetworkService() = default;
     NetworkService::~NetworkService() = default;
-    void NetworkService::initialize(const Files::Collections&, const std::vector<std::string>&) {}
+    void NetworkService::initialize(
+        const Files::Collections&, const std::vector<std::string>&, const std::filesystem::path&)
+    {
+    }
     void NetworkService::registerService(lua_State*, const std::shared_ptr<UiRuntime::Screen>&) {}
     void NetworkService::update(lua_State*) {}
 }

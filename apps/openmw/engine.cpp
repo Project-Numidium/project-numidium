@@ -1146,7 +1146,7 @@ void OMW::Engine::prepareEngine()
     mEnvironment.setDialogueManager(*mDialogueManager);
 
     mLuaManager->loadPermanentStorage(mCfgMgr.getUserConfigPath());
-    mLuaManager->initializeNetwork(mFileCollections, mContentFiles);
+    mLuaManager->initializeNetwork(mFileCollections, mContentFiles, mCfgMgr.getUserDataPath());
     mLuaManager->initPreLoad();
 
     Loading::Listener* listener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();

@@ -27,11 +27,13 @@ namespace Network
             std::string mReason;
         };
 
-        explicit Session(std::vector<std::filesystem::path> content);
+        Session(std::vector<std::filesystem::path> content, std::filesystem::path userData);
         void host(std::uint16_t port, std::string cell);
         void join(std::string_view address, std::uint16_t port);
         void disconnect();
         std::optional<Event> poll();
+
+        std::optional<PlayerAssignment> assignment() const { return mClient ? mClient->assignment() : std::nullopt; }
 
         bool isHosting() const { return mServer.has_value(); }
         bool isConnected() const { return mConnected; }
@@ -40,6 +42,7 @@ namespace Network
     private:
         struct PreparedContent
         {
+            AccountId mAccount;
             ContentFingerprint mFingerprint;
             std::optional<WorldSession> mWorld;
         };
@@ -49,6 +52,7 @@ namespace Network
         void close();
 
         std::vector<std::filesystem::path> mContent;
+        std::filesystem::path mUserData;
         std::uint16_t mPort = 0;
         std::string mCell;
         bool mConnected = false;
