@@ -25,7 +25,7 @@ option(OPENMW_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries. 
 
 # Apps and tools
 option(BUILD_OPENMW             "Build OpenMW" ON)
-option(BUILD_OPENMW_SERVER      "Build the experimental OpenMW-Nox headless server" OFF)
+option(BUILD_OPENMW_SERVER      "Build the experimental headless server and enable networking in OpenMW" OFF)
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
 option(BUILD_MWINIIMPORTER      "Build MWiniImporter" ON)
@@ -698,10 +698,6 @@ add_subdirectory (components)
 # Apps and tools
 add_subdirectory(apps/luau-spec-export)
 
-if (BUILD_OPENMW OR BUILD_OPENMW_TESTS)
-    add_subdirectory( apps/openmw )
-endif()
-
 if (BUILD_OPENMW_SERVER)
     include(CTest)
     block(SCOPE_FOR VARIABLES)
@@ -718,6 +714,10 @@ if (BUILD_OPENMW_SERVER)
     endif()
     add_subdirectory(components/network)
     add_subdirectory(apps/openmw_server)
+endif()
+
+if (BUILD_OPENMW OR BUILD_OPENMW_TESTS)
+    add_subdirectory( apps/openmw )
 endif()
 
 if (BUILD_BSATOOL)
