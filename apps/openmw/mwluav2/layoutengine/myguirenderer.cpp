@@ -1,0 +1,313 @@
+#include "myguirenderer.hpp"
+
+#include "../objects/widget.hpp"
+#include "../services/fontservice.hpp"
+
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <utility>
+
+#include <MyGUI_EditBox.h>
+#include <MyGUI_Gui.h>
+#include <MyGUI_IFont.h>
+#include <MyGUI_ImageBox.h>
+#include <MyGUI_InputManager.h>
+#include <MyGUI_RenderManager.h>
+#include <MyGUI_ScrollView.h>
+#include <MyGUI_TextBox.h>
+#include <MyGUI_TextIterator.h>
+
+#include <osg/Texture2D>
+
+#include <components/debug/debuglog.hpp>
+#include <components/myguiplatform/myguitexture.hpp>
+#include <components/vfs/manager.hpp>
+
+#include "../../mwbase/environment.hpp"
+#include "../../mwbase/windowmanager.hpp"
+#include "../../mwgui/videowidget.hpp"
+
+namespace LuaV2
+{
+    namespace
+    {
+        MyGUI::Colour toGuiRgb(const Misc::Color& color)
+        {
+            return { color.r(), color.g(), color.b() };
+        }
+
+        void registerWidget(WidgetNode& node)
+        {
+            node.mWidget->setUserData(&node);
+            node.mWidget->eventKeySetFocus += MyGUI::newDelegate(&node, &WidgetNode::selectionGained);
+            node.mWidget->eventKeyLostFocus += MyGUI::newDelegate(&node, &WidgetNode::selectionLost);
+        }
+
+        void updatePicking(WidgetNode& node)
+        {
+            const bool picksInput = node.picksInput();
+            node.mWidget->setNeedMouseFocus(picksInput);
+            node.mWidget->setInheritsPick(!picksInput);
+            if (!node.mSelectable && node.mWidget->getNeedKeyFocus()
+                && MyGUI::InputManager::getInstance().getKeyFocusWidget() == node.mWidget)
+                MyGUI::InputManager::getInstance().setKeyFocusWidget(nullptr);
+            node.mWidget->setNeedKeyFocus(node.mSelectable);
+        }
+
+        void applyStyle(WidgetNode& node)
+        {
+            if (node.mKind == WidgetKind::Frame)
+                node.mWidget->setWidgetStyle(
+                    node.mOverlay ? MyGUI::WidgetStyle::Overlapped : MyGUI::WidgetStyle::Child);
+            node.mWidget->setVisible(node.mVisible);
+            node.mWidget->setEnabled(node.mEnabled);
+            node.mWidget->setAlpha(node.mOpacity);
+            node.mWidget->setDepth(-node.mZIndex);
+            node.mWidget->setRotation(static_cast<float>(std::fmod(node.mRotation, 360.) * (std::numbers::pi / 180.)));
+            if (node.mKind == WidgetKind::ImageLabel)
+                node.mWidget->setColour(toGuiRgb(node.mColorTint));
+            else if (node.mKind == WidgetKind::TextBox)
+            {
+                auto* editor = node.mWidget->castType<MyGUI::EditBox>();
+                if (editor->getOnlyText().asUTF8() != node.mText)
+                    editor->setOnlyText(node.mText);
+            }
+            else if (auto* text = node.mWidget->castType<MyGUI::TextBox>(false))
+            {
+                const auto& font = getUiFont(node.mFont);
+                if (text->getFontName() != font.getResourceName())
+                    text->setFontName(node.mFont);
+                const int textSize = node.mTextSize.value_or(font.getDefaultHeight());
+                if (text->getFontHeight() != textSize)
+                    text->setFontHeight(textSize);
+                constexpr std::array horizontal{ MyGUI::Align::Left, MyGUI::Align::HCenter, MyGUI::Align::Right };
+                constexpr std::array vertical{ MyGUI::Align::Top, MyGUI::Align::VCenter, MyGUI::Align::Bottom };
+                text->setCaption(MyGUI::TextIterator::toTagsString(node.mText));
+                text->setTextAlign(horizontal[static_cast<std::size_t>(node.mTextAlignH)]
+                    | vertical[static_cast<std::size_t>(node.mTextAlignV)]);
+                if (const auto* color = std::get_if<Misc::Color>(&node.mTextColor))
+                    text->setTextColour(toGuiRgb(*color));
+                else if (const auto* rgb = std::get_if<unsigned int>(&node.mTextColor))
+                {
+                    text->setTextColour(MyGUI::Colour(static_cast<float>(*rgb >> 16) / 255.f,
+                        static_cast<float>((*rgb >> 8) & 255) / 255.f, static_cast<float>(*rgb & 255) / 255.f));
+                }
+            }
+        }
+    }
+
+    void MyGuiRenderer::clear(Nodes nodes)
+    {
+        if (!mView)
+            return;
+        if (auto* gui = MyGUI::Gui::getInstancePtr())
+            gui->destroyWidget(mView);
+        mView = nullptr;
+        for (const auto& node : nodes)
+        {
+            node->mWidget = nullptr;
+            node->mVideo = nullptr;
+            if (node->mScriptView)
+                node->mScriptView->clear();
+            node->mTiledTexture.reset();
+            node->mDisplayedImage.reset();
+        }
+    }
+
+    void MyGuiRenderer::apply(Nodes nodes, const char* layer, bool visible)
+    {
+        WidgetNode& root = *nodes.front();
+        if (!visible || (root.mChildren.empty() && !root.picksInput()))
+        {
+            if (mView)
+                mView->setVisible(false);
+            for (const auto& node : nodes)
+            {
+                if (node->mVideo && node->mPlaybackState == "Playing" && !node->mVideo->isPaused())
+                    node->mVideo->pause();
+                if (node->mWidget && node->mScriptView)
+                    node->mScriptView->update(std::nullopt);
+            }
+            return;
+        }
+        const auto size = root.mViewport;
+        if (!mView)
+        {
+            mView = MyGUI::Gui::getInstance().createWidget<MyGUI::Widget>(
+                "", MyGUI::IntCoord(0, 0, size.width, size.height), MyGUI::Align::Default, layer);
+            root.mWidget = mView;
+            registerWidget(root);
+        }
+        updatePicking(root);
+        mView->setSize(size);
+        mView->setVisible(true);
+        updateWidgets(root);
+        // MyGUI appends replacement textures to its draw batches. Restore sibling order.
+        if (std::exchange(mTextureChanged, false))
+            mView->_updateChilds(false);
+    }
+
+    void MyGuiRenderer::createWidget(WidgetNode& node, MyGUI::Widget& widget, const MyGUI::IntCoord& coord)
+    {
+        if (node.mKind == WidgetKind::TextLabel)
+            node.mWidget = widget.createWidget<MyGUI::TextBox>("NormalText", coord, MyGUI::Align::Default);
+        else if (node.mKind == WidgetKind::TextBox)
+        {
+            auto* editor = widget.createWidget<MyGUI::EditBox>("MW_TextEdit", coord, MyGUI::Align::Default);
+            editor->eventEditTextChange += MyGUI::newDelegate(&node, &WidgetNode::textChanged);
+            node.mWidget = editor;
+        }
+        else if (node.mScriptView)
+        {
+            auto* view = widget.createWidget<MyGUI::ScrollView>("MW_ScrollViewVH", coord, MyGUI::Align::Default);
+            view->setCanvasAlign(MyGUI::Align::Left | MyGUI::Align::Top);
+            node.mScriptView->attachTo(*view);
+            node.mWidget = view;
+        }
+        else if (node.mKind == WidgetKind::ImageLabel)
+            node.mWidget = widget.createWidget<MyGUI::ImageBox>("ImageBox", coord, MyGUI::Align::Default);
+        else
+            node.mWidget = widget.createWidget<MyGUI::Widget>(
+                node.mOverlay ? MyGUI::WidgetStyle::Overlapped : MyGUI::WidgetStyle::Child, "", coord,
+                MyGUI::Align::Default);
+        if (node.mKind == WidgetKind::VideoFrame)
+        {
+            node.mVideo
+                = node.mWidget->createWidget<MWGui::VideoWidget>("ImageBox", MyGUI::IntCoord(), MyGUI::Align::Default);
+            node.mVideo->setNeedMouseFocus(false);
+            node.mVideo->setNeedKeyFocus(false);
+            node.mVideo->setVFS(mVfs);
+            node.mSourceChanged = true;
+        }
+        else if (node.mKind == WidgetKind::ImageLabel)
+            node.mSourceChanged = true;
+        registerWidget(node);
+        node.mDirty = true;
+    }
+
+    void MyGuiRenderer::startVideo(WidgetNode& node)
+    {
+        node.mVideo->stop();
+        if (node.mSource.empty())
+        {
+            node.mPlaybackState = "Stopped";
+            return;
+        }
+        if (mVfs->exists(VFS::Path::Normalized(node.mSource)))
+        {
+            node.mVideo->playVideo(node.mSource);
+            if (node.mVideo->getVideoWidth() > 0)
+            {
+                node.mPlaybackState = "Playing";
+                mTextureChanged = true;
+                Log(Debug::Verbose) << "Lua API v2 UI video: " << node.mSource;
+                return;
+            }
+        }
+        node.mPlaybackState = "Failed";
+        Log(Debug::Warning) << "Lua API v2 UI could not play video: " << node.mSource;
+    }
+
+    void MyGuiRenderer::updateImage(WidgetNode& node, const MyGUI::IntCoord& coord, bool resized)
+    {
+        const bool textureChanged = std::exchange(node.mSourceChanged, false);
+        if (textureChanged)
+        {
+            auto* source = static_cast<MyGUIPlatform::OSGTexture*>(node.mImage.mTexture.get());
+            if (!source && !node.mSource.empty())
+                source = static_cast<MyGUIPlatform::OSGTexture*>(
+                    MyGUI::RenderManager::getInstance().getTexture(node.mSource));
+            auto* texture = source;
+            std::unique_ptr<MyGUIPlatform::OSGTexture> tiledTexture;
+            if (source && source->getWidth() > 0 && source->getHeight() > 0
+                && (node.mTileHorizontal || node.mTileVertical))
+            {
+                // Share the pixels with the source without changing its wrap mode.
+                osg::ref_ptr<osg::Texture2D> tiled = new osg::Texture2D(*source->getTexture());
+                if (node.mTileHorizontal)
+                    tiled->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
+                if (node.mTileVertical)
+                    tiled->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
+                tiledTexture = std::make_unique<MyGUIPlatform::OSGTexture>(tiled, source->getInjectState());
+                texture = tiledTexture.get();
+            }
+            node.mWidget->setRenderItemTexture(texture);
+            node.mTiledTexture = std::move(tiledTexture);
+            node.mDisplayedImage = node.mImage.mTexture;
+            mTextureChanged = true;
+        }
+        if (textureChanged || (resized && node.mTiledTexture))
+        {
+            float u = 1.f;
+            float v = 1.f;
+            if (node.mTiledTexture && node.mTileHorizontal)
+                u = static_cast<float>(coord.width) / node.mTiledTexture->getWidth();
+            if (node.mTiledTexture && node.mTileVertical)
+                v = static_cast<float>(coord.height) / node.mTiledTexture->getHeight();
+            node.mWidget->getSubWidgetMain()->_setUVSet(
+                node.mImage.mFlipY ? MyGUI::FloatRect(0.f, v, u, 0.f) : MyGUI::FloatRect(0.f, 0.f, u, v));
+        }
+    }
+
+    void MyGuiRenderer::updateVideo(WidgetNode& node)
+    {
+        if (std::exchange(node.mSourceChanged, false))
+            startVideo(node);
+        if (node.mPlaybackState != "Playing")
+            return;
+        if (node.mVideo->update())
+            node.mVideo->commitFrame();
+        else if (node.mLooped)
+            startVideo(node);
+        else
+        {
+            node.mVideo->stop();
+            node.mPlaybackState = "Ended";
+        }
+        if (node.mPlaybackState == "Playing")
+            node.mVideo->autoResize(false);
+    }
+
+    void MyGuiRenderer::updateWidgets(WidgetNode& parent)
+    {
+        const auto size = parent.mWidget->getSize();
+        const auto layout = parent.layoutChildren({ size.width, size.height });
+        std::size_t visibleIndex = 0;
+        for (WidgetNode* child : parent.mChildren)
+        {
+            WidgetNode& node = *child;
+            const auto bounds = layout.bounds(node, visibleIndex);
+            if (node.mVisible)
+                ++visibleIndex;
+            const MyGUI::IntCoord coord(bounds.mLeft, bounds.mTop, bounds.mWidth, bounds.mHeight);
+            if (!node.mWidget)
+                createWidget(node, *parent.mWidget, coord);
+            updatePicking(node);
+            const bool resized = node.mWidget->getSize() != coord.size();
+            if (node.mWidget->getCoord() != coord)
+                node.mWidget->setCoord(coord);
+            if (node.mDirty)
+            {
+                applyStyle(node);
+                node.mDirty = false;
+            }
+            if (node.mKind == WidgetKind::ImageLabel)
+                updateImage(node, coord, resized);
+            if (node.mVideo)
+            {
+                if (node.mVideo->isPaused() && node.mPlaybackState == "Playing")
+                    node.mVideo->resume();
+                updateVideo(node);
+                node.mVideo->setVisible(node.mPlaybackState == "Playing");
+            }
+            if (std::exchange(node.mFocusRequested, false) && node.mSelectable && node.mWidget->getInheritedVisible()
+                && node.mWidget->getInheritedEnabled())
+                MWBase::Environment::get().getWindowManager()->setKeyFocusWidget(node.mWidget);
+            if (node.mScriptView)
+                node.mScriptView->update(node.mWidget->getInheritedVisible() ? node.mScriptPage : std::nullopt);
+            updateWidgets(node);
+        }
+    }
+
+}

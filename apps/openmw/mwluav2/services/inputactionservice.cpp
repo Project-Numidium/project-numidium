@@ -1,0 +1,279 @@
+#include "inputactionservice.hpp"
+
+#include "../bindingcontext.hpp"
+
+#include "../../mwbase/environment.hpp"
+#include "../../mwinput/actions.hpp"
+#include <MyGUI_LanguageManager.h>
+#include <algorithm>
+#include <utility>
+
+namespace LuaV2
+{
+    using namespace LuaUtil::Binding;
+    using Screen = UiRuntime::Screen;
+
+    namespace
+    {
+        void cacheBindings(BindingContext& context);
+        int getBindableActions(lua_State* state);
+        int getBinding(lua_State* state);
+        int cancelRebinding(lua_State* callback);
+        int beginRebind(lua_State* state);
+        int resetBindings(lua_State* state);
+        int saveBindings(lua_State*);
+    }
+
+    void registerInputActionService(lua_State* lua, const std::shared_ptr<Screen>& screen)
+    {
+        lua_newtable(lua);
+        setFunction<getBindableActions>(lua, "GetBindableActions");
+        setFunction<getBinding>(lua, "GetBinding");
+        auto& context = getBindingContext(*screen);
+        cacheBindings(context);
+        context.mBindingChanged = std::make_shared<Signal>();
+        pushUserdata(lua, signalType, SignalHandle{ screen, context.mBindingChanged });
+        lua_setfield(lua, -2, "BindingChanged");
+        if (context.mMenu)
+        {
+            pushUserdata(lua, screenType, screen);
+            setFunction<beginRebind>(lua, "BeginRebind", 1);
+            setFunction<resetBindings>(lua, "ResetBindings");
+            setFunction<saveBindings>(lua, "SaveBindings");
+        }
+        lua_setreadonly(lua, -1, true);
+        lua_setfield(lua, -2, "InputActionService");
+    }
+
+    namespace
+    {
+        const char* bindingSetName(bool keyboard)
+        {
+            return keyboard ? "KeyboardMouse" : "Controller";
+        }
+
+        constexpr auto actionNames = [] {
+            std::array<std::string_view, MWInput::A_Last> names{};
+            names[MWInput::A_GameMenu] = "GameMenu";
+            names[MWInput::A_Screenshot] = "Screenshot";
+            names[MWInput::A_Inventory] = "Inventory";
+            names[MWInput::A_Console] = "Console";
+            names[MWInput::A_MoveLeft] = "MoveLeft";
+            names[MWInput::A_MoveRight] = "MoveRight";
+            names[MWInput::A_MoveForward] = "MoveForward";
+            names[MWInput::A_MoveBackward] = "MoveBackward";
+            names[MWInput::A_Activate] = "Activate";
+            names[MWInput::A_Use] = "Use";
+            names[MWInput::A_Jump] = "Jump";
+            names[MWInput::A_AutoMove] = "AutoMove";
+            names[MWInput::A_Rest] = "Rest";
+            names[MWInput::A_Journal] = "Journal";
+            names[MWInput::A_Run] = "Run";
+            names[MWInput::A_CycleSpellLeft] = "CycleSpellLeft";
+            names[MWInput::A_CycleSpellRight] = "CycleSpellRight";
+            names[MWInput::A_CycleWeaponLeft] = "CycleWeaponLeft";
+            names[MWInput::A_CycleWeaponRight] = "CycleWeaponRight";
+            names[MWInput::A_AlwaysRun] = "AlwaysRun";
+            names[MWInput::A_Sneak] = "Sneak";
+            names[MWInput::A_QuickSave] = "QuickSave";
+            names[MWInput::A_QuickLoad] = "QuickLoad";
+            names[MWInput::A_QuickMenu] = "QuickMenu";
+            names[MWInput::A_ToggleWeapon] = "ToggleWeapon";
+            names[MWInput::A_ToggleSpell] = "ToggleSpell";
+            names[MWInput::A_TogglePOV] = "TogglePOV";
+            names[MWInput::A_QuickKey1] = "QuickKey1";
+            names[MWInput::A_QuickKey2] = "QuickKey2";
+            names[MWInput::A_QuickKey3] = "QuickKey3";
+            names[MWInput::A_QuickKey4] = "QuickKey4";
+            names[MWInput::A_QuickKey5] = "QuickKey5";
+            names[MWInput::A_QuickKey6] = "QuickKey6";
+            names[MWInput::A_QuickKey7] = "QuickKey7";
+            names[MWInput::A_QuickKey8] = "QuickKey8";
+            names[MWInput::A_QuickKey9] = "QuickKey9";
+            names[MWInput::A_QuickKey10] = "QuickKey10";
+            names[MWInput::A_QuickKeysMenu] = "QuickKeysMenu";
+            names[MWInput::A_ToggleHUD] = "ToggleHUD";
+            names[MWInput::A_ToggleDebug] = "ToggleDebug";
+            names[MWInput::A_LookUpDown] = "LookUpDown";
+            names[MWInput::A_LookLeftRight] = "LookLeftRight";
+            names[MWInput::A_MoveForwardBackward] = "MoveForwardBackward";
+            names[MWInput::A_MoveLeftRight] = "MoveLeftRight";
+            names[MWInput::A_ZoomIn] = "ZoomIn";
+            names[MWInput::A_ZoomOut] = "ZoomOut";
+            names[MWInput::A_TogglePostProcessorHUD] = "TogglePostProcessorHUD";
+            return names;
+        }();
+
+        const std::initializer_list<int>& bindableActions(MWBase::InputManager& input, bool keyboard)
+        {
+            return keyboard ? input.getActionKeySorting() : input.getActionControllerSorting();
+        }
+
+        bool readBindingSet(lua_State* lua, int index)
+        {
+            const auto value = checkString(lua, index);
+            if (value == "KeyboardMouse")
+                return true;
+            if (value == "Controller")
+                return false;
+            throw std::runtime_error("Expected KeyboardMouse or Controller binding set");
+        }
+
+        int readBindableAction(lua_State* lua, bool keyboard, MWBase::InputManager& input)
+        {
+            const auto id = checkString(lua, 2);
+            const auto& actions = bindableActions(input, keyboard);
+            const auto found = std::ranges::find_if(actions, [&](int action) { return actionNames[action] == id; });
+            if (found == actions.end())
+                throw std::runtime_error(
+                    std::format("Action '{}' is unavailable for {}", id, bindingSetName(keyboard)));
+            return *found;
+        }
+
+        std::string translatedInputLabel(std::string_view label)
+        {
+            return MyGUI::LanguageManager::getInstance().replaceTags(MyGUI::UString(label)).asUTF8();
+        }
+
+        void cacheBindings(BindingContext& context)
+        {
+            auto& input = *MWBase::Environment::get().getInputManager();
+            context.mBindingRevision = input.getBindingRevision();
+            for (const bool keyboard : { true, false })
+                for (const int action : bindableActions(input, keyboard))
+                    context.mBindings.emplace(std::pair{ action, keyboard }, input.getActionBinding(action, keyboard));
+        }
+
+        int getBindableActions(lua_State* state)
+        {
+            auto& input = *MWBase::Environment::get().getInputManager();
+            const auto& actions = bindableActions(input, readBindingSet(state, 2));
+            lua_createtable(state, static_cast<int>(actions.size()), 0);
+            int index = 0;
+            for (const int action : actions)
+            {
+                const auto description = input.getActionDescription(action);
+                if (description.empty())
+                    continue;
+                lua_createtable(state, 0, 2);
+                pushString(state, actionNames[action]);
+                lua_setfield(state, -2, "Id");
+                pushString(state, translatedInputLabel(description));
+                lua_setfield(state, -2, "DisplayName");
+                lua_setreadonly(state, -1, true);
+                lua_rawseti(state, -2, ++index);
+            }
+            lua_setreadonly(state, -1, true);
+            return 1;
+        }
+
+        int getBinding(lua_State* state)
+        {
+            auto& input = *MWBase::Environment::get().getInputManager();
+            const bool keyboard = readBindingSet(state, 3);
+            const auto binding = input.getActionBinding(readBindableAction(state, keyboard, input), keyboard);
+            if (!binding)
+            {
+                lua_pushnil(state);
+                return 1;
+            }
+            lua_createtable(state, 0, 3);
+            pushString(state, binding->mKind);
+            lua_setfield(state, -2, "Kind");
+            lua_pushinteger(state, binding->mCode);
+            lua_setfield(state, -2, "Code");
+            pushString(state,
+                binding->mKind == "MouseButton" ? translatedInputLabel(binding->mDisplayName) : binding->mDisplayName);
+            lua_setfield(state, -2, "DisplayName");
+            lua_setreadonly(state, -1, true);
+            return 1;
+        }
+
+        int cancelRebinding(lua_State* callback)
+        {
+            const auto& screen = handle<std::shared_ptr<Screen>>(callback, lua_upvalueindex(1), screenType);
+            auto& session = getBindingContext(*screen);
+            if (session.mRebindSerial == lua_tointeger(callback, lua_upvalueindex(2)))
+                session.cancelRebind();
+            return 0;
+        }
+
+        int beginRebind(lua_State* state)
+        {
+            const auto& screen = handle<std::shared_ptr<Screen>>(state, lua_upvalueindex(1), screenType);
+            auto& script = getBindingContext(*screen);
+            if (script.mRebindResult)
+                throw std::runtime_error("An input rebind is already in progress");
+            auto& input = *MWBase::Environment::get().getInputManager();
+            const bool keyboard = readBindingSet(state, 3);
+            const int action = readBindableAction(state, keyboard, input);
+            script.mRebindResult = input.beginRebind(action, keyboard);
+            script.mRebindSignal = std::make_shared<Signal>();
+            lua_createtable(state, 0, 2);
+            pushUserdata(state, signalType, SignalHandle{ screen, script.mRebindSignal });
+            lua_setfield(state, -2, "Finished");
+            lua_pushvalue(state, lua_upvalueindex(1));
+            lua_pushinteger(state, ++script.mRebindSerial);
+            setFunction<cancelRebinding>(state, "Cancel", 2);
+            lua_setreadonly(state, -1, true);
+            return 1;
+        }
+
+        int resetBindings(lua_State* state)
+        {
+            auto& input = *MWBase::Environment::get().getInputManager();
+            if (input.isRebinding())
+                throw std::runtime_error("Finish or cancel the active input rebind first");
+            if (readBindingSet(state, 2))
+                input.resetToDefaultKeyBindings();
+            else
+                input.resetToDefaultControllerBindings();
+            return 0;
+        }
+
+        int saveBindings(lua_State*)
+        {
+            MWBase::Environment::get().getInputManager()->saveBindings();
+            return 0;
+        }
+    }
+
+    void BindingContext::cancelRebind()
+    {
+        if (mRebindResult && *mRebindResult == MWBase::RebindResult::Pending)
+            MWBase::Environment::get().getInputManager()->cancelRebind();
+    }
+
+    void BindingContext::dispatchBindingChanges(lua_State* lua)
+    {
+        if (mBindingChanged && mBindingChanged->connected())
+        {
+            auto& input = *MWBase::Environment::get().getInputManager();
+            const auto revision = input.getBindingRevision();
+            if (revision != mBindingRevision)
+            {
+                mBindingRevision = revision;
+                std::vector<BindingChange> changes;
+                for (const bool keyboard : { true, false })
+                    for (const int action : bindableActions(input, keyboard))
+                    {
+                        auto value = input.getActionBinding(action, keyboard);
+                        auto& cached = mBindings[{ action, keyboard }];
+                        if (cached != value)
+                        {
+                            cached = std::move(value);
+                            changes.push_back({ actionNames[action], keyboard });
+                        }
+                    }
+                for (const auto& change : changes)
+                    mBindingChanged->emit(lua, change);
+            }
+        }
+        if (!mRebindResult || *mRebindResult == MWBase::RebindResult::Pending)
+            return;
+        auto result = std::exchange(mRebindResult, {});
+        auto signal = std::exchange(mRebindSignal, {});
+        signal->emit(lua, *result);
+        signal->close();
+    }
+}

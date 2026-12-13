@@ -129,10 +129,14 @@ namespace Gui
 
         std::string ext = image.substr(extpos);
 
-        mImageNormal = imageNoExt + "_idle" + ext;
-        mImageHighlighted = imageNoExt + "_over" + ext;
-        mImagePushed = imageNoExt + "_pressed" + ext;
+        setImages(imageNoExt + "_idle" + ext, imageNoExt + "_over" + ext, imageNoExt + "_pressed" + ext);
+    }
 
+    void ImageButton::setImages(std::string_view normal, std::string_view highlighted, std::string_view pressed)
+    {
+        mImageNormal = normal;
+        mImageHighlighted = highlighted;
+        mImagePushed = pressed;
         updateImage();
     }
 

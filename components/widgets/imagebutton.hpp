@@ -23,6 +23,7 @@ namespace Gui
         /// Set mImageNormal, mImageHighlighted and mImagePushed based on file convention (image_idle.ext,
         /// image_over.ext and image_pressed.ext)
         void setImage(const std::string& image);
+        void setImages(std::string_view normal, std::string_view highlighted, std::string_view pressed);
 
         void setTextureRect(MyGUI::IntCoord coord);
 

@@ -5,9 +5,18 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/vfs/manager.hpp>
+#include <components/vfs/recursivedirectoryiterator.hpp>
 
 namespace L10n
 {
+    std::vector<std::string> Manager::getAvailableLocales() const
+    {
+        std::set<std::string, std::less<>> locales;
+        for (const auto& path : mVFS->getRecursiveDirectoryIterator(VFS::Path::NormalizedView("l10n/")))
+            if (path.extension() == "yaml" && path.stem() != "gmst")
+                locales.emplace(path.stem());
+        return { locales.begin(), locales.end() };
+    }
 
     void Manager::setPreferredLocales(const std::vector<std::string>& langs, bool gmstHasPriority)
     {

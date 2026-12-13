@@ -1,0 +1,48 @@
+#ifndef OPENMW_MWLUAV2_LAYOUTENGINE_MYGUIRENDERER_HPP
+#define OPENMW_MWLUAV2_LAYOUTENGINE_MYGUIRENDERER_HPP
+
+#include <memory>
+#include <span>
+
+#include <MyGUI_Types.h>
+
+namespace MyGUI
+{
+    class Widget;
+}
+
+namespace VFS
+{
+    class Manager;
+}
+
+namespace LuaV2
+{
+    struct WidgetNode;
+
+    class MyGuiRenderer
+    {
+    public:
+        explicit MyGuiRenderer(const VFS::Manager* vfs)
+            : mVfs(vfs)
+        {
+        }
+
+        using Nodes = std::span<const std::shared_ptr<WidgetNode>>;
+        void clear(Nodes nodes);
+        void apply(Nodes nodes, const char* layer, bool visible);
+
+    private:
+        void updateWidgets(WidgetNode& parent);
+        void createWidget(WidgetNode& node, MyGUI::Widget& parent, const MyGUI::IntCoord& coord);
+        void startVideo(WidgetNode& node);
+        void updateImage(WidgetNode& node, const MyGUI::IntCoord& coord, bool resized);
+        void updateVideo(WidgetNode& node);
+
+        const VFS::Manager* mVfs;
+        MyGUI::Widget* mView = nullptr;
+        bool mTextureChanged = false;
+    };
+}
+
+#endif
