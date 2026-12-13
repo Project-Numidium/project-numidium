@@ -696,6 +696,8 @@ endif()
 add_subdirectory (components)
 
 # Apps and tools
+add_subdirectory(apps/luau-spec-export)
+
 if (BUILD_OPENMW OR BUILD_OPENMW_TESTS)
     add_subdirectory( apps/openmw )
 endif()
