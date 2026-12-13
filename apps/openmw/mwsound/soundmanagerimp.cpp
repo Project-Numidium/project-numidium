@@ -37,7 +37,6 @@
 
 #include "../mwrender/animation.hpp"
 
-#include "constants.hpp"
 #include "ffmpegdecoder.hpp"
 #include "headcache.hpp"
 #include "openaloutput.hpp"
@@ -1236,15 +1235,6 @@ namespace MWSound
             return;
 
         MWBase::StateManager::State state = MWBase::Environment::get().getStateManager()->getState();
-        bool isMainMenu = MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_MainMenu)
-            && state == MWBase::StateManager::State_NoGame;
-
-        if (isMainMenu && !isMusicPlaying())
-        {
-            if (mVFS->exists(MWSound::titleMusic))
-                streamMusic(MWSound::titleMusic, MWSound::MusicType::Normal);
-        }
-
         updateSounds(duration);
         if (state != MWBase::StateManager::State_NoGame)
         {

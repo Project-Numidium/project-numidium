@@ -50,9 +50,9 @@ namespace MWGui
         if (!texture)
             return;
 
-        mTexture = std::make_unique<MyGUIPlatform::OSGTexture>(texture);
-
-        setRenderItemTexture(mTexture.get());
+        auto nextTexture = std::make_unique<MyGUIPlatform::OSGTexture>(texture);
+        setRenderItemTexture(nextTexture.get());
+        mTexture = std::move(nextTexture);
         // Both the widget and the video frame are Y-down, so this UV is not inverted
         getSubWidgetMain()->_setUVSet(MyGUI::FloatRect(0.f, 0.f, 1.f, 1.f));
     }

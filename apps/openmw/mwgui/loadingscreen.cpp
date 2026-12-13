@@ -1,6 +1,6 @@
 #include "loadingscreen.hpp"
 
-#include <array>
+#include <algorithm>
 #include <atomic>
 #include <limits>
 
@@ -8,100 +8,51 @@
 
 #include <osg/Texture2D>
 
-#include <MyGUI_Gui.h>
-#include <MyGUI_ScrollBar.h>
-#include <MyGUI_TextBox.h>
-#include <MyGUI_UString.h>
+#include <MyGUI_LanguageManager.h>
 
 #include <components/debug/debuglog.hpp>
-#include <components/misc/pathhelpers.hpp>
-#include <components/misc/rng.hpp>
 #include <components/myguiplatform/myguirendermanager.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
-#include <components/vfs/manager.hpp>
-#include <components/vfs/recursivedirectoryiterator.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 
-#include "backgroundimage.hpp"
+#include "../mwluav2/loadingview.hpp"
 
 namespace MWGui
 {
 
-    LoadingScreen::LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer)
-        : WindowBase("openmw_loading_screen.layout")
-        , mResourceSystem(resourceSystem)
+    LoadingScreen::LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer,
+        const std::filesystem::path& resourcePath)
+        : mResourceSystem(resourceSystem)
         , mViewer(viewer)
         , mTargetFrameRate(120.0)
-        , mLastWallpaperChangeTime(0.0)
         , mLastRenderTime(0.0)
         , mLoadingOnTime(0.0)
         , mImportantLabel(false)
         , mNestedLoadingCount(0)
         , mProgress(0)
         , mShowWallpaper(true)
+        , mResourcePath(resourcePath)
     {
-        getWidget(mLoadingText, "LoadingText");
-        getWidget(mProgressBar, "ProgressBar");
-        getWidget(mLoadingBox, "LoadingBox");
-        getWidget(mSceneImage, "Scene");
-        getWidget(mSplashImage, "Splash");
-
-        mProgressBar->setScrollViewPage(1);
-
-        findSplashScreens();
         addFrameCopyCallbacks();
     }
 
-    LoadingScreen::~LoadingScreen() {}
-
-    void LoadingScreen::findSplashScreens()
+    LoadingScreen::~LoadingScreen()
     {
-        auto isSupportedExtension = [](const std::string_view& ext) {
-            static const std::array<std::string, 7> supportedExtensions{ { "tga", "dds", "ktx", "png", "bmp", "jpeg",
-                "jpg" } };
-            return !ext.empty()
-                && std::find(supportedExtensions.begin(), supportedExtensions.end(), ext) != supportedExtensions.end();
-        };
-
-        constexpr VFS::Path::NormalizedView splash("splash/");
-        for (const auto& name : mResourceSystem->getVFS()->getRecursiveDirectoryIterator(splash))
-        {
-            if (isSupportedExtension(Misc::getFileExtension(name)))
-                mSplashScreens.push_back(name);
-        }
-        if (mSplashScreens.empty())
-            Log(Debug::Warning) << "Warning: no splash screens found!";
+        auto* camera = MyGUIPlatform::RenderManager::getInstance().getCamera();
+        camera->removePreDrawCallback(mCopyBeforeGui);
+        camera->removePostDrawCallback(mCopyAfterGui);
     }
 
     void LoadingScreen::setLabel(const std::string& label, bool important)
     {
         mImportantLabel = important;
-
-        mLoadingText->setCaptionWithReplacing(label);
-        int padding = mLoadingBox->getWidth() - mLoadingText->getWidth();
-        MyGUI::IntSize size(mLoadingText->getTextSize().width + padding, mLoadingBox->getHeight());
-        size.width = std::max(300, size.width);
-        mLoadingBox->setSize(size);
-
-        if (MWBase::Environment::get().getWindowManager()->getMessagesCount() > 0)
-            mLoadingBox->setPosition(mMainWidget->getWidth() / 2 - mLoadingBox->getWidth() / 2,
-                mMainWidget->getHeight() / 2 - mLoadingBox->getHeight() / 2);
-        else
-            mLoadingBox->setPosition(mMainWidget->getWidth() / 2 - mLoadingBox->getWidth() / 2,
-                mMainWidget->getHeight() - mLoadingBox->getHeight() - 8);
-    }
-
-    void LoadingScreen::setVisible(bool visible)
-    {
-        WindowBase::setVisible(visible);
-        mSplashImage->setVisible(visible);
-        mSceneImage->setVisible(visible);
+        mLabel = MyGUI::LanguageManager::getInstance().replaceTags(label).asUTF8();
     }
 
     double LoadingScreen::getTargetFrameRate() const
@@ -147,7 +98,7 @@ namespace MWGui
         texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
         texture->setInternalFormat(GL_RGB);
         texture->setResizeNonPowerOfTwoHint(false);
-        mGuiTexture = std::make_unique<MyGUIPlatform::OSGTexture>(texture);
+        mGuiTexture = std::make_shared<MyGUIPlatform::OSGTexture>(texture);
 
         osg::Camera* guiCamera = MyGUIPlatform::RenderManager::getInstance().getCamera();
         mCopyBeforeGui = new CopyFramebufferToTextureCallback(texture);
@@ -165,7 +116,7 @@ namespace MWGui
     void LoadingScreen::loadingOn()
     {
         // Early-out if already on
-        if (mNestedLoadingCount++ > 0 && mMainWidget->getVisible())
+        if (mNestedLoadingCount++ > 0)
             return;
 
         mLoadingOnTime = mTimer.time_m();
@@ -181,15 +132,7 @@ namespace MWGui
             mOldIcoMax = ico->getMaximumNumOfObjectsToCompilePerFrame();
         }
 
-        setVisible(true);
-
         mShowWallpaper = MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame;
-
-        if (mShowWallpaper)
-        {
-            changeWallpaper();
-        }
-
         MWBase::Environment::get().getWindowManager()->pushGuiMode(mShowWallpaper ? GM_LoadingWallpaper : GM_Loading);
     }
 
@@ -204,7 +147,7 @@ namespace MWGui
             // we may still want to show the label if the caller requested it
             if (mImportantLabel)
             {
-                MWBase::Environment::get().getWindowManager()->messageBox(mLoadingText->getCaption());
+                MWBase::Environment::get().getWindowManager()->messageBox(mLabel);
                 mImportantLabel = false;
             }
         }
@@ -214,7 +157,18 @@ namespace MWGui
         mViewer->getSceneData()->setComputeBoundingSphereCallback(nullptr);
         mViewer->getSceneData()->dirtyBound();
 
-        setVisible(false);
+        if (mView)
+        {
+            try
+            {
+                mView->hide();
+            }
+            catch (const std::exception& error)
+            {
+                handleViewError(error);
+            }
+        }
+        mLabel.clear();
 
         if (osgUtil::IncrementalCompileOperation* ico = mViewer->getIncrementalCompileOperation())
         {
@@ -226,71 +180,39 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_LoadingWallpaper);
     }
 
-    void LoadingScreen::changeWallpaper()
-    {
-        if (!mSplashScreens.empty())
-        {
-            std::string const& randomSplash = mSplashScreens.at(Misc::Rng::rollDice(mSplashScreens.size()));
-
-            // TODO: add option (filename pattern?) to use image aspect ratio instead of 4:3
-            // we can't do this by default, because the Morrowind splash screens are 1024x1024, but should be displayed
-            // as 4:3
-            mSplashImage->setVisible(true);
-            mSplashImage->setBackgroundImage(randomSplash, true, Settings::gui().mStretchMenuBackground);
-        }
-        mSceneImage->setBackgroundImage({});
-        mSceneImage->setVisible(false);
-    }
-
     void LoadingScreen::setProgressRange(size_t range)
     {
-        mProgressBar->setScrollRange(range + 1);
-        mProgressBar->setScrollPosition(0);
-        mProgressBar->setTrackSize(0);
+        mRange = range;
         mProgress = 0;
     }
 
     void LoadingScreen::setProgress(size_t value)
     {
-        // skip expensive update if there isn't enough visible progress
-        if (mProgressBar->getWidth() <= 0
-            || value - mProgress < mProgressBar->getScrollRange() / mProgressBar->getWidth())
-            return;
-        value = std::min(value, mProgressBar->getScrollRange() - 1);
-        mProgress = value;
-        mProgressBar->setScrollPosition(0);
-        mProgressBar->setTrackSize(
-            static_cast<int>(value / (float)(mProgressBar->getScrollRange()) * mProgressBar->getLineSize()));
+        mProgress = std::min(value, mRange);
         draw();
     }
 
     void LoadingScreen::increaseProgress(size_t increase)
     {
-        mProgressBar->setScrollPosition(0);
-        size_t value = mProgress + increase;
-        value = std::min(value, mProgressBar->getScrollRange() - 1);
-        mProgress = value;
-        mProgressBar->setTrackSize(
-            static_cast<int>(value / (float)(mProgressBar->getScrollRange()) * mProgressBar->getLineSize()));
-        draw();
+        setProgress(mProgress + std::min(increase, mRange - mProgress));
     }
 
     bool LoadingScreen::needToDrawLoadingScreen()
     {
-        if (mTimer.time_m() <= mLastRenderTime + (1.0 / getTargetFrameRate()) * 1000.0)
+        if (mNestedLoadingCount == 0 || mTimer.time_m() <= mLastRenderTime + (1.0 / getTargetFrameRate()) * 1000.0)
             return false;
 
         // the minimal delay before a loading screen shows
         constexpr float initialDelay = 0.05f;
 
-        bool alreadyShown = (mLastRenderTime > mLoadingOnTime);
+        bool alreadyShown = (mLastRenderTime >= mLoadingOnTime);
         double diff = (mTimer.time_m() - mLoadingOnTime);
 
         if (!alreadyShown)
         {
             // bump the delay by the current progress - i.e. if during the initial delay the loading
             // has almost finished, no point showing the loading screen now
-            diff -= mProgress / static_cast<float>(mProgressBar->getScrollRange()) * 100.f;
+            diff -= mProgress / static_cast<double>(std::max<size_t>(1, mRange)) * 100.f;
         }
 
         if (!mShowWallpaper && diff < initialDelay * 1000)
@@ -298,7 +220,7 @@ namespace MWGui
         return true;
     }
 
-    void LoadingScreen::showFrameCopy()
+    void LoadingScreen::requestFrameCopy()
     {
         // Copy the current framebuffer onto a texture and display that texture as the background image
         // Note, we could also set the camera to disable clearing and have the background image transparent,
@@ -309,13 +231,32 @@ namespace MWGui
         if (mCopiedFrame != frame - 1)
             mCopyBeforeGui->request(frame);
 
-        mSplashImage->setBackgroundImage({});
-        mSplashImage->setVisible(false);
+    }
 
-        mSceneImage->setRenderItemTexture(mGuiTexture.get());
-        // The widget is Y-down, the RTT image is Y-up, so this UV is inverted
-        mSceneImage->getSubWidgetMain()->_setUVSet(MyGUI::FloatRect(0.f, 1.f, 1.f, 0.f));
-        mSceneImage->setVisible(true);
+    void LoadingScreen::handleViewError(const std::exception& error)
+    {
+        Log(Debug::Error) << "Luau loading screen: " << error.what();
+        mView.reset();
+        mViewFailed = true;
+    }
+
+    void LoadingScreen::updateView(double elapsed)
+    {
+        if (mViewFailed)
+            return;
+        try
+        {
+            if (!mView)
+                mView = std::make_unique<LuaV2::LoadingView>(*mResourceSystem->getVFS(), mResourcePath);
+            const auto& windows = *MWBase::Environment::get().getWindowManager();
+            const double progress = mProgress / static_cast<double>(std::max<size_t>(1, mRange));
+            mView->draw(mLabel, progress, elapsed, windows.getMessagesCount() > 0, Settings::gui().mStretchMenuBackground,
+                mShowWallpaper ? nullptr : mGuiTexture);
+        }
+        catch (const std::exception& error)
+        {
+            handleViewError(error);
+        }
     }
 
     void LoadingScreen::copyNextFrame()
@@ -329,16 +270,10 @@ namespace MWGui
         if (!needToDrawLoadingScreen())
             return;
 
-        if (mShowWallpaper && mTimer.time_m() > mLastWallpaperChangeTime + 5000 * 1)
-        {
-            mLastWallpaperChangeTime = mTimer.time_m();
-            changeWallpaper();
-        }
-
         if (!mShowWallpaper && mLastRenderTime < mLoadingOnTime)
-        {
-            showFrameCopy();
-        }
+            requestFrameCopy();
+
+        updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
 
         MWBase::Environment::get().getInputManager()->update(0, true, true);
 

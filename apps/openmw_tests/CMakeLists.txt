@@ -17,10 +17,11 @@ file(GLOB UNITTEST_SRC_FILES
     mwdialogue/testkeywordsearch.cpp
 
     mwgui/tooltips.cpp
-    mwgui/weightedsearch.cpp
 
     mwlua/testobjectcache.cpp
     mwlua/testmwscriptbindings.cpp
+
+    mwluav2/testlayout.cpp
 
     mwscript/testscripts.cpp
 

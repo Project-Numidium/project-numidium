@@ -241,8 +241,9 @@ namespace MWGui
             index = std::clamp<std::ptrdiff_t>(index, 0, keyFocusList.size() - 1);
 
         MyGUI::Widget* next = keyFocusList[index];
-        int vertdiff = next->getTop() - focus->getTop();
-        int horizdiff = next->getLeft() - focus->getLeft();
+        const auto delta = next->getAbsolutePosition() - focus->getAbsolutePosition();
+        const int vertdiff = delta.top;
+        const int horizdiff = delta.left;
         bool isVertical = std::abs(vertdiff) > std::abs(horizdiff);
         if (direction == D_Right && (horizdiff <= 0 || isVertical))
             return false;

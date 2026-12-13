@@ -310,6 +310,8 @@ namespace MWInput
                 else
                     winMgr->exitCurrentGuiMode();
                 return true;
+            case SDL_CONTROLLER_BUTTON_START:
+                return winMgr->isMenuOverlayOpen();
             case SDL_CONTROLLER_BUTTON_X:
                 key = MyGUI::KeyCode::Semicolon;
                 break;

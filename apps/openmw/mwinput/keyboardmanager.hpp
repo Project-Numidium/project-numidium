@@ -2,6 +2,7 @@
 #define MWINPUT_MWKEYBOARDMANAGER_H
 
 #include <components/sdlutil/events.hpp>
+#include <set>
 
 namespace MWInput
 {
@@ -20,6 +21,8 @@ namespace MWInput
 
     private:
         BindingsManager* mBindingsManager;
+        std::set<SDL_Scancode> mCapturedKeys;
+        bool mSuppressTextInput = false;
     };
 }
 #endif

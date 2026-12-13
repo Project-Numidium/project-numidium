@@ -8,6 +8,8 @@
 
 #include <components/sdlutil/events.hpp>
 
+#include "../mwbase/inputmanager.hpp"
+
 namespace MWInput
 {
     class BindingsListener;
@@ -26,8 +28,13 @@ namespace MWInput
         const std::initializer_list<int>& getActionKeySorting();
         const std::initializer_list<int>& getActionControllerSorting();
 
-        void enableDetectingBindingMode(int action, bool keyboard);
         bool isDetectingBindingState() const;
+        std::optional<MWBase::ActionBinding> getActionBinding(int action, bool keyboard) const;
+        std::shared_ptr<MWBase::RebindResult> beginRebind(int action, bool keyboard);
+        bool isRebinding() const { return mRebind != nullptr; }
+        void cancelRebind();
+        void finishBinding(bool applied);
+        std::size_t getBindingRevision() const { return mBindingRevision; }
 
         void loadKeyDefaults(bool force = false);
         void loadControllerDefaults(bool force = false);
@@ -74,6 +81,8 @@ namespace MWInput
         std::unique_ptr<BindingsListener> mListener;
 
         std::filesystem::path mUserFile;
+        std::shared_ptr<MWBase::RebindResult> mRebind;
+        std::size_t mBindingRevision = 0;
 
         bool mDragDrop;
     };

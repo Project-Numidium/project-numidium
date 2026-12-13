@@ -35,13 +35,13 @@ add_openmw_dir (mwgui
     layout textinput widgets race class birth review windowmanagerimp console dialogue
     windowbase statswindow messagebox journalwindow charactercreation
     mapwindow windowpinnablebase tooltips scrollwindow bookwindow resourceskin
-    formatting inventorywindow container hud countdialog tradewindow settingswindow
+    formatting inventorywindow container hud countdialog tradewindow
     confirmationdialog alchemywindow referenceinterface spellwindow mainmenu quickkeysmenu
     itemselection spellbuyingwindow loadingscreen levelupdialog waitdialog spellcreationdialog
     enchantingdialog trainingwindow travelwindow exposedwindow cursor spellicons
     merchantrepair repair soulgemdialog companionwindow bookpage journalviewmodel journalbooks
     itemmodel containeritemmodel inventoryitemmodel sortfilteritemmodel itemview
-    tradeitemmodel companionitemmodel pickpocketitemmodel controllers savegamedialog
+    tradeitemmodel companionitemmodel pickpocketitemmodel controllers
     recharge mode videowidget backgroundimage itemwidget screenfader debugwindow spellmodel spellview
     draganddrop timeadvancer jailscreen itemchargeview keyboardnavigation textcolours statswatcher
     postprocessorhud settings worlditemmodel itemtransfer controllerbuttonsoverlay inventorytabsoverlay
@@ -117,6 +117,32 @@ add_openmw_dir (mwbase
     )
 
 # Main executable
+
+add_openmw_dir (mwluav2
+    bindings bindingcontext loadingview
+    )
+
+add_openmw_dir (mwluav2/services
+    contentservice cursorservice displayservice fontservice inputactionservice l10nservice menuservice
+    renderservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
+    userinput userinputservice vfsservice
+    )
+
+add_openmw_dir (mwluav2/objects
+    ui uibindings widget layoutbindings
+    )
+
+add_openmw_dir (mwluav2/datatypes
+    colors imageresource layoutvalues signal
+    )
+
+add_openmw_dir (mwluav2/enums
+    enums inputdevice layoutenums
+    )
+
+add_openmw_dir (mwluav2/layoutengine
+    layout geometry layoutnode myguirenderer
+    )
 
 add_library(openmw-lib STATIC
     ${OPENMW_FILES}

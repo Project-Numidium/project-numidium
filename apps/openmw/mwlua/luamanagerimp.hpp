@@ -12,6 +12,8 @@
 #include <components/lua_ui/resources.hpp>
 #include <components/misc/color.hpp>
 
+#include "../mwluav2/objects/ui.hpp"
+
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 
@@ -49,6 +51,13 @@ namespace MWLua
         void initPreLoad();
         void contentFilesLoaded() override;
         void initPostLoad();
+        void renderLuaV2Ui(float dt);
+        void requestOptions() override { mLuaV2Ui.requestOptions(); }
+        void requestLoadMenu() override { mLuaV2Ui.requestLoadMenu(); }
+        void requestSaveMenu() override { mLuaV2Ui.requestSaveMenu(); }
+        void clearLuaV2Ui() { mLuaV2Ui.clear(); }
+        void initializeLuaV2Input(SDL_Window* window) { mLuaV2Ui.initializeInput(window); }
+        void observeLuaV2Input(const SDL_Event& event) { mLuaV2Ui.observeInput(event); }
 
         void loadPermanentStorage(const std::filesystem::path& userConfigPath);
         void savePermanentStorage(const std::filesystem::path& userConfigPath) override;
@@ -211,6 +220,7 @@ namespace MWLua
         bool mRunningSynchronizedUpdates = false;
         LuaUtil::ScriptsConfiguration mConfiguration;
         LuaUtil::LuaState mLua;
+        LuaV2::UiRuntime mLuaV2Ui;
         LuaUi::ResourceManager mUiResourceManager;
         Packages mLocalPackages;
         Packages mPlayerPackages;

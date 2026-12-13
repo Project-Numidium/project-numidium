@@ -12,7 +12,6 @@
         <List file="openmw_progress.skin.xml"/>
         <List file="openmw_hud_energybar.skin.xml"/>
         <List file="openmw_hud_box.skin.xml"/>
-        <List file="openmw_mainmenu.skin.xml"/>
         <List file="openmw_console.skin.xml"/>
         <List file="openmw_journal.skin.xml"/>
         <List file="openmw_map_window.skin.xml"/>

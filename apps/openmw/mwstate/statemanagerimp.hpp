@@ -19,10 +19,20 @@ namespace MWState
             bool mBypass;
         };
 
+        struct SaveRequest
+        {
+            std::string mDescription;
+            std::filesystem::path mCharacterPath;
+            std::filesystem::path mSlotPath;
+            std::filesystem::file_time_type mSlotTimestamp;
+            std::shared_ptr<SaveResult> mResult;
+        };
+
         bool mQuitRequest;
         bool mAskLoadRecent;
         std::optional<NewGameRequest> mNewGameRequest;
         std::optional<std::pair<const Character*, std::filesystem::path>> mLoadRequest;
+        std::optional<SaveRequest> mSaveRequest;
         State mState;
         CharacterManager mCharacterManager;
         double mTimePlayed;
@@ -35,6 +45,8 @@ namespace MWState
         bool confirmLoading(const std::vector<std::string_view>& missingFiles) const;
 
         void writeScreenshot(std::vector<char>& imageData) const;
+        bool writeSaveGame(std::string_view description, const Slot* slot, bool showErrors);
+        void processSaveRequest();
 
         std::map<int, int> buildContentFileIndexMap(const ESM::ESMReader& reader) const;
 
@@ -55,6 +67,8 @@ namespace MWState
         }
 
         State getState() const override;
+        bool canSave() const override;
+        std::shared_ptr<SaveResult> requestSave(std::string description, const Slot* slot) override;
 
         void newGame(bool bypass = false) override;
         ///< Start a new game.

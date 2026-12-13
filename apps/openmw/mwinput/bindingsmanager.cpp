@@ -81,7 +81,7 @@ namespace MWInput
             {
                 // Stop binding if esc pressed
                 mInputBinder->cancelDetectingBindingState();
-                MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+                mBindingsManager->finishBinding(false);
                 return;
             }
 
@@ -101,7 +101,7 @@ namespace MWInput
             clearAllKeyBindings(mInputBinder, control);
             control->setInitialValue(0.0f);
             ICS::DetectingBindingListener::keyBindingDetected(ics, control, key, direction);
-            MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+            mBindingsManager->finishBinding(true);
         }
 
         void mouseAxisBindingDetected(ICS::InputControlSystem* /*ics*/, ICS::Control* /*control*/,
@@ -119,7 +119,7 @@ namespace MWInput
             clearAllKeyBindings(mInputBinder, control);
             control->setInitialValue(0.0f);
             ICS::DetectingBindingListener::mouseButtonBindingDetected(ics, control, button, direction);
-            MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+            mBindingsManager->finishBinding(true);
         }
 
         void mouseWheelBindingDetected(ICS::InputControlSystem* ics, ICS::Control* control,
@@ -130,7 +130,7 @@ namespace MWInput
             clearAllKeyBindings(mInputBinder, control);
             control->setInitialValue(0.0f);
             ICS::DetectingBindingListener::mouseWheelBindingDetected(ics, control, click, direction);
-            MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+            mBindingsManager->finishBinding(true);
         }
 
         void joystickAxisBindingDetected(ICS::InputControlSystem* ics, int deviceID, ICS::Control* control, int axis,
@@ -146,7 +146,7 @@ namespace MWInput
             control->setValue(0.5f); // axis bindings must start at 0.5
             control->setInitialValue(0.5f);
             ICS::DetectingBindingListener::joystickAxisBindingDetected(ics, deviceID, control, axis, direction);
-            MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+            mBindingsManager->finishBinding(true);
         }
 
         void joystickButtonBindingDetected(ICS::InputControlSystem* ics, int deviceID, ICS::Control* control,
@@ -157,13 +157,10 @@ namespace MWInput
             clearAllControllerBindings(mInputBinder, control);
             control->setInitialValue(0.0f);
             ICS::DetectingBindingListener::joystickButtonBindingDetected(ics, deviceID, control, button, direction);
-            MWBase::Environment::get().getWindowManager()->notifyInputActionBound();
+            mBindingsManager->finishBinding(true);
         }
 
-        void setDetectingKeyboard(bool detecting)
-        {
-            mDetectingKeyboard = detecting;
-        }
+        void setDetectingKeyboard(bool detecting) { mDetectingKeyboard = detecting; }
 
     private:
         ICS::InputControlSystem* mInputBinder;
@@ -196,6 +193,7 @@ namespace MWInput
 
     BindingsManager::~BindingsManager()
     {
+        cancelRebind();
         saveBindings();
     }
 
@@ -247,6 +245,7 @@ namespace MWInput
 
     void BindingsManager::loadKeyDefaults(bool force)
     {
+        ++mBindingRevision;
         // using hardcoded key defaults is inevitable, if we want the configuration files to stay valid
         // across different versions of OpenMW (in the case where another input action is added)
         std::map<int, SDL_Scancode> defaultKeyBindings;
@@ -360,6 +359,7 @@ namespace MWInput
 
     void BindingsManager::loadControllerDefaults(bool force)
     {
+        ++mBindingRevision;
         // using hardcoded key defaults is inevitable, if we want the configuration files to stay valid
         // across different versions of OpenMW (in the case where another input action is added)
         std::map<int, int> defaultButtonBindings;
@@ -521,55 +521,64 @@ namespace MWInput
         }
     }
 
-    std::string BindingsManager::getActionKeyBindingName(int action)
+    std::optional<MWBase::ActionBinding> BindingsManager::getActionBinding(int action, bool keyboard) const
     {
-        if (mInputBinder->getChannel(action)->getControlsCount() == 0)
-            return "#{Interface:None}";
-
-        ICS::Control* c = mInputBinder->getChannel(action)->getAttachedControls().front().control;
-
-        SDL_Scancode key = mInputBinder->getKeyBinding(c, ICS::Control::INCREASE);
-        unsigned int mouse = mInputBinder->getMouseButtonBinding(c, ICS::Control::INCREASE);
-        ICS::InputControlSystem::MouseWheelClick wheel = mInputBinder->getMouseWheelBinding(c, ICS::Control::INCREASE);
-        if (key != SDL_SCANCODE_UNKNOWN)
-            return MyGUI::TextIterator::toTagsString(mInputBinder->scancodeToString(key));
-        else if (mouse != ICS_MAX_DEVICE_BUTTONS)
-            return "#{sMouse} " + std::to_string(mouse);
-        else if (wheel != ICS::InputControlSystem::MouseWheelClick::UNASSIGNED)
+        auto* channel = mInputBinder->getChannel(action);
+        if (channel->getControlsCount() == 0)
+            return {};
+        ICS::Control* control = channel->getAttachedControls().front().control;
+        constexpr auto direction = ICS::Control::INCREASE;
+        if (keyboard)
+        {
+            const auto key = mInputBinder->getKeyBinding(control, direction);
+            if (key != SDL_SCANCODE_UNKNOWN)
+                return MWBase::ActionBinding{ "Key", key, mInputBinder->scancodeToString(key) };
+            const auto button = mInputBinder->getMouseButtonBinding(control, direction);
+            if (button != ICS_MAX_DEVICE_BUTTONS)
+                return MWBase::ActionBinding{ "MouseButton", static_cast<int>(button),
+                    "#{sMouse} " + std::to_string(button) };
+            using Wheel = ICS::InputControlSystem::MouseWheelClick;
+            const auto wheel = mInputBinder->getMouseWheelBinding(control, direction);
+            const auto wheelBinding = [wheel](std::string name) -> MWBase::ActionBinding {
+                return { "MouseWheel", static_cast<int>(wheel), std::move(name) };
+            };
             switch (wheel)
             {
-                case ICS::InputControlSystem::MouseWheelClick::UP:
-                    return "Mouse Wheel Up";
-                case ICS::InputControlSystem::MouseWheelClick::DOWN:
-                    return "Mouse Wheel Down";
-                case ICS::InputControlSystem::MouseWheelClick::RIGHT:
-                    return "Mouse Wheel Right";
-                case ICS::InputControlSystem::MouseWheelClick::LEFT:
-                    return "Mouse Wheel Left";
+                case Wheel::UP:
+                    return wheelBinding("Mouse Wheel Up");
+                case Wheel::DOWN:
+                    return wheelBinding("Mouse Wheel Down");
+                case Wheel::RIGHT:
+                    return wheelBinding("Mouse Wheel Right");
+                case Wheel::LEFT:
+                    return wheelBinding("Mouse Wheel Left");
                 default:
-                    return "#{Interface:None}";
+                    return {};
             }
-        else
+        }
+        const int axis = mInputBinder->getJoystickAxisBinding(control, sFakeDeviceId, direction);
+        if (axis != ICS::InputControlSystem::UNASSIGNED)
+            return MWBase::ActionBinding{ "ControllerAxis", axis, SDLUtil::sdlControllerAxisToString(axis) };
+        const auto button = mInputBinder->getJoystickButtonBinding(control, sFakeDeviceId, direction);
+        if (button != ICS_MAX_DEVICE_BUTTONS)
+            return MWBase::ActionBinding{ "ControllerButton", static_cast<int>(button),
+                SDLUtil::sdlControllerButtonToString(button) };
+        return {};
+    }
+
+    std::string BindingsManager::getActionKeyBindingName(int action)
+    {
+        const auto binding = getActionBinding(action, true);
+        if (!binding)
             return "#{Interface:None}";
+        return binding->mKind == "Key" ? MyGUI::TextIterator::toTagsString(binding->mDisplayName).asUTF8()
+                                       : binding->mDisplayName;
     }
 
     std::string BindingsManager::getActionControllerBindingName(int action)
     {
-        if (mInputBinder->getChannel(action)->getControlsCount() == 0)
-            return "#{Interface:None}";
-
-        ICS::Control* c = mInputBinder->getChannel(action)->getAttachedControls().front().control;
-
-        if (mInputBinder->getJoystickAxisBinding(c, sFakeDeviceId, ICS::Control::INCREASE)
-            != ICS::InputControlSystem::UNASSIGNED)
-            return SDLUtil::sdlControllerAxisToString(
-                mInputBinder->getJoystickAxisBinding(c, sFakeDeviceId, ICS::Control::INCREASE));
-        else if (mInputBinder->getJoystickButtonBinding(c, sFakeDeviceId, ICS::Control::INCREASE)
-            != ICS_MAX_DEVICE_BUTTONS)
-            return SDLUtil::sdlControllerButtonToString(
-                mInputBinder->getJoystickButtonBinding(c, sFakeDeviceId, ICS::Control::INCREASE));
-        else
-            return "#{Interface:None}";
+        const auto binding = getActionBinding(action, false);
+        return binding ? binding->mDisplayName : "#{Interface:None}";
     }
 
     const std::initializer_list<int>& BindingsManager::getActionKeySorting()
@@ -595,16 +604,41 @@ namespace MWInput
         return actions;
     }
 
-    void BindingsManager::enableDetectingBindingMode(int action, bool keyboard)
-    {
-        mListener->setDetectingKeyboard(keyboard);
-        ICS::Control* c = mInputBinder->getChannel(action)->getAttachedControls().front().control;
-        mInputBinder->enableDetectingBindingState(c, ICS::Control::INCREASE);
-    }
-
     bool BindingsManager::isDetectingBindingState() const
     {
         return mInputBinder->detectingBindingState();
+    }
+
+    std::shared_ptr<MWBase::RebindResult> BindingsManager::beginRebind(int action, bool keyboard)
+    {
+        if (isDetectingBindingState())
+            throw std::runtime_error("An input rebind is already in progress");
+        if (mInputBinder->getChannel(action)->getControlsCount() == 0)
+            throw std::runtime_error("Action has no bindable control");
+        mRebind = std::make_shared<MWBase::RebindResult>(MWBase::RebindResult::Pending);
+        mListener->setDetectingKeyboard(keyboard);
+        auto* control = mInputBinder->getChannel(action)->getAttachedControls().front().control;
+        mInputBinder->enableDetectingBindingState(control, ICS::Control::INCREASE);
+        return mRebind;
+    }
+
+    void BindingsManager::cancelRebind()
+    {
+        if (!mRebind)
+            return;
+        mInputBinder->cancelDetectingBindingState();
+        finishBinding(false);
+    }
+
+    void BindingsManager::finishBinding(bool applied)
+    {
+        if (applied)
+            ++mBindingRevision;
+        if (mRebind)
+        {
+            *mRebind = applied ? MWBase::RebindResult::Applied : MWBase::RebindResult::Cancelled;
+            mRebind.reset();
+        }
     }
 
     void BindingsManager::mousePressed(const SDL_MouseButtonEvent& arg, Uint8 deviceID)

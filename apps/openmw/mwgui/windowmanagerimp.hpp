@@ -100,7 +100,6 @@ namespace MWGui
     struct JournalWindow;
     class TextInputDialog;
     class InfoBoxDialog;
-    class SettingsWindow;
     class AlchemyWindow;
     class QuickKeysMenu;
     class LoadingScreen;
@@ -132,7 +131,8 @@ namespace MWGui
 
         WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
             Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-            const std::filesystem::path& logpath, bool consoleOnlyScripts, Translation::Storage& translationDataStorage,
+            const std::filesystem::path& logpath, const std::filesystem::path& resourcePath, bool consoleOnlyScripts,
+            Translation::Storage& translationDataStorage,
             ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
             Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame);
         virtual ~WindowManager();
@@ -147,6 +147,8 @@ namespace MWGui
         /// @note This method will block until the video finishes playing
         /// (and will continually update the window while doing so)
         void playVideo(std::string_view name, bool allowSkipping, bool overrideSounds = true) override;
+        void saveUserSettings() const;
+        void saveScriptSettings() const;
 
         /// Warning: do not use MyGUI::InputManager::setKeyFocusWidget directly. Instead use this.
         void setKeyFocusWidget(MyGUI::Widget* widget) override;
@@ -167,7 +169,7 @@ namespace MWGui
 
         bool isConsoleMode() const override;
         bool isPostProcessorHudVisible() const override;
-        bool isSettingsWindowVisible() const override;
+        bool isMenuOverlayOpen() const override { return mMenuOverlayOpen && getMode() == GM_MainMenu; }
         bool isInteractiveMessageBoxActive() const override;
 
         void toggleVisible(GuiWindow wnd) override;
@@ -259,7 +261,6 @@ namespace MWGui
 
         void disallowMouse() override;
         void allowMouse() override;
-        void notifyInputActionBound() override;
 
         void addVisitedLocation(const std::string& name, int x, int y) override;
 
@@ -323,6 +324,7 @@ namespace MWGui
             int hotspotY, double rotation) override;
         void removeLuaCursor(const std::string& name) override;
         void setLuaCursorOverride(const std::string& name) override;
+        void setLuaV2Cursor(std::string_view name, std::string_view defaultCursor);
         std::string getCurrentCursorName() const override;
 
         void setEnemy(const MWWorld::Ptr& enemy) override;
@@ -377,7 +379,7 @@ namespace MWGui
         void toggleConsole() override;
         void toggleDebugWindow() override;
         void togglePostProcessorHud() override;
-        void toggleSettingsWindow() override;
+        void setMenuOverlayOpen(bool open);
 
         /// Cycle to next or previous spell
         void cycleSpell(bool next) override;
@@ -469,11 +471,11 @@ namespace MWGui
         BookWindow* mBookWindow;
         CountDialog* mCountDialog;
         TradeWindow* mTradeWindow;
-        SettingsWindow* mSettingsWindow;
+        bool mMenuOverlayOpen = false;
         ConfirmationDialog* mConfirmationDialog;
         SpellWindow* mSpellWindow;
         QuickKeysMenu* mQuickKeysMenu;
-        LoadingScreen* mLoadingScreen;
+        std::unique_ptr<LoadingScreen> mLoadingScreen;
         WaitDialog* mWaitDialog;
         std::unique_ptr<SoulgemDialog> mSoulgemDialog;
         MyGUI::ImageBox* mVideoBackground;
@@ -539,6 +541,8 @@ namespace MWGui
 
         std::unique_ptr<SDLUtil::SDLCursorManager> mCursorManager;
         std::string mLuaCursorOverride;
+        std::string mLuaV2Cursor;
+        std::string mLuaV2DefaultCursor;
         std::string mMyGuiCursor;
 
         std::vector<std::unique_ptr<Layout>> mGarbageDialogs;

@@ -78,7 +78,6 @@
 #include "mwscript/interpretercontext.hpp"
 #include "mwscript/scriptmanagerimp.hpp"
 
-#include "mwsound/constants.hpp"
 #include "mwsound/soundmanagerimp.hpp"
 
 #include "mwworld/class.hpp"
@@ -588,6 +587,9 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
         mWorld->updateFocusObject();
     }
 
+    // Commit client UI before rendering and before the Lua update worker can access the VM.
+    mLuaManager->renderLuaV2Ui(frametime);
+
     // if there is a separate Lua thread, it starts the update now
     mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
 
@@ -647,9 +649,12 @@ OMW::Engine::~Engine()
     }
     mScreenCaptureHandler = nullptr;
 
+    mLuaWorker = nullptr;
     mMechanicsManager = nullptr;
     mDialogueManager = nullptr;
     mJournal = nullptr;
+    if (mLuaManager)
+        mLuaManager->clearLuaV2Ui();
     mWindowManager = nullptr;
     mScriptManager = nullptr;
     mWorld = nullptr;
@@ -657,7 +662,6 @@ OMW::Engine::~Engine()
     mSoundManager = nullptr;
     mInputManager = nullptr;
     mStateManager = nullptr;
-    mLuaWorker = nullptr;
     mLuaManager = nullptr;
     mL10nManager = nullptr;
 
@@ -1066,7 +1070,7 @@ void OMW::Engine::prepareEngine()
     rootNode->addChild(guiRoot);
 
     mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, guiRoot, mResourceSystem.get(),
-        mWorkQueue, mCfgMgr.getLogPath(), mScriptConsoleMode, mTranslationDataStorage, mEncoding, mExportFonts,
+        mWorkQueue, mCfgMgr.getLogPath(), mResDir, mScriptConsoleMode, mTranslationDataStorage, mEncoding, mExportFonts,
         Version::getOpenmwVersionDescription(), mCfgMgr, [viewer = mViewer.get()](bool render) {
             if (render)
             {
@@ -1085,9 +1089,11 @@ void OMW::Engine::prepareEngine()
         mScreenCaptureHandler->setFramesToCapture(1);
         mScreenCaptureHandler->captureNextFrame(*mViewer);
     };
-    mInputManager = std::make_unique<MWInput::InputManager>(mWindow,
-        std::make_unique<SDLUtil::InputWrapper>(mWindow, mViewer, mGrab), takeScreenshot, keybinderUser,
-        keybinderUserExists, userGameControllerdb, gameControllerdb);
+    auto inputWrapper = std::make_unique<SDLUtil::InputWrapper>(mWindow, mViewer, mGrab);
+    inputWrapper->setInputObserver([this](const SDL_Event& event) { mLuaManager->observeLuaV2Input(event); });
+    mInputManager = std::make_unique<MWInput::InputManager>(mWindow, std::move(inputWrapper), takeScreenshot,
+        keybinderUser, keybinderUserExists, userGameControllerdb, gameControllerdb);
+    mLuaManager->initializeLuaV2Input(mWindow);
     mEnvironment.setInputManager(*mInputManager);
 
     // Create sound system
@@ -1271,17 +1277,7 @@ void OMW::Engine::go()
     }
     else if (!mSkipMenu)
     {
-        // start in main menu
         mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
-
-        if (mVFS->exists(MWSound::titleMusic))
-            mSoundManager->streamMusic(MWSound::titleMusic, MWSound::MusicType::Normal);
-        else
-            Log(Debug::Warning) << "Title music not found";
-
-        std::string_view logo = Fallback::Map::getString("Movies_Morrowind_Logo");
-        if (!logo.empty())
-            mWindowManager->playVideo(logo, /*allowSkipping*/ true, /*overrideSounds*/ false);
     }
     else
     {

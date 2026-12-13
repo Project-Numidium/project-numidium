@@ -5,6 +5,7 @@
 #include <sstream>
 #include <utility>
 
+#include <components/debug/debuglog.hpp>
 #include <components/misc/utf8stream.hpp>
 
 MWState::CharacterManager::CharacterManager(std::filesystem::path saves, const std::vector<std::string>& contentFiles)
@@ -82,6 +83,24 @@ MWState::Character* MWState::CharacterManager::createCharacter(const std::string
     }
 
     return &mCharacters.emplace_front(path, mGame);
+}
+
+void MWState::CharacterManager::discardEmptyCharacter(Character* character)
+{
+    const auto it = findCharacter(character);
+    if (it->begin() != it->end())
+        return;
+    if (mCurrent == character)
+        mCurrent = nullptr;
+    try
+    {
+        it->cleanup();
+    }
+    catch (const std::filesystem::filesystem_error& e)
+    {
+        Log(Debug::Warning) << "Could not clean up empty save directory: " << e.what();
+    }
+    mCharacters.erase(it);
 }
 
 std::list<MWState::Character>::iterator MWState::CharacterManager::findCharacter(const MWState::Character* character)

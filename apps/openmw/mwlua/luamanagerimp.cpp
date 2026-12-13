@@ -32,6 +32,8 @@
 #include "../mwrender/bonegroup.hpp"
 #include "../mwrender/postprocessor.hpp"
 
+#include "../mwluav2/bindings.hpp"
+
 #include "../mwworld/datetimemanager.hpp"
 #include "../mwworld/esmstore.hpp"
 #include "../mwworld/player.hpp"
@@ -109,6 +111,7 @@ namespace MWLua
 
     LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir)
         : mLua(vfs, &mConfiguration, createLuaStateSettings())
+        , mLuaV2Ui(vfs)
     {
         Log(Debug::Info) << "Lua version: " << LuaUtil::getLuaVersion();
         mLua.addInternalLibSearchPath(libsDir);
@@ -186,6 +189,7 @@ namespace MWLua
                 mGlobalScripts.addPackage(name, *package);
             for (const auto& [name, package] : initMenuPackages(menuContext))
                 mMenuScripts.addPackage(name, *package);
+            LuaV2::Bindings::registerGlobal(mLuaV2Ui, mMenuScripts, lua, true);
 
             mLocalPackages = initLocalPackages(localContext);
 
@@ -360,6 +364,19 @@ namespace MWLua
         mLua.protectedStackCall([&](lua_State*) { synchronizedUpdateUnsafe(); });
     }
 
+    void LuaManager::renderLuaV2Ui(float dt)
+    {
+        const bool mainMenu = MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_MainMenu);
+        try
+        {
+            mLua.protectedStackCall([&](lua_State* lua) { mLuaV2Ui.preRender(lua, dt, mainMenu); });
+        }
+        catch (const std::exception& e)
+        {
+            Log(Debug::Error) << "Lua API v2 UI update: " << e.what();
+        }
+    }
+
     void LuaManager::synchronizedUpdateUnsafe()
     {
         if (mNewGameStarted)
@@ -378,6 +395,7 @@ namespace MWLua
         {
             BoolScopeGuard processingGuard(mProcessingInputEvents);
 
+            mLuaV2Ui.dispatchInput(mLua.unsafeState(), windowManager->containsMode(MWGui::GM_MainMenu));
             for (const auto& event : mMenuInputEvents)
                 mMenuScripts.processInputEvent(event);
             mMenuInputEvents.clear();
@@ -505,6 +523,7 @@ namespace MWLua
             mGlobalScripts.addAutoStartedScripts();
         mGlobalScriptsStarted = true;
         mMenuScripts.stateChanged();
+        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::gameEnded()
@@ -512,12 +531,14 @@ namespace MWLua
         // TODO: disable scripts and global storage when the game is actually unloaded
         // mGlobalStorage.setActive(false);
         mMenuScripts.stateChanged();
+        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::noGame()
     {
         clear();
         mMenuScripts.stateChanged();
+        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::uiModeChanged(const MWWorld::Ptr& arg)
@@ -537,6 +558,7 @@ namespace MWLua
 
     void LuaManager::viewportResized(int width, int height)
     {
+        mLuaV2Ui.setViewportSize(width, height);
         if (!mPlayer.isEmpty())
         {
             PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
@@ -871,6 +893,7 @@ namespace MWLua
             scripts->setAutoStartConf(mConfiguration.getPlayerConf());
             for (const auto& [name, package] : mPlayerPackages)
                 scripts->addPackage(name, *package);
+            LuaV2::Bindings::registerGlobal(mLuaV2Ui, *scripts, mLua.unsafeState(), false);
         }
         else
         {

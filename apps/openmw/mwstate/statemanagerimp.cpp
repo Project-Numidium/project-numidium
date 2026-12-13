@@ -209,13 +209,20 @@ void MWState::StateManager::resumeGame()
 
 void MWState::StateManager::saveGame(std::string_view description, const Slot* slot)
 {
-    MWBase::Environment::get().getLuaManager()->applyDelayedActions();
+    writeSaveGame(description, slot, true);
+}
 
+bool MWState::StateManager::writeSaveGame(std::string_view description, const Slot* slot, bool showErrors)
+{
     MWState::Character* character = getCurrentCharacter();
     std::filesystem::path temporaryPath;
+    bool createdCharacter = false;
+    bool openedTemporaryFile = false;
+    bool committed = false;
 
     try
     {
+        MWBase::Environment::get().getLuaManager()->applyDelayedActions();
         const auto start = std::chrono::steady_clock::now();
 
         MWBase::Environment::get().getWindowManager()->asyncPrepareSaveMap();
@@ -226,6 +233,7 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
             const std::string& name = player.get<ESM::NPC>()->mBase->mName;
 
             character = mCharacterManager.createCharacter(name);
+            createdCharacter = true;
             mCharacterManager.setCurrentCharacter(character);
         }
 
@@ -261,10 +269,10 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
         MWBase::Environment::get().getWindowManager()->copyNextFrameToLoadingScreen();
         writeScreenshot(profile.mScreenshot);
 
-        if (!slot)
-            slot = character->createSlot(profile);
-        else
-            slot = character->updateSlot(slot, profile);
+        auto timestamp = std::filesystem::file_time_type::clock::now();
+        if (slot && timestamp <= slot->mTimeStamp)
+            timestamp = slot->mTimeStamp + std::filesystem::file_time_type::duration(1);
+        auto destination = slot ? slot->mPath : character->prepareNewSlot(description);
 
         // Make sure the animation state held by references is up to date before saving the game.
         MWBase::Environment::get().getMechanicsManager()->persistAnimationStates();
@@ -309,7 +317,7 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
         Loading::ScopedLoad load(&listener);
 
         writer.startRecord(ESM::REC_SAVE);
-        slot->mProfile.save(writer);
+        profile.save(writer);
         writer.endRecord(ESM::REC_SAVE);
 
         MWBase::Environment::get().getJournal()->write(writer, listener);
@@ -341,6 +349,7 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
         if (filestream.fail())
             throw std::runtime_error(std::format("Failed to open '{}' for writing: {}",
                 Files::pathToUnicodeString(temporaryPath), std::generic_category().message(errno)));
+        openedTemporaryFile = true;
 
         // MSVC copies a streambuf byte by byte, and one huge write can be slow on Windows, so write in chunks
         const std::string_view data = stream.view();
@@ -357,10 +366,14 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
             throw std::runtime_error("Write operation failed (file stream): " + std::generic_category().message(errno));
 
         // All good, replace the save file
-        std::filesystem::rename(temporaryPath, slot->mPath);
+        auto lastSave = destination;
+        auto directory = Files::pathToUnicodeString(destination.parent_path().filename());
+        std::filesystem::rename(temporaryPath, destination);
+        character->commitSlot({ std::move(destination), std::move(profile), timestamp }, slot);
+        committed = true;
 
-        Settings::saves().mCharacter.set(Files::pathToUnicodeString(slot->mPath.parent_path().filename()));
-        mLastSavegame = slot->mPath;
+        mLastSavegame = std::move(lastSave);
+        Settings::saves().mCharacter.set(std::move(directory));
 
         const auto finish = std::chrono::steady_clock::now();
 
@@ -375,30 +388,95 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
 
         Log(Debug::Error) << error.str();
 
-        std::vector<std::string> buttons;
-        buttons.emplace_back("#{Interface:OK}");
-        MWBase::Environment::get().getWindowManager()->interactiveMessageBox(error.str(), buttons);
-
-        if (!temporaryPath.empty())
+        if (committed)
+            return true;
+        if (openedTemporaryFile)
         {
             std::error_code ec;
             std::filesystem::remove(temporaryPath, ec);
         }
 
-        // If no file was written, clean up the slot
-        if (character && slot && !std::filesystem::exists(slot->mPath))
+        if (createdCharacter)
+            mCharacterManager.discardEmptyCharacter(character);
+        if (showErrors)
+            MWBase::Environment::get().getWindowManager()->interactiveMessageBox(error.str(), { "#{Interface:OK}" });
+        return false;
+    }
+    return true;
+}
+
+bool MWState::StateManager::canSave() const
+{
+    return mState == State_Running
+        && MWBase::Environment::get().getWorld()->getGlobalInt(MWWorld::Globals::sCharGenState) == -1
+        && MWBase::Environment::get().getWindowManager()->isSavingAllowed();
+}
+
+std::shared_ptr<MWBase::StateManager::SaveResult> MWState::StateManager::requestSave(
+    std::string description, const Slot* slot)
+{
+    if (mSaveRequest)
+        return {};
+    const auto* character = getCurrentCharacter();
+    auto result = std::make_shared<SaveResult>(SaveResult::Pending);
+    mSaveRequest = SaveRequest{ std::move(description), character ? character->getPath() : std::filesystem::path{},
+        slot ? slot->mPath : std::filesystem::path{}, slot ? slot->mTimeStamp : std::filesystem::file_time_type{},
+        result };
+    return result;
+}
+
+void MWState::StateManager::processSaveRequest()
+{
+    auto request = std::exchange(mSaveRequest, std::nullopt);
+    if (!request)
+        return;
+    if (mLoadRequest || mNewGameRequest || mQuitRequest || !canSave())
+    {
+        *request->mResult = SaveResult::Denied;
+        return;
+    }
+    const auto* character = getCurrentCharacter();
+    if ((character ? character->getPath() : std::filesystem::path{}) != request->mCharacterPath)
+    {
+        *request->mResult = SaveResult::Denied;
+        return;
+    }
+    const Slot* slot = nullptr;
+    if (!request->mSlotPath.empty())
+    {
+        if (character)
         {
-            character->deleteSlot(slot);
-            character->cleanup();
+            const auto it = std::ranges::find_if(*character, [&](const Slot& candidate) {
+                return candidate.mPath == request->mSlotPath && candidate.mTimeStamp == request->mSlotTimestamp;
+            });
+            if (it != character->end())
+                slot = &*it;
         }
+        std::error_code ec;
+        if (!slot || !std::filesystem::is_regular_file(slot->mPath, ec))
+        {
+            *request->mResult = SaveResult::SlotMissing;
+            return;
+        }
+    }
+
+    auto& windows = *MWBase::Environment::get().getWindowManager();
+    const bool wasPaused = windows.getMode() == MWGui::GM_MainMenu;
+    if (wasPaused)
+        windows.removeGuiMode(MWGui::GM_MainMenu);
+    if (writeSaveGame(request->mDescription, slot, false))
+        *request->mResult = SaveResult::Saved;
+    else
+    {
+        if (wasPaused)
+            windows.pushGuiMode(MWGui::GM_MainMenu);
+        *request->mResult = SaveResult::WriteFailed;
     }
 }
 
 void MWState::StateManager::quickSave(std::string name)
 {
-    if (!(mState == State_Running
-            && MWBase::Environment::get().getWorld()->getGlobalInt(MWWorld::Globals::sCharGenState) == -1 // char gen
-            && MWBase::Environment::get().getWindowManager()->isSavingAllowed()))
+    if (!canSave())
     {
         // You can not save your game right now
         MWBase::Environment::get().getWindowManager()->messageBox("#{OMWEngine:SaveGameDenied}");
@@ -772,6 +850,7 @@ MWState::StateManager::CharacterIterator MWState::StateManager::characterEnd()
 void MWState::StateManager::update(float duration)
 {
     mTimePlayed += duration;
+    processSaveRequest();
 
     // Note: It would be nicer to trigger this from InputManager, i.e. the very beginning of the frame update.
     if (mAskLoadRecent)

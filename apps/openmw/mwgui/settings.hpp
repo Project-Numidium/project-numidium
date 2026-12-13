@@ -33,7 +33,6 @@ namespace MWGui
     WindowSettingValues makeInventoryContainerWindowSettingValues();
     WindowSettingValues makeMapWindowSettingValues();
     WindowSettingValues makePostprocessorWindowSettingValues();
-    WindowSettingValues makeSettingsWindowSettingValues();
     WindowSettingValues makeSpellsWindowSettingValues();
     WindowSettingValues makeStatsWindowSettingValues();
 }

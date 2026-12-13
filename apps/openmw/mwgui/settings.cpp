@@ -251,25 +251,6 @@ namespace MWGui
         };
     }
 
-    WindowSettingValues makeSettingsWindowSettingValues()
-    {
-        return WindowSettingValues{
-            .mRegular = WindowRectSettingValues {
-                .mX = Settings::windows().mSettingsX,
-                .mY = Settings::windows().mSettingsY,
-                .mW = Settings::windows().mSettingsW,
-                .mH = Settings::windows().mSettingsH,
-            },
-            .mMaximized = WindowRectSettingValues {
-                .mX = Settings::windows().mSettingsMaximizedX,
-                .mY = Settings::windows().mSettingsMaximizedY,
-                .mW = Settings::windows().mSettingsMaximizedW,
-                .mH = Settings::windows().mSettingsMaximizedH,
-            },
-            .mIsMaximized = Settings::windows().mSettingsMaximized,
-        };
-    }
-
     WindowSettingValues makeSpellsWindowSettingValues()
     {
         return WindowSettingValues{

@@ -38,6 +38,7 @@ namespace MWState
         Character* createCharacter(const std::string& name);
         ///< Create new character within saved game management
         /// \param name Name for the character (does not need to be unique)
+        void discardEmptyCharacter(Character* character);
 
         void setCurrentCharacter(const Character* character);
 

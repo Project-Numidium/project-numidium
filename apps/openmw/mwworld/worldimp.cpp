@@ -364,17 +364,6 @@ namespace MWWorld
             }
         }
 
-        if (!bypass)
-        {
-            std::string_view video = Fallback::Map::getString("Movies_New_Game");
-            if (!video.empty())
-            {
-                // Make sure that we do not continue to play a Title music after a new game video.
-                MWBase::Environment::get().getSoundManager()->stopMusic();
-                MWBase::Environment::get().getWindowManager()->playVideo(video, true);
-            }
-        }
-
         // enable collision
         if (!mPhysics->toggleCollisionMode())
             mPhysics->toggleCollisionMode();

@@ -77,7 +77,6 @@ namespace MWGui
     class JailScreen;
     class MessageBox;
     class PostProcessorHud;
-    class SettingsWindow;
     class HUD;
     class WindowBase;
 
@@ -138,7 +137,7 @@ namespace MWBase
 
         virtual bool isConsoleMode() const = 0;
         virtual bool isPostProcessorHudVisible() const = 0;
-        virtual bool isSettingsWindowVisible() const = 0;
+        virtual bool isMenuOverlayOpen() const = 0;
         virtual bool isInteractiveMessageBoxActive() const = 0;
 
         virtual void toggleVisible(MWGui::GuiWindow wnd) = 0;
@@ -239,7 +238,6 @@ namespace MWBase
 
         virtual void disallowMouse() = 0;
         virtual void allowMouse() = 0;
-        virtual void notifyInputActionBound() = 0;
 
         virtual void addVisitedLocation(const std::string& name, int x, int y) = 0;
 
@@ -356,7 +354,6 @@ namespace MWBase
         virtual void toggleConsole() = 0;
         virtual void toggleDebugWindow() = 0;
         virtual void togglePostProcessorHud() = 0;
-        virtual void toggleSettingsWindow() = 0;
 
         /// Cycle to next or previous spell
         virtual void cycleSpell(bool next) = 0;

@@ -23,6 +23,8 @@ namespace MWInput
 
     void KeyboardManager::textInput(const SDL_TextInputEvent& arg)
     {
+        if (mBindingsManager->isRebinding() || mSuppressTextInput)
+            return;
         MyGUI::UString ustring(&arg.text[0]);
         for (char32_t character : ustring.asUTF32())
             MyGUI::InputManager::getInstance().injectKeyPress(MyGUI::KeyCode::None, character);
@@ -30,6 +32,19 @@ namespace MWInput
 
     void KeyboardManager::keyPressed(const SDL_KeyboardEvent& arg)
     {
+        mSuppressTextInput = true;
+        if (mBindingsManager->isRebinding())
+        {
+            mCapturedKeys.insert(arg.keysym.scancode);
+            if (!arg.repeat)
+                mBindingsManager->keyPressed(arg);
+            return;
+        }
+        if (!arg.repeat)
+            mCapturedKeys.erase(arg.keysym.scancode);
+        else if (mCapturedKeys.contains(arg.keysym.scancode))
+            return;
+        mSuppressTextInput = false;
         // HACK: to make default keybinding for the console work without printing an extra "^" upon closing
         // This assumes that SDL_TextInput events always come *after* the key event
         // (which is somewhat reasonable, and hopefully true for all SDL platforms)
@@ -69,6 +84,11 @@ namespace MWInput
 
     void KeyboardManager::keyReleased(const SDL_KeyboardEvent& arg)
     {
+        if (mCapturedKeys.erase(arg.keysym.scancode) || mBindingsManager->isRebinding())
+        {
+            mBindingsManager->keyReleased(arg);
+            return;
+        }
         MWBase::Environment::get().getInputManager()->setJoystickLastUsed(false);
         auto kc = SDLUtil::sdlKeyToMyGUI(arg.keysym.sym);
 

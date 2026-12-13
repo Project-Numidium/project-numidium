@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <list>
+#include <memory>
 #include <string>
 
 namespace MWState
@@ -22,6 +23,15 @@ namespace MWBase
             State_NoGame,
             State_Ended,
             State_Running
+        };
+
+        enum class SaveResult
+        {
+            Pending,
+            Saved,
+            Denied,
+            SlotMissing,
+            WriteFailed,
         };
 
         typedef std::list<MWState::Character>::const_iterator CharacterIterator;
@@ -46,6 +56,8 @@ namespace MWBase
 
         virtual void requestNewGame(bool bypass) = 0;
         virtual void requestLoad(const MWState::Character* character, const std::filesystem::path& filepath) = 0;
+        virtual bool canSave() const = 0;
+        virtual std::shared_ptr<SaveResult> requestSave(std::string description, const MWState::Slot* slot) = 0;
 
         virtual State getState() const = 0;
 

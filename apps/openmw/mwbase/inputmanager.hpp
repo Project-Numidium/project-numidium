@@ -1,6 +1,8 @@
 #ifndef GAME_MWBASE_INPUTMANAGER_H
 #define GAME_MWBASE_INPUTMANAGER_H
 
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,6 +34,21 @@ namespace MWBase
         Confined,
         Free,
         Locked,
+    };
+
+    struct ActionBinding
+    {
+        std::string_view mKind;
+        int mCode;
+        std::string mDisplayName;
+        bool operator==(const ActionBinding&) const = default;
+    };
+
+    enum class RebindResult
+    {
+        Pending,
+        Applied,
+        Cancelled
     };
 
     /// \brief Interface for input manager (implemented in MWInput)
@@ -86,9 +103,11 @@ namespace MWBase
         /// Actions available for binding to controller buttons
         virtual const std::initializer_list<int>& getActionControllerSorting() = 0;
         virtual int getNumActions() = 0;
-        /// If keyboard is true, only pay attention to keyboard events. If false, only pay attention to controller
-        /// events (excluding esc)
-        virtual void enableDetectingBindingMode(int action, bool keyboard) = 0;
+        virtual std::optional<ActionBinding> getActionBinding(int action, bool keyboard) const = 0;
+        virtual std::shared_ptr<RebindResult> beginRebind(int action, bool keyboard) = 0;
+        virtual bool isRebinding() const = 0;
+        virtual void cancelRebind() = 0;
+        virtual std::size_t getBindingRevision() const = 0;
         virtual void resetToDefaultKeyBindings() = 0;
         virtual void resetToDefaultControllerBindings() = 0;
 

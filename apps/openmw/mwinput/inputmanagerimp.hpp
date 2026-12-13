@@ -89,7 +89,11 @@ namespace MWInput
         int getNumActions() override { return A_Last; }
         const std::initializer_list<int>& getActionKeySorting() override;
         const std::initializer_list<int>& getActionControllerSorting() override;
-        void enableDetectingBindingMode(int action, bool keyboard) override;
+        std::optional<MWBase::ActionBinding> getActionBinding(int action, bool keyboard) const override;
+        std::shared_ptr<MWBase::RebindResult> beginRebind(int action, bool keyboard) override;
+        bool isRebinding() const override;
+        void cancelRebind() override;
+        std::size_t getBindingRevision() const override;
         void resetToDefaultKeyBindings() override;
         void resetToDefaultControllerBindings() override;
 

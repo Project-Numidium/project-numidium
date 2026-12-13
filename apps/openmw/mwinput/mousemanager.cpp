@@ -15,7 +15,6 @@
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 
-#include "../mwgui/settingswindow.hpp"
 
 #include "../mwworld/player.hpp"
 
@@ -119,6 +118,11 @@ namespace MWInput
 
     void MouseManager::mouseReleased(const SDL_MouseButtonEvent& arg, Uint8 id)
     {
+        if (mBindingsManager->isRebinding())
+        {
+            mBindingsManager->mouseReleased(arg, id);
+            return;
+        }
         MWBase::Environment::get().getInputManager()->setJoystickLastUsed(false);
 
         if (mBindingsManager->isDetectingBindingState())
@@ -146,6 +150,11 @@ namespace MWInput
 
     void MouseManager::mouseWheelMoved(const SDL_MouseWheelEvent& arg)
     {
+        if (mBindingsManager->isRebinding())
+        {
+            mBindingsManager->mouseWheelMoved(arg);
+            return;
+        }
         MWBase::InputManager* input = MWBase::Environment::get().getInputManager();
         if (mBindingsManager->isDetectingBindingState() || (!mGuiCursorEnabled && !input->controlsDisabled()))
         {
@@ -165,6 +174,8 @@ namespace MWInput
 
     void MouseManager::mousePressed(const SDL_MouseButtonEvent& arg, Uint8 id)
     {
+        if (mBindingsManager->isRebinding())
+            return;
         MWBase::InputManager* input = MWBase::Environment::get().getInputManager();
         input->setJoystickLastUsed(false);
         bool guiMode = false;
@@ -192,7 +203,7 @@ namespace MWInput
         // Keep menu bindings such as Inventory active, but don't send gameplay bindings when Lua frees the cursor.
         // Don't trigger any mouse bindings while in settings menu or while input controls are disabled.
         if ((!mGuiCursorEnabled || MWBase::Environment::get().getWindowManager()->isGuiMode())
-            && !MWBase::Environment::get().getWindowManager()->isSettingsWindowVisible() && !input->controlsDisabled())
+            && !MWBase::Environment::get().getWindowManager()->isMenuOverlayOpen() && !input->controlsDisabled())
             mBindingsManager->mousePressed(arg, id);
         MWBase::Environment::get().getLuaManager()->inputEvent(
             { MWBase::LuaManager::InputEvent::MouseButtonPressed, arg.button });

@@ -13,10 +13,10 @@
     <Layer name="DrowningBar" overlapped="false" pick="false"/>
     <Layer name="MainMenuBackground" overlapped="true" pick="true"/>
     <Layer name="MainMenu" overlapped="true" pick="true"/>
+    <Layer name="LuaV2UI" overlapped="true" pick="true"/>
     <Layer name="Settings" overlapped="true" pick="true"/>
     <Layer name="ControllerButtons" overlapped="true" pick="false"/>
-    <Layer name="LoadingScreenBackground" overlapped="false" pick="true"/>
-    <Layer name="LoadingScreen" overlapped="false" pick="true"/>
+    <Layer name="LoadingScreen" overlapped="false" pick="false"/>
     <Layer name="Debug" overlapped="true" pick="true"/>
     <Layer name="Console" overlapped="true" pick="true"/>
     <Layer name="Modal" overlapped="true" pick="true"/>

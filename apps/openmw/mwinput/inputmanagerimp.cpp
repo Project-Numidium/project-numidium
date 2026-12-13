@@ -252,9 +252,27 @@ namespace MWInput
         return mBindingsManager->getActionControllerSorting();
     }
 
-    void InputManager::enableDetectingBindingMode(int action, bool keyboard)
+    std::optional<MWBase::ActionBinding> InputManager::getActionBinding(int action, bool keyboard) const
     {
-        mBindingsManager->enableDetectingBindingMode(action, keyboard);
+        return mBindingsManager->getActionBinding(action, keyboard);
+    }
+
+    std::shared_ptr<MWBase::RebindResult> InputManager::beginRebind(int action, bool keyboard)
+    {
+        return mBindingsManager->beginRebind(action, keyboard);
+    }
+
+    bool InputManager::isRebinding() const
+    {
+        return mBindingsManager->isRebinding();
+    }
+    void InputManager::cancelRebind()
+    {
+        mBindingsManager->cancelRebind();
+    }
+    std::size_t InputManager::getBindingRevision() const
+    {
+        return mBindingsManager->getBindingRevision();
     }
 
     size_t InputManager::countSavedGameRecords() const

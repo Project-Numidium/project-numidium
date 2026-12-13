@@ -65,6 +65,7 @@ set(BUILTIN_DATA_FILES
     # Generic UI messages that can be reused by mods
     l10n/Interface/de.yaml
     l10n/Interface/en.yaml
+    l10n/LuaV2Title/en.yaml
     l10n/Interface/ru.yaml
     l10n/Interface/sv.yaml
     l10n/Interface/fr.yaml
@@ -123,6 +124,28 @@ set(BUILTIN_DATA_FILES
     openmw_aux/ui.lua
 
     builtin.omwscripts
+    scripts/omw-v2/startup.v2.lua
+    scripts/omw-v2/pause_options.v2.lua
+    scripts/omw-v2/pause_load.v2.lua
+    scripts/omw-v2/pause_save.v2.lua
+    scripts/omw-v2/ui/button.lua
+    scripts/omw-v2/ui/dropdown.lua
+    scripts/omw-v2/ui/layout.lua
+    scripts/omw-v2/ui/load_game/dialog.lua
+    scripts/omw-v2/ui/morrowind.lua
+    scripts/omw-v2/ui/options/audio_settings.lua
+    scripts/omw-v2/ui/options/controls_settings.lua
+    scripts/omw-v2/ui/options/language_settings.lua
+    scripts/omw-v2/ui/options/preferences_settings.lua
+    scripts/omw-v2/ui/options/scripts_settings.lua
+    scripts/omw-v2/ui/options/settings_shell.lua
+    scripts/omw-v2/ui/options/video_settings.lua
+    scripts/omw-v2/ui/save_game/dialog.lua
+    scripts/omw-v2/ui/save_games/controls.lua
+    scripts/omw-v2/ui/save_games/panes.lua
+    scripts/omw-v2/ui/scroll_panel.lua
+    scripts/omw-v2/ui/textures.lua
+    scripts/omw-v2/ui/window_drag.lua
 
     scripts/omw/activationhandlers.lua
     scripts/omw/ai.lua
@@ -216,7 +239,6 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_lua.xml
     mygui/openmw_list.skin.xml
     mygui/openmw_mainmenu.layout
-    mygui/openmw_mainmenu.skin.xml
     mygui/openmw_map_window.layout
     mygui/openmw_map_window.skin.xml
     mygui/openmw_messagebox.layout
@@ -225,7 +247,6 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_resources.xml
     mygui/openmw_scroll.layout
     mygui/openmw_scroll.skin.xml
-    mygui/openmw_settings_window.layout
     mygui/openmw_settings.xml
     mygui/openmw_spell_window.layout
     mygui/openmw_stats_window.layout
@@ -240,7 +261,6 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_itemselection_dialog.layout
     mygui/openmw_magicselection_dialog.layout
     mygui/openmw_spell_buying_window.layout
-    mygui/openmw_loading_screen.layout
     mygui/openmw_levelup_dialog.layout
     mygui/openmw_wait_dialog.layout
     mygui/openmw_wait_dialog_progressbar.layout
@@ -253,7 +273,6 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_merchantrepair.layout
     mygui/openmw_repair.layout
     mygui/openmw_companion_window.layout
-    mygui/openmw_savegame_dialog.layout
     mygui/openmw_recharge_dialog.layout
     mygui/openmw_screen_fader.layout
     mygui/openmw_screen_fader_hit.layout
@@ -270,3 +289,7 @@ set(BUILTIN_DATA_FILES
 foreach (f ${BUILTIN_DATA_FILES})
     copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/${f}")
 endforeach (f)
+
+# The loading screen runs before menu scripts and uses the bundled copy directly.
+copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/scripts/omw-v2/ui/loading_screen.lua"
+    "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/loading_screen.lua")

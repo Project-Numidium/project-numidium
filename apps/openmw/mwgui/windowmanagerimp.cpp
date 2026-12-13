@@ -118,7 +118,6 @@
 #include "resourceskin.hpp"
 #include "screenfader.hpp"
 #include "scrollwindow.hpp"
-#include "settingswindow.hpp"
 #include "spellbuyingwindow.hpp"
 #include "spellview.hpp"
 #include "spellwindow.hpp"
@@ -153,7 +152,8 @@ namespace MWGui
 
     WindowManager::WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-        const std::filesystem::path& logpath, bool consoleOnlyScripts, Translation::Storage& translationDataStorage,
+        const std::filesystem::path& logpath, const std::filesystem::path& resources, bool consoleOnlyScripts,
+        Translation::Storage& translationDataStorage,
         ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
         Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame)
         : mOldUpdateMask(0)
@@ -175,11 +175,9 @@ namespace MWGui
         , mBookWindow(nullptr)
         , mCountDialog(nullptr)
         , mTradeWindow(nullptr)
-        , mSettingsWindow(nullptr)
         , mConfirmationDialog(nullptr)
         , mSpellWindow(nullptr)
         , mQuickKeysMenu(nullptr)
-        , mLoadingScreen(nullptr)
         , mWaitDialog(nullptr)
         , mVideoBackground(nullptr)
         , mVideoWidget(nullptr)
@@ -266,9 +264,7 @@ namespace MWGui
         mKeyboardNavigation->setEnabled(keyboardNav);
         Gui::ImageButton::setDefaultNeedKeyFocus(keyboardNav);
 
-        auto loadingScreen = std::make_unique<LoadingScreen>(mResourceSystem, mViewer);
-        mLoadingScreen = loadingScreen.get();
-        mWindows.push_back(std::move(loadingScreen));
+        mLoadingScreen = std::make_unique<LoadingScreen>(mResourceSystem, mViewer, resources);
 
         // set up the hardware cursor manager
         mCursorManager = std::make_unique<SDLUtil::SDLCursorManager>();
@@ -331,7 +327,7 @@ namespace MWGui
         mGuiModeStates[GM_Recharge] = GuiModeState(recharge.get());
         mWindows.push_back(std::move(recharge));
 
-        auto menu = std::make_unique<MainMenu>(w, h, mResourceSystem->getVFS(), mVersionDescription);
+        auto menu = std::make_unique<MainMenu>(w, h);
         mGuiModeStates[GM_MainMenu] = GuiModeState(menu.get());
         mWindows.push_back(std::move(menu));
 
@@ -419,11 +415,6 @@ namespace MWGui
         auto countDialog = std::make_unique<CountDialog>();
         mCountDialog = countDialog.get();
         mWindows.push_back(std::move(countDialog));
-
-        auto settingsWindow = std::make_unique<SettingsWindow>(mCfgMgr);
-        mSettingsWindow = settingsWindow.get();
-        mWindows.push_back(std::move(settingsWindow));
-        trackWindow(mSettingsWindow, makeSettingsWindowSettingValues());
 
         auto confirmationDialog = std::make_unique<ConfirmationDialog>();
         mConfirmationDialog = confirmationDialog.get();
@@ -585,6 +576,7 @@ namespace MWGui
             MyGUI::ClipboardManager::getInstance().eventClipboardChanged.clear();
             MyGUI::ClipboardManager::getInstance().eventClipboardRequested.clear();
 
+            mLoadingScreen.reset();
             mWindows.clear();
             mMessageBoxManager.reset();
             mToolTips.reset();
@@ -651,8 +643,8 @@ namespace MWGui
         if (!mMap)
             return; // UI not created yet
 
-        mHud->setVisible(mHudEnabled && !loading);
-        mToolTips->setVisible(mHudEnabled && !loading);
+        mHud->setVisible(mHudEnabled && !loading && !mainmenucover);
+        mToolTips->setVisible(mHudEnabled && !loading && !mainmenucover);
 
         bool gameMode = !isGuiMode();
 
@@ -896,8 +888,8 @@ namespace MWGui
         if (mWindows.empty())
             return nullptr;
 
-        if (isSettingsWindowVisible())
-            return mSettingsWindow;
+        if (isMenuOverlayOpen())
+            return nullptr;
 
         if (!mGuiModes.empty())
         {
@@ -1050,9 +1042,6 @@ namespace MWGui
 
         if (isConsoleMode())
             mConsole->onFrame(frameDuration);
-
-        if (isSettingsWindowVisible())
-            mSettingsWindow->onFrame(frameDuration);
 
         if (mControllerButtonsOverlay && mControllerButtonsOverlay->isVisible())
             mControllerButtonsOverlay->onFrame(frameDuration);
@@ -1390,7 +1379,7 @@ namespace MWGui
     void WindowManager::onCursorChange(std::string_view name)
     {
         mMyGuiCursor = name;
-        mCursorManager->cursorChanged(mLuaCursorOverride.empty() ? name : mLuaCursorOverride);
+        mCursorManager->cursorChanged(getCurrentCursorName());
     }
 
     void WindowManager::pushGuiMode(GuiMode mode)
@@ -1758,11 +1747,6 @@ namespace MWGui
         return mPostProcessorHud && mPostProcessorHud->isVisible();
     }
 
-    bool WindowManager::isSettingsWindowVisible() const
-    {
-        return mSettingsWindow && mSettingsWindow->isVisible();
-    }
-
     bool WindowManager::isInteractiveMessageBoxActive() const
     {
         return mMessageBoxManager && mMessageBoxManager->isInteractiveMessageBox();
@@ -1783,12 +1767,6 @@ namespace MWGui
     void WindowManager::allowMouse()
     {
         mInputBlocker->setVisible(!isGuiMode() && !mCursorInteractionEnabled);
-    }
-
-    void WindowManager::notifyInputActionBound()
-    {
-        mSettingsWindow->updateControlsBox();
-        allowMouse();
     }
 
     bool WindowManager::containsMode(GuiMode mode) const
@@ -1884,9 +1862,27 @@ namespace MWGui
         mCursorManager->cursorChanged(getCurrentCursorName());
     }
 
+    void WindowManager::setLuaV2Cursor(std::string_view name, std::string_view defaultCursor)
+    {
+        if (name == mLuaV2Cursor && defaultCursor == mLuaV2DefaultCursor)
+            return;
+
+        mLuaV2Cursor = name;
+        mLuaV2DefaultCursor = defaultCursor;
+        mCursorManager->cursorChanged(getCurrentCursorName());
+    }
+
     std::string WindowManager::getCurrentCursorName() const
     {
-        return mLuaCursorOverride.empty() ? mMyGuiCursor : mLuaCursorOverride;
+        if (!mLuaCursorOverride.empty())
+            return mLuaCursorOverride;
+        if (!mLuaV2Cursor.empty())
+            return mLuaV2Cursor;
+        // Keep native resize handles and drag-and-drop pointers active.
+        if (!mLuaV2DefaultCursor.empty()
+            && (mMyGuiCursor.empty() || mMyGuiCursor == MyGUI::PointerManager::getInstance().getDefaultPointer()))
+            return mLuaV2DefaultCursor;
+        return mMyGuiCursor;
     }
 
     void WindowManager::showSoulgemDialog(MWWorld::Ptr item)
@@ -1957,7 +1953,7 @@ namespace MWGui
 
     Loading::Listener* WindowManager::getLoadingScreen()
     {
-        return mLoadingScreen;
+        return mLoadingScreen.get();
     }
 
     bool WindowManager::getCursorVisible()
@@ -2131,6 +2127,16 @@ namespace MWGui
             && !isConsoleMode()
             // TODO: remove this, once we have properly serialized the state of open windows
             && (!isGuiMode() || (mGuiModes.size() == 1 && (getMode() == GM_MainMenu || getMode() == GM_Rest)));
+    }
+
+    void WindowManager::saveUserSettings() const
+    {
+        Settings::Manager::saveUser(mCfgMgr.getUserConfigPath() / "settings.cfg");
+    }
+
+    void WindowManager::saveScriptSettings() const
+    {
+        MWBase::Environment::get().getLuaManager()->savePermanentStorage(mCfgMgr.getUserConfigPath());
     }
 
     void WindowManager::playVideo(std::string_view name, bool allowSkipping, bool overrideSounds)
@@ -2430,19 +2436,17 @@ namespace MWGui
         updateVisible();
     }
 
-    void WindowManager::toggleSettingsWindow()
+    void WindowManager::setMenuOverlayOpen(bool open)
     {
-        bool visible = mSettingsWindow->isVisible();
-
-        if (!visible && !mGuiModes.empty())
-            mKeyboardNavigation->saveFocus(mGuiModes.back());
-
-        mSettingsWindow->setVisible(!visible);
-
-        if (visible && !mGuiModes.empty())
-            mKeyboardNavigation->restoreFocus(mGuiModes.back());
-
-        updateVisible();
+        open = open && getMode() == GM_MainMenu;
+        if (open == mMenuOverlayOpen)
+            return;
+        if (open)
+            mKeyboardNavigation->saveFocus(GM_MainMenu);
+        mMenuOverlayOpen = open;
+        static_cast<MainMenu*>(mGuiModeStates.at(GM_MainMenu).mWindows.front())->setMenuOverlayOpen(open);
+        if (!open && getMode() == GM_MainMenu)
+            mKeyboardNavigation->restoreFocus(GM_MainMenu);
     }
 
     void WindowManager::cycleSpell(bool next)

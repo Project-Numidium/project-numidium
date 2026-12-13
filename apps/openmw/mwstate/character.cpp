@@ -69,14 +69,12 @@ void MWState::Character::addSlot(const std::filesystem::path& path, const std::s
     mSlots.push_back(std::move(slot));
 }
 
-void MWState::Character::addSlot(const ESM::SavedGame& profile)
+std::filesystem::path MWState::Character::prepareNewSlot(std::string_view name)
 {
-    Slot slot;
-
     std::ostringstream stream;
 
     // The profile description is user-supplied, so we need to escape the path
-    Utf8Stream description(profile.mDescription);
+    Utf8Stream description(name);
     while (!description.eof())
     {
         auto c = description.consume();
@@ -86,17 +84,17 @@ void MWState::Character::addSlot(const ESM::SavedGame& profile)
             stream << '_';
     }
 
-    slot.mPath = mPath / std::format("{}{}", stream.str(), saveExtension);
+    const auto stem = stream.str();
+    auto path = mPath / std::format("{}{}", stem, saveExtension);
 
     // Append an index if necessary to ensure a unique file
     int i = 0;
-    while (std::filesystem::exists(slot.mPath))
-        slot.mPath = mPath / std::format("{} - {}{}", stream.str(), ++i, saveExtension);
+    while (std::filesystem::exists(path))
+        path = mPath / std::format("{} - {}{}", stem, ++i, saveExtension);
 
-    slot.mProfile = profile;
-    slot.mTimeStamp = std::filesystem::file_time_type::clock::now();
-
-    mSlots.push_back(std::move(slot));
+    if (mSlots.size() == mSlots.capacity())
+        mSlots.reserve(std::max<std::size_t>(1, mSlots.size() * 2));
+    return path;
 }
 
 MWState::Character::Character(const std::filesystem::path& saves, const std::string& game)
@@ -144,13 +142,6 @@ void MWState::Character::cleanup()
     }
 }
 
-const MWState::Slot* MWState::Character::createSlot(const ESM::SavedGame& profile)
-{
-    addSlot(profile);
-
-    return &mSlots.back();
-}
-
 void MWState::Character::deleteSlot(const Slot* slot)
 {
     std::ptrdiff_t index = slot - mSlots.data();
@@ -166,25 +157,11 @@ void MWState::Character::deleteSlot(const Slot* slot)
     mSlots.erase(mSlots.begin() + index);
 }
 
-const MWState::Slot* MWState::Character::updateSlot(const Slot* slot, const ESM::SavedGame& profile)
+void MWState::Character::commitSlot(Slot slot, const Slot* overwritten)
 {
-    std::ptrdiff_t index = slot - mSlots.data();
-
-    if (index < 0 || static_cast<std::size_t>(index) >= mSlots.size())
-    {
-        // sanity check; not entirely reliable
-        throw std::logic_error("slot not found");
-    }
-
-    Slot newSlot = *slot;
-    newSlot.mProfile = profile;
-    newSlot.mTimeStamp = std::filesystem::file_time_type::clock::now();
-
-    mSlots.erase(mSlots.begin() + index);
-
-    mSlots.push_back(std::move(newSlot));
-
-    return &mSlots.back();
+    if (overwritten)
+        mSlots.erase(mSlots.begin() + (overwritten - mSlots.data()));
+    mSlots.push_back(std::move(slot));
 }
 
 MWState::Character::SlotIterator MWState::Character::begin() const
