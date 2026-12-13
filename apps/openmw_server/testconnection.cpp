@@ -144,10 +144,64 @@ namespace
         output << "cell=Network Test Interior\nport=25567\n" << entries;
     }
 
+    void verifyIdentityStorage(const Network::WorldSession& world)
+    {
+        using namespace Network;
+        const std::filesystem::path profile = "network-test-profile";
+        const std::filesystem::path corrupt = "network-test-invalid";
+        std::filesystem::create_directories(profile);
+        std::filesystem::create_directories(corrupt);
+        const auto account = loadOrCreateAccountId(profile);
+        if (account != loadOrCreateAccountId(profile) || AccountId::parse(account.toString()) != account
+            || AccountId::parse("00000000-0000-0000-0000-000000000000") || AccountId::parse("invalid"))
+            throw std::runtime_error("Account ID did not survive a profile reload or accepted invalid input");
+
+        const auto path = corrupt / "multiplayer-account.id";
+        std::ofstream(path) << "corrupt\n";
+        bool rejected = false;
+        try
+        {
+            loadOrCreateAccountId(corrupt);
+        }
+        catch (const std::runtime_error&)
+        {
+            rejected = true;
+        }
+        std::string original;
+        std::ifstream(path) >> original;
+        if (!rejected || original != "corrupt")
+            throw std::runtime_error("An unreadable account was silently replaced");
+
+        WorldSession fresh(world.fingerprint(), world.door().mId);
+        const auto* player = fresh.addPlayer(account);
+        if (!player || fresh.identity().mId == world.identity().mId)
+            throw std::runtime_error("New worlds with identical content must have independent identities");
+        const auto character = player->mCharacter;
+        fresh.removePlayer(player->mActor.mId);
+        const auto& identity = fresh.identity();
+        if (!fresh.players().empty() || identity.mDefaultCharacters.at(account) != character
+            || WorldId::parse(identity.mId.toString()) != identity.mId
+            || CharacterId::parse(character.toString()) != character)
+            throw std::runtime_error("Offline character identity was lost");
+
+        WorldSession restored(world.fingerprint(), world.door().mId, identity);
+        const auto* returning = restored.addPlayer(account);
+        if (restored.identity().mId != identity.mId || !returning || returning->mCharacter != character)
+            throw std::runtime_error("Restoring world identities changed a character");
+
+        const PlayerAssignment assignment{ identity.mId, character, returning->mActor.mId };
+        auto packet = makePlayerAssignment(assignment);
+        if (!readPlayerAssignment(packet) || readPlayerAssignment(std::span(packet).first(packet.size() - 1)))
+            throw std::runtime_error("Invalid assignment packet size handling");
+        packet[headerSize + 6] = 0;
+        if (readPlayerAssignment(packet))
+            throw std::runtime_error("Accepted invalid world ID");
+    }
+
     void verifyEmbeddedSession(const Network::Content::Config& config)
     {
         using Type = Network::Session::Event::Type;
-        Network::Session session(config.mContent);
+        Network::Session session(config.mContent, "network-test-profile");
         const auto expect = [&](Type type) {
             const auto deadline = Clock::now() + std::chrono::seconds(4);
             while (Clock::now() < deadline)
@@ -156,7 +210,8 @@ namespace
                 {
                     if (event->mType != type || (type != Type::Connected && event->mReason.empty()))
                         throw std::runtime_error("Unexpected network event: " + event->mReason);
-                    if (session.isConnecting() || session.isConnected() != (type == Type::Connected)
+                    if (session.isConnecting() || session.assignment().has_value() != (type == Type::Connected)
+                        || session.isConnected() != (type == Type::Connected)
                         || session.isHosting() != (type == Type::Connected))
                         throw std::runtime_error("Session state disagrees with the network event");
                     return;
@@ -190,7 +245,7 @@ namespace
     void verifyRejected(Network::Transport& transport, std::optional<Network::Server>& server, std::uint16_t port,
         Network::ContentFingerprint fingerprint)
     {
-        Client client(transport, port, Network::makeHello(fingerprint));
+        Client client(transport, port, Network::makeHello(fingerprint, Network::AccountId::generate()));
         waitFor(
             transport, server, [&] { return closedWithReason(client, "World content does not match the server"); },
             "Expected a content mismatch rejection");
@@ -233,7 +288,7 @@ namespace
         const Network::DoorState closed{ opened.mId, 2, false };
         verifyBoth(closed);
 
-        Client late(transport, port, Network::makeHello(world.fingerprint()));
+        Client late(transport, port, Network::makeHello(world.fingerprint(), Network::AccountId::generate()));
         waitFor(
             transport, server, [&] { return admitted(late) && late.door() == closed; },
             "Late client did not receive the committed door state");
@@ -242,6 +297,29 @@ namespace
         verifyRejected(transport, server, port, wrongFingerprint);
         std::cout << "Door " << initial.mId
                   << " replicated to two clients, rejected stale and unknown requests, and resynced a late join.\n";
+    }
+
+    void verifyAdmission(Network::Transport& transport, std::optional<Network::Server>& server, std::uint16_t port,
+        Network::ContentFingerprint fingerprint, Network::AccountId account, const Client& first, const Client& second)
+    {
+        const auto one = first.assignment();
+        const auto two = second.assignment();
+        if (!one || !two || one->mWorld != two->mWorld || one->mCharacter == two->mCharacter)
+            throw std::runtime_error("Clients must receive distinct characters in the same world");
+
+        auto hello = Network::makeHello(fingerprint, account);
+        Client duplicate(transport, port, hello);
+        waitFor(
+            transport, server, [&] { return closedWithReason(duplicate, "Account already connected"); },
+            "An active account was admitted twice");
+        if (duplicate.connected())
+            throw std::runtime_error("Duplicate account received a successful welcome");
+
+        hello[Network::accountOffset + 8] = 0;
+        Client invalid(transport, port, hello);
+        waitFor(
+            transport, server, [&] { return closedWithReason(invalid, "Invalid account ID"); },
+            "Server accepted a malformed account");
     }
 
     void verifyMovement(Network::Transport& transport, std::optional<Network::Server>& server, std::uint16_t port,
@@ -300,7 +378,8 @@ namespace
         const Network::ActorState secondPosition{ secondId, 0, -32, 1 };
         expectBoth(firstPosition, secondPosition);
 
-        Client late(transport, port, Network::makeHello(fingerprint));
+        const auto hello = Network::makeHello(fingerprint, Network::AccountId::generate());
+        Client late(transport, port, hello);
         waitFor(
             transport, server,
             [&] {
@@ -317,6 +396,13 @@ namespace
             transport, server, [&] { return closedWithReason(late, "Unsupported world request"); },
             "Server accepted movement beyond the input range");
         expectBoth(firstPosition, secondPosition, lateId);
+        Client returning(transport, port, hello);
+        waitFor(transport, server, [&] { return admitted(returning); }, "A disconnected player could not return");
+        const auto previous = late.assignment();
+        const auto current = returning.assignment();
+        if (!previous || !current || current->mWorld != previous->mWorld || current->mCharacter != previous->mCharacter
+            || current->mActor == previous->mActor)
+            throw std::runtime_error("Reconnecting must reuse the character with a new actor ID");
         std::cout << "Two clients agreed on authoritative movement, replay handling, and player lifecycle.\n";
     }
 }
@@ -347,6 +433,7 @@ int main(int argc, char** argv)
             world = Network::Content::loadWorld(config);
             if (world->door().mId != 0x01000009)
                 throw std::runtime_error("Expected the addon's local door after its master-door override");
+            verifyIdentityStorage(*world);
             verifyEmbeddedSession(config);
             port = config.mPort;
             verifyManifest = true;
@@ -377,10 +464,11 @@ int main(int argc, char** argv)
         if (argc == 1 || verifyManifest)
             server.emplace(transport, port, world);
 
-        const auto hello = Network::makeHello(world ? world->fingerprint() : Network::ContentFingerprint{});
-        Client first(transport, port, hello);
-        Client second(transport, port, hello);
-        auto wrongVersion = hello;
+        const auto fingerprint = world ? world->fingerprint() : Network::ContentFingerprint{};
+        const auto firstAccount = Network::AccountId::generate();
+        Client first(transport, port, Network::makeHello(fingerprint, firstAccount));
+        Client second(transport, port, Network::makeHello(fingerprint, Network::AccountId::generate()));
+        auto wrongVersion = Network::makeHello(fingerprint, Network::AccountId::generate());
         wrongVersion[5] ^= 1;
         Client incompatible(transport, port, wrongVersion);
         waitFor(transport, server, [&] { return admitted(first) && admitted(second); }, "Expected two welcomes");
@@ -398,6 +486,7 @@ int main(int argc, char** argv)
         }
         if (world)
         {
+            verifyAdmission(transport, server, port, fingerprint, firstAccount, first, second);
             verifyDoor(transport, server, port, first, second, *world);
             verifyMovement(transport, server, port, first, second, world->fingerprint());
         }
