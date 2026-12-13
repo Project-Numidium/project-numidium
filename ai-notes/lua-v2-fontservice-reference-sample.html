@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FontService | OpenMW Lua API v2</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 1.05rem/1.6 system-ui, sans-serif; max-width: 52rem; margin: 3rem auto; padding: 0 1.5rem; }
+h1 { font-size: 2.5rem; line-height: 1.2; margin: .35rem 0; }
+h2 { margin: 0; }
+section { margin-top: 2.4rem; }
+pre { background: color-mix(in srgb, CanvasText 7%, Canvas); padding: .8rem 1rem; overflow: auto; border-radius: .3rem; }
+dd { margin: 0 0 .85rem; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<p>OpenMW Lua API v2 · Reference sample</p>
+<h1>FontService</h1>
+<p><code>OpenMW.Services.FontService</code> lists available fonts and measures text for UI layout.</p>
+<p>Available to menu and player scripts, and in the built-in loading screen.</p>
+<nav aria-label="FontService members"><a href="#GetFonts">GetFonts</a> · <a href="#MeasureText">MeasureText</a> · <a href="#TextMeasurementOptions">Measurement options</a></nav>
+</header>
+<section id="GetFonts">
+<h2>GetFonts</h2>
+<pre><code>FontService:GetFonts() -&gt; { string }</code></pre>
+<p>Lists the names of the fonts currently available to the UI. The returned list is read-only.</p>
+<pre><code>for _, font in OpenMW.Services.FontService:GetFonts() do
+    print(font)
+end</code></pre>
+</section>
+<section id="MeasureText">
+<h2>MeasureText</h2>
+<pre><code>FontService:MeasureText(text: string, options: TextMeasurementOptions?) -&gt; V2PixelVector</code></pre>
+<p>Measures text synchronously in UI pixels. X is the width and Y is the height. Omitting Font uses the Default font. Omitting TextSize uses the selected font&#x27;s default height. An unknown font name or an invalid text size raises an error.</p>
+<pre><code>local dimensions = OpenMW.Services.FontService:MeasureText(&quot;Inventory&quot;, { TextSize = 18 })
+print(dimensions.X, dimensions.Y)</code></pre>
+</section>
+
+<section id="TextMeasurementOptions"><h2>TextMeasurementOptions</h2><dl><dt><code>Font: string?</code></dt><dd>Name of a loaded UI font.</dd><dt><code>TextSize: number?</code></dt><dd>Positive integer font height in UI pixels.</dd></dl></section>
+</main>
+</body>
+</html>

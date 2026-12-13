@@ -81,4 +81,4 @@ Positions are integer X/Y coordinates in the headless world slice, starting at t
 
 Use C++ for connections, schema validation, player identity, object resolution, scheduling, and committing changes safely. Expose admitted players and validated requests to server Luau at a defined simulation phase. Give scripts the information they need to make a gameplay decision, and let them return a bounded decision or typed intent. Publish committed outcomes to client Luau through its own capabilities. Keep peer handles, raw packets, and global socket callbacks inside C++.
 
-Start with the door decision and its outcome. Extend Luau control as each mechanic gets a tested engine operation. Keep legacy callbacks on their existing schedule and make the Nox script entry points opt-in. [Scripting API and multiplayer plan](scripting-api-and-multiplayer-plan.md)
+Start with the door decision and its outcome. Extend Luau control as each mechanic gets a tested engine operation. Keep legacy callbacks on their existing schedule and make the Lua API v2 entry points opt-in. [Scripting API and multiplayer plan](scripting-api-and-multiplayer-plan.md)
