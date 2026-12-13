@@ -4536,9 +4536,9 @@
           "name": "Host",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 5
+            "line": 6
           },
-          "description": "Start a local server with the game's ordered content and connect this client to it.\nThe current world loader requires a TES3 interior with an eligible swinging door.",
+          "description": "Start a local server with the game's ordered content and connect this client to it.\nThe current world loader requires a TES3 interior with an eligible swinging door.\nOmit worldId to create a new world. Pass a saved UUID to resume it with matching content and cell.",
           "parameters": [
             {
               "name": "port",
@@ -4553,15 +4553,43 @@
                 "kind": "Primitive",
                 "name": "string"
               }
+            },
+            {
+              "name": "worldId",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
             }
           ],
           "returns": []
         },
         {
+          "name": "GetWorldId",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 8
+          },
+          "description": "Return the current world's UUID after admission, or nil while disconnected or connecting.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ]
+        },
+        {
           "name": "Join",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 7
+            "line": 10
           },
           "description": "Connect to a matching server on localhost or 127.0.0.1.",
           "parameters": [
@@ -4586,7 +4614,7 @@
           "name": "Disconnect",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 9
+            "line": 12
           },
           "description": "Cancel a pending connection or disconnect and stop any embedded server.",
           "parameters": [],
@@ -4596,7 +4624,7 @@
           "name": "IsConnecting",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 10
+            "line": 13
           },
           "parameters": [],
           "returns": [
@@ -4610,7 +4638,7 @@
           "name": "IsConnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 11
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -4624,7 +4652,7 @@
           "name": "IsHosting",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 12
+            "line": 15
           },
           "parameters": [],
           "returns": [
@@ -4641,7 +4669,7 @@
           "name": "Connected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 14
+            "line": 17
           },
           "description": "Fired once the server accepts the version and content fingerprint.",
           "type": {
@@ -4654,7 +4682,7 @@
           "name": "ConnectionFailed",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 16
+            "line": 19
           },
           "description": "Fired when preparation or admission fails.",
           "type": {
@@ -4672,7 +4700,7 @@
           "name": "Disconnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 18
+            "line": 21
           },
           "description": "Fired after a requested disconnect, cancellation, or loss of the connection.",
           "type": {

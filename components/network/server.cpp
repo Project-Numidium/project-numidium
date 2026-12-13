@@ -18,6 +18,18 @@ namespace Network
 {
     namespace
     {
+        struct ReceivedMessages
+        {
+            std::array<SteamNetworkingMessage_t*, 64> mMessages{};
+            int mCount = 0;
+
+            ~ReceivedMessages()
+            {
+                for (int i = 0; i < mCount; ++i)
+                    mMessages[i]->Release();
+            }
+        };
+
         bool sTransportActive = false;
         constexpr std::size_t maxConnections = 32;
         constexpr auto handshakeTimeout = std::chrono::seconds(5);
@@ -63,7 +75,7 @@ namespace Network
             std::optional<MovementIntent> mMovement;
         };
 
-        explicit Impl(std::uint16_t port, std::optional<WorldSession> world)
+        Impl(std::uint16_t port, std::optional<WorldSession> world, const std::optional<WorldSave>& save)
             : mSockets(*SteamNetworkingSockets())
             , mWorld(std::move(world))
         {
@@ -92,6 +104,12 @@ namespace Network
                 mPollGroup = mSockets.CreatePollGroup();
                 if (mPollGroup == k_HSteamNetPollGroup_Invalid)
                     throw std::runtime_error("Could not create the server receive queue");
+                if (save)
+                {
+                    if (!mWorld)
+                        throw std::invalid_argument("A saved world requires content");
+                    mStore.emplace(*save, *mWorld);
+                }
                 sListeners.emplace(mListen, this);
             }
             catch (...)
@@ -163,18 +181,17 @@ namespace Network
                 return true;
             });
 
-            std::array<SteamNetworkingMessage_t*, 64> messages;
-            const int count
-                = mSockets.ReceiveMessagesOnPollGroup(mPollGroup, messages.data(), static_cast<int>(messages.size()));
-            if (count < 0)
+            ReceivedMessages batch;
+            batch.mCount = mSockets.ReceiveMessagesOnPollGroup(
+                mPollGroup, batch.mMessages.data(), static_cast<int>(batch.mMessages.size()));
+            if (batch.mCount < 0)
                 throw std::runtime_error("Could not read the server receive queue");
-            for (int i = 0; i < count; ++i)
+            for (int i = 0; i < batch.mCount; ++i)
             {
-                auto* message = messages[i];
+                auto* message = batch.mMessages[i];
                 handleMessage(message->m_conn,
                     { static_cast<const std::uint8_t*>(message->m_pData),
                         static_cast<std::size_t>(message->m_cbSize) });
-                message->Release();
             }
         }
 
@@ -230,10 +247,13 @@ namespace Network
 
         void spawnPlayer(HSteamNetConnection connection, Peer& peer, AccountId account)
         {
+            const bool newCharacter = !mWorld->identity().mDefaultCharacters.contains(account);
             const auto* player = mWorld->addPlayer(account);
             if (!player)
                 return disconnect(connection, invalidAccount, "Account already connected");
 
+            if (newCharacter && mStore)
+                mStore->addCharacter(account, player->mCharacter);
             const auto actor = player->mActor.mId;
             peer.mActor = actor;
             const PlayerAssignment assignment{ mWorld->identity().mId, player->mCharacter, actor };
@@ -258,7 +278,11 @@ namespace Network
                     continue;
                 peer->second.mActivationPending = false;
                 if (mWorld->activate(activation))
+                {
+                    if (mStore)
+                        mStore->updateDoor(mWorld->door());
                     broadcast(makeDoorSnapshot(mWorld->door()));
+                }
                 else if (!send(connection, makeDoorSnapshot(mWorld->door())))
                     disconnect(connection, 0, "Could not send current door state");
             }
@@ -321,6 +345,7 @@ namespace Network
 
         ISteamNetworkingSockets& mSockets;
         std::optional<WorldSession> mWorld;
+        std::optional<WorldStore> mStore;
         HSteamListenSocket mListen = k_HSteamListenSocket_Invalid;
         HSteamNetPollGroup mPollGroup = k_HSteamNetPollGroup_Invalid;
         std::uint16_t mPort = 0;
@@ -331,8 +356,8 @@ namespace Network
         static inline std::unordered_map<HSteamListenSocket, Impl*> sListeners;
     };
 
-    Server::Server(Transport&, std::uint16_t port, std::optional<WorldSession> world)
-        : mImpl(std::make_unique<Impl>(port, std::move(world)))
+    Server::Server(Transport&, std::uint16_t port, std::optional<WorldSession> world, std::optional<WorldSave> save)
+        : mImpl(std::make_unique<Impl>(port, std::move(world), save))
     {
     }
 
@@ -341,6 +366,13 @@ namespace Network
     std::uint16_t Server::port() const
     {
         return mImpl->mPort;
+    }
+
+    std::optional<WorldId> Server::worldId() const
+    {
+        if (!mImpl->mWorld)
+            return {};
+        return mImpl->mWorld->identity().mId;
     }
 
     void Server::poll()

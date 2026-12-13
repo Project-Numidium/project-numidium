@@ -69,7 +69,8 @@ namespace Network::Content
         bpo::options_description options;
         options.add_options()("data", bpo::value<Files::MaybeQuotedPathContainer>()->composing())(
             "content", bpo::value<std::vector<std::string>>()->composing()->required())(
-            "cell", bpo::value<std::string>()->required())("port", bpo::value<unsigned>()->default_value(25565));
+            "cell", bpo::value<std::string>()->required())("port", bpo::value<unsigned>()->default_value(25565))(
+            "world", bpo::value<std::string>());
         auto stream = Files::openBinaryInputFileStream(path);
         bpo::variables_map values;
         bpo::store(Files::parse_config_file(*stream, options), values);
@@ -91,6 +92,12 @@ namespace Network::Content
             directories.push_back(parent);
 
         Config config;
+        if (!values["world"].empty())
+        {
+            config.mWorldId = WorldId::parse(values["world"].as<std::string>());
+            if (!config.mWorldId)
+                throw std::invalid_argument("Expected a world UUID in the server config");
+        }
         config.mCell = values["cell"].as<std::string>();
         const auto port = values["port"].as<unsigned>();
         if (port == 0 || port > std::numeric_limits<std::uint16_t>::max() || config.mCell.empty())
@@ -109,6 +116,11 @@ namespace Network::Content
         return config;
     }
 
+    std::string logicalName(const std::filesystem::path& path)
+    {
+        return Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
+    }
+
     Network::ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
     {
         Sha256 manifest;
@@ -117,7 +129,7 @@ namespace Network::Content
         std::set<std::string> names;
         for (const auto& path : content)
         {
-            const auto name = Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
+            const auto name = logicalName(path);
             if (!names.insert(name).second)
                 throw std::runtime_error("Duplicate content file " + name);
             std::array<std::uint8_t, 4> size;

@@ -13,11 +13,12 @@ namespace Network
     {
     }
 
-    void Session::host(std::uint16_t port, std::string cell)
+    void Session::host(std::uint16_t port, std::string cell, std::optional<WorldId> worldId)
     {
         if (cell.empty())
             throw std::invalid_argument("Hosting requires an interior cell name");
         start(port, std::move(cell));
+        mWorldId = worldId;
     }
 
     void Session::join(std::string_view address, std::uint16_t port)
@@ -49,6 +50,7 @@ namespace Network
         mConnected = false;
         mDisconnectRequested = false;
         mPort = 0;
+        mWorldId.reset();
         // Destroying a running async future would block the game thread.
         if (mPreparation.valid())
             mCancelled = std::move(mPreparation);
@@ -75,7 +77,8 @@ namespace Network
         if (!mTransport)
             mTransport.emplace();
         if (content.mWorld)
-            mServer.emplace(*mTransport, mPort, std::move(content.mWorld));
+            mServer.emplace(*mTransport, mPort, std::move(content.mWorld),
+                WorldSave{ mUserData, { mContent, mCell, mPort, mWorldId } });
         mClient.emplace(*mTransport, mPort, makeHello(content.mFingerprint, content.mAccount));
     }
 

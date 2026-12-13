@@ -25,9 +25,14 @@ namespace Network
     }
 
     WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity)
+        : WorldSession(fingerprint, DoorState{ doorId }, std::move(identity))
+    {
+    }
+
+    WorldSession::WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity)
         : mIdentity(std::move(identity))
         , mFingerprint(fingerprint)
-        , mDoor{ doorId }
+        , mDoor(door)
     {
         std::set<CharacterId> characters;
         for (const auto& entry : mIdentity.mDefaultCharacters)

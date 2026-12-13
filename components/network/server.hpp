@@ -1,7 +1,7 @@
 #ifndef OPENMW_NETWORK_SERVER_H
 #define OPENMW_NETWORK_SERVER_H
 
-#include "worldsession.hpp"
+#include "worldstore.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -26,12 +26,14 @@ namespace Network
     {
     public:
         // The first protocol only admits local connections.
-        Server(Transport& transport, std::uint16_t port, std::optional<WorldSession> world = {});
+        Server(Transport& transport, std::uint16_t port, std::optional<WorldSession> world = {},
+            std::optional<WorldSave> save = {});
         ~Server();
         Server(const Server&) = delete;
         Server& operator=(const Server&) = delete;
 
         std::uint16_t port() const;
+        std::optional<WorldId> worldId() const;
         // Process requests and advance the world at most once every 50 ms.
         void poll();
 

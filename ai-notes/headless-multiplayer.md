@@ -22,7 +22,7 @@ The existing Visual Studio 2026 `RelWithDebInfo|x64` build passed for both execu
 
 ## 2. Dedicated world and first gameplay action
 
-The dedicated process can load a named interior from an ordered TES3 content set. The session selects the lowest resolved placed reference ID for an unlocked, untrapped, unscripted swinging door. It starts closed and keeps its state in memory. The port-only mode still exercises the transport without a world.
+The dedicated process can load a named interior from an ordered TES3 content set. The session selects the lowest resolved placed reference ID for an unlocked, untrapped, unscripted swinging door. New worlds start with the door closed. Resumed worlds restore its state and revision from the saved database. The port-only mode still exercises the transport without a world.
 
 The server sends the door state on join. Activation requests identify the door and the revision the client observed. The server applies requests at its 50 ms tick, commits the first request for a revision, and broadcasts the resulting snapshot. Stale or unknown requests receive the current snapshot. A joining client receives the latest revision, including any changes committed before it joined.
 
@@ -65,7 +65,7 @@ cell=Balmora, Guild of Fighters
 port=25565
 ```
 
-Start with `openmw-server --config server.cfg`. The headless clients can exercise the same world with `openmw-server-test 25565 --config server.cfg`. The server's `--port` option can override the port in the config.
+Start with `openmw-server --config server.cfg`. Use the printed UUID with [the resume options](multiplayer-persistence.md#start-and-resume) to reopen that world. The headless clients can exercise the same world with `openmw-server-test 25565 --config server.cfg`. The server's `--port` option can override the port in the config.
 
 The handshake compares the SHA-256 digest of a versioned manifest before sending a world snapshot or enabling gameplay messages. Each manifest entry encodes the normalized logical filename and the SHA-256 digest of the resolved file bytes, in load order. Equivalent installations can use different directory paths. Both reordered plugins and modified bytes under the same filename cause a content mismatch. The handshake currently reports the mismatch as a whole. Per-file diagnostics can compare bounded manifest details later.
 

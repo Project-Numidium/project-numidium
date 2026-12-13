@@ -14,8 +14,10 @@ namespace Network::Content
         std::vector<std::filesystem::path> mContent;
         std::string mCell;
         std::uint16_t mPort = 25565;
+        std::optional<WorldId> mWorldId = {};
     };
 
+    std::string logicalName(const std::filesystem::path& path);
     Config readConfig(const std::filesystem::path& path);
     Network::ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content);
     Network::WorldSession loadWorld(const Config& config);

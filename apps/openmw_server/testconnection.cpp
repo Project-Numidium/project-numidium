@@ -198,7 +198,77 @@ namespace
             throw std::runtime_error("Accepted invalid world ID");
     }
 
-    void verifyEmbeddedSession(const Network::Content::Config& config)
+    Network::PlayerAssignment verifyWorldPersistence(const Network::Content::Config& config)
+    {
+        using namespace Network;
+        const std::filesystem::path dedicated = "network-test-dedicated";
+        const std::filesystem::path embedded = "network-test-profile";
+        const auto content = Content::loadWorld(config);
+        const auto id = content.identity().mId;
+        const auto relative = std::filesystem::path("multiplayer") / "worlds" / id.toString();
+        WorldSave resume{ dedicated, config };
+        resume.mConfig.mWorldId = id;
+
+        Transport transport;
+        std::optional<Server> server;
+        server.emplace(transport, config.mPort, content, WorldSave{ dedicated, config });
+        server.reset(); // No client has ever joined this world.
+
+        const auto expectFailure = [](const WorldSave& save, WorldSession world) {
+            try
+            {
+                WorldStore store(save, world);
+            }
+            catch (const std::exception&)
+            {
+                return;
+            }
+            throw std::runtime_error("Opened an incompatible, unavailable or busy world");
+        };
+        auto invalid = resume;
+        invalid.mConfig.mWorldId = WorldId::generate();
+        expectFailure(invalid, content);
+        invalid = resume;
+        invalid.mConfig.mCell = "Wrong interior";
+        expectFailure(invalid, content);
+        expectFailure(resume, Content::loadWorld(Content::readConfig("server-changed.cfg")));
+        expectFailure(resume, Content::loadWorld(Content::readConfig("server-reordered.cfg")));
+
+        server.emplace(transport, config.mPort, Content::loadWorld(config), resume);
+        expectFailure(resume, content);
+        const auto account = loadOrCreateAccountId(embedded);
+        Client client(transport, config.mPort, makeHello(content.fingerprint(), account));
+        waitFor(
+            transport, server, [&] { return admitted(client) && client.door().has_value(); },
+            "Could not join a world restored with zero players");
+        const auto assignment = client.assignment();
+        if (!assignment || assignment->mWorld != id || client.door() != content.door())
+            throw std::runtime_error("Restored a different world");
+
+        const DoorState opened{ content.door().mId, 1, true };
+        client.send(makeActivation({ opened.mId, 0 }));
+        waitFor(
+            transport, server,
+            [&] {
+                client.poll();
+                return client.door() == opened;
+            },
+            "Door did not open in the resumed world");
+        server.reset();
+
+        if (!std::filesystem::is_regular_file(dedicated / relative / "previous.sqlite3"))
+            throw std::runtime_error("Missing backup of the previous world");
+        std::filesystem::create_directories((embedded / relative).parent_path());
+        std::filesystem::copy(dedicated / relative, embedded / relative, std::filesystem::copy_options::recursive);
+        auto restored = Content::loadWorld(config);
+        WorldStore store({ embedded, resume.mConfig }, restored);
+        if (restored.identity().mDefaultCharacters.at(account) != assignment->mCharacter || !restored.players().empty()
+            || restored.door() != opened)
+            throw std::runtime_error("World transfer lost persistent state or restored live actors");
+        return *assignment;
+    }
+
+    void verifyEmbeddedSession(const Network::Content::Config& config, const Network::PlayerAssignment& saved)
     {
         using Type = Network::Session::Event::Type;
         Network::Session session(config.mContent, "network-test-profile");
@@ -220,6 +290,15 @@ namespace
             }
             throw std::runtime_error("Timed out waiting for embedded session");
         };
+
+        session.host(config.mPort, config.mCell, Network::WorldId::generate());
+        expect(Type::ConnectionFailed);
+        session.host(config.mPort, config.mCell, saved.mWorld);
+        expect(Type::Connected);
+        if (session.assignment()->mWorld != saved.mWorld || session.assignment()->mCharacter != saved.mCharacter)
+            throw std::runtime_error("Embedded host did not restore the dedicated world's character");
+        session.disconnect();
+        expect(Type::Disconnected);
 
         session.host(config.mPort, "Missing cell");
         expect(Type::ConnectionFailed);
@@ -434,7 +513,8 @@ int main(int argc, char** argv)
             if (world->door().mId != 0x01000009)
                 throw std::runtime_error("Expected the addon's local door after its master-door override");
             verifyIdentityStorage(*world);
-            verifyEmbeddedSession(config);
+            const auto saved = verifyWorldPersistence(config);
+            verifyEmbeddedSession(config, saved);
             port = config.mPort;
             verifyManifest = true;
         }

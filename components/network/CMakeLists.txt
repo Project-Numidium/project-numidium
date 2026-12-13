@@ -17,5 +17,7 @@ add_library(openmw-network STATIC
     session.hpp
     worldsession.cpp
     worldsession.hpp
+    worldstore.cpp
+    worldstore.hpp
 )
 target_link_libraries(openmw-network PRIVATE components OpenSSL::Crypto ${OPENMW_NETWORK_BACKEND})

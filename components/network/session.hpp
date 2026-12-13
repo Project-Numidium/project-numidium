@@ -28,7 +28,7 @@ namespace Network
         };
 
         Session(std::vector<std::filesystem::path> content, std::filesystem::path userData);
-        void host(std::uint16_t port, std::string cell);
+        void host(std::uint16_t port, std::string cell, std::optional<WorldId> worldId = {});
         void join(std::string_view address, std::uint16_t port);
         void disconnect();
         std::optional<Event> poll();
@@ -55,6 +55,7 @@ namespace Network
         std::filesystem::path mUserData;
         std::uint16_t mPort = 0;
         std::string mCell;
+        std::optional<WorldId> mWorldId;
         bool mConnected = false;
         bool mDisconnectRequested = false;
         std::future<PreparedContent> mPreparation;

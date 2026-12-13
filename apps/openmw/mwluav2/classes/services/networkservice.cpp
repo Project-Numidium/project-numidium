@@ -14,6 +14,7 @@ namespace LuaV2
     namespace
     {
         int host(lua_State* lua);
+        int getWorldId(lua_State* lua);
         int join(lua_State* lua);
         int disconnect(lua_State* lua);
         int isConnecting(lua_State* lua);
@@ -62,6 +63,8 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &session);
         setFunction<host>(lua, "Host", 1);
         lua_pushlightuserdata(lua, &session);
+        setFunction<getWorldId>(lua, "GetWorldId", 1);
+        lua_pushlightuserdata(lua, &session);
         setFunction<join>(lua, "Join", 1);
         lua_pushlightuserdata(lua, &session);
         setFunction<disconnect>(lua, "Disconnect", 1);
@@ -93,8 +96,24 @@ namespace LuaV2
 
         int host(lua_State* lua)
         {
-            session(lua).host(checkInteger<std::uint16_t>(lua, 2), std::string(checkString(lua, 3)));
+            std::optional<Network::WorldId> worldId;
+            if (!lua_isnoneornil(lua, 4))
+            {
+                worldId = Network::WorldId::parse(checkString(lua, 4));
+                if (!worldId)
+                    throw std::invalid_argument("Expected a world UUID");
+            }
+            session(lua).host(checkInteger<std::uint16_t>(lua, 2), std::string(checkString(lua, 3)), worldId);
             return 0;
+        }
+
+        int getWorldId(lua_State* lua)
+        {
+            if (const auto assignment = session(lua).assignment())
+                pushString(lua, assignment->mWorld.toString());
+            else
+                lua_pushnil(lua);
+            return 1;
         }
 
         int join(lua_State* lua)

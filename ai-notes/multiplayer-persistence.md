@@ -21,7 +21,7 @@ Protocol v5 validates the version, ordered content fingerprint and account UUID 
 
 An account UUID is a client claim. Keep the prototype on loopback. Before admitting remote users, establish authenticated identities and bind character access to them. Never grant privileges based on a claimed UUID. Decide how profiles can move or be recovered.
 
-[WorldSession](../components/network/worldsession.hpp) accepts a restored `WorldIdentity` containing the world ID and default characters, separate from the list of connected actors. Only the local profile ID is on disk today. Starting a server currently creates a fresh world, even with identical content. The next batch must persist the world ID and roster. Character selection, multiple characters per account in one world, and character stats are future work.
+[WorldSession](../components/network/worldsession.hpp) accepts a restored `WorldIdentity` containing the world ID and default characters, separate from the list of connected actors. World saves retain the ID and roster even when every player disconnects. A new world always gets a new UUID, even with identical content. Character selection, multiple characters per account in one world, and character stats are future work.
 
 ## What to save
 
@@ -33,26 +33,34 @@ An account UUID is a client claim. Keep the prototype on loopback. Before admitt
 
 Treat this as an initial split. Game rules decide which quests are personal, shared or party-wide, and what happens when a personal quest changes a shared NPC or world object. For example, a character may bring newly earned skills back from a friend's game while resuming their original position and faction rank at home.
 
-## Storage plan
+## World persistence
 
-Use the configured OpenMW user-data directory (including `--user-data` overrides). Leave the existing single-player saves intact. A possible directory layout for a later batch is shown below. Names and file formats remain open.
+Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and the OpenMW user-data directory. Keep the server and game on separate user-data paths for isolated tests. Existing single-player saves remain in place.
 
-```text
+~~~text
 <user-data>/
     multiplayer-account.id
-    saves/                       existing .omwsave slots
+    saves/
     multiplayer/
         worlds/<world-id>/
-            manifest
-            world
-            characters/<character-id>/
-                character
-                progress
-            backups/
-        exports/<character-id>/
-```
+            world.sqlite3
+            previous.sqlite3
+~~~
 
-Record format version, content manifest, world ID and roster. Keep the authoritative copies of all characters with the server world, including offline players. Save on a consistent simulation boundary. Commit the world and character changes together so a crash during a trade cannot duplicate or lose items. Keep a recoverable previous snapshot. Checkpoint periodically, on disconnect and on shutdown. Moving a complete hosted world to a dedicated process should preserve the roster. Cloning an independent world should allocate a new world ID.
+### Start and resume
+
+- A content-backed server creates a world and prints its UUID at startup. Supply the same ordered content and interior cell to resume. The port-only transport test has no world.
+- Run `openmw-server --config server.cfg --world <uuid>` or put `world=<uuid>` in the server config. An explicit command-line ID takes precedence. The default directory comes from OpenMW's platform paths. Use `--user-data <directory>` to override it.
+- An embedded host uses `NetworkService:Host(port, cell)` for a new world and `NetworkService:Host(port, cell, worldId)` to resume. After the `Connected` event, `NetworkService:GetWorldId()` gives the current UUID to the host and joined clients. No account IDs or paths are exposed.
+- Stop the server before moving the entire UUID directory to another installation under `multiplayer/worlds/`. Keep the ID when moving. Use the same account profile to resume the same character. Creating an independent clone would require a new world ID.
+
+### Format 1
+
+The `world` table stores the format version, UUID, cell and ordered SHA-256 content fingerprint. `content` lists the logical filenames in load order. `doors` stores the selected door's reference, revision and open flag. `characters` maps accounts to default characters, including offline players. Live actors, network connections, movement sequences, stats and character progress stay out of this format.
+
+The server acquires an exclusive SQLite lock for its lifetime. Creation uses a transaction and requires no connected player. Each new character assignment and accepted door change commits before replication. There is no pending world state to flush at disconnect or shutdown. Keep related changes in one transaction when adding multi-object operations such as trades.
+
+A successful resume backs up the validated database to `previous.sqlite3` before accepting players. This is the state at the start of the latest resumed session. Missing, busy, corrupt or incompatible worlds fail to open. Keep a damaged file for diagnosis. To recover, stop hosting, archive the whole directory and restore the previous database as `world.sqlite3` in a clean directory with the same UUID. There is no automatic rollback.
 
 ## Existing saves
 
@@ -70,9 +78,8 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 
 ## Next batches
 
-1. Save and restore a world with zero players. Verify stable IDs across restart and moving a world between dedicated and embedded hosting.
-2. Save character state and support multiple characters per account with server-validated selection.
-3. Save per-world character progress. Exercise reconnects, rollback and item transfers.
-4. Import a conventional OpenMW save without modifying the original.
-5. Implement controlled character transfers and dependency remapping.
-6. Expose scoped persistence to Luau and test game-specific policies.
+1. Save character state and support multiple characters per account with server-validated selection.
+2. Save per-world character progress. Exercise reconnects, rollback and item transfers.
+3. Import a conventional OpenMW save without modifying the original.
+4. Implement controlled character transfers and dependency remapping.
+5. Expose scoped persistence to Luau and test game-specific policies.

@@ -29,6 +29,7 @@ namespace Network
     {
     public:
         WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity = {});
+        WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity);
 
         const WorldIdentity& identity() const { return mIdentity; }
         ContentFingerprint fingerprint() const { return mFingerprint; }
