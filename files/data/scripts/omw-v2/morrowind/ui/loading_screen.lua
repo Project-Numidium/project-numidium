@@ -26,6 +26,10 @@ local LoadingScreen = {}
 LoadingScreen.__index = LoadingScreen
 
 function LoadingScreen.new(openMW, splashPaths)
+    if not openMW.Services.ContentService.HasFile('Morrowind.esm') then
+        return nil
+    end
+
     local self = setmetatable({}, LoadingScreen)
     self.UI = openMW.UI
 

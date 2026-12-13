@@ -124,7 +124,6 @@ set(BUILTIN_DATA_FILES
     openmw_aux/ui.lua
 
     builtin.omwscripts
-    scripts/omw-v2/fallback/startup.lua
     scripts/omw-v2/game.lua
     scripts/omw-v2/morrowind/startup.lua
     scripts/omw-v2/morrowind/ui/components/border.lua

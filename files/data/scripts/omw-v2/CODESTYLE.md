@@ -61,11 +61,12 @@ end
 - Select the game in `game.lua` using `ContentService.HasFile`. The title and pause
   entry points run in separate environments. Each requires the same selector and
   starts only its own screen. Load dialogs on demand.
-- A game's startup module provides `StartTitle()` and `Dialogs`. It can use the shared
-  title menu or start its own sequence. Keep `fallback/startup.lua` usable without
-  Morrowind assets. It currently reuses Morrowind's Options, Load, and Save dialogs.
-- The engine loads `morrowind/ui/loading_screen.lua` directly before menu startup for
-  all games. Keep it standalone and use the supplied `OpenMW` argument.
+- A game's startup module provides `StartTitle()` and `Dialogs`. If no game matches,
+  return `nil` from `game.lua`. Only `startup.v2.lua` reports the error. Other entry
+  points return before creating widgets or connecting events.
+- The engine loads `morrowind/ui/loading_screen.lua` directly before menu startup.
+  Keep it standalone. Check the supplied `OpenMW.Services.ContentService` and
+  return `nil` before building the screen if the game doesn't match.
 
 ## Module structure
 
