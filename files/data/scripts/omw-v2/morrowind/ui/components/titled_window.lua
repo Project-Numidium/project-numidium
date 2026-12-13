@@ -6,12 +6,12 @@ local interfaceSettings = OpenMW.Services.SettingsService.Interface
 local VFSService = OpenMW.Services.VFSService
 local FontService = OpenMW.Services.FontService
 local Layout = require('scripts.omw-v2.ui.layout')
-local Image = require('scripts.omw-v2.ui.morrowind.image')
-local Border = require('scripts.omw-v2.ui.morrowind.border')
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
-local Label = require('scripts.omw-v2.ui.morrowind.label')
-local WindowDrag = require('scripts.omw-v2.ui.morrowind.window_drag')
-local Cursors = require('scripts.omw-v2.ui.morrowind.cursors')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
+local Border = require('scripts.omw-v2.morrowind.ui.components.border')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
+local Label = require('scripts.omw-v2.morrowind.ui.components.label')
+local WindowDrag = require('scripts.omw-v2.morrowind.ui.components.window_drag')
+local Cursors = require('scripts.omw-v2.morrowind.ui.components.cursors')
 
 local borderWidth = 4
 

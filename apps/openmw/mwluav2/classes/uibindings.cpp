@@ -94,7 +94,7 @@ namespace LuaV2
         {
             const auto key = checkString(state, 2);
             lua_pushvalue(state, lua_upvalueindex(1));
-            lua_pushliteral(state, "scripts.omw-v2.ui.morrowind");
+            lua_pushliteral(state, "scripts.omw-v2.morrowind.ui.theme");
             call(state, 1, 1);
             pushString(state, key);
             lua_gettable(state, -2);

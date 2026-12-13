@@ -1,7 +1,7 @@
-local Box = require('scripts.omw-v2.ui.morrowind.box')
-local DropdownButton = require('scripts.omw-v2.ui.morrowind.dropdown_button')
-local ScrollPanel = require('scripts.omw-v2.ui.morrowind.scroll_panel')
-local ListItem = require('scripts.omw-v2.ui.morrowind.list_item')
+local Box = require('scripts.omw-v2.morrowind.ui.components.box')
+local DropdownButton = require('scripts.omw-v2.morrowind.ui.components.dropdown_button')
+local ScrollPanel = require('scripts.omw-v2.morrowind.ui.components.scroll_panel')
+local ListItem = require('scripts.omw-v2.morrowind.ui.components.list_item')
 
 local UI = OpenMW.UI
 local Services = OpenMW.Services

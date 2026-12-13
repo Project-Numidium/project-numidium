@@ -6,7 +6,7 @@ local Layout = require('scripts.omw-v2.ui.layout')
 local GridTrack = UI.GridTrack
 local center = OpenMW.Enum.Alignment.Center
 
-local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
+local DialogControls = require('scripts.omw-v2.morrowind.ui.save_games.controls')
 
 local SaveConfirmation = {}
 SaveConfirmation.__index = SaveConfirmation

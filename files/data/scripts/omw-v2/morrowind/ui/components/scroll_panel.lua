@@ -4,8 +4,8 @@ local GridTrack = UI.GridTrack
 local fill = LayoutVector.new(1, 0, 1, 0)
 local preRender = OpenMW.Services.RunService.PreRender
 local Layout = require('scripts.omw-v2.ui.layout')
-local ScrollBar = require('scripts.omw-v2.ui.morrowind.scroll_bar')
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
+local ScrollBar = require('scripts.omw-v2.morrowind.ui.components.scroll_bar')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
 
 local thickness = ScrollBar.Thickness
 

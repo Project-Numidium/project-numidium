@@ -6,9 +6,9 @@ local SoundService = OpenMW.Services.SoundService
 local thinBorderWidth = 2
 local Layout = require('scripts.omw-v2.ui.layout')
 local Signal = require('scripts.omw-v2.signal')
-local Image = require('scripts.omw-v2.ui.morrowind.image')
-local Box = require('scripts.omw-v2.ui.morrowind.box')
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
+local Box = require('scripts.omw-v2.morrowind.ui.components.box')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
 
 local side = 18
 local thumbWidth = 30

@@ -9,10 +9,10 @@ local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
 local LayoutVector = UI.LayoutVector
 local Enum = OpenMW.Enum
 local Signal = require('scripts.omw-v2.signal')
-local SaveList = require('scripts.omw-v2.ui.save_games.list')
-local SavePreview = require('scripts.omw-v2.ui.save_games.preview')
-local SaveConfirmation = require('scripts.omw-v2.ui.save_games.confirmation')
-local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
+local SaveList = require('scripts.omw-v2.morrowind.ui.save_games.list')
+local SavePreview = require('scripts.omw-v2.morrowind.ui.save_games.preview')
+local SaveConfirmation = require('scripts.omw-v2.morrowind.ui.save_games.confirmation')
+local DialogControls = require('scripts.omw-v2.morrowind.ui.save_games.controls')
 
 local SaveDialog = {}
 SaveDialog.__index = SaveDialog

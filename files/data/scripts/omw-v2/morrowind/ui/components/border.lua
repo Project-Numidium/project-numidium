@@ -4,7 +4,7 @@ local LayoutVector = UI.LayoutVector
 local fill = LayoutVector.new(1, 0, 1, 0)
 local VFSService = OpenMW.Services.VFSService
 local Layout = require('scripts.omw-v2.ui.layout')
-local Image = require('scripts.omw-v2.ui.morrowind.image')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
 
 local fallbackBorderTexture = 'textures/omw_menu_scroll_center_h.dds'
 

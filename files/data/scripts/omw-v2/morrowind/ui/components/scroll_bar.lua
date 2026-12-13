@@ -4,7 +4,7 @@ local GridTrack = UI.GridTrack
 local fill = LayoutVector.new(1, 0, 1, 0)
 local SoundService = OpenMW.Services.SoundService
 local Layout = require('scripts.omw-v2.ui.layout')
-local Box = require('scripts.omw-v2.ui.morrowind.box')
+local Box = require('scripts.omw-v2.morrowind.ui.components.box')
 local Interaction = require('scripts.omw-v2.ui.components.button')
 
 local thickness, inset, arrowGap = 16, 2, 4

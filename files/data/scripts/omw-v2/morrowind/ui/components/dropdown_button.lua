@@ -4,10 +4,10 @@ local GridTrack = UI.GridTrack
 local Enum = OpenMW.Enum
 local thinBorderWidth = 2
 local Layout = require('scripts.omw-v2.ui.layout')
-local Image = require('scripts.omw-v2.ui.morrowind.image')
-local Border = require('scripts.omw-v2.ui.morrowind.border')
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
-local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
+local Border = require('scripts.omw-v2.morrowind.ui.components.border')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
+local ThemedTextButton = require('scripts.omw-v2.morrowind.ui.components.themed_text_button')
 
 local DropdownButton = {}
 

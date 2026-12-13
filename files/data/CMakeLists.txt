@@ -124,6 +124,44 @@ set(BUILTIN_DATA_FILES
     openmw_aux/ui.lua
 
     builtin.omwscripts
+    scripts/omw-v2/fallback/startup.lua
+    scripts/omw-v2/game.lua
+    scripts/omw-v2/morrowind/startup.lua
+    scripts/omw-v2/morrowind/ui/components/border.lua
+    scripts/omw-v2/morrowind/ui/components/box.lua
+    scripts/omw-v2/morrowind/ui/components/button.lua
+    scripts/omw-v2/morrowind/ui/components/cursors.lua
+    scripts/omw-v2/morrowind/ui/components/dropdown.lua
+    scripts/omw-v2/morrowind/ui/components/dropdown_button.lua
+    scripts/omw-v2/morrowind/ui/components/image.lua
+    scripts/omw-v2/morrowind/ui/components/label.lua
+    scripts/omw-v2/morrowind/ui/components/list_item.lua
+    scripts/omw-v2/morrowind/ui/components/message_modal.lua
+    scripts/omw-v2/morrowind/ui/components/panel.lua
+    scripts/omw-v2/morrowind/ui/components/scroll_bar.lua
+    scripts/omw-v2/morrowind/ui/components/scroll_panel.lua
+    scripts/omw-v2/morrowind/ui/components/slider.lua
+    scripts/omw-v2/morrowind/ui/components/textures.lua
+    scripts/omw-v2/morrowind/ui/components/themed_text_button.lua
+    scripts/omw-v2/morrowind/ui/components/titled_window.lua
+    scripts/omw-v2/morrowind/ui/components/window_drag.lua
+    scripts/omw-v2/morrowind/ui/dialogs.lua
+    scripts/omw-v2/morrowind/ui/load_game/dialog.lua
+    scripts/omw-v2/morrowind/ui/options/audio_settings.lua
+    scripts/omw-v2/morrowind/ui/options/controls_settings.lua
+    scripts/omw-v2/morrowind/ui/options/language_settings.lua
+    scripts/omw-v2/morrowind/ui/options/preferences_settings.lua
+    scripts/omw-v2/morrowind/ui/options/scripts_settings.lua
+    scripts/omw-v2/morrowind/ui/options/settings_shell.lua
+    scripts/omw-v2/morrowind/ui/options/video_settings.lua
+    scripts/omw-v2/morrowind/ui/save_game/dialog.lua
+    scripts/omw-v2/morrowind/ui/save_games/confirmation.lua
+    scripts/omw-v2/morrowind/ui/save_games/controls.lua
+    scripts/omw-v2/morrowind/ui/save_games/list.lua
+    scripts/omw-v2/morrowind/ui/save_games/preview.lua
+    scripts/omw-v2/morrowind/ui/theme.lua
+    scripts/omw-v2/morrowind/ui/title_actions.lua
+    scripts/omw-v2/morrowind/ui/title_screen.lua
     scripts/omw-v2/pause_load.v2.lua
     scripts/omw-v2/pause_options.v2.lua
     scripts/omw-v2/pause_save.v2.lua
@@ -133,41 +171,9 @@ set(BUILTIN_DATA_FILES
     scripts/omw-v2/ui/components/text.lua
     scripts/omw-v2/ui/components/text_button.lua
     scripts/omw-v2/ui/layout.lua
-    scripts/omw-v2/ui/load_game/dialog.lua
-    scripts/omw-v2/ui/morrowind.lua
-    scripts/omw-v2/ui/morrowind/border.lua
-    scripts/omw-v2/ui/morrowind/box.lua
-    scripts/omw-v2/ui/morrowind/button.lua
-    scripts/omw-v2/ui/morrowind/cursors.lua
-    scripts/omw-v2/ui/morrowind/dropdown.lua
-    scripts/omw-v2/ui/morrowind/dropdown_button.lua
-    scripts/omw-v2/ui/morrowind/image.lua
-    scripts/omw-v2/ui/morrowind/label.lua
-    scripts/omw-v2/ui/morrowind/list_item.lua
-    scripts/omw-v2/ui/morrowind/message_modal.lua
-    scripts/omw-v2/ui/morrowind/panel.lua
-    scripts/omw-v2/ui/morrowind/scroll_bar.lua
-    scripts/omw-v2/ui/morrowind/scroll_panel.lua
-    scripts/omw-v2/ui/morrowind/slider.lua
-    scripts/omw-v2/ui/morrowind/textures.lua
-    scripts/omw-v2/ui/morrowind/themed_text_button.lua
-    scripts/omw-v2/ui/morrowind/titled_window.lua
-    scripts/omw-v2/ui/morrowind/window_drag.lua
-    scripts/omw-v2/ui/options/audio_settings.lua
-    scripts/omw-v2/ui/options/controls_settings.lua
-    scripts/omw-v2/ui/options/language_settings.lua
-    scripts/omw-v2/ui/options/preferences_settings.lua
-    scripts/omw-v2/ui/options/scripts_settings.lua
-    scripts/omw-v2/ui/options/settings_shell.lua
-    scripts/omw-v2/ui/options/video_settings.lua
     scripts/omw-v2/ui/pause_dialog.lua
-    scripts/omw-v2/ui/save_game/dialog.lua
-    scripts/omw-v2/ui/save_games/confirmation.lua
-    scripts/omw-v2/ui/save_games/controls.lua
-    scripts/omw-v2/ui/save_games/list.lua
-    scripts/omw-v2/ui/save_games/preview.lua
-    scripts/omw-v2/ui/title_actions.lua
-    scripts/omw-v2/ui/title_screen.lua
+    scripts/omw-v2/ui/title_column.lua
+    scripts/omw-v2/ui/title_menu.lua
 
     scripts/omw/activationhandlers.lua
     scripts/omw/ai.lua
@@ -313,5 +319,5 @@ foreach (f ${BUILTIN_DATA_FILES})
 endforeach (f)
 
 # The loading screen runs before menu scripts and uses the bundled copy directly.
-copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/scripts/omw-v2/ui/loading_screen.lua"
+copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/scripts/omw-v2/morrowind/ui/loading_screen.lua"
     "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/loading_screen.lua")

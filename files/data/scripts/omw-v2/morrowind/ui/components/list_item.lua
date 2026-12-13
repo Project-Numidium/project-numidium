@@ -4,8 +4,8 @@ local GridTrack = UI.GridTrack
 local Enum = OpenMW.Enum
 local FontService = OpenMW.Services.FontService
 local Layout = require('scripts.omw-v2.ui.layout')
-local Label = require('scripts.omw-v2.ui.morrowind.label')
-local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
+local Label = require('scripts.omw-v2.morrowind.ui.components.label')
+local ThemedTextButton = require('scripts.omw-v2.morrowind.ui.components.themed_text_button')
 
 local rowHeight
 local ListItem = {}

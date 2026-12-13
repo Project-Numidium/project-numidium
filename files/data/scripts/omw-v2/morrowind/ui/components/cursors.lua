@@ -1,6 +1,6 @@
 local CursorService = OpenMW.Services.CursorService
 local VFSService = OpenMW.Services.VFSService
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
 
 local cursors = {}
 

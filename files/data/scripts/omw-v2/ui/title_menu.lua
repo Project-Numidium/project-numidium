@@ -3,25 +3,24 @@ local Alignment = OpenMW.Enum.Alignment
 local LayoutVector = UI.LayoutVector
 local Services = OpenMW.Services
 local MenuService = Services.MenuService
+local UserInputService = Services.UserInputService
 local VFSService = Services.VFSService
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
 local TextButton = require('scripts.omw-v2.ui.components.text_button')
 local Layout = require('scripts.omw-v2.ui.layout')
-local TitleActions = require('scripts.omw-v2.ui.title_actions')
+local TitleColumn = require('scripts.omw-v2.ui.title_column')
 
-local artwork = 'textures/menu_morrowind.dds'
-local animatedBackground = 'video/menu_background.bik'
-local credits = 'video/mw_credits.bik'
-local titleMusic = 'music/special/morrowind title.mp3'
 local fill = LayoutVector.new(1, 0, 1, 0)
 
-local TitleScreen = {}
-TitleScreen.__index = TitleScreen
+local TitleMenu = {}
+TitleMenu.__index = TitleMenu
 
-function TitleScreen.new()
-    local self = setmetatable({}, TitleScreen)
-    self.HasMorrowind = Services.ContentService.HasFile('Morrowind.esm')
-    self.HasArtwork = self.HasMorrowind and VFSService.FileExists(artwork)
+function TitleMenu.new(actions, dialogs, media)
+    local self = setmetatable({}, TitleMenu)
+    self.Actions = actions
+    self.Dialogs = dialogs
+    self.Media = media
+    self.HasArtwork = media.Artwork ~= nil and VFSService.FileExists(media.Artwork)
     self.Started = false
     self.StartingGame = false
 
@@ -36,7 +35,41 @@ function TitleScreen.new()
     return self
 end
 
-function TitleScreen:CreateBackground()
+function TitleMenu:Mount()
+    self.Root.Parent = UI.Root
+
+    if not MenuService.ClaimTitle() then
+        self.Root:Destroy()
+        return
+    end
+
+    self.Connections = {
+        Frame = OpenMW.Events.OnFrame:Connect(function() self:OnFrame() end),
+        State = OpenMW.Events.OnStateChanged:Connect(function() self:OnStateChanged() end),
+        Keyboard = UserInputService.KeyDown:Connect(function(event) self:OnKeyDown(event) end),
+        Gamepad = UserInputService.GamepadButtonDown:Connect(function(event) self:OnGamepadButtonDown(event) end),
+    }
+end
+
+function TitleMenu:OnFrame()
+    if not MenuService.IsTitleVisible() then
+        return
+    end
+
+    local success, message = pcall(self.Update, self)
+
+    if not success then
+        for _, connection in self.Connections do
+            connection:Disconnect()
+        end
+
+        self.Root:Destroy()
+        MenuService.ReleaseTitle()
+        error(message)
+    end
+end
+
+function TitleMenu:CreateBackground()
     local backdrop = UI.ImageLabel.new()
     backdrop.Source = 'black'
     backdrop.Size = fill
@@ -46,7 +79,7 @@ function TitleScreen:CreateBackground()
     art.ZIndex = 1
 
     self.Background = UI.ImageLabel.new()
-    self.Background.Source = if self.HasArtwork then artwork else ''
+    self.Background.Source = if self.HasArtwork then self.Media.Artwork else ''
     self.Background.Visible = false
     self.Background.GridAlignSelf, self.Background.GridJustifySelf = Alignment.Center, Alignment.Center
     self.Background.Parent = art
@@ -57,26 +90,24 @@ function TitleScreen:CreateBackground()
     self.Video.Parent = self.Root
 end
 
-function TitleScreen:CreateActions()
+function TitleMenu:CreateActions()
     local area = Layout.Cell(self.Root, UI.Insets.new(0, 0, 0, 24))
     area.ZIndex = 3
 
-    local showCredits = self.HasMorrowind and VFSService.FileExists(credits)
-    self.Actions = TitleActions.new(self.HasMorrowind, showCredits)
     self.Actions.Root.Parent = area
 
     self.Actions.NewGame.Activated:Connect(function() self:OnNewGame() end)
     self.Actions.Load.Activated:Connect(function() self:OpenLoadDialog() end)
     self.Actions.Options.Activated:Connect(function() self:OpenOptions() end)
 
-    if showCredits then
+    if self.Actions.Credits then
         self.Actions.Credits.Activated:Connect(function() self:PlayCredits() end)
     end
 
     self.Actions.Exit.Activated:Connect(function() MenuService.Quit() end)
 end
 
-function TitleScreen:CreateSkipButton()
+function TitleMenu:CreateSkipButton()
     local area = Layout.Cell(self.Root, UI.Insets.new(0, 0, 24, 24))
     area.ZIndex = 4
 
@@ -88,11 +119,11 @@ function TitleScreen:CreateSkipButton()
     self.Skip.Root.Parent = area
 
     self.Skip.Activated:Connect(function() self:FinishVideo() end)
-    self.Skip.StateChanged:Connect(TitleActions.UpdateTextOpacity)
-    TitleActions.UpdateTextOpacity(self.Skip)
+    self.Skip.StateChanged:Connect(TitleColumn.UpdateTextOpacity)
+    TitleColumn.UpdateTextOpacity(self.Skip)
 end
 
-function TitleScreen:CreateVersionLabel()
+function TitleMenu:CreateVersionLabel()
     local area = Layout.Cell(self.Root, UI.Insets.new(0, 0, 28, 9))
     area.ZIndex = 3
 
@@ -103,8 +134,8 @@ function TitleScreen:CreateVersionLabel()
     self.Version.Parent = area
 end
 
-function TitleScreen:PlayForeground(path, onFinished)
-    if path == '' or not VFSService.FileExists(path) then
+function TitleMenu:PlayForeground(path, onFinished)
+    if not path or path == '' or not VFSService.FileExists(path) then
         onFinished(self)
         return
     end
@@ -118,7 +149,7 @@ function TitleScreen:PlayForeground(path, onFinished)
     self.Video.Source = path
 end
 
-function TitleScreen:PlayConfiguredVideo(key, stockPath, onFinished)
+function TitleMenu:PlayConfiguredVideo(key, stockPath, onFinished)
     local name = MenuService.GetFallback(key)
     local configured = 'video/' .. name
     local path = if name ~= '' and VFSService.FileExists(configured) then configured else stockPath
@@ -126,7 +157,7 @@ function TitleScreen:PlayConfiguredVideo(key, stockPath, onFinished)
     self:PlayForeground(path, onFinished)
 end
 
-function TitleScreen:FinishVideo()
+function TitleMenu:FinishVideo()
     local onFinished = self.AfterVideo
 
     if not onFinished then
@@ -140,58 +171,55 @@ function TitleScreen:FinishVideo()
     onFinished(self)
 end
 
-function TitleScreen:ShowTitle()
+function TitleMenu:ShowTitle()
     self.Actions.Root.Visible = true
     self.Skip.Root.Visible = false
     self.Actions:FocusDefault(MenuService.HasSaves())
 
     self.Video.Looped = true
-    self.Video.Source = if VFSService.FileExists(animatedBackground) then animatedBackground else ''
+    local background = self.Media.Background
+    self.Video.Source = if background and VFSService.FileExists(background) then background else ''
 end
 
-function TitleScreen:PlayTheme()
-    if self.HasMorrowind and VFSService.FileExists(titleMusic) then
+function TitleMenu:PlayTheme()
+    local titleMusic = self.Media.Music
+
+    if titleMusic and VFSService.FileExists(titleMusic) then
         MenuService.PlayMusic(titleMusic)
     end
 end
 
-function TitleScreen:PlayIntro()
+function TitleMenu:PlayIntro()
     self.Started = true
     self:PlayTheme()
 
-    if self.HasMorrowind then
-        self:PlayConfiguredVideo('Movies_Morrowind_Logo', 'video/mw_logo.bik', TitleScreen.ShowTitle)
-    else
-        self:PlayConfiguredVideo('Movies_Game_Logo', '', TitleScreen.ShowTitle)
-    end
+    self:PlayConfiguredVideo(self.Media.LogoSetting, self.Media.Logo, TitleMenu.ShowTitle)
 end
 
-function TitleScreen:PlayCredits()
+function TitleMenu:PlayCredits()
     MenuService.StopMusic()
-    self:PlayForeground(credits, TitleScreen.OnCreditsFinished)
+    self:PlayForeground(self.Media.Credits, TitleMenu.OnCreditsFinished)
 end
 
-function TitleScreen:OnCreditsFinished()
+function TitleMenu:OnCreditsFinished()
     self:PlayTheme()
     self:ShowTitle()
 end
 
-function TitleScreen:OnNewGame()
+function TitleMenu:OnNewGame()
     MenuService.StopMusic()
 
-    local intro = if self.HasMorrowind then 'video/mw_intro.bik' else ''
-    self:PlayConfiguredVideo('Movies_New_Game', intro, TitleScreen.StartNewGame)
+    self:PlayConfiguredVideo('Movies_New_Game', self.Media.Intro, TitleMenu.StartNewGame)
 end
 
-function TitleScreen:StartNewGame()
+function TitleMenu:StartNewGame()
     self.StartingGame = true
     self:ShowTitle()
     MenuService.NewGame()
 end
 
-function TitleScreen:OpenLoadDialog()
-    local LoadDialog = require('scripts.omw-v2.ui.load_game.dialog')
-    self.LoadWindow = LoadDialog.new()
+function TitleMenu:OpenLoadDialog()
+    self.LoadWindow = self.Dialogs.CreateLoadDialog()
     self.LoadWindow.Root.Parent = self.Root
 
     self.LoadWindow.Closed:Connect(function(restoreFocus) self:OnLoadClosed(restoreFocus) end)
@@ -200,7 +228,7 @@ function TitleScreen:OpenLoadDialog()
     self.LoadWindow.Open()
 end
 
-function TitleScreen:OnLoadClosed(restoreFocus)
+function TitleMenu:OnLoadClosed(restoreFocus)
     self.LoadWindow = nil
     self.Actions.Root.Visible = true
 
@@ -209,10 +237,9 @@ function TitleScreen:OnLoadClosed(restoreFocus)
     end
 end
 
-function TitleScreen:OpenOptions()
+function TitleMenu:OpenOptions()
     if not self.OptionsWindow then
-        local SettingsShell = require('scripts.omw-v2.ui.options.settings_shell')
-        self.OptionsWindow = SettingsShell.new()
+        self.OptionsWindow = self.Dialogs.CreateOptions()
         self.OptionsWindow.Root.Parent = self.Root
 
         self.OptionsWindow.Closed:Connect(function(restoreFocus) self:OnOptionsClosed(restoreFocus) end)
@@ -222,7 +249,7 @@ function TitleScreen:OpenOptions()
     self.OptionsWindow.Open()
 end
 
-function TitleScreen:OnOptionsClosed(restoreFocus)
+function TitleMenu:OnOptionsClosed(restoreFocus)
     self.Actions.Root.Visible = true
 
     if restoreFocus then
@@ -230,7 +257,7 @@ function TitleScreen:OnOptionsClosed(restoreFocus)
     end
 end
 
-function TitleScreen:CloseActiveDialog()
+function TitleMenu:CloseActiveDialog()
     if self.LoadWindow then
         self.LoadWindow.Back()
         return true
@@ -244,13 +271,13 @@ function TitleScreen:CloseActiveDialog()
     return false
 end
 
-function TitleScreen:OnKeyDown(event)
+function TitleMenu:OnKeyDown(event)
     if event.ScanCodeName == 'Escape' and MenuService.IsTitleVisible() and not self:CloseActiveDialog() then
         self:FinishVideo()
     end
 end
 
-function TitleScreen:OnGamepadButtonDown(event)
+function TitleMenu:OnGamepadButtonDown(event)
     if not MenuService.IsTitleVisible() then
         return
     end
@@ -262,7 +289,7 @@ function TitleScreen:OnGamepadButtonDown(event)
     end
 end
 
-function TitleScreen:OnStateChanged()
+function TitleMenu:OnStateChanged()
     self.StartingGame = false
 
     if self.LoadWindow and not MenuService.IsTitleVisible() then
@@ -270,7 +297,7 @@ function TitleScreen:OnStateChanged()
     end
 end
 
-function TitleScreen:UpdateLayout()
+function TitleMenu:UpdateLayout()
     local width, height = UI.GetViewportSize()
 
     if width == self.LastWidth and height == self.LastHeight then
@@ -291,7 +318,7 @@ function TitleScreen:UpdateLayout()
     self.Version.Size = LayoutVector.new(0, versionWidth, 0, 40)
 end
 
-function TitleScreen:UpdatePlayback()
+function TitleMenu:UpdatePlayback()
     if not self.Started then
         self:PlayIntro()
     elseif self.AfterVideo then
@@ -305,7 +332,7 @@ function TitleScreen:UpdatePlayback()
     end
 end
 
-function TitleScreen:Update()
+function TitleMenu:Update()
     self:UpdatePlayback()
 
     local playback = self.Video.PlaybackState
@@ -327,4 +354,4 @@ function TitleScreen:Update()
     self:UpdateLayout()
 end
 
-return table.freeze(TitleScreen)
+return table.freeze(TitleMenu)

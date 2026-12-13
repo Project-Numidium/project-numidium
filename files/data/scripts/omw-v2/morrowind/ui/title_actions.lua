@@ -6,7 +6,7 @@ local VFSService = OpenMW.Services.VFSService
 local LocalizeMenu = OpenMW.Services.L10NService.GetContext('LuaV2Title')
 local Button = require('scripts.omw-v2.ui.components.button')
 local TextButton = require('scripts.omw-v2.ui.components.text_button')
-local Layout = require('scripts.omw-v2.ui.layout')
+local TitleColumn = require('scripts.omw-v2.ui.title_column')
 
 local buttonHeight, rowHeight = 64, 48
 local multiplayerColors = {
@@ -44,61 +44,32 @@ local buttonTextures = {
 }
 
 local TitleActions = {}
-TitleActions.__index = TitleActions
 
-function TitleActions.new(hasMorrowind, showCredits)
-    local self = setmetatable({}, TitleActions)
-    self.HasMorrowind = hasMorrowind
+function TitleActions.new(showCredits)
+    local actions = TitleColumn.new()
 
-    self.Root = UI.Flex.new()
-    self.Root.FlexDirection = OpenMW.Enum.FlexDirection.Column
-    self.Root.FitHeightToContent = true
-    self.Root.GridAlignSelf, self.Root.GridJustifySelf = Alignment.End, Alignment.Center
-
-    self.NewGame = self:CreateTitleButton(LocalizeMenu('NewGame'), buttonTextures.NewGame)
-    self.Load, self.LoadRow = self:CreateTitleButton(LocalizeMenu('LoadGame'), buttonTextures.LoadGame)
-    self.Multiplayer = self:CreateMultiplayerButton()
-    self.Options = self:CreateTitleButton(LocalizeMenu('Options'), buttonTextures.Options)
+    actions.NewGame = TitleActions.CreateTitleButton(actions, LocalizeMenu('NewGame'), buttonTextures.NewGame)
+    actions.Load, actions.LoadRow = TitleActions.CreateTitleButton(actions, LocalizeMenu('LoadGame'), buttonTextures.LoadGame)
+    actions.Multiplayer = TitleActions.CreateMultiplayerButton(actions)
+    actions.Options = TitleActions.CreateTitleButton(actions, LocalizeMenu('Options'), buttonTextures.Options)
 
     if showCredits then
-        self.Credits = self:CreateTitleButton(LocalizeMenu('Credits'), buttonTextures.Credits)
+        actions.Credits = TitleActions.CreateTitleButton(actions, LocalizeMenu('Credits'), buttonTextures.Credits)
     end
 
-    self.Exit = self:CreateTitleButton(LocalizeMenu('Exit'), buttonTextures.Exit)
+    actions.Exit = TitleActions.CreateTitleButton(actions, LocalizeMenu('Exit'), buttonTextures.Exit)
 
-    return self
+    return actions
 end
 
-function TitleActions:FocusDefault(hasSaves)
-    local selected = if hasSaves then self.Load else self.NewGame
-    selected.Root:Focus()
-end
-
-function TitleActions:CreateButtonRow()
-    local row = Layout.Cell(self.Root)
-    row.Size = LayoutVector.new(1, 0, 0, rowHeight)
-    row.FlexShrink = 0
-
-    return row
-end
-
-function TitleActions:CreateTitleButton(label, textures)
-    local row = self:CreateButtonRow()
-
-    if not self.HasMorrowind or not VFSService.FileExists(textures.Normal) then
-        local control = TextButton.new()
-        control.Label.Text = label
-        control.Root.Size = LayoutVector.new(1, 0, 0, 36)
-        control.Root.GridAlignSelf = Alignment.Start
-        control.Root.Parent = row
-
-        control.StateChanged:Connect(TitleActions.UpdateTextOpacity)
-        TitleActions.UpdateTextOpacity(control)
-
-        return control, row
+function TitleActions.CreateTitleButton(actions, label, textures)
+    if not VFSService.FileExists(textures.Normal) then
+        return actions:CreateTextButton(label)
     end
 
+    local row = actions:CreateButtonRow()
     local control = Button.new()
+
     control.NormalTexture = textures.Normal
     control.HoverTexture = if VFSService.FileExists(textures.Hover) then textures.Hover else textures.Normal
     control.PressedTexture = if VFSService.FileExists(textures.Pressed) then textures.Pressed else control.HoverTexture
@@ -121,20 +92,12 @@ function TitleActions:CreateTitleButton(label, textures)
     return control, row
 end
 
-function TitleActions:CreateMultiplayerButton()
+function TitleActions.CreateMultiplayerButton(actions)
     local button = TextButton.new()
     button.Label.Text = LocalizeMenu('Multiplayer')
-    button.Root.Size = LayoutVector.new(1, 0, 0, 36)
-    button.Root.GridAlignSelf = Alignment.Start
-    button.Root.Parent = self:CreateButtonRow()
-
-    if not self.HasMorrowind then
-        button.StateChanged:Connect(TitleActions.UpdateTextOpacity)
-        TitleActions.UpdateTextOpacity(button)
-        return button
-    end
-
     button.Root.Size = LayoutVector.new(1, 0, 0, rowHeight)
+    button.Root.GridAlignSelf = Alignment.Start
+    button.Root.Parent = actions:CreateButtonRow()
     button.Label.TextSize = 29
     button.Label.ZIndex = 1
 
@@ -158,13 +121,6 @@ function TitleActions:CreateMultiplayerButton()
     shadow.Parent = shadowLayer
 
     return button
-end
-
-function TitleActions.UpdateTextOpacity(control)
-    control.Label.Opacity = if not control.Root.Enabled then 0.5
-        elseif control.Pressed then 0.75
-        elseif control.Hovered or control.Focused then 1
-        else 0.9
 end
 
 function TitleActions.UpdateTitleImage(control)

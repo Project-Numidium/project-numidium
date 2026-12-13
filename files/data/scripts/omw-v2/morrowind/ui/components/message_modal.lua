@@ -3,8 +3,8 @@ local LayoutVector = UI.LayoutVector
 local fill = LayoutVector.new(1, 0, 1, 0)
 local Enum = OpenMW.Enum
 local Layout = require('scripts.omw-v2.ui.layout')
-local Image = require('scripts.omw-v2.ui.morrowind.image')
-local Panel = require('scripts.omw-v2.ui.morrowind.panel')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
+local Panel = require('scripts.omw-v2.morrowind.ui.components.panel')
 
 local MessageModal = {}
 MessageModal.__index = MessageModal

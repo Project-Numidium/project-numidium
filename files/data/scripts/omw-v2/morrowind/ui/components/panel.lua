@@ -1,4 +1,4 @@
-local Box = require('scripts.omw-v2.ui.morrowind.box')
+local Box = require('scripts.omw-v2.morrowind.ui.components.box')
 
 local Panel = {}
 

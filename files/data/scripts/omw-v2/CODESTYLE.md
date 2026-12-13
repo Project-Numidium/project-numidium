@@ -51,6 +51,22 @@ local function CreateLabel(parent, text, size)
 end
 ```
 
+## Game selection and directories
+
+- Keep shared utilities such as `signal.lua` at the root. Use `ui/` for reusable layout
+  and menu behavior and `ui/components/` for unthemed controls.
+- Keep each game's startup, screens, and resources in its own directory. For Morrowind,
+  use `morrowind/startup.lua`, `morrowind/ui/`, and `morrowind/ui/components/`.
+  Keep game names, asset paths, and menu order out of shared UI code.
+- Select the game in `game.lua` using `ContentService.HasFile`. The title and pause
+  entry points run in separate environments. Each requires the same selector and
+  starts only its own screen. Load dialogs on demand.
+- A game's startup module provides `StartTitle()` and `Dialogs`. It can use the shared
+  title menu or start its own sequence. Keep `fallback/startup.lua` usable without
+  Morrowind assets. It currently reuses Morrowind's Options, Load, and Save dialogs.
+- The engine loads `morrowind/ui/loading_screen.lua` directly before menu startup for
+  all games. Keep it standalone and use the supplied `OpenMW` argument.
+
 ## Module structure
 
 Put dependencies and constants first, then the class, constructor, and methods.
@@ -85,9 +101,8 @@ end
 return table.freeze(SettingsPage)
 ```
 
-- Give each substantial component its own file. Keep generic controls in `ui/components/`,
-  Morrowind controls and theme resources in `ui/morrowind/`, and screen-specific logic with its screen.
-- Keep `ui/morrowind.lua` focused on assembling `OpenMW.UI.Morrowind`. Require specific dependencies
+- Give each substantial component its own file and keep screen-specific logic with its screen.
+- Keep `morrowind/ui/theme.lua` focused on assembling `OpenMW.UI.Morrowind`. Require specific dependencies
   directly within theme modules to avoid circular imports through that namespace.
 - Keep substantial logic such as appearance updates, input handling, and validation out of nested functions.
   Short callbacks that forward an event to a named method are fine.

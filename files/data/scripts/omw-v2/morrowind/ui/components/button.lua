@@ -1,9 +1,9 @@
 local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.omw-v2.ui.layout')
-local Border = require('scripts.omw-v2.ui.morrowind.border')
-local Textures = require('scripts.omw-v2.ui.morrowind.textures')
-local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
+local Border = require('scripts.omw-v2.morrowind.ui.components.border')
+local Textures = require('scripts.omw-v2.morrowind.ui.components.textures')
+local ThemedTextButton = require('scripts.omw-v2.morrowind.ui.components.themed_text_button')
 
 local Button = {}
 
