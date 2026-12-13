@@ -123,7 +123,7 @@ add_openmw_dir (mwluav2
     )
 
 add_openmw_dir (mwluav2/classes/services
-    contentservice cursorservice displayservice fontservice inputactionservice l10nservice menuservice
+    contentservice cursorservice displayservice fontservice inputactionservice l10nservice menuservice networkservice
     renderservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
     userinput userinputservice vfsservice
     )
@@ -148,6 +148,12 @@ add_library(openmw-lib STATIC
     ${OPENMW_FILES}
     ${OPENMW_SOURCES}
 )
+
+if (BUILD_OPENMW_SERVER)
+    target_link_libraries(openmw-lib openmw-network)
+    set_source_files_properties(mwluav2/classes/services/networkservice.cpp
+        PROPERTIES COMPILE_DEFINITIONS OPENMW_NETWORK_ENABLED)
+endif()
 
 if (MSVC)
     # these TUs take a lot of memory for codegen

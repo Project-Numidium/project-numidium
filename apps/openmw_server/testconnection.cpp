@@ -1,136 +1,49 @@
-#include "content.hpp"
-
 #include <charconv>
 #include <chrono>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
-#include <vector>
-
-#include <steam/steamnetworkingsockets.h>
 
 #include <components/esm3/esmwriter.hpp>
 #include <components/esm3/loadcell.hpp>
 #include <components/esm3/loaddoor.hpp>
 #include <components/network/actorprotocol.hpp>
+#include <components/network/client.hpp>
+#include <components/network/content.hpp>
 #include <components/network/doorprotocol.hpp>
 #include <components/network/protocol.hpp>
 #include <components/network/server.hpp>
+#include <components/network/session.hpp>
 
 namespace
 {
     using Clock = std::chrono::steady_clock;
 
-    class Client
+    using Network::Client;
+
+    bool admitted(Client& client)
     {
-    public:
-        explicit Client(std::uint16_t port)
-            : mSockets(*SteamNetworkingSockets())
+        client.poll();
+        return client.connected();
+    }
+
+    bool closedWithReason(Client& client, std::string_view reason)
+    {
+        try
         {
-            SteamNetworkingIPAddr address;
-            address.SetIPv4(0x7f000001, port);
-            SteamNetworkingConfigValue_t option;
-            option.SetInt32(k_ESteamNetworkingConfig_IPLocalHost_AllowWithoutAuth, 2);
-            mConnection = mSockets.ConnectByIPAddress(address, 1, &option);
-            if (mConnection == k_HSteamNetConnection_Invalid)
-                throw std::runtime_error("Could not create a test client");
+            client.poll();
+            return false;
         }
-
-        ~Client() { mSockets.CloseConnection(mConnection, 0, nullptr, false); }
-        Client(const Client&) = delete;
-        Client& operator=(const Client&) = delete;
-
-        SteamNetConnectionInfo_t info() const
+        catch (const Network::ConnectionClosed& e)
         {
-            SteamNetConnectionInfo_t result{};
-            if (!mSockets.GetConnectionInfo(mConnection, &result))
-                throw std::runtime_error("Test client connection disappeared");
-            return result;
-        }
-
-        void send(std::span<const std::uint8_t> packet)
-        {
-            if (mSockets.SendMessageToConnection(mConnection, packet.data(), static_cast<std::uint32_t>(packet.size()),
-                    k_nSteamNetworkingSend_Reliable, nullptr)
-                != k_EResultOK)
-                throw std::runtime_error("Could not send test request");
-        }
-
-        bool receivedWelcome()
-        {
-            const auto bytes = receive();
-            if (!bytes)
-                return false;
-            if (!Network::isPacket(*bytes, Network::MessageType::Welcome))
-                throw std::runtime_error("Expected welcome");
+            if (e.what() != reason)
+                throw;
             return true;
         }
-
-        bool receivedDoor(Network::DoorState expected)
-        {
-            const auto bytes = receive();
-            if (!bytes)
-                return false;
-            if (Network::readDoorSnapshot(*bytes) != expected)
-                throw std::runtime_error("Door snapshot differs from the expected authoritative state");
-            return true;
-        }
-
-        bool rejected(std::string_view reason) const
-        {
-            const auto status = info();
-            if (status.m_eState != k_ESteamNetworkingConnectionState_ClosedByPeer)
-                return false;
-            if (status.m_szEndDebug != reason)
-                throw std::runtime_error(status.m_szEndDebug);
-            return true;
-        }
-
-        void pumpActors()
-        {
-            // Earlier door requests may have left a duplicate snapshot in the queue.
-            while (receive())
-            {
-            }
-        }
-
-        std::optional<Network::ActorId> actorId() const { return mActorId; }
-        const std::map<Network::ActorId, Network::ActorState>& actors() const { return mActors; }
-
-    private:
-        std::optional<std::vector<std::uint8_t>> receive()
-        {
-            while (true)
-            {
-                SteamNetworkingMessage_t* message = nullptr;
-                const int count = mSockets.ReceiveMessagesOnConnection(mConnection, &message, 1);
-                if (count < 0)
-                    throw std::runtime_error("Could not receive server response");
-                if (count == 0)
-                    return {};
-                const auto* data = static_cast<const std::uint8_t*>(message->m_pData);
-                std::vector<std::uint8_t> bytes(data, data + message->m_cbSize);
-                message->Release();
-                if (const auto assigned = Network::readActorMessage(bytes, Network::MessageType::PlayerAssigned))
-                    mActorId = assigned;
-                else if (const auto actor = Network::readActorSnapshot(bytes))
-                    mActors.insert_or_assign(actor->mId, *actor);
-                else if (const auto removed = Network::readActorMessage(bytes, Network::MessageType::ActorRemoved))
-                    mActors.erase(*removed);
-                else
-                    return bytes;
-            }
-        }
-
-        ISteamNetworkingSockets& mSockets;
-        HSteamNetConnection mConnection;
-        std::optional<Network::ActorId> mActorId;
-        std::map<Network::ActorId, Network::ActorState> mActors;
-    };
+    }
 
     template <class Predicate>
     void waitFor(
@@ -141,24 +54,12 @@ namespace
         {
             transport.poll();
             if (server)
-            {
                 server->poll();
-                server->tick();
-            }
             if (ready())
                 return;
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         } while (Clock::now() < deadline);
         throw std::runtime_error(error);
-    }
-
-    bool connected(const Client& client)
-    {
-        const auto info = client.info();
-        if (info.m_eState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally
-            || info.m_eState == k_ESteamNetworkingConnectionState_ClosedByPeer)
-            throw std::runtime_error(info.m_szEndDebug);
-        return info.m_eState == k_ESteamNetworkingConnectionState_Connected;
     }
 
     void writeWorldFixture(const std::filesystem::path& content, std::string_view name)
@@ -243,19 +144,55 @@ namespace
         output << "cell=Network Test Interior\nport=25567\n" << entries;
     }
 
+    void verifyEmbeddedSession(const Network::Content::Config& config)
+    {
+        using Type = Network::Session::Event::Type;
+        Network::Session session(config.mContent);
+        const auto expect = [&](Type type) {
+            const auto deadline = Clock::now() + std::chrono::seconds(4);
+            while (Clock::now() < deadline)
+            {
+                if (const auto event = session.poll())
+                {
+                    if (event->mType != type || (type != Type::Connected && event->mReason.empty()))
+                        throw std::runtime_error("Unexpected network event: " + event->mReason);
+                    if (session.isConnecting() || session.isConnected() != (type == Type::Connected)
+                        || session.isHosting() != (type == Type::Connected))
+                        throw std::runtime_error("Session state disagrees with the network event");
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            throw std::runtime_error("Timed out waiting for embedded session");
+        };
+
+        session.host(config.mPort, "Missing cell");
+        expect(Type::ConnectionFailed);
+        session.host(config.mPort, config.mCell);
+        if (!session.isConnecting() || session.poll())
+            throw std::runtime_error("Expected pending world preparation");
+        session.disconnect();
+        expect(Type::Disconnected);
+
+        // A cancelled scan must never create a listener, and a stopped host must release the port.
+        for (int i = 0; i < 2; ++i)
+        {
+            session.host(config.mPort, config.mCell);
+            expect(Type::Connected);
+            session.disconnect();
+            expect(Type::Disconnected);
+            if (session.poll())
+                throw std::runtime_error("Duplicate disconnect event");
+        }
+        std::cout << "Verified embedded hosting, cancellation, failure, and reconnect.\n";
+    }
+
     void verifyRejected(Network::Transport& transport, std::optional<Network::Server>& server, std::uint16_t port,
         Network::ContentFingerprint fingerprint)
     {
-        Client client(port);
-        waitFor(transport, server, [&] { return connected(client); }, "Could not connect mismatched client");
-        client.send(Network::makeHello(fingerprint));
+        Client client(transport, port, Network::makeHello(fingerprint));
         waitFor(
-            transport, server,
-            [&] {
-                if (client.receivedWelcome())
-                    throw std::runtime_error("Mismatched content was admitted");
-                return client.rejected("World content does not match the server");
-            },
+            transport, server, [&] { return closedWithReason(client, "World content does not match the server"); },
             "Expected a content mismatch rejection");
     }
 
@@ -263,17 +200,21 @@ namespace
         Client& first, Client& second, Network::WorldSession world)
     {
         const auto initial = world.door();
+        std::size_t firstUpdates = 0;
+        std::size_t secondUpdates = 0;
         const auto verifyBoth = [&](Network::DoorState expected) {
-            bool firstValid = false;
-            bool secondValid = false;
             waitFor(
                 transport, server,
                 [&] {
-                    firstValid = firstValid || first.receivedDoor(expected);
-                    secondValid = secondValid || second.receivedDoor(expected);
-                    return firstValid && secondValid;
+                    first.poll();
+                    second.poll();
+                    return first.doorUpdates() > firstUpdates && second.doorUpdates() > secondUpdates;
                 },
                 "Timed out waiting for both door snapshots");
+            if (first.door() != expected || second.door() != expected)
+                throw std::runtime_error("Door snapshots differ from the expected authoritative state");
+            firstUpdates = first.doorUpdates();
+            secondUpdates = second.doorUpdates();
         };
 
         verifyBoth(initial);
@@ -292,22 +233,13 @@ namespace
         const Network::DoorState closed{ opened.mId, 2, false };
         verifyBoth(closed);
 
-        Client late(port);
-        Client mismatchedContent(port);
+        Client late(transport, port, Network::makeHello(world.fingerprint()));
         waitFor(
-            transport, server, [&] { return connected(late) && connected(mismatchedContent); },
-            "Timed out connecting late clients");
-        late.send(Network::makeHello(world.fingerprint()));
+            transport, server, [&] { return admitted(late) && late.door() == closed; },
+            "Late client did not receive the committed door state");
         auto wrongFingerprint = world.fingerprint();
         wrongFingerprint[0] ^= 1;
-        mismatchedContent.send(Network::makeHello(wrongFingerprint));
-        waitFor(transport, server, [&] { return late.receivedWelcome(); }, "Late client was not admitted");
-        waitFor(
-            transport, server, [&] { return late.receivedDoor(closed); },
-            "Late client did not receive the committed door state");
-        waitFor(
-            transport, server, [&] { return mismatchedContent.rejected("World content does not match the server"); },
-            "Expected a content mismatch rejection");
+        verifyRejected(transport, server, port, wrongFingerprint);
         std::cout << "Door " << initial.mId
                   << " replicated to two clients, rejected stale and unknown requests, and resynced a late join.\n";
     }
@@ -319,8 +251,8 @@ namespace
         waitFor(
             transport, server,
             [&] {
-                first.pumpActors();
-                second.pumpActors();
+                first.poll();
+                second.poll();
                 return first.actorId() && second.actorId() && first.actors().size() == 2
                     && first.actors() == second.actors();
             },
@@ -339,8 +271,8 @@ namespace
             waitFor(
                 transport, server,
                 [&] {
-                    first.pumpActors();
-                    second.pumpActors();
+                    first.poll();
+                    second.poll();
                     return first.actors() == second.actors() && first.actors().at(firstId) == firstState
                         && first.actors().at(secondId) == secondState
                         && (!removed || !first.actors().contains(*removed));
@@ -355,8 +287,8 @@ namespace
         waitFor(
             transport, server,
             [&] {
-                first.pumpActors();
-                second.pumpActors();
+                first.poll();
+                second.poll();
                 const Network::ActorState expected{ firstId, 32, 0, 1 };
                 if (first.actors().at(firstId) != expected || second.actors().at(firstId) != expected)
                     throw std::runtime_error("A replay changed the player's position");
@@ -368,14 +300,11 @@ namespace
         const Network::ActorState secondPosition{ secondId, 0, -32, 1 };
         expectBoth(firstPosition, secondPosition);
 
-        Client late(port);
-        waitFor(transport, server, [&] { return connected(late); }, "Could not connect late movement client");
-        late.send(Network::makeHello(fingerprint));
-        waitFor(transport, server, [&] { return late.receivedWelcome(); }, "Late movement client was not admitted");
+        Client late(transport, port, Network::makeHello(fingerprint));
         waitFor(
             transport, server,
             [&] {
-                late.pumpActors();
+                late.poll();
                 return late.actorId() && late.actors().size() == 3 && late.actors().at(firstId) == firstPosition
                     && late.actors().at(secondId) == secondPosition;
             },
@@ -385,7 +314,7 @@ namespace
         malformed.back() = 3;
         late.send(malformed);
         waitFor(
-            transport, server, [&] { return late.rejected("Unsupported world request"); },
+            transport, server, [&] { return closedWithReason(late, "Unsupported world request"); },
             "Server accepted movement beyond the input range");
         expectBoth(firstPosition, secondPosition, lateId);
         std::cout << "Two clients agreed on authoritative movement, replay handling, and player lifecycle.\n";
@@ -396,8 +325,6 @@ int main(int argc, char** argv)
 {
     try
     {
-        Network::Transport transport;
-        std::optional<Network::Server> server;
         std::optional<Network::WorldSession> world;
         std::uint16_t port = 0;
         bool verifyManifest = false;
@@ -416,18 +343,17 @@ int main(int argc, char** argv)
             writeConfig("server-content.cfg", ordered);
             writeConfig("server-changed.cfg", ordered, true);
             writeConfig("server-reordered.cfg", "content=world.esm\ncontent=extra.esp\ncontent=patch.esp\n");
-            const auto config = ServerContent::readConfig("server-content.cfg");
-            world = ServerContent::loadWorld(config);
+            const auto config = Network::Content::readConfig("server-content.cfg");
+            world = Network::Content::loadWorld(config);
             if (world->door().mId != 0x01000009)
                 throw std::runtime_error("Expected the addon's local door after its master-door override");
-            server.emplace(transport, config.mPort, world);
-            port = server->port();
+            verifyEmbeddedSession(config);
+            port = config.mPort;
             verifyManifest = true;
         }
         else if (argc == 1)
         {
-            server.emplace(transport, 25566);
-            port = server->port();
+            port = 25566;
         }
         else if (argc == 2 || argc == 4)
         {
@@ -438,52 +364,49 @@ int main(int argc, char** argv)
             if (argc == 4)
             {
                 const auto config = std::string_view(argv[2]) == "--config"
-                    ? ServerContent::readConfig(argv[3])
-                    : ServerContent::Config{ { argv[2] }, argv[3] };
-                world = ServerContent::loadWorld(config);
+                    ? Network::Content::readConfig(argv[3])
+                    : Network::Content::Config{ { argv[2] }, argv[3] };
+                world = Network::Content::loadWorld(config);
             }
         }
         else
             throw std::invalid_argument("Usage: openmw-server-test [--world | PORT [--config FILE | FILE CELL]]");
 
-        Client first(port);
-        Client second(port);
-        Client incompatible(port);
-        waitFor(
-            transport, server, [&] { return connected(first) && connected(second) && connected(incompatible); },
-            "Timed out connecting three clients");
+        Network::Transport transport;
+        std::optional<Network::Server> server;
+        if (argc == 1 || verifyManifest)
+            server.emplace(transport, port, world);
 
         const auto hello = Network::makeHello(world ? world->fingerprint() : Network::ContentFingerprint{});
-        first.send(hello);
-        second.send(hello);
+        Client first(transport, port, hello);
+        Client second(transport, port, hello);
         auto wrongVersion = hello;
         wrongVersion[5] ^= 1;
-        incompatible.send(wrongVersion);
-
-        bool firstWelcomed = false;
-        bool secondWelcomed = false;
+        Client incompatible(transport, port, wrongVersion);
+        waitFor(transport, server, [&] { return admitted(first) && admitted(second); }, "Expected two welcomes");
         waitFor(
-            transport, server,
-            [&] {
-                firstWelcomed = firstWelcomed || first.receivedWelcome();
-                secondWelcomed = secondWelcomed || second.receivedWelcome();
-                return firstWelcomed && secondWelcomed
-                    && incompatible.rejected("Expected a compatible OpenMW-Nox hello");
-            },
-            "Expected two welcomes and a protocol-version rejection");
+            transport, server, [&] { return closedWithReason(incompatible, "Expected a compatible OpenMW-Nox hello"); },
+            "Expected protocol-version rejection");
         std::cout << "Two clients joined and the incompatible client was rejected.\n";
         if (verifyManifest)
         {
-            const auto changed = ServerContent::readConfig("server-changed.cfg");
-            const auto reordered = ServerContent::readConfig("server-reordered.cfg");
-            verifyRejected(transport, server, port, ServerContent::fingerprint(changed.mContent));
-            verifyRejected(transport, server, port, ServerContent::fingerprint(reordered.mContent));
+            const auto changed = Network::Content::readConfig("server-changed.cfg");
+            const auto reordered = Network::Content::readConfig("server-reordered.cfg");
+            verifyRejected(transport, server, port, Network::Content::fingerprint(changed.mContent));
+            verifyRejected(transport, server, port, Network::Content::fingerprint(reordered.mContent));
             std::cout << "Rejected modified plugin bytes and reordered plugins.\n";
         }
         if (world)
         {
             verifyDoor(transport, server, port, first, second, *world);
             verifyMovement(transport, server, port, first, second, world->fingerprint());
+        }
+        if (server)
+        {
+            server.reset();
+            waitFor(
+                transport, server, [&] { return closedWithReason(first, "Server stopped"); },
+                "Client did not receive the server shutdown reason");
         }
         return 0;
     }

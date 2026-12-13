@@ -9,8 +9,7 @@
 #include <string_view>
 #include <thread>
 
-#include "content.hpp"
-
+#include <components/network/content.hpp>
 #include <components/network/server.hpp>
 
 namespace
@@ -70,9 +69,9 @@ int main(int argc, char** argv)
             throw std::invalid_argument("--config cannot be combined with --content or --cell");
         if (content.empty() != cell.empty())
             throw std::invalid_argument("--content and --cell must be supplied together");
-        ServerContent::Config config;
+        Network::Content::Config config;
         if (!configPath.empty())
-            config = ServerContent::readConfig(configPath);
+            config = Network::Content::readConfig(configPath);
         else if (!content.empty())
         {
             config.mContent.push_back(content);
@@ -82,7 +81,7 @@ int main(int argc, char** argv)
         std::optional<Network::WorldSession> world;
         if (!config.mContent.empty())
         {
-            world = ServerContent::loadWorld(config);
+            world = Network::Content::loadWorld(config);
             std::cout << "Loaded door " << world->door().mId << " in " << config.mCell << '\n';
         }
 
@@ -94,16 +93,10 @@ int main(int argc, char** argv)
         Network::Transport transport;
         Network::Server server(transport, port, std::move(world));
         std::cout << "Listening on 127.0.0.1:" << server.port() << std::endl;
-        auto nextTick = std::chrono::steady_clock::now();
         while (!sStop.load(std::memory_order_relaxed))
         {
             transport.poll();
             server.poll();
-            if (const auto now = std::chrono::steady_clock::now(); now >= nextTick)
-            {
-                server.tick();
-                nextTick = now + std::chrono::milliseconds(50);
-            }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
     }
