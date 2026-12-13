@@ -21,6 +21,7 @@ function Picker.new(group, options)
 
     local name = options.Name
     self.Choices = options.Choices
+    self.Select = options.Select
 
     self.Trigger = DropdownButton.new()
     self.Trigger.Root.Name = name
@@ -76,17 +77,7 @@ function Picker.new(group, options)
 
         self.View.RevealOnFocus(button.Root)
 
-        button.Activated:Connect(function()
-            if not self.Popup.Visible then
-                return
-            end
-
-            self.Group:ClosePicker(true)
-
-            if index ~= self.Selected then
-                options.Select(choice.Value, self.Trigger.Root)
-            end
-        end)
+        button.Activated:Connect(function() self:OnChoiceActivated(index, choice) end)
 
         self.Buttons[index] = button
     end
@@ -106,6 +97,18 @@ function Picker.new(group, options)
             self.Trigger.SetEnabled(enabled and #self.Choices > 0)
         end,
     })
+end
+
+function Picker:OnChoiceActivated(index, choice)
+    if not self.Popup.Visible then
+        return
+    end
+
+    self.Group:ClosePicker(true)
+
+    if index ~= self.Selected then
+        self.Select(choice.Value, self.Trigger.Root)
+    end
 end
 
 function Picker:SetValue(value, fallback)

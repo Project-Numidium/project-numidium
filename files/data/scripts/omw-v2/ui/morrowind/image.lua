@@ -1,6 +1,8 @@
 local UI = OpenMW.UI
 
-local function CreateImageLabel(parent, source, size, tileHorizontal, tileVertical)
+local Image = {}
+
+function Image.new(parent, source, size, tileHorizontal, tileVertical)
     local image = UI.ImageLabel.new()
     image.Source = source
     image.Size = size
@@ -18,4 +20,4 @@ local function CreateImageLabel(parent, source, size, tileHorizontal, tileVertic
     return image
 end
 
-return table.freeze({new = CreateImageLabel})
+return table.freeze(Image)

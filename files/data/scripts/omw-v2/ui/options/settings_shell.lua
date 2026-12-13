@@ -114,32 +114,36 @@ function SettingsShell.new()
     return {
         Root = self.Root,
         Closed = self.Closed.Event,
-        Open = function()
-            self.Window.FitViewport()
-            self.Root.Visible = true
-            Services.MenuService.SetOptionsOpen(true)
-            self.Pages[self.Selected].Focus()
-        end,
+        Open = function() self:Open() end,
         Close = function(restoreFocus) return self:CloseWindow(restoreFocus) end,
-        Back = function()
-            if self.Notice.Close() or self:CloseConfirmation() then
-                return
-            end
-
-            local page = self.Pages[self.Selected]
-
-            if page.CloseCapture and page.CloseCapture() then
-                return
-            end
-
-            if page.ClosePicker and page.ClosePicker(true) then
-                return
-            end
-
-            self:CloseWindow()
-        end,
+        Back = function() self:Back() end,
         IsOpen = function() return self.Root.Visible end,
     }
+end
+
+function SettingsShell:Open()
+    self.Window.FitViewport()
+    self.Root.Visible = true
+    Services.MenuService.SetOptionsOpen(true)
+    self.Pages[self.Selected].Focus()
+end
+
+function SettingsShell:Back()
+    if self.Notice.Close() or self:CloseConfirmation() then
+        return
+    end
+
+    local page = self.Pages[self.Selected]
+
+    if page.CloseCapture and page.CloseCapture() then
+        return
+    end
+
+    if page.ClosePicker and page.ClosePicker(true) then
+        return
+    end
+
+    self:CloseWindow()
 end
 
 function SettingsShell:OnRestartRequested(control)

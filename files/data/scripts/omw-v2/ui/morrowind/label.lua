@@ -1,7 +1,9 @@
 local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 
-local function CreateTextLabel(parent, text, size, position, name)
+local Label = {}
+
+function Label.new(parent, text, size, position, name)
     local label = UI.TextLabel.new()
     label.Size = size or LayoutVector.new(0, 160, 0, 22)
 
@@ -22,4 +24,4 @@ local function CreateTextLabel(parent, text, size, position, name)
     return label
 end
 
-return table.freeze({new = CreateTextLabel})
+return table.freeze(Label)

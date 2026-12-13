@@ -49,19 +49,7 @@ function ScrollPanel.new(options)
     self.VerticalBar = ScrollBar.new(self, 'Vertical', false, Textures.ScrollTextures.Vertical)
 
     viewport.PointerWheel:Connect(function(event) self:OnWheel(event) end)
-    preRender:Connect(function()
-        local widget = self.Root
-
-        while widget do
-            if not widget.Visible then
-                return
-            end
-
-            widget = widget.Parent
-        end
-
-        self:RefreshLayout()
-    end, self.Root)
+    preRender:Connect(function() self:OnPreRender() end, self.Root)
 
     return table.freeze({
         Root = self.Root,
@@ -71,6 +59,20 @@ function ScrollPanel.new(options)
         Reveal = function(widget) self:Reveal(widget) end,
         RevealOnFocus = function(widget) widget.SelectionGained:Connect(function() self:Reveal(widget) end) end,
     })
+end
+
+function ScrollPanel:OnPreRender()
+    local widget = self.Root
+
+    while widget do
+        if not widget.Visible then
+            return
+        end
+
+        widget = widget.Parent
+    end
+
+    self:RefreshLayout()
 end
 
 function ScrollPanel:UpdatePosition(nextX, nextY)

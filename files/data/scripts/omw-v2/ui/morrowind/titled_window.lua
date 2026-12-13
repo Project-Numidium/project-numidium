@@ -13,11 +13,82 @@ local Label = require('scripts.omw-v2.ui.morrowind.label')
 local WindowDrag = require('scripts.omw-v2.ui.morrowind.window_drag')
 local Cursors = require('scripts.omw-v2.ui.morrowind.cursors')
 
-local function CreateCaptionBlock(caption)
+local borderWidth = 4
+
+local TitledWindow = {}
+TitledWindow.__index = TitledWindow
+
+function TitledWindow.new(title, options)
+    local self = setmetatable({}, TitledWindow)
+
+    self.Root = UI.Frame.new()
+    self.Root.Name = 'TitledWindow'
+    self.Root.Size = LayoutVector.new(0, 480, 0, 328)
+
+    self.Background = Image.new(self.Root, 'black', fill)
+    self.Background.Name = 'Background'
+    self:RefreshAppearance()
+
+    interfaceSettings:GetChangedSignal('MenuOpacity'):Connect(function()
+        self:RefreshAppearance()
+    end, self.Background)
+
+    Border.new(self.Root, Textures.BorderTextures.Thick, borderWidth, true)
+
+    local padding = UI.Insets.new(borderWidth, borderWidth, borderWidth, borderWidth)
+    local body = Layout.Column(self.Root, 0, padding)
+    body.ZIndex = 1
+
+    self:CreateCaption(body, title)
+    self:CreateContent(body, padding)
+
+    local interaction = WindowDrag.new(self.Root, self.Caption, Cursors, borderWidth, options or {})
+
+    return table.freeze({
+        Root = self.Root,
+        Heading = self.Heading,
+        RefreshAppearance = function() self:RefreshAppearance() end,
+        FitViewport = interaction.FitViewport,
+        CancelDrag = interaction.CancelDrag,
+    })
+end
+
+function TitledWindow:RefreshAppearance()
+    self.Background.Opacity = interfaceSettings.MenuOpacity
+end
+
+function TitledWindow:CreateCaption(body, title)
+    self.Caption = UI.Flex.new()
+    self.Caption.Name = 'Caption'
+    self.Caption.Size = LayoutVector.new(0, 0, 0, 20)
+    self.Caption.FlexAlignItems = Enum.Alignment.Stretch
+    self.Caption.Parent = body
+
+    self:CreateCaptionBlock()
+
+    self.Heading = Label.new()
+    self.Heading.Name = 'Heading'
+    self.Heading.Text = title or ''
+    self.Heading.TextAlignH = Enum.Alignment.Center
+    self.Heading.TextAlignV = Enum.Alignment.Center
+
+    -- Center one pixel above the middle of the 20-pixel artwork.
+    self.Heading.FlexAlignSelf = Enum.Alignment.Start
+
+    local fontOptions = {Font = self.Heading.Font, TextSize = self.Heading.TextSize}
+    local textSize = FontService:MeasureText(self.Heading.Text, fontOptions)
+
+    self.Heading.Size = LayoutVector.new(0, textSize.X + 24, 0, 18)
+    self.Heading.Parent = self.Caption
+
+    self:CreateCaptionBlock()
+end
+
+function TitledWindow:CreateCaptionBlock()
     local block = UI.Frame.new()
     block.Size = LayoutVector.new(0, 0, 0, 0)
     block.FlexGrow = 1
-    block.Parent = caption
+    block.Parent = self.Caption
 
     local captionTextures = Textures.BorderTextures.Caption
 
@@ -29,50 +100,7 @@ local function CreateCaptionBlock(caption)
     Border.new(block, captionTextures, 2, true)
 end
 
-local function CreateTitledWindow(title, options)
-    local borderWidth = 4
-
-    local root = UI.Frame.new()
-    root.Name = 'TitledWindow'
-    root.Size = LayoutVector.new(0, 480, 0, 328)
-
-    local background = Image.new(root, 'black', fill)
-    background.Name = 'Background'
-    background.Opacity = interfaceSettings.MenuOpacity
-
-    interfaceSettings:GetChangedSignal('MenuOpacity'):Connect(function(value)
-        background.Opacity = value
-    end, background)
-
-    Border.new(root, Textures.BorderTextures.Thick, borderWidth, true)
-
-    local body = Layout.Column(root, 0, UI.Insets.new(borderWidth, borderWidth, borderWidth, borderWidth))
-    body.ZIndex = 1
-
-    local caption = UI.Flex.new()
-    caption.Name = 'Caption'
-    caption.Size = LayoutVector.new(0, 0, 0, 20)
-    caption.FlexAlignItems = Enum.Alignment.Stretch
-    caption.Parent = body
-
-    CreateCaptionBlock(caption)
-
-    local heading = Label.new()
-    heading.Name = 'Heading'
-    heading.Text = title or ''
-    heading.TextAlignH = Enum.Alignment.Center
-    heading.TextAlignV = Enum.Alignment.Center
-
-    -- Center one pixel above the middle of the 20-pixel artwork.
-    heading.FlexAlignSelf = Enum.Alignment.Start
-
-    local textSize = FontService:MeasureText(heading.Text, {Font = heading.Font, TextSize = heading.TextSize})
-
-    heading.Size = LayoutVector.new(0, textSize.X + 24, 0, 18)
-    heading.Parent = caption
-
-    CreateCaptionBlock(caption)
-
+function TitledWindow:CreateContent(body, padding)
     local inner = UI.Frame.new()
     inner.Name = 'InnerFrame'
     inner.Size = LayoutVector.new(0, 0, 0, 0)
@@ -84,18 +112,7 @@ local function CreateTitledWindow(title, options)
     local content = UI.Frame.new()
     content.Name = 'InnerContent'
     content.Size = fill
-    content.Parent = Layout.Cell(inner,
-        UI.Insets.new(borderWidth, borderWidth, borderWidth, borderWidth))
-
-    local interaction = WindowDrag.new(root, caption, Cursors, borderWidth, options or {})
-
-    return table.freeze({
-        Root = root,
-        Heading = heading,
-        RefreshAppearance = function() background.Opacity = interfaceSettings.MenuOpacity end,
-        FitViewport = interaction.FitViewport,
-        CancelDrag = interaction.CancelDrag,
-    })
+    content.Parent = Layout.Cell(inner, padding)
 end
 
-return table.freeze({new = CreateTitledWindow})
+return table.freeze({new = TitledWindow.new})

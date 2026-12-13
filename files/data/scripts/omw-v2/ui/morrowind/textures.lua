@@ -61,8 +61,15 @@ local scrollTextures = {
     },
 }
 
-return {
-    ScrollTextures = scrollTextures,
-    CursorTextures = cursorTextures,
-    BorderTextures = borderTextures,
-}
+table.freeze(scrollTextures.Vertical)
+table.freeze(scrollTextures.Horizontal)
+table.freeze(borderTextures.Thick)
+table.freeze(borderTextures.Thin)
+table.freeze(borderTextures.Button)
+table.freeze(borderTextures.Caption)
+
+return table.freeze({
+    ScrollTextures = table.freeze(scrollTextures),
+    CursorTextures = table.freeze(cursorTextures),
+    BorderTextures = table.freeze(borderTextures),
+})

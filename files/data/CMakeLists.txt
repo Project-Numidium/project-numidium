@@ -160,10 +160,14 @@ set(BUILTIN_DATA_FILES
     scripts/omw-v2/ui/options/scripts_settings.lua
     scripts/omw-v2/ui/options/settings_shell.lua
     scripts/omw-v2/ui/options/video_settings.lua
+    scripts/omw-v2/ui/pause_dialog.lua
     scripts/omw-v2/ui/save_game/dialog.lua
+    scripts/omw-v2/ui/save_games/confirmation.lua
     scripts/omw-v2/ui/save_games/controls.lua
     scripts/omw-v2/ui/save_games/list.lua
     scripts/omw-v2/ui/save_games/preview.lua
+    scripts/omw-v2/ui/title_actions.lua
+    scripts/omw-v2/ui/title_screen.lua
 
     scripts/omw/activationhandlers.lua
     scripts/omw/ai.lua

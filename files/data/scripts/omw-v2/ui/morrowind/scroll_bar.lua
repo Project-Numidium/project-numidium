@@ -64,14 +64,7 @@ function ScrollBar.new(panel, name, horizontal, paths)
     self.Dragging, self.ThumbLength, self.Travel = false, 0, 0
 
     self.Rail.PointerWheel:Connect(function(event) self.Panel:OnWheel(event, self.Horizontal) end)
-    track.PointerDown:Connect(function(event)
-        if event.ButtonName ~= 'Left' then
-            return
-        end
-
-        self.Dragging = true
-        self:OnDrag(event)
-    end)
+    track.PointerDown:Connect(function(event) self:OnTrackPressed(event) end)
 
     track.PointerMove:Connect(function(event)
         if self.Dragging then
@@ -87,6 +80,15 @@ function ScrollBar.new(panel, name, horizontal, paths)
     track.InputCancelled:Connect(function() self.Dragging = false end)
 
     return self
+end
+
+function ScrollBar:OnTrackPressed(event)
+    if event.ButtonName ~= 'Left' then
+        return
+    end
+
+    self.Dragging = true
+    self:OnDrag(event)
 end
 
 function ScrollBar:ScrollTo(value)

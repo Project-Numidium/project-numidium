@@ -8,17 +8,13 @@ local Label = require('scripts.omw-v2.ui.morrowind.label')
 local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
 
 local rowHeight
+local ListItem = {}
 
-local function GetRowHeight()
-    rowHeight = rowHeight or FontService:MeasureText('Ag').Y + 2
-    return rowHeight
-end
-
-local function CreateListItem(leadingText)
+function ListItem.new(leadingText)
     local leading = if leadingText then Label.new() else nil
 
     local item = ThemedTextButton.new(leading)
-    item.Root.Size = LayoutVector.new(0, 140, 0, GetRowHeight())
+    item.Root.Size = LayoutVector.new(0, 140, 0, ListItem.GetHeight())
     item.Label.TextAlignH = Enum.Alignment.Start
 
     if leading then
@@ -39,4 +35,9 @@ local function CreateListItem(leadingText)
     return item
 end
 
-return table.freeze({new = CreateListItem, GetHeight = GetRowHeight})
+function ListItem.GetHeight()
+    rowHeight = rowHeight or FontService:MeasureText('Ag').Y + 2
+    return rowHeight
+end
+
+return table.freeze(ListItem)

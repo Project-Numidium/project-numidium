@@ -59,11 +59,11 @@ ScriptSettings.__index = ScriptSettings
 function ScriptSettings.new()
     local self = setmetatable({}, ScriptSettings)
 
-    local root = UI.Frame.new()
-    root.Name = 'ScriptsPage'
-    root.Size = LayoutVector.new(1, 0, 1, 0)
+    self.Root = UI.Frame.new()
+    self.Root.Name = 'ScriptsPage'
+    self.Root.Size = LayoutVector.new(1, 0, 1, 0)
 
-    local columns = Layout.Grid(root, {GridTrack.Fraction(.37), GridTrack.Fraction(.63)}, {GridTrack.Fraction(1)})
+    local columns = Layout.Grid(self.Root, {GridTrack.Fraction(.37), GridTrack.Fraction(.63)}, {GridTrack.Fraction(1)})
 
     local main = Layout.Grid(columns, {GridTrack.Fraction(1)},
         {GridTrack.Pixels(20), GridTrack.Pixels(4), GridTrack.Pixels(24), GridTrack.Pixels(4), GridTrack.Fraction(1)},
@@ -105,7 +105,7 @@ function ScriptSettings.new()
     self.Host.Parent = page
 
     self.EmptyResults = Layout.Grid(side, {GridTrack.Fraction(1)}, {GridTrack.Pixels(22)}, UI.Insets.new(8, 12, 8, 0))
-    self.DisabledMessage = Layout.Grid(root, {GridTrack.Fraction(1)}, {GridTrack.Pixels(22)}, UI.Insets.new(8, 8, 8, 0))
+    self.DisabledMessage = Layout.Grid(self.Root, {GridTrack.Fraction(1)}, {GridTrack.Pixels(22)}, UI.Insets.new(8, 8, 8, 0))
 
     self.Status = MorrowindUI.Label.new()
     self.Status.Name = 'ScriptPageStatus'
@@ -120,33 +120,35 @@ function ScriptSettings.new()
     self.Search.SelectionLost:Connect(function() self.SearchFocused = false end)
 
     self.Search.TextChanged:Connect(function(query) self:RefreshPages(query) end)
-    Services.RunService.PreRender:Connect(function()
-        if not root.Visible then
-            return
-        end
-
-        if self.Revision ~= ScriptSettingsService:GetRevision() then
-            self:RefreshPages(self.Search.Text)
-        end
-    end, root)
+    Services.RunService.PreRender:Connect(function() self:OnPreRender() end, self.Root)
 
     return {
-        Root = root,
-        Focus = function()
-            self:RefreshPages(self.Search.Text)
-
-            if self.Search.Visible then
-                self.Search:Focus()
-            end
-        end,
-        Save = function()
-            if self.VisitedPage then
-                ScriptSettingsService:Save()
-            end
-
-            self.VisitedPage = false
-        end,
+        Root = self.Root,
+        Focus = function() self:Focus() end,
+        Save = function() self:Save() end,
     }
+end
+
+function ScriptSettings:OnPreRender()
+    if self.Root.Visible and self.Revision ~= ScriptSettingsService:GetRevision() then
+        self:RefreshPages(self.Search.Text)
+    end
+end
+
+function ScriptSettings:Focus()
+    self:RefreshPages(self.Search.Text)
+
+    if self.Search.Visible then
+        self.Search:Focus()
+    end
+end
+
+function ScriptSettings:Save()
+    if self.VisitedPage then
+        ScriptSettingsService:Save()
+    end
+
+    self.VisitedPage = false
 end
 
 function ScriptSettings:SelectPage(id)

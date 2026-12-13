@@ -3,7 +3,9 @@ local thinBorderWidth = 2
 local Border = require('scripts.omw-v2.ui.morrowind.border')
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 
-local function CreateBox(parent, size, position, thick)
+local Box = {}
+
+function Box.new(parent, size, position, thick)
     local frame = UI.Frame.new()
 
     if size then
@@ -25,4 +27,4 @@ local function CreateBox(parent, size, position, thick)
     return frame
 end
 
-return table.freeze({new = CreateBox})
+return table.freeze(Box)

@@ -1,6 +1,8 @@
 local FontService = OpenMW.Services.FontService
 
-local function Wrap(label, message, width)
+local Text = {}
+
+function Text.Wrap(label, message, width)
     local font = {Font = label.Font, TextSize = label.TextSize}
     local lines = {}
     local line = ''
@@ -22,4 +24,4 @@ local function Wrap(label, message, width)
     return #lines
 end
 
-return table.freeze({Wrap = Wrap})
+return table.freeze(Text)

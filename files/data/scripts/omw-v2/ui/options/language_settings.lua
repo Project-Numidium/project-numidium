@@ -85,8 +85,8 @@ function LanguageSettings.new()
     self.Pickers.GridRow = 3
     self.Pickers.GridColumnGap = 8
 
-    local primary = self:CreateLanguagePicker('PrimaryLanguage', locales, 1)
-    local secondary = self:CreateLanguagePicker('SecondaryLanguage', secondaryLocales, 2)
+    self.Primary = self:CreateLanguagePicker('PrimaryLanguage', locales, 1)
+    self.Secondary = self:CreateLanguagePicker('SecondaryLanguage', secondaryLocales, 2)
 
     self.OverrideButton = MorrowindUI.Button.new()
     self.OverrideButton.Root.Name = 'GmstOverridesL10n'
@@ -127,13 +127,14 @@ function LanguageSettings.new()
     return {
         Root = self.Root,
         RestartRequested = self.RestartRequested.Event,
-        Focus = function()
-            local first = if primary.Root.Enabled then primary else secondary
-
-            first.Root:Focus()
-        end,
+        Focus = function() self:Focus() end,
         ClosePicker = self.Dropdowns.Close,
     }
+end
+
+function LanguageSettings:Focus()
+    local first = if self.Primary.Root.Enabled then self.Primary else self.Secondary
+    first.Root:Focus()
 end
 
 function LanguageSettings:ShowHelp(visible)

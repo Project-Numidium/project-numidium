@@ -3,6 +3,8 @@ local Enum = OpenMW.Enum
 local LayoutVector = UI.LayoutVector
 local fill = LayoutVector.new(1, 0, 1, 0)
 
+local Layout = {}
+
 local function CreateFlex(parent, direction, gap, padding)
     local container = UI.Flex.new()
     container.Size = fill
@@ -19,7 +21,7 @@ local function CreateFlex(parent, direction, gap, padding)
     return container
 end
 
-local function CreateGrid(parent, columns, rows, padding)
+function Layout.Grid(parent, columns, rows, padding)
     local container = UI.Grid.new()
     container.Size = fill
     container.GridTemplateColumns = columns
@@ -34,14 +36,17 @@ local function CreateGrid(parent, columns, rows, padding)
     return container
 end
 
-local function CreateCell(parent, padding)
+function Layout.Cell(parent, padding)
     local track = {UI.GridTrack.Fraction(1)}
-    return CreateGrid(parent, track, track, padding)
+    return Layout.Grid(parent, track, track, padding)
 end
 
-return table.freeze({
-    Cell = CreateCell,
-    Row = function(parent, gap, padding) return CreateFlex(parent, Enum.FlexDirection.Row, gap, padding) end,
-    Column = function(parent, gap, padding) return CreateFlex(parent, Enum.FlexDirection.Column, gap, padding) end,
-    Grid = CreateGrid,
-})
+function Layout.Row(parent, gap, padding)
+    return CreateFlex(parent, Enum.FlexDirection.Row, gap, padding)
+end
+
+function Layout.Column(parent, gap, padding)
+    return CreateFlex(parent, Enum.FlexDirection.Column, gap, padding)
+end
+
+return table.freeze(Layout)

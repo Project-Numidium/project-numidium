@@ -53,16 +53,43 @@ end
 
 ## Module structure
 
-Keep dependencies and constants first, followed by the component definition, constructor,
-and named methods. Return the module at the end. A reader should be able to scan `.new()`
-to see how the component is assembled and jump directly to the behavior they want to change.
+Put dependencies and constants first, then the class, constructor, and methods.
+Return the module at the end. Keep `.v2.lua` entry points small. Create the controller,
+attach its root where needed, and connect lifecycle events there.
+
+- Use classes for components, dialogs, settings pages, and screen controllers. Define
+  `ClassName.new(...)`, keep instance state on `self`, and share methods through `__index`.
+  Use `:` for instance methods and `.` for constructors and static functions.
+- A styled primitive like `Label` or `TextButton` can return the widget or control it
+  configures directly from `.new()`. Add a separate instance only when it needs state of its own.
+- Use named static functions for stateless utilities such as `Layout.Grid` and `Text.Wrap`.
+  Export constants, theme resources, and namespaces as frozen tables.
+- Preserve existing public calling conventions. When a public function uses dot syntax,
+  keep the forwarding function short and put the behavior in the instance method.
+
+```luau
+local SettingsPage = {}
+SettingsPage.__index = SettingsPage
+
+function SettingsPage.new()
+    local self = setmetatable({}, SettingsPage)
+    self.Root = OpenMW.UI.Frame.new()
+
+    return self
+end
+
+function SettingsPage:SetVisible(visible)
+    self.Root.Visible = visible
+end
+
+return table.freeze(SettingsPage)
+```
 
 - Give each substantial component its own file. Keep generic controls in `ui/components/`,
   Morrowind controls and theme resources in `ui/morrowind/`, and screen-specific logic with its screen.
 - Keep `ui/morrowind.lua` focused on assembling `OpenMW.UI.Morrowind`. Require specific dependencies
   directly within theme modules to avoid circular imports through that namespace.
-- For stateful components, keep instance state on `self` and share methods through a metatable.
-  Keep substantial logic such as appearance updates, input handling, and validation out of nested functions.
+- Keep substantial logic such as appearance updates, input handling, and validation out of nested functions.
   Short callbacks that forward an event to a named method are fine.
 - Keep texture paths, colors, and cursor definitions in named theme tables. Keep game-specific
   assets and sounds out of generic controls.

@@ -152,18 +152,20 @@ function ControlsSettings:BeginCapture(id, set, control)
 
     self.CaptureStarted:Fire(control)
 
-    session.Finished:Connect(function(result)
-        if self.Capture ~= session then
-            return
-        end
+    session.Finished:Connect(function(result) self:OnCaptureFinished(session, result) end, self.Root)
+end
 
-        self.Capture = nil
-        self.CaptureEnded:Fire()
+function ControlsSettings:OnCaptureFinished(session, result)
+    if self.Capture ~= session then
+        return
+    end
 
-        if result == 'Applied' then
-            InputActionService:SaveBindings()
-        end
-    end, self.Root)
+    self.Capture = nil
+    self.CaptureEnded:Fire()
+
+    if result == 'Applied' then
+        InputActionService:SaveBindings()
+    end
 end
 
 function ControlsSettings:CloseCapture()

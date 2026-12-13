@@ -9,7 +9,9 @@ local Border = require('scripts.omw-v2.ui.morrowind.border')
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
 
-local function CreateDropdownButton()
+local DropdownButton = {}
+
+function DropdownButton.new()
     local button = ThemedTextButton.new()
 
     local fields = Layout.Grid(button.Root,
@@ -30,4 +32,4 @@ local function CreateDropdownButton()
     return button
 end
 
-return table.freeze({new = CreateDropdownButton})
+return table.freeze(DropdownButton)

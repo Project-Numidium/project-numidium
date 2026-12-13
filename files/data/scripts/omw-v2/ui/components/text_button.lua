@@ -3,7 +3,9 @@ local Alignment = OpenMW.Enum.Alignment
 local LayoutVector = UI.LayoutVector
 local Button = require('scripts.omw-v2.ui.components.button')
 
-local function new()
+local TextButton = {}
+
+function TextButton.new()
     local control = Button.new()
 
     local label = UI.TextLabel.new()
@@ -17,4 +19,4 @@ local function new()
     return control
 end
 
-return table.freeze({ new = new })
+return table.freeze(TextButton)

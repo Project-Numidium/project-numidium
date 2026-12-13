@@ -10,6 +10,7 @@ local LayoutVector = UI.LayoutVector
 local Signal = require('scripts.omw-v2.signal')
 local SaveList = require('scripts.omw-v2.ui.save_games.list')
 local SavePreview = require('scripts.omw-v2.ui.save_games.preview')
+local SaveConfirmation = require('scripts.omw-v2.ui.save_games.confirmation')
 local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
 
 local LoadDialog = {}
@@ -45,7 +46,7 @@ function LoadDialog.new()
 
     self.LoadButton = DialogControls.CreateButton(footer, 'ConfirmLoad', LocalizeInterface('OK'), 56)
     self.Cancel = DialogControls.CreateButton(footer, 'CancelLoad', LocalizeInterface('Cancel'), 74)
-    self.Modal = DialogControls.CreateConfirmation(self.Window, self.Content)
+    self.Modal = SaveConfirmation.new(self.Window, self.Content)
 
     self.IsClosed = false
 
@@ -71,19 +72,23 @@ function LoadDialog.new()
         Closed = self.Closed.Event,
         Open = function() self:Open() end,
         Close = function(restoreFocus) return self:Close(restoreFocus) end,
-        Back = function()
-            if self.Modal.Close() or self.Dropdown.Close(true) then
-                return
-            end
-
-            self:Close()
-        end,
-        OpenCharacterPicker = function()
-            if not self.Modal.IsOpen() then
-                self.Picker.Open()
-            end
-        end,
+        Back = function() self:Back() end,
+        OpenCharacterPicker = function() self:OpenCharacterPicker() end,
     })
+end
+
+function LoadDialog:Back()
+    if self.Modal:Close() or self.Dropdown.Close(true) then
+        return
+    end
+
+    self:Close()
+end
+
+function LoadDialog:OpenCharacterPicker()
+    if not self.Modal:IsOpen() then
+        self.Picker.Open()
+    end
 end
 
 function LoadDialog:Close(restoreFocus)
@@ -105,14 +110,18 @@ function LoadDialog:DeleteSelected()
     end
 
     local character = self.Characters[self.CharacterIndex].Handle
-    self.Modal.Open(LocalizeEngine('DeleteGameConfirmation'), function()
-        local success, reason = SaveService:Delete(slot.Handle)
-        self:RefreshCharacters(character, index)
-
-        if not success then
-            self.Modal.Open(LocalizeMenu(reason), nil, self.Cancel.Root)
-        end
+    self.Modal:Open(LocalizeEngine('DeleteGameConfirmation'), function()
+        self:DeleteSlot(slot, character, index)
     end, self.List.GetSelectedWidget())
+end
+
+function LoadDialog:DeleteSlot(slot, character, index)
+    local success, reason = SaveService:Delete(slot.Handle)
+    self:RefreshCharacters(character, index)
+
+    if not success then
+        self.Modal:Open(LocalizeMenu(reason), nil, self.Cancel.Root)
+    end
 end
 
 function LoadDialog:RequestLoad(slot)
@@ -121,7 +130,7 @@ function LoadDialog:RequestLoad(slot)
     if success then
         self:Close(false)
     else
-        self.Modal.Open(LocalizeMenu(reason), nil, self.Cancel.Root)
+        self.Modal:Open(LocalizeMenu(reason), nil, self.Cancel.Root)
     end
 end
 
@@ -133,7 +142,7 @@ function LoadDialog:LoadSelected()
     end
 
     if MenuService.IsGameRunning() then
-        self.Modal.Open(LocalizeEngine('LoadGameConfirmation'), function() self:RequestLoad(slot) end, self.List.GetSelectedWidget())
+        self.Modal:Open(LocalizeEngine('LoadGameConfirmation'), function() self:RequestLoad(slot) end, self.List.GetSelectedWidget())
     else
         self:RequestLoad(slot)
     end

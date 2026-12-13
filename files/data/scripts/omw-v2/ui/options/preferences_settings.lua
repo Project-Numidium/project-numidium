@@ -43,6 +43,47 @@ local toggles = {
     {Group = SettingsService.Interface, Name = 'MouseEmulationCursor', LabelKey = 'MouseEmulationCursor'},
 }
 
+local PreferencesSettings = {}
+PreferencesSettings.__index = PreferencesSettings
+
+function PreferencesSettings.new()
+    local self = setmetatable({}, PreferencesSettings)
+    self.View = MorrowindUI.ScrollPanel.new()
+
+    self.Rows = UI.Flex.new()
+    self.Rows.Name = 'PreferencesRows'
+    self.Rows.Padding = UI.Insets.new(8, verticalPadding, 8, verticalPadding)
+    self.Rows.FlexDirection = Enum.FlexDirection.Column
+    self.Rows.FlexAlignItems = Alignment.Stretch
+    self.Rows.FlexGap = gap
+
+    local spacing = (#sliders + #toggles - 1) * gap + 2 * verticalPadding
+    local height = #sliders * sliderHeight + #toggles * toggleHeight + spacing
+
+    self.View.Content.Size = LayoutVector.new(1, 0, 0, height)
+
+    self.Rows.Size = LayoutVector.new(1, 0, 1, 0)
+    self.Rows.Parent = self.View.Content
+
+    for _, definition in sliders do
+        local slider = self:CreateSliderRow(definition)
+        self.FirstSlider = self.FirstSlider or slider
+    end
+
+    for _, definition in toggles do
+        self:CreateToggleRow(definition)
+    end
+
+    return {
+        Root = self.View.Root,
+        Focus = function() self:Focus() end,
+    }
+end
+
+function PreferencesSettings:Focus()
+    self.FirstSlider:Focus()
+end
+
 local function CreateEndpointLabel(endpoints, key, align)
     local label = MorrowindUI.Label.new()
     label.Text = LocalizeEngine(key)
@@ -51,14 +92,14 @@ local function CreateEndpointLabel(endpoints, key, align)
     label.Parent = endpoints
 end
 
-local function CreateSliderRow(parent, definition)
+function PreferencesSettings:CreateSliderRow(definition)
     local group, name = definition.Group, definition.Name
 
     local row = UI.Frame.new()
     row.Name = name
     row.Size = LayoutVector.new(0, 0, 0, sliderHeight)
     row.FlexShrink = 0
-    row.Parent = parent
+    row.Parent = self.Rows
 
     local fields = Layout.Grid(row,
         {GridTrack.Fraction(1)},
@@ -91,10 +132,11 @@ local function CreateSliderRow(parent, definition)
     group:GetChangedSignal(name):Connect(UpdateSlider, row)
     slider.ValueChanged:Connect(function(value) group[name] = value end)
 
+    self.View.RevealOnFocus(slider.Root)
     return slider
 end
 
-local function CreateToggleRow(parent, definition)
+function PreferencesSettings:CreateToggleRow(definition)
     local group, name = definition.Group, definition.Name
 
     local row = UI.Flex.new()
@@ -103,7 +145,7 @@ local function CreateToggleRow(parent, definition)
     row.FlexShrink = 0
     row.FlexGap = 6
     row.FlexAlignItems = Alignment.Center
-    row.Parent = parent
+    row.Parent = self.Rows
 
     local button = MorrowindUI.Button.new()
     local on, off = LocalizeInterface('On'), LocalizeInterface('Off')
@@ -130,39 +172,7 @@ local function CreateToggleRow(parent, definition)
     group:GetChangedSignal(name):Connect(UpdateToggle, row)
     button.Activated:Connect(function() group[name] = not group[name] end)
 
-    return button.Root
+    self.View.RevealOnFocus(button.Root)
 end
 
-local function new()
-    local view = MorrowindUI.ScrollPanel.new()
-    local root = view.Root
-
-    local rows = UI.Flex.new()
-    rows.Name = 'PreferencesRows'
-    rows.Padding = UI.Insets.new(8, verticalPadding, 8, verticalPadding)
-    rows.FlexDirection = Enum.FlexDirection.Column
-    rows.FlexAlignItems = Alignment.Stretch
-    rows.FlexGap = gap
-
-    local height = #sliders * sliderHeight + #toggles * toggleHeight + (#sliders + #toggles - 1) * gap + 2 * verticalPadding
-    view.Content.Size = LayoutVector.new(1, 0, 0, height)
-
-    rows.Size = LayoutVector.new(1, 0, 1, 0)
-    rows.Parent = view.Content
-
-    local firstSlider
-
-    for _, definition in sliders do
-        local slider = CreateSliderRow(rows, definition)
-        view.RevealOnFocus(slider.Root)
-        firstSlider = firstSlider or slider
-    end
-
-    for _, definition in toggles do
-        view.RevealOnFocus(CreateToggleRow(rows, definition))
-    end
-
-    return {Root = root, Focus = function() firstSlider:Focus() end}
-end
-
-return table.freeze({new = new})
+return table.freeze({new = PreferencesSettings.new})

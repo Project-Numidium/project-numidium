@@ -92,42 +92,10 @@ function SaveList:SetSlots(entries, initial)
 
         self.Scroll.RevealOnFocus(row.Root)
         row.Root.SelectionGained:Connect(function() self:SelectSlot(index) end)
-        row.Activated:Connect(function(event)
-            self:SelectSlot(index)
-
-            if ((event.Clicks or 0) >= 2 or event.ScanCodeName == 'Return'
-                or event.ScanCodeName == 'Keypad Enter' or event.ButtonName == 'a') then
-                self.Accepted:Fire()
-            end
-        end)
-
-        local function OnArrowKey(event)
-            if event.ScanCodeName == 'Up' then
-                self:FocusRow(index - 1)
-            end
-
-            if event.ScanCodeName == 'Down' then
-                self:FocusRow(index + 1)
-            end
-        end
-
-        row.Root.KeyDown:Connect(function(event)
-            if event.ScanCodeName == 'Delete' then
-                self.DeleteRequested:Fire()
-            else
-                OnArrowKey(event)
-            end
-        end)
-        row.Root.KeyRepeated:Connect(OnArrowKey)
-        row.Root.GamepadButtonDown:Connect(function(event)
-            if event.ButtonName == 'dpup' then
-                self:FocusRow(index - 1)
-            end
-
-            if event.ButtonName == 'dpdown' then
-                self:FocusRow(index + 1)
-            end
-        end)
+        row.Activated:Connect(function(event) self:OnRowActivated(index, event) end)
+        row.Root.KeyDown:Connect(function(event) self:OnKeyDown(index, event) end)
+        row.Root.KeyRepeated:Connect(function(event) self:Navigate(index, event.ScanCodeName) end)
+        row.Root.GamepadButtonDown:Connect(function(event) self:Navigate(index, event.ButtonName) end)
     end
 
     self.Selected = nil
@@ -137,6 +105,31 @@ function SaveList:SetSlots(entries, initial)
         self:FocusRow(initial)
     else
         self.SelectionChanged:Fire(nil, nil)
+    end
+end
+
+function SaveList:OnRowActivated(index, event)
+    self:SelectSlot(index)
+
+    if (event.Clicks or 0) >= 2 or event.ScanCodeName == 'Return'
+        or event.ScanCodeName == 'Keypad Enter' or event.ButtonName == 'a' then
+        self.Accepted:Fire()
+    end
+end
+
+function SaveList:OnKeyDown(index, event)
+    if event.ScanCodeName == 'Delete' then
+        self.DeleteRequested:Fire()
+    else
+        self:Navigate(index, event.ScanCodeName)
+    end
+end
+
+function SaveList:Navigate(index, key)
+    if key == 'Up' or key == 'dpup' then
+        self:FocusRow(index - 1)
+    elseif key == 'Down' or key == 'dpdown' then
+        self:FocusRow(index + 1)
     end
 end
 

@@ -5,7 +5,9 @@ local Border = require('scripts.omw-v2.ui.morrowind.border')
 local Textures = require('scripts.omw-v2.ui.morrowind.textures')
 local ThemedTextButton = require('scripts.omw-v2.ui.morrowind.themed_text_button')
 
-local function CreateButton(options)
+local Button = {}
+
+function Button.new(options)
     local button = ThemedTextButton.new()
     button.Root.Size = LayoutVector.new(0, 140, 0, 28)
 
@@ -28,4 +30,4 @@ local function CreateButton(options)
     return button
 end
 
-return table.freeze({new = CreateButton})
+return table.freeze(Button)

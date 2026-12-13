@@ -12,7 +12,20 @@ local buttonTextColors = {
     Normal = Colors:FromHex('#caa560'),
 }
 
-local function UpdateButtonText(control)
+local ThemedTextButton = {}
+
+function ThemedTextButton.new(leadingLabel)
+    local control = TextButton.new()
+    control.LeadingLabel = leadingLabel
+
+    control.StateChanged:Connect(ThemedTextButton.UpdateAppearance)
+    control.Activated:Connect(function() SoundService.playSound('Menu Click') end)
+    ThemedTextButton.UpdateAppearance(control)
+
+    return control
+end
+
+function ThemedTextButton.UpdateAppearance(control)
     local highlighted = control.Hovered or control.Focused
     local color
 
@@ -35,15 +48,4 @@ local function UpdateButtonText(control)
     end
 end
 
-local function CreateTextButton(leadingLabel)
-    local control = TextButton.new()
-    control.LeadingLabel = leadingLabel
-
-    control.StateChanged:Connect(UpdateButtonText)
-    control.Activated:Connect(function() SoundService.playSound('Menu Click') end)
-    UpdateButtonText(control)
-
-    return control
-end
-
-return table.freeze({new = CreateTextButton})
+return table.freeze({new = ThemedTextButton.new})

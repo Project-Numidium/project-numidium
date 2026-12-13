@@ -175,18 +175,22 @@ function WindowDrag:IsActiveDrag(handle, event)
     return self.Drag and self.Drag.Handle == handle and self.Drag.Device == event.DeviceId and self.Root.Parent
 end
 
+function WindowDrag:BeginDrag(handle, horizontal, vertical, event)
+    if self.Drag or event.ButtonName ~= 'Left' or not self.Root.Parent then
+        return
+    end
+
+    self:FitViewport()
+    self:ClampToViewport(self.ViewportWidth, self.ViewportHeight)
+    self.Drag = {
+        Handle = handle, Device = event.DeviceId, X = event.UiX, Y = event.UiY, Bounds = self:GetBounds(),
+        Horizontal = horizontal, Vertical = vertical,
+    }
+end
+
 function WindowDrag:ConnectDrag(handle, horizontal, vertical)
     handle.PointerDown:Connect(function(event)
-        if self.Drag or event.ButtonName ~= 'Left' or not self.Root.Parent then
-            return
-        end
-
-        self:FitViewport()
-        self:ClampToViewport(self.ViewportWidth, self.ViewportHeight)
-        self.Drag = {
-            Handle = handle, Device = event.DeviceId, X = event.UiX, Y = event.UiY, Bounds = self:GetBounds(),
-            Horizontal = horizontal, Vertical = vertical,
-        }
+        self:BeginDrag(handle, horizontal, vertical, event)
     end)
 
     handle.PointerMove:Connect(function(event)

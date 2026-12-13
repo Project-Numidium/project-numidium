@@ -11,6 +11,7 @@ local Enum = OpenMW.Enum
 local Signal = require('scripts.omw-v2.signal')
 local SaveList = require('scripts.omw-v2.ui.save_games.list')
 local SavePreview = require('scripts.omw-v2.ui.save_games.preview')
+local SaveConfirmation = require('scripts.omw-v2.ui.save_games.confirmation')
 local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
 
 local SaveDialog = {}
@@ -31,11 +32,11 @@ function SaveDialog.new()
     local content = self.Root:FindFirstDescendantByName('InnerContent')
     local header, body, footer = DialogControls.CreateLayout(content)
 
-    local preview = SavePreview.new()
-    preview.Root.GridColumn = 2
-    preview.Root.Parent = body
+    self.Preview = SavePreview.new()
+    self.Preview.Root.GridColumn = 2
+    self.Preview.Root.Parent = body
 
-    self.Modal = DialogControls.CreateConfirmation(self.Window, content)
+    self.Modal = SaveConfirmation.new(self.Window, content)
 
     local newSave = DialogControls.CreateButton(header, 'NewSave', LocalizeMenu('NewSave'), 124)
     newSave.Root.GridJustifySelf = Enum.Alignment.Start
@@ -62,17 +63,7 @@ function SaveDialog.new()
     self.List.Root.Parent = body
 
     self.List.Accepted:Connect(function() self:SubmitSave() end)
-    self.List.SelectionChanged:Connect(function(slot)
-        preview:ShowSlot(slot, slot and slot.Metadata.PlayerName)
-
-        if slot then
-            self.SaveName.Text = slot.Description
-            self.Submit.Label.Text = LocalizeMenu('OverwriteSave')
-        else
-            self.SaveName.Text = ''
-            self.Submit.Label.Text = LocalizeMenu('Save')
-        end
-    end)
+    self.List.SelectionChanged:Connect(function(slot) self:OnSelectionChanged(slot) end)
 
     newSave.Activated:Connect(function()
         self.List.Select(nil)
@@ -91,12 +82,20 @@ function SaveDialog.new()
         Closed = self.Closed.Event,
         Open = function() self:Open() end,
         Close = function() return self:Close() end,
-        Back = function()
-            if not self.IsSaving and not self.Modal.Close() then
-                self:Close()
-            end
-        end,
+        Back = function() self:Back() end,
     })
+end
+
+function SaveDialog:OnSelectionChanged(slot)
+    self.Preview:ShowSlot(slot, slot and slot.Metadata.PlayerName)
+
+    if slot then
+        self.SaveName.Text = slot.Description
+        self.Submit.Label.Text = LocalizeMenu('OverwriteSave')
+    else
+        self.SaveName.Text = ''
+        self.Submit.Label.Text = LocalizeMenu('Save')
+    end
 end
 
 function SaveDialog:StartNewSave()
@@ -107,6 +106,12 @@ function SaveDialog:StartNewSave()
         self.Submit.Root:Focus()
     else
         self.SaveName:Focus()
+    end
+end
+
+function SaveDialog:Back()
+    if not self.IsSaving and not self.Modal:Close() then
+        self:Close()
     end
 end
 
@@ -134,7 +139,7 @@ end
 function SaveDialog:ShowError(reason)
     local context = if reason == 'EmptySaveNameError' or reason == 'SaveGameDenied' then LocalizeEngine else LocalizeMenu
 
-    self.Modal.Open(context(reason), nil, self.SaveName)
+    self.Modal:Open(context(reason), nil, self.SaveName)
 end
 
 function SaveDialog:OnSaveCompleted(result, description)
@@ -185,7 +190,7 @@ function SaveDialog:RequestSave(slot, description)
 end
 
 function SaveDialog:SubmitSave()
-    if self.IsSaving or self.Modal.IsOpen() then
+    if self.IsSaving or self.Modal:IsOpen() then
         return
     end
 
@@ -199,7 +204,7 @@ function SaveDialog:SubmitSave()
     local slot = self.List.GetSelected()
 
     if slot then
-        self.Modal.Open(LocalizeEngine('OverwriteGameConfirmation'), function() self:RequestSave(slot, description) end, self.SaveName)
+        self.Modal:Open(LocalizeEngine('OverwriteGameConfirmation'), function() self:RequestSave(slot, description) end, self.SaveName)
     else
         self:RequestSave(slot, description)
     end

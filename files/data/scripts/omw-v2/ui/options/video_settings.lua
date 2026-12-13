@@ -109,22 +109,24 @@ function VideoSettings:CreateSection(name)
 
     table.insert(self.Sections, item)
 
-    tab.Activated:Connect(function()
-        self.Dropdowns.Close(false)
-
-        for _, other in self.Sections do
-            other.Root.Visible = other == item
-            other.Tab.SetSelected(other == item)
-        end
-
-        self.Active = item
-
-        if item.First then
-            item.First:Focus()
-        end
-    end)
+    tab.Activated:Connect(function() self:SelectSection(item) end)
 
     return item
+end
+
+function VideoSettings:SelectSection(item)
+    self.Dropdowns.Close(false)
+
+    for _, other in self.Sections do
+        other.Root.Visible = other == item
+        other.Tab.SetSelected(other == item)
+    end
+
+    self.Active = item
+
+    if item.First then
+        item.First:Focus()
+    end
 end
 
 function VideoSettings:CreatePicker(section, group, name, caption, entries, options)
