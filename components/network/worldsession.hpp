@@ -8,10 +8,16 @@
 #include "protocol.hpp"
 
 #include <map>
+#include <memory>
 #include <optional>
 
 namespace Network
 {
+    namespace Scripting
+    {
+        struct Bundle;
+    }
+
     struct WorldPosition
     {
         std::int32_t mX = 0;
@@ -36,10 +42,13 @@ namespace Network
     class WorldSession
     {
     public:
-        WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity = {});
-        WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity);
+        WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity = {},
+            std::shared_ptr<const Scripting::Bundle> scripts = {});
+        WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
+            std::shared_ptr<const Scripting::Bundle> scripts = {});
 
         const WorldIdentity& identity() const { return mIdentity; }
+        const auto& scripts() const { return mScripts; }
         ContentFingerprint fingerprint() const { return mFingerprint; }
         DoorState door() const { return mDoor; }
         bool activate(DoorActivation request);
@@ -55,6 +64,7 @@ namespace Network
         const ActivePlayer* spawn(AccountId account, CharacterId character);
 
         WorldIdentity mIdentity;
+        std::shared_ptr<const Scripting::Bundle> mScripts;
         ContentFingerprint mFingerprint;
         DoorState mDoor;
         ActorId mNextActor = 1;

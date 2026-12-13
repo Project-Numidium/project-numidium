@@ -3,6 +3,7 @@
 
 #include "client.hpp"
 #include "content.hpp"
+#include "scripting/runtime.hpp"
 #include "server.hpp"
 
 #include <future>
@@ -37,7 +38,7 @@ namespace Network
         void createCharacter(std::string_view name);
         void selectCharacter(CharacterId id);
         void disconnect();
-        std::optional<Event> poll();
+        std::optional<Event> poll(double frameDuration = 0);
 
         std::optional<PlayerAssignment> assignment() const { return mClient ? mClient->assignment() : std::nullopt; }
 
@@ -49,7 +50,7 @@ namespace Network
         struct PreparedContent
         {
             AccountId mAccount;
-            ContentFingerprint mFingerprint;
+            Content::Manifest mManifest;
             std::optional<WorldSession> mWorld;
         };
 
@@ -79,6 +80,8 @@ namespace Network
         std::optional<Transport> mTransport;
         std::optional<Server> mServer;
         std::optional<Client> mClient;
+        std::shared_ptr<const Scripting::Bundle> mScripts;
+        std::optional<Scripting::Runtime> mClientRuntime;
     };
 }
 

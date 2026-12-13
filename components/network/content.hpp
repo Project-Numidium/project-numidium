@@ -17,6 +17,13 @@ namespace Network::Content
         std::optional<WorldId> mWorldId = {};
     };
 
+    struct Manifest
+    {
+        ContentFingerprint mFingerprint;
+        std::shared_ptr<const Scripting::Bundle> mScripts;
+    };
+
+    Manifest prepare(const std::vector<std::filesystem::path>& content);
     std::string logicalName(const std::filesystem::path& path);
     Config readConfig(const std::filesystem::path& path);
     Network::ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content);

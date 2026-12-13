@@ -69,7 +69,7 @@ Start with `openmw-server --config server.cfg`. Use the printed UUID with [the r
 
 The handshake compares the SHA-256 digest of a versioned manifest before sending a world snapshot or enabling gameplay messages. Each manifest entry encodes the normalized logical filename and the SHA-256 digest of the resolved file bytes, in load order. Equivalent installations can use different directory paths. Both reordered plugins and modified bytes under the same filename cause a content mismatch. The handshake currently reports the mismatch as a whole. Per-file diagnostics can compare bounded manifest details later.
 
-The manifest covers explicitly listed files, including `.omwscripts` declarations. The headless door loader skips script execution. Extend the manifest to effective gameplay scripts and assets resolved through the VFS as the server starts relying on them. Local paths, unused files, and presentation preferences can vary across clients. The server still validates gameplay requests and applies changes authoritatively.
+The manifest includes the bytes of the selected content files and declared multiplayer sources. A changed source also changes the saved world's content fingerprint, so keep the matching scripts with a world. Other assets and ordinary single-player or menu script sources are outside that check.
 
 The existing RelWithDebInfo build passed for the client and server. The network fixture admitted matching clients, rejected a same-name plugin changed by a higher-priority data directory, and rejected a reordered list. It also verified a door override that references a master. The standalone server loaded Morrowind, Tribunal, and Bloodmoon from a config, replicated the Balmora door, and rejected a server config with Tribunal before Morrowind.
 
@@ -79,7 +79,28 @@ Protocol v4 introduced runtime actor IDs. Protocol v5 paired the actor with a se
 
 Positions are integer X/Y coordinates in the headless world slice, starting at the origin for new characters and resuming at the last saved position for returning characters. The server limits speed, normalizes diagonal step length, and bounds coordinates. Collision, height, and presentation will need the game world's movement services. [Actor types](../components/network/actor.hpp) · [Actor messages](../components/network/actorprotocol.hpp)
 
-## 3. Luau at the simulation boundary
+## Multiplayer Luau environments
+
+See the [batch 2 checkpoint](multiplayer-persistence.md#checkpoint-after-revised-batch-2) for current VM boundaries and the proposed client and server lifecycle hooks to review before persistence bindings.
+
+Add a .omwscripts file to the ordered content list on both sides. Place the source files relative to that manifest's directory. Ordinary MENU or GLOBAL entries can remain in the same file.
+
+~~~text
+SERVER: scripts/example/server.v2.lua
+CLIENT: scripts/example/client.v2.lua
+SHARED: scripts/example/util.lua
+~~~
+
+- SERVER starts once for the loaded world, even with no players. CLIENT starts after character assignment. An embedded host runs both in separate VMs. The transport-only listener has neither. Disconnect or world shutdown releases the associated VM and its connections. Single-player and menu loaders skip these entries.
+- All peers currently need matching local copies of all three kinds of source, including server code. Keep secrets out of these scripts. Scripts are never downloaded from a peer. The loader accepts loose files under the manifest directory. BSA lookup and data-directory overrides for these sources are future work.
+- Only SHARED modules can be loaded via `require("scripts.example.util")`. Modules return a value and are cached per role VM. Local state is shared by scripts requiring that module in the same VM. No VM state crosses the network. Use local declarations because globals are read-only.
+- The service tables are read-only. There are no menu, UI, VFS, legacy package, raw socket or persistence bindings in either VM. `ContentService.HasFile` checks the ordered content names. `MultiplayerService.Role` is Server or Client. Both roles get `WorldId` and `Stopping`. The client also gets `CharacterId`.
+- Server `PlayerJoined` and `PlayerLeft` receive character UUIDs. Server `RunService.Heartbeat` receives a fixed 0.05 seconds after each simulation tick. Client `RunService.PreRender` and `OpenMW.Events.OnFrame` name the same event and receive the frame duration. Use `:Connect(callback)` and `:Disconnect()`. There is no widget lifetime in these VMs.
+- A failing entry point fails startup. An event callback that fails is logged and disconnected. The current limits are 1 million VM instructions per entry or callback, 32 MiB of VM memory per role, 256 listeners per event and 256 source files totaling at most 16 MiB. The per-file limit is 4 MiB including manifests.
+
+[Declaration loader](../components/network/scripting/bundle.cpp) · [Runtime](../components/network/scripting/runtime.cpp) · [Execution tests](../apps/openmw_server/testscripting.cpp)
+
+## Future Luau gameplay hooks
 
 Use C++ for connections, schema validation, player identity, object resolution, scheduling, and committing changes safely. Expose admitted players and validated requests to server Luau at a defined simulation phase. Give scripts the information they need to make a gameplay decision, and let them return a bounded decision or typed intent. Publish committed outcomes to client Luau through its own capabilities. Keep peer handles, raw packets, and global socket callbacks inside C++.
 

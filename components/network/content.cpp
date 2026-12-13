@@ -1,5 +1,7 @@
 #include "content.hpp"
 
+#include "scripting/bundle.hpp"
+
 #include <array>
 #include <fstream>
 #include <limits>
@@ -121,8 +123,9 @@ namespace Network::Content
         return Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
     }
 
-    Network::ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
+    Manifest prepare(const std::vector<std::filesystem::path>& content)
     {
+        auto scripts = std::make_shared<Scripting::Bundle>();
         Sha256 manifest;
         constexpr std::string_view version = "OpenMW-Nox ordered content v1";
         manifest.add(version.data(), version.size());
@@ -136,16 +139,41 @@ namespace Network::Content
             Network::writeUnsigned(size.data(), static_cast<std::uint32_t>(name.size()));
             manifest.add(size.data(), size.size());
             manifest.add(name.data(), name.size());
+            scripts->mContentNames.push_back(name);
+            if (name.ends_with(".omwscripts"))
+            {
+                const auto text = Scripting::readSource(path);
+                Sha256 hash;
+                hash.add(text.data(), text.size());
+                const auto digest = hash.finish();
+                manifest.add(digest.data(), digest.size());
+                Scripting::addDeclarations(*scripts, path, text);
+                continue;
+            }
             const auto digest = hashFile(path);
             manifest.add(digest.data(), digest.size());
         }
-        return manifest.finish();
+        // The manifest already covers each path and role. Include the resolved source in declaration order.
+        // Preserve the original fingerprint for content without multiplayer scripts.
+        for (const auto& source : scripts->mSources)
+        {
+            Sha256 hash;
+            hash.add(source.mText.data(), source.mText.size());
+            const auto digest = hash.finish();
+            manifest.add(digest.data(), digest.size());
+        }
+        return { manifest.finish(), std::move(scripts) };
+    }
+
+    ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
+    {
+        return prepare(content).mFingerprint;
     }
 
     Network::WorldSession loadWorld(const Config& config)
     {
-        const auto digest = fingerprint(config.mContent);
+        auto manifest = prepare(config.mContent);
         const auto door = EsmLoader::loadInteriorDoor(config.mContent, config.mCell);
-        return { digest, door.toUint32() };
+        return { manifest.mFingerprint, door.toUint32(), {}, std::move(manifest.mScripts) };
     }
 }

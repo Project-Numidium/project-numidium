@@ -427,6 +427,22 @@ export type MenuService = {
     IsMusicPlaying: () -> boolean,
 }
 
+-- src/classes/services/MultiplayerService.d.luau
+--- Read-only session information for an admitted client or an authoritative server.
+export type MultiplayerService = {
+    --- The execution role. An embedded host runs one VM for each role.
+    Role: "Server" | "Client",
+    WorldId: string,
+    --- The local character UUID on the client. Absent on the server.
+    CharacterId: string?,
+    --- Server only. Receives the character UUID after admission.
+    PlayerJoined: Signal<string>?,
+    --- Server only. Receives the character UUID when a player disconnects.
+    PlayerLeft: Signal<string>?,
+    --- Fired before this VM closes on normal shutdown or disconnect.
+    Stopping: Signal<>,
+}
+
 -- src/classes/services/NetworkService.d.luau
 --- Available to menu scripts in builds with networking enabled.
 export type NetworkService = {
@@ -472,7 +488,12 @@ export type RenderService = {
 }
 
 -- src/classes/services/RunService.d.luau
-export type RunService = { PreRender: Signal<number> }
+export type RunService = {
+    --- Menu, player UI and multiplayer clients. Receives frame duration in seconds. Absent on the server.
+    PreRender: Signal<number>,
+    --- Multiplayer server only. Receives the simulation step in seconds after the tick commits.
+    Heartbeat: Signal<number>?,
+}
 
 -- src/classes/services/SaveService.d.luau
 export type SaveService = {
@@ -752,6 +773,8 @@ export type Events = {
 export type Services = {
     MenuService: MenuService,
     NetworkService: NetworkService?,
+    --- Available inside SERVER and CLIENT scripts and their SHARED modules.
+    MultiplayerService: MultiplayerService?,
     RunService: RunService,
     ContentService: ContentService,
     VFSService: VFSService,
@@ -1194,7 +1217,8 @@ declare utf8: {
 }
 
 -- src/globals/OpenMW.d.luau
--- Menu scripts have access to additional services.
+-- This is the UI surface. Multiplayer VMs expose only ContentService, RunService and MultiplayerService.
+-- CLIENT also exposes Events.OnFrame. SERVER has no UI or presentation events.
 declare OpenMW: {
     UI: UI,
     Enum: Enum,

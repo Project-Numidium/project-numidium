@@ -1,6 +1,8 @@
 export type Services = {
     MenuService: MenuService,
     NetworkService: NetworkService?,
+    --- Available inside SERVER and CLIENT scripts and their SHARED modules.
+    MultiplayerService: MultiplayerService?,
     RunService: RunService,
     ContentService: ContentService,
     VFSService: VFSService,

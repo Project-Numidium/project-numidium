@@ -208,11 +208,11 @@ namespace LuaV2
         }
     }
 
-    void NetworkService::update(lua_State* lua)
+    void NetworkService::update(lua_State* lua, float dt)
     {
         if (!mImpl)
             return;
-        const auto event = mImpl->mSession.poll();
+        const auto event = mImpl->mSession.poll(dt);
         if (!event)
             return;
 
@@ -261,6 +261,6 @@ namespace LuaV2
     {
     }
     void NetworkService::registerService(lua_State*, const std::shared_ptr<UiRuntime::Screen>&) {}
-    void NetworkService::update(lua_State*) {}
+    void NetworkService::update(lua_State*, float) {}
 }
 #endif

@@ -370,7 +370,7 @@ namespace MWLua
         try
         {
             mLua.protectedStackCall([&](lua_State* lua) {
-                mNetwork.update(lua);
+                mNetwork.update(lua, dt);
                 mLuaV2Ui.preRender(lua, dt, mainMenu);
             });
         }

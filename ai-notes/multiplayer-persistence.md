@@ -96,10 +96,40 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 - Give API v2 scripts explicit world, character and character-in-world persistence scopes. Plan for validation, schema migrations and transfer hooks. Keep identity checks, reference resolution and atomic writes in C++.
 - Legacy mod state can contain arbitrary references to a single player and world. Disabling legacy scripts in multiplayer is an option for later discussion. No such restriction has been applied. Decide how to handle saves that depend on those scripts before importing them.
 
-## Next batches
+## Checkpoint after revised batch 2
 
-1. Establish server and client Luau execution environments.
-2. Expose scoped persistence to Luau with access checks.
-3. Implement game-specific character state and progression, starting with Morrowind.
-4. Import a conventional OpenMW save without modifying the original.
-5. Implement controlled character transfers and dependency remapping.
+The loopback prototype supports dedicated and embedded hosting, ordered content checks, persistent world and character selection, a replicated door and basic movement. Joining assigns a network actor. It does not load a conventional OpenMW game or start its player scripts. The format 3 scoped store is available to C++ only.
+
+The [multiplayer Luau environments](headless-multiplayer.md#multiplayer-luau-environments) run with separate server and client VMs. RelWithDebInfo checks passed for the game, server, all three server tests, eight declaration checks and a Morrowind smoke test in both hosting modes. The next design task is to settle the v2 lifecycle before exposing persistence.
+
+### Current VM boundaries
+
+- [LuaManager](../apps/openmw/mwlua/luamanagerimp.hpp) passes the same `mLua` to the `LOAD`, `MENU` and `GLOBAL` script containers. [Player and object-local scripts](../apps/openmw/mwlua/luamanagerimp.cpp) use that same state. These contexts have distinct sandboxes, permissions and schedules within one VM.
+- The [first-party v2 title and pause scripts](../files/data/builtin.omwscripts) still start as `MENU` scripts. The menu provides `NetworkService` for hosting and joining. [LoadingView](../apps/openmw/mwluav2/loadingview.hpp) has its own Luau state for loading-screen UI, separate from the legacy `LOAD` hook for content processing.
+- The [multiplayer runtime](../components/network/scripting/runtime.cpp) creates a VM for each role with declared entry points. The server starts with the world. The client starts after character assignment and stops on disconnect. An embedded host can run both alongside the game VM and loading view. `SHARED` declares a module, with a separate cache in each role VM.
+- Multiplayer currently leaves the normal script schedules intact. If a conventional local game is active, legacy gameplay scripts can still run there. Before connecting the network simulation to that world, decide how to prevent the same gameplay decision from running independently on each client.
+
+### Proposed v2 direction
+
+Keep two execution roles, client and server. Use services on the global `OpenMW` table to subscribe to lifecycle events. A role determines which operations a script can perform. A hook determines when it runs and which player, object or world it concerns. The following mapping is a proposal, with API names still open.
+
+| Existing responsibility | Proposed role and timing |
+| --- | --- |
+| Startup, loading screens, title, pause and options | Client from application startup. Subscribe to content readiness, loading progress and menu changes, including before joining and after leaving. |
+| Record changes during content loading | Server before world initialization. Give the client read-only content information when ready. |
+| Global simulation | Server on world start, ticks, save and shutdown, including with zero players. |
+| Player scripts | Client for local input, camera and HUD. Server for character admission, gameplay decisions and persistent changes. |
+| Object-local scripts | Server for simulation and activation. Client for visible effects. Subscribe by stable object ID or filter and release subscriptions when the object leaves scope. |
+
+The first gap is startup. The current client VM starts too late to display the menu that initiates a connection. Explore a long-lived client with session-scoped state and subscriptions. Keep application UI alive across disconnects, clear session references on leave and avoid registering duplicate handlers on reconnect. Decide whether the early loading view can use that client before removing its separate VM.
+
+Use the same two roles for single-player with a local authority. Preserve the current compatibility path for existing single-player mods. Decide separately which legacy scripts, if any, are allowed in multiplayer. No legacy contexts have been disabled. Keep server and client authority separate even in one process.
+
+Before binding persistence, trace startup through host or join, character selection, disconnect and rejoin. Verify that only the server commits gameplay changes, that each event fires once, and that a dedicated server needs no UI. Define how the engine identifies the calling mod and authorized subject for each storage request. A role alone cannot establish namespace access.
+
+## Remaining batches
+
+3. Expose scoped persistence to Luau with access checks.
+4. Implement game-specific character state and progression, starting with Morrowind.
+5. Import a conventional OpenMW save without modifying the original.
+6. Implement controlled character transfers and dependency remapping.

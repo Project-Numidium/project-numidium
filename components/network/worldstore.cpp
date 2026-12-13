@@ -166,7 +166,7 @@ namespace Network
                 *character, WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y) });
         }
 
-        return WorldSession(content.fingerprint(), state, std::move(identity));
+        return WorldSession(content.fingerprint(), state, std::move(identity), content.scripts());
     }
 
     DoorState WorldStore::readDoor(std::uint32_t expectedId) const

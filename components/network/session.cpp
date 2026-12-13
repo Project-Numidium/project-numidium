@@ -72,6 +72,8 @@ namespace Network
 
     void Session::close()
     {
+        mClientRuntime.reset();
+        mScripts.reset();
         mClient.reset();
         mServer.reset();
         mConnected = false;
@@ -91,9 +93,9 @@ namespace Network
                 std::launch::async, [config = Content::Config{ mContent, mCell, mPort }, userData = mUserData] {
                     const auto account = loadOrCreateAccountId(userData);
                     if (config.mCell.empty())
-                        return PreparedContent{ account, Content::fingerprint(config.mContent), {} };
+                        return PreparedContent{ account, Content::prepare(config.mContent), {} };
                     auto world = Content::loadWorld(config);
-                    return PreparedContent{ account, world.fingerprint(), std::move(world) };
+                    return PreparedContent{ account, { world.fingerprint(), world.scripts() }, std::move(world) };
                 });
             return;
         }
@@ -106,11 +108,12 @@ namespace Network
         if (content.mWorld)
             mServer.emplace(*mTransport, mPort, std::move(content.mWorld),
                 WorldSave{ mUserData, { mContent, mCell, mPort, mWorldId } });
-        mClient.emplace(
-            *mTransport, mPort, makeHello(content.mFingerprint, content.mAccount), mSelection != Selection::Automatic);
+        mScripts = std::move(content.mManifest.mScripts);
+        mClient.emplace(*mTransport, mPort, makeHello(content.mManifest.mFingerprint, content.mAccount),
+            mSelection != Selection::Automatic);
     }
 
-    std::optional<Session::Event> Session::poll()
+    std::optional<Session::Event> Session::poll(double frameDuration)
     {
         if (mDisconnectRequested)
         {
@@ -147,9 +150,15 @@ namespace Network
             }
             if (!mConnected && mClient->connected())
             {
+                const auto assignment = mClient->assignment();
+                if (!assignment)
+                    throw std::runtime_error("Multiplayer session requires a world assignment");
+                mClientRuntime.emplace(std::move(mScripts), assignment->mWorld, assignment->mCharacter);
                 mConnected = true;
                 return Event{ Event::Type::Connected, {} };
             }
+            if (mClientRuntime)
+                mClientRuntime->step(frameDuration);
         }
         catch (const std::exception& e)
         {

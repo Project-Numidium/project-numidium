@@ -46,13 +46,16 @@ namespace Network
         return true;
     }
 
-    WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity)
-        : WorldSession(fingerprint, DoorState{ doorId }, std::move(identity))
+    WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity,
+        std::shared_ptr<const Scripting::Bundle> scripts)
+        : WorldSession(fingerprint, DoorState{ doorId }, std::move(identity), std::move(scripts))
     {
     }
 
-    WorldSession::WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity)
+    WorldSession::WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
+        std::shared_ptr<const Scripting::Bundle> scripts)
         : mIdentity(std::move(identity))
+        , mScripts(std::move(scripts))
         , mFingerprint(fingerprint)
         , mDoor(door)
     {

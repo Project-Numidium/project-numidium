@@ -13,6 +13,13 @@ add_library(openmw-network STATIC
     identity.hpp
     identityprotocol.hpp
     protocol.hpp
+    scripting/bundle.cpp
+    scripting/bundle.hpp
+    scripting/call.hpp
+    scripting/runtime.cpp
+    scripting/runtime.hpp
+    scripting/signal.cpp
+    scripting/signal.hpp
     server.cpp
     server.hpp
     session.cpp

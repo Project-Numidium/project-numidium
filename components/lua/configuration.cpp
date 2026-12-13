@@ -1,5 +1,7 @@
 #include "configuration.hpp"
 
+#include "multiplayerscript.hpp"
+
 #include <algorithm>
 #include <bitset>
 #include <cassert>
@@ -254,6 +256,9 @@ namespace LuaUtil
             std::string_view scriptPath = line.substr(semicolonPos + 1);
             while (!scriptPath.empty() && isSpace(scriptPath[0]))
                 scriptPath = scriptPath.substr(1);
+
+            if (multiplayerScript(tagsStr, scriptPath))
+                continue;
 
             ESM::LuaScriptCfg& script = cfg.mScripts.emplace_back();
             script.mScriptPath = VFS::Path::Normalized(scriptPath);

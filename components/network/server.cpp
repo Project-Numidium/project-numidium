@@ -5,6 +5,7 @@
 #include "doorprotocol.hpp"
 #include "identityprotocol.hpp"
 #include "protocol.hpp"
+#include "scripting/runtime.hpp"
 
 #include <array>
 #include <chrono>
@@ -106,12 +107,17 @@ namespace Network
                 mPollGroup = mSockets.CreatePollGroup();
                 if (mPollGroup == k_HSteamNetPollGroup_Invalid)
                     throw std::runtime_error("Could not create the server receive queue");
-                if (save)
-                {
-                    if (!mWorld)
-                        throw std::invalid_argument("A saved world requires content");
+                if (save && !mWorld)
+                    throw std::invalid_argument("A saved world requires content");
+
+                // Resume before script startup to expose the saved ID. For a new world, a failed
+                // entry point should not leave an unusable save on disk.
+                if (save && save->mConfig.mWorldId)
                     mStore.emplace(*save, *mWorld);
-                }
+                if (mWorld)
+                    mRuntime.emplace(mWorld->scripts(), mWorld->identity().mId);
+                if (save && !save->mConfig.mWorldId)
+                    mStore.emplace(*save, *mWorld);
                 sListeners.emplace(mListen, this);
             }
             catch (...)
@@ -124,6 +130,12 @@ namespace Network
         ~Impl()
         {
             sListeners.erase(mListen);
+            if (mRuntime)
+            {
+                dispatchDepartures();
+                for (const auto& [id, player] : mWorld->players())
+                    mRuntime->playerLeft(player.mCharacter);
+            }
             // Closing the listener alone leaves remote clients waiting for a timeout.
             for (const auto& peer : mPeers)
                 mSockets.CloseConnection(peer.first, 0, "Server stopped", false);
@@ -173,8 +185,18 @@ namespace Network
             }
         }
 
+        void dispatchDepartures()
+        {
+            for (const auto& character : mDepartures)
+                mRuntime->playerLeft(character);
+            mDepartures.clear();
+        }
+
         void poll()
         {
+            // Transport callbacks only queue departures. Run scripts on the session update.
+            dispatchDepartures();
+
             const auto now = Clock::now();
             std::erase_if(mPeers, [&](const auto& peer) {
                 if (!peer.second.mDeadline || *peer.second.mDeadline > now)
@@ -300,10 +322,11 @@ namespace Network
                 return;
             }
             peer.mDeadline.reset();
+            mRuntime->playerJoined(player.mCharacter);
             broadcast(makeActorSnapshot(player.mActor), connection);
         }
 
-        void tick()
+        void tick(double seconds)
         {
             for (const auto& [connection, activation] : mActivations)
             {
@@ -322,7 +345,10 @@ namespace Network
             }
             mActivations.clear();
             if (mWorld)
+            {
                 tickPlayers();
+                mRuntime->step(seconds);
+            }
         }
 
         void tickPlayers()
@@ -375,6 +401,8 @@ namespace Network
             if (auto peer = mPeers.extract(connection); peer && peer.mapped().mActor)
             {
                 const auto actor = *peer.mapped().mActor;
+                if (!peer.mapped().mDeadline)
+                    mDepartures.push_back(mWorld->players().at(actor).mCharacter);
                 mWorld->removePlayer(actor);
                 mRemovedActors.push_back(actor);
             }
@@ -383,6 +411,8 @@ namespace Network
         ISteamNetworkingSockets& mSockets;
         std::optional<WorldSession> mWorld;
         std::optional<WorldStore> mStore;
+        std::optional<Scripting::Runtime> mRuntime;
+        std::vector<CharacterId> mDepartures;
         HSteamListenSocket mListen = k_HSteamListenSocket_Invalid;
         HSteamNetPollGroup mPollGroup = k_HSteamNetPollGroup_Invalid;
         std::uint16_t mPort = 0;
@@ -417,8 +447,9 @@ namespace Network
         mImpl->poll();
         if (const auto now = Clock::now(); now >= mImpl->mNextTick)
         {
-            mImpl->tick();
-            mImpl->mNextTick = now + std::chrono::milliseconds(50);
+            constexpr auto interval = std::chrono::milliseconds(50);
+            mImpl->tick(std::chrono::duration<double>(interval).count());
+            mImpl->mNextTick = now + interval;
         }
     }
 }

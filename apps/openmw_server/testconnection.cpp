@@ -22,6 +22,8 @@
 #include <components/persistence/store.hpp>
 #include <components/sqlite3/db.hpp>
 
+void verifyMultiplayerScripts(Network::Content::Config config);
+
 namespace
 {
     using Clock = std::chrono::steady_clock;
@@ -723,6 +725,7 @@ int main(int argc, char** argv)
             verifyCharacterSelection(config);
             const auto saved = verifyWorldPersistence(config);
             verifyEmbeddedSession(config, saved);
+            verifyMultiplayerScripts(config);
             port = config.mPort;
             verifyManifest = true;
         }

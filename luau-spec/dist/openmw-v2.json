@@ -4576,6 +4576,124 @@
       }
     },
     {
+      "name": "MultiplayerService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Role",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 4
+          },
+          "description": "The execution role. An embedded host runs one VM for each role.",
+          "type": {
+            "kind": "Union",
+            "types": [
+              {
+                "kind": "Literal",
+                "value": "Server"
+              },
+              {
+                "kind": "Literal",
+                "value": "Client"
+              }
+            ]
+          }
+        },
+        {
+          "name": "WorldId",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "CharacterId",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 7
+          },
+          "description": "The local character UUID on the client. Absent on the server.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "PlayerJoined",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 9
+          },
+          "description": "Server only. Receives the character UUID after admission.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PlayerLeft",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 11
+          },
+          "description": "Server only. Receives the character UUID when a player disconnects.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [
+        {
+          "name": "Stopping",
+          "source": {
+            "file": "src/classes/services/MultiplayerService.d.luau",
+            "line": 13
+          },
+          "description": "Fired before this VM closes on normal shutdown or disconnect.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": []
+          }
+        }
+      ],
+      "source": {
+        "file": "src/classes/services/MultiplayerService.d.luau",
+        "line": 2
+      },
+      "description": "Read-only session information for an admitted client or an authoritative server."
+    },
+    {
       "name": "NetworkService",
       "kind": "Service",
       "exported": true,
@@ -4934,7 +5052,29 @@
       "name": "RunService",
       "kind": "Service",
       "exported": true,
-      "properties": [],
+      "properties": [
+        {
+          "name": "Heartbeat",
+          "source": {
+            "file": "src/classes/services/RunService.d.luau",
+            "line": 5
+          },
+          "description": "Multiplayer server only. Receives the simulation step in seconds after the tick commits.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              ]
+            }
+          }
+        }
+      ],
       "methods": [],
       "functions": [],
       "events": [
@@ -4942,8 +5082,9 @@
           "name": "PreRender",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 1
+            "line": 3
           },
+          "description": "Menu, player UI and multiplayer clients. Receives frame duration in seconds. Absent on the server.",
           "type": {
             "kind": "Reference",
             "name": "Signal",
@@ -8676,10 +8817,25 @@
           }
         },
         {
+          "name": "MultiplayerService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 5
+          },
+          "description": "Available inside SERVER and CLIENT scripts and their SHARED modules.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MultiplayerService"
+            }
+          }
+        },
+        {
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 4
+            "line": 6
           },
           "type": {
             "kind": "Reference",
@@ -8690,7 +8846,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 5
+            "line": 7
           },
           "type": {
             "kind": "Reference",
@@ -8701,7 +8857,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 6
+            "line": 8
           },
           "type": {
             "kind": "Reference",
@@ -8712,7 +8868,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 7
+            "line": 9
           },
           "type": {
             "kind": "Reference",
@@ -8723,7 +8879,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 8
+            "line": 10
           },
           "type": {
             "kind": "Reference",
@@ -8734,7 +8890,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 9
+            "line": 11
           },
           "type": {
             "kind": "Reference",
@@ -8745,7 +8901,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 10
+            "line": 12
           },
           "type": {
             "kind": "Reference",
@@ -8756,7 +8912,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 11
+            "line": 13
           },
           "type": {
             "kind": "Reference",
@@ -8767,7 +8923,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 12
+            "line": 14
           },
           "type": {
             "kind": "Reference",
@@ -8778,7 +8934,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 13
+            "line": 15
           },
           "type": {
             "kind": "Reference",
@@ -8789,7 +8945,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 14
+            "line": 16
           },
           "type": {
             "kind": "Reference",
@@ -8800,7 +8956,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 15
+            "line": 17
           },
           "type": {
             "kind": "Reference",
@@ -8811,7 +8967,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 16
+            "line": 18
           },
           "type": {
             "kind": "Reference",
@@ -8822,7 +8978,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 17
+            "line": 19
           },
           "type": {
             "kind": "Reference",
@@ -13614,7 +13770,7 @@
           "name": "UI",
           "source": {
             "file": "src/globals/OpenMW.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Reference",
@@ -13625,7 +13781,7 @@
           "name": "Enum",
           "source": {
             "file": "src/globals/OpenMW.d.luau",
-            "line": 4
+            "line": 5
           },
           "type": {
             "kind": "Reference",
@@ -13636,7 +13792,7 @@
           "name": "Colors",
           "source": {
             "file": "src/globals/OpenMW.d.luau",
-            "line": 5
+            "line": 6
           },
           "type": {
             "kind": "Reference",
@@ -13647,7 +13803,7 @@
           "name": "Events",
           "source": {
             "file": "src/globals/OpenMW.d.luau",
-            "line": 6
+            "line": 7
           },
           "type": {
             "kind": "Reference",
@@ -13658,7 +13814,7 @@
           "name": "Services",
           "source": {
             "file": "src/globals/OpenMW.d.luau",
-            "line": 7
+            "line": 8
           },
           "type": {
             "kind": "Reference",
@@ -13671,9 +13827,9 @@
       "events": [],
       "source": {
         "file": "src/globals/OpenMW.d.luau",
-        "line": 2
+        "line": 3
       },
-      "description": "Menu scripts have access to additional services."
+      "description": "This is the UI surface. Multiplayer VMs expose only ContentService, RunService and MultiplayerService.\nCLIENT also exposes Events.OnFrame. SERVER has no UI or presentation events."
     }
   ]
 }

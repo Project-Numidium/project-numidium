@@ -20,7 +20,7 @@ namespace LuaV2
         void initialize(const Files::Collections& files, const std::vector<std::string>& content,
             const std::filesystem::path& userData);
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
-        void update(lua_State* lua);
+        void update(lua_State* lua, float dt);
 
     private:
         struct Impl;
