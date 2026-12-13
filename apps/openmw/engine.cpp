@@ -587,8 +587,8 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
         mWorld->updateFocusObject();
     }
 
-    // Commit client UI before rendering and before the Lua update worker can access the VM.
-    mLuaManager->renderLuaV2Ui(frametime);
+    // Poll networking and commit client UI before rendering and before the Lua update worker can access the VM.
+    mLuaManager->updateLuaV2(frametime);
 
     // if there is a separate Lua thread, it starts the update now
     mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
@@ -1146,6 +1146,7 @@ void OMW::Engine::prepareEngine()
     mEnvironment.setDialogueManager(*mDialogueManager);
 
     mLuaManager->loadPermanentStorage(mCfgMgr.getUserConfigPath());
+    mLuaManager->initializeNetwork(mFileCollections, mContentFiles);
     mLuaManager->initPreLoad();
 
     Loading::Listener* listener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
