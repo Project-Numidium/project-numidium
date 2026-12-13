@@ -1,5 +1,6 @@
 #include "scriptsettings.hpp"
 
+#include <algorithm>
 #include <vector>
 
 #include <components/debug/debuglog.hpp>
@@ -13,7 +14,14 @@ namespace LuaUi
 {
     namespace
     {
-        std::vector<LuaUtil::Binding::RegistryRef> allPages;
+        struct PageRegistration
+        {
+            size_t mId;
+            LuaUtil::Binding::RegistryRef mOptions;
+        };
+        std::vector<PageRegistration> allPages;
+        size_t nextPageId = 1;
+        size_t revision = 0;
 
         std::string readString(lua_State* lua, int options, const char* field)
         {
@@ -39,10 +47,25 @@ namespace LuaUi
         return allPages.size();
     }
 
+    size_t scriptSettingsRevision()
+    {
+        return revision;
+    }
+
+    std::optional<size_t> scriptSettingsPageIndex(size_t id)
+    {
+        const auto page = std::ranges::find(allPages, id, &PageRegistration::mId);
+        if (page == allPages.end())
+            return std::nullopt;
+        return static_cast<size_t>(page - allPages.begin());
+    }
+
     ScriptSettingsPage scriptSettingsPageAt(size_t index)
     {
         ScriptSettingsPage page;
-        const auto& options = allPages[index];
+        const auto& entry = allPages[index];
+        const auto& options = entry.mOptions;
+        page.mId = entry.mId;
         auto read = [&](lua_State* lua) {
             options.push(lua);
             const int table = lua_gettop(lua);
@@ -61,7 +84,8 @@ namespace LuaUi
     {
         if (!lua_istable(lua, 1))
             throw std::runtime_error("Settings page options must be a table");
-        allPages.emplace_back(lua, 1);
+        allPages.push_back({ nextPageId++, LuaUtil::Binding::RegistryRef(lua, 1) });
+        ++revision;
         return 0;
     }
 
@@ -69,18 +93,23 @@ namespace LuaUi
     {
         if (!lua_istable(lua, 1))
             throw std::runtime_error("Settings page options must be a table");
-        std::erase_if(allPages, [lua](const auto& options) {
-            options.push(lua);
-            const bool equal = lua_rawequal(lua, 1, -1);
-            lua_pop(lua, 1);
-            return equal;
-        });
+        if (std::erase_if(allPages, [lua](const auto& entry) {
+                entry.mOptions.push(lua);
+                const bool equal = lua_rawequal(lua, 1, -1);
+                lua_pop(lua, 1);
+                return equal;
+            }))
+            ++revision;
         return 0;
     }
 
     void clearSettings()
     {
-        allPages.clear();
+        if (!allPages.empty())
+        {
+            allPages.clear();
+            ++revision;
+        }
     }
 
     void ensureScriptSettingsPage(size_t index)
@@ -88,7 +117,7 @@ namespace LuaUi
         if (index >= allPages.size())
             return;
 
-        const auto& options = allPages[index];
+        const auto& options = allPages[index].mOptions;
         auto ensure = [&](lua_State* lua) {
             options.push(lua);
             const int table = lua_gettop(lua);

@@ -3,6 +3,7 @@
 #include <MyGUI_Gui.h>
 
 #include "components/settings/values.hpp"
+#include "adapter.hpp"
 #include "content.hpp"
 #include "util.hpp"
 #include "widget.hpp"
@@ -403,6 +404,8 @@ namespace LuaUi
     {
         if (mState != Destroyed)
         {
+            if (mAdapter)
+                mAdapter->detach();
             if (mRoot != nullptr)
             {
                 // If someone decided to destroy an element used as another element's content, we need to detach it

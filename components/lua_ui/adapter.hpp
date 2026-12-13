@@ -27,6 +27,7 @@ namespace LuaUi
         void detachElement();
 
         void containerChangedCoord(MyGUI::Widget*);
+        void widgetDestroyed(MyGUI::Widget*);
     };
 }
 

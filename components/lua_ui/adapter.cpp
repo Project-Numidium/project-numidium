@@ -11,11 +11,17 @@ namespace LuaUi
         : mElement(nullptr)
         , mContainer(nullptr)
     {
+        eventWidgetDestroyed += MyGUI::newDelegate(this, &LuaAdapter::widgetDestroyed);
         mContainer = MyGUI::Gui::getInstancePtr()->createWidget<LuaContainer>(
             "", MyGUI::IntCoord(), MyGUI::Align::Default, "", "");
         mContainer->initialize(nullptr, mContainer, false, false, nullptr);
         mContainer->widget()->eventChangeCoord += MyGUI::newDelegate(this, &LuaAdapter::containerChangedCoord);
         mContainer->widget()->attachToWidget(this);
+    }
+
+    void LuaAdapter::widgetDestroyed(MyGUI::Widget*)
+    {
+        detachElement();
     }
 
     void LuaAdapter::containerChangedCoord(MyGUI::Widget*)
@@ -26,7 +32,11 @@ namespace LuaUi
     void LuaAdapter::attach(const std::shared_ptr<Element>& element)
     {
         detachElement();
+        if (element && element->mAdapter)
+            element->mAdapter->detach();
         mElement = element;
+        if (mElement)
+            mElement->mAdapter = this;
         attachElement();
         setSize(mContainer->widget()->getSize());
 
@@ -56,8 +66,12 @@ namespace LuaUi
     void LuaAdapter::detachElement()
     {
         mContainer->setChildren({});
-        if (mElement && mElement->mRoot)
-            mElement->mRoot->widget()->detachFromWidget();
+        if (mElement)
+        {
+            if (mElement->mRoot)
+                mElement->mRoot->detachFromParent();
+            mElement->mAdapter = nullptr;
+        }
         mElement = nullptr;
     }
 }

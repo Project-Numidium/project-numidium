@@ -9,6 +9,7 @@
 
 namespace LuaUi
 {
+    class LuaAdapter;
     struct Element
     {
         static std::shared_ptr<Element> make(
@@ -36,6 +37,7 @@ namespace LuaUi
         WidgetExtension* mRoot;
         LuaUtil::Binding::RegistryRef mLayout;
         std::string mLayer;
+        LuaAdapter* mAdapter = nullptr;
         bool mWarnedOnce{ false };
 
         // From options
