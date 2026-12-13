@@ -1,6 +1,7 @@
 #include "client.hpp"
 
 #include "actorprotocol.hpp"
+#include "characterprotocol.hpp"
 #include "doorprotocol.hpp"
 
 #include <chrono>
@@ -13,9 +14,10 @@ namespace Network
 
     struct Client::Impl
     {
-        Impl(std::uint16_t port, Hello hello)
+        Impl(std::uint16_t port, Hello hello, bool chooseCharacter)
             : mSockets(*SteamNetworkingSockets())
             , mHello(hello)
+            , mManualSelection(chooseCharacter)
             , mExpectsWorld(!matchesContent(hello, ContentFingerprint{}))
         {
             SteamNetworkingIPAddr address;
@@ -71,17 +73,60 @@ namespace Network
             }
         }
 
+        bool choosingCharacter() const { return mRoster.has_value() && !mRequestPending && !mConnected; }
+
+        void requestCharacter(std::span<const std::uint8_t> packet, std::optional<CharacterId> id = {})
+        {
+            if (!choosingCharacter())
+                throw std::logic_error("No character selection is pending");
+            send(packet);
+            mRequestedCharacter = id;
+            mRequestPending = true;
+        }
+
+        void receiveAdmission(std::span<const std::uint8_t> bytes)
+        {
+            if (!mRoster)
+            {
+                mRoster = readCharacterList(bytes);
+                if (!mRoster)
+                    throw ConnectionClosed("Expected a character list");
+                if (mManualSelection)
+                    mDeadline = Clock::now() + std::chrono::minutes(2);
+                else if (mRoster->empty())
+                    requestCharacter(makeCreateCharacter(defaultCharacterName));
+                else
+                {
+                    const auto id = mRoster->front().mId;
+                    requestCharacter(makeSelectCharacter(id), id);
+                }
+                return;
+            }
+
+            if (!mRequestPending)
+                throw ConnectionClosed("Unexpected response before character selection");
+            if (isPacket(bytes, MessageType::CharacterRejected))
+            {
+                if (!mManualSelection)
+                    throw ConnectionClosed("Server rejected default character");
+                mRequestPending = false;
+                return;
+            }
+
+            mAssignment = readPlayerAssignment(bytes);
+            if (!mAssignment || (mRequestedCharacter && *mRequestedCharacter != mAssignment->mCharacter))
+                throw ConnectionClosed("Expected matching player assignment");
+            mConnected = true;
+            mRoster.reset();
+        }
+
         void receive(std::span<const std::uint8_t> bytes)
         {
             if (!mConnected)
             {
                 if (mExpectsWorld)
-                {
-                    mAssignment = readPlayerAssignment(bytes);
-                    if (!mAssignment)
-                        throw ConnectionClosed("Expected player assignment");
-                }
-                else if (!isPacket(bytes, MessageType::Welcome))
+                    return receiveAdmission(bytes);
+                if (!isPacket(bytes, MessageType::Welcome))
                     throw ConnectionClosed("Expected server welcome");
                 mConnected = true;
             }
@@ -101,7 +146,11 @@ namespace Network
         ISteamNetworkingSockets& mSockets;
         HSteamNetConnection mConnection;
         std::optional<Hello> mHello;
+        const bool mManualSelection;
         const bool mExpectsWorld;
+        std::optional<CharacterList> mRoster;
+        std::optional<CharacterId> mRequestedCharacter;
+        bool mRequestPending = false;
         Clock::time_point mDeadline = Clock::now() + std::chrono::seconds(10);
         bool mConnected = false;
         std::optional<DoorState> mDoor;
@@ -110,8 +159,8 @@ namespace Network
         std::map<ActorId, ActorState> mActors;
     };
 
-    Client::Client(Transport&, std::uint16_t port, Hello hello)
-        : mImpl(std::make_unique<Impl>(port, hello))
+    Client::Client(Transport&, std::uint16_t port, Hello hello, bool chooseCharacter)
+        : mImpl(std::make_unique<Impl>(port, hello, chooseCharacter))
     {
     }
 
@@ -132,6 +181,30 @@ namespace Network
         if (!connected())
             throw std::logic_error("The server has not admitted this client");
         mImpl->send(packet);
+    }
+
+    bool Client::choosingCharacter() const
+    {
+        return mImpl->choosingCharacter();
+    }
+
+    std::span<const Character> Client::characters() const
+    {
+        if (!mImpl->mRoster)
+            return {};
+        return *mImpl->mRoster;
+    }
+
+    void Client::createCharacter(std::string_view name)
+    {
+        if (!validCharacterName(name))
+            throw std::invalid_argument("Expected a printable UTF-8 character name of 1-64 bytes without outer spaces");
+        mImpl->requestCharacter(makeCreateCharacter(name));
+    }
+
+    void Client::selectCharacter(CharacterId id)
+    {
+        mImpl->requestCharacter(makeSelectCharacter(id), id);
     }
 
     std::optional<DoorState> Client::door() const

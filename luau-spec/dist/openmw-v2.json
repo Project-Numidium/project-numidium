@@ -3143,6 +3143,55 @@
       }
     },
     {
+      "name": "NetworkCharacter",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Id",
+          "source": {
+            "file": "src/classes/NetworkCharacter.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Name",
+          "source": {
+            "file": "src/classes/NetworkCharacter.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "IsDefault",
+          "source": {
+            "file": "src/classes/NetworkCharacter.d.luau",
+            "line": 6
+          },
+          "description": "True for the character used when joining automatically.",
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/NetworkCharacter.d.luau",
+        "line": 2
+      },
+      "description": "Read-only entry in the current account's private character list."
+    },
+    {
       "name": "PlayerDetails",
       "kind": "Class",
       "exported": false,
@@ -4536,9 +4585,9 @@
           "name": "Host",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 6
+            "line": 7
           },
-          "description": "Start a local server with the game's ordered content and connect this client to it.\nThe current world loader requires a TES3 interior with an eligible swinging door.\nOmit worldId to create a new world. Pass a saved UUID to resume it with matching content and cell.",
+          "description": "Start a local server with the game's ordered content and connect this client to it.\nThe current world loader requires a TES3 interior with an eligible swinging door.\nOmit worldId to create a new world. Pass a saved UUID to resume it with matching content and cell.\nPass true for chooseCharacter to wait for CharactersReady instead of resuming the default or creating Player.",
           "parameters": [
             {
               "name": "port",
@@ -4563,6 +4612,16 @@
                   "name": "string"
                 }
               }
+            },
+            {
+              "name": "chooseCharacter",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              }
             }
           ],
           "returns": []
@@ -4571,7 +4630,7 @@
           "name": "GetWorldId",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 8
+            "line": 9
           },
           "description": "Return the current world's UUID after admission, or nil while disconnected or connecting.",
           "parameters": [],
@@ -4589,9 +4648,9 @@
           "name": "Join",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 10
+            "line": 12
           },
-          "description": "Connect to a matching server on localhost or 127.0.0.1.",
+          "description": "Connect to a matching server on localhost or 127.0.0.1.\nPass true for chooseCharacter to choose or create a character before admission.",
           "parameters": [
             {
               "name": "address",
@@ -4606,15 +4665,97 @@
                 "kind": "Primitive",
                 "name": "number"
               }
+            },
+            {
+              "name": "chooseCharacter",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              }
             }
           ],
           "returns": []
         },
         {
+          "name": "GetCharacters",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 14
+          },
+          "description": "Read-only list for this account and world during selection. The last played character comes first.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "NetworkCharacter"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SelectCharacter",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 16
+          },
+          "description": "Request admission with a character from the list.",
+          "parameters": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "CreateCharacter",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 18
+          },
+          "description": "Request a new character and play it. Names are unique per account in this world, up to 64 UTF-8 bytes.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetCharacterId",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 20
+          },
+          "description": "Return the current character's UUID after admission, or nil.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ]
+        },
+        {
           "name": "Disconnect",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 12
+            "line": 22
           },
           "description": "Cancel a pending connection or disconnect and stop any embedded server.",
           "parameters": [],
@@ -4624,7 +4765,7 @@
           "name": "IsConnecting",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 13
+            "line": 23
           },
           "parameters": [],
           "returns": [
@@ -4638,7 +4779,7 @@
           "name": "IsConnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 14
+            "line": 24
           },
           "parameters": [],
           "returns": [
@@ -4652,7 +4793,7 @@
           "name": "IsHosting",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 15
+            "line": 25
           },
           "parameters": [],
           "returns": [
@@ -4666,12 +4807,38 @@
       "functions": [],
       "events": [
         {
+          "name": "CharactersReady",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 27
+          },
+          "description": "Manual selection only. Choose or create a character within two minutes, even when the list is empty.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": []
+          }
+        },
+        {
+          "name": "CharacterRejected",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 29
+          },
+          "description": "Selection failed. Retry with a listed character or a different name. Each account can have 16 characters per world.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": []
+          }
+        },
+        {
           "name": "Connected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 17
+            "line": 31
           },
-          "description": "Fired once the server accepts the version and content fingerprint.",
+          "description": "Fired after the server assigns a character and actor.",
           "type": {
             "kind": "Reference",
             "name": "Signal",
@@ -4682,7 +4849,7 @@
           "name": "ConnectionFailed",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 19
+            "line": 33
           },
           "description": "Fired when preparation or admission fails.",
           "type": {
@@ -4700,7 +4867,7 @@
           "name": "Disconnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 21
+            "line": 35
           },
           "description": "Fired after a requested disconnect, cancellation, or loss of the connection.",
           "type": {

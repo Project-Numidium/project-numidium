@@ -1,6 +1,7 @@
 #include "server.hpp"
 
 #include "actorprotocol.hpp"
+#include "characterprotocol.hpp"
 #include "doorprotocol.hpp"
 #include "identityprotocol.hpp"
 #include "protocol.hpp"
@@ -70,6 +71,7 @@ namespace Network
         {
             // An empty deadline marks a peer that passed the protocol handshake.
             std::optional<Clock::time_point> mDeadline;
+            std::optional<AccountId> mAccount;
             bool mActivationPending = false;
             std::optional<ActorId> mActor;
             std::optional<MovementIntent> mMovement;
@@ -202,7 +204,10 @@ namespace Network
                 return;
             if (peer->second.mDeadline)
             {
-                admit(connection, peer->second, bytes);
+                if (peer->second.mAccount)
+                    chooseCharacter(connection, peer->second, bytes);
+                else
+                    admit(connection, peer->second, bytes);
                 return;
             }
             if (const auto activation = readActivation(bytes); mWorld && activation)
@@ -237,26 +242,55 @@ namespace Network
             if (!account)
                 return disconnect(connection, invalidAccount, "Invalid account ID");
 
-            if (mWorld)
-                spawnPlayer(connection, peer, *account);
-            else if (send(connection, makePacket(MessageType::Welcome)))
-                peer.mDeadline.reset();
-            else
-                disconnect(connection, 0, "Could not send welcome");
-        }
+            if (!mWorld)
+            {
+                if (send(connection, makePacket(MessageType::Welcome)))
+                    peer.mDeadline.reset();
+                else
+                    disconnect(connection, 0, "Could not send welcome");
+                return;
+            }
 
-        void spawnPlayer(HSteamNetConnection connection, Peer& peer, AccountId account)
-        {
-            const bool newCharacter = !mWorld->identity().mDefaultCharacters.contains(account);
-            const auto* player = mWorld->addPlayer(account);
-            if (!player)
+            // Reserve this account before sending its private roster, even while choosing.
+            if (std::ranges::any_of(mPeers, [&](const auto& entry) { return entry.second.mAccount == account; }))
                 return disconnect(connection, invalidAccount, "Account already connected");
 
-            if (newCharacter && mStore)
-                mStore->addCharacter(account, player->mCharacter);
-            const auto actor = player->mActor.mId;
+            peer.mAccount = account;
+            peer.mDeadline = Clock::now() + std::chrono::minutes(2);
+            if (!send(connection, makeCharacterList(mWorld->characters(*account))))
+                disconnect(connection, 0, "Could not send character list");
+        }
+
+        void chooseCharacter(HSteamNetConnection connection, Peer& peer, std::span<const std::uint8_t> bytes)
+        {
+            const auto account = *peer.mAccount;
+            const auto& roster = mWorld->characters(account);
+            const auto previous = roster.empty() ? std::nullopt : std::optional(roster.front().mId);
+            const ActivePlayer* player = nullptr;
+            if (const auto id = readSelectCharacter(bytes))
+                player = mWorld->selectCharacter(account, *id);
+            else if (const auto name = readCreateCharacter(bytes))
+                player = mWorld->createCharacter(account, *name);
+            else
+                return disconnect(connection, invalidRequest, "Expected character selection");
+
+            if (!player)
+            {
+                if (!send(connection, makePacket(MessageType::CharacterRejected)))
+                    disconnect(connection, 0, "Could not reject character selection");
+                return;
+            }
+
+            if (mStore && previous != player->mCharacter)
+                mStore->saveRoster(*mWorld, account);
+            spawnPlayer(connection, peer, *player);
+        }
+
+        void spawnPlayer(HSteamNetConnection connection, Peer& peer, const ActivePlayer& player)
+        {
+            const auto actor = player.mActor.mId;
             peer.mActor = actor;
-            const PlayerAssignment assignment{ mWorld->identity().mId, player->mCharacter, actor };
+            const PlayerAssignment assignment{ mWorld->identity().mId, player.mCharacter, actor };
             if (!send(connection, makePlayerAssignment(assignment))
                 || !send(connection, makeDoorSnapshot(mWorld->door()))
                 || !std::ranges::all_of(mWorld->players(),
@@ -266,7 +300,7 @@ namespace Network
                 return;
             }
             peer.mDeadline.reset();
-            broadcast(makeActorSnapshot(player->mActor), connection);
+            broadcast(makeActorSnapshot(player.mActor), connection);
         }
 
         void tick()
@@ -302,6 +336,9 @@ namespace Network
                     updates.push_back(*actor);
                 peer.mMovement.reset();
             }
+            if (mStore && !updates.empty())
+                mStore->savePositions(*mWorld, updates);
+
             for (const auto& actor : updates)
             {
                 if (mWorld->players().contains(actor.mId))

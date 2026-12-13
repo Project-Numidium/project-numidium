@@ -18,10 +18,14 @@ namespace Network
         ActorSnapshot = 6,
         PlayerAssigned = 7,
         ActorRemoved = 8,
+        CharacterList = 9,
+        CreateCharacter = 10,
+        SelectCharacter = 11,
+        CharacterRejected = 12,
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;
-    inline constexpr std::uint16_t protocolVersion = 5;
+    inline constexpr std::uint16_t protocolVersion = 6;
     inline constexpr std::size_t headerSize = 7;
 
     template <std::size_t Size = headerSize>

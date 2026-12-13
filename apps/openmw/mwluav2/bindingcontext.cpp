@@ -31,6 +31,10 @@ namespace LuaV2
         if (mMenu)
         {
             mStateChanged->close();
+            if (mCharactersReady)
+                mCharactersReady->close();
+            if (mCharacterRejected)
+                mCharacterRejected->close();
             if (mConnected)
                 mConnected->close();
             if (mConnectionFailed)

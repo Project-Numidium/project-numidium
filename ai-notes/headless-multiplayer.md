@@ -1,6 +1,6 @@
 # Headless multiplayer batches
 
-See [Multiplayer identities and saves](multiplayer-persistence.md) for protocol v5, character identity and the persistence plan.
+See [Multiplayer identities and saves](multiplayer-persistence.md) for protocol v6, character identity and the persistence plan.
 
 ## 1. Transport and process lifecycle
 
@@ -75,9 +75,9 @@ The existing RelWithDebInfo build passed for the client and server. The network 
 
 ### Authoritative player movement
 
-Protocol v4 introduced runtime actor IDs. Protocol v5 pairs the actor with a server-assigned character and world during admission. The server sends existing actors on join and broadcasts spawn, movement, and removal. A client sends a sequence number and bounded direction axes. The server identifies the actor from the connection and consumes at most one input per 50 ms tick. It ignores stale sequences and broadcasts the resulting position and applied sequence. Each input requests one step, so lost or absent input leaves the actor stopped.
+Protocol v4 introduced runtime actor IDs. Protocol v5 paired the actor with a server-assigned character and world. Protocol v6 adds private character selection before admission. The server sends existing actors on join and broadcasts spawn, movement, and removal. A client sends a sequence number and bounded direction axes. The server identifies the actor from the connection and consumes at most one input per 50 ms tick. It ignores stale sequences and broadcasts the resulting position and applied sequence. Each input requests one step, so lost or absent input leaves the actor stopped.
 
-Positions are integer X/Y coordinates in the headless world slice, starting at the session origin. The server limits speed, normalizes diagonal step length, and bounds coordinates. Collision, height, and presentation will need the game world's movement services. [Actor types](../components/network/actor.hpp) · [Actor messages](../components/network/actorprotocol.hpp)
+Positions are integer X/Y coordinates in the headless world slice, starting at the origin for new characters and resuming at the last saved position for returning characters. The server limits speed, normalizes diagonal step length, and bounds coordinates. Collision, height, and presentation will need the game world's movement services. [Actor types](../components/network/actor.hpp) · [Actor messages](../components/network/actorprotocol.hpp)
 
 ## 3. Luau at the simulation boundary
 

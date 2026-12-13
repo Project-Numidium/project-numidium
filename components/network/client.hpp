@@ -2,6 +2,7 @@
 #define OPENMW_NETWORK_CLIENT_H
 
 #include "actor.hpp"
+#include "character.hpp"
 #include "door.hpp"
 #include "identityprotocol.hpp"
 
@@ -22,7 +23,7 @@ namespace Network
     class Client
     {
     public:
-        Client(Transport& transport, std::uint16_t port, Hello hello);
+        Client(Transport& transport, std::uint16_t port, Hello hello, bool chooseCharacter = false);
         ~Client();
         Client(const Client&) = delete;
         Client& operator=(const Client&) = delete;
@@ -31,6 +32,11 @@ namespace Network
         void poll();
         bool connected() const;
         void send(std::span<const std::uint8_t> packet);
+
+        bool choosingCharacter() const;
+        std::span<const Character> characters() const;
+        void createCharacter(std::string_view name);
+        void selectCharacter(CharacterId id);
 
         std::optional<DoorState> door() const;
         std::size_t doorUpdates() const;

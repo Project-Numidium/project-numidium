@@ -1,6 +1,8 @@
 add_library(openmw-network STATIC
     actor.hpp
     actorprotocol.hpp
+    character.hpp
+    characterprotocol.hpp
     client.cpp
     client.hpp
     content.cpp

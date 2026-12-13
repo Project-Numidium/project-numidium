@@ -16,6 +16,10 @@ namespace LuaV2
         int host(lua_State* lua);
         int getWorldId(lua_State* lua);
         int join(lua_State* lua);
+        int getCharacters(lua_State* lua);
+        int selectCharacter(lua_State* lua);
+        int createCharacter(lua_State* lua);
+        int getCharacterId(lua_State* lua);
         int disconnect(lua_State* lua);
         int isConnecting(lua_State* lua);
         int isConnected(lua_State* lua);
@@ -67,6 +71,14 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &session);
         setFunction<join>(lua, "Join", 1);
         lua_pushlightuserdata(lua, &session);
+        setFunction<getCharacters>(lua, "GetCharacters", 1);
+        lua_pushlightuserdata(lua, &session);
+        setFunction<selectCharacter>(lua, "SelectCharacter", 1);
+        lua_pushlightuserdata(lua, &session);
+        setFunction<createCharacter>(lua, "CreateCharacter", 1);
+        lua_pushlightuserdata(lua, &session);
+        setFunction<getCharacterId>(lua, "GetCharacterId", 1);
+        lua_pushlightuserdata(lua, &session);
         setFunction<disconnect>(lua, "Disconnect", 1);
         lua_pushlightuserdata(lua, &session);
         setFunction<isConnecting>(lua, "IsConnecting", 1);
@@ -80,6 +92,8 @@ namespace LuaV2
             pushUserdata(lua, signalType, SignalHandle{ screen, signal });
             lua_setfield(lua, -2, name);
         };
+        addSignal("CharactersReady", context.mCharactersReady);
+        addSignal("CharacterRejected", context.mCharacterRejected);
         addSignal("Connected", context.mConnected);
         addSignal("ConnectionFailed", context.mConnectionFailed);
         addSignal("Disconnected", context.mDisconnected);
@@ -103,7 +117,8 @@ namespace LuaV2
                 if (!worldId)
                     throw std::invalid_argument("Expected a world UUID");
             }
-            session(lua).host(checkInteger<std::uint16_t>(lua, 2), std::string(checkString(lua, 3)), worldId);
+            session(lua).host(checkInteger<std::uint16_t>(lua, 2), std::string(checkString(lua, 3)), worldId,
+                !lua_isnoneornil(lua, 5) && checkBoolean(lua, 5));
             return 0;
         }
 
@@ -118,8 +133,54 @@ namespace LuaV2
 
         int join(lua_State* lua)
         {
-            session(lua).join(checkString(lua, 2), checkInteger<std::uint16_t>(lua, 3));
+            session(lua).join(checkString(lua, 2), checkInteger<std::uint16_t>(lua, 3),
+                !lua_isnoneornil(lua, 4) && checkBoolean(lua, 4));
             return 0;
+        }
+
+        int getCharacters(lua_State* lua)
+        {
+            const auto characters = session(lua).characters();
+            lua_createtable(lua, static_cast<int>(characters.size()), 0);
+            int index = 0;
+            for (const auto& character : characters)
+            {
+                lua_createtable(lua, 0, 3);
+                pushString(lua, character.mId.toString());
+                lua_setfield(lua, -2, "Id");
+                pushString(lua, character.mName);
+                lua_setfield(lua, -2, "Name");
+                lua_pushboolean(lua, index == 0);
+                lua_setfield(lua, -2, "IsDefault");
+                lua_setreadonly(lua, -1, true);
+                lua_rawseti(lua, -2, ++index);
+            }
+            lua_setreadonly(lua, -1, true);
+            return 1;
+        }
+
+        int selectCharacter(lua_State* lua)
+        {
+            const auto id = Network::CharacterId::parse(checkString(lua, 2));
+            if (!id)
+                throw std::invalid_argument("Expected a character UUID");
+            session(lua).selectCharacter(*id);
+            return 0;
+        }
+
+        int createCharacter(lua_State* lua)
+        {
+            session(lua).createCharacter(checkString(lua, 2));
+            return 0;
+        }
+
+        int getCharacterId(lua_State* lua)
+        {
+            if (const auto assignment = session(lua).assignment())
+                pushString(lua, assignment->mCharacter.toString());
+            else
+                lua_pushnil(lua);
+            return 1;
         }
 
         int disconnect(lua_State* lua)
@@ -168,6 +229,12 @@ namespace LuaV2
                 continue;
             switch (event->mType)
             {
+                case Type::CharactersReady:
+                    context.mCharactersReady->emit(lua);
+                    break;
+                case Type::CharacterRejected:
+                    context.mCharacterRejected->emit(lua);
+                    break;
                 case Type::Connected:
                     context.mConnected->emit(lua);
                     break;

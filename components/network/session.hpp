@@ -18,6 +18,8 @@ namespace Network
         {
             enum class Type
             {
+                CharactersReady,
+                CharacterRejected,
                 Connected,
                 ConnectionFailed,
                 Disconnected
@@ -28,8 +30,12 @@ namespace Network
         };
 
         Session(std::vector<std::filesystem::path> content, std::filesystem::path userData);
-        void host(std::uint16_t port, std::string cell, std::optional<WorldId> worldId = {});
-        void join(std::string_view address, std::uint16_t port);
+        void host(
+            std::uint16_t port, std::string cell, std::optional<WorldId> worldId = {}, bool chooseCharacter = false);
+        void join(std::string_view address, std::uint16_t port, bool chooseCharacter = false);
+        std::span<const Character> characters() const;
+        void createCharacter(std::string_view name);
+        void selectCharacter(CharacterId id);
         void disconnect();
         std::optional<Event> poll();
 
@@ -47,7 +53,8 @@ namespace Network
             std::optional<WorldSession> mWorld;
         };
 
-        void start(std::uint16_t port, std::string cell);
+        void start(std::uint16_t port, std::string cell, bool chooseCharacter);
+        Client& selectingClient();
         void prepareConnection();
         void close();
 
@@ -56,6 +63,14 @@ namespace Network
         std::uint16_t mPort = 0;
         std::string mCell;
         std::optional<WorldId> mWorldId;
+        enum class Selection
+        {
+            Automatic,
+            WaitingForList,
+            Choosing,
+            WaitingForAssignment
+        };
+        Selection mSelection = Selection::Automatic;
         bool mConnected = false;
         bool mDisconnectRequested = false;
         std::future<PreparedContent> mPreparation;

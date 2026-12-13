@@ -22,12 +22,15 @@ namespace Network
     public:
         WorldStore(const WorldSave& save, WorldSession& world);
 
-        void addCharacter(AccountId account, CharacterId character);
+        void saveRoster(const WorldSession& world, AccountId account);
+        void savePositions(const WorldSession& world, std::span<const ActorState> updates);
         void updateDoor(DoorState door);
 
     private:
         void create(const WorldSession& world, const Content::Config& config);
-        WorldSession restore(const WorldSession& content, const Content::Config& config) const;
+        WorldSession restore(const WorldSession& content, const Content::Config& config, std::int64_t& version) const;
+        void migrateRoster(const WorldSession& world);
+        void insertRoster(const WorldSession& world, AccountId account);
         DoorState readDoor(std::uint32_t expectedId) const;
         void backup(const std::filesystem::path& path) const;
 

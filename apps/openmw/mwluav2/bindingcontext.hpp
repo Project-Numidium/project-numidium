@@ -10,8 +10,8 @@
 
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
-#include "datatypes/signal.hpp"
 #include "classes/ui.hpp"
+#include "datatypes/signal.hpp"
 
 namespace LuaV2
 {
@@ -39,6 +39,8 @@ namespace LuaV2
         std::map<std::size_t, SettingWatch> mSettingWatches;
         std::shared_ptr<Signal> mPreRender = std::make_shared<Signal>();
         std::shared_ptr<Signal> mStateChanged;
+        std::shared_ptr<Signal> mCharactersReady;
+        std::shared_ptr<Signal> mCharacterRejected;
         std::shared_ptr<Signal> mConnected;
         std::shared_ptr<Signal> mConnectionFailed;
         std::shared_ptr<Signal> mDisconnected;

@@ -8,12 +8,13 @@
 
 #include <limits>
 #include <tuple>
+#include <utility>
 
 namespace Network
 {
     namespace
     {
-        constexpr int formatVersion = 1;
+        constexpr int formatVersion = 2;
 
         constexpr char schema[] = R"(
             CREATE TABLE world (
@@ -31,11 +32,26 @@ namespace Network
                 revision INTEGER NOT NULL,
                 opened INTEGER NOT NULL
             );
-            CREATE TABLE characters (
-                account TEXT PRIMARY KEY NOT NULL,
-                character TEXT UNIQUE NOT NULL
-            );
         )";
+
+        constexpr char characterSchema[] = R"(
+            CREATE TABLE characters (
+                character TEXT PRIMARY KEY NOT NULL,
+                account TEXT NOT NULL,
+                slot INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                x INTEGER NOT NULL,
+                y INTEGER NOT NULL,
+                UNIQUE(account, slot),
+                UNIQUE(account, name)
+            ) STRICT;
+        )";
+
+        void executeSql(sqlite3& db, const char* sql)
+        {
+            if (sqlite3_exec(&db, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
+                throw std::runtime_error(sqlite3_errmsg(&db));
+        }
 
         struct Query
         {
@@ -86,8 +102,11 @@ namespace Network
             "COMMIT;");
         if (save.mConfig.mWorldId)
         {
-            auto restored = restore(world, save.mConfig);
+            std::int64_t version;
+            auto restored = restore(world, save.mConfig, version);
             backup(directory / "previous.sqlite3");
+            if (version == 1)
+                migrateRoster(restored);
             world = std::move(restored);
         }
         else
@@ -97,8 +116,8 @@ namespace Network
     void WorldStore::create(const WorldSession& world, const Content::Config& config)
     {
         Sqlite3::Transaction transaction(*mDatabase);
-        if (sqlite3_exec(mDatabase.get(), schema, nullptr, nullptr, nullptr) != SQLITE_OK)
-            throw std::runtime_error(sqlite3_errmsg(mDatabase.get()));
+        executeSql(*mDatabase, schema);
+        executeSql(*mDatabase, characterSchema);
 
         writeRow(*mDatabase, "INSERT INTO world VALUES (?, ?, ?, ?)", formatVersion, world.identity().mId.toString(),
             digest(world), config.mCell);
@@ -109,23 +128,24 @@ namespace Network
         const auto door = world.door();
         writeRow(*mDatabase, "INSERT INTO doors VALUES (?, ?, ?)", std::int64_t(door.mId), std::int64_t(door.mRevision),
             int(door.mOpen));
-        for (const auto& [account, character] : world.identity().mDefaultCharacters)
-            addCharacter(account, character);
+        for (const auto& entry : world.identity().mCharacters)
+            insertRoster(world, entry.first);
         transaction.commit();
     }
 
-    WorldSession WorldStore::restore(const WorldSession& content, const Content::Config& config) const
+    WorldSession WorldStore::restore(
+        const WorldSession& content, const Content::Config& config, std::int64_t& version) const
     {
         sqlite3& db = *mDatabase;
         Sqlite3::Statement metadata(db, Query{ "SELECT version, id, fingerprint, cell FROM world" });
         if (!Sqlite3::executeStep(db, metadata))
             throw std::runtime_error("Missing multiplayer world metadata");
 
-        std::int64_t version;
         std::string id, fingerprint, cell;
         auto fields = std::tie(version, id, fingerprint, cell);
         Sqlite3::getColumns(db, *metadata.mHandle, fields);
-        if (Sqlite3::executeStep(db, metadata) || version != formatVersion || id != config.mWorldId->toString())
+        if (Sqlite3::executeStep(db, metadata) || (version != 1 && version != formatVersion)
+            || id != config.mWorldId->toString())
             throw std::runtime_error("Invalid multiplayer world ID or unsupported save version");
         if (fingerprint != digest(content) || !Misc::StringUtils::ciEqual(cell, config.mCell))
             throw std::runtime_error("Saved world does not match the selected content or cell");
@@ -144,17 +164,27 @@ namespace Network
             throw std::runtime_error("Unexpected file in saved content list");
 
         const DoorState state = readDoor(content.door().mId);
-        WorldIdentity identity{ *config.mWorldId, {} };
-        Sqlite3::Statement roster(db, Query{ "SELECT account, character FROM characters" });
+        WorldIdentity identity{ *config.mWorldId, {}, {} };
+        const auto sql = version == 1
+            ? "SELECT account, character, 0, 'Player', 0, 0 FROM characters"
+            : "SELECT account, character, slot, name, x, y FROM characters ORDER BY account, slot";
+        Sqlite3::Statement roster(db, Query{ sql });
         while (Sqlite3::executeStep(db, roster))
         {
-            std::string accountText, characterText;
-            auto row = std::tie(accountText, characterText);
+            std::string accountText, characterText, name;
+            std::int64_t slot, x, y;
+            auto row = std::tie(accountText, characterText, slot, name, x, y);
             Sqlite3::getColumns(db, *roster.mHandle, row);
             const auto account = AccountId::parse(accountText);
             const auto character = CharacterId::parse(characterText);
-            if (!account || !character || !identity.mDefaultCharacters.emplace(*account, *character).second)
-                throw std::runtime_error("Invalid multiplayer character roster");
+            if (!account || !character || !std::in_range<std::int32_t>(x) || !std::in_range<std::int32_t>(y))
+                throw std::runtime_error("Invalid multiplayer character");
+            auto& list = identity.mCharacters[*account];
+            if (list.size() >= maxCharacters || !std::cmp_equal(slot, list.size()))
+                throw std::runtime_error("Invalid multiplayer character slot");
+            list.push_back({ *character, std::move(name) });
+            identity.mPositions.emplace(
+                *character, WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y) });
         }
 
         return WorldSession(content.fingerprint(), state, std::move(identity));
@@ -188,10 +218,51 @@ namespace Network
             throw std::runtime_error("Could not back up multiplayer world");
     }
 
-    void WorldStore::addCharacter(AccountId account, CharacterId character)
+    void WorldStore::migrateRoster(const WorldSession& world)
     {
-        writeRow(*mDatabase, "INSERT INTO characters (account, character) VALUES (?, ?)", account.toString(),
-            character.toString());
+        Sqlite3::Transaction transaction(*mDatabase);
+        executeSql(*mDatabase, "DROP TABLE characters");
+        executeSql(*mDatabase, characterSchema);
+        for (const auto& entry : world.identity().mCharacters)
+            insertRoster(world, entry.first);
+        writeRow(*mDatabase, "UPDATE world SET version = ?", formatVersion);
+        transaction.commit();
+    }
+
+    void WorldStore::insertRoster(const WorldSession& world, AccountId account)
+    {
+        int slot = 0;
+        for (const auto& character : world.characters(account))
+        {
+            const auto& positions = world.identity().mPositions;
+            const auto it = positions.find(character.mId);
+            const auto position = it == positions.end() ? WorldPosition{} : it->second;
+            writeRow(*mDatabase,
+                "INSERT INTO characters (character, account, slot, name, x, y) VALUES (?, ?, ?, ?, ?, ?)",
+                character.mId.toString(), account.toString(), slot++, character.mName, position.mX, position.mY);
+        }
+    }
+
+    void WorldStore::saveRoster(const WorldSession& world, AccountId account)
+    {
+        // Slot zero is the default. Reorder only this account's bounded list, atomically.
+        Sqlite3::Transaction transaction(*mDatabase);
+        Sqlite3::Statement remove(*mDatabase, Query{ "DELETE FROM characters WHERE account = ?" });
+        Sqlite3::execute(*mDatabase, remove, account.toString());
+        insertRoster(world, account);
+        transaction.commit();
+    }
+
+    void WorldStore::savePositions(const WorldSession& world, std::span<const ActorState> updates)
+    {
+        Sqlite3::Transaction transaction(*mDatabase);
+        for (const auto& actor : updates)
+        {
+            const auto& player = world.players().at(actor.mId);
+            writeRow(*mDatabase, "UPDATE characters SET x = ?, y = ? WHERE character = ?", actor.mX, actor.mY,
+                player.mCharacter.toString());
+        }
+        transaction.commit();
     }
 
     void WorldStore::updateDoor(DoorState door)

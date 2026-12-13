@@ -11,12 +11,14 @@
 #include <components/esm3/loadcell.hpp>
 #include <components/esm3/loaddoor.hpp>
 #include <components/network/actorprotocol.hpp>
+#include <components/network/characterprotocol.hpp>
 #include <components/network/client.hpp>
 #include <components/network/content.hpp>
 #include <components/network/doorprotocol.hpp>
 #include <components/network/protocol.hpp>
 #include <components/network/server.hpp>
 #include <components/network/session.hpp>
+#include <components/sqlite3/db.hpp>
 
 namespace
 {
@@ -173,19 +175,19 @@ namespace
             throw std::runtime_error("An unreadable account was silently replaced");
 
         WorldSession fresh(world.fingerprint(), world.door().mId);
-        const auto* player = fresh.addPlayer(account);
+        const auto* player = fresh.createCharacter(account, "Player");
         if (!player || fresh.identity().mId == world.identity().mId)
             throw std::runtime_error("New worlds with identical content must have independent identities");
         const auto character = player->mCharacter;
         fresh.removePlayer(player->mActor.mId);
         const auto& identity = fresh.identity();
-        if (!fresh.players().empty() || identity.mDefaultCharacters.at(account) != character
+        if (!fresh.players().empty() || fresh.characters(account).front().mId != character
             || WorldId::parse(identity.mId.toString()) != identity.mId
             || CharacterId::parse(character.toString()) != character)
             throw std::runtime_error("Offline character identity was lost");
 
         WorldSession restored(world.fingerprint(), world.door().mId, identity);
-        const auto* returning = restored.addPlayer(account);
+        const auto* returning = restored.selectCharacter(account, character);
         if (restored.identity().mId != identity.mId || !returning || returning->mCharacter != character)
             throw std::runtime_error("Restoring world identities changed a character");
 
@@ -196,6 +198,164 @@ namespace
         packet[headerSize + 6] = 0;
         if (readPlayerAssignment(packet))
             throw std::runtime_error("Accepted invalid world ID");
+    }
+
+    void verifyCharacterLimits(Network::WorldSession world)
+    {
+        using namespace Network;
+        const auto account = AccountId::generate();
+        for (const auto* invalid : { "", " ", " Name", "Name ", "New\nLine", "\xc0\xaf", "\xed\xa0\x80", "\xff" })
+            if (world.createCharacter(account, invalid))
+                throw std::runtime_error("Accepted invalid character name");
+        if (world.createCharacter(account, std::string(maxCharacterNameBytes + 1, 'a'))
+            || !world.characters(account).empty())
+            throw std::runtime_error("Invalid character creation changed the roster");
+
+        for (std::size_t i = 0; i < maxCharacters; ++i)
+        {
+            const auto* player = world.createCharacter(account, std::to_string(i));
+            if (!player || world.createCharacter(account, "Already playing"))
+                throw std::runtime_error("Incorrect character creation while playing");
+            world.removePlayer(player->mActor.mId);
+        }
+        if (world.createCharacter(account, "Overflow"))
+            throw std::runtime_error("Character limit exceeded");
+
+        auto packet = makeCharacterList(world.characters(account));
+        if (!readCharacterList(packet))
+            throw std::runtime_error("Failed to read full character list");
+        packet.pop_back();
+        if (readCharacterList(packet))
+            throw std::runtime_error("Accepted truncated character list");
+    }
+
+    void verifyCharacterSelection(const Network::Content::Config& config)
+    {
+        using namespace Network;
+        const auto content = Content::loadWorld(config);
+        const auto hello = makeHello(content.fingerprint(), AccountId::generate());
+        WorldSave save{ "network-test-characters", config };
+        Transport transport;
+        std::optional<Server> server;
+        server.emplace(transport, config.mPort, content, save);
+        save.mConfig.mWorldId = server->worldId();
+
+        const auto waitForChoice = [&](Client& client) {
+            waitFor(
+                transport, server,
+                [&] {
+                    client.poll();
+                    if (client.connected() || client.assignment() || client.door() || !client.actors().empty())
+                        throw std::runtime_error("Received world state before character selection");
+                    return client.choosingCharacter();
+                },
+                "Missing character list or selection retry");
+        };
+        const auto waitForSpawn = [&](Client& client, int expectedX) {
+            waitFor(
+                transport, server, [&] { return admitted(client) && client.actors().contains(*client.actorId()); },
+                "Missing character assignment or actor snapshot");
+            const auto& actor = client.actors().at(*client.actorId());
+            if (actor.mX != expectedX || actor.mY != 0 || actor.mMovementSequence != 0)
+                throw std::runtime_error("Incorrect restored character position or input sequence");
+            return client.assignment()->mCharacter;
+        };
+
+        Client first(transport, config.mPort, hello, true);
+        waitForChoice(first);
+        if (!first.characters().empty())
+            throw std::runtime_error("New account received an unexpected character");
+        Client duplicate(transport, config.mPort, hello);
+        waitFor(
+            transport, server, [&] { return closedWithReason(duplicate, "Account already connected"); },
+            "Second client claimed an account during character selection");
+        first.createCharacter("Fara");
+        const auto fara = waitForSpawn(first, 0);
+        first.send(makeMovement({ 7, MoveAxis::Positive, MoveAxis::Neutral }));
+        waitFor(
+            transport, server,
+            [&] {
+                first.poll();
+                return first.actors().at(*first.actorId()).mX == 32;
+            },
+            "Character never moved");
+
+        Client other(transport, config.mPort, makeHello(content.fingerprint(), AccountId::generate()), true);
+        waitForChoice(other);
+        if (!other.characters().empty())
+            throw std::runtime_error("Another account's character was disclosed");
+        other.selectCharacter(fara);
+        waitForChoice(other);
+        other.selectCharacter(CharacterId::generate());
+        waitForChoice(other);
+        other.createCharacter("Fara");
+        if (waitForSpawn(other, 0) == fara)
+            throw std::runtime_error("Two accounts share a character");
+
+        server.reset();
+        server.emplace(transport, config.mPort, content, save);
+        Client second(transport, config.mPort, hello, true);
+        waitForChoice(second);
+        if (second.characters().size() != 1 || second.characters().front().mId != fara)
+            throw std::runtime_error("Private character list did not survive restart");
+        second.createCharacter("Fara");
+        waitForChoice(second);
+        second.createCharacter("Borin");
+        const auto borin = waitForSpawn(second, 0);
+        if (borin == fara)
+            throw std::runtime_error("Character creation reused an ID");
+
+        server.reset();
+        server.emplace(transport, config.mPort, content, save);
+        Client returning(transport, config.mPort, hello, true);
+        waitForChoice(returning);
+        const auto list = returning.characters();
+        if (list.size() != 2 || list[0].mId != borin || list[0].mName != "Borin" || list[1].mId != fara
+            || list[1].mName != "Fara")
+            throw std::runtime_error("Saved roster or default character is incorrect");
+        returning.selectCharacter(fara);
+        if (waitForSpawn(returning, 32) != fara)
+            throw std::runtime_error("Selected the wrong character");
+
+        server.reset();
+        server.emplace(transport, config.mPort, content, save);
+        Client automatic(transport, config.mPort, hello);
+        if (waitForSpawn(automatic, 32) != fara)
+            throw std::runtime_error("Automatic admission did not resume the last character");
+        std::cout << "Verified private character lists, selection, rejection, and persistent positions.\n";
+    }
+
+    void verifyCharacterMigration(const Network::WorldSave& save, Network::AccountId account,
+        const Network::PlayerAssignment& assignment, Network::DoorState door)
+    {
+        using namespace Network;
+        const auto directory = save.mUserData / "multiplayer" / "worlds" / assignment.mWorld.toString();
+        // Recreate format 1 from this test's single-character dedicated world.
+        Sqlite3::makeDb((directory / "world.sqlite3").string(), R"(
+            ALTER TABLE characters RENAME TO current;
+            CREATE TABLE characters (account TEXT PRIMARY KEY NOT NULL, character TEXT UNIQUE NOT NULL);
+            INSERT INTO characters SELECT account, character FROM current;
+            DROP TABLE current;
+            UPDATE world SET version = 1;
+        )");
+
+        auto world = Content::loadWorld(save.mConfig);
+        {
+            WorldStore store(save, world);
+            const auto& roster = world.characters(account);
+            if (roster.size() != 1 || roster.front().mId != assignment.mCharacter
+                || roster.front().mName != defaultCharacterName || world.door() != door)
+                throw std::runtime_error("Format 1 migration lost world or character data");
+            if (!world.createCharacter(account, "New character"))
+                throw std::runtime_error("Could not add a character after migration");
+            store.saveRoster(world, account);
+        }
+
+        auto resumed = Content::loadWorld(save.mConfig);
+        WorldStore store(save, resumed);
+        const auto& roster = resumed.characters(account);
+        if (roster.size() != 2 || roster.front().mName != "New character" || roster.back().mId != assignment.mCharacter)
+            throw std::runtime_error("Migrated roster did not survive another restart");
     }
 
     Network::PlayerAssignment verifyWorldPersistence(const Network::Content::Config& config)
@@ -262,9 +422,10 @@ namespace
         std::filesystem::copy(dedicated / relative, embedded / relative, std::filesystem::copy_options::recursive);
         auto restored = Content::loadWorld(config);
         WorldStore store({ embedded, resume.mConfig }, restored);
-        if (restored.identity().mDefaultCharacters.at(account) != assignment->mCharacter || !restored.players().empty()
+        if (restored.characters(account).front().mId != assignment->mCharacter || !restored.players().empty()
             || restored.door() != opened)
             throw std::runtime_error("World transfer lost persistent state or restored live actors");
+        verifyCharacterMigration(resume, account, *assignment, opened);
         return *assignment;
     }
 
@@ -513,6 +674,8 @@ int main(int argc, char** argv)
             if (world->door().mId != 0x01000009)
                 throw std::runtime_error("Expected the addon's local door after its master-door override");
             verifyIdentityStorage(*world);
+            verifyCharacterLimits(*world);
+            verifyCharacterSelection(config);
             const auto saved = verifyWorldPersistence(config);
             verifyEmbeddedSession(config, saved);
             port = config.mPort;

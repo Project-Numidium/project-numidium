@@ -12,16 +12,16 @@ Keep rendering, screenshots, and menu state in the client. The application decid
 | --- | --- | --- |
 | AccountId | Local profile for the loopback prototype | Reused across client launches |
 | WorldId | A particular world, independent of content, address and cell | Generated for a new world, retained when restoring its identity |
-| CharacterId | A particular character, independent of name and live actor | Server assigns a default per account in a world |
+| CharacterId | A particular character, independent of name and live actor | Server creates one UUID per character within a world |
 | ActorId | An active simulation actor | New on each admission, local to the running simulation |
 
 The first three are distinct C++ UUID types. The client reads or creates `multiplayer-account.id` in the configured OpenMW user-data directory on first multiplayer use. Two local players need separate user-data directories. Copying the file copies the identity. Preserve an unreadable file for recovery. The headless executable needs no player profile.
 
-Protocol v5 validates the version, ordered content fingerprint and account UUID before admitting a player. The server rejects a second live connection for the same account in a world. Only the joining client receives its world, character and actor assignment. Actor replication uses runtime IDs. Disconnection releases the actor and input sequence. Reconnecting to the same running world reuses the character. The port-only transport test has no world or character.
+Protocol v6 validates the version, ordered content fingerprint and account UUID before admitting a player. The server rejects a second live connection for the same account in a world. Only the joining client receives its world, character and actor assignment. Actor replication uses runtime IDs. Disconnection releases the actor and input sequence. Reconnecting to the same running world reuses the character. The port-only transport test has no world or character.
 
 An account UUID is a client claim. Keep the prototype on loopback. Before admitting remote users, establish authenticated identities and bind character access to them. Never grant privileges based on a claimed UUID. Decide how profiles can move or be recovered.
 
-[WorldSession](../components/network/worldsession.hpp) accepts a restored `WorldIdentity` containing the world ID and default characters, separate from the list of connected actors. World saves retain the ID and roster even when every player disconnects. A new world always gets a new UUID, even with identical content. Character selection, multiple characters per account in one world, and character stats are future work.
+[WorldSession](../components/network/worldsession.hpp) accepts a restored `WorldIdentity` containing the world ID, character lists and world positions, separate from the list of connected actors. World saves retain the ID and roster even when every player disconnects. A new world always gets a new UUID, even with identical content. Stats, inventory and progression depend on gameplay systems outside the current simulation.
 
 ## What to save
 
@@ -54,11 +54,21 @@ Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and th
 - An embedded host uses `NetworkService:Host(port, cell)` for a new world and `NetworkService:Host(port, cell, worldId)` to resume. After the `Connected` event, `NetworkService:GetWorldId()` gives the current UUID to the host and joined clients. No account IDs or paths are exposed.
 - Stop the server before moving the entire UUID directory to another installation under `multiplayer/worlds/`. Keep the ID when moving. Use the same account profile to resume the same character. Creating an independent clone would require a new world ID.
 
-### Format 1
+### Character selection
 
-The `world` table stores the format version, UUID, cell and ordered SHA-256 content fingerprint. `content` lists the logical filenames in load order. `doors` stores the selected door's reference, revision and open flag. `characters` maps accounts to default characters, including offline players. Live actors, network connections, movement sequences, stats and character progress stay out of this format.
+- By default the client requests the last played character. If the list is empty it requests a character named `Player`.
+- To choose manually, pass true as the last argument of `NetworkService:Join(address, port, true)` or `NetworkService:Host(port, cell, worldId, true)`. Use nil for a new world ID.
+- On `CharactersReady`, read `GetCharacters()`. Each read-only entry has Id, Name and IsDefault. Call `SelectCharacter(id)` or `CreateCharacter(name)`. Creation selects the new character. The server allows up to 16 characters per account per world, with distinct case-sensitive names of 1–64 UTF-8 bytes.
+- The server reserves the account for two minutes while choosing. It looks up the requested ID only in that account's roster. An unknown or foreign ID, duplicate name or full list triggers `CharacterRejected`. Retry within the original deadline. Malformed packets end the connection.
+- `Connected` fires after assignment. `GetCharacterId()` then returns the character UUID. To switch, reconnect with manual selection enabled. No character picker UI is installed.
 
-The server acquires an exclusive SQLite lock for its lifetime. Creation uses a transaction and requires no connected player. Each new character assignment and accepted door change commits before replication. There is no pending world state to flush at disconnect or shutdown. Keep related changes in one transaction when adding multi-object operations such as trades.
+### Format 2
+
+The `world` table stores the format version, UUID, cell and ordered SHA-256 content fingerprint. `content` lists the logical filenames in load order. `doors` stores the selected door's reference, revision and open flag. `characters` stores each account's ordered character IDs, names and world-local X/Y positions. Slot zero identifies the last played character. Live actors, network connections and movement sequences stay out of the save.
+
+On first resume, a validated format 1 world is backed up and upgraded in a transaction. Existing characters keep their UUIDs, receive the name Player and start at the origin. Older binaries cannot resume format 2 worlds. Both ends of a connection require protocol v6.
+
+The server acquires an exclusive SQLite lock for its lifetime. Creation uses a transaction and requires no connected player. Roster changes and accepted door changes commit before replication. The server saves positions for moving actors in one transaction per simulation tick with inputs. Measure disk latency before scaling this up. There is no pending world state to flush at disconnect or shutdown. Keep related changes in one transaction when adding multi-object operations such as trades.
 
 A successful resume backs up the validated database to `previous.sqlite3` before accepting players. This is the state at the start of the latest resumed session. Missing, busy, corrupt or incompatible worlds fail to open. Keep a damaged file for diagnosis. To recover, stop hosting, archive the whole directory and restore the previous database as `world.sqlite3` in a clean directory with the same UUID. There is no automatic rollback.
 
@@ -78,8 +88,7 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 
 ## Next batches
 
-1. Save character state and support multiple characters per account with server-validated selection.
-2. Save per-world character progress. Exercise reconnects, rollback and item transfers.
-3. Import a conventional OpenMW save without modifying the original.
-4. Implement controlled character transfers and dependency remapping.
-5. Expose scoped persistence to Luau and test game-specific policies.
+1. Extend per-world character progress beyond position. Exercise reconnects, rollback and item transfers.
+2. Import a conventional OpenMW save without modifying the original.
+3. Implement controlled character transfers and dependency remapping.
+4. Expose scoped persistence to Luau and test game-specific policies.
