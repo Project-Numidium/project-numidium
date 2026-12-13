@@ -18,6 +18,8 @@
 #include <components/network/protocol.hpp>
 #include <components/network/server.hpp>
 #include <components/network/session.hpp>
+#include <components/persistence/database.hpp>
+#include <components/persistence/store.hpp>
 #include <components/sqlite3/db.hpp>
 
 namespace
@@ -332,6 +334,8 @@ namespace
         const auto directory = save.mUserData / "multiplayer" / "worlds" / assignment.mWorld.toString();
         // Recreate format 1 from this test's single-character dedicated world.
         Sqlite3::makeDb((directory / "world.sqlite3").string(), R"(
+            DROP TABLE records;
+            DROP TABLE namespaces;
             ALTER TABLE characters RENAME TO current;
             CREATE TABLE characters (account TEXT PRIMARY KEY NOT NULL, character TEXT UNIQUE NOT NULL);
             INSERT INTO characters SELECT account, character FROM current;
@@ -356,6 +360,46 @@ namespace
         const auto& roster = resumed.characters(account);
         if (roster.size() != 2 || roster.front().mName != "New character" || roster.back().mId != assignment.mCharacter)
             throw std::runtime_error("Migrated roster did not survive another restart");
+    }
+
+    void verifyScopedDataMigration(const Network::WorldSave& save, const Network::PlayerAssignment& assignment)
+    {
+        using namespace Persistence;
+        const auto directory = save.mUserData / "multiplayer" / "worlds" / assignment.mWorld.toString();
+        const auto path = directory / "world.sqlite3";
+        const Schema game{ { Domain::Game, "test.game" }, 1 };
+        const Key key{ Scope::CharacterWorld, assignment.mCharacter.toString(), "visited" };
+        const Value value{ Value::Array{ Value{ true }, Value{ false } } };
+
+        // Format 2 already has multi-character rosters, but no scoped records.
+        Sqlite3::makeDb(path.string(), "DROP TABLE records; DROP TABLE namespaces; UPDATE world SET version = 2;");
+        auto world = Network::Content::loadWorld(save.mConfig);
+        {
+            Network::WorldStore store(save, world);
+            auto data = store.data();
+            data.registerNamespace(game);
+            data.write(game, key, value);
+        }
+        {
+            Network::WorldStore store(save, world);
+            if (store.data().read(game, key) != value)
+                throw std::runtime_error("World restart lost scoped data");
+        }
+
+        // Corrupt a value in this disposable world. Resume must leave its good backup untouched.
+        Sqlite3::makeDb(path.string(), "UPDATE records SET value = X'FF';");
+        try
+        {
+            Network::WorldStore store(save, world);
+        }
+        catch (const std::runtime_error&)
+        {
+            auto previous = openDatabase(directory / "previous.sqlite3");
+            if (Store(*previous).read(game, key) != value)
+                throw std::runtime_error("Failed resume replaced the last valid backup");
+            return;
+        }
+        throw std::runtime_error("World with malformed scoped records was admitted");
     }
 
     Network::PlayerAssignment verifyWorldPersistence(const Network::Content::Config& config)
@@ -426,6 +470,7 @@ namespace
             || restored.door() != opened)
             throw std::runtime_error("World transfer lost persistent state or restored live actors");
         verifyCharacterMigration(resume, account, *assignment, opened);
+        verifyScopedDataMigration(resume, *assignment);
         return *assignment;
     }
 

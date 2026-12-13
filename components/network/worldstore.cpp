@@ -1,9 +1,9 @@
 #include "worldstore.hpp"
 
-#include <components/files/conversion.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/conversion.hpp>
-#include <components/sqlite3/request.hpp>
+#include <components/persistence/database.hpp>
+#include <components/persistence/query.hpp>
 #include <components/sqlite3/transaction.hpp>
 
 #include <limits>
@@ -14,7 +14,11 @@ namespace Network
 {
     namespace
     {
-        constexpr int formatVersion = 2;
+        using Persistence::executeSql;
+        using Persistence::Query;
+        using Persistence::writeRow;
+
+        constexpr int formatVersion = 3;
 
         constexpr char schema[] = R"(
             CREATE TABLE world (
@@ -47,31 +51,6 @@ namespace Network
             ) STRICT;
         )";
 
-        void executeSql(sqlite3& db, const char* sql)
-        {
-            if (sqlite3_exec(&db, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
-                throw std::runtime_error(sqlite3_errmsg(&db));
-        }
-
-        struct Query
-        {
-            std::string_view mSql;
-            std::string_view text() const { return mSql; }
-
-            void bind(sqlite3& db, sqlite3_stmt& statement, const auto&... values) const
-            {
-                int index = 1;
-                (Sqlite3::bindParameter(db, statement, index++, values), ...);
-            }
-        };
-
-        void writeRow(sqlite3& db, std::string_view sql, const auto&... values)
-        {
-            Sqlite3::Statement statement(db, Query{ sql });
-            if (Sqlite3::execute(db, statement, values...) != 1)
-                throw std::runtime_error("Could not update multiplayer world");
-        }
-
         std::string digest(const WorldSession& world)
         {
             const auto fingerprint = world.fingerprint();
@@ -96,17 +75,16 @@ namespace Network
         else if (!std::filesystem::create_directories(directory))
             throw std::runtime_error("Multiplayer world already exists: " + id.toString());
 
-        // Hold the write lock between commits so two hosts cannot simulate the same save.
-        mDatabase = Sqlite3::makeDb(Files::pathToUnicodeString(path),
-            "PRAGMA trusted_schema=OFF; PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=FULL; BEGIN EXCLUSIVE; "
-            "COMMIT;");
+        mDatabase = Persistence::openDatabase(path);
         if (save.mConfig.mWorldId)
         {
             std::int64_t version;
             auto restored = restore(world, save.mConfig, version);
-            backup(directory / "previous.sqlite3");
-            if (version == 1)
-                migrateRoster(restored);
+            if (version == formatVersion)
+                data().validate();
+            Persistence::backupDatabase(*mDatabase, directory / "previous.sqlite3");
+            if (version < formatVersion)
+                migrate(restored, version);
             world = std::move(restored);
         }
         else
@@ -118,6 +96,7 @@ namespace Network
         Sqlite3::Transaction transaction(*mDatabase);
         executeSql(*mDatabase, schema);
         executeSql(*mDatabase, characterSchema);
+        data().createSchema();
 
         writeRow(*mDatabase, "INSERT INTO world VALUES (?, ?, ?, ?)", formatVersion, world.identity().mId.toString(),
             digest(world), config.mCell);
@@ -144,7 +123,7 @@ namespace Network
         std::string id, fingerprint, cell;
         auto fields = std::tie(version, id, fingerprint, cell);
         Sqlite3::getColumns(db, *metadata.mHandle, fields);
-        if (Sqlite3::executeStep(db, metadata) || (version != 1 && version != formatVersion)
+        if (Sqlite3::executeStep(db, metadata) || version < 1 || version > formatVersion
             || id != config.mWorldId->toString())
             throw std::runtime_error("Invalid multiplayer world ID or unsupported save version");
         if (fingerprint != digest(content) || !Misc::StringUtils::ciEqual(cell, config.mCell))
@@ -206,25 +185,18 @@ namespace Network
         return { expectedId, static_cast<std::uint32_t>(revision), opened != 0 };
     }
 
-    void WorldStore::backup(const std::filesystem::path& path) const
-    {
-        auto previous = Sqlite3::makeDb(Files::pathToUnicodeString(path), "");
-        auto* backup = sqlite3_backup_init(previous.get(), "main", mDatabase.get(), "main");
-        if (!backup)
-            throw std::runtime_error(sqlite3_errmsg(previous.get()));
-        const int result = sqlite3_backup_step(backup, -1);
-        const int finish = sqlite3_backup_finish(backup);
-        if (result != SQLITE_DONE || finish != SQLITE_OK)
-            throw std::runtime_error("Could not back up multiplayer world");
-    }
-
-    void WorldStore::migrateRoster(const WorldSession& world)
+    void WorldStore::migrate(const WorldSession& world, std::int64_t version)
     {
         Sqlite3::Transaction transaction(*mDatabase);
-        executeSql(*mDatabase, "DROP TABLE characters");
-        executeSql(*mDatabase, characterSchema);
-        for (const auto& entry : world.identity().mCharacters)
-            insertRoster(world, entry.first);
+        if (version == 1)
+        {
+            executeSql(*mDatabase, "DROP TABLE characters");
+            executeSql(*mDatabase, characterSchema);
+            for (const auto& entry : world.identity().mCharacters)
+                insertRoster(world, entry.first);
+        }
+
+        data().createSchema();
         writeRow(*mDatabase, "UPDATE world SET version = ?", formatVersion);
         transaction.commit();
     }

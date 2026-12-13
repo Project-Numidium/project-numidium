@@ -162,17 +162,9 @@ namespace Sqlite3
             value.clear();
             return;
         }
+        // Empty TEXT is valid. sqlite3_errcode can still report SQLITE_ROW after a successful step.
         const int size = sqlite3_column_bytes(&statement, index);
-        if (size <= 0)
-        {
-            if (const int ec = sqlite3_errcode(&db); ec != SQLITE_OK)
-                throw Error(sqlite3_extended_errcode(&db),
-                    std::format("Failed to get column bytes {}: {}", index, sqlite3_errmsg(&db)));
-            value.clear();
-            return;
-        }
-        value.reserve(static_cast<std::size_t>(size));
-        value.assign(reinterpret_cast<const char*>(text), reinterpret_cast<const char*>(text) + size);
+        value.assign(reinterpret_cast<const char*>(text), static_cast<std::size_t>(size));
     }
 
     inline void copyColumn(sqlite3& db, sqlite3_stmt& statement, int index, int type, std::vector<std::byte>& value)

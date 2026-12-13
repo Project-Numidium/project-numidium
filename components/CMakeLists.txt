@@ -494,6 +494,13 @@ add_component_dir(serialization
     sizeaccumulator
     )
 
+add_component_dir(persistence
+    database
+    query
+    serialization
+    store
+)
+
 add_component_dir(sqlite3
     db
     error

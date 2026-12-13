@@ -62,15 +62,25 @@ Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and th
 - The server reserves the account for two minutes while choosing. It looks up the requested ID only in that account's roster. An unknown or foreign ID, duplicate name or full list triggers `CharacterRejected`. Retry within the original deadline. Malformed packets end the connection.
 - `Connected` fires after assignment. `GetCharacterId()` then returns the character UUID. To switch, reconnect with manual selection enabled. No character picker UI is installed.
 
-### Format 2
+### Format 3
 
 The `world` table stores the format version, UUID, cell and ordered SHA-256 content fingerprint. `content` lists the logical filenames in load order. `doors` stores the selected door's reference, revision and open flag. `characters` stores each account's ordered character IDs, names and world-local X/Y positions. Slot zero identifies the last played character. Live actors, network connections and movement sequences stay out of the save.
 
-On first resume, a validated format 1 world is backed up and upgraded in a transaction. Existing characters keep their UUIDs, receive the name Player and start at the origin. Older binaries cannot resume format 2 worlds. Both ends of a connection require protocol v6.
+On first resume, a validated format 1 or 2 world is backed up and upgraded in a transaction. Format 1 characters keep their UUIDs, receive the name Player and start at the origin. Format 2 retains the full roster and positions. Older binaries cannot resume format 3 worlds. Both ends of a connection still use protocol v6.
 
 The server acquires an exclusive SQLite lock for its lifetime. Creation uses a transaction and requires no connected player. Roster changes and accepted door changes commit before replication. The server saves positions for moving actors in one transaction per simulation tick with inputs. Measure disk latency before scaling this up. There is no pending world state to flush at disconnect or shutdown. Keep related changes in one transaction when adding multi-object operations such as trades.
 
 A successful resume backs up the validated database to `previous.sqlite3` before accepting players. This is the state at the start of the latest resumed session. Missing, busy, corrupt or incompatible worlds fail to open. Keep a damaged file for diagnosis. To recover, stop hosting, archive the whole directory and restore the previous database as `world.sqlite3` in a clean directory with the same UUID. There is no automatic rollback.
+
+### Scoped records
+
+[Persistence](../components/persistence/store.hpp) shares the engine's SQLite connection. The network adapter still handles the world manifest, characters and simulated door. Its `data()` method gives C++ callers a view over scoped storage for the lifetime of that world store.
+
+- The `namespaces` table identifies a game or script by domain and case-sensitive name. Game and script records remain separate even with identical names. Namespace versions are positive integers independent of the world format and value encoding.
+- The `records` table addresses each value by namespace, scope, subject and key. One database represents one world. World records use an empty subject. Character and character-world records use the same stable character ID with different scopes. Object records use a persistent object ID. Callers resolve IDs and permissions before using the store.
+- Register a new namespace with its starting schema. For existing data, check `version()` and run `migrate()` with the saved schema and a higher target version. The callback uses the old schema, can iterate `keys()`, and commits changes and version together. A thrown exception rolls both back. Stale callers cannot read or write data. Separate writes can be grouped with `transaction()`.
+- [Encoding 1](../components/persistence/serialization.cpp) stores null, booleans, signed 64-bit integers, finite doubles, byte-preserving strings, arrays and string-keyed maps. Missing keys differ from stored null. Each record allows 1 MiB encoded, 32 nesting levels and 65,536 values. The server validates stored payloads before replacing the previous backup.
+- These are C++ facilities. Future script bindings must restrict namespace and subject access to the calling script and its execution environment. Character scope distinguishes transfer candidates. No automatic cross-world transfer occurs.
 
 ## Existing saves
 
@@ -88,7 +98,8 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 
 ## Next batches
 
-1. Extend per-world character progress beyond position. Exercise reconnects, rollback and item transfers.
-2. Import a conventional OpenMW save without modifying the original.
-3. Implement controlled character transfers and dependency remapping.
-4. Expose scoped persistence to Luau and test game-specific policies.
+1. Establish server and client Luau execution environments.
+2. Expose scoped persistence to Luau with access checks.
+3. Implement game-specific character state and progression, starting with Morrowind.
+4. Import a conventional OpenMW save without modifying the original.
+5. Implement controlled character transfers and dependency remapping.
