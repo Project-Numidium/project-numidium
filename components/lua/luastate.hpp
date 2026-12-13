@@ -65,7 +65,8 @@ namespace LuaUtil
 
         void pushSandboxResult(const VFS::Path::Normalized& path, const std::string& envName = "unnamed",
             const std::map<std::string, Binding::RegistryRef>& packages = {},
-            const Binding::RegistryRef& hiddenData = {});
+            const Binding::RegistryRef& hiddenData = {},
+            const std::map<std::string, Binding::RegistryRef>& globals = {});
 
         template <class Function>
         void protectedStackCall(Function&& function) const

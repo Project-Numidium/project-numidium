@@ -115,6 +115,7 @@ namespace LuaUtil
         // Automatically applies LuaUtil::makeReadOnly to the package.
         void addPackage(std::string packageName, lua_State* lua, int index);
         void addPackage(std::string packageName, const Binding::RegistryRef& package);
+        void addV2Global(std::string name, Binding::RegistryRef factory);
 
         // Gets script with given id from ScriptsConfiguration, finds the source in the virtual file system, starts as a
         // new script, adds it to the container, and calls onInit for this script. Returns `true` if the script was
@@ -365,6 +366,7 @@ namespace LuaUtil
         const UserdataSerializer* mSavedDataDeserializer = nullptr;
 
         std::map<std::string, Binding::RegistryRef> mAPI;
+        std::map<std::string, Binding::RegistryRef> mV2Globals;
         struct LoadedData
         {
             std::map<int, Script> mScripts;

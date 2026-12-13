@@ -60,6 +60,11 @@ namespace LuaUtil
         mAPI.insert_or_assign(std::move(packageName), Binding::RegistryRef(lua, index));
     }
 
+    void ScriptsContainer::addV2Global(std::string name, Binding::RegistryRef factory)
+    {
+        mV2Globals.insert_or_assign(std::move(name), std::move(factory));
+    }
+
     void ScriptsContainer::addPackage(std::string packageName, const Binding::RegistryRef& package)
     {
         auto* lua = mLua.unsafeState();
@@ -142,7 +147,9 @@ namespace LuaUtil
         const int top = lua_gettop(lua);
         try
         {
-            mLua.pushSandboxResult(path, debugName, mAPI, script.mHiddenData);
+            static const std::map<std::string, Binding::RegistryRef> noGlobals;
+            const auto& globals = std::string_view(path).ends_with(".v2.lua") ? mV2Globals : noGlobals;
+            mLua.pushSandboxResult(path, debugName, mAPI, script.mHiddenData, globals);
             if (lua_isnil(lua, -1))
             {
                 lua_pop(lua, 1);

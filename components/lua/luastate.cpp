@@ -449,7 +449,8 @@ namespace LuaUtil
     }
 
     void LuaState::pushSandboxResult(const VFS::Path::Normalized& path, const std::string& envName,
-        const std::map<std::string, Binding::RegistryRef>& packages, const Binding::RegistryRef& hiddenData)
+        const std::map<std::string, Binding::RegistryRef>& packages, const Binding::RegistryRef& hiddenData,
+        const std::map<std::string, Binding::RegistryRef>& globals)
     {
         lua_State* lua = unsafeState();
         pushScript(lua, path);
@@ -501,6 +502,15 @@ namespace LuaUtil
         Binding::call(lua, 3, 1);
         lua_setfield(lua, environment, "require");
         lua_pop(lua, 1);
+
+        for (const auto& [name, factory] : globals)
+        {
+            factory.push(lua);
+            hiddenData.push(lua);
+            lua_getfield(lua, environment, "require");
+            callScript(id, lua, 2, 1);
+            lua_setfield(lua, environment, name.c_str());
+        }
 
         lua_setfenv(lua, script);
         callScript(id, lua, 0, 1);
