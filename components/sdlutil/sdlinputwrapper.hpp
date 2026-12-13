@@ -1,6 +1,8 @@
 #ifndef OPENMW_COMPONENTS_SDLUTIL_SDLINPUTWRAPPER_H
 #define OPENMW_COMPONENTS_SDLUTIL_SDLINPUTWRAPPER_H
 
+#include <functional>
+
 #include <osg/ref_ptr>
 
 #include <SDL_events.h>
@@ -27,6 +29,7 @@ namespace SDLUtil
         void setKeyboardEventCallback(KeyListener* listen) { mKeyboardListener = listen; }
         void setWindowEventCallback(WindowListener* listen) { mWindowListener = listen; }
         void setControllerEventCallback(ControllerListener* listen) { mConListener = listen; }
+        void setInputObserver(std::function<void(const SDL_Event&)> observer) { mInputObserver = std::move(observer); }
 
         void capture(bool windowEventsOnly);
         bool isModifierHeld(int mod);
@@ -57,6 +60,7 @@ namespace SDLUtil
         KeyListener* mKeyboardListener;
         WindowListener* mWindowListener;
         ControllerListener* mConListener;
+        std::function<void(const SDL_Event&)> mInputObserver;
 
         Uint16 mWarpX;
         Uint16 mWarpY;

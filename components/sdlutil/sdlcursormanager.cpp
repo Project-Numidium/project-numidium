@@ -3,6 +3,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <SDL_endian.h>
 #include <SDL_error.h>
@@ -81,6 +82,8 @@ namespace SDLUtil
             it = mCursorMap.find("arrow");
         if (it != mCursorMap.end())
             SDL_SetCursor(it->second);
+        else if (auto* fallback = SDL_GetDefaultCursor())
+            SDL_SetCursor(fallback);
     }
 
     void SDLCursorManager::createCursor(std::string_view name, double rotDegrees, osg::Image* image, int hotspotX,
@@ -164,25 +167,7 @@ namespace SDLUtil
             if (curs == nullptr)
                 throw std::runtime_error(std::string("Failed to create cursor: ") + SDL_GetError());
 
-            auto [it, inserted] = mCursorMap.try_emplace(std::string(name), curs);
-            SDL_Cursor* previous = nullptr;
-            if (!inserted)
-            {
-                previous = it->second;
-                it->second = curs;
-            }
-
-            // This refreshes the selected cursor including when it uses the arrow fallback
-            // Essentially, this protects from when the current cursor (e.g. in a Lua UI pointer prop)
-            // is defined as some name but isn't actually a registered cursor, but then at some arbitrary
-            // point "arrow" (the default cursor) is overridden - it needs to be refreshed with _setGUICursor
-            // in that instance.
-            if (mCurrentCursor == name || (name == "arrow" && mCursorMap.find(mCurrentCursor) == mCursorMap.end()))
-                _setGUICursor(mCurrentCursor);
-
-            // Always free the previous cursor if it exists
-            if (previous)
-                SDL_FreeCursor(previous);
+            storeCursor(name, curs);
         }
         catch (std::exception& e)
         {
@@ -190,6 +175,20 @@ namespace SDLUtil
             Log(Debug::Warning) << "Using default cursor.";
             return;
         }
+    }
+
+    void SDLCursorManager::storeCursor(std::string_view name, SDL_Cursor* cursor)
+    {
+        std::unique_ptr<SDL_Cursor, decltype(&SDL_FreeCursor)> pending(cursor, SDL_FreeCursor);
+        const auto [it, inserted] = mCursorMap.try_emplace(std::string(name), cursor);
+        SDL_Cursor* previous = inserted ? nullptr : std::exchange(it->second, cursor);
+        pending.release();
+
+        // Refresh the current cursor if its image or the arrow fallback changed.
+        if (mCurrentCursor == name || (name == "arrow" && mCursorMap.find(mCurrentCursor) == mCursorMap.end()))
+            _setGUICursor(mCurrentCursor);
+        if (previous)
+            SDL_FreeCursor(previous);
     }
 
 }

@@ -3,8 +3,9 @@
 
 #include <map>
 #include <string>
+#include <string_view>
 
-#include <SDL_types.h>
+#include <SDL_stdinc.h>
 
 struct SDL_Cursor;
 struct SDL_Surface;
@@ -39,6 +40,7 @@ namespace SDLUtil
         void _putPixel(SDL_Surface* surface, int x, int y, Uint32 pixel);
 
         void _setGUICursor(std::string_view name);
+        void storeCursor(std::string_view name, SDL_Cursor* cursor);
 
         typedef std::map<std::string, SDL_Cursor*, std::less<>> CursorMap;
         CursorMap mCursorMap;

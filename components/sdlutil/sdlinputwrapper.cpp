@@ -87,12 +87,18 @@ namespace SDLUtil
             if (evt.type > SDL_SYSWMEVENT && evt.type < SDL_KEYDOWN)
                 continue;
 #endif
+            if (mInputObserver && evt.type != SDL_MOUSEMOTION && evt.type != SDL_WINDOWEVENT)
+                mInputObserver(evt);
+
             switch (evt.type)
             {
                 case SDL_MOUSEMOTION:
                     // Ignore this if it happened due to a warp
                     if (!_handleWarpMotion(evt.motion))
                     {
+                        if (mInputObserver && (!mWantRelative || mWindowHasFocus))
+                            mInputObserver(evt);
+
                         // If in relative mode, don't trigger events unless window has focus
                         if (!mWantRelative || mWindowHasFocus)
                             mMouseListener->mouseMoved(_packageMouseMotion(evt));
@@ -138,6 +144,9 @@ namespace SDLUtil
 
                     break;
                 case SDL_TEXTEDITING:
+                    break;
+                case SDL_TEXTEDITING_EXT:
+                    SDL_free(evt.editExt.text);
                     break;
                 case SDL_TEXTINPUT:
                     mKeyboardListener->textInput(evt.text);
@@ -242,6 +251,9 @@ namespace SDLUtil
 
     void InputWrapper::handleWindowEvent(const SDL_Event& evt)
     {
+        if (mInputObserver)
+            mInputObserver(evt);
+
         switch (evt.window.event)
         {
             case SDL_WINDOWEVENT_ENTER:
