@@ -10,10 +10,13 @@ namespace LuaUtil
 
 namespace LuaV2
 {
+    class NetworkService;
+
     class Bindings
     {
     public:
-        static void registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua, bool menu);
+        static void registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua,
+            bool menu, NetworkService& network);
 
     private:
         template <bool Menu>

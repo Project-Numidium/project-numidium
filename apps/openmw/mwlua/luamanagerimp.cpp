@@ -189,7 +189,7 @@ namespace MWLua
                 mGlobalScripts.addPackage(name, *package);
             for (const auto& [name, package] : initMenuPackages(menuContext))
                 mMenuScripts.addPackage(name, *package);
-            LuaV2::Bindings::registerGlobal(mLuaV2Ui, mMenuScripts, lua, true);
+            LuaV2::Bindings::registerGlobal(mLuaV2Ui, mMenuScripts, lua, true, mNetwork);
 
             mLocalPackages = initLocalPackages(localContext);
 
@@ -364,16 +364,19 @@ namespace MWLua
         mLua.protectedStackCall([&](lua_State*) { synchronizedUpdateUnsafe(); });
     }
 
-    void LuaManager::renderLuaV2Ui(float dt)
+    void LuaManager::updateLuaV2(float dt)
     {
         const bool mainMenu = MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_MainMenu);
         try
         {
-            mLua.protectedStackCall([&](lua_State* lua) { mLuaV2Ui.preRender(lua, dt, mainMenu); });
+            mLua.protectedStackCall([&](lua_State* lua) {
+                mNetwork.update(lua);
+                mLuaV2Ui.preRender(lua, dt, mainMenu);
+            });
         }
         catch (const std::exception& e)
         {
-            Log(Debug::Error) << "Lua API v2 UI update: " << e.what();
+            Log(Debug::Error) << "Lua API v2 update: " << e.what();
         }
     }
 
@@ -893,7 +896,7 @@ namespace MWLua
             scripts->setAutoStartConf(mConfiguration.getPlayerConf());
             for (const auto& [name, package] : mPlayerPackages)
                 scripts->addPackage(name, *package);
-            LuaV2::Bindings::registerGlobal(mLuaV2Ui, *scripts, mLua.unsafeState(), false);
+            LuaV2::Bindings::registerGlobal(mLuaV2Ui, *scripts, mLua.unsafeState(), false, mNetwork);
         }
         else
         {

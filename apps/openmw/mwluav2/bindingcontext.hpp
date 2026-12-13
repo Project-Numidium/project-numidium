@@ -39,6 +39,9 @@ namespace LuaV2
         std::map<std::size_t, SettingWatch> mSettingWatches;
         std::shared_ptr<Signal> mPreRender = std::make_shared<Signal>();
         std::shared_ptr<Signal> mStateChanged;
+        std::shared_ptr<Signal> mConnected;
+        std::shared_ptr<Signal> mConnectionFailed;
+        std::shared_ptr<Signal> mDisconnected;
         std::shared_ptr<Signal> mOptionsRequested;
         std::shared_ptr<Signal> mLoadRequested;
         std::shared_ptr<Signal> mSaveRequested;

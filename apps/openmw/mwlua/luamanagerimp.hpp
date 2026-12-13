@@ -12,6 +12,7 @@
 #include <components/lua_ui/resources.hpp>
 #include <components/misc/color.hpp>
 
+#include "../mwluav2/classes/services/networkservice.hpp"
 #include "../mwluav2/classes/ui.hpp"
 
 #include "../mwbase/luamanager.hpp"
@@ -51,7 +52,11 @@ namespace MWLua
         void initPreLoad();
         void contentFilesLoaded() override;
         void initPostLoad();
-        void renderLuaV2Ui(float dt);
+        void updateLuaV2(float dt);
+        void initializeNetwork(const Files::Collections& files, const std::vector<std::string>& content)
+        {
+            mNetwork.initialize(files, content);
+        }
         void requestOptions() override { mLuaV2Ui.requestOptions(); }
         void requestLoadMenu() override { mLuaV2Ui.requestLoadMenu(); }
         void requestSaveMenu() override { mLuaV2Ui.requestSaveMenu(); }
@@ -221,6 +226,7 @@ namespace MWLua
         LuaUtil::ScriptsConfiguration mConfiguration;
         LuaUtil::LuaState mLua;
         LuaV2::UiRuntime mLuaV2Ui;
+        LuaV2::NetworkService mNetwork;
         LuaUi::ResourceManager mUiResourceManager;
         Packages mLocalPackages;
         Packages mPlayerPackages;

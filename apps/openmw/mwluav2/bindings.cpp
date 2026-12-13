@@ -9,6 +9,7 @@
 #include "classes/services/inputactionservice.hpp"
 #include "classes/services/l10nservice.hpp"
 #include "classes/services/menuservice.hpp"
+#include "classes/services/networkservice.hpp"
 #include "classes/services/renderservice.hpp"
 #include "classes/services/runservice.hpp"
 #include "classes/services/saveservice.hpp"
@@ -51,6 +52,8 @@ namespace LuaV2
         if constexpr (Menu)
         {
             registerMenuService(lua, screen);
+            auto& network = *static_cast<NetworkService*>(lua_touserdata(lua, lua_upvalueindex(2)));
+            network.registerService(lua, screen);
             registerSaveService(lua, screen);
             registerScriptSettingsService(lua);
         }
@@ -64,7 +67,8 @@ namespace LuaV2
         return 1;
     }
 
-    void Bindings::registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua, bool menu)
+    void Bindings::registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua,
+        bool menu, NetworkService& network)
     {
         StackGuard guard(lua);
         if (menu)
@@ -76,7 +80,10 @@ namespace LuaV2
         }
         lua_pushlightuserdata(lua, &runtime);
         if (menu)
-            pushFunction<initialize<true>>(lua, 1);
+        {
+            lua_pushlightuserdata(lua, &network);
+            pushFunction<initialize<true>>(lua, 2);
+        }
         else
             pushFunction<initialize<false>>(lua, 1);
         scripts.addV2Global("OpenMW", RegistryRef(lua, -1));
