@@ -1,10 +1,12 @@
 # Headless multiplayer batches
 
+See [Multiplayer identities and saves](multiplayer-persistence.md) for protocol v5, character identity and the persistence plan.
+
 ## 1. Transport and process lifecycle
 
 Enable `BUILD_OPENMW_SERVER` in CMake and provide a GameNetworkingSockets 1.6.1 or newer package. The server uses a separate target in the existing solution and links the network library without the game executable or renderer. The transport initializes once per process. The server listener and its connection state have their own lifetime. The front end pumps both from one thread.
 
-The transport exchanges a versioned hello and welcome over the loopback interface. The server limits pending connections and expires incomplete handshakes. Direct Internet connections need server identity verification and a player admission policy.
+The client sends a versioned hello over loopback. A world server responds with a private player assignment. A port-only server responds with a welcome. The server limits pending connections and expires incomplete handshakes. Direct Internet connections need server identity verification and a player admission policy.
 
 For the current Windows checkout, the separate release-only vcpkg prefix uses GameNetworkingSockets 1.6.1 with the `core` feature. The registry revision is `13e97b5495758e7e98b080b21bfd6a549c76a8e3`. The local port overlay passes `-DProtobuf_USE_STATIC_LIBS=ON` so the transport links to the static Protobuf package. This leaves the client dependency tree in its existing location. [GameNetworkingSockets Windows build instructions](https://github.com/ValveSoftware/GameNetworkingSockets/blob/v1.6.1/BUILDING_WINDOWS_MANUAL.md)
 
@@ -48,11 +50,11 @@ The headless door loader now uses the existing TES3 readers and master resolutio
 
 Add one ESM4-family door test, then validate other game variants individually. Oblivion and Skyrim share the TES4 container signature. Header, master, and game-format information determines how their cells, placed references, and door records are interpreted. The current TES3 slice uses the full resolved 32-bit reference as its door ID. Future world sessions can map content references to opaque session entity IDs.
 
-Menu hosting can later start the same server session and attach a local client over the transport. Client and server will need independent world and Luau state when they share a process. The existing process-wide engine environment is a dependency to remove from the server path as world services are extracted.
+NetworkService can start the same server from OpenMW and attach a local client over loopback. The Multiplayer menu is still pending. Client and server will need independent world and Luau state when they share a process. The existing process-wide engine environment is a dependency to remove from the server path as world services are extracted.
 
 ### Ordered content and admission
 
-The headless executable accepts `--config server.cfg` with OpenMW-style repeated `data=` and `content=` entries. Relative data paths are relative to the config file. With no data entries, the server searches beside the config file. Later data directories have lookup priority. Content entries load in their listed order, and masters must precede dependents. A future menu host can pass the active launcher profile's resolved selection to the same startup code.
+The headless executable accepts `--config server.cfg` with OpenMW-style repeated `data=` and `content=` entries. Relative data paths are relative to the config file. With no data entries, the server searches beside the config file. Later data directories have lookup priority. Content entries load in their listed order, and masters must precede dependents. An embedded host uses the active launcher's ordered content, except for the implicit builtin.omwscripts.
 
 ```ini
 data="C:/Steam/steamapps/common/Morrowind/Data Files"
@@ -73,7 +75,7 @@ The existing RelWithDebInfo build passed for the client and server. The network 
 
 ### Authoritative player movement
 
-Protocol v4 assigns an actor ID to each admitted world connection. The server sends existing actors on join and broadcasts spawn, movement, and removal. A client sends a sequence number and bounded direction axes. The server identifies the actor from the connection and consumes at most one input per 50 ms tick. It ignores stale sequences and broadcasts the resulting position and applied sequence. Each input requests one step, so lost or absent input leaves the actor stopped.
+Protocol v4 introduced runtime actor IDs. Protocol v5 pairs the actor with a server-assigned character and world during admission. The server sends existing actors on join and broadcasts spawn, movement, and removal. A client sends a sequence number and bounded direction axes. The server identifies the actor from the connection and consumes at most one input per 50 ms tick. It ignores stale sequences and broadcasts the resulting position and applied sequence. Each input requests one step, so lost or absent input leaves the actor stopped.
 
 Positions are integer X/Y coordinates in the headless world slice, starting at the session origin. The server limits speed, normalizes diagonal step length, and bounds coordinates. Collision, height, and presentation will need the game world's movement services. [Actor types](../components/network/actor.hpp) · [Actor messages](../components/network/actorprotocol.hpp)
 
