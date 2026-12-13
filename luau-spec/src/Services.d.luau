@@ -1,5 +1,6 @@
 export type Services = {
     MenuService: MenuService,
+    NetworkService: NetworkService?,
     RunService: RunService,
     ContentService: ContentService,
     VFSService: VFSService,

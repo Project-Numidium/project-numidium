@@ -4527,6 +4527,173 @@
       }
     },
     {
+      "name": "NetworkService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "Host",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 5
+          },
+          "description": "Start a local server with the game's ordered content and connect this client to it.\nThe current world loader requires a TES3 interior with an eligible swinging door.",
+          "parameters": [
+            {
+              "name": "port",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "cell",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "Join",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 7
+          },
+          "description": "Connect to a matching server on localhost or 127.0.0.1.",
+          "parameters": [
+            {
+              "name": "address",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "port",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "Disconnect",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 9
+          },
+          "description": "Cancel a pending connection or disconnect and stop any embedded server.",
+          "parameters": [],
+          "returns": []
+        },
+        {
+          "name": "IsConnecting",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 10
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "IsConnected",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 11
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "IsHosting",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 12
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [
+        {
+          "name": "Connected",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 14
+          },
+          "description": "Fired once the server accepts the version and content fingerprint.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": []
+          }
+        },
+        {
+          "name": "ConnectionFailed",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 16
+          },
+          "description": "Fired when preparation or admission fails.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Disconnected",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 18
+          },
+          "description": "Fired after a requested disconnect, cancellation, or loss of the connection.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            ]
+          }
+        }
+      ],
+      "source": {
+        "file": "src/classes/services/NetworkService.d.luau",
+        "line": 2
+      },
+      "description": "Available to menu scripts in builds with networking enabled."
+    },
+    {
       "name": "RenderService",
       "kind": "Service",
       "exported": true,
@@ -8300,10 +8467,24 @@
           }
         },
         {
-          "name": "RunService",
+          "name": "NetworkService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 3
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "NetworkService"
+            }
+          }
+        },
+        {
+          "name": "RunService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 4
           },
           "type": {
             "kind": "Reference",
@@ -8314,7 +8495,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 4
+            "line": 5
           },
           "type": {
             "kind": "Reference",
@@ -8325,7 +8506,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 5
+            "line": 6
           },
           "type": {
             "kind": "Reference",
@@ -8336,7 +8517,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 6
+            "line": 7
           },
           "type": {
             "kind": "Reference",
@@ -8347,7 +8528,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 7
+            "line": 8
           },
           "type": {
             "kind": "Reference",
@@ -8358,7 +8539,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 8
+            "line": 9
           },
           "type": {
             "kind": "Reference",
@@ -8369,7 +8550,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 9
+            "line": 10
           },
           "type": {
             "kind": "Reference",
@@ -8380,7 +8561,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 10
+            "line": 11
           },
           "type": {
             "kind": "Reference",
@@ -8391,7 +8572,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 11
+            "line": 12
           },
           "type": {
             "kind": "Reference",
@@ -8402,7 +8583,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 12
+            "line": 13
           },
           "type": {
             "kind": "Reference",
@@ -8413,7 +8594,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 13
+            "line": 14
           },
           "type": {
             "kind": "Reference",
@@ -8424,7 +8605,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 14
+            "line": 15
           },
           "type": {
             "kind": "Reference",
@@ -8435,7 +8616,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 15
+            "line": 16
           },
           "type": {
             "kind": "Reference",
@@ -8446,7 +8627,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 16
+            "line": 17
           },
           "type": {
             "kind": "Reference",
