@@ -36,8 +36,7 @@ CMakeLists.txt.user*
 /.vscode/*
 !/.vscode/settings.json
 !/.vscode/extensions.json
-!/.vscode/openmw-nox.d.luau
-!/.vscode/nox-require.luau
+!/.vscode/omw-v2-require.luau
 
 ## resources
 resources
