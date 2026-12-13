@@ -55,7 +55,9 @@ namespace Network
         return value;
     }
 
-    constexpr auto makeHello(ContentFingerprint fingerprint)
+    using Hello = std::array<std::uint8_t, headerSize + ContentFingerprint{}.size()>;
+
+    constexpr Hello makeHello(ContentFingerprint fingerprint)
     {
         auto packet = makePacket<headerSize + ContentFingerprint{}.size()>(MessageType::Hello);
         std::ranges::copy(fingerprint, packet.begin() + headerSize);

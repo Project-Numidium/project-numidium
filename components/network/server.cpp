@@ -102,6 +102,9 @@ namespace Network
         ~Impl()
         {
             sListeners.erase(mListen);
+            // Closing the listener alone leaves remote clients waiting for a timeout.
+            for (const auto& peer : mPeers)
+                mSockets.CloseConnection(peer.first, 0, "Server stopped", false);
             closeListener();
         }
 
@@ -309,6 +312,7 @@ namespace Network
         HSteamListenSocket mListen = k_HSteamListenSocket_Invalid;
         HSteamNetPollGroup mPollGroup = k_HSteamNetPollGroup_Invalid;
         std::uint16_t mPort = 0;
+        Clock::time_point mNextTick = Clock::now();
         std::unordered_map<HSteamNetConnection, Peer> mPeers;
         std::vector<std::pair<HSteamNetConnection, DoorActivation>> mActivations;
         std::vector<ActorId> mRemovedActors;
@@ -330,10 +334,10 @@ namespace Network
     void Server::poll()
     {
         mImpl->poll();
-    }
-
-    void Server::tick()
-    {
-        mImpl->tick();
+        if (const auto now = Clock::now(); now >= mImpl->mNextTick)
+        {
+            mImpl->tick();
+            mImpl->mNextTick = now + std::chrono::milliseconds(50);
+        }
     }
 }

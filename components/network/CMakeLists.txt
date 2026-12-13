@@ -1,12 +1,18 @@
 add_library(openmw-network STATIC
     actor.hpp
     actorprotocol.hpp
+    client.cpp
+    client.hpp
+    content.cpp
+    content.hpp
     door.hpp
     doorprotocol.hpp
     protocol.hpp
     server.cpp
     server.hpp
+    session.cpp
+    session.hpp
     worldsession.cpp
     worldsession.hpp
 )
-target_link_libraries(openmw-network PRIVATE ${OPENMW_NETWORK_BACKEND})
+target_link_libraries(openmw-network PRIVATE components OpenSSL::Crypto ${OPENMW_NETWORK_BACKEND})

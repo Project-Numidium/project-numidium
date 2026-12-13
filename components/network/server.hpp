@@ -32,8 +32,8 @@ namespace Network
         Server& operator=(const Server&) = delete;
 
         std::uint16_t port() const;
+        // Process requests and advance the world at most once every 50 ms.
         void poll();
-        void tick();
 
     private:
         struct Impl;
