@@ -1,153 +1,169 @@
-local ui = OpenMW.UI
-local theme = ui.Morrowind
-local services = OpenMW.Services
-local saves = services.SaveService
-local menu = services.MenuService
-local text = services.L10NService.GetContext('OMWEngine')
-local interface = services.L10NService.GetContext('Interface')
-local title = services.L10NService.GetContext('LuaV2Title')
-local layout = ui.LayoutVector.new
-local enum = OpenMW.Enum
-local panes = require('scripts.omw-v2.ui.save_games.panes')
-local controls = require('scripts.omw-v2.ui.save_games.controls')
+local UI = OpenMW.UI
+local MorrowindUI = UI.Morrowind
+local Services = OpenMW.Services
+local SaveService = Services.SaveService
+local MenuService = Services.MenuService
+local LocalizeEngine = Services.L10NService.GetContext('OMWEngine')
+local LocalizeInterface = Services.L10NService.GetContext('Interface')
+local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
+local LayoutVector = UI.LayoutVector
+local Enum = OpenMW.Enum
+local Signal = require('scripts.omw-v2.signal')
+local SaveList = require('scripts.omw-v2.ui.save_games.list')
+local SavePreview = require('scripts.omw-v2.ui.save_games.preview')
+local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
 
-local function new(parent, onClose)
-    local window = theme.TitledWindow.new(title('SaveGame'), {
+local SaveDialog = {}
+SaveDialog.__index = SaveDialog
+
+function SaveDialog.new()
+    local self = setmetatable({}, SaveDialog)
+    self.Closed = Signal.new()
+    self.Window = MorrowindUI.TitledWindow.new(LocalizeMenu('SaveGame'), {
         InitialWidth = 680, InitialHeight = 470, MinimumWidth = 500, MinimumHeight = 365, ViewportMargin = 12,
     })
-    local root = window.Root
-    root.Name = 'SaveGameDialog'
-    root.ZIndex = 4
-    root.Parent = parent
-    local content = root:FindFirstDescendantByName('InnerContent')
-    local header, body, footer = panes.newLayout(content)
-    local setPreview = panes.newPreview(body)
-    local modal = controls.confirmation(window, content)
-    local newSave = controls.button('NewSave', title('NewSave'), 124, header)
-    newSave.Root.GridJustifySelf = enum.Alignment.Start
+    self.Root = self.Window.Root
+    self.Root.Name = 'SaveGameDialog'
+    self.Root.ZIndex = 4
+    local Content = self.Root:FindFirstDescendantByName('InnerContent')
+    local Header, Body, Footer = DialogControls.CreateLayout(Content)
 
-    local caption = theme.Label.new(footer, title('SaveName'), layout(0, 0, 0, 24), nil, 'SaveNameLabel')
-    caption.FitWidthToContent = true
-    caption.TextAlignV = enum.Alignment.Center
-    local name = ui.TextBox.new()
-    name.Name = 'SaveName'
-    name.Size = layout(0, 0, 0, 24)
-    name.FlexGrow = 1
-    name.Parent = footer
+    local Preview = SavePreview.new()
+    Preview.Root.GridColumn = 2
+    Preview.Root.Parent = Body
 
-    local function footerButton(name, caption)
-        local button = theme.Button.new({FitWidthToContent = true})
-        button.Root.Name = name
-        button.Root.Size = layout(0, 0, 0, 24)
-        button.Label.Text = caption
-        button.Root.Parent = footer
-        return button
-    end
-    local submit = footerButton('SubmitSave', title('Save'))
-    local cancel = footerButton('CancelSave', interface('Cancel'))
+    self.Modal = DialogControls.CreateConfirmation(self.Window, Content)
+    local NewSave = DialogControls.CreateButton(Header, 'NewSave', LocalizeMenu('NewSave'), 124)
+    NewSave.Root.GridJustifySelf = Enum.Alignment.Start
 
-    local list
-    local pending, closed = false, false
+    local Caption = MorrowindUI.Label.new()
+    Caption.Name = 'SaveNameLabel'
+    Caption.Text = LocalizeMenu('SaveName')
+    Caption.Size = LayoutVector.new(0, 0, 0, 24)
+    Caption.Parent = Footer
+    Caption.FitWidthToContent = true
+    Caption.TextAlignV = Enum.Alignment.Center
+    self.SaveName = UI.TextBox.new()
+    self.SaveName.Name = 'SaveName'
+    self.SaveName.Size = LayoutVector.new(0, 0, 0, 24)
+    self.SaveName.FlexGrow = 1
+    self.SaveName.Parent = Footer
 
-    local function startNewSave()
-        local suggestedName = saves:GetSuggestedName()
-        name.Text = suggestedName or ''
-        if suggestedName then submit.Root:Focus() else name:Focus() end
-    end
+    self.Submit = DialogControls.CreateButton(Footer, 'SubmitSave', LocalizeMenu('Save'))
+    self.Cancel = DialogControls.CreateButton(Footer, 'CancelSave', LocalizeInterface('Cancel'))
 
-    local function close()
-        if closed or pending then return end
-        closed = true
-        menu.SetMenuOverlayOpen(false)
-        root:Destroy()
-        if onClose then onClose() end
-    end
+    self.List = SaveList.new()
+    self.IsSaving, self.IsClosed = false, false
 
-    local function refresh()
-        local character = saves:GetCurrentCharacter()
-        list.SetSlots(if character then saves:GetSaves(character) else {})
-    end
-
-    local function errorMessage(reason)
-        local context = if reason == 'EmptySaveNameError' or reason == 'SaveGameDenied' then text else title
-        modal.Open(context(reason), nil, name)
-    end
-
-    local function submitSave()
-        if pending or modal.IsOpen() then return end
-        local description = name.Text
-        if not description:find('%S') then
-            errorMessage('EmptySaveNameError')
-            return
-        end
-        local slot = list.GetSelected()
-        local function request()
-            local operation, reason
-            if slot then
-                operation, reason = saves:OverwriteSave(slot.Handle, description)
-            else
-                operation, reason = saves:CreateSave(description)
-            end
-            if not operation then
-                if reason == 'SaveNotFound' then
-                    refresh()
-                    name.Text = description
-                end
-                errorMessage(reason)
-                return
-            end
-            pending = true
-            window.CancelDrag()
-            root.Visible = false
-            operation.Completed:Connect(function(result)
-                pending = false
-                if result == 'Saved' then
-                    close()
-                    return
-                end
-                root.Visible = true
-                if result == 'SaveNotFound' then
-                    refresh()
-                    name.Text = description
-                end
-                errorMessage(result)
-            end, root)
-        end
-        if slot then
-            modal.Open(text('OverwriteGameConfirmation'), request, name)
-        else
-            request()
-        end
-    end
-
-    list = panes.newList(body, {
-        OnAccept = submitSave,
-        OnSelect = function(slot)
-            setPreview(slot, slot and slot.Metadata.PlayerName)
-            name.Text = if slot then slot.Description else ''
-            submit.Label.Text = if slot then title('OverwriteSave') else title('Save')
-        end,
-    })
-    newSave.Activated:Connect(function()
-        list.Select(nil)
-        startNewSave()
+    self.List.Root.Parent = Body
+    self.List.Accepted:Connect(function() self:SubmitSave() end)
+    self.List.SelectionChanged:Connect(function(Slot)
+        Preview:ShowSlot(Slot, Slot and Slot.Metadata.PlayerName)
+        self.SaveName.Text = if Slot then Slot.Description else ''
+        self.Submit.Label.Text = if Slot then LocalizeMenu('OverwriteSave') else LocalizeMenu('Save')
     end)
-    cancel.Activated:Connect(close)
-    submit.Activated:Connect(submitSave)
-    name.KeyDown:Connect(function(event)
-        if event.ScanCodeName == 'Return' or event.ScanCodeName == 'Keypad Enter' then submitSave() end
+    NewSave.Activated:Connect(function()
+        self.List.Select(nil)
+        self:StartNewSave()
+    end)
+    self.Cancel.Activated:Connect(function() return self:Close() end)
+    self.Submit.Activated:Connect(function() self:SubmitSave() end)
+    self.SaveName.KeyDown:Connect(function(Event)
+        if Event.ScanCodeName == 'Return' or Event.ScanCodeName == 'Keypad Enter' then self:SubmitSave() end
     end)
 
-    window.FitViewport()
-    refresh()
-    menu.SetMenuOverlayOpen(true)
-    startNewSave()
     return table.freeze({
-        Close = close,
+        Root = self.Root,
+        Closed = self.Closed.Event,
+        Open = function() self:Open() end,
+        Close = function() return self:Close() end,
         Back = function()
-            if not pending and not modal.Close() then close() end
+            if not self.IsSaving and not self.Modal.Close() then self:Close() end
         end,
     })
 end
 
-return table.freeze({new = new})
+function SaveDialog:StartNewSave()
+    local SuggestedName = SaveService:GetSuggestedName()
+    self.SaveName.Text = SuggestedName or ''
+    if SuggestedName then self.Submit.Root:Focus() else self.SaveName:Focus() end
+end
+
+function SaveDialog:Close()
+    if self.IsClosed or self.IsSaving then return end
+    self.IsClosed = true
+    MenuService.SetMenuOverlayOpen(false)
+    self.Root:Destroy()
+    self.Closed:Fire()
+end
+
+function SaveDialog:RefreshSaves()
+    local Character = SaveService:GetCurrentCharacter()
+    self.List.SetSlots(if Character then SaveService:GetSaves(Character) else {})
+end
+
+function SaveDialog:ShowError(Reason)
+    local Context = if Reason == 'EmptySaveNameError' or Reason == 'SaveGameDenied' then LocalizeEngine else LocalizeMenu
+    self.Modal.Open(Context(Reason), nil, self.SaveName)
+end
+
+function SaveDialog:OnSaveCompleted(Result, Description)
+    self.IsSaving = false
+    if Result == 'Saved' then
+        self:Close()
+        return
+    end
+    self.Root.Visible = true
+    if Result == 'SaveNotFound' then
+        self:RefreshSaves()
+        self.SaveName.Text = Description
+    end
+    self:ShowError(Result)
+end
+
+function SaveDialog:RequestSave(Slot, Description)
+    local Operation, Reason
+    if Slot then
+        Operation, Reason = SaveService:OverwriteSave(Slot.Handle, Description)
+    else
+        Operation, Reason = SaveService:CreateSave(Description)
+    end
+    if not Operation then
+        if Reason == 'SaveNotFound' then
+            self:RefreshSaves()
+            self.SaveName.Text = Description
+        end
+        self:ShowError(Reason)
+        return
+    end
+    self.IsSaving = true
+    self.Window.CancelDrag()
+    self.Root.Visible = false
+    Operation.Completed:Connect(function(Result)
+        self:OnSaveCompleted(Result, Description)
+    end, self.Root)
+end
+
+function SaveDialog:SubmitSave()
+    if self.IsSaving or self.Modal.IsOpen() then return end
+    local Description = self.SaveName.Text
+    if not Description:find('%S') then
+        self:ShowError('EmptySaveNameError')
+        return
+    end
+    local Slot = self.List.GetSelected()
+    if Slot then
+        self.Modal.Open(LocalizeEngine('OverwriteGameConfirmation'), function() self:RequestSave(Slot, Description) end, self.SaveName)
+    else
+        self:RequestSave(Slot, Description)
+    end
+end
+
+function SaveDialog:Open()
+    self.Window.FitViewport()
+    self:RefreshSaves()
+    MenuService.SetMenuOverlayOpen(true)
+    self:StartNewSave()
+end
+
+return table.freeze({new = SaveDialog.new})

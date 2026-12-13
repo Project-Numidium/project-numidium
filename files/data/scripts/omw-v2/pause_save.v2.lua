@@ -1,26 +1,29 @@
-local services = OpenMW.Services
-local menu = services.MenuService
-local input = services.UserInputService
-local dialog
+local Services = OpenMW.Services
+local MenuService = Services.MenuService
+local UserInputService = Services.UserInputService
+local Dialog
 
-local function pauseMenuVisible()
-    return menu.IsMainMenuVisible() and not menu.IsTitleVisible()
+local function IsPauseMenuVisible()
+    return MenuService.IsMainMenuVisible() and not MenuService.IsTitleVisible()
 end
 
-menu.SaveRequested:Connect(function()
-    if dialog or not pauseMenuVisible() or not services.SaveService:CanSave() then return end
-    dialog = require('scripts.omw-v2.ui.save_game.dialog').new(OpenMW.UI.Root, function() dialog = nil end)
+MenuService.SaveRequested:Connect(function()
+    if Dialog or not IsPauseMenuVisible() or not Services.SaveService:CanSave() then return end
+    Dialog = require('scripts.omw-v2.ui.save_game.dialog').new()
+    Dialog.Root.Parent = OpenMW.UI.Root
+    Dialog.Closed:Connect(function() Dialog = nil end)
+    Dialog.Open()
 end)
 
-input.KeyDown:Connect(function(event)
-    if event.ScanCodeName == 'Escape' and dialog and pauseMenuVisible() then dialog.Back() end
+UserInputService.KeyDown:Connect(function(Event)
+    if Event.ScanCodeName == 'Escape' and Dialog and IsPauseMenuVisible() then Dialog.Back() end
 end)
 
-input.GamepadButtonDown:Connect(function(event)
-    if not dialog or not pauseMenuVisible() then return end
-    if event.ButtonName == 'b' or event.ButtonName == 'start' then dialog.Back() end
+UserInputService.GamepadButtonDown:Connect(function(Event)
+    if not Dialog or not IsPauseMenuVisible() then return end
+    if Event.ButtonName == 'b' or Event.ButtonName == 'start' then Dialog.Back() end
 end)
 
-services.RunService.PreRender:Connect(function()
-    if dialog and not pauseMenuVisible() then dialog.Close() end
+Services.RunService.PreRender:Connect(function()
+    if Dialog and not IsPauseMenuVisible() then Dialog.Close() end
 end)

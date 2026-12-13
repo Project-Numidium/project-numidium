@@ -124,15 +124,35 @@ set(BUILTIN_DATA_FILES
     openmw_aux/ui.lua
 
     builtin.omwscripts
-    scripts/omw-v2/startup.v2.lua
-    scripts/omw-v2/pause_options.v2.lua
     scripts/omw-v2/pause_load.v2.lua
+    scripts/omw-v2/pause_options.v2.lua
     scripts/omw-v2/pause_save.v2.lua
-    scripts/omw-v2/ui/button.lua
-    scripts/omw-v2/ui/dropdown.lua
+    scripts/omw-v2/signal.lua
+    scripts/omw-v2/startup.v2.lua
+    scripts/omw-v2/ui/components/button.lua
+    scripts/omw-v2/ui/components/text.lua
+    scripts/omw-v2/ui/components/text_button.lua
     scripts/omw-v2/ui/layout.lua
     scripts/omw-v2/ui/load_game/dialog.lua
     scripts/omw-v2/ui/morrowind.lua
+    scripts/omw-v2/ui/morrowind/border.lua
+    scripts/omw-v2/ui/morrowind/box.lua
+    scripts/omw-v2/ui/morrowind/button.lua
+    scripts/omw-v2/ui/morrowind/cursors.lua
+    scripts/omw-v2/ui/morrowind/dropdown.lua
+    scripts/omw-v2/ui/morrowind/dropdown_button.lua
+    scripts/omw-v2/ui/morrowind/image.lua
+    scripts/omw-v2/ui/morrowind/label.lua
+    scripts/omw-v2/ui/morrowind/list_item.lua
+    scripts/omw-v2/ui/morrowind/message_modal.lua
+    scripts/omw-v2/ui/morrowind/panel.lua
+    scripts/omw-v2/ui/morrowind/scroll_bar.lua
+    scripts/omw-v2/ui/morrowind/scroll_panel.lua
+    scripts/omw-v2/ui/morrowind/slider.lua
+    scripts/omw-v2/ui/morrowind/textures.lua
+    scripts/omw-v2/ui/morrowind/themed_text_button.lua
+    scripts/omw-v2/ui/morrowind/titled_window.lua
+    scripts/omw-v2/ui/morrowind/window_drag.lua
     scripts/omw-v2/ui/options/audio_settings.lua
     scripts/omw-v2/ui/options/controls_settings.lua
     scripts/omw-v2/ui/options/language_settings.lua
@@ -142,10 +162,8 @@ set(BUILTIN_DATA_FILES
     scripts/omw-v2/ui/options/video_settings.lua
     scripts/omw-v2/ui/save_game/dialog.lua
     scripts/omw-v2/ui/save_games/controls.lua
-    scripts/omw-v2/ui/save_games/panes.lua
-    scripts/omw-v2/ui/scroll_panel.lua
-    scripts/omw-v2/ui/textures.lua
-    scripts/omw-v2/ui/window_drag.lua
+    scripts/omw-v2/ui/save_games/list.lua
+    scripts/omw-v2/ui/save_games/preview.lua
 
     scripts/omw/activationhandlers.lua
     scripts/omw/ai.lua

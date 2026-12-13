@@ -1,31 +1,37 @@
-local ui = OpenMW.UI
-local enum = OpenMW.Enum
-local size = ui.LayoutVector.new
-local fill = size(1, 0, 1, 0)
+local UI = OpenMW.UI
+local Enum = OpenMW.Enum
+local LayoutVector = UI.LayoutVector
+local Fill = LayoutVector.new(1, 0, 1, 0)
 
-local function flex(parent, direction, gap, padding)
-    local container = ui.Flex.new()
-    container.Size = fill
-    container.FlexDirection = direction
-    container.FlexAlignItems = enum.Alignment.Stretch
-    container.FlexGap = gap or 0
-    if padding then container.Padding = padding end
-    container.Parent = parent
-    return container
+local function CreateFlex(Parent, Direction, Gap, Padding)
+    local Container = UI.Flex.new()
+    Container.Size = Fill
+    Container.FlexDirection = Direction
+    Container.FlexAlignItems = Enum.Alignment.Stretch
+    Container.FlexGap = Gap or 0
+    if Padding then Container.Padding = Padding end
+    Container.Parent = Parent
+    return Container
 end
 
-local function grid(parent, columns, rows, padding)
-    local container = ui.Grid.new()
-    container.Size = fill
-    container.GridTemplateColumns = columns
-    container.GridTemplateRows = rows
-    if padding then container.Padding = padding end
-    container.Parent = parent
-    return container
+local function CreateGrid(Parent, Columns, Rows, Padding)
+    local Container = UI.Grid.new()
+    Container.Size = Fill
+    Container.GridTemplateColumns = Columns
+    Container.GridTemplateRows = Rows
+    if Padding then Container.Padding = Padding end
+    Container.Parent = Parent
+    return Container
+end
+
+local function CreateCell(Parent, Padding)
+    local Track = {UI.GridTrack.Fraction(1)}
+    return CreateGrid(Parent, Track, Track, Padding)
 end
 
 return table.freeze({
-    Row = function(parent, gap, padding) return flex(parent, enum.FlexDirection.Row, gap, padding) end,
-    Column = function(parent, gap, padding) return flex(parent, enum.FlexDirection.Column, gap, padding) end,
-    Grid = grid,
+    Cell = CreateCell,
+    Row = function(Parent, Gap, Padding) return CreateFlex(Parent, Enum.FlexDirection.Row, Gap, Padding) end,
+    Column = function(Parent, Gap, Padding) return CreateFlex(Parent, Enum.FlexDirection.Column, Gap, Padding) end,
+    Grid = CreateGrid,
 })

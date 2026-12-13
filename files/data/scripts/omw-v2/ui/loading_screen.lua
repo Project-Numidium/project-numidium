@@ -1,9 +1,6 @@
---- This file is used for the Morrowind loading screens and gets ran before 
--- other script contexts are loaded and ready so it is standalone. The OpenMW namespace is added as
--- a function parameter and not available in the global Luau scope. It runs in a different loaded library directory
--- so you can't require() scripts from here either.
+-- Runs before regular scripts load. The engine supplies OpenMW directly and require is unavailable.
 
-local panelBorder = {
+local PanelBorder = {
     Top = 'textures/menu_thick_border_top.dds',
     Bottom = 'textures/menu_thick_border_bottom.dds',
     Left = 'textures/menu_thick_border_left.dds',
@@ -14,7 +11,7 @@ local panelBorder = {
     BottomRight = 'textures/menu_thick_border_bottom_right_corner.dds',
 }
 
-local trackBorder = {
+local TrackBorder = {
     Top = 'textures/menu_thin_border_top.dds',
     Bottom = 'textures/menu_thin_border_bottom.dds',
     Left = 'textures/menu_thin_border_left.dds',
@@ -25,154 +22,166 @@ local trackBorder = {
     BottomRight = 'textures/menu_thin_border_bottom_right_corner.dds',
 }
 
-return function(OpenMW, splashPaths)
-    local ui = OpenMW.UI
-    local enum = OpenMW.Enum
-    local fonts = OpenMW.Services.FontService
-    local alignment = enum.Alignment
-    local size = ui.LayoutVector.new
-    local fraction, pixels = ui.GridTrack.Fraction, ui.GridTrack.Pixels
-    local fill = size(1, 0, 1, 0)
-    local stretchTracks = {fraction(1)}
-    local extensions = {tga = true, dds = true, ktx = true, png = true, bmp = true, jpeg = true, jpg = true}
-    local splashes = {}
-    for _, path in splashPaths do
-        if extensions[path:match('%.([^./]+)$')] then
-            table.insert(splashes, path)
+local LoadingScreen = {}
+LoadingScreen.__index = LoadingScreen
+
+function LoadingScreen.new(OpenMW, SplashPaths)
+    local self = setmetatable({}, LoadingScreen)
+    self.UI = OpenMW.UI
+    local Enum = OpenMW.Enum
+    self.FontService = OpenMW.Services.FontService
+    self.Alignment = Enum.Alignment
+    self.LayoutVector = self.UI.LayoutVector
+    self.GridTrack = self.UI.GridTrack
+    self.Fill = self.LayoutVector.new(1, 0, 1, 0)
+    local StretchTracks = {self.GridTrack.Fraction(1)}
+    local Extensions = {tga = true, dds = true, ktx = true, png = true, bmp = true, jpeg = true, jpg = true}
+    self.Splashes = {}
+    for _, Path in SplashPaths do
+        if Extensions[Path:match('%.([^./]+)$')] then
+            table.insert(self.Splashes, Path)
         end
     end
 
-    local function grid(parent, columns, rows, padding)
-        local item = ui.Grid.new()
-        item.Size = fill
-        item.GridTemplateColumns = columns
-        item.GridTemplateRows = rows
-        if padding then item.Padding = padding end
-        item.Parent = parent
-        return item
-    end
+    self:CreateImageLabel(self.UI.Root, 'black', 0)
+    self.Art = self:CreateGrid(self.UI.Root, StretchTracks, StretchTracks)
+    self.Art.ZIndex = 1
 
-    local function image(parent, source, zIndex)
-        local item = ui.ImageLabel.new()
-        item.Size = fill
-        item.Source = source
-        item.ZIndex = zIndex
-        item.Parent = parent
-        return item
-    end
+    self.Wallpaper = self:CreateImageLabel(self.Art, '', 0)
+    self.Wallpaper.GridJustifySelf, self.Wallpaper.GridAlignSelf = self.Alignment.Center, self.Alignment.Center
 
-    local function borderedGrid(parent, textures, thickness)
-        local tracks = {pixels(thickness), fraction(1), pixels(thickness)}
-        local frame = grid(parent, tracks, tracks)
-        local function piece(source, row, column, tileHorizontal, tileVertical)
-            local item = image(frame, source, 0)
-            item.GridRow, item.GridColumn = row, column
-            if tileHorizontal then item.TileHorizontal = true end
-            if tileVertical then item.TileVertical = true end
-        end
-        piece(textures.Top, 1, 2, true)
-        piece(textures.Bottom, 3, 2, true)
-        piece(textures.Left, 2, 1, false, true)
-        piece(textures.Right, 2, 3, false, true)
-        piece(textures.TopLeft, 1, 1)
-        piece(textures.TopRight, 1, 3)
-        piece(textures.BottomLeft, 3, 1)
-        piece(textures.BottomRight, 3, 3)
+    self.Scene = self:CreateImageLabel(self.UI.Root, '', 2)
 
-        local body = ui.Frame.new()
-        body.Size = fill
-        body.GridRow, body.GridColumn = 2, 2
-        body.Parent = frame
-        return frame, body
-    end
+    self.Overlay = self:CreateGrid(self.UI.Root, StretchTracks, StretchTracks, self.UI.Insets.new(0, 0, 0, 8))
+    self.Overlay.ZIndex = 3
 
-    image(ui.Root, 'black', 0)
-    local art = grid(ui.Root, stretchTracks, stretchTracks)
-    art.ZIndex = 1
+    local PanelBody
+    self.Panel, PanelBody = self:CreateBorderedGrid(self.Overlay, PanelBorder, 4)
+    self.Panel.GridJustifySelf = self.Alignment.Center
 
-    local wallpaper = image(art, '', 0)
-    wallpaper.GridJustifySelf, wallpaper.GridAlignSelf = alignment.Center, alignment.Center
+    self:CreateImageLabel(PanelBody, 'black', 0).Opacity = .86
 
-    local scene = image(ui.Root, '', 2)
+    local Fields = self:CreateGrid(PanelBody, StretchTracks,
+        {self.GridTrack.Pixels(18), self.GridTrack.Pixels(3), self.GridTrack.Pixels(6)},
+        self.UI.Insets.new(16, 5, 16, 0))
+    Fields.ZIndex = 1
 
-    local overlay = grid(ui.Root, stretchTracks, stretchTracks, ui.Insets.new(0, 0, 0, 8))
-    overlay.ZIndex = 3
+    self.Label = self.UI.TextLabel.new()
+    self.Label.TextAlignH, self.Label.TextAlignV = self.Alignment.Center, self.Alignment.Center
+    self.Label.TextColor = OpenMW.Colors:FromRGB(202, 165, 96)
+    self.Label.Parent = Fields
 
-    local panel, panelBody = borderedGrid(overlay, panelBorder, 4)
-    panel.GridJustifySelf = alignment.Center
+    local Track, Channel = self:CreateBorderedGrid(Fields, TrackBorder, 2)
+    Track.GridRow = 3
 
-    image(panelBody, 'black', 0).Opacity = .86
+    self.Progress = self:CreateImageLabel(Channel, 'white', 0)
+    self.Progress.ColorTint = OpenMW.Colors:FromRGB(0, 160, 163)
 
-    local fields = grid(panelBody, stretchTracks, {pixels(18), pixels(3), pixels(6)}, ui.Insets.new(16, 5, 16, 0))
-    fields.ZIndex = 1
-
-    local label = ui.TextLabel.new()
-    label.TextAlignH, label.TextAlignV = alignment.Center, alignment.Center
-    label.TextColor = OpenMW.Colors:FromRGB(202, 165, 96)
-    label.Parent = fields
-
-    local track, channel = borderedGrid(fields, trackBorder, 2)
-    track.GridRow = 3
-
-    local progress = image(channel, 'white', 0)
-    progress.ColorTint = OpenMW.Colors:FromRGB(0, 160, 163)
-
-    local wallpaperChangedAt
-    local lastWidth, lastHeight, lastStretch, lastText, lastCentered, lastProgress, lastScene
-    return function(text, value, elapsed, centered, stretch, capturedScene)
-        if text == nil then
-            wallpaperChangedAt = nil
-            return
-        end
-
-        local width, height = ui.GetViewportSize()
-        local resized = width ~= lastWidth or height ~= lastHeight
-        if capturedScene ~= lastScene then
-            lastScene = capturedScene
-            scene.Source = capturedScene
-        end
-        scene.Visible = capturedScene ~= nil
-        art.Visible = capturedScene == nil
-        if not capturedScene then
-            if wallpaperChangedAt == nil or elapsed - wallpaperChangedAt >= 5 then
-                wallpaperChangedAt = elapsed
-                wallpaper.Source = if #splashes > 0 then splashes[math.random(#splashes)]
-                    else 'textures/openmw_loading_logo.png'
-            end
-
-            if resized or stretch ~= lastStretch or elapsed == wallpaperChangedAt then
-                if #splashes == 0 then
-                    local logoSize = math.floor(math.min(width, height) / 4)
-                    wallpaper.Size = size(0, logoSize, 0, logoSize)
-                elseif stretch then
-                    wallpaper.Size = fill
-                else
-                    -- The original Morrowind splash textures use a 4:3 display rectangle.
-                    local fittedWidth = math.min(width, math.floor(height * 4 / 3))
-                    local fittedHeight = math.min(height, math.floor(width * 3 / 4))
-                    wallpaper.Size = size(0, fittedWidth, 0, fittedHeight)
-                end
-            end
-        end
-
-        if lastText ~= text or resized then
-            lastText = text
-            label.Text = text
-            local panelWidth = math.min(width, math.max(300, fonts:MeasureText(text).X + 40))
-            panel.Size = size(0, panelWidth, 0, 48)
-        end
-
-        if centered ~= lastCentered then
-            lastCentered = centered
-            overlay.Padding = ui.Insets.new(0, 0, 0, if centered then 0 else 8)
-            panel.GridAlignSelf = if centered then alignment.Center else alignment.End
-        end
-
-        if lastProgress ~= value then
-            lastProgress = value
-            progress.Size = size(value, 0, 1, 0)
-        end
-
-        lastWidth, lastHeight, lastStretch = width, height, stretch
+    return function(Text, Value, Elapsed, Centered, Stretch, CapturedScene)
+        self:Update(Text, Value, Elapsed, Centered, Stretch, CapturedScene)
     end
 end
+
+function LoadingScreen:CreateGrid(Parent, Columns, Rows, Padding)
+    local Item = self.UI.Grid.new()
+    Item.Size = self.Fill
+    Item.GridTemplateColumns = Columns
+    Item.GridTemplateRows = Rows
+    if Padding then Item.Padding = Padding end
+    Item.Parent = Parent
+    return Item
+end
+
+function LoadingScreen:CreateImageLabel(Parent, Source, ZIndex)
+    local Item = self.UI.ImageLabel.new()
+    Item.Size = self.Fill
+    Item.Source = Source
+    Item.ZIndex = ZIndex
+    Item.Parent = Parent
+    return Item
+end
+
+function LoadingScreen:CreateBorderSegment(Frame, Source, Row, Column, TileHorizontal, TileVertical)
+    local Item = self:CreateImageLabel(Frame, Source, 0)
+    Item.GridRow, Item.GridColumn = Row, Column
+    if TileHorizontal then Item.TileHorizontal = true end
+    if TileVertical then Item.TileVertical = true end
+end
+
+function LoadingScreen:CreateBorderedGrid(Parent, Textures, Thickness)
+    local Tracks = {self.GridTrack.Pixels(Thickness), self.GridTrack.Fraction(1), self.GridTrack.Pixels(Thickness)}
+    local Frame = self:CreateGrid(Parent, Tracks, Tracks)
+    self:CreateBorderSegment(Frame, Textures.Top, 1, 2, true)
+    self:CreateBorderSegment(Frame, Textures.Bottom, 3, 2, true)
+    self:CreateBorderSegment(Frame, Textures.Left, 2, 1, false, true)
+    self:CreateBorderSegment(Frame, Textures.Right, 2, 3, false, true)
+    self:CreateBorderSegment(Frame, Textures.TopLeft, 1, 1)
+    self:CreateBorderSegment(Frame, Textures.TopRight, 1, 3)
+    self:CreateBorderSegment(Frame, Textures.BottomLeft, 3, 1)
+    self:CreateBorderSegment(Frame, Textures.BottomRight, 3, 3)
+
+    local Body = self.UI.Frame.new()
+    Body.Size = self.Fill
+    Body.GridRow, Body.GridColumn = 2, 2
+    Body.Parent = Frame
+    return Frame, Body
+end
+
+function LoadingScreen:Update(Text, Value, Elapsed, Centered, Stretch, CapturedScene)
+    if Text == nil then
+        self.WallpaperChangedAt = nil
+        return
+    end
+
+    local Width, Height = self.UI.GetViewportSize()
+    local Resized = Width ~= self.LastWidth or Height ~= self.LastHeight
+    if CapturedScene ~= self.LastScene then
+        self.LastScene = CapturedScene
+        self.Scene.Source = CapturedScene
+    end
+    self.Scene.Visible = CapturedScene ~= nil
+    self.Art.Visible = CapturedScene == nil
+    if not CapturedScene then
+        if self.WallpaperChangedAt == nil or Elapsed - self.WallpaperChangedAt >= 5 then
+            self.WallpaperChangedAt = Elapsed
+            self.Wallpaper.Source = if #self.Splashes > 0 then self.Splashes[math.random(#self.Splashes)]
+                else 'textures/openmw_loading_logo.png'
+        end
+
+        if Resized or Stretch ~= self.LastStretch or Elapsed == self.WallpaperChangedAt then
+            if #self.Splashes == 0 then
+                local LogoSize = math.floor(math.min(Width, Height) / 4)
+                self.Wallpaper.Size = self.LayoutVector.new(0, LogoSize, 0, LogoSize)
+            elseif Stretch then
+                self.Wallpaper.Size = self.Fill
+            else
+                -- The original Morrowind splash textures use a 4:3 display rectangle.
+                local FittedWidth = math.min(Width, math.floor(Height * 4 / 3))
+                local FittedHeight = math.min(Height, math.floor(Width * 3 / 4))
+                self.Wallpaper.Size = self.LayoutVector.new(0, FittedWidth, 0, FittedHeight)
+            end
+        end
+    end
+
+    if self.LastText ~= Text or Resized then
+        self.LastText = Text
+        self.Label.Text = Text
+        local PanelWidth = math.min(Width, math.max(300, self.FontService:MeasureText(Text).X + 40))
+        self.Panel.Size = self.LayoutVector.new(0, PanelWidth, 0, 48)
+    end
+
+    if Centered ~= self.LastCentered then
+        self.LastCentered = Centered
+        self.Overlay.Padding = self.UI.Insets.new(0, 0, 0, if Centered then 0 else 8)
+        self.Panel.GridAlignSelf = if Centered then self.Alignment.Center else self.Alignment.End
+    end
+
+    if self.LastProgress ~= Value then
+        self.LastProgress = Value
+        self.Progress.Size = self.LayoutVector.new(Value, 0, 1, 0)
+    end
+
+    self.LastWidth, self.LastHeight, self.LastStretch = Width, Height, Stretch
+end
+
+return LoadingScreen.new

@@ -1,217 +1,242 @@
-local ui = OpenMW.UI
-local services = OpenMW.Services
-local fonts = services.FontService
-local settings = services.SettingsService
-local alignment = OpenMW.Enum.Alignment
-local theme = ui.Morrowind
-local layout = ui.LayoutVector.new
-local text = services.L10NService.GetContext('OMWEngine')
-local caption = services.L10NService.GetContext('LuaV2Title')
-local interface = services.L10NService.GetContext('Interface')
-local audio = require('scripts.omw-v2.ui.options.audio_settings')
-local preferences = require('scripts.omw-v2.ui.options.preferences_settings')
-local language = require('scripts.omw-v2.ui.options.language_settings')
-local video = require('scripts.omw-v2.ui.options.video_settings')
-local controls = require('scripts.omw-v2.ui.options.controls_settings')
-local scripts = require('scripts.omw-v2.ui.options.scripts_settings')
-local flow = require('scripts.omw-v2.ui.layout')
-local pixels, fraction = ui.GridTrack.Pixels, ui.GridTrack.Fraction
-local names = {'Preferences', 'Audio', 'Controls', 'Video', 'Scripts', 'Language'}
+local Text = require('scripts.omw-v2.ui.components.text')
+local Signal = require('scripts.omw-v2.signal')
 
-local function new(parent, onClose)
-    local window = theme.TitledWindow.new(caption('SettingsCaption'), {
+local UI = OpenMW.UI
+local Services = OpenMW.Services
+local FontService = Services.FontService
+local SettingsService = Services.SettingsService
+local Alignment = OpenMW.Enum.Alignment
+local MorrowindUI = UI.Morrowind
+local LayoutVector = UI.LayoutVector
+local LocalizeEngine = Services.L10NService.GetContext('OMWEngine')
+local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
+local LocalizeInterface = Services.L10NService.GetContext('Interface')
+local Audio = require('scripts.omw-v2.ui.options.audio_settings')
+local Preferences = require('scripts.omw-v2.ui.options.preferences_settings')
+local Language = require('scripts.omw-v2.ui.options.language_settings')
+local Video = require('scripts.omw-v2.ui.options.video_settings')
+local Controls = require('scripts.omw-v2.ui.options.controls_settings')
+local Scripts = require('scripts.omw-v2.ui.options.scripts_settings')
+local Layout = require('scripts.omw-v2.ui.layout')
+local GridTrack = UI.GridTrack
+local Names = {'Preferences', 'Audio', 'Controls', 'Video', 'Scripts', 'Language'}
+
+local SettingsShell = {}
+SettingsShell.__index = SettingsShell
+
+function SettingsShell.new()
+    local self = setmetatable({}, SettingsShell)
+    self.Closed = Signal.new()
+    self.Window = MorrowindUI.TitledWindow.new(LocalizeMenu('SettingsCaption'), {
         InitialWidth = 800, InitialHeight = 400, MinimumWidth = 640, MinimumHeight = 400, ViewportMargin = 12,
     })
-    local root = window.Root
-    root.Name = 'Settings'
-    root.Parent = parent
-    root.Visible = false
-    root.ZIndex = 4
-    local content = root:FindFirstDescendantByName('InnerContent')
+    self.Root = self.Window.Root
+    self.Root.Name = 'Settings'
+    self.Root.Visible = false
+    self.Root.ZIndex = 4
+    self.Content = self.Root:FindFirstDescendantByName('InnerContent')
 
-    local shell = flow.Grid(content, {fraction(1)},
-        {pixels(24), pixels(6), fraction(1), pixels(8), pixels(24)}, ui.Insets.new(4, 8, 4, 6))
-    local header = flow.Row(shell, 5)
-    header.Name = 'Tabs'
-    header.GridRow = 1
-    local tabs = {}
-    for _, name in names do
-        local tab = theme.Button.new({FitWidthToContent = true})
-        tab.Root.Name = name
-        tab.Label.Text = text(name)
-        tab.Root.Size = layout(0, 0, 0, 24)
-        tab.Root.Parent = header
-        tabs[name] = tab
+    local Shell = Layout.Grid(self.Content, {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(24), GridTrack.Pixels(6), GridTrack.Fraction(1), GridTrack.Pixels(8), GridTrack.Pixels(24)},
+            UI.Insets.new(4, 8, 4, 6))
+    local Header = Layout.Row(Shell, 5)
+    Header.Name = 'Tabs'
+    Header.GridRow = 1
+    self.Tabs = {}
+    for _, Name in Names do
+        local Tab = MorrowindUI.Button.new({FitWidthToContent = true})
+        Tab.Root.Name = Name
+        Tab.Label.Text = LocalizeEngine(Name)
+        Tab.Root.Size = LayoutVector.new(0, 0, 0, 24)
+        Tab.Root.Parent = Header
+        self.Tabs[Name] = Tab
     end
 
-    local panel = theme.Box.new()
-    panel.Name = 'Page'
-    panel.GridRow = 3
-    panel.Parent = shell
-    local pageContent = flow.Grid(panel, {fraction(1)}, {fraction(1)}, ui.Insets.new(3, 3, 3, 3))
+    local Panel = MorrowindUI.Box.new()
+    Panel.Name = 'Page'
+    Panel.GridRow = 3
+    Panel.Parent = Shell
+    local PageContent = Layout.Cell(Panel, UI.Insets.new(3, 3, 3, 3))
 
-    local message = theme.Label.new()
-    message.Text = text('ChangeRequiresRestart')
-    message.TextAlignH, message.TextAlignV = alignment.Center, alignment.Center
-    message.Size = layout(1, -8, 0, 26)
-    local messageSize = fonts:MeasureText(message.Text, {Font = message.Font, TextSize = message.TextSize})
-    local notice = theme.MessageModal.new(root, {
-        Width = math.max(260, messageSize.X + 32), Height = 72, Background = content,
-    })
-    notice.Root.Name = 'RestartNotice'
-    local noticeBody = flow.Grid(notice.Content, {fraction(1)}, {pixels(26), fraction(1), pixels(24)},
-        ui.Insets.new(4, 4, 4, 4))
-    message.Parent = noticeBody
-    local dismiss = theme.Button.new()
-    dismiss.Root.Name = 'RestartOK'
-    dismiss.Root.Size = layout(0, 64, 0, 24)
-    dismiss.Root.GridRow = 3
-    dismiss.Root.GridJustifySelf = alignment.Center
-    dismiss.Root.Parent = noticeBody
-    dismiss.Label.Text = interface('OK')
-    dismiss.Activated:Connect(notice.Close)
-    local function showRestartNotice(control)
-        window.CancelDrag()
-        notice.Open(dismiss.Root, control)
-    end
+    self:CreateRestartNotice()
+    self:CreateConfirmation()
+    self:CreateCaptureNotice()
 
-    local confirm = theme.MessageModal.new(root, {Width = 568, Height = 96, Background = content})
-    confirm.Root.Name = 'VideoConfirmation'
-    local prompt = theme.Label.new()
-    prompt.Size = layout(1, -16, 0, 53)
-    prompt.TextAlignH, prompt.TextAlignV = alignment.Center, alignment.Center
-    local confirmationBody = flow.Grid(confirm.Content, {fraction(1)}, {pixels(53), fraction(1), pixels(24)},
-        ui.Insets.new(8, 0, 8, 5))
-    prompt.Parent = confirmationBody
-    local confirmationActions = flow.Row(confirmationBody, 10)
-    confirmationActions.GridRow = 3
-    confirmationActions.FlexJustifyContent = OpenMW.Enum.Justification.Center
-
-    local function confirmationButton(name, key)
-        local item = theme.Button.new()
-        item.Root.Name = name
-        item.Root.Size = layout(0, 96, 0, 24)
-        item.Root.Parent = confirmationActions
-        item.Label.Text = interface(key)
-        return item
-    end
-    local accept = confirmationButton('VideoConfirmOK', 'OK')
-    local cancel = confirmationButton('VideoConfirmCancel', 'Cancel')
-    local onAccept
-    local function closeConfirmation()
-        onAccept = nil
-        return confirm.Close()
-    end
-    accept.Activated:Connect(function()
-        local callback = onAccept
-        if closeConfirmation() and callback then callback() end
-    end)
-    cancel.Activated:Connect(closeConfirmation)
-
-    local function confirmChange(changeMessage, control, callback)
-        local available = math.min(root.AbsoluteSize.X, 568) - 24
-        local font = {Font = prompt.Font, TextSize = prompt.TextSize}
-        local lines, line = {}, ''
-        for word in changeMessage:gmatch('%S+') do
-            local candidate = if line == '' then word else line .. ' ' .. word
-            if line ~= '' and fonts:MeasureText(candidate, font).X > available then
-                table.insert(lines, line)
-                line = word
-            else
-                line = candidate
-            end
-        end
-        table.insert(lines, line)
-        prompt.Text = table.concat(lines, '\n')
-        onAccept = callback
-        cancel.Root.Visible = callback ~= nil
-        window.CancelDrag()
-        confirm.Open(if callback then cancel.Root else accept.Root, control)
-    end
-
-    local captureNotice = theme.MessageModal.new(root, {Width = 500, Height = 74, Background = content})
-    captureNotice.Root.Name = 'CaptureNotice'
-    local captureText = theme.Label.new()
-    captureText.Size = layout(1, -12, 1, -12)
-    captureText.TextAlignH, captureText.TextAlignV = alignment.Center, alignment.Center
-    captureText.Text = text('RebindAction') .. '\n' .. caption('CancelRebindHint')
-    captureText.Parent = flow.Grid(captureNotice.Content, {fraction(1)}, {fraction(1)}, ui.Insets.new(6, 6, 6, 6))
-    local function showCapture(control)
-        window.CancelDrag()
-        captureNotice.Open(nil, control)
-    end
-
-    local pages = {
-        Preferences = preferences.new(pageContent),
-        Audio = audio.new(pageContent),
-        Controls = controls.new(pageContent, confirmChange, showCapture, captureNotice.Close),
-        Video = video.new(pageContent, confirmChange),
-        Scripts = scripts.new(pageContent),
-        Language = language.new(pageContent, showRestartNotice),
+    self.Pages = {
+        Preferences = Preferences.new(),
+        Audio = Audio.new(),
+        Controls = Controls.new(),
+        Video = Video.new(),
+        Scripts = Scripts.new(),
+        Language = Language.new(),
     }
-    local selected = 'Preferences'
-    local function selectPage(name)
-        if pages[selected].CloseCapture then pages[selected].CloseCapture() end
-        if pages[selected].ClosePicker then pages[selected].ClosePicker(false) end
-        selected = name
-        for pageName, page in pages do
-            local active = pageName == name
-            page.Root.Visible = active
-            tabs[pageName].SetSelected(active)
-        end
-        if root.Visible then pages[name].Focus() end
+    self.Selected = 'Preferences'
+    for _, Name in Names do
+        self.Pages[Name].Root.Parent = PageContent
+        self.Tabs[Name].Activated:Connect(function() self:SelectPage(Name) end)
     end
-    for name, tab in tabs do
-        tab.SetEnabled(pages[name] ~= nil)
-        if pages[name] then
-            tab.Activated:Connect(function() selectPage(name) end)
-        end
+
+    for _, Page in {self.Pages.Controls, self.Pages.Video} do
+        Page.ConfirmationRequested:Connect(function(Message, Control, OnAccept)
+            self:OnConfirmationRequested(Message, Control, OnAccept)
+        end)
     end
-    selectPage(selected)
+    self.Pages.Controls.CaptureStarted:Connect(function(Control) self:OnCaptureStarted(Control) end)
+    self.Pages.Controls.CaptureEnded:Connect(self.CaptureNotice.Close)
+    self.Pages.Language.RestartRequested:Connect(function(Control) self:OnRestartRequested(Control) end)
 
-    local footer = flow.Row(shell)
-    footer.Name = 'Footer'
-    footer.GridRow = 5
-    footer.FlexJustifyContent = OpenMW.Enum.Justification.End
+    self:SelectPage(self.Selected)
 
-    local close = theme.Button.new()
-    close.Root.Name = 'CloseButton'
-    close.Root.Size = layout(0, 48, 0, 24)
-    close.Label.Text = interface('OK')
-    close.Root.Parent = footer
+    local Footer = Layout.Row(Shell)
+    Footer.Name = 'Footer'
+    Footer.GridRow = 5
+    Footer.FlexJustifyContent = OpenMW.Enum.Justification.End
 
-    local function closeWindow(restoreFocus)
-        notice.Close()
-        closeConfirmation()
-        if pages[selected].CloseCapture then pages[selected].CloseCapture() end
-        if pages[selected].ClosePicker then pages[selected].ClosePicker(false) end
-        window.CancelDrag()
-        root.Visible = false
-        services.MenuService.SetOptionsOpen(false)
-        pages.Scripts.Save()
-        settings:Save()
-        if onClose then onClose(restoreFocus ~= false) end
-    end
-    close.Activated:Connect(function() closeWindow() end)
+    local Close = MorrowindUI.Button.new()
+    Close.Root.Name = 'CloseButton'
+    Close.Root.Size = LayoutVector.new(0, 48, 0, 24)
+    Close.Label.Text = LocalizeInterface('OK')
+    Close.Root.Parent = Footer
+
+    Close.Activated:Connect(function() self:CloseWindow() end)
 
     return {
-        Root = root,
+        Root = self.Root,
+        Closed = self.Closed.Event,
         Open = function()
-            window.FitViewport()
-            root.Visible = true
-            services.MenuService.SetOptionsOpen(true)
-            pages[selected].Focus()
+            self.Window.FitViewport()
+            self.Root.Visible = true
+            Services.MenuService.SetOptionsOpen(true)
+            self.Pages[self.Selected].Focus()
         end,
-        Close = closeWindow,
+        Close = function(RestoreFocus) return self:CloseWindow(RestoreFocus) end,
         Back = function()
-            if notice.Close() or closeConfirmation() then return end
-            local page = pages[selected]
-            if page.CloseCapture and page.CloseCapture() then return end
-            if page.ClosePicker and page.ClosePicker(true) then return end
-            closeWindow()
+            if self.Notice.Close() or self:CloseConfirmation() then return end
+            local Page = self.Pages[self.Selected]
+            if Page.CloseCapture and Page.CloseCapture() then return end
+            if Page.ClosePicker and Page.ClosePicker(true) then return end
+            self:CloseWindow()
         end,
-        IsOpen = function() return root.Visible end,
+        IsOpen = function() return self.Root.Visible end,
     }
 end
 
-return table.freeze({new = new})
+function SettingsShell:OnRestartRequested(Control)
+    self.Window.CancelDrag()
+    self.Notice.Open(self.Dismiss.Root, Control)
+end
+
+function SettingsShell:CreateConfirmationButton(Name, Key)
+    local Item = MorrowindUI.Button.new()
+    Item.Root.Name = Name
+    Item.Root.Size = LayoutVector.new(0, 96, 0, 24)
+    Item.Root.Parent = self.ConfirmationActions
+    Item.Label.Text = LocalizeInterface(Key)
+    return Item
+end
+
+function SettingsShell:CloseConfirmation()
+    self.OnAccept = nil
+    return self.Confirm.Close()
+end
+
+function SettingsShell:OnConfirmationRequested(ChangeMessage, Control, Callback)
+    local Available = math.min(self.Root.AbsoluteSize.X, 568) - 24
+    Text.Wrap(self.Prompt, ChangeMessage, Available)
+    self.OnAccept = Callback
+    self.Cancel.Root.Visible = Callback ~= nil
+    self.Window.CancelDrag()
+    self.Confirm.Open(if Callback then self.Cancel.Root else self.Accept.Root, Control)
+end
+
+function SettingsShell:OnCaptureStarted(Control)
+    self.Window.CancelDrag()
+    self.CaptureNotice.Open(nil, Control)
+end
+
+function SettingsShell:SelectPage(Name)
+    if self.Pages[self.Selected].CloseCapture then self.Pages[self.Selected].CloseCapture() end
+    if self.Pages[self.Selected].ClosePicker then self.Pages[self.Selected].ClosePicker(false) end
+    self.Selected = Name
+    for PageName, Page in self.Pages do
+        local Active = PageName == Name
+        Page.Root.Visible = Active
+        self.Tabs[PageName].SetSelected(Active)
+    end
+    if self.Root.Visible then self.Pages[Name].Focus() end
+end
+
+function SettingsShell:CloseWindow(RestoreFocus)
+    self.Notice.Close()
+    self:CloseConfirmation()
+    if self.Pages[self.Selected].CloseCapture then self.Pages[self.Selected].CloseCapture() end
+    if self.Pages[self.Selected].ClosePicker then self.Pages[self.Selected].ClosePicker(false) end
+    self.Window.CancelDrag()
+    self.Root.Visible = false
+    Services.MenuService.SetOptionsOpen(false)
+    self.Pages.Scripts.Save()
+    SettingsService:Save()
+    self.Closed:Fire(RestoreFocus ~= false)
+end
+
+function SettingsShell:CreateRestartNotice()
+    local Message = MorrowindUI.Label.new()
+    Message.Text = LocalizeEngine('ChangeRequiresRestart')
+    Message.TextAlignH, Message.TextAlignV = Alignment.Center, Alignment.Center
+    Message.Size = LayoutVector.new(1, -8, 0, 26)
+    local MessageSize = FontService:MeasureText(Message.Text, {Font = Message.Font, TextSize = Message.TextSize})
+    self.Notice = MorrowindUI.MessageModal.new(self.Root, {
+        Width = math.max(260, MessageSize.X + 32), Height = 72, Background = self.Content,
+    })
+    self.Notice.Root.Name = 'RestartNotice'
+    local NoticeBody = Layout.Grid(self.Notice.Content,
+        {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(26), GridTrack.Fraction(1), GridTrack.Pixels(24)},
+        UI.Insets.new(4, 4, 4, 4))
+    Message.Parent = NoticeBody
+    self.Dismiss = MorrowindUI.Button.new()
+    self.Dismiss.Root.Name = 'RestartOK'
+    self.Dismiss.Root.Size = LayoutVector.new(0, 64, 0, 24)
+    self.Dismiss.Root.GridRow = 3
+    self.Dismiss.Root.GridJustifySelf = Alignment.Center
+    self.Dismiss.Root.Parent = NoticeBody
+    self.Dismiss.Label.Text = LocalizeInterface('OK')
+    self.Dismiss.Activated:Connect(self.Notice.Close)
+end
+
+function SettingsShell:CreateConfirmation()
+    self.Confirm = MorrowindUI.MessageModal.new(self.Root, {Width = 568, Height = 96, Background = self.Content})
+    self.Confirm.Root.Name = 'VideoConfirmation'
+    self.Prompt = MorrowindUI.Label.new()
+    self.Prompt.Size = LayoutVector.new(1, -16, 0, 53)
+    self.Prompt.TextAlignH, self.Prompt.TextAlignV = Alignment.Center, Alignment.Center
+    local ConfirmationBody = Layout.Grid(self.Confirm.Content,
+        {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(53), GridTrack.Fraction(1), GridTrack.Pixels(24)},
+        UI.Insets.new(8, 0, 8, 5))
+    self.Prompt.Parent = ConfirmationBody
+    self.ConfirmationActions = Layout.Row(ConfirmationBody, 10)
+    self.ConfirmationActions.GridRow = 3
+    self.ConfirmationActions.FlexJustifyContent = OpenMW.Enum.Justification.Center
+
+    self.Accept = self:CreateConfirmationButton('VideoConfirmOK', 'OK')
+    self.Cancel = self:CreateConfirmationButton('VideoConfirmCancel', 'Cancel')
+
+    self.Accept.Activated:Connect(function()
+        local Callback = self.OnAccept
+        if self:CloseConfirmation() and Callback then Callback() end
+    end)
+    self.Cancel.Activated:Connect(function() self:CloseConfirmation() end)
+end
+
+function SettingsShell:CreateCaptureNotice()
+    self.CaptureNotice = MorrowindUI.MessageModal.new(self.Root, {Width = 500, Height = 74, Background = self.Content})
+    self.CaptureNotice.Root.Name = 'CaptureNotice'
+    local CaptureText = MorrowindUI.Label.new()
+    CaptureText.Size = LayoutVector.new(1, -12, 1, -12)
+    CaptureText.TextAlignH, CaptureText.TextAlignV = Alignment.Center, Alignment.Center
+    CaptureText.Text = LocalizeEngine('RebindAction') .. '\n' .. LocalizeMenu('CancelRebindHint')
+    CaptureText.Parent = Layout.Cell(self.CaptureNotice.Content, UI.Insets.new(6, 6, 6, 6))
+end
+
+return table.freeze({new = SettingsShell.new})

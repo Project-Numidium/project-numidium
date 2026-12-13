@@ -1,157 +1,170 @@
-local ui = OpenMW.UI
-local theme = ui.Morrowind
-local services = OpenMW.Services
-local registry = services.ScriptSettingsService
-local text = services.L10NService.GetContext('OMWEngine')
-local menuText = services.L10NService.GetContext('LuaV2Title')
-local size = ui.LayoutVector.new
-local rowHeight = theme.ListItem.GetHeight()
-local flow = require('scripts.omw-v2.ui.layout')
-local pixels, fraction = ui.GridTrack.Pixels, ui.GridTrack.Fraction
+local UI = OpenMW.UI
+local MorrowindUI = UI.Morrowind
+local Services = OpenMW.Services
+local ScriptSettingsService = Services.ScriptSettingsService
+local LocalizeEngine = Services.L10NService.GetContext('OMWEngine')
+local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
+local LayoutVector = UI.LayoutVector
+local RowHeight = MorrowindUI.ListItem.GetHeight()
+local Layout = require('scripts.omw-v2.ui.layout')
+local GridTrack = UI.GridTrack
 
-local function new(parent)
-    local root = ui.Frame.new()
-    root.Name = 'ScriptsPage'
-    root.Size = size(1, 0, 1, 0)
-    root.Parent = parent
-
-    local columns = flow.Grid(root, {fraction(.37), fraction(.63)}, {fraction(1)})
-    local main = flow.Grid(columns, {fraction(1)},
-        {pixels(20), pixels(4), pixels(24), pixels(4), fraction(1)}, ui.Insets.new(8, 4, 8, 8))
-    main.GridColumn = 1
-    local searchLabel = theme.Label.new(main, menuText('SearchScriptSettings'))
-    searchLabel.GridRow = 1
-    local search = ui.TextBox.new()
-    search.Name = 'ScriptPageSearch'
-    search.GridRow = 3
-    search.Parent = main
-
-    local list = theme.Box.new()
-    list.Name = 'ScriptPageList'
-    list.GridRow = 5
-    list.Parent = main
-    local view = theme.ScrollPanel.new({WheelStep = rowHeight * 3})
-    local listBody = flow.Grid(list, {fraction(1)}, {fraction(1)}, ui.Insets.new(3, 3, 3, 3))
-    view.Root.Parent = listBody
-    local rows = flow.Grid(view.Content, {fraction(1)}, {})
-
-    local side = ui.Frame.new()
-    side.Parent = columns
-    local panelLayout = flow.Grid(side, {fraction(1)}, {fraction(1)}, ui.Insets.new(0, 8, 8, 8))
-    side.GridColumn = 2
-    local panel = theme.Box.new()
-    panel.Parent = panelLayout
-    local page = flow.Grid(panel, {fraction(1)}, {fraction(1)}, ui.Insets.new(4, 4, 4, 4))
-    local host = ui.ScriptSettingsPage.new()
-    host.Name = 'ScriptPageContent'
-    host.Parent = page
-    local emptyResults = flow.Grid(side, {fraction(1)}, {pixels(22)}, ui.Insets.new(8, 12, 8, 0))
-    local disabled = flow.Grid(root, {fraction(1)}, {pixels(22)}, ui.Insets.new(8, 8, 8, 0))
-    local status = theme.Label.new(disabled, '', nil, nil, 'ScriptPageStatus')
-
-    local selected, revision
-    local buttons = {}
-    local pageButtons = {}
-    local visited = false
-    local searchFocused = false
-    search.SelectionGained:Connect(function() searchFocused = true end)
-    search.SelectionLost:Connect(function() searchFocused = false end)
-
-    local function select(id)
-        selected = id
-        host.PageId = id
-        visited = visited or id ~= nil
-        for _, row in buttons do row.Button.SetSelected(row.Id == id) end
-    end
-
-    local function createPageButton(page)
-        local item = theme.ListItem.new()
-        item.Root.Size = size(1, 0, 0, rowHeight)
-        item.Root.Parent = rows
-        local row = {Id = page.Id, Button = item}
-        item.Activated:Connect(function() select(page.Id) end)
-        view.RevealOnFocus(item.Root)
-        pageButtons[page.Id] = row
-        return row
-    end
-
-    local function refresh(query)
-        local pages = registry:GetPages()
-        local currentRevision = registry:GetRevision()
-        local words = {}
-        for word in query:lower():gmatch('%S+') do table.insert(words, word) end
-        local matches = {}
-        for _, page in pages do
-            local name, hints = page.Name:lower(), page.SearchHints:lower()
-            local score = 0
-            for _, word in words do
-                if name:find(word, 1, true) then score += 2
-                elseif hints:find(word, 1, true) then score += 1
-                else score = -1 break end
-            end
-            if score >= 0 then table.insert(matches, {Page = page, Score = score}) end
-        end
-        table.sort(matches, function(a, b)
-            if a.Score ~= b.Score then return a.Score > b.Score end
-            if a.Page.Name ~= b.Page.Name then return a.Page.Name < b.Page.Name end
-            return a.Page.Id < b.Page.Id
-        end)
-
-        for _, row in buttons do row.Button.Root.Visible = false end
-        table.clear(buttons)
-        local restoreFocus = false
-        if currentRevision ~= revision then
-            local present = {}
-            for _, page in pages do present[page.Id] = true end
-            for id, row in pageButtons do
-                if not present[id] then
-                    row.Button.Root:Destroy()
-                    pageButtons[id] = nil
-                    restoreFocus = searchFocused
-                end
+local function FindMatchingPages(Pages, Query)
+    local Words = {}
+    for Word in Query:lower():gmatch('%S+') do table.insert(Words, Word) end
+    local Matches = {}
+    for _, Page in Pages do
+        local Name, Hints = Page.Name:lower(), Page.SearchHints:lower()
+        local Score = 0
+        for _, Word in Words do
+            if Name:find(Word, 1, true) then Score += 2
+            elseif Hints:find(Word, 1, true) then Score += 1
+            else
+                Score = -1
+                break
             end
         end
-        local keepSelection = false
-        for i, match in matches do
-            local page = match.Page
-            keepSelection = keepSelection or page.Id == selected
-            local row = pageButtons[page.Id] or createPageButton(page)
-            local item = row.Button
-            item.Root.Name = page.Name
-            item.Root.GridRow = i
-            item.Label.Text = page.Name
-            item.Root.Visible = true
-            buttons[i] = row
-        end
-        view.Content.Size = size(1, 0, 0, #buttons * rowHeight)
-        view.SetPosition(0, 0)
-        local available = #pages > 0
-        search.Visible, searchLabel.Visible, list.Visible, panel.Visible = available, available, available, available
-        status.Visible = not available or #buttons == 0
-        status.Text = if available then menuText('NoScriptPagesFound') else text('ScriptsDisabled')
-        status.Parent = if available then emptyResults else disabled
-        select(if keepSelection then selected else buttons[1] and buttons[1].Id)
-        revision = currentRevision
-        if restoreFocus and available then search:Focus() end
+        if Score >= 0 then table.insert(Matches, {Page = Page, Score = Score}) end
     end
+    table.sort(Matches, function(A, B)
+        if A.Score ~= B.Score then return A.Score > B.Score end
+        if A.Page.Name ~= B.Page.Name then return A.Page.Name < B.Page.Name end
+        return A.Page.Id < B.Page.Id
+    end)
+    return Matches
+end
 
-    search.TextChanged:Connect(refresh)
-    services.RunService.PreRender:Connect(function()
-        if not root.Visible then return end
-        if revision ~= registry:GetRevision() then refresh(search.Text) end
-    end, root)
+local ScriptSettings = {}
+ScriptSettings.__index = ScriptSettings
+
+function ScriptSettings.new()
+    local self = setmetatable({}, ScriptSettings)
+    local Root = UI.Frame.new()
+    Root.Name = 'ScriptsPage'
+    Root.Size = LayoutVector.new(1, 0, 1, 0)
+
+    local Columns = Layout.Grid(Root, {GridTrack.Fraction(.37), GridTrack.Fraction(.63)}, {GridTrack.Fraction(1)})
+    local Main = Layout.Grid(Columns, {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(20), GridTrack.Pixels(4), GridTrack.Pixels(24), GridTrack.Pixels(4), GridTrack.Fraction(1)},
+            UI.Insets.new(8, 4, 8, 8))
+    Main.GridColumn = 1
+    self.SearchLabel = MorrowindUI.Label.new(Main, LocalizeMenu('SearchScriptSettings'))
+    self.SearchLabel.GridRow = 1
+    self.Search = UI.TextBox.new()
+    self.Search.Name = 'ScriptPageSearch'
+    self.Search.GridRow = 3
+    self.Search.Parent = Main
+
+    self.List = MorrowindUI.Box.new()
+    self.List.Name = 'ScriptPageList'
+    self.List.GridRow = 5
+    self.List.Parent = Main
+    self.View = MorrowindUI.ScrollPanel.new({WheelStep = RowHeight * 3})
+    local ListBody = Layout.Cell(self.List, UI.Insets.new(3, 3, 3, 3))
+    self.View.Root.Parent = ListBody
+    self.Rows = Layout.Grid(self.View.Content, {GridTrack.Fraction(1)}, {})
+
+    local Side = UI.Frame.new()
+    Side.Parent = Columns
+    local PanelLayout = Layout.Cell(Side, UI.Insets.new(0, 8, 8, 8))
+    Side.GridColumn = 2
+    self.Panel = MorrowindUI.Box.new()
+    self.Panel.Parent = PanelLayout
+    local Page = Layout.Cell(self.Panel, UI.Insets.new(4, 4, 4, 4))
+    self.Host = UI.ScriptSettingsPage.new()
+    self.Host.Name = 'ScriptPageContent'
+    self.Host.Parent = Page
+    self.EmptyResults = Layout.Grid(Side, {GridTrack.Fraction(1)}, {GridTrack.Pixels(22)}, UI.Insets.new(8, 12, 8, 0))
+    self.DisabledMessage = Layout.Grid(Root, {GridTrack.Fraction(1)}, {GridTrack.Pixels(22)}, UI.Insets.new(8, 8, 8, 0))
+    self.Status = MorrowindUI.Label.new()
+    self.Status.Name = 'ScriptPageStatus'
+    self.Status.Parent = self.DisabledMessage
+
+    self.Buttons = {}
+    self.PageButtons = {}
+    self.VisitedPage = false
+    self.SearchFocused = false
+    self.Search.SelectionGained:Connect(function() self.SearchFocused = true end)
+    self.Search.SelectionLost:Connect(function() self.SearchFocused = false end)
+
+    self.Search.TextChanged:Connect(function(Query) self:RefreshPages(Query) end)
+    Services.RunService.PreRender:Connect(function()
+        if not Root.Visible then return end
+        if self.Revision ~= ScriptSettingsService:GetRevision() then self:RefreshPages(self.Search.Text) end
+    end, Root)
 
     return {
-        Root = root,
+        Root = Root,
         Focus = function()
-            refresh(search.Text)
-            if search.Visible then search:Focus() end
+            self:RefreshPages(self.Search.Text)
+            if self.Search.Visible then self.Search:Focus() end
         end,
         Save = function()
-            if visited then registry:Save() end
-            visited = false
+            if self.VisitedPage then ScriptSettingsService:Save() end
+            self.VisitedPage = false
         end,
     }
 end
 
-return table.freeze({new = new})
+function ScriptSettings:SelectPage(Id)
+    self.Selected = Id
+    self.Host.PageId = Id
+    self.VisitedPage = self.VisitedPage or Id ~= nil
+    for _, Row in self.Buttons do Row.Button.SetSelected(Row.Id == Id) end
+end
+
+function ScriptSettings:CreatePageButton(Page)
+    local Item = MorrowindUI.ListItem.new()
+    Item.Root.Size = LayoutVector.new(1, 0, 0, RowHeight)
+    Item.Root.Parent = self.Rows
+    local Row = {Id = Page.Id, Button = Item}
+    Item.Activated:Connect(function() self:SelectPage(Page.Id) end)
+    self.View.RevealOnFocus(Item.Root)
+    self.PageButtons[Page.Id] = Row
+    return Row
+end
+
+function ScriptSettings:RefreshPages(Query)
+    local Pages = ScriptSettingsService:GetPages()
+    local CurrentRevision = ScriptSettingsService:GetRevision()
+    local Matches = FindMatchingPages(Pages, Query)
+
+    for _, Row in self.Buttons do Row.Button.Root.Visible = false end
+    table.clear(self.Buttons)
+    local RestoreFocus = false
+    if CurrentRevision ~= self.Revision then
+        local Present = {}
+        for _, Page in Pages do Present[Page.Id] = true end
+        for Id, Row in self.PageButtons do
+            if not Present[Id] then
+                Row.Button.Root:Destroy()
+                self.PageButtons[Id] = nil
+                RestoreFocus = self.SearchFocused
+            end
+        end
+    end
+    local KeepSelection = false
+    for Index, Match in Matches do
+        local Page = Match.Page
+        KeepSelection = KeepSelection or Page.Id == self.Selected
+        local Row = self.PageButtons[Page.Id] or self:CreatePageButton(Page)
+        local Item = Row.Button
+        Item.Root.Name = Page.Name
+        Item.Root.GridRow = Index
+        Item.Label.Text = Page.Name
+        Item.Root.Visible = true
+        self.Buttons[Index] = Row
+    end
+    self.View.Content.Size = LayoutVector.new(1, 0, 0, #self.Buttons * RowHeight)
+    self.View.SetPosition(0, 0)
+    local Available = #Pages > 0
+    self.Search.Visible, self.SearchLabel.Visible, self.List.Visible, self.Panel.Visible = Available, Available, Available, Available
+    self.Status.Visible = not Available or #self.Buttons == 0
+    self.Status.Text = if Available then LocalizeMenu('NoScriptPagesFound') else LocalizeEngine('ScriptsDisabled')
+    self.Status.Parent = if Available then self.EmptyResults else self.DisabledMessage
+    self:SelectPage(if KeepSelection then self.Selected else self.Buttons[1] and self.Buttons[1].Id)
+    self.Revision = CurrentRevision
+    if RestoreFocus and Available then self.Search:Focus() end
+end
+
+return table.freeze({new = ScriptSettings.new})

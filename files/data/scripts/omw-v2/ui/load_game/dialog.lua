@@ -1,147 +1,162 @@
-local ui = OpenMW.UI
-local theme = ui.Morrowind
-local services = OpenMW.Services
-local saves = services.SaveService
-local menu = services.MenuService
-local text = services.L10NService.GetContext('OMWEngine')
-local interface = services.L10NService.GetContext('Interface')
-local title = services.L10NService.GetContext('LuaV2Title')
-local layout = ui.LayoutVector.new
-local panes = require('scripts.omw-v2.ui.save_games.panes')
-local controls = require('scripts.omw-v2.ui.save_games.controls')
+local UI = OpenMW.UI
+local MorrowindUI = UI.Morrowind
+local Services = OpenMW.Services
+local SaveService = Services.SaveService
+local MenuService = Services.MenuService
+local LocalizeEngine = Services.L10NService.GetContext('OMWEngine')
+local LocalizeInterface = Services.L10NService.GetContext('Interface')
+local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
+local LayoutVector = UI.LayoutVector
+local Signal = require('scripts.omw-v2.signal')
+local SaveList = require('scripts.omw-v2.ui.save_games.list')
+local SavePreview = require('scripts.omw-v2.ui.save_games.preview')
+local DialogControls = require('scripts.omw-v2.ui.save_games.controls')
 
-local function new(parent, onClose)
-    local window = theme.TitledWindow.new(title('LoadGame'), {
+local LoadDialog = {}
+LoadDialog.__index = LoadDialog
+
+function LoadDialog.new()
+    local self = setmetatable({}, LoadDialog)
+    self.Closed = Signal.new()
+    self.Window = MorrowindUI.TitledWindow.new(LocalizeMenu('LoadGame'), {
         InitialWidth = 680, InitialHeight = 470, MinimumWidth = 500, MinimumHeight = 365, ViewportMargin = 12,
     })
-    local root = window.Root
-    root.Name = 'LoadGameDialog'
-    root.ZIndex = 4
-    root.Parent = parent
-    local content = root:FindFirstDescendantByName('InnerContent')
-    local header, body, footer = panes.newLayout(content)
-    local setPreview = panes.newPreview(body)
-    local remove = controls.button('DeleteSave', text('DeleteGame'), 124, footer)
-    local space = ui.Frame.new()
-    space.Size = layout(0, 0, 0, 0)
-    space.FlexGrow = 1
-    space.Parent = footer
-    local load = controls.button('ConfirmLoad', interface('OK'), 56, footer)
-    local cancel = controls.button('CancelLoad', interface('Cancel'), 74, footer)
-    local modal = controls.confirmation(window, content)
+    self.Root = self.Window.Root
+    self.Root.Name = 'LoadGameDialog'
+    self.Root.ZIndex = 4
+    self.Content = self.Root:FindFirstDescendantByName('InnerContent')
+    local Header, Body, Footer = DialogControls.CreateLayout(self.Content)
+    self.Header = Header
 
-    local closed = false
-    local dropdown, picker, pickerHost, list
-    local characters, characterIndex
-    local refreshCharacters
+    local Preview = SavePreview.new()
+    Preview.Root.GridColumn = 2
+    Preview.Root.Parent = Body
 
-    local function close(restoreFocus)
-        if closed then return end
-        closed = true
-        menu.SetMenuOverlayOpen(false)
-        root:Destroy()
-        if onClose then onClose(restoreFocus ~= false) end
-    end
+    self.DeleteButton = DialogControls.CreateButton(Footer, 'DeleteSave', LocalizeEngine('DeleteGame'), 124)
+    local Space = UI.Frame.new()
+    Space.Size = LayoutVector.new(0, 0, 0, 0)
+    Space.FlexGrow = 1
+    Space.Parent = Footer
+    self.LoadButton = DialogControls.CreateButton(Footer, 'ConfirmLoad', LocalizeInterface('OK'), 56)
+    self.Cancel = DialogControls.CreateButton(Footer, 'CancelLoad', LocalizeInterface('Cancel'), 74)
+    self.Modal = DialogControls.CreateConfirmation(self.Window, self.Content)
 
-    local function deleteSelected()
-        local slot, index = list.GetSelected()
-        if not slot then return end
-        local character = characters[characterIndex].Handle
-        modal.Open(text('DeleteGameConfirmation'), function()
-            local ok, reason = saves:Delete(slot.Handle)
-            refreshCharacters(character, index)
-            if not ok then modal.Open(title(reason), nil, cancel.Root) end
-        end, list.GetSelectedWidget())
-    end
+    self.IsClosed = false
+    self.List = SaveList.new()
 
-    local function loadSelected()
-        local slot = list.GetSelected()
-        if not slot then return end
-        local function request()
-            local ok, reason = saves:Load(slot.Handle)
-            if ok then close(false) else modal.Open(title(reason), nil, cancel.Root) end
-        end
-        if menu.IsGameRunning() then
-            modal.Open(text('LoadGameConfirmation'), request, list.GetSelectedWidget())
-        else
-            request()
-        end
-    end
+    self.List.Root.Parent = Body
+    self.List.Accepted:Connect(function() self:LoadSelected() end)
+    self.List.DeleteRequested:Connect(function() self:DeleteSelected() end)
+    self.List.SelectionChanged:Connect(function(Slot)
+        self.LoadButton.SetEnabled(Slot ~= nil)
+        self.DeleteButton.SetEnabled(Slot ~= nil)
+        local Character = self.Characters[self.CharacterIndex]
+        Preview:ShowSlot(Slot, Character and Character.PlayerName)
+    end)
+    self.Cancel.Activated:Connect(function() self:Close() end)
+    self.LoadButton.Activated:Connect(function() self:LoadSelected() end)
+    self.DeleteButton.Activated:Connect(function() self:DeleteSelected() end)
 
-    list = panes.newList(body, {
-        OnAccept = loadSelected,
-        OnDelete = deleteSelected,
-        OnSelect = function(slot)
-            load.SetEnabled(slot ~= nil)
-            remove.SetEnabled(slot ~= nil)
-            local character = characters[characterIndex]
-            setPreview(slot, character and character.PlayerName)
-        end,
-    })
-    cancel.Activated:Connect(function() close() end)
-    load.Activated:Connect(loadSelected)
-    remove.Activated:Connect(deleteSelected)
-
-    local function selectCharacter(index, initialSlot)
-        characterIndex = index
-        local character = characters[index]
-        local slots = if character then saves:GetSaves(character.Handle) else {}
-        list.SetSlots(slots, math.min(initialSlot or 1, #slots))
-        if #slots == 0 then cancel.Root:Focus() end
-    end
-
-    refreshCharacters = function(previous, initialSlot)
-        if pickerHost then
-            picker.Root:Destroy()
-            pickerHost:Destroy()
-        end
-        pickerHost = ui.Frame.new()
-        pickerHost.Size = layout(1, 0, 1, 0)
-        pickerHost.ZIndex = 2
-        pickerHost.Parent = content
-        dropdown = theme.Dropdown.new(pickerHost, function(open)
-            local hasSlot = list.GetSelected() ~= nil
-            list.Root.Enabled, load.Root.Enabled, remove.Root.Enabled, cancel.Root.Enabled
-                = not open, not open and hasSlot, not open and hasSlot, not open
-        end)
-        local preferred
-        characters, preferred = saves:GetCharacters()
-        local choices = {}
-        local selected = math.min(characterIndex or 1, #characters)
-        local wanted = previous or preferred
-        for i, character in characters do
-            local name = character.PlayerName
-            if character.Level then
-                local class = if character.ClassName and character.ClassName ~= '' then ' ' .. character.ClassName else ''
-                name = string.format('%s (%s %s%s)', name, text('Level'), tostring(character.Level), class)
-            end
-            choices[i] = {Name = 'Character' .. i, Value = i, Label = name}
-            if character.Handle == wanted then selected = i end
-        end
-        picker = dropdown.Add({
-            Name = 'CharacterPicker', Parent = header, Choices = choices, Size = layout(1, 0, 0, 24),
-            Select = function(index)
-                picker.SetValue(index)
-                selectCharacter(index)
-            end,
-        })
-        picker.SetValue(selected, text('SelectCharacter'))
-        selectCharacter(selected, initialSlot)
-    end
-
-    window.FitViewport()
-    refreshCharacters()
-    menu.SetMenuOverlayOpen(true)
     return table.freeze({
-        Close = close,
+        Root = self.Root,
+        Closed = self.Closed.Event,
+        Open = function() self:Open() end,
+        Close = function(RestoreFocus) return self:Close(RestoreFocus) end,
         Back = function()
-            if modal.Close() or dropdown.Close(true) then return end
-            close()
+            if self.Modal.Close() or self.Dropdown.Close(true) then return end
+            self:Close()
         end,
         OpenCharacterPicker = function()
-            if not modal.IsOpen() then picker.Open() end
+            if not self.Modal.IsOpen() then self.Picker.Open() end
         end,
     })
 end
 
-return table.freeze({new = new})
+function LoadDialog:Close(RestoreFocus)
+    if self.IsClosed then return end
+    self.IsClosed = true
+    MenuService.SetMenuOverlayOpen(false)
+    self.Root:Destroy()
+    self.Closed:Fire(RestoreFocus ~= false)
+end
+
+function LoadDialog:DeleteSelected()
+    local Slot, Index = self.List.GetSelected()
+    if not Slot then return end
+    local Character = self.Characters[self.CharacterIndex].Handle
+    self.Modal.Open(LocalizeEngine('DeleteGameConfirmation'), function()
+        local Success, Reason = SaveService:Delete(Slot.Handle)
+        self:RefreshCharacters(Character, Index)
+        if not Success then self.Modal.Open(LocalizeMenu(Reason), nil, self.Cancel.Root) end
+    end, self.List.GetSelectedWidget())
+end
+
+function LoadDialog:RequestLoad(Slot)
+    local Success, Reason = SaveService:Load(Slot.Handle)
+    if Success then self:Close(false) else self.Modal.Open(LocalizeMenu(Reason), nil, self.Cancel.Root) end
+end
+
+function LoadDialog:LoadSelected()
+    local Slot = self.List.GetSelected()
+    if not Slot then return end
+    if MenuService.IsGameRunning() then
+        self.Modal.Open(LocalizeEngine('LoadGameConfirmation'), function() self:RequestLoad(Slot) end, self.List.GetSelectedWidget())
+    else
+        self:RequestLoad(Slot)
+    end
+end
+
+function LoadDialog:SelectCharacter(Index, InitialSlot)
+    self.CharacterIndex = Index
+    local Character = self.Characters[Index]
+    local Slots = if Character then SaveService:GetSaves(Character.Handle) else {}
+    self.List.SetSlots(Slots, math.min(InitialSlot or 1, #Slots))
+    if #Slots == 0 then self.Cancel.Root:Focus() end
+end
+
+function LoadDialog:RefreshCharacters(Previous, InitialSlot)
+    if self.PickerHost then
+        self.Picker.Root:Destroy()
+        self.PickerHost:Destroy()
+    end
+    self.PickerHost = UI.Frame.new()
+    self.PickerHost.Size = LayoutVector.new(1, 0, 1, 0)
+    self.PickerHost.ZIndex = 2
+    self.PickerHost.Parent = self.Content
+    self.Dropdown = MorrowindUI.Dropdown.new(self.PickerHost, function(Open)
+        local HasSlot = self.List.GetSelected() ~= nil
+        self.List.Root.Enabled, self.LoadButton.Root.Enabled, self.DeleteButton.Root.Enabled, self.Cancel.Root.Enabled
+            = not Open, not Open and HasSlot, not Open and HasSlot, not Open
+    end)
+    local Preferred
+    self.Characters, Preferred = SaveService:GetCharacters()
+    local Choices = {}
+    local Selected = math.min(self.CharacterIndex or 1, #self.Characters)
+    local Wanted = Previous or Preferred
+    for Index, Character in self.Characters do
+        local Name = Character.PlayerName
+        if Character.Level then
+            local Class = if Character.ClassName and Character.ClassName ~= '' then ' ' .. Character.ClassName else ''
+            Name = string.format('%s (%s %s%s)', Name, LocalizeEngine('Level'), tostring(Character.Level), Class)
+        end
+        Choices[Index] = {Name = 'Character' .. Index, Value = Index, Label = Name}
+        if Character.Handle == Wanted then Selected = Index end
+    end
+    self.Picker = self.Dropdown.Add({
+        Name = 'CharacterPicker', Parent = self.Header, Choices = Choices, Size = LayoutVector.new(1, 0, 0, 24),
+        Select = function(Index)
+            self.Picker.SetValue(Index)
+            self:SelectCharacter(Index)
+        end,
+    })
+    self.Picker.SetValue(Selected, LocalizeEngine('SelectCharacter'))
+    self:SelectCharacter(Selected, InitialSlot)
+end
+
+function LoadDialog:Open()
+    self.Window.FitViewport()
+    self:RefreshCharacters()
+    MenuService.SetMenuOverlayOpen(true)
+end
+
+return table.freeze({new = LoadDialog.new})

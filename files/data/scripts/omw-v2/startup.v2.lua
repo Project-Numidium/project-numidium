@@ -1,343 +1,386 @@
-local ui = OpenMW.UI
-local colors = OpenMW.Colors
-local menu = OpenMW.Services.MenuService
-local input = OpenMW.Services.UserInputService
-local content = OpenMW.Services.ContentService
-local l10n = OpenMW.Services.L10NService
-local vfs = OpenMW.Services.VFSService
-local buttons = require('scripts.omw-v2.ui.button')
-local layout = ui.LayoutVector.new
-local flow = require('scripts.omw-v2.ui.layout')
-local enum = OpenMW.Enum
-local alignment = enum.Alignment
-local fraction = ui.GridTrack.Fraction
-local morrowind = content.HasFile('Morrowind.esm')
-local artwork = 'textures/menu_morrowind.dds'
-local hasArtwork = morrowind and vfs.FileExists(artwork)
-local animatedBackground = 'video/menu_background.bik'
-local multiplayerColors = {
-    Pressed = colors:FromHex('#e2ae59'),
-    Highlighted = colors:FromHex('#ffe59b'),
-    Normal = colors:FromHex('#f8db74'),
-    Shadow = colors:FromHex('#241306'),
+local UI = OpenMW.UI
+local Colors = OpenMW.Colors
+local MenuService = OpenMW.Services.MenuService
+local UserInputService = OpenMW.Services.UserInputService
+local ContentService = OpenMW.Services.ContentService
+local L10NService = OpenMW.Services.L10NService
+local VFSService = OpenMW.Services.VFSService
+local Button = require('scripts.omw-v2.ui.components.button')
+local TextButton = require('scripts.omw-v2.ui.components.text_button')
+local LayoutVector = UI.LayoutVector
+local Layout = require('scripts.omw-v2.ui.layout')
+local Enum = OpenMW.Enum
+local Alignment = Enum.Alignment
+local HasMorrowind = ContentService.HasFile('Morrowind.esm')
+local Artwork = 'textures/menu_morrowind.dds'
+local HasArtwork = HasMorrowind and VFSService.FileExists(Artwork)
+local AnimatedBackground = 'video/menu_background.bik'
+local MultiplayerColors = {
+    Pressed = Colors:FromHex('#e2ae59'),
+    Highlighted = Colors:FromHex('#ffe59b'),
+    Normal = Colors:FromHex('#f8db74'),
+    Shadow = Colors:FromHex('#241306'),
 }
-local buttonTextures = {
+local ButtonTextures = {
     NewGame = {
-        normal = 'textures/menu_newgame.dds',
-        hover = 'textures/menu_newgame_over.dds',
-        pressed = 'textures/menu_newgame_pressed.dds',
+        Normal = 'textures/menu_newgame.dds',
+        Hover = 'textures/menu_newgame_over.dds',
+        Pressed = 'textures/menu_newgame_pressed.dds',
     },
     LoadGame = {
-        normal = 'textures/menu_loadgame.dds',
-        hover = 'textures/menu_loadgame_over.dds',
-        pressed = 'textures/menu_loadgame_pressed.dds',
+        Normal = 'textures/menu_loadgame.dds',
+        Hover = 'textures/menu_loadgame_over.dds',
+        Pressed = 'textures/menu_loadgame_pressed.dds',
     },
     Options = {
-        normal = 'textures/menu_options.dds',
-        hover = 'textures/menu_options_over.dds',
-        pressed = 'textures/menu_options_pressed.dds',
+        Normal = 'textures/menu_options.dds',
+        Hover = 'textures/menu_options_over.dds',
+        Pressed = 'textures/menu_options_pressed.dds',
     },
     Credits = {
-        normal = 'textures/menu_credits.dds',
-        hover = 'textures/menu_credits_over.dds',
-        pressed = 'textures/menu_credits_pressed.dds',
+        Normal = 'textures/menu_credits.dds',
+        Hover = 'textures/menu_credits_over.dds',
+        Pressed = 'textures/menu_credits_pressed.dds',
     },
     Exit = {
-        normal = 'textures/menu_exitgame.dds',
-        hover = 'textures/menu_exitgame_over.dds',
-        pressed = 'textures/menu_exitgame_pressed.dds',
+        Normal = 'textures/menu_exitgame.dds',
+        Hover = 'textures/menu_exitgame_over.dds',
+        Pressed = 'textures/menu_exitgame_pressed.dds',
     },
 }
 
-local root = ui.Frame.new()
-local backdrop = ui.ImageLabel.new()
-local background = ui.ImageLabel.new()
-local video = ui.VideoFrame.new()
-local actions = ui.Flex.new()
-local skip = buttons.text()
-local skipWidth, skipHeight = 160, 32
-local fill = layout(1, 0, 1, 0)
-root.Size = fill
-backdrop.Source = 'black'
-backdrop.Size = fill
-backdrop.Parent = root
-video.Size = fill
-local version = ui.TextLabel.new()
-background.Source = hasArtwork and artwork or ''
-background.Visible = false
-local art = flow.Grid(root, {fraction(1)}, {fraction(1)})
-art.ZIndex = 1
-background.GridAlignSelf, background.GridJustifySelf = alignment.Center, alignment.Center
-background.Parent = art
-video.ZIndex = 2
-video.Parent = root
-local actionArea = flow.Grid(root, {fraction(1)}, {fraction(1)}, ui.Insets.new(0, 0, 0, 24))
-actionArea.ZIndex = 3
-actions.FlexDirection = enum.FlexDirection.Column
-actions.FitHeightToContent = true
-actions.GridAlignSelf, actions.GridJustifySelf = alignment.End, alignment.Center
-actions.Parent = actionArea
-local skipArea = flow.Grid(root, {fraction(1)}, {fraction(1)}, ui.Insets.new(0, 0, 24, 24))
-skipArea.ZIndex = 4
-skip.Root.Size = layout(0, skipWidth, 0, skipHeight)
-skip.Root.GridAlignSelf, skip.Root.GridJustifySelf = alignment.End, alignment.End
-skip.Root.Visible = false
-skip.Root.Parent = skipArea
-version.Text = menu.GetVersion()
-version.TextAlignH = OpenMW.Enum.Alignment.End
-local versionHeight = 40
-local versionArea = flow.Grid(root, {fraction(1)}, {fraction(1)}, ui.Insets.new(0, 0, 28, 9))
-versionArea.ZIndex = 3
-version.GridAlignSelf, version.GridJustifySelf = alignment.End, alignment.End
-version.Parent = versionArea
-
-local buttonHeight, rowHeight = 64, 48
-local afterVideo
-local primary, load, loadRow
-local optionsWindow
-local loadWindow
-local startingGame = false
-local function button(label, textures, callback, updateAppearance)
-    local row = flow.Grid(actions, {fraction(1)}, {fraction(1)})
-    row.Size = layout(1, 0, 0, rowHeight)
-    row.FlexShrink = 0
-    local item
-    if morrowind and textures and vfs.FileExists(textures.normal) then
-        local normal = textures.normal
-        local hover = textures.hover
-        local pressed = textures.pressed
-        if not vfs.FileExists(hover) then hover = normal end
-        if not vfs.FileExists(pressed) then pressed = hover end
-        local image = ui.ImageLabel.new()
-        item = buttons.new(function(enabled, _, highlighted, pushing)
-            image.Source = if enabled and pushing then pressed elseif enabled and highlighted then hover else normal
-        end)
-        -- The row clips the stock texture's bottom padding without shrinking the lettering.
-        local width, height = ui.GetImageSize(normal)
-        local scaledWidth = math.floor(width * buttonHeight / math.max(1, height))
-        item.Root.Size = layout(0, scaledWidth, 0, rowHeight)
-        item.Root.GridJustifySelf = alignment.Center
-        image.Size = layout(1, 0, 0, buttonHeight)
-        image.Parent = item.Root
-    else
-        item = buttons.text(updateAppearance)
-        item.Label.Text = label
-        item.Root.Size = layout(1, 0, 0, 36)
-        item.Root.GridAlignSelf = alignment.Start
-    end
-    item.Root.Parent = row
-    if callback then
-        item.Activated:Connect(function() callback() end)
-    end
-    return item.Root, row, item.Label
+local Root = UI.Frame.new()
+local Backdrop = UI.ImageLabel.new()
+local Background = UI.ImageLabel.new()
+local Video = UI.VideoFrame.new()
+local Actions = UI.Flex.new()
+local function UpdateTextOpacity(Control)
+    Control.Label.Opacity = if not Control.Root.Enabled then 0.5
+        elseif Control.Pressed then 0.75
+        elseif Control.Hovered or Control.Focused then 1
+        else 0.9
 end
 
-local function updateMultiplayerAppearance(label, enabled, _, highlighted, pressed)
-    label.TextColor = if pressed then multiplayerColors.Pressed
-        elseif highlighted then multiplayerColors.Highlighted else multiplayerColors.Normal
-    label.Opacity = if enabled then 1 else 0.5
+local Skip = TextButton.new()
+Skip.StateChanged:Connect(UpdateTextOpacity)
+UpdateTextOpacity(Skip)
+local SkipWidth, SkipHeight = 160, 32
+local Fill = LayoutVector.new(1, 0, 1, 0)
+Root.Size = Fill
+Backdrop.Source = 'black'
+Backdrop.Size = Fill
+Backdrop.Parent = Root
+Video.Size = Fill
+local Version = UI.TextLabel.new()
+Background.Source = HasArtwork and Artwork or ''
+Background.Visible = false
+local Art = Layout.Cell(Root)
+Art.ZIndex = 1
+Background.GridAlignSelf, Background.GridJustifySelf = Alignment.Center, Alignment.Center
+Background.Parent = Art
+Video.ZIndex = 2
+Video.Parent = Root
+local ActionArea = Layout.Cell(Root, UI.Insets.new(0, 0, 0, 24))
+ActionArea.ZIndex = 3
+Actions.FlexDirection = Enum.FlexDirection.Column
+Actions.FitHeightToContent = true
+Actions.GridAlignSelf, Actions.GridJustifySelf = Alignment.End, Alignment.Center
+Actions.Parent = ActionArea
+local SkipArea = Layout.Cell(Root, UI.Insets.new(0, 0, 24, 24))
+SkipArea.ZIndex = 4
+Skip.Root.Size = LayoutVector.new(0, SkipWidth, 0, SkipHeight)
+Skip.Root.GridAlignSelf, Skip.Root.GridJustifySelf = Alignment.End, Alignment.End
+Skip.Root.Visible = false
+Skip.Root.Parent = SkipArea
+Version.Text = MenuService.GetVersion()
+Version.TextAlignH = OpenMW.Enum.Alignment.End
+local VersionHeight = 40
+local VersionArea = Layout.Cell(Root, UI.Insets.new(0, 0, 28, 9))
+VersionArea.ZIndex = 3
+Version.GridAlignSelf, Version.GridJustifySelf = Alignment.End, Alignment.End
+Version.Parent = VersionArea
+
+local ButtonHeight, RowHeight = 64, 48
+local AfterVideo
+local NewGameButton, LoadButton
+local OptionsWindow
+local LoadWindow
+local StartingGame = false
+local function CreateButtonRow()
+    local Row = Layout.Cell(Actions)
+    Row.Size = LayoutVector.new(1, 0, 0, RowHeight)
+    Row.FlexShrink = 0
+    return Row
 end
 
-local function playForeground(path, callback)
-    if path == '' or not vfs.FileExists(path) then
-        callback()
+local function UpdateTitleImage(Control)
+    local Highlighted = Control.Hovered or Control.Focused
+    Control.Image.Source = if Control.Root.Enabled and Control.Pressed then Control.PressedTexture
+        elseif Control.Root.Enabled and Highlighted then Control.HoverTexture else Control.NormalTexture
+end
+
+local function CreateTitleButton(Label, Textures)
+    local Row = CreateButtonRow()
+    if not HasMorrowind or not VFSService.FileExists(Textures.Normal) then
+        local Control = TextButton.new()
+        Control.Label.Text = Label
+        Control.Root.Size = LayoutVector.new(1, 0, 0, 36)
+        Control.Root.GridAlignSelf = Alignment.Start
+        Control.Root.Parent = Row
+        Control.StateChanged:Connect(UpdateTextOpacity)
+        UpdateTextOpacity(Control)
+        return Control, Row
+    end
+
+    local Control = Button.new()
+    Control.NormalTexture = Textures.Normal
+    Control.HoverTexture = if VFSService.FileExists(Textures.Hover) then Textures.Hover else Textures.Normal
+    Control.PressedTexture = if VFSService.FileExists(Textures.Pressed) then Textures.Pressed else Control.HoverTexture
+
+    -- Clip the stock artwork's bottom padding without shrinking the lettering.
+    local Width, Height = UI.GetImageSize(Textures.Normal)
+    local ScaledWidth = math.floor(Width * ButtonHeight / math.max(1, Height))
+    Control.Root.Size = LayoutVector.new(0, ScaledWidth, 0, RowHeight)
+    Control.Root.GridJustifySelf = Alignment.Center
+    Control.Root.Parent = Row
+    Control.Image = UI.ImageLabel.new()
+    Control.Image.Size = LayoutVector.new(1, 0, 0, ButtonHeight)
+    Control.Image.Parent = Control.Root
+    Control.StateChanged:Connect(UpdateTitleImage)
+    UpdateTitleImage(Control)
+    return Control, Row
+end
+
+local function UpdateMultiplayerAppearance(Control)
+    Control.Label.TextColor = if Control.Pressed then MultiplayerColors.Pressed
+        elseif Control.Hovered or Control.Focused then MultiplayerColors.Highlighted else MultiplayerColors.Normal
+    Control.Label.Opacity = if Control.Root.Enabled then 1 else 0.5
+end
+
+local function PlayForeground(Path, Callback)
+    if Path == '' or not VFSService.FileExists(Path) then
+        Callback()
         return
     end
-    afterVideo = callback
-    actions.Visible = false
-    skip.Root.Visible = true
-    skip.Root:Focus()
-    video.Looped = false
-    video.Source = path
+    AfterVideo = Callback
+    Actions.Visible = false
+    Skip.Root.Visible = true
+    Skip.Root:Focus()
+    Video.Looped = false
+    Video.Source = Path
 end
 
-local function showTitle()
-    actions.Visible = true
-    skip.Root.Visible = false
-    local selected = menu.HasSaves() and load or primary
-    selected:Focus()
-    video.Looped = true
-    video.Source = vfs.FileExists(animatedBackground) and animatedBackground or ''
+local function ShowTitle()
+    Actions.Visible = true
+    Skip.Root.Visible = false
+    local Selected = MenuService.HasSaves() and LoadButton.Root or NewGameButton.Root
+    Selected:Focus()
+    Video.Looped = true
+    Video.Source = VFSService.FileExists(AnimatedBackground) and AnimatedBackground or ''
 end
 
-local function finishVideo()
-    local callback = afterVideo
-    afterVideo = nil
-    if callback then
-        skip.Root.Visible = false
-        video.Source = ''
-        callback()
+local function FinishVideo()
+    local Callback = AfterVideo
+    AfterVideo = nil
+    if Callback then
+        Skip.Root.Visible = false
+        Video.Source = ''
+        Callback()
     end
 end
 
-local function playConfiguredVideo(key, stockPath, callback)
-    local name = menu.GetFallback(key)
-    local configured = 'video/' .. name
-    playForeground(name ~= '' and vfs.FileExists(configured) and configured or stockPath, callback)
+local function PlayConfiguredVideo(Key, StockPath, Callback)
+    local Name = MenuService.GetFallback(Key)
+    local Configured = 'video/' .. Name
+    PlayForeground(Name ~= '' and VFSService.FileExists(Configured) and Configured or StockPath, Callback)
 end
 
-local text = l10n.GetContext('LuaV2Title')
-skip.Label.Text = text('Skip')
-skip.Activated:Connect(finishVideo)
-primary = button(text('NewGame'), buttonTextures.NewGame, function()
-    menu.StopMusic()
-    playConfiguredVideo('Movies_New_Game', morrowind and 'video/mw_intro.bik' or '', function()
-        startingGame = true
-        showTitle()
-        menu.NewGame()
+local LocalizeMenu = L10NService.GetContext('LuaV2Title')
+Skip.Label.Text = LocalizeMenu('Skip')
+Skip.Activated:Connect(FinishVideo)
+NewGameButton = CreateTitleButton(LocalizeMenu('NewGame'), ButtonTextures.NewGame)
+NewGameButton.Activated:Connect(function()
+    MenuService.StopMusic()
+    PlayConfiguredVideo('Movies_New_Game', HasMorrowind and 'video/mw_intro.bik' or '', function()
+        StartingGame = true
+        ShowTitle()
+        MenuService.NewGame()
     end)
 end)
-load, loadRow = button(text('LoadGame'), buttonTextures.LoadGame, function()
-    loadWindow = require('scripts.omw-v2.ui.load_game.dialog').new(root, function(restoreFocus)
-        loadWindow = nil
-        actions.Visible = true
-        if restoreFocus then
-            local selected = if menu.HasSaves() then load else primary
-            selected:Focus()
+
+local LoadRow
+LoadButton, LoadRow = CreateTitleButton(LocalizeMenu('LoadGame'), ButtonTextures.LoadGame)
+LoadButton.Activated:Connect(function()
+    LoadWindow = require('scripts.omw-v2.ui.load_game.dialog').new()
+    LoadWindow.Root.Parent = Root
+    LoadWindow.Closed:Connect(function(RestoreFocus)
+        LoadWindow = nil
+        Actions.Visible = true
+        if RestoreFocus then
+            local Selected = if MenuService.HasSaves() then LoadButton.Root else NewGameButton.Root
+            Selected:Focus()
         end
     end)
-    actions.Visible = false
+    Actions.Visible = false
+    LoadWindow.Open()
 end)
-local multiplayer, _, multiplayerLabel = button(text('Multiplayer'), nil, nil, morrowind and updateMultiplayerAppearance or nil)
-if morrowind then
-    multiplayer.Size = layout(1, 0, 0, rowHeight)
-    multiplayerLabel.TextSize = 29
-    local shadow = ui.TextLabel.new()
-    shadow.Text = multiplayerLabel.Text
-    shadow.Font = multiplayerLabel.Font
-    shadow.TextSize = multiplayerLabel.TextSize
-    shadow.TextAlignH, shadow.TextAlignV = multiplayerLabel.TextAlignH, multiplayerLabel.TextAlignV
-    shadow.TextColor = multiplayerColors.Shadow
-    shadow.Opacity = 0.4
-    local shadowLayer = ui.Frame.new()
-    shadowLayer.Size = fill
-    shadowLayer.Padding = ui.Insets.new(1, 1, 0, 0)
-    shadowLayer.Parent = multiplayer
-    shadow.Size = layout(1, 1, 1, 1)
-    shadow.Parent = shadowLayer
-    multiplayerLabel.ZIndex = 1
+
+local MultiplayerButton = TextButton.new()
+local Multiplayer = MultiplayerButton.Root
+local MultiplayerLabel = MultiplayerButton.Label
+MultiplayerLabel.Text = LocalizeMenu('Multiplayer')
+Multiplayer.Size = LayoutVector.new(1, 0, 0, 36)
+Multiplayer.GridAlignSelf = Alignment.Start
+Multiplayer.Parent = CreateButtonRow()
+local UpdateMultiplayer = if HasMorrowind then UpdateMultiplayerAppearance else UpdateTextOpacity
+MultiplayerButton.StateChanged:Connect(UpdateMultiplayer)
+UpdateMultiplayer(MultiplayerButton)
+if HasMorrowind then
+    Multiplayer.Size = LayoutVector.new(1, 0, 0, RowHeight)
+    MultiplayerLabel.TextSize = 29
+    local Shadow = UI.TextLabel.new()
+    Shadow.Text = MultiplayerLabel.Text
+    Shadow.Font = MultiplayerLabel.Font
+    Shadow.TextSize = MultiplayerLabel.TextSize
+    Shadow.TextAlignH, Shadow.TextAlignV = MultiplayerLabel.TextAlignH, MultiplayerLabel.TextAlignV
+    Shadow.TextColor = MultiplayerColors.Shadow
+    Shadow.Opacity = 0.4
+    local ShadowLayer = UI.Frame.new()
+    ShadowLayer.Size = Fill
+    ShadowLayer.Padding = UI.Insets.new(1, 1, 0, 0)
+    ShadowLayer.Parent = Multiplayer
+    Shadow.Size = LayoutVector.new(1, 1, 1, 1)
+    Shadow.Parent = ShadowLayer
+    MultiplayerLabel.ZIndex = 1
 end
-button(text('Options'), buttonTextures.Options, function()
-    if not optionsWindow then
-        optionsWindow = require('scripts.omw-v2.ui.options.settings_shell').new(root, function(restoreFocus)
-            actions.Visible = true
-            if restoreFocus then
-                primary:Focus()
+
+local OptionsButton = CreateTitleButton(LocalizeMenu('Options'), ButtonTextures.Options)
+OptionsButton.Activated:Connect(function()
+    if not OptionsWindow then
+        OptionsWindow = require('scripts.omw-v2.ui.options.settings_shell').new()
+        OptionsWindow.Root.Parent = Root
+        OptionsWindow.Closed:Connect(function(RestoreFocus)
+            Actions.Visible = true
+            if RestoreFocus then
+                NewGameButton.Root:Focus()
             end
         end)
     end
-    actions.Visible = false
-    optionsWindow.Open()
+    Actions.Visible = false
+    OptionsWindow.Open()
 end)
-local credits = 'video/mw_credits.bik'
-local theme = 'music/special/morrowind title.mp3'
-local function playTheme()
-    if morrowind and vfs.FileExists(theme) then
-        menu.PlayMusic(theme)
+
+local Credits = 'video/mw_credits.bik'
+local TitleMusic = 'music/special/morrowind title.mp3'
+local function PlayTheme()
+    if HasMorrowind and VFSService.FileExists(TitleMusic) then
+        MenuService.PlayMusic(TitleMusic)
     end
 end
-if morrowind and vfs.FileExists(credits) then
-    button(text('Credits'), buttonTextures.Credits, function()
-        menu.StopMusic()
-        playForeground(credits, function()
-            playTheme()
-            showTitle()
+if HasMorrowind and VFSService.FileExists(Credits) then
+    local CreditsButton = CreateTitleButton(LocalizeMenu('Credits'), ButtonTextures.Credits)
+    CreditsButton.Activated:Connect(function()
+        MenuService.StopMusic()
+        PlayForeground(Credits, function()
+            PlayTheme()
+            ShowTitle()
         end)
     end)
 end
-button(text('Exit'), buttonTextures.Exit, menu.Quit)
+local ExitButton = CreateTitleButton(LocalizeMenu('Exit'), ButtonTextures.Exit)
+ExitButton.Activated:Connect(function() MenuService.Quit() end)
 
-root.Parent = ui.Root
-if not menu.ClaimTitle() then
-    root:Destroy()
+Root.Parent = UI.Root
+if not MenuService.ClaimTitle() then
+    Root:Destroy()
     return
 end
 
-local started = false
-local lastWidth, lastHeight
-local function update()
-    if not started then
-        started = true
-        playTheme()
-        if morrowind then
-            playConfiguredVideo('Movies_Morrowind_Logo', 'video/mw_logo.bik', showTitle)
+local Started = false
+local LastWidth, LastHeight
+local function UpdateTitle()
+    if not Started then
+        Started = true
+        PlayTheme()
+        if HasMorrowind then
+            PlayConfiguredVideo('Movies_Morrowind_Logo', 'video/mw_logo.bik', ShowTitle)
         else
-            playConfiguredVideo('Movies_Game_Logo', '', showTitle)
+            PlayConfiguredVideo('Movies_Game_Logo', '', ShowTitle)
         end
-    elseif afterVideo and (video.PlaybackState == 'Ended' or video.PlaybackState == 'Failed') then
-        finishVideo()
-    elseif not startingGame and not afterVideo and not menu.IsMusicPlaying() then
-        playTheme()
+    elseif AfterVideo and (Video.PlaybackState == 'Ended' or Video.PlaybackState == 'Failed') then
+        FinishVideo()
+    elseif not StartingGame and not AfterVideo and not MenuService.IsMusicPlaying() then
+        PlayTheme()
     end
 
-    local width, height = ui.GetViewportSize()
-    local playback = video.PlaybackState
-    local showArtwork = hasArtwork and not afterVideo
-        and (playback == 'Stopped' or playback == 'Failed' or playback == 'Ended')
-    if background.Visible ~= showArtwork then
-        background.Visible = showArtwork
+    local Width, Height = UI.GetViewportSize()
+    local Playback = Video.PlaybackState
+    local ShowArtwork = HasArtwork and not AfterVideo
+        and (Playback == 'Stopped' or Playback == 'Failed' or Playback == 'Ended')
+    if Background.Visible ~= ShowArtwork then
+        Background.Visible = ShowArtwork
     end
-    local showVersion = afterVideo == nil and not loadWindow and not (optionsWindow and optionsWindow.IsOpen())
-    if version.Visible ~= showVersion then
-        version.Visible = showVersion
+    local ShowVersion = AfterVideo == nil and not LoadWindow and not (OptionsWindow and OptionsWindow.IsOpen())
+    if Version.Visible ~= ShowVersion then
+        Version.Visible = ShowVersion
     end
-    loadRow.Visible = menu.HasSaves()
-    if width == lastWidth and height == lastHeight then
+    LoadRow.Visible = MenuService.HasSaves()
+    if Width == LastWidth and Height == LastHeight then
         return
     end
-    lastWidth, lastHeight = width, height
-    actions.Size = layout(0, math.min(width, 300), 0, 0)
-    if hasArtwork then
-        local x = math.max(0, math.floor((width - height * 4 / 3) / 2))
-        local y = math.max(0, math.floor((height - width * 3 / 4) / 2))
-        background.Size = layout(0, width - 2 * x, 0, height - 2 * y)
+    LastWidth, LastHeight = Width, Height
+    Actions.Size = LayoutVector.new(0, math.min(Width, 300), 0, 0)
+    if HasArtwork then
+        local X = math.max(0, math.floor((Width - Height * 4 / 3) / 2))
+        local Y = math.max(0, math.floor((Height - Width * 3 / 4) / 2))
+        Background.Size = LayoutVector.new(0, Width - 2 * X, 0, Height - 2 * Y)
     end
-    local versionWidth = math.min(math.max(0, width - 28), 280)
-    version.Size = layout(0, versionWidth, 0, versionHeight)
+    local VersionWidth = math.min(math.max(0, Width - 28), 280)
+    Version.Size = LayoutVector.new(0, VersionWidth, 0, VersionHeight)
 end
 
-local render
-render = OpenMW.Events.OnFrame:Connect(function()
-    if not menu.IsTitleVisible() then
+local FrameConnection
+FrameConnection = OpenMW.Events.OnFrame:Connect(function()
+    if not MenuService.IsTitleVisible() then
         return
     end
-    local ok, message = pcall(update)
-    if not ok then
-        render:Disconnect()
-        root:Destroy()
-        menu.ReleaseTitle()
-        error(message)
+    local Success, Message = pcall(UpdateTitle)
+    if not Success then
+        FrameConnection:Disconnect()
+        Root:Destroy()
+        MenuService.ReleaseTitle()
+        error(Message)
     end
 end)
 
 OpenMW.Events.OnStateChanged:Connect(function()
-    startingGame = false
-    if loadWindow and not menu.IsTitleVisible() then loadWindow.Close(false) end
+    StartingGame = false
+    if LoadWindow and not MenuService.IsTitleVisible() then LoadWindow.Close(false) end
 end)
 
-local function closeDialog()
-    if loadWindow then
-        loadWindow.Back()
+local function CloseActiveDialog()
+    if LoadWindow then
+        LoadWindow.Back()
         return true
     end
-    if optionsWindow and optionsWindow.IsOpen() then
-        optionsWindow.Back()
+    if OptionsWindow and OptionsWindow.IsOpen() then
+        OptionsWindow.Back()
         return true
     end
     return false
 end
 
-input.KeyDown:Connect(function(event)
-    if event.ScanCodeName == 'Escape' and menu.IsTitleVisible() and not closeDialog() then
-        finishVideo()
+UserInputService.KeyDown:Connect(function(Event)
+    if Event.ScanCodeName == 'Escape' and MenuService.IsTitleVisible() and not CloseActiveDialog() then
+        FinishVideo()
     end
 end)
 
-input.GamepadButtonDown:Connect(function(event)
-    if not menu.IsTitleVisible() then return end
-    if event.ButtonName == 'b' or event.ButtonName == 'start' then
-        closeDialog()
-    elseif event.ButtonName == 'y' and loadWindow then
-        loadWindow.OpenCharacterPicker()
+UserInputService.GamepadButtonDown:Connect(function(Event)
+    if not MenuService.IsTitleVisible() then return end
+    if Event.ButtonName == 'b' or Event.ButtonName == 'start' then
+        CloseActiveDialog()
+    elseif Event.ButtonName == 'y' and LoadWindow then
+        LoadWindow.OpenCharacterPicker()
     end
 end)

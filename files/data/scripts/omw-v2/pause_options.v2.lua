@@ -1,32 +1,33 @@
-local services = OpenMW.Services
-local menu = services.MenuService
-local input = services.UserInputService
-local options
+local Services = OpenMW.Services
+local MenuService = Services.MenuService
+local UserInputService = Services.UserInputService
+local Options
 
-local function pauseMenuVisible()
-    return menu.IsMainMenuVisible() and not menu.IsTitleVisible()
+local function IsPauseMenuVisible()
+    return MenuService.IsMainMenuVisible() and not MenuService.IsTitleVisible()
 end
 
-menu.OptionsRequested:Connect(function()
-    if not pauseMenuVisible() then return end
-    if not options then
-        options = require('scripts.omw-v2.ui.options.settings_shell').new(OpenMW.UI.Root)
+MenuService.OptionsRequested:Connect(function()
+    if not IsPauseMenuVisible() then return end
+    if not Options then
+        Options = require('scripts.omw-v2.ui.options.settings_shell').new()
+        Options.Root.Parent = OpenMW.UI.Root
     end
-    if not options.IsOpen() then options.Open() end
+    if not Options.IsOpen() then Options.Open() end
 end)
 
-local function back()
-    if options and options.IsOpen() and pauseMenuVisible() then options.Back() end
+local function OnBack()
+    if Options and Options.IsOpen() and IsPauseMenuVisible() then Options.Back() end
 end
 
-input.KeyDown:Connect(function(event)
-    if event.ScanCodeName == 'Escape' then back() end
+UserInputService.KeyDown:Connect(function(Event)
+    if Event.ScanCodeName == 'Escape' then OnBack() end
 end)
 
-input.GamepadButtonDown:Connect(function(event)
-    if event.ButtonName == 'b' or event.ButtonName == 'start' then back() end
+UserInputService.GamepadButtonDown:Connect(function(Event)
+    if Event.ButtonName == 'b' or Event.ButtonName == 'start' then OnBack() end
 end)
 
-services.RunService.PreRender:Connect(function()
-    if options and options.IsOpen() and not pauseMenuVisible() then options.Close(false) end
+Services.RunService.PreRender:Connect(function()
+    if Options and Options.IsOpen() and not IsPauseMenuVisible() then Options.Close(false) end
 end)

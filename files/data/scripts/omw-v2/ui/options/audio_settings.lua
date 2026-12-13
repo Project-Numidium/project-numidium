@@ -1,49 +1,51 @@
-local ui = OpenMW.UI
-local theme = ui.Morrowind
-local settings = OpenMW.Services.SettingsService.Audio
-local layout = ui.LayoutVector.new
-local text = OpenMW.Services.L10NService.GetContext('OMWEngine')
-local flow = require('scripts.omw-v2.ui.layout')
-local rowHeight = 50
-local channels = {
-    {'Master', 'AudioMaster'},
-    {'Voice', 'AudioVoice'},
-    {'Effects', 'AudioEffects'},
-    {'Footsteps', 'AudioFootsteps'},
-    {'Music', 'AudioMusic'},
+local UI = OpenMW.UI
+local MorrowindUI = UI.Morrowind
+local AudioSettings = OpenMW.Services.SettingsService.Audio
+local LayoutVector = UI.LayoutVector
+local LocalizeEngine = OpenMW.Services.L10NService.GetContext('OMWEngine')
+local Layout = require('scripts.omw-v2.ui.layout')
+local RowHeight = 50
+local Channels = {
+    {Setting = 'Master', LocalizationKey = 'AudioMaster'},
+    {Setting = 'Voice', LocalizationKey = 'AudioVoice'},
+    {Setting = 'Effects', LocalizationKey = 'AudioEffects'},
+    {Setting = 'Footsteps', LocalizationKey = 'AudioFootsteps'},
+    {Setting = 'Music', LocalizationKey = 'AudioMusic'},
 }
 
-local function new(parent)
-    local view = theme.ScrollPanel.new()
-    view.Root.Parent = parent
-    view.Content.Size = layout(1, 0, 0, #channels * rowHeight + 8)
-    local grid = flow.Column(view.Content, 0, ui.Insets.new(8, 4, 8, 4))
-    grid.Name = 'AudioRows'
-    local first
-    for _, row in channels do
-        local channel, labelKey = row[1], row[2]
-        local group = flow.Column(grid, 6)
-        group.Size = layout(1, 0, 0, rowHeight)
-        group.Name = channel
+local function new()
+    local View = MorrowindUI.ScrollPanel.new()
+    View.Content.Size = LayoutVector.new(1, 0, 0, #Channels * RowHeight + 8)
+    local Rows = Layout.Column(View.Content, 0, UI.Insets.new(8, 4, 8, 4))
+    Rows.Name = 'AudioRows'
+    local FirstSlider
+    for _, Channel in Channels do
+        local ChannelRow = Layout.Column(Rows, 6)
+        ChannelRow.Size = LayoutVector.new(1, 0, 0, RowHeight)
+        ChannelRow.Name = Channel.Setting
 
-        theme.Label.new(group, text(labelKey), layout(1, 0, 0, 18), nil, 'Label')
+        local Label = MorrowindUI.Label.new()
+        Label.Name = 'Label'
+        Label.Text = LocalizeEngine(Channel.LocalizationKey)
+        Label.Size = LayoutVector.new(1, 0, 0, 18)
+        Label.Parent = ChannelRow
 
-        local slider = theme.Slider.new()
-        slider.Root.Name = 'Slider'
-        slider.Root.Size = layout(1, 0, 0, 18)
-        slider.Root.Parent = group
-        view.RevealOnFocus(slider.Root)
-        slider.Value = settings[channel]
+        local Slider = MorrowindUI.Slider.new()
+        Slider.Root.Name = 'Slider'
+        Slider.Root.Size = LayoutVector.new(1, 0, 0, 18)
+        Slider.Root.Parent = ChannelRow
+        View.RevealOnFocus(Slider.Root)
+        Slider.Value = AudioSettings[Channel.Setting]
 
-        slider.ValueChanged:Connect(function(value)
-            settings[channel] = value
+        Slider.ValueChanged:Connect(function(Value)
+            AudioSettings[Channel.Setting] = Value
         end)
-        settings:GetChangedSignal(channel):Connect(function(value)
-            slider.Value = value
-        end, slider.Root)
-        first = first or slider
+        AudioSettings:GetChangedSignal(Channel.Setting):Connect(function(Value)
+            Slider.Value = Value
+        end, Slider.Root)
+        FirstSlider = FirstSlider or Slider
     end
-    return {Root = view.Root, Focus = function() first:Focus() end}
+    return {Root = View.Root, Focus = function() FirstSlider:Focus() end}
 end
 
 return table.freeze({new = new})

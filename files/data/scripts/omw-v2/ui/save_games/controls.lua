@@ -1,57 +1,82 @@
-local ui = OpenMW.UI
-local theme = ui.Morrowind
-local interface = OpenMW.Services.L10NService.GetContext('Interface')
-local layout = ui.LayoutVector.new
-local flow = require('scripts.omw-v2.ui.layout')
-local pixels, fraction = ui.GridTrack.Pixels, ui.GridTrack.Fraction
-local center = OpenMW.Enum.Alignment.Center
+local UI = OpenMW.UI
+local MorrowindUI = UI.Morrowind
+local LocalizeInterface = OpenMW.Services.L10NService.GetContext('Interface')
+local LayoutVector = UI.LayoutVector
+local Layout = require('scripts.omw-v2.ui.layout')
+local GridTrack = UI.GridTrack
+local Center = OpenMW.Enum.Alignment.Center
 
-local function button(name, caption, width, container)
-    local item = theme.Button.new()
-    item.Root.Name = name
-    item.Root.Size = layout(0, width, 0, 24)
-    item.Root.Parent = container
-    item.Label.Text = caption
-    return item
+local function CreateLayout(Content)
+    local Shell = Layout.Grid(Content, {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(24), GridTrack.Pixels(8), GridTrack.Fraction(1), GridTrack.Pixels(8), GridTrack.Pixels(24)},
+            UI.Insets.new(8, 6, 8, 6))
+    local Header = Layout.Cell(Shell)
+    Header.GridRow = 1
+    local Body = Layout.Grid(Shell, {GridTrack.Fraction(.54), GridTrack.Fraction(.46)}, {GridTrack.Fraction(1)})
+    Body.GridRow = 3
+    Body.GridColumnGap = 8
+    local Footer = Layout.Row(Shell, 8)
+    Footer.Name = 'Footer'
+    Footer.GridRow = 5
+    Footer.FlexAlignItems = Center
+    return Header, Body, Footer
 end
 
-local function confirmation(window, content)
-    local modal = theme.MessageModal.new(window.Root, {Width = 440, Height = 112, Background = content})
-    modal.Root.Name = 'SaveConfirmation'
-    local body = flow.Grid(modal.Content, {fraction(1)}, {pixels(60), fraction(1), pixels(24)},
-        ui.Insets.new(8, 4, 8, 6))
-    local message = theme.Label.new(body, '', nil, nil, 'SaveConfirmationText')
-    message.TextAlignH, message.TextAlignV = center, center
-    local actions = flow.Row(body, 12)
-    actions.GridRow = 3
-    actions.FlexJustifyContent = OpenMW.Enum.Justification.Center
-    local yes = button('ConfirmSaveAction', interface('Yes'), 70, actions)
-    local no = button('CancelSaveAction', interface('No'), 70, actions)
-    local dismiss = button('DismissSaveError', interface('OK'), 70, actions)
-    local onYes
+local function CreateButton(Container, Name, Caption, Width)
+    local Item = MorrowindUI.Button.new({FitWidthToContent = Width == nil})
+    Item.Root.Name = Name
+    Item.Root.Size = LayoutVector.new(0, Width or 0, 0, 24)
+    Item.Root.Parent = Container
+    Item.Label.Text = Caption
+    return Item
+end
 
-    local function close()
-        onYes = nil
-        return modal.Close()
+local function CreateConfirmation(Window, Content)
+    local Modal = MorrowindUI.MessageModal.new(Window.Root, {Width = 440, Height = 112, Background = Content})
+    Modal.Root.Name = 'SaveConfirmation'
+    local Body = Layout.Grid(Modal.Content,
+        {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(60), GridTrack.Fraction(1), GridTrack.Pixels(24)},
+        UI.Insets.new(8, 4, 8, 6))
+
+    local Message = MorrowindUI.Label.new()
+    Message.Name = 'SaveConfirmationText'
+    Message.Parent = Body
+    Message.TextAlignH, Message.TextAlignV = Center, Center
+    local Actions = Layout.Row(Body, 12)
+    Actions.GridRow = 3
+    Actions.FlexJustifyContent = OpenMW.Enum.Justification.Center
+    local Yes = CreateButton(Actions, 'ConfirmSaveAction', LocalizeInterface('Yes'), 70)
+    local No = CreateButton(Actions, 'CancelSaveAction', LocalizeInterface('No'), 70)
+    local Dismiss = CreateButton(Actions, 'DismissSaveError', LocalizeInterface('OK'), 70)
+    local OnYes
+
+    local function CloseConfirmation()
+        OnYes = nil
+        return Modal.Close()
     end
-    yes.Activated:Connect(function()
-        local callback = onYes
-        if close() and callback then callback() end
+    Yes.Activated:Connect(function()
+        local Callback = OnYes
+        if CloseConfirmation() and Callback then Callback() end
     end)
-    no.Activated:Connect(close)
-    dismiss.Activated:Connect(close)
+    No.Activated:Connect(CloseConfirmation)
+    Dismiss.Activated:Connect(CloseConfirmation)
 
     return table.freeze({
-        Open = function(caption, action, returnFocus)
-            window.CancelDrag()
-            onYes = action
-            message.Text = caption
-            yes.Root.Visible, no.Root.Visible, dismiss.Root.Visible = action ~= nil, action ~= nil, action == nil
-            modal.Open(if action then no.Root else dismiss.Root, returnFocus)
+        Open = function(Caption, Action, ReturnFocus)
+            Window.CancelDrag()
+            OnYes = Action
+            Message.Text = Caption
+            Yes.Root.Visible, No.Root.Visible, Dismiss.Root.Visible = Action ~= nil, Action ~= nil, Action == nil
+            Modal.Open(if Action then No.Root else Dismiss.Root, ReturnFocus)
         end,
-        Close = close,
-        IsOpen = function() return modal.Root.Visible end,
+        Close = CloseConfirmation,
+        IsOpen = function() return Modal.Root.Visible end,
     })
 end
 
-return table.freeze({button = button, confirmation = confirmation})
+return table.freeze({
+    CreateLayout = CreateLayout,
+    CreateButton = CreateButton,
+    CreateConfirmation = CreateConfirmation,
+})

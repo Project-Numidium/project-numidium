@@ -1,10 +1,10 @@
-local cursorTextures = {
+local CursorTextures = {
     Arrow = 'textures/tx_cursor.dds',
     Resize = 'textures/tx_cursormove.dds',
     DropGround = 'textures/cursor_drop_ground.dds',
 }
 
-local borderTextures = {
+local BorderTextures = {
     Thick = {
         Top = 'textures/menu_thick_border_top.dds',
         Bottom = 'textures/menu_thick_border_bottom.dds',
@@ -48,7 +48,21 @@ local borderTextures = {
     },
 }
 
+local ScrollTextures = {
+    Horizontal = {
+        Back = 'textures/omw_menu_scroll_left.dds',
+        Forward = 'textures/omw_menu_scroll_right.dds',
+        Thumb = 'textures/omw_menu_scroll_center_h.dds',
+    },
+    Vertical = {
+        Back = 'textures/omw_menu_scroll_up.dds',
+        Forward = 'textures/omw_menu_scroll_down.dds',
+        Thumb = 'textures/omw_menu_scroll_center_v.dds',
+    },
+}
+
 return {
-    CursorTextures = cursorTextures,
-    BorderTextures = borderTextures,
+    ScrollTextures = ScrollTextures,
+    CursorTextures = CursorTextures,
+    BorderTextures = BorderTextures,
 }
