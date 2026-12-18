@@ -1,221 +1,207 @@
--- Runs before regular scripts load. The engine supplies OpenMW directly and require is unavailable.
+local UI = OpenMW.UI
+local Alignment = OpenMW.Enum.Alignment
+local LayoutVector = UI.LayoutVector
+local GridTrack = UI.GridTrack
+local LoadingService = OpenMW.Services.LoadingService
+local FontService = OpenMW.Services.FontService
+local Layout = require('scripts.omw-v2.ui.layout')
+local Image = require('scripts.omw-v2.morrowind.ui.components.image')
 
-local panelBorder = {
-    Top = 'textures/menu_thick_border_top.dds',
-    Bottom = 'textures/menu_thick_border_bottom.dds',
-    Left = 'textures/menu_thick_border_left.dds',
-    Right = 'textures/menu_thick_border_right.dds',
-    TopLeft = 'textures/menu_thick_border_top_left_corner.dds',
-    TopRight = 'textures/menu_thick_border_top_right_corner.dds',
-    BottomLeft = 'textures/menu_thick_border_bottom_left_corner.dds',
-    BottomRight = 'textures/menu_thick_border_bottom_right_corner.dds',
-}
-
-local trackBorder = {
-    Top = 'textures/menu_thin_border_top.dds',
-    Bottom = 'textures/menu_thin_border_bottom.dds',
-    Left = 'textures/menu_thin_border_left.dds',
-    Right = 'textures/menu_thin_border_right.dds',
-    TopLeft = 'textures/menu_thin_border_top_left_corner.dds',
-    TopRight = 'textures/menu_thin_border_top_right_corner.dds',
-    BottomLeft = 'textures/menu_thin_border_bottom_left_corner.dds',
-    BottomRight = 'textures/menu_thin_border_bottom_right_corner.dds',
-}
+local fill = LayoutVector.new(1, 0, 1, 0)
+local extensions = {tga = true, dds = true, ktx = true, png = true, bmp = true, jpeg = true, jpg = true}
+local splashDuration = 5
 
 local LoadingScreen = {}
 LoadingScreen.__index = LoadingScreen
 
-function LoadingScreen.new(openMW, splashPaths)
-    if not openMW.Services.ContentService.HasFile('Morrowind.esm') then
-        return nil
-    end
-
+function LoadingScreen.new()
     local self = setmetatable({}, LoadingScreen)
-    self.UI = openMW.UI
-
-    local Enum = openMW.Enum
-    self.FontService = openMW.Services.FontService
-    self.Alignment = Enum.Alignment
-    self.LayoutVector = self.UI.LayoutVector
-    self.GridTrack = self.UI.GridTrack
-    self.Fill = self.LayoutVector.new(1, 0, 1, 0)
-
-    local stretchTracks = {self.GridTrack.Fraction(1)}
-    local extensions = {tga = true, dds = true, ktx = true, png = true, bmp = true, jpeg = true, jpg = true}
-
     self.Splashes = {}
 
-    for _, path in splashPaths do
+    for _, path in OpenMW.Services.VFSService.ListFiles('splash/') do
         if extensions[path:match('%.([^./]+)$')] then
             table.insert(self.Splashes, path)
         end
     end
 
-    self:CreateImageLabel(self.UI.Root, 'black', 0)
+    return self
+end
 
-    self.Art = self:CreateGrid(self.UI.Root, stretchTracks, stretchTracks)
+function LoadingScreen:Mount()
+    LoadingService:UseLoadingLayer()
+    Image.new(UI.Root, 'black', fill)
+
+    self.Art = Layout.Cell(UI.Root)
     self.Art.ZIndex = 1
+    self.Wallpaper = Image.new(self.Art, '', fill)
+    self.Wallpaper.GridJustifySelf = Alignment.Center
+    self.Wallpaper.GridAlignSelf = Alignment.Center
 
-    self.Wallpaper = self:CreateImageLabel(self.Art, '', 0)
-    self.Wallpaper.GridJustifySelf, self.Wallpaper.GridAlignSelf = self.Alignment.Center, self.Alignment.Center
+    self.Scene = Image.new(UI.Root, '', fill)
+    self.Scene.ZIndex = 2
 
-    self.Scene = self:CreateImageLabel(self.UI.Root, '', 2)
-
-    self.Overlay = self:CreateGrid(self.UI.Root, stretchTracks, stretchTracks, self.UI.Insets.new(0, 0, 0, 8))
+    self.Overlay = Layout.Cell(UI.Root)
     self.Overlay.ZIndex = 3
 
-    local panelBody
+    self:CreateProgressPanel()
 
-    self.Panel, panelBody = self:CreateBorderedGrid(self.Overlay, panelBorder, 4)
-    self.Panel.GridJustifySelf = self.Alignment.Center
+    LoadingService.ProgressChanged:Connect(function()
+        self:UpdateProgress()
+    end)
 
-    self:CreateImageLabel(panelBody, 'black', 0).Opacity = .86
+    LoadingService.LoadingFrame:Connect(function(elapsed)
+        if self.Video then
+            local state = self.Video.PlaybackState
 
-    local fields = self:CreateGrid(panelBody, stretchTracks,
-        {self.GridTrack.Pixels(18), self.GridTrack.Pixels(3), self.GridTrack.Pixels(6)},
-        self.UI.Insets.new(16, 5, 16, 0))
-    fields.ZIndex = 1
+            if state == 'Pending' or state == 'Playing' then
+                self.Video.Stretch = LoadingService.StretchBackground
+                return
+            end
 
-    self.Label = self.UI.TextLabel.new()
-    self.Label.TextAlignH, self.Label.TextAlignV = self.Alignment.Center, self.Alignment.Center
-    self.Label.TextColor = openMW.Colors:FromRGB(202, 165, 96)
-    self.Label.Parent = fields
+            self:FinishStartupVideo()
+        end
 
-    local track, channel = self:CreateBorderedGrid(fields, trackBorder, 2)
-    track.GridRow = 3
+        self:UpdateBackground(elapsed)
+    end)
 
-    self.Progress = self:CreateImageLabel(channel, 'white', 0)
-    self.Progress.ColorTint = openMW.Colors:FromRGB(0, 160, 163)
-
-    return function(text, value, elapsed, centered, stretch, capturedScene)
-        self:Update(text, value, elapsed, centered, stretch, capturedScene)
-    end
-end
-
-function LoadingScreen:CreateGrid(parent, columns, rows, padding)
-    local item = self.UI.Grid.new()
-    item.Size = self.Fill
-    item.GridTemplateColumns = columns
-    item.GridTemplateRows = rows
-
-    if padding then
-        item.Padding = padding
-    end
-
-    item.Parent = parent
-
-    return item
-end
-
-function LoadingScreen:CreateImageLabel(parent, source, zIndex)
-    local item = self.UI.ImageLabel.new()
-    item.Size = self.Fill
-    item.Source = source
-    item.ZIndex = zIndex
-    item.Parent = parent
-
-    return item
-end
-
-function LoadingScreen:CreateBorderSegment(frame, source, row, column, tileHorizontal, tileVertical)
-    local item = self:CreateImageLabel(frame, source, 0)
-    item.GridRow, item.GridColumn = row, column
-
-    if tileHorizontal then
-        item.TileHorizontal = true
-    end
-
-    if tileVertical then
-        item.TileVertical = true
-    end
-end
-
-function LoadingScreen:CreateBorderedGrid(parent, textures, thickness)
-    local tracks = {self.GridTrack.Pixels(thickness), self.GridTrack.Fraction(1), self.GridTrack.Pixels(thickness)}
-    local frame = self:CreateGrid(parent, tracks, tracks)
-
-    self:CreateBorderSegment(frame, textures.Top, 1, 2, true)
-    self:CreateBorderSegment(frame, textures.Bottom, 3, 2, true)
-    self:CreateBorderSegment(frame, textures.Left, 2, 1, false, true)
-    self:CreateBorderSegment(frame, textures.Right, 2, 3, false, true)
-    self:CreateBorderSegment(frame, textures.TopLeft, 1, 1)
-    self:CreateBorderSegment(frame, textures.TopRight, 1, 3)
-    self:CreateBorderSegment(frame, textures.BottomLeft, 3, 1)
-    self:CreateBorderSegment(frame, textures.BottomRight, 3, 3)
-
-    local body = self.UI.Frame.new()
-    body.Size = self.Fill
-    body.GridRow, body.GridColumn = 2, 2
-    body.Parent = frame
-
-    return frame, body
-end
-
-function LoadingScreen:Update(text, value, elapsed, centered, stretch, capturedScene)
-    if text == nil then
+    LoadingService.LoadingFinished:Connect(function()
+        self:FinishStartupVideo()
+        self.Scene.Source = nil
+        self.LastScene = nil
         self.WallpaperChangedAt = nil
+    end)
+end
+
+function LoadingScreen:PlayStartupVideo(path)
+    if not OpenMW.Services.VFSService.FileExists(path) then
+        print('Startup movie not found: ' .. path)
         return
     end
 
-    local width, height = self.UI.GetViewportSize()
-    local resized = width ~= self.LastWidth or height ~= self.LastHeight
+    self.Video = UI.VideoFrame.new()
+    self.Video.Name = 'StartupVideo'
+    self.Video.Size = fill
+    self.Video.Source = path
+    self.Video.ZIndex = 4
+    self.Video.Parent = UI.Root
 
-    if capturedScene ~= self.LastScene then
-        self.LastScene = capturedScene
-        self.Scene.Source = capturedScene
+    self.Art.Visible = false
+    self.Overlay.Visible = false
+
+    OpenMW.Services.UserInputService.KeyDown:Connect(function(event)
+        if event.ScanCodeName == 'Escape' then
+            self:FinishStartupVideo()
+        end
+    end, self.Video)
+
+    LoadingService:WaitForStartupVideo(self.Video)
+end
+
+function LoadingScreen:FinishStartupVideo()
+    if not self.Video then
+        return
     end
 
-    self.Scene.Visible = capturedScene ~= nil
-    self.Art.Visible = capturedScene == nil
+    self.Video:Destroy()
+    self.Video = nil
+    self.Art.Visible = true
+    self.Overlay.Visible = true
+end
 
-    if not capturedScene then
-        if self.WallpaperChangedAt == nil or elapsed - self.WallpaperChangedAt >= 5 then
-            self.WallpaperChangedAt = elapsed
+function LoadingScreen:CreateProgressPanel()
+    local panel = UI.Morrowind.MessageBox.new(true)
+    self.Panel = panel.Root
+    self.Panel.GridJustifySelf = Alignment.Center
+    self.Panel.Parent = self.Overlay
 
-            self.Wallpaper.Source = if #self.Splashes > 0 then self.Splashes[math.random(#self.Splashes)] else 'textures/openmw_loading_logo.png'
-        end
+    local rows = {GridTrack.Pixels(18), GridTrack.Pixels(3), GridTrack.Pixels(6)}
+    local fields = Layout.Grid(panel.Content, {GridTrack.Fraction(1)}, rows, UI.Insets.new(16, 5, 16, 0))
 
-        if resized or stretch ~= self.LastStretch or elapsed == self.WallpaperChangedAt then
-            if #self.Splashes == 0 then
-                local logoSize = math.floor(math.min(width, height) / 4)
-                self.Wallpaper.Size = self.LayoutVector.new(0, logoSize, 0, logoSize)
-            elseif stretch then
-                self.Wallpaper.Size = self.Fill
-            else
-                -- The original Morrowind splash textures use a 4:3 display rectangle.
-                local fittedWidth = math.min(width, math.floor(height * 4 / 3))
-                local fittedHeight = math.min(height, math.floor(width * 3 / 4))
-                self.Wallpaper.Size = self.LayoutVector.new(0, fittedWidth, 0, fittedHeight)
-            end
-        end
+    self.Label = UI.Morrowind.Label.new(fields, '', fill)
+    self.Label.TextAlignH = Alignment.Center
+    self.Label.TextAlignV = Alignment.Center
+    self.Label.TextColor = UI.Morrowind.Constants.TextColor
+
+    local track = UI.Morrowind.Box.new(fields, fill)
+    track.GridRow = 3
+
+    local channel = UI.Frame.new()
+    channel.Size = fill
+    channel.Padding = UI.Insets.new(2, 2, 2, 2)
+    channel.Parent = track
+
+    self.Progress = Image.new(channel, 'white', fill)
+    self.Progress.ColorTint = UI.Morrowind.Constants.ProgressBarColor
+end
+
+function LoadingScreen:UpdateProgress()
+    local text = LoadingService.Label
+    local file = LoadingService.FileName
+
+    if file then
+        text = if text == '' then file else text .. ' ' .. file
     end
 
-    if self.LastText ~= text or resized then
-        self.LastText = text
+    if self.Label.Text ~= text then
         self.Label.Text = text
-
-        local panelWidth = math.min(width, math.max(300, self.FontService:MeasureText(text).X + 40))
-        self.Panel.Size = self.LayoutVector.new(0, panelWidth, 0, 48)
+        self.PanelWidth = math.max(300, FontService:MeasureText(text).X + 40)
     end
 
-    if centered ~= self.LastCentered then
-        self.LastCentered = centered
+    self.Progress.Size = LayoutVector.new(LoadingService.Progress, 0, 1, 0)
 
-        if centered then
-            self.Overlay.Padding = self.UI.Insets.new(0, 0, 0, 0)
-            self.Panel.GridAlignSelf = self.Alignment.Center
-        else
-            self.Overlay.Padding = self.UI.Insets.new(0, 0, 0, 8)
-            self.Panel.GridAlignSelf = self.Alignment.End
-        end
+    local centered = LoadingService.CenterPanel
+    self.Overlay.Padding = UI.Insets.new(0, 0, 0, if centered then 0 else 8)
+    self.Panel.GridAlignSelf = if centered then Alignment.Center else Alignment.End
+
+    local scene = LoadingService.Background
+
+    if self.LastScene ~= scene then
+        self.LastScene = scene
+        self.Scene.Source = scene
     end
 
-    if self.LastProgress ~= value then
-        self.LastProgress = value
-        self.Progress.Size = self.LayoutVector.new(value, 0, 1, 0)
+    self.Scene.Visible = scene ~= nil
+    self.Art.Visible = scene == nil and not self.Video
+end
+
+function LoadingScreen:UpdateBackground(elapsed)
+    local width, height = UI.GetViewportSize()
+    local panelWidth = math.min(width, self.PanelWidth or 300)
+
+    if panelWidth ~= self.LastPanelWidth then
+        self.Panel.Size = LayoutVector.new(0, panelWidth, 0, 48)
+        self.LastPanelWidth = panelWidth
+    end
+
+    if self.Scene.Visible then
+        return
+    end
+
+    if not self.WallpaperChangedAt or elapsed - self.WallpaperChangedAt >= splashDuration then
+        self.WallpaperChangedAt = elapsed
+        self.Wallpaper.Source = if #self.Splashes > 0 then self.Splashes[math.random(#self.Splashes)] else 'textures/openmw_loading_logo.png'
+    end
+
+    local stretch = LoadingService.StretchBackground
+
+    if width == self.LastWidth and height == self.LastHeight and stretch == self.LastStretch then
+        return
     end
 
     self.LastWidth, self.LastHeight, self.LastStretch = width, height, stretch
+
+    if #self.Splashes == 0 then
+        local size = math.floor(math.min(width, height) / 4)
+        self.Wallpaper.Size = LayoutVector.new(0, size, 0, size)
+    elseif stretch then
+        self.Wallpaper.Size = fill
+    else
+        -- Morrowind splash art was authored for a 4:3 display.
+        local fittedWidth = math.min(width, math.floor(height * 4 / 3))
+        local fittedHeight = math.min(height, math.floor(width * 3 / 4))
+
+        self.Wallpaper.Size = LayoutVector.new(0, fittedWidth, 0, fittedHeight)
+    end
 end
 
-return LoadingScreen.new
+return table.freeze(LoadingScreen)

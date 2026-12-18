@@ -1,1 +1,1 @@
-export type ContentService = { HasFile: (name: string) -> boolean }
+export type ContentService = { GetFiles: () -> {string}, HasFile: (name: string) -> boolean }

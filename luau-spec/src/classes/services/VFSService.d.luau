@@ -1,1 +1,4 @@
-export type VFSService = { FileExists: (path: string) -> boolean }
+export type VFSService = {
+    FileExists: (path: string) -> boolean,
+    ListFiles: (directory: string) -> {string},
+}

@@ -29,7 +29,8 @@ namespace MyGUI
 
 namespace LuaV2
 {
-    class LoadingView;
+    class LoadingService;
+    enum class LoadingStage;
 }
 
 namespace MWGui
@@ -39,12 +40,13 @@ namespace MWGui
     class LoadingScreen : public Loading::Listener
     {
     public:
-        LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer,
-            const std::filesystem::path& resourcePath);
+        LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer);
+        void setLoadingService(LuaV2::LoadingService* service) { mLoadingService = service; }
         ~LoadingScreen() override;
 
         /// Overridden from Loading::Listener, see the Loading::Listener documentation for usage details
         void setLabel(const std::string& label, bool important) override;
+        void setContentFile(const std::string& file) override;
         void loadingOn() override;
         void loadingOff() override;
         void setProgressRange(size_t range) override;
@@ -53,6 +55,8 @@ namespace MWGui
 
         double getTargetFrameRate() const;
 
+        // Commit the loading UI during a normal frame without starting a nested render.
+        void updateForFrame(const std::string& label, double fraction, const std::string& file);
         void copyNextFrame();
 
     private:
@@ -77,14 +81,17 @@ namespace MWGui
         size_t mProgress;
         size_t mRange = 0;
         std::string mLabel;
+        LuaV2::LoadingStage mStage{};
+        std::string mWorldLabel;
+        std::string mWorldFile;
+        double mWorldProgress = 0;
+        double mDisplayedProgress = 0;
 
         bool mShowWallpaper;
         double mOldIcoMin = 0.0;
         unsigned int mOldIcoMax = 0;
 
-        std::filesystem::path mResourcePath;
-        std::unique_ptr<LuaV2::LoadingView> mView;
-        bool mViewFailed = false;
+        LuaV2::LoadingService* mLoadingService = nullptr;
 
         osg::ref_ptr<CopyFramebufferToTextureCallback> mCopyBeforeGui;
         osg::ref_ptr<CopyFramebufferToTextureCallback> mCopyAfterGui;

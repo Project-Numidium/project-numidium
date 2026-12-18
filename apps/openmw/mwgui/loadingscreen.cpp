@@ -21,13 +21,13 @@
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 
-#include "../mwluav2/loadingview.hpp"
+#include "../mwluav2/classes/services/loadingservice.hpp"
+#include "../mwluav2/enums/enums.hpp"
 
 namespace MWGui
 {
 
-    LoadingScreen::LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer,
-        const std::filesystem::path& resourcePath)
+    LoadingScreen::LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer)
         : mResourceSystem(resourceSystem)
         , mViewer(viewer)
         , mTargetFrameRate(120.0)
@@ -37,7 +37,6 @@ namespace MWGui
         , mNestedLoadingCount(0)
         , mProgress(0)
         , mShowWallpaper(true)
-        , mResourcePath(resourcePath)
     {
         addFrameCopyCallbacks();
     }
@@ -51,8 +50,39 @@ namespace MWGui
 
     void LoadingScreen::setLabel(const std::string& label, bool important)
     {
+        using Stage = LuaV2::LoadingStage;
+        static constexpr std::pair<std::string_view, Stage> stages[] = {
+            { "#{OMWEngine:LoadingContent}", Stage::Content },
+            { "#{OMWEngine:LoadingRecords}", Stage::Records },
+            { "#{OMWEngine:LoadingCells}", Stage::Cells },
+            { "#{OMWEngine:LoadingCollision}", Stage::Collision },
+            { "#{OMWEngine:LoadingTerrain}", Stage::Terrain },
+            { "#{OMWEngine:LoadingWorld}", Stage::World },
+            { "#{OMWEngine:InitializingData}", Stage::World },
+            { "#{OMWEngine:LoadingPlayer}", Stage::Player },
+            { "#{OMWEngine:LoadingScene}", Stage::Scene },
+            { "#{OMWEngine:LoadingInterior}", Stage::Scene },
+            { "#{OMWEngine:LoadingExterior}", Stage::Scene },
+            { "#{OMWEngine:WorldReady}", Stage::Ready },
+            { "#{OMWEngine:SavingInProgress}", Stage::Save },
+            { "#{OMWEngine:LoadingInProgress}", Stage::Load },
+        };
+        mWorldFile.clear();
+        mStage = Stage::Other;
+        for (const auto& [key, stage] : stages)
+            if (label == key)
+                mStage = stage;
         mImportantLabel = important;
         mLabel = MyGUI::LanguageManager::getInstance().replaceTags(label).asUTF8();
+    }
+
+    void LoadingScreen::setContentFile(const std::string& file)
+    {
+        // GMST overrides may still change while loading. Display the raw filename.
+        mStage = LuaV2::LoadingStage::Records;
+        mWorldFile = file;
+        mImportantLabel = false;
+        mLabel.clear();
     }
 
     double LoadingScreen::getTargetFrameRate() const
@@ -157,11 +187,11 @@ namespace MWGui
         mViewer->getSceneData()->setComputeBoundingSphereCallback(nullptr);
         mViewer->getSceneData()->dirtyBound();
 
-        if (mView)
+        if (mLoadingService)
         {
             try
             {
-                mView->hide();
+                mLoadingService->finish();
             }
             catch (const std::exception& error)
             {
@@ -169,6 +199,11 @@ namespace MWGui
             }
         }
         mLabel.clear();
+        mStage = LuaV2::LoadingStage::Idle;
+        mWorldLabel.clear();
+        mWorldFile.clear();
+        mWorldProgress = 0;
+        mDisplayedProgress = 0;
 
         if (osgUtil::IncrementalCompileOperation* ico = mViewer->getIncrementalCompileOperation())
         {
@@ -236,27 +271,45 @@ namespace MWGui
     void LoadingScreen::handleViewError(const std::exception& error)
     {
         Log(Debug::Error) << "Luau loading screen: " << error.what();
-        mView.reset();
-        mViewFailed = true;
+        mLoadingService->endStartup();
+        mLoadingService = nullptr;
     }
 
     void LoadingScreen::updateView(double elapsed)
     {
-        if (mViewFailed)
+        if (!mLoadingService)
             return;
         try
         {
-            if (!mView)
-                mView = std::make_unique<LuaV2::LoadingView>(*mResourceSystem->getVFS(), mResourcePath);
             const auto& windows = *MWBase::Environment::get().getWindowManager();
-            const double progress = mProgress / static_cast<double>(std::max<size_t>(1, mRange));
-            mView->draw(mLabel, progress, elapsed, windows.getMessagesCount() > 0, Settings::gui().mStretchMenuBackground,
-                mShowWallpaper ? nullptr : mGuiTexture);
+            const double local = mProgress / static_cast<double>(std::max<size_t>(1, mRange));
+            // Nested terrain and scene loads each restart their own progress range.
+            mDisplayedProgress = mWorldProgress > 0
+                ? std::max(mDisplayedProgress, mWorldProgress + (1 - mWorldProgress) * local)
+                : local;
+            mLoadingService->draw({ mStage, mLabel, mWorldFile, mDisplayedProgress, windows.getMessagesCount() > 0,
+                                      Settings::gui().mStretchMenuBackground },
+                elapsed, mShowWallpaper ? nullptr : mGuiTexture);
         }
         catch (const std::exception& error)
         {
             handleViewError(error);
         }
+    }
+
+    void LoadingScreen::updateForFrame(const std::string& label, double fraction, const std::string& file)
+    {
+        if (label != mWorldLabel || file != mWorldFile)
+        {
+            mWorldLabel = label;
+            setLabel(label, false);
+            mWorldFile = file;
+            setProgressRange(0);
+            Log(Debug::Verbose) << "World loading " << fraction * 100 << "% " << mLabel << " " << file;
+        }
+        mWorldProgress = fraction;
+        updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
+        mLastRenderTime = mTimer.time_m();
     }
 
     void LoadingScreen::copyNextFrame()
@@ -273,9 +326,9 @@ namespace MWGui
         if (!mShowWallpaper && mLastRenderTime < mLoadingOnTime)
             requestFrameCopy();
 
+        const bool interactive = mLoadingService && mLoadingService->startupPending();
+        MWBase::Environment::get().getInputManager()->update(0, true, !interactive);
         updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
-
-        MWBase::Environment::get().getInputManager()->update(0, true, true);
 
         osg::Stats* const stats = mViewer->getViewerStats();
         const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();

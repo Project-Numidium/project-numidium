@@ -162,7 +162,7 @@ namespace MWWorld
                 const auto filename = filepath.filename();
                 Log(Debug::Info) << "Loading content file " << filename;
                 if (listener != nullptr)
-                    listener->setLabel(MyGUI::TextIterator::toTagsString(Files::pathToUnicodeString(filename)));
+                    listener->setContentFile(Files::pathToUnicodeString(filename));
                 it->second->load(filepath, index, listener);
             }
             else
@@ -241,13 +241,16 @@ namespace MWWorld
             listener->setLabel({});
             listener->setProgressRange(1);
         }
+    }
 
+    void World::finishLoading(Loading::Listener* listener)
+    {
         MWBase::Environment::get().getLuaManager()->contentFilesLoaded();
 
         fillGlobalVariables();
 
         if (listener != nullptr)
-            listener->setLabel("#{OMWEngine:InitializingData}");
+            listener->setLabel("#{OMWEngine:LoadingCells}");
 
         mStore.setUp();
         mStore.validateRecords(mReaders, listener);

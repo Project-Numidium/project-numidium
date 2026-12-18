@@ -173,6 +173,7 @@ int PacketQueue::get(AVPacket *pkt, VideoState *is)
 
 void PacketQueue::flush()
 {
+    std::lock_guard<std::mutex> lock(this->mutex);
     this->flushing = true;
     this->cond.notify_one();
 }
@@ -589,6 +590,7 @@ public:
                         if(audioStreamIndex >= 0)
                         {
                             self->audioq.clear();
+                            self->audioq.flushing = false;
                             flush_pkt.pts = av_rescale_q(seek_target, avTimeBaseQ,
                                 self->format_ctx->streams[audioStreamIndex]->time_base);
                             self->audioq.put(&flush_pkt);
@@ -618,8 +620,13 @@ public:
                     continue;
                 }
 
-                if(av_read_frame(pFormatCtx, packet.get()) < 0)
+                const int result = av_read_frame(pFormatCtx, packet.get());
+                if (result < 0)
                 {
+                    // OpenAL reads while holding its stream lock. Once the last audio packet
+                    // drains, it must not wait for the render thread to stop the movie.
+                    if (result != AVERROR(EAGAIN) && !self->audioq.flushing)
+                        self->audioq.flush();
                     if (self->audioq.nb_packets == 0 && self->videoq.nb_packets == 0)
                     {
                         self->pictq_mutex.lock();
@@ -627,10 +634,8 @@ public:
                         self->pictq_mutex.unlock();
                         if (videoEnded)
                             self->mVideoEnded = true;
-                        else
-                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     }
-
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     continue;
                 }
                 else

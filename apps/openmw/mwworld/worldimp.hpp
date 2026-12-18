@@ -203,6 +203,7 @@ namespace MWWorld
 
         void loadData(const Files::Collections& fileCollections, const std::vector<std::string>& groundcoverFiles,
             ToUTF8::Utf8Encoder* encoder, Loading::Listener* listener);
+        void finishLoading(Loading::Listener* listener);
 
         // Must be called after `loadData`.
         void init(Debug::Level maxRecastLogLevel, osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,

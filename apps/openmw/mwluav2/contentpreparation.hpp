@@ -1,0 +1,15 @@
+#ifndef OPENMW_MWLUAV2_CONTENTPREPARATION_HPP
+#define OPENMW_MWLUAV2_CONTENTPREPARATION_HPP
+
+namespace MWBase
+{
+    class World;
+}
+
+namespace LuaV2
+{
+    class Runtime;
+    void prepareContent(Runtime& runtime, MWBase::World& world);
+}
+
+#endif

@@ -2,11 +2,13 @@
 
 #include <algorithm>
 
+#include <components/fallback/fallback.hpp>
 #include <components/l10n/manager.hpp>
 #include <components/lua/binding.hpp>
 #include <components/lua/l10n.hpp>
 
 #include "../../../mwbase/environment.hpp"
+#include "../../../mwbase/windowmanager.hpp"
 
 namespace LuaV2
 {
@@ -15,20 +17,47 @@ namespace LuaV2
     namespace
     {
         int getAvailableLocales(lua_State* state);
+        int getGameString(lua_State* state);
+        int getFallbackString(lua_State* state);
     }
 
-    void registerL10nService(lua_State* lua)
+    void registerFallbackStrings(lua_State* lua)
     {
+        // Configuration is immutable and independent of the ESM store.
         lua_newtable(lua);
-        LuaUtil::pushL10nLoader(lua, MWBase::Environment::get().getL10nManager());
-        lua_setfield(lua, -2, "GetContext");
-        setFunction<getAvailableLocales>(lua, "GetAvailableLocales");
+        setFunction<getFallbackString>(lua, "GetFallbackString");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "L10NService");
     }
 
+    void registerL10nService(lua_State* lua)
+    {
+        lua_getfield(lua, -1, "L10NService");
+        lua_setreadonly(lua, -1, false);
+        LuaUtil::pushL10nLoader(lua, MWBase::Environment::get().getL10nManager());
+        lua_setfield(lua, -2, "GetContext");
+        setFunction<getGameString>(lua, "GetGameString");
+        setFunction<getAvailableLocales>(lua, "GetAvailableLocales");
+        lua_setreadonly(lua, -1, true);
+        lua_pop(lua, 1);
+    }
+
     namespace
     {
+        int getGameString(lua_State* state)
+        {
+            const auto key = checkString(state, 2);
+            const auto fallback = checkString(state, 3);
+            pushString(state, MWBase::Environment::get().getWindowManager()->getGameSettingString(key, fallback));
+            return 1;
+        }
+
+        int getFallbackString(lua_State* state)
+        {
+            pushString(state, Fallback::Map::getString(checkString(state, 2)));
+            return 1;
+        }
+
         int getAvailableLocales(lua_State* state)
         {
             const auto l10n = MWBase::Environment::get().getL10nManager();

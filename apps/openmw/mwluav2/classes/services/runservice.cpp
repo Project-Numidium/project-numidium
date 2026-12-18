@@ -1,10 +1,34 @@
 #include "runservice.hpp"
 
 #include "../../bindingcontext.hpp"
+#include "../../../mwbase/environment.hpp"
+#include "../../../mwbase/statemanager.hpp"
+#include <components/luav2/signal.hpp>
 
 namespace LuaV2
 {
     using namespace LuaUtil::Binding;
+
+    namespace
+    {
+        int getGameState(lua_State* lua)
+        {
+            const auto state = MWBase::Environment::get().getStateManager()->getState();
+            switch (state)
+            {
+                case MWBase::StateManager::State_NoGame:
+                    lua_pushliteral(lua, "NoGame");
+                    break;
+                case MWBase::StateManager::State_Running:
+                    lua_pushliteral(lua, "Running");
+                    break;
+                case MWBase::StateManager::State_Ended:
+                    lua_pushliteral(lua, "Ended");
+                    break;
+            }
+            return 1;
+        }
+    }
 
     void registerEvents(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen)
     {
@@ -12,7 +36,7 @@ namespace LuaV2
         lua_newtable(lua);
         pushUserdata(lua, signalType, SignalHandle{ screen, context.mPreRender });
         lua_setfield(lua, -2, "OnFrame");
-        if (context.mMenu)
+        if (context.mApplication)
         {
             pushUserdata(lua, signalType, SignalHandle{ screen, context.mStateChanged });
             lua_setfield(lua, -2, "OnStateChanged");
@@ -21,9 +45,31 @@ namespace LuaV2
         lua_setfield(lua, -2, "Events");
     }
 
-    void registerRunService(lua_State* lua, int openmw)
+    void registerRunService(lua_State* lua, int openmw, RuntimeSignal& stopping,
+        const std::shared_ptr<UiRuntime::Screen>& screen)
     {
         lua_newtable(lua);
+        lua_pushliteral(lua, "Client");
+        lua_setfield(lua, -2, "Role");
+        auto& context = getBindingContext(*screen);
+        if (context.mApplication)
+        {
+            const auto addSignal = [&](const char* name, std::shared_ptr<Signal>& signal) {
+                signal = std::make_shared<Signal>();
+                pushUserdata(lua, signalType, SignalHandle{ screen, signal });
+                lua_setfield(lua, -2, name);
+            };
+            setFunction<getGameState>(lua, "GetGameState");
+            pushUserdata(lua, signalType, SignalHandle{ screen, context.mStateChanged });
+            lua_setfield(lua, -2, "GameStateChanged");
+            addSignal("PlayerDeathAnimationFinished", context.mPlayerDeathFinished);
+            addSignal("ContentLoaded", context.mContentLoaded);
+            addSignal("EngineReady", context.mEngineReady);
+            addSignal("WorldEntered", context.mWorldEntered);
+            addSignal("WorldLeft", context.mWorldLeft);
+        }
+        stopping.push(lua);
+        lua_setfield(lua, -2, "Stopping");
         lua_getfield(lua, openmw, "Events");
         lua_getfield(lua, -1, "OnFrame");
         lua_remove(lua, -2);

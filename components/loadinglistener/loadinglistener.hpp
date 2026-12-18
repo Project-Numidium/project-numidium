@@ -17,6 +17,8 @@ namespace Loading
         /// will show in a separate message-box if the loading screen was not shown.
         virtual void setLabel(const std::string& label, bool important = false) {}
 
+        virtual void setContentFile(const std::string& file) { setLabel(file); }
+
         /// Start a loading sequence. Must call loadingOff() when done.
         /// @note To get the loading screen to actually update, you must call setProgress / increaseProgress
         /// periodically.

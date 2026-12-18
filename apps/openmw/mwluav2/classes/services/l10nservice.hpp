@@ -5,6 +5,7 @@ struct lua_State;
 
 namespace LuaV2
 {
+    void registerFallbackStrings(lua_State* lua);
     void registerL10nService(lua_State* lua);
 }
 

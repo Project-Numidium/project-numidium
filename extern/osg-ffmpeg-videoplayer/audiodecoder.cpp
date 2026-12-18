@@ -302,13 +302,14 @@ int MovieAudioDecoder::audio_decode_frame(AVFrame *frame, int &sample_skip)
 
 size_t MovieAudioDecoder::read(char *stream, size_t len)
 {
+    const auto silence = [this](char* buffer, size_t bytes) {
+        const int sampleSize = av_get_bytes_per_sample(mOutputSampleFormat);
+        auto* data = reinterpret_cast<uint8_t*>(buffer);
+        av_samples_set_silence(&data, 0, static_cast<int>(bytes / sampleSize), 1, mOutputSampleFormat);
+    };
     if (mVideoState->mPaused)
     {
-        // fill the buffer with silence
-        size_t sampleSize = av_get_bytes_per_sample(mOutputSampleFormat);
-        char* data[1];
-        data[0] = stream;
-        av_samples_set_silence((uint8_t**)data, 0, static_cast<int>(len/sampleSize), 1, mOutputSampleFormat);
+        silence(stream, len);
         return len;
     }
 
@@ -323,7 +324,13 @@ size_t MovieAudioDecoder::read(char *stream, size_t len)
             mFrameSize = audio_decode_frame(mFrame, sample_skip);
             if(mFrameSize < 0)
             {
-                /* If error, we're done */
+                // Keep the movie track alive while the last video frames play.
+                if (mVideoState->audioq.flushing && !mVideoState->mQuit)
+                {
+                    silence(stream, len - total);
+                    mFrameSize = mFramePos = 0;
+                    return len;
+                }
                 break;
             }
 
