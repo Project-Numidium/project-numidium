@@ -5,6 +5,7 @@ struct lua_State;
 
 namespace LuaV2
 {
+    void registerSpatialSound(lua_State* lua);
     void registerSoundService(lua_State* lua);
 }
 
