@@ -1,0 +1,76 @@
+#ifndef OPENMW_MWLUAV2_CLIENT_HPP
+#define OPENMW_MWLUAV2_CLIENT_HPP
+
+#include <components/loadinglistener/loadinglistener.hpp>
+#include <components/luav2/runtime.hpp>
+#include <components/physics/query.hpp>
+
+#include <optional>
+
+#include "classes/services/cameraservice.hpp"
+#include "classes/services/networkservice.hpp"
+#include "classes/services/playercontrolservice.hpp"
+
+namespace MWBase
+{
+    class World;
+}
+
+namespace MWGui
+{
+    class LoadingScreen;
+}
+
+namespace LuaV2
+{
+    class ActorPresentation;
+    class LoadingService;
+
+    class Client
+    {
+    public:
+        Client(
+            const VFS::Manager& vfs, const std::filesystem::path& resources, const std::vector<std::string>& content);
+        ~Client();
+
+        Runtime& runtime() { return mRuntime; }
+        bool networkActive() const { return mNetwork.active(); }
+        Physics::Cast& cast() { return mCast; }
+        CameraService& camera() { return mCamera; }
+        NetworkService& network() { return mNetwork; }
+        PlayerControlService& controls() { return mControls; }
+        UiRuntime& ui() { return mUi; }
+        void initialize(
+            const Files::Collections& files, const std::filesystem::path& userData, MWGui::LoadingScreen& screen,
+            bool skipMenu);
+        void prepareContent(MWBase::World& world);
+        LoadingService& loading() { return *mLoading; }
+        void contentLoaded();
+        void engineReady();
+        void endWorldUi();
+        void finishWorldLoading();
+        void startWorldUi(std::shared_ptr<World> replica, const std::string& character,
+            const std::shared_ptr<ActorPresentation>& presentation = {});
+        void dispatchInput();
+        void updateNetwork(float dt);
+        void preRender(float dt);
+
+    private:
+        const VFS::Manager& mVfs;
+        std::filesystem::path mResources;
+        std::shared_ptr<const Bundle> mScripts;
+        Runtime mRuntime;
+        Physics::Cast mCast;
+        NetworkService mNetwork;
+        PlayerControlService mControls;
+        CameraService mCamera;
+        UiRuntime mUi;
+        std::weak_ptr<ActorPresentation> mPresentation;
+        std::unique_ptr<LoadingService> mLoading;
+        MWGui::LoadingScreen* mLoadingScreen = nullptr;
+        std::optional<Loading::ScopedLoad> mWorldLoad;
+        std::vector<std::unique_ptr<Runtime>> mApplications;
+    };
+}
+
+#endif

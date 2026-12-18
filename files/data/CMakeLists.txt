@@ -124,8 +124,45 @@ set(BUILTIN_DATA_FILES
     openmw_aux/ui.lua
 
     builtin.omwscripts
+    scripts/omw-v2/controls.v2.lua
+    scripts/omw-v2/world_ui.v2.lua
+    scripts/omw-v2/morrowind/music.lua
+    scripts/omw-v2/morrowind/combat_feedback.lua
+    scripts/omw-v2/morrowind/activation_sounds.lua
+    scripts/omw-v2/morrowind/item_sounds.lua
+    scripts/omw-v2/morrowind/equipment.lua
+    scripts/omw-v2/morrowind/animation_controller.lua
+    scripts/omw-v2/morrowind/ui/dialogue.lua
+    scripts/omw-v2/morrowind/ui/reader/document.lua
+    scripts/omw-v2/morrowind/ui/reader/reader.lua
+    scripts/omw-v2/morrowind/ui/message_prompt.lua
+    scripts/omw-v2/morrowind/ui/race_dialog.lua
+    scripts/omw-v2/morrowind/ui/birthsign_dialog.lua
+    scripts/omw-v2/morrowind/ui/review_dialog.lua
+    scripts/omw-v2/morrowind/ui/components/stat_bar.lua
+    scripts/omw-v2/morrowind/ui/record_picker.lua
+    scripts/omw-v2/morrowind/ui/spell_effect.lua
+    scripts/omw-v2/morrowind/ui/class/dialog.lua
+    scripts/omw-v2/morrowind/ui/class/form.lua
+    scripts/omw-v2/morrowind/ui/class/generation.lua
+    scripts/omw-v2/morrowind/ui/class/interview.lua
+    scripts/omw-v2/morrowind/ui/class/picker.lua
+    scripts/omw-v2/morrowind/ui/class/presets.lua
+    scripts/omw-v2/morrowind/ui/class/stats.lua
+    scripts/omw-v2/morrowind/ui/class/tooltip.lua
+    scripts/omw-v2/morrowind/ui/message_stack.lua
     scripts/omw-v2/game.lua
+    scripts/omw-v2/morrowind/camera.lua
+    scripts/omw-v2/morrowind/player_controls.lua
     scripts/omw-v2/morrowind/startup.lua
+    scripts/omw-v2/morrowind/ui/inventory/controller.lua
+    scripts/omw-v2/morrowind/ui/inventory/controls.lua
+    scripts/omw-v2/morrowind/ui/inventory/item_list.lua
+    scripts/omw-v2/morrowind/ui/inventory/item_slot.lua
+    scripts/omw-v2/morrowind/ui/inventory/quantity.lua
+    scripts/omw-v2/morrowind/ui/inventory/feedback.lua
+    scripts/omw-v2/morrowind/ui/inventory/paper_doll.lua
+    scripts/omw-v2/morrowind/ui/inventory/windows.lua
     scripts/omw-v2/morrowind/ui/components/border.lua
     scripts/omw-v2/morrowind/ui/components/box.lua
     scripts/omw-v2/morrowind/ui/components/button.lua
@@ -135,6 +172,8 @@ set(BUILTIN_DATA_FILES
     scripts/omw-v2/morrowind/ui/components/image.lua
     scripts/omw-v2/morrowind/ui/components/label.lua
     scripts/omw-v2/morrowind/ui/components/list_item.lua
+    scripts/omw-v2/morrowind/ui/components/message_box.lua
+    scripts/omw-v2/morrowind/ui/components/tooltip.lua
     scripts/omw-v2/morrowind/ui/components/message_modal.lua
     scripts/omw-v2/morrowind/ui/components/panel.lua
     scripts/omw-v2/morrowind/ui/components/scroll_bar.lua
@@ -154,34 +193,40 @@ set(BUILTIN_DATA_FILES
     scripts/omw-v2/morrowind/ui/options/settings_shell.lua
     scripts/omw-v2/morrowind/ui/options/video_settings.lua
     scripts/omw-v2/morrowind/ui/save_game/dialog.lua
-    scripts/omw-v2/morrowind/ui/save_games/confirmation.lua
+    scripts/omw-v2/morrowind/ui/components/confirmation.lua
     scripts/omw-v2/morrowind/ui/save_games/controls.lua
     scripts/omw-v2/morrowind/ui/save_games/list.lua
     scripts/omw-v2/morrowind/ui/save_games/preview.lua
     scripts/omw-v2/morrowind/ui/theme.lua
+    scripts/omw-v2/ui/multiplayer.lua
+    scripts/omw-v2/pause.v2.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/controls.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/menu.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/host.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/join.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/characters.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/session.lua
+    scripts/omw-v2/morrowind/ui/multiplayer/dialogs.lua
+    scripts/omw-v2/morrowind/ui/pause_actions.lua
+    scripts/omw-v2/morrowind/ui/pause_menu.lua
+    scripts/omw-v2/morrowind/ui/menu_button.lua
     scripts/omw-v2/morrowind/ui/title_actions.lua
     scripts/omw-v2/morrowind/ui/title_screen.lua
-    scripts/omw-v2/pause_load.v2.lua
-    scripts/omw-v2/pause_options.v2.lua
-    scripts/omw-v2/pause_save.v2.lua
     scripts/omw-v2/signal.lua
+    scripts/omw-v2/loading.v2.lua
+    scripts/omw-v2/morrowind/ui/loading_screen.lua
     scripts/omw-v2/startup.v2.lua
     scripts/omw-v2/ui/components/button.lua
     scripts/omw-v2/ui/components/text.lua
     scripts/omw-v2/ui/components/text_button.lua
     scripts/omw-v2/ui/layout.lua
-    scripts/omw-v2/ui/pause_dialog.lua
     scripts/omw-v2/ui/title_column.lua
     scripts/omw-v2/ui/title_menu.lua
 
     scripts/omw/activationhandlers.lua
     scripts/omw/ai.lua
     scripts/omw/camera/camera.lua
-    scripts/omw/camera/head_bobbing.lua
-    scripts/omw/camera/third_person.lua
     scripts/omw/camera/settings.lua
-    scripts/omw/camera/move360.lua
-    scripts/omw/camera/first_person_auto_switch.lua
     scripts/omw/console/global.lua
     scripts/omw/console/local.lua
     scripts/omw/console/player.lua
@@ -265,7 +310,6 @@ set(BUILTIN_DATA_FILES
     mygui/openmw_layers.xml
     mygui/openmw_lua.xml
     mygui/openmw_list.skin.xml
-    mygui/openmw_mainmenu.layout
     mygui/openmw_map_window.layout
     mygui/openmw_map_window.skin.xml
     mygui/openmw_messagebox.layout
@@ -313,10 +357,13 @@ set(BUILTIN_DATA_FILES
     mygui/skins.xml
 )
 
+set(CLIENT_MODULES "")
 foreach (f ${BUILTIN_DATA_FILES})
     copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/${f}")
+    if (f MATCHES "^scripts/omw-v2/.*[.]lua$" AND NOT f MATCHES "[.]v2[.]lua$")
+        string(APPEND CLIENT_MODULES "CLIENT_MODULE: ${f}\n")
+    endif()
 endforeach (f)
 
-# The loading screen runs before menu scripts and uses the bundled copy directly.
-copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/scripts/omw-v2/morrowind/ui/loading_screen.lua"
-    "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/loading_screen.lua")
+configure_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/world_ui.omwscripts.in" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/world_ui.omwscripts")
+configure_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/client.omwscripts.in" "${OPENMW_RESOURCES_ROOT}" "resources/vfs/client.omwscripts")

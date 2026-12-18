@@ -3,24 +3,23 @@
 
 #include "classes/ui.hpp"
 
-namespace LuaUtil
-{
-    class ScriptsContainer;
-}
-
 namespace LuaV2
 {
-    class NetworkService;
+    class Client;
+    class Runtime;
+    struct Source;
 
     class Bindings
     {
     public:
-        static void registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua,
-            bool menu, NetworkService& network);
+        static void registerTypes(lua_State* lua);
+        static void contentLoaded(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
+        static void engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen);
+        static void startClient(const Source& entry, Runtime& scope, Client& client, bool application = true);
 
     private:
-        template <bool Menu>
-        static int initialize(lua_State* lua);
+        static void pushClient(lua_State* lua, int require, Runtime& scope, Client& client,
+            const std::shared_ptr<UiRuntime::Screen>& screen);
     };
 }
 

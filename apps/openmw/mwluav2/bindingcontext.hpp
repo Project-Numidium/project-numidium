@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-#include <components/lua/callback.hpp>
+#include <components/lua/binding.hpp>
 
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
@@ -24,29 +24,36 @@ namespace LuaV2
 
     struct BindingContext
     {
-        BindingContext(lua_State* lua, int hiddenData, bool menu, SettingsStore& settings);
+        BindingContext(bool application, SettingsStore& settings);
 
         void close();
-        bool valid(lua_State* lua) const;
         std::shared_ptr<Signal> watchSetting(std::size_t index);
         void dispatchSettingChanges(lua_State* lua);
         void cancelRebind();
         void dispatchBindingChanges(lua_State* lua);
 
-        LuaUtil::Binding::RegistryRef mHiddenData;
-        const bool mMenu;
+        const bool mApplication;
         SettingsStore& mSettings;
         std::map<std::size_t, SettingWatch> mSettingWatches;
         std::shared_ptr<Signal> mPreRender = std::make_shared<Signal>();
+        LuaUtil::Binding::RegistryRef mServices;
+        std::shared_ptr<Signal> mContentLoaded;
+        std::shared_ptr<Signal> mEngineReady;
+        std::shared_ptr<Signal> mWorldEntered;
+        std::shared_ptr<Signal> mWorldLeft;
+        std::shared_ptr<Signal> mLoadingStarted;
+        std::shared_ptr<Signal> mProgressChanged;
+        std::shared_ptr<Signal> mLoadingFrame;
+        std::shared_ptr<Signal> mLoadingFinished;
         std::shared_ptr<Signal> mStateChanged;
+        std::shared_ptr<Signal> mPlayerDeathFinished;
+        std::shared_ptr<Signal> mNativeCloseBlocked;
         std::shared_ptr<Signal> mCharactersReady;
         std::shared_ptr<Signal> mCharacterRejected;
         std::shared_ptr<Signal> mConnected;
+        std::shared_ptr<Signal> mWorldPrepared;
         std::shared_ptr<Signal> mConnectionFailed;
         std::shared_ptr<Signal> mDisconnected;
-        std::shared_ptr<Signal> mOptionsRequested;
-        std::shared_ptr<Signal> mLoadRequested;
-        std::shared_ptr<Signal> mSaveRequested;
         std::shared_ptr<Signal> mSaveCompleted;
         std::shared_ptr<MWBase::StateManager::SaveResult> mSaveResult;
         std::shared_ptr<Signal> mBindingChanged;
@@ -56,7 +63,6 @@ namespace LuaV2
         std::size_t mBindingRevision = 0;
         int mRebindSerial = 0;
         std::array<std::shared_ptr<Signal>, static_cast<std::size_t>(InputSignal::Count)> mInputSignals;
-        bool mMenuOverlayOpen = false;
     };
 
     template <class T>

@@ -1,0 +1,7 @@
+# Application scripts start before records load. Use RunService.EngineReady for menus.
+CLIENT: scripts/omw-v2/loading.v2.lua
+CLIENT: scripts/omw-v2/startup.v2.lua
+CLIENT: scripts/omw-v2/controls.v2.lua
+CLIENT: scripts/omw-v2/pause.v2.lua
+
+@CLIENT_MODULES@

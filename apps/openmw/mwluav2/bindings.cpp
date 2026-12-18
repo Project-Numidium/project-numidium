@@ -1,91 +1,142 @@
 #include "bindings.hpp"
+#include "client.hpp"
 
-#include "datatypes/colors.hpp"
-#include "enums/enums.hpp"
 #include "classes/services/contentservice.hpp"
 #include "classes/services/cursorservice.hpp"
 #include "classes/services/displayservice.hpp"
 #include "classes/services/fontservice.hpp"
 #include "classes/services/inputactionservice.hpp"
+#include "classes/services/inventoryviewservice.hpp"
+#include "classes/services/interactionviewservice.hpp"
 #include "classes/services/l10nservice.hpp"
+#include "classes/services/loadingservice.hpp"
 #include "classes/services/menuservice.hpp"
+#include "classes/services/morrowindcharacterservice.hpp"
 #include "classes/services/networkservice.hpp"
+#include "classes/services/playercontrolservice.hpp"
 #include "classes/services/renderservice.hpp"
+#include "classes/services/rendertextureservice.hpp"
 #include "classes/services/runservice.hpp"
 #include "classes/services/saveservice.hpp"
 #include "classes/services/scriptsettingsservice.hpp"
 #include "classes/services/settingsservice.hpp"
 #include "classes/services/soundservice.hpp"
+#include "classes/services/uiservice.hpp"
 #include "classes/services/userinputservice.hpp"
 #include "classes/services/vfsservice.hpp"
+#include "classes/widget.hpp"
+#include "datatypes/colors.hpp"
+#include "enums/enums.hpp"
 
-#include <components/lua/scriptscontainer.hpp>
+#include <components/lua/binding.hpp>
+#include <components/luav2/datatypes/math.hpp>
+#include <components/luav2/runtime.hpp>
+#include <components/luav2/physicsservice.hpp>
 
 namespace LuaV2
 {
-    using namespace LuaUtil::Binding;
-
-    template <bool Menu>
-    int Bindings::initialize(lua_State* lua)
+    void Bindings::registerTypes(lua_State* lua)
     {
-        auto& runtime = *static_cast<UiRuntime*>(lua_touserdata(lua, lua_upvalueindex(1)));
-        auto screen = runtime.createScreen(lua, Menu);
+        CursorService::registerTypes(lua);
+        registerSaveBindings(lua);
+        registerSettingsGroup(lua);
+    }
 
+    void Bindings::startClient(const Source& entry, Runtime& scope, Client& client, bool application)
+    {
+        auto& ui = client.ui();
+        auto screen = ui.createScreen(application);
+        try
+        {
+            scope.startEntry(
+                entry, [&](lua_State* lua, int require) { pushClient(lua, require, scope, client, screen); });
+        }
+        catch (...)
+        {
+            screen->close();
+            std::erase(ui.mScreens, screen);
+            throw;
+        }
+    }
+
+    void Bindings::pushClient(lua_State* lua, int require, Runtime& scope, Client& client,
+        const std::shared_ptr<UiRuntime::Screen>& screen)
+    {
         lua_newtable(lua);
-        runtime.pushUi(lua, screen);
+        auto& runtime = client.ui();
+        runtime.pushUi(lua, screen, require);
         lua_setfield(lua, -2, "UI");
+        scope.copyGameRecords(lua);
+        Math::registerTypes(lua);
         registerColors(lua);
         registerEvents(lua, screen);
         const int openmw = lua_gettop(lua);
 
         lua_newtable(lua);
-        registerRunService(lua, openmw);
+        registerRunService(lua, openmw, scope.stopping(), screen);
+        runtime.mUiService->registerService(lua, screen);
         registerUserInputService(lua, screen, *runtime.mUserInput);
-        registerL10nService(lua);
         registerContentService(lua);
+        registerFallbackStrings(lua);
         registerVfsService(lua, *runtime.mVfs);
         registerFontService(lua);
         registerDisplayService(lua);
-        registerRenderService(lua);
-        registerSoundService(lua);
         runtime.mCursors->registerService(lua);
-        if constexpr (Menu)
-        {
-            registerMenuService(lua, screen);
-            auto& network = *static_cast<NetworkService*>(lua_touserdata(lua, lua_upvalueindex(2)));
-            network.registerService(lua, screen);
-            registerSaveService(lua, screen);
-            registerScriptSettingsService(lua);
-        }
         registerSettingsService(lua, screen);
-        registerInputActionService(lua, screen);
+        registerInputActionService(lua, screen, client.controls());
+        if (screen->mContext.mApplication)
+        {
+            client.loading().registerService(lua, screen);
+            screen->mContext.mServices = LuaUtil::Binding::RegistryRef(lua, -1);
+        }
+        else
+        {
+            registerL10nService(lua);
+            registerSoundService(lua);
+            registerRenderService(lua);
+            registerRenderTextureService(lua, screen);
+            pushPhysicsService(lua, client.cast());
+            lua_setfield(lua, -2, "PhysicsService");
+            scope.copyWorldServices(lua);
+            registerMorrowindCharacterService(lua, screen, scope);
+            registerInventoryViewService(lua, runtime);
+            registerInteractionViewService(lua, runtime);
+        }
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "Services");
         pushEnums(lua);
         lua_setfield(lua, -2, "Enum");
         lua_setreadonly(lua, -1, true);
-        return 1;
     }
 
-    void Bindings::registerGlobal(UiRuntime& runtime, LuaUtil::ScriptsContainer& scripts, lua_State* lua,
-        bool menu, NetworkService& network)
+    // Keep the original Services table so aliases captured at startup see each new service.
+    void Bindings::contentLoaded(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen)
     {
-        StackGuard guard(lua);
-        if (menu)
-        {
-            runtime.registerUiTypes(lua);
-            CursorService::registerTypes(lua);
-            registerSaveBindings(lua);
-            registerSettingsGroup(lua);
-        }
-        lua_pushlightuserdata(lua, &runtime);
-        if (menu)
-        {
-            lua_pushlightuserdata(lua, &network);
-            pushFunction<initialize<true>>(lua, 2);
-        }
-        else
-            pushFunction<initialize<false>>(lua, 1);
-        scripts.addV2Global("OpenMW", RegistryRef(lua, -1));
+        screen->mContext.mServices.push(lua);
+        lua_setreadonly(lua, -1, false);
+        registerL10nService(lua);
+        registerSoundService(lua);
+        lua_setreadonly(lua, -1, true);
+        lua_pop(lua, 1);
+    }
+
+    void Bindings::engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen)
+    {
+        auto& services = screen->mContext.mServices;
+        services.push(lua);
+        lua_setreadonly(lua, -1, false);
+        registerRenderService(lua);
+        registerRenderTextureService(lua, screen);
+        pushPhysicsService(lua, client.cast());
+        lua_setfield(lua, -2, "PhysicsService");
+        registerMenuService(lua);
+        registerSaveService(lua, screen);
+        client.network().registerService(lua, screen);
+        registerScriptSettingsService(lua);
+        client.controls().registerService(lua);
+        client.camera().registerService(lua);
+        lua_setreadonly(lua, -1, true);
+        lua_pop(lua, 1);
+        services = {};
     }
 }

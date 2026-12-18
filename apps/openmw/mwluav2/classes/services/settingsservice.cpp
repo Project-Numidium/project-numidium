@@ -42,7 +42,7 @@ namespace LuaV2
             pushUserdata(lua, settingsGroupType, SettingsGroup{ screen, name });
             lua_setfield(lua, -2, name);
         }
-        if (getBindingContext(*screen).mMenu)
+        if (getBindingContext(*screen).mApplication)
         {
             pushUserdata(lua, screenType, screen);
             setFunction<saveSettings>(lua, "Save", 1);
@@ -65,7 +65,7 @@ namespace LuaV2
             {
                 pushFunction<getChangedSignal>(lua);
             }
-            else if (key == "ResetToDefaults" && group.mName == "Lighting" && context.mMenu)
+            else if (key == "ResetToDefaults" && group.mName == "Lighting" && context.mApplication)
             {
                 pushFunction<resetLightingDefaults>(lua);
             }
@@ -78,8 +78,8 @@ namespace LuaV2
         {
             const auto& group = handle<SettingsGroup>(lua, 1, settingsGroupType);
             auto screen = group.mScreen.lock();
-            if (!screen || !getBindingContext(*screen).mMenu)
-                throw std::runtime_error("Only menu scripts can change settings");
+            if (!screen || !getBindingContext(*screen).mApplication)
+                throw std::runtime_error("Only application scripts can change settings");
             getBindingContext(*screen).mSettings.queueWrite(lua, findSetting(group.mName, checkString(lua, 2)), 3);
             return 0;
         }
@@ -99,8 +99,8 @@ namespace LuaV2
         {
             const auto& group = handle<SettingsGroup>(state, 1, settingsGroupType);
             const auto target = group.mScreen.lock();
-            if (!target || !getBindingContext(*target).mMenu || group.mName != "Lighting")
-                throw std::runtime_error("Expected a menu Lighting settings group");
+            if (!target || !getBindingContext(*target).mApplication || group.mName != "Lighting")
+                throw std::runtime_error("Expected a application Lighting settings group");
             getBindingContext(*target).mSettings.resetLighting();
             return 0;
         }

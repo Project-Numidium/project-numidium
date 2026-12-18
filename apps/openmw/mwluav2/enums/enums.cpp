@@ -1,5 +1,9 @@
 #include "enums.hpp"
 
+#include <components/luav2/replicationservice.hpp>
+
+#include "../../mwbase/inputmanager.hpp"
+
 #include <cstddef>
 #include <utility>
 
@@ -19,6 +23,23 @@ namespace LuaV2
             const char* mName;
             std::pair<T, const char*> mItems[N];
         };
+
+        using Mode = MWRender::Camera::Mode;
+        constexpr EnumDefinition<Mode, 5> cameraModes{ "CameraMode",
+            {
+                { Mode::Static, "Static" },
+                { Mode::FirstPerson, "FirstPerson" },
+                { Mode::ThirdPerson, "ThirdPerson" },
+                { Mode::Vanity, "Vanity" },
+                { Mode::Preview, "Preview" },
+            } };
+
+        constexpr EnumDefinition<MWBase::CursorMode, 3> cursorModes{ "CursorMode",
+            {
+                { MWBase::CursorMode::Free, "Free" },
+                { MWBase::CursorMode::Confined, "Confined" },
+                { MWBase::CursorMode::Locked, "Locked" },
+            } };
 
         constexpr EnumDefinition<Alignment, 4> alignments{ "Alignment",
             {
@@ -44,6 +65,23 @@ namespace LuaV2
                 { FlexDirection::Column, "Column" },
             } };
 
+        constexpr EnumDefinition<LoadingStage, 13> loadingStages{ "LoadingStage",
+            {
+                { LoadingStage::Idle, "Idle" },
+                { LoadingStage::Content, "Content" },
+                { LoadingStage::Records, "Records" },
+                { LoadingStage::Cells, "Cells" },
+                { LoadingStage::Collision, "Collision" },
+                { LoadingStage::Terrain, "Terrain" },
+                { LoadingStage::World, "World" },
+                { LoadingStage::Player, "Player" },
+                { LoadingStage::Scene, "Scene" },
+                { LoadingStage::Ready, "Ready" },
+                { LoadingStage::Save, "Save" },
+                { LoadingStage::Load, "Load" },
+                { LoadingStage::Other, "Other" },
+            } };
+
         constexpr EnumDefinition<DominantAxis, 2> axes{ "DominantAxis",
             {
                 { DominantAxis::X, "X" },
@@ -55,6 +93,13 @@ namespace LuaV2
                 { TrackKind::Auto, "Auto" },
                 { TrackKind::Pixels, "Pixels" },
                 { TrackKind::Fraction, "Fraction" },
+            } };
+
+        constexpr EnumDefinition<PreferredInput, 3> preferredInputs{ "PreferredInput",
+            {
+                { PreferredInput::KeyboardAndMouse, "KeyboardAndMouse" },
+                { PreferredInput::Gamepad, "Gamepad" },
+                { PreferredInput::Touch, "Touch" },
             } };
 
         constexpr EnumDefinition<InputDevice, 5> inputDevices{ "InputDevice",
@@ -98,10 +143,15 @@ namespace LuaV2
         addEnum(lua, justifications);
         addEnum(lua, directions);
         addEnum(lua, axes);
+        addEnum(lua, loadingStages);
         addEnum(lua, trackKinds);
         addEnum(lua, inputDevices);
+        addEnum(lua, preferredInputs);
+        addEnum(lua, cameraModes);
+        addEnum(lua, cursorModes);
         addEnum(lua, windowModes);
         addEnum(lua, vSyncModes);
+        LuaV2::pushReplicationScopes(lua);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, LUA_REGISTRYINDEX, enumRegistry);
     }
@@ -205,6 +255,11 @@ namespace LuaV2
         return readEnum(lua, directions, index);
     }
 
+    void pushLoadingStage(lua_State* lua, LoadingStage value)
+    {
+        pushEnum(lua, loadingStages, value);
+    }
+
     void pushDominantAxis(lua_State* lua, DominantAxis value)
     {
         pushEnum(lua, axes, value);
@@ -220,9 +275,29 @@ namespace LuaV2
         pushEnum(lua, trackKinds, value);
     }
 
+    void pushPreferredInput(lua_State* lua, PreferredInput value)
+    {
+        pushEnum(lua, preferredInputs, value);
+    }
+
     void pushInputDevice(lua_State* lua, InputDevice value)
     {
         pushEnum(lua, inputDevices, value);
+    }
+
+    void pushCameraMode(lua_State* lua, MWRender::Camera::Mode value)
+    {
+        pushEnum(lua, cameraModes, value);
+    }
+
+    MWRender::Camera::Mode readCameraMode(lua_State* lua, int index)
+    {
+        return readEnum(lua, cameraModes, index);
+    }
+
+    MWBase::CursorMode readCursorMode(lua_State* lua, int index)
+    {
+        return readEnum(lua, cursorModes, index);
     }
 
     void pushWindowMode(lua_State* lua, Settings::WindowMode value)

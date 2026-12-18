@@ -23,6 +23,7 @@ export type SettingsService = {
         InvertXAxis: boolean,
         InvertYAxis: boolean,
         CameraSensitivity: number,
+        CameraYMultiplier: number,
         EnableController: boolean,
     },
     Language: SettingsWatch & {

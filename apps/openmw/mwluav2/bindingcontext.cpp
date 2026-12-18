@@ -1,16 +1,13 @@
 #include "bindingcontext.hpp"
 
-#include <components/lua/scriptscontainer.hpp>
-
 namespace LuaV2
 {
     using namespace LuaUtil::Binding;
 
-    BindingContext::BindingContext(lua_State* lua, int hiddenData, bool menu, SettingsStore& settings)
-        : mHiddenData(lua, hiddenData)
-        , mMenu(menu)
+    BindingContext::BindingContext(bool application, SettingsStore& settings)
+        : mApplication(application)
         , mSettings(settings)
-        , mStateChanged(menu ? std::make_shared<Signal>() : nullptr)
+        , mStateChanged(application ? std::make_shared<Signal>() : nullptr)
     {
     }
 
@@ -28,8 +25,14 @@ namespace LuaV2
         for (const auto& [index, watch] : mSettingWatches)
             watch.mSignal->close();
         mSettingWatches.clear();
-        if (mMenu)
+        if (mApplication)
         {
+            mServices = {};
+            for (const auto& signal : { mContentLoaded, mEngineReady, mWorldEntered, mWorldLeft,
+                     mLoadingStarted, mProgressChanged, mLoadingFrame, mLoadingFinished, mWorldPrepared,
+                     mPlayerDeathFinished, mNativeCloseBlocked })
+                if (signal)
+                    signal->close();
             mStateChanged->close();
             if (mCharactersReady)
                 mCharactersReady->close();
@@ -41,22 +44,9 @@ namespace LuaV2
                 mConnectionFailed->close();
             if (mDisconnected)
                 mDisconnected->close();
-            if (mOptionsRequested)
-                mOptionsRequested->close();
-            if (mLoadRequested)
-                mLoadRequested->close();
-            if (mSaveRequested)
-                mSaveRequested->close();
             if (mSaveCompleted)
                 mSaveCompleted->close();
         }
-    }
-
-    bool BindingContext::valid(lua_State* lua) const
-    {
-        StackGuard guard(lua);
-        mHiddenData.push(lua);
-        return LuaUtil::readScriptId(lua, -1).has_value();
     }
 
     void beginMetatable(lua_State* lua, const char* name)
