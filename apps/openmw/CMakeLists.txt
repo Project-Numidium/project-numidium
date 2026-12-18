@@ -296,3 +296,20 @@ endif()
 if (NOT APPLE AND BUILD_OPENMW)
     install(TARGETS openmw RUNTIME_DEPENDENCY_SET openmw-dependencies)
 endif()
+
+if(BUILD_TESTING AND NOT ANDROID)
+    openmw_add_executable(openmw-voice-test ../openmw_tests/mwluav2/testvoice.cpp)
+    target_link_libraries(openmw-voice-test PRIVATE openmw-lib)
+    add_test(NAME openmw-voice-lifetime COMMAND openmw-voice-test)
+
+    openmw_add_executable(openmw-input-test
+        ../openmw_tests/mwluav2/testinput.cpp
+        mwluav2/classes/services/userinput.cpp
+    )
+    target_link_libraries(openmw-input-test PRIVATE SDL3::SDL3)
+    if(TARGET openmw-sdl-runtime)
+        add_dependencies(openmw-input-test openmw-sdl-runtime)
+    endif()
+    add_test(NAME openmw-sdl-input COMMAND openmw-input-test)
+    set_tests_properties(openmw-sdl-input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 20)
+endif()
