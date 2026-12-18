@@ -1,0 +1,887 @@
+local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection = ...
+
+local armorSlots = {
+    Cuirass = 0.3, CarriedLeft = 0.1, Helmet = 0.1, Greaves = 0.1, Boots = 0.1,
+    LeftPauldron = 0.1, RightPauldron = 0.1, LeftGauntlet = 0.05, RightGauntlet = 0.05,
+}
+local combatSkills = {
+    [0] = 'ShortBlade', 'LongBlade', 'LongBlade', 'BluntWeapon', 'BluntWeapon', 'BluntWeapon',
+    'Spear', 'Axe', 'Axe', 'Marksman', 'Marksman', 'Marksman',
+}
+
+local Combat = {}
+Combat.__index = Combat
+
+function Combat.new()
+    local self = setmetatable({}, Combat)
+    self.Native = Native
+    self.Detection = Detection.new(self, settings)
+    self.Notifications = Native.ReplicationService:GetEvent('OpenMW.Notification')
+    self.Attacks = Attacks.new(self, SimulationService)
+    self.Magic = Magic.new(self)
+    self.Progression = Progression.new(Native, settings)
+    self.Difficulty = 0
+    self.Actors = {}
+    self.ById = {}
+    self.Engaged = setmetatable({}, {__mode = 'k'})
+    self.Ready = setmetatable({}, {__mode = 'k'})
+    self.NextDecision = 0
+
+    return self
+end
+
+function Combat.Distance(a, b)
+    return (a.Position - b.Position).Magnitude
+end
+
+function Combat:Initialize(actor)
+    if self.Ready[actor] then
+        if not actor:GetAttribute('Dead') and actor:GetAttribute('Health') == 0 and actor:GetAttribute('Respawns') then
+            actor:SetAttribute('Health', actor:GetAttribute('MaxHealth'), true)
+            self:SaveVitals(actor, true)
+        end
+
+        return
+    end
+
+    -- An attack in progress has no live input or target after a world reload.
+    if actor:GetAttribute('AttackPhase') then
+        self.Attacks:ClearPose(actor)
+    end
+
+    local stats = Native.Stats(actor)
+    local saved = Native.Load(actor)
+    local vitals = saved.Vitals or {}
+
+    for _, stat in {'Health', 'Magicka', 'Fatigue'} do
+        local key = 'Max' .. stat
+        local maximum = math.max(1, actor:GetAttribute(key) or stats[key] or 100)
+
+        actor:SetAttribute(key, maximum, true)
+        local current = vitals[stat] or actor:GetAttribute(stat) or maximum
+        actor:SetAttribute(stat, current, stat ~= 'Fatigue')
+    end
+
+    actor:SetAttribute('Level', vitals.Level or stats.Level or actor:GetAttribute('Level') or 1, true)
+    actor:SetAttribute('Bounty', vitals.Bounty or actor:GetAttribute('Bounty') or 0, true)
+
+    if actor.ClassName == 'Actor' or saved.Progress then
+        self.Progression:PublishLevel(actor, saved.Progress or {})
+    end
+
+    if saved.BaseStats then
+        for name in saved.BaseStats do
+            actor:SetAttribute(name, stats[name], true)
+        end
+    end
+
+    if saved.Progress then
+        for skill in saved.Progress do
+            if stats[skill] then
+                actor:SetAttribute(skill, stats[skill], true)
+            end
+        end
+    end
+
+    if actor.ClassName == 'Actor' then
+        actor:SetAttribute('Dead', actor:GetAttribute('Health') <= 0, true)
+
+        for key, effect in saved do
+            if key:match('^Effect') and effect.Modifier then
+                self.Magic:Modify(actor, effect, 1)
+            end
+        end
+    end
+
+    self.Ready[actor] = true
+end
+
+function Combat:SaveVitals(actor, immediate)
+    local vitals = {}
+
+    for _, stat in {'Health', 'Magicka', 'Fatigue', 'Level', 'Bounty'} do
+        vitals[stat] = actor:GetAttribute(stat)
+    end
+
+    Native.Save(actor, 'Vitals', vitals, immediate)
+end
+
+function Combat:Stat(actor, stat)
+    return actor:GetAttribute(stat) or Native.Stats(actor)[stat] or 40
+end
+
+function Combat:Notify(actor, kind)
+    actor:SetAttribute('CombatEvent', kind, true)
+    actor:SetAttribute('CombatRevision', (actor:GetAttribute('CombatRevision') or 0) + 1, true)
+end
+
+function Combat:Crime(actor, target, crime)
+    if actor.ClassName ~= 'Actor' then
+        return
+    end
+
+    local bounty = if crime == 'Murder' then settings.icrimekilling or 1000 else settings.icrimeattack or 40
+
+    if crime == 'Murder' or crime == 'Unlock' then
+        local witnessed = false
+
+        for _, witness in self.Actors do
+            if witness ~= target and witness:IsA('NPC') and not witness:GetAttribute('Dead')
+                and self:InRange(witness, actor, 1024)
+                and (crime == 'Murder' or self.Detection:IsAware(witness, actor, Combat.Distance(witness, actor))) then
+                witnessed = true
+                break
+            end
+        end
+
+        if not witnessed then
+            return
+        end
+    end
+
+    actor:SetAttribute('Bounty', (actor:GetAttribute('Bounty') or 0) + bounty, true)
+    self:SaveVitals(actor, true)
+end
+
+function Combat:Change(actor, stat, delta, attacker, immediate)
+    self:Initialize(actor)
+
+    local current = actor:GetAttribute(stat)
+    local nextValue = math.clamp(current + delta, 0, actor:GetAttribute('Max' .. stat))
+
+    actor:SetAttribute(stat, nextValue, stat ~= 'Fatigue')
+
+    if stat == 'Health' and nextValue == 0 and not actor:GetAttribute('Dead') then
+        actor:SetAttribute('Dead', true, true)
+        actor:SetAttribute('InCombat', false, true)
+        actor:SetAttribute('CombatTarget', nil, true)
+        actor:SetAttribute('Animation', nil, true)
+
+        if attacker and actor:IsA('NPC') and actor:GetAttribute('AssaultedBy') == Native.Identity(attacker) then
+            self:Crime(attacker, actor, 'Murder')
+        end
+
+        self:Notify(actor, 'Death')
+    end
+
+    self:SaveVitals(actor, immediate ~= false or nextValue == 0)
+    return nextValue - current
+end
+
+function Combat:Engage(actor, target)
+    if target:IsA('NPC') and not target:GetAttribute('InCombat') and (Native.Stats(target).Fight or 0) < 90 then
+        self:Crime(actor, target, 'Assault')
+        target:SetAttribute('AssaultedBy', Native.Identity(actor))
+    end
+
+    Native.InterruptPackage(actor)
+    Native.InterruptPackage(target)
+    self.Attacks:PrepareEquipment(actor, target)
+    self.Attacks:PrepareEquipment(target, actor)
+    self.Engaged[actor] = target
+    self.Engaged[target] = actor
+    actor:SetAttribute('CombatTarget', target.Id, true)
+    target:SetAttribute('CombatTarget', actor.Id, true)
+    actor:SetAttribute('InCombat', true, true)
+    target:SetAttribute('InCombat', true, true)
+end
+
+function Combat:Disengage(actor, target)
+    if not actor.IsValid or self.Engaged[actor] ~= target then
+        return
+    end
+
+    self.Engaged[actor] = nil
+    Native.StopMoving(actor)
+    actor:SetAttribute('InCombat', false, true)
+    actor:SetAttribute('CombatTarget', nil, true)
+
+    if self.Engaged[target] == actor then
+        self:Disengage(target, actor)
+    end
+end
+
+local function GetSightHeight(object, fallback)
+    local height = object.CollisionHeight
+
+    -- OpenMW places the eye 90% of the way from the collision center to the top.
+    return if height then height * 0.95 else fallback
+end
+
+function Combat.HasLineOfSight(observer, target)
+    -- Lock and Open spells can also involve doors and containers without actor bounds.
+    return Native.Visible(observer, target, GetSightHeight(observer, 70), GetSightHeight(target, 64))
+end
+
+function Combat:InRange(actor, target, reach)
+    return target and target.IsValid and actor.Parent == target.Parent and not target:GetAttribute('Disabled')
+        and Native.CanInteract(actor, target) and Combat.Distance(actor, target) <= reach
+        and (actor == target or Combat.HasLineOfSight(actor, target))
+end
+
+function Combat:FreeSlot(target, prefix)
+    local saved = Native.Load(target)
+
+    for index = 1, 32 do
+        local key = prefix .. index
+
+        if not saved[key] then
+            return key
+        end
+    end
+
+    return nil
+end
+
+function Combat:Launch(actor, target, effect, speed)
+    local key = self:FreeSlot(target, 'Pending')
+
+    if not key then
+        return false
+    end
+
+    local position = target.Position
+    effect.Caster = Native.Identity(actor)
+    effect.Cell = target.Parent.Id
+    effect.X, effect.Y, effect.Z = position.X, position.Y, position.Z
+    effect.Delay = if speed then math.max(0.05, Combat.Distance(actor, target) / speed) else 0.25
+    effect.Projectile = speed ~= nil
+
+    Native.Save(target, key, effect, true)
+    return true
+end
+
+local armorWeights = {
+    Cuirass = 'icuirassweight', CarriedLeft = 'ishieldweight', Helmet = 'ihelmweight',
+    Greaves = 'igreavesweight', Boots = 'ibootsweight', LeftPauldron = 'ipauldronweight',
+    RightPauldron = 'ipauldronweight', LeftGauntlet = 'igauntletweight', RightGauntlet = 'igauntletweight',
+}
+
+function Combat.ArmorClass(item, slot)
+    local weight = math.floor(settings[armorWeights[slot]] or 15)
+
+    if item.Weight <= weight * (settings.flightmaxmod or 0.3) + 0.0005 then
+        return 'Light'
+    elseif item.Weight <= weight * (settings.fmedmaxmod or 0.6) + 0.0005 then
+        return 'Medium'
+    end
+
+    return 'Heavy'
+end
+
+function Combat:Armor(target)
+    local rating = target:GetAttribute('Shield') or 0
+    local roll = math.random()
+    local selected, material
+
+    if target.ClassName == 'Creature' then
+        return rating, nil
+    end
+
+    local unarmored = self:Stat(target, 'Unarmored')
+    local base = (settings.funarmoredbase1 or 0.0065) * (settings.funarmoredbase2 or 0.025) * unarmored^2
+
+    for slot, weight in armorSlots do
+        local item = target.Equipment:GetItem(slot)
+        local value = base
+
+        if item and item:IsA('Armor') and item.Condition > 0 then
+            local data = Native.Stats(item)
+            local skill = Combat.ArmorClass(item, slot) .. 'Armor'
+
+            value = (data.Armor or 0) * item.Condition / math.max(1, data.Condition or 1)
+
+            if item.Weight > 0 then
+                value *= self:Stat(target, skill) / math.max(1, settings.ibasearmorskill or 30)
+            end
+
+            if roll >= 0 and roll < weight then
+                selected = item
+                material = Combat.ArmorClass(item, slot)
+                self.Progression:Use(target, skill, 1)
+            end
+        end
+
+        roll -= weight
+        rating += weight * value
+    end
+
+    return rating, selected, material
+end
+
+function Combat.FatigueTerm(actor)
+    local fraction = actor:GetAttribute('Fatigue') / actor:GetAttribute('MaxFatigue')
+    return (settings.ffatiguebase or 1.25) - (settings.ffatiguemult or 0.5) * (1 - fraction)
+end
+
+function Combat:AgilityBonus(actor)
+    return self:Stat(actor, 'Agility') / 5 + self:Stat(actor, 'Luck') / 10
+end
+
+function Combat:Block(actor, target, hit)
+    local shield = target.Equipment:GetItem('CarriedLeft')
+
+    if not actor or not shield or not shield:IsA('Armor') or shield.Condition <= 0
+        or target:GetAttribute('Stagger') or self.Attacks.Active[target] or (target:GetAttribute('Paralyze') or 0) > 0 then
+        return false
+    end
+
+    local localDirection = target.Rotation:Inverse():RotateVector(actor.Position - target.Position)
+    local angle = math.deg(math.atan2(localDirection.X, localDirection.Y))
+
+    if angle < (settings.fcombatblockleftangle or -90) or angle > (settings.fcombatblockrightangle or 90) then
+        return false
+    end
+
+    local swing = (hit.Strength or 0) * (settings.fswingblockmult or 1) + (settings.fswingblockbase or 0.5)
+    local defense = (self:Stat(target, 'Block') + self:AgilityBonus(target)) * swing * Combat.FatigueTerm(target)
+
+    if (target:GetAttribute('Locomotion') or 'idle') == 'idle' then
+        defense *= settings.fblockstillbonus or 1
+    end
+
+    local chance = math.clamp(defense - (hit.AttackTerm or hit.Accuracy),
+        settings.iblockminchance or 0, settings.iblockmaxchance or 75)
+
+    if math.random(100) > chance then
+        return false
+    end
+
+    local load = math.clamp(target:GetAttribute('Encumbrance') or 0, 0, 1)
+    local cost = (settings.ffatigueblockbase or 0) + load * (settings.ffatigueblockmult or 0)
+        + (hit.Weight or 0) * (hit.Strength or 0) * (settings.fweaponfatigueblockmult or 0)
+
+    SimulationService:PlaySound3D(target, Combat.ArmorClass(shield, 'CarriedLeft') .. ' Armor Hit')
+    SimulationService:PlayAnimation(target, 'shield', 0.4, nil, 3)
+    Native.Spend(shield, math.max(1, math.floor(hit.Damage)), 0, false)
+    self:Change(target, 'Fatigue', -cost, actor)
+    self.Progression:Use(target, 'Block', 1)
+    self:Notify(target, 'Block')
+    return true
+end
+
+function Combat:KnockDown(target)
+    target:SetAttribute('KnockedDown', true, true)
+    target:SetAttribute('Stagger', 2, true)
+    SimulationService:PlayAnimation(target, 'knockdown', 2, nil, 4)
+end
+
+function Combat:ResolveHit(actor, target, hit)
+    if not hit.Projectile and (not actor or actor:GetAttribute('Dead') or not self:InRange(actor, target, hit.Reach)) then
+        return
+    end
+
+    -- Check awareness on impact, before engaging changes the victim's combat state.
+    local unaware = hit.Player and actor and target.ClassName ~= 'Actor' and not target:GetAttribute('InCombat')
+        and not self.Detection:IsAware(target, actor, Combat.Distance(actor, target))
+
+    if actor and not actor:GetAttribute('Dead') and actor.Parent == target.Parent then
+        self:Engage(actor, target)
+    end
+
+    local knockedDown = target:GetAttribute('KnockedDown')
+    local down = knockedDown or (target:GetAttribute('Paralyze') or 0) > 0
+    local magic = settings.fcombatinvisomult or 0.2
+    local avoidance = math.min(100, magic * (target:GetAttribute('Chameleon') or 0))
+        + math.min(100, magic * (target:GetAttribute('Invisibility') or 0))
+
+    if not down and not unaware then
+        avoidance += self:AgilityBonus(target) * Combat.FatigueTerm(target) + (target:GetAttribute('Sanctuary') or 0)
+    end
+
+    if math.random(100) > math.round(hit.Accuracy - avoidance) then
+        if hit.Player then
+            SimulationService:PlaySound3D(target, 'miss')
+        end
+
+        self:Notify(target, 'Miss')
+        return
+    end
+
+    if self:Block(actor, target, hit) then
+        return
+    end
+
+    if actor then
+        self.Progression:Use(actor, hit.Skill, 1)
+    end
+
+    local damage = hit.Damage
+
+    if unaware and not hit.Projectile then
+        damage *= settings.fcombatcriticalstrikemult or 4
+        local player = Native.PlayerForActor(actor)
+
+        if player then
+            self.Notifications:FireClient(player, '#{sTargetCriticalStrike}')
+        end
+    end
+
+    if knockedDown or (unaware and hit.Projectile) then
+        damage *= settings.fcombatkodamagemult or 1.5
+    end
+
+    if unaware and (not hit.Unarmed or down) and not (hit.Projectile and knockedDown) then
+        SimulationService:PlaySound3D(target, 'critical damage')
+    end
+
+    if hit.Unarmed and not down then
+        local sound = if math.random(2) == 1 then 'Hand To Hand Hit' else 'Hand To Hand Hit 2'
+
+        SimulationService:PlaySound3D(target, sound)
+        self:Change(target, 'Fatigue', -damage, actor)
+
+        if target:GetAttribute('Fatigue') <= 0 then
+            self:KnockDown(target)
+        end
+
+        self:Notify(target, 'Hit')
+        return
+    elseif hit.Unarmed then
+        damage *= settings.fhandtohandhealthper or 0.1
+    end
+
+    local armor, piece, material = self:Armor(target)
+    local multiplier = math.max(damage / math.max(1, damage + armor), settings.fcombatarmorminmult or 0.25)
+    local reduced = if damage > 0 then math.max(1, damage * multiplier) else 0
+
+    if piece then
+        SimulationService:PlaySound3D(target, material .. ' Armor Hit')
+        Native.Spend(piece, math.max(1, math.floor(damage - reduced)), 0, false)
+    end
+
+    if hit.Player ~= (target.ClassName == 'Actor') then
+        local difficulty = self.Difficulty * (if hit.Player then -0.01 else 0.01)
+        local factor = math.max(1, settings.fdifficultymult or 5)
+
+        reduced *= 1 + (if difficulty > 0 then difficulty * factor else difficulty / factor)
+    end
+
+    if reduced > 0 then
+        SimulationService:PlaySound3D(target, 'Health Damage')
+    end
+
+    self:Change(target, 'Health', -reduced, actor)
+
+    if not target:GetAttribute('Dead') then
+        local agility = self:Stat(target, 'Agility')
+        local odds = agility * (settings.iknockdownoddsmult or 1) * 0.01 + (settings.iknockdownoddsbase or 0)
+
+        if not down and damage > 0 and damage >= agility * (settings.fknockdownmult or 0.3)
+            and math.random(0, 99) >= odds then
+            self:KnockDown(target)
+        elseif not down and reduced > 0 then
+            target:SetAttribute('Stagger', 0.5, true)
+            SimulationService:PlayAnimation(target, 'hit1', 0.5, nil, 4)
+        end
+
+        self:Notify(target, 'Hit')
+    end
+
+    if actor and hit.Weapon then
+        local weapon = actor.Equipment:GetItem('CarriedRight')
+
+        if weapon and weapon.Id == hit.Weapon then
+            local source = Native.Source(actor, 'Enchantment', weapon.Id)
+
+            if source and source.Type == 1 and Native.Spend(weapon, 0, math.max(1, source.Cost), false) then
+                self.Magic:Launch(actor, target, source, 'Strike')
+            end
+        end
+    end
+end
+
+function Combat.DamageRange(data, kind, index, strength)
+    local prefix = ''
+
+    if index and index > 1 then
+        prefix = 'Attack' .. index
+    elseif kind == 'slash' then
+        prefix = 'Slash'
+    elseif kind == 'thrust' then
+        prefix = 'Thrust'
+    end
+
+    local low = data[prefix .. 'Min'] or data.Min or 1
+    local high = data[prefix .. 'Max'] or data.Max or 4
+
+    return low + (high - low) * strength
+end
+
+function Combat:Reach(actor, data)
+    if combatSkills[data.Type] == 'Marksman' then
+        return 4096
+    end
+
+    local reach = data.Reach or (if actor:IsA('Creature') then 1 else settings.fhandtohandreach or 1)
+    return (settings.fcombatdistance or 128) * reach
+end
+
+function Combat:Attack(attack)
+    local actor, target = attack.Actor, attack.Target
+    local weapon, data = attack.Weapon, attack.Data
+    local skill = combatSkills[data.Type] or 'HandToHand'
+    local skillLevel = data.Combat or self:Stat(actor, skill)
+    local unarmed = not weapon and (not attack.Index or data.Bipedal)
+    local strength = attack.Strength
+    local damage = Combat.DamageRange(data, attack.Kind, attack.Index, strength)
+    local weight = if weapon then weapon.Weight else 0
+    local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
+    local cost = (settings.ffatigueattackbase or 1) + load * (settings.ffatigueattackmult or 0)
+        + weight * strength * (settings.fweaponfatiguemult or 0)
+    local term = (skillLevel + self:AgilityBonus(actor)) * Combat.FatigueTerm(actor)
+
+    self:Change(actor, 'Fatigue', -cost, actor)
+
+    if unarmed then
+        local minimum = settings.fminhandtohandmult or 0.1
+        local maximum = settings.fmaxhandtohandmult or 0.5
+
+        damage = skillLevel * (minimum + (maximum - minimum) * strength)
+    elseif weapon then
+        if attack.Ammo then
+            damage += Combat.DamageRange(Native.Stats(attack.Ammo), 'shoot', nil, strength)
+            Native.Spend(attack.Ammo, 0, 0, true)
+        end
+
+        local condition = if data.Condition > 0 then weapon.Condition / data.Condition else 1
+        local modifier = (settings.fdamagestrengthbase or 0.5)
+            + self:Stat(actor, 'Strength') * (settings.fdamagestrengthmult or 0.1) * 0.1
+
+        damage *= condition * modifier
+
+        if data.Type == 11 then
+            Native.Spend(weapon, 0, 0, true)
+            weapon = nil
+        end
+    end
+
+    local reach = self:Reach(actor, data)
+
+    if not target or not target.IsValid or actor == target or not target:IsA('Actor')
+        or target:GetAttribute('Dead') or not self:InRange(actor, target, reach) then
+        return
+    end
+
+    local hit = {
+        Skill = skill,
+        Weapon = if weapon then weapon.Id else nil,
+        Player = actor.ClassName == 'Actor',
+        Accuracy = term + (actor:GetAttribute('FortifyAttack') or 0) - (actor:GetAttribute('Blind') or 0),
+        AttackTerm = term,
+        Strength = strength,
+        Weight = weight,
+        Unarmed = unarmed,
+        Damage = math.max(0, damage),
+        Reach = reach,
+    }
+
+    if weapon then
+        Native.Spend(weapon, 1, 0, false)
+    end
+
+    if attack.Ranged then
+        self:Launch(actor, target, hit, 1800)
+    else
+        self:ResolveHit(actor, target, hit)
+    end
+end
+
+function Combat:Request(actor, target, action, source)
+    if not actor or not actor.IsValid or not actor:IsA('Actor') then
+        return false
+    end
+
+    if (action == 'Cancel' or action == 'Release') and self.Attacks:StopHolding(actor) then
+        return true
+    end
+
+    if action == 'Cancel' then
+        local attack = self.Attacks.Active[actor]
+        return attack ~= nil and not attack.Released and self.Attacks:Cancel(actor)
+    end
+
+    -- A disappearing or newly phased target turns the release into a miss, never a stuck wind-up.
+    if action == 'Release' and target and (not target.IsValid or not Native.CanInteract(actor, target)) then
+        target = nil
+    end
+
+    if actor:GetAttribute('Dead') or actor:GetAttribute('Disabled') or actor:GetAttribute('PlayerControlsDisabled')
+        or (target and (not target.IsValid or not Native.CanInteract(actor, target))) then
+        return false
+    end
+
+    self:Initialize(actor)
+
+    if action == 'Consume' then
+        return self.Magic:Cast(actor, actor, action, source)
+    end
+
+    if (actor:GetAttribute('Paralyze') or 0) > 0 or actor:GetAttribute('Stagger')
+        or Native.Load(actor).Cooldown or actor:GetAttribute('Fatigue') <= 0 then
+        return false
+    end
+
+    if action == 'Cast' or action == 'Enchantment' then
+        if not target or self.Attacks.Active[actor] or (action == 'Cast' and actor:GetAttribute('PlayerMagicDisabled'))
+            or not self.Magic:Cast(actor, target, action, source) then
+            return false
+        end
+
+        SimulationService:PlayAnimation(actor, 'spellcast', 0.9, nil, 2)
+        Native.Save(actor, 'Cooldown', {Remaining = 1}, true)
+        return true
+    end
+
+    if actor:GetAttribute('PlayerFightingDisabled') then
+        return false
+    elseif action == 'Release' then
+        return self.Attacks:Release(actor, target)
+    elseif action == 'Begin' then
+        return self.Attacks:Begin(actor, source)
+    elseif action == 'AI' then
+        return self.Attacks:Begin(actor, source, target, math.random())
+    end
+
+    return self.Attacks:Begin(actor, 'chop', target, 0)
+end
+
+function Combat:UpdatePending(target, key, effect, delta)
+    effect.Delay -= delta
+
+    if effect.Delay > 0.00001 then
+        Native.Save(target, key, effect, false)
+        return
+    end
+
+    Native.Save(target, key, nil, true)
+
+    if target.Parent.Id ~= effect.Cell or target:GetAttribute('Dead') then
+        return
+    end
+
+    local actor = self.ById[effect.Caster]
+
+    if actor and not Native.CanInteract(actor, target) then
+        return
+    end
+
+    if effect.Projectile and (target.Position - Vector3.new(effect.X, effect.Y, effect.Z)).Magnitude > 80 then
+        return
+    end
+
+    if effect.Damage then
+        self:ResolveHit(actor, target, effect)
+    else
+        self.Magic:Impact(actor, target, effect)
+    end
+end
+
+function Combat:UpdateObject(object, delta)
+    for key, effect in Native.Load(object) do
+        if key == 'Cooldown' then
+            effect.Remaining -= delta
+            Native.Save(object, key, if effect.Remaining > 0.00001 then effect else nil, false)
+        elseif key:match('^Pending') then
+            self:UpdatePending(object, key, effect, delta)
+        elseif key:match('^Effect') then
+            self.Magic:Tick(object, key, effect, delta)
+        end
+    end
+
+    local stagger = object:GetAttribute('Stagger')
+
+    if stagger then
+        if stagger <= delta and object:GetAttribute('KnockedDown') then
+            object:SetAttribute('KnockedDown', nil, true)
+        end
+
+        object:SetAttribute('Stagger', if stagger > delta then stagger - delta else nil, true)
+    end
+end
+
+function Combat:UpdateOpponent(actor, delta, think)
+    local target = self.Engaged[actor]
+
+    if not target then
+        if actor:GetAttribute('InCombat') then
+            Native.StopMoving(actor)
+            actor:SetAttribute('InCombat', false, true)
+            actor:SetAttribute('CombatTarget', nil, true)
+        end
+
+        if not think or actor.ClassName == 'Actor' or actor:GetAttribute('Scripted') or (actor:GetAttribute('Fight') or Native.Stats(actor).Fight or 0) < 90 then
+            return
+        end
+
+        for _, player in self.Players do
+            if not player:GetAttribute('Dead') and self:InRange(actor, player, 768)
+                and self.Detection:IsAware(actor, player, Combat.Distance(actor, player)) then
+                self:Engage(actor, player)
+                return
+            end
+        end
+
+        return
+    end
+
+    if not target.IsValid or target:GetAttribute('Dead') or actor:GetAttribute('Dead')
+        or actor.Parent ~= target.Parent or not Native.CanInteract(actor, target) or Combat.Distance(actor, target) > 2048 then
+        self.Engaged[actor] = nil
+        Native.StopMoving(actor)
+        actor:SetAttribute('InCombat', false, true)
+        actor:SetAttribute('CombatTarget', nil, true)
+        return
+    end
+
+    if actor.ClassName == 'Actor' then
+        return
+    end
+
+    if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
+        or self.Detection:LostTarget(actor, target) then
+        Native.StopMoving(actor)
+        return
+    end
+
+    local weapon = actor.Equipment:GetItem('CarriedRight')
+    local data = if weapon then Native.Stats(weapon) else {}
+    local reach = self:Reach(actor, data)
+
+    if Combat.Distance(actor, target) > math.min(1024, reach * 0.9) then
+        Native.RunTo(actor, target.Position, delta)
+        return
+    elseif think and not self.Attacks.Active[actor] then
+        local direction = Attacks.BestDirection(data)
+        self:Request(actor, target, 'AI', direction)
+    end
+
+    Native.StopMoving(actor)
+end
+
+function Combat:Step(delta, commands)
+    local objects = Native.Active()
+    local think = self.NextDecision <= 0
+
+    self.NextDecision = if think then 0.25 else self.NextDecision - delta
+    self.Actors, self.Players, self.ById = {}, {}, {}
+
+    for _, object in objects do
+        if object:IsA('Actor') and not object:GetAttribute('Disabled') then
+            self:Initialize(object)
+            self.ById[Native.Identity(object)] = object
+            table.insert(self.Actors, object)
+
+            if object.ClassName == 'Actor' then
+                table.insert(self.Players, object)
+            end
+        end
+    end
+
+    for _, object in objects do
+        if object:IsA('Actor') or object:IsA('Container') or object:IsA('Door') then
+            self:UpdateObject(object, delta)
+        end
+    end
+
+    self.Detection:Update(delta)
+    self.Attacks:Step(delta)
+    Crime:Update(delta, think)
+
+    for _, command in commands do
+        local actor = command.Actor
+        local accepted = self:Request(actor, command.Target, command.Action, command.Source)
+
+        if command.Sequence > 0 then
+            actor:SetAttribute('LastCombatRequest', command.Sequence, true)
+            actor:SetAttribute('CombatAccepted', accepted, true)
+        end
+    end
+
+    self.Attacks:ResumeHeldAttacks()
+
+    for _, actor in self.Actors do
+        if not actor:GetAttribute('Dead') then
+            if actor.ClassName ~= 'Actor' and actor:GetAttribute('Fatigue') < actor:GetAttribute('MaxFatigue') then
+                actor:SetAttribute('Fatigue', math.min(actor:GetAttribute('MaxFatigue'), actor:GetAttribute('Fatigue') + delta))
+            end
+
+            self:UpdateOpponent(actor, delta, think)
+        end
+    end
+end
+
+local combat = Combat.new()
+Crime:Initialize(combat, SimulationService, settings)
+
+-- Restore vitals before admission scripts run and the first client snapshot is sent.
+Native.PlayerAdded:Connect(function(player)
+    if player.Actor then
+        combat:Initialize(player.Actor)
+    end
+end)
+
+function CombatService:BeginAttack(actor, attackType)
+    return combat:Request(actor, nil, 'Begin', attackType)
+end
+
+function CombatService:ReleaseAttack(actor, target)
+    return combat:Request(actor, target, 'Release')
+end
+
+function CombatService:CancelAttack(actor)
+    return combat:Request(actor, nil, 'Cancel')
+end
+
+function CombatService:Attack(actor, target)
+    return combat:Request(actor, target, 'Attack')
+end
+
+function CombatService:Cast(actor, target, spell)
+    return combat:Request(actor, target, 'Cast', spell)
+end
+
+function CombatService:UseEnchantment(actor, target, item)
+    return combat:Request(actor, target, 'Enchantment', item.Id)
+end
+
+function CombatService:SetDifficulty(value)
+    assert(value >= -100 and value <= 100)
+    combat.Difficulty = value
+end
+
+function CombatService:UseSkill(actor, skill, scale)
+    return combat.Progression:Use(actor, skill, scale or 1)
+end
+
+function CombatService:ServeJail(actor, days)
+    local served = combat.Progression:ServeJail(actor, days)
+
+    if served then
+        combat:SaveVitals(actor, true)
+    end
+
+    return served
+end
+
+local function Step(delta, commands)
+    combat:Step(delta, commands)
+end
+
+local function ChangeStat(actor, action, name, value)
+    combat:Initialize(actor)
+
+    if action == 'Use' then
+        return combat.Progression:Use(actor, name, value, true)
+    elseif action == 'AddExperience' then
+        return combat.Progression:AddExperience(actor, name, value)
+    elseif action == 'Current' then
+        combat:Change(actor, name, value - actor:GetAttribute(name))
+    elseif action == 'Level' then
+        assert(value >= 1 and value % 1 == 0, 'Level must be a positive integer')
+        actor:SetAttribute('Level', value, true)
+        combat:SaveVitals(actor, true)
+    end
+end
+
+return Step, ChangeStat

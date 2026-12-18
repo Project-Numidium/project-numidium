@@ -8,6 +8,8 @@ namespace MWWorld
 
 namespace MWMechanics
 {
+    enum class DrawState;
+    void changeStance(const MWWorld::Ptr& actor, DrawState newDrawState);
     MWWorld::Ptr getPlayer();
     bool isPlayerInCombat();
     bool canActorMoveByZAxis(const MWWorld::Ptr& actor);

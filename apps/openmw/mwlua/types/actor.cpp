@@ -221,7 +221,6 @@ namespace MWLua
             const MWWorld::Class& cls = self.ptr().getClass();
             if (!cls.isActor())
                 throw std::runtime_error("Actor expected");
-            auto& stats = cls.getCreatureStats(self.ptr());
             if (stance != static_cast<int>(MWMechanics::DrawState::Nothing)
                 && stance != static_cast<int>(MWMechanics::DrawState::Weapon)
                 && stance != static_cast<int>(MWMechanics::DrawState::Spell))
@@ -229,34 +228,7 @@ namespace MWLua
                 throw std::runtime_error("Incorrect stance");
             }
             MWMechanics::DrawState newDrawState = static_cast<MWMechanics::DrawState>(stance);
-            if (stats.getDrawState() == newDrawState)
-                return;
-            if (newDrawState == MWMechanics::DrawState::Spell)
-            {
-                bool hasSelectedSpell;
-                if (self.ptr() == MWBase::Environment::get().getWorld()->getPlayerPtr())
-                    // For the player selecting spell in UI doesn't change selected spell in CreatureStats (was
-                    // implemented this way to prevent changing spell during casting, probably should be refactored), so
-                    // we have to handle the player separately.
-                    hasSelectedSpell = !MWBase::Environment::get().getWindowManager()->getSelectedSpell().empty();
-                else
-                    hasSelectedSpell = !stats.getSpells().getSelectedSpell().empty();
-                if (!hasSelectedSpell)
-                {
-                    const MWWorld::ContainerStore& store = cls.getContainerStore(self.ptr());
-                    if (store.getSelectedEnchantItem() == store.end())
-                        return; // No selected spell and no selected enchanted item; can't use magic stance.
-                }
-            }
-            MWBase::MechanicsManager* mechanics = MWBase::Environment::get().getMechanicsManager();
-            // We want to interrupt animation only if attack is preparing, but still is not triggered.
-            // Otherwise we will get a "speedshooting" exploit, when player can skip reload animation by hitting "Toggle
-            // Weapon" key twice.
-            if (mechanics->isAttackPreparing(self.ptr()))
-                stats.setAttackingOrSpell(false); // interrupt attack
-            else if (mechanics->isAttackingOrSpell(self.ptr()))
-                return; // can't be interrupted; ignore setStance
-            stats.setDrawState(newDrawState);
+            MWMechanics::changeStance(self.ptr(), newDrawState);
         });
 
         setFunction<+[](lua_State* state) -> int {

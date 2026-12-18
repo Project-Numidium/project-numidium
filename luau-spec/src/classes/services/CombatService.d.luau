@@ -1,0 +1,27 @@
+--- Local and hosted worlds share the same SERVER rules. CLIENT requests return a sequence number.
+--- The local actor reports LastCombatRequest and CombatAccepted when the SERVER processes an intent.
+export type CombatService = {
+    --- CLIENT only. Returns the current character's known spell IDs.
+    GetSpells: ((self: CombatService) -> {string})?,
+    --- CLIENT. Begin a held attack, then release at a target or cancel. The server measures strength.
+    RequestBeginAttack: ((self: CombatService, attackType: string?) -> number)?,
+    RequestReleaseAttack: ((self: CombatService, target: Actor?) -> number)?,
+    RequestCancelAttack: ((self: CombatService) -> number)?,
+    --- Most recent local attack input for prediction. Compare its sequence to LastCombatRequest.
+    GetPendingAttack: ((self: CombatService) -> (number?, string?, string?))?,
+    RequestAttack: ((self: CombatService, target: Actor) -> number)?,
+    RequestCast: ((self: CombatService, target: WorldObject, spell: string) -> number)?,
+    RequestEnchantment: ((self: CombatService, target: WorldObject, item: Item) -> number)?,
+    --- SERVER only. Adds a castable spell to a player actor's spellbook. Returns false if already known.
+    LearnSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- SERVER only. A true result means the action began. It can still miss or be resisted.
+    BeginAttack: ((self: CombatService, actor: Actor, attackType: string?) -> boolean)?,
+    ReleaseAttack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
+    CancelAttack: ((self: CombatService, actor: Actor) -> boolean)?,
+    Attack: ((self: CombatService, actor: Actor, target: Actor) -> boolean)?,
+    Cast: ((self: CombatService, actor: Actor, target: WorldObject, spell: string) -> boolean)?,
+    UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject, item: Item) -> boolean)?,
+    SetDifficulty: ((self: CombatService, value: number) -> ())?,
+    UseSkill: ((self: CombatService, actor: Actor, skill: string, scale: number?) -> boolean)?,
+    ServeJail: ((self: CombatService, actor: Actor, days: number) -> boolean)?,
+}
