@@ -1,0 +1,296 @@
+local UI = OpenMW.UI
+local LayoutVector = UI.LayoutVector
+local GridTrack = UI.GridTrack
+local Layout = require('scripts.omw-v2.ui.layout')
+local Signal = require('scripts.omw-v2.signal')
+local ItemSlot = require('scripts.omw-v2.morrowind.ui.inventory.item_slot')
+local Equipment = require('scripts.omw-v2.morrowind.equipment')
+local InventoryViewService = OpenMW.Services.InventoryViewService
+local ScrollBar = require('scripts.omw-v2.morrowind.ui.components.scroll_bar')
+local side = 40
+local typeOrder = {
+    Weapon = 1, Armor = 2, Clothing = 3, Potion = 4, Ingredient = 5, Apparatus = 6,
+    Book = 7, Light = 8, Miscellaneous = 9, Lockpick = 10, Repair = 11, Probe = 12,
+}
+
+local ItemList = {}
+ItemList.__index = ItemList
+
+function ItemList.new()
+    local self = setmetatable({}, ItemList)
+
+    self.Scroll = UI.Morrowind.ScrollPanel.new({WheelStep = side})
+    self.Root = self.Scroll.Root
+    self.Root.Name = 'ItemList'
+    self.Grid = Layout.Grid(self.Scroll.Content, {GridTrack.Pixels(side)}, {GridTrack.Pixels(side)})
+    self.Activated = Signal.new()
+    self.Highlighted = Signal.new()
+    self.Dragged = Signal.new()
+    self.Slots = {}
+    self.Items = {}
+    self.Records = {}
+    self.Search = ''
+    self.Filter = 'All'
+    self.Rows = 1
+
+    return self
+end
+
+function ItemList:GetInfo(item)
+    local record = item.Record
+    local info = self.Records[record]
+
+    if not info or info.Revision ~= record.Revision then
+        info = {
+            Revision = record.Revision,
+            Value = record.Value,
+            Icon = InventoryViewService:ResolveIcon(record.Icon),
+            Enchanted = record.EnchantmentId ~= nil and record.EnchantmentId ~= '',
+            Slots = Equipment.GetSlots(item, OpenMW.Morrowind.Enum),
+        }
+
+        self.Records[record] = info
+    end
+
+    return info
+end
+
+function ItemList:Matches(item)
+    if self.Search ~= '' and not string.find(string.lower(item.Name), self.Search, 1, true) then
+        return false
+    end
+
+    local apparel = item:IsA('Clothing') or item:IsA('Armor')
+    local magic = item:IsA('Potion') or item:IsA('Ingredient') or self:GetInfo(item).Enchanted
+
+    if self.Filter == 'Weapons' then
+        return item:IsA('Weapon')
+    elseif self.Filter == 'Apparel' then
+        return apparel
+    elseif self.Filter == 'Magic' then
+        return magic
+    elseif self.Filter == 'Misc' then
+        return not item:IsA('Weapon') and not apparel and not item:IsA('Potion') and not item:IsA('Ingredient')
+    end
+
+    return true
+end
+
+function ItemList:FocusFirst()
+    if #self.Items > 0 then
+        self.Slots[1].Root:Focus()
+    end
+end
+
+function ItemList:Navigate(index, event)
+    local key = event.ScanCodeName or event.ButtonName
+    local target
+
+    if key == 'Left' or key == 'dpleft' then
+        target = index - self.Rows
+    elseif key == 'Right' or key == 'dpright' then
+        target = index + self.Rows
+    elseif key == 'Up' or key == 'dpup' then
+        target = index - 1
+    elseif key == 'Down' or key == 'dpdown' then
+        target = index + 1
+    end
+
+    if target and self.Items[target] then
+        self.Slots[target].Root:Focus()
+    end
+end
+
+function ItemList:CreateSlot(index)
+    local slot = ItemSlot.new()
+    slot.Root.Parent = self.Grid
+
+    self.Scroll.RevealOnFocus(slot.Root)
+
+    local function OnNavigate(event)
+        self:Navigate(index, event)
+    end
+
+    slot.Root.KeyDown:Connect(OnNavigate)
+    slot.Root.KeyRepeated:Connect(OnNavigate)
+    slot.Root.GamepadButtonDown:Connect(OnNavigate)
+
+    slot.Activated:Connect(function(event)
+        if not self.Dragging and not self.CancelledPress then
+            self.Activated:Fire(slot.Item, event)
+        end
+    end)
+
+    slot.Highlighted.Event:Connect(function(active, anchor)
+        self.Highlighted:Fire(slot.Item, active, anchor)
+    end)
+
+    slot.Root.PointerDown:Connect(function(event)
+        if event.ButtonName == 'Left' then
+            self.Press = event
+            self.PressedSlot = slot
+            self.CancelledPress = false
+            self.Dragging = false
+        end
+    end)
+
+    slot.Root.PointerMove:Connect(function(event)
+        local start = self.Press
+
+        if start and self.PressedSlot == slot and not self.Dragging
+            and math.abs(event.UiX - start.UiX) + math.abs(event.UiY - start.UiY) > 5 then
+            self.Dragging = true
+            self.Dragged:Fire(slot.Item, start, false)
+        end
+    end)
+
+    slot.Root.PointerUp:Connect(function(event)
+        if event.ButtonName == 'Left' then
+            self.Press = nil
+            self.PressedSlot = nil
+            self.CancelledPress = false
+
+            if self.Dragging then
+                self.Dragging = false
+                self.Dragged:Fire(slot.Item, event, true)
+            end
+        end
+    end)
+
+    slot.Root.InputCancelled:Connect(function()
+        self.Press = nil
+        self.PressedSlot = nil
+        self.CancelledPress = false
+        self.Dragging = false
+    end)
+
+    table.insert(self.Slots, slot)
+    return slot
+end
+
+local function GetChargePercent(item)
+    local enchantment = item.Record.Enchantment
+
+    if not enchantment then
+        return -1
+    elseif enchantment.Type == OpenMW.Morrowind.Enum.EnchantmentType.ConstantEffect then
+        return 101
+    elseif item.Charge < 0 or enchantment.Charge == 0 then
+        return 100
+    end
+
+    return math.floor(item.Charge * 100 / enchantment.Charge)
+end
+
+local function SortItems(left, right)
+    local leftEquipped = left.EquippedSlot ~= nil
+    local rightEquipped = right.EquippedSlot ~= nil
+
+    if leftEquipped ~= rightEquipped then
+        return leftEquipped
+    end
+
+    local leftType = typeOrder[left.ClassName] or math.huge
+    local rightType = typeOrder[right.ClassName] or math.huge
+
+    if leftType ~= rightType then
+        return leftType < rightType
+    end
+
+    local leftName = string.lower(left.Name)
+    local rightName = string.lower(right.Name)
+
+    if leftName ~= rightName then
+        return leftName < rightName
+    end
+
+    local leftCharge = GetChargePercent(left)
+    local rightCharge = GetChargePercent(right)
+
+    if leftCharge ~= rightCharge then
+        return leftCharge > rightCharge
+    elseif left.Condition ~= right.Condition then
+        return left.Condition > right.Condition
+    elseif left.Record.Value ~= right.Record.Value then
+        return left.Record.Value > right.Record.Value
+    elseif left.Weight ~= right.Weight then
+        return left.Weight > right.Weight
+    elseif left.Record.RecordId ~= right.Record.RecordId then
+        return left.Record.RecordId < right.Record.RecordId
+    end
+
+    return left.Id < right.Id
+end
+
+function ItemList:Refresh(inventory)
+    -- A replicated change can replace the stack beneath a held pointer.
+    if self.Press then
+        self.CancelledPress = true
+        self.Press = nil
+        self.Dragging = false
+    end
+
+    self.Inventory = inventory
+    self.Revision = inventory.Revision
+    self.Items = {}
+
+    for _, item in inventory:GetItems() do
+        if item:IsA('Item') and self:Matches(item) then
+            table.insert(self.Items, item)
+        end
+    end
+
+    table.sort(self.Items, SortItems)
+end
+
+function ItemList:LayoutSlots(size)
+    local rows = math.max(1, math.floor(size.Y / side))
+
+    if math.ceil(#self.Items / rows) * side > size.X then
+        rows = math.max(1, math.floor((size.Y - ScrollBar.Thickness) / side))
+    end
+
+    local columns = math.max(1, math.ceil(#self.Items / rows))
+    self.Rows = rows
+    -- Empty space to the right of the last column is also a drop target.
+    self.Scroll.Content.Size = LayoutVector.new(0, math.max(size.X, columns * side), 1, 0)
+    self.Grid.GridTemplateColumns = table.create(columns, GridTrack.Pixels(side))
+    self.Grid.GridTemplateRows = table.create(rows, GridTrack.Pixels(side))
+
+    for index, item in self.Items do
+        local slot = self.Slots[index] or self:CreateSlot(index)
+
+        slot.Root.Visible = true
+        slot.Root.GridColumn = math.ceil(index / rows)
+        slot.Root.GridRow = (index - 1) % rows + 1
+        slot:SetItem(item, self:GetInfo(item))
+    end
+
+    for index = #self.Items + 1, #self.Slots do
+        self.Slots[index].Root.Visible = false
+        self.Slots[index].Item = nil
+    end
+end
+
+function ItemList:Update(inventory)
+    local size = self.Root.AbsoluteSize
+    local changed = inventory ~= self.Inventory or inventory.Revision ~= self.Revision
+
+    if changed then
+        self:Refresh(inventory)
+    end
+
+    if size.X > 0 and size.Y > 0 and (changed or size.X ~= self.Width or size.Y ~= self.Height) then
+        self.Width, self.Height = size.X, size.Y
+        self:LayoutSlots(size)
+    end
+end
+
+function ItemList:SelectFilter(filter, search)
+    self.Filter = filter
+    self.Search = string.lower(search)
+    self.Revision = nil
+    self.Scroll.SetPosition(0, 0)
+end
+
+return table.freeze({new = ItemList.new})
