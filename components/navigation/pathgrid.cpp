@@ -47,7 +47,7 @@ namespace
     constexpr size_t NoIndex = static_cast<size_t>(-1);
 }
 
-namespace MWMechanics
+namespace Navigation
 {
 
     class PathgridGraph::Builder

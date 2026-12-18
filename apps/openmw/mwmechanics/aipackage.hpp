@@ -28,7 +28,6 @@ namespace MWMechanics
 {
     class AiSequence;
     class CharacterController;
-    class PathgridGraph;
 
     /// \brief Base class for AI packages
     class AiPackage

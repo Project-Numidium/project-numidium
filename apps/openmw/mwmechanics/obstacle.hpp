@@ -3,7 +3,7 @@
 
 #include "apps/openmw/mwworld/movementdirection.hpp"
 
-#include <osg/Vec3f>
+#include <components/navigation/steering.hpp>
 
 namespace MWWorld
 {
@@ -22,38 +22,15 @@ namespace MWMechanics
     /** \return Pointer to the door, or empty pointer if none exists **/
     const MWWorld::Ptr getNearbyDoor(const MWWorld::Ptr& actor, float minDist);
 
-    class ObstacleCheck
+    class ObstacleCheck : public Navigation::Obstacle
     {
     public:
-        ObstacleCheck();
-
-        // Clear the timers and set the state machine to default
-        void clear();
-
-        bool isEvading() const;
-
         // Updates internal state, call each frame for moving actor
         void update(const MWWorld::Ptr& actor, const osg::Vec3f& destination, float duration,
             MWWorld::MovementDirectionFlags supportedMovementDirection);
 
         // change direction to try to fix "stuck" actor
         void takeEvasiveAction(Movement& actorMovement) const;
-
-    private:
-        enum class WalkState
-        {
-            Initial,
-            Norm,
-            CheckStuck,
-            Evade,
-        };
-
-        WalkState mWalkState = WalkState::Initial;
-        float mStateDuration = 0;
-        float mInitialDistance = 0;
-        std::size_t mEvadeDirectionIndex;
-        osg::Vec3f mPrev;
-        osg::Vec3f mDestination;
     };
 }
 

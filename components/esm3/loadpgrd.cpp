@@ -119,6 +119,8 @@ namespace ESM
                                 Edge edge;
                                 edge.mV0 = pointIndex;
                                 edge.mV1 = *rawIt;
+                                if (edge.mV1 >= mPoints.size())
+                                    esm.fail("Invalid pathgrid connection");
                                 ++rawIt;
                                 mEdges.push_back(edge);
                             }

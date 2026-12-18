@@ -24,9 +24,14 @@ namespace DetourNavigator
     struct AgentBounds;
 }
 
-namespace MWMechanics
+namespace Navigation
 {
     class PathgridGraph;
+}
+
+namespace MWMechanics
+{
+    using Navigation::PathgridGraph;
 
     template <class T>
     inline float distance(const T& lhs, const T& rhs)

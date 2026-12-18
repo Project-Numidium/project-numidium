@@ -3,7 +3,7 @@
 
 #include <osg/Math>
 
-#include <algorithm>
+#include <components/navigation/steering.hpp>
 
 namespace MWWorld
 {
@@ -13,15 +13,7 @@ namespace MWWorld
 namespace MWMechanics
 {
 
-    // Max rotating speed, radian/sec
-    inline float getAngularVelocity(const float actorSpeed)
-    {
-        constexpr float degreesPerFrame = 15.f;
-        constexpr int framesPerSecond = 60;
-        const float baseAngularVelocity = osg::DegreesToRadians(degreesPerFrame * framesPerSecond);
-        const float baseSpeed = 200;
-        return baseAngularVelocity * std::max(actorSpeed / baseSpeed, 1.0f);
-    }
+    using Navigation::getAngularVelocity;
 
     /// configure rotation settings for an actor to reach this target angle (eventually)
     /// @return have we reached the target angle?

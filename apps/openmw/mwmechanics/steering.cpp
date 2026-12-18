@@ -25,15 +25,8 @@ namespace MWMechanics
         if (absDiff < epsilonRadians)
             return true;
 
-        float limit
-            = getAngularVelocity(actor.getClass().getMaxSpeed(actor)) * MWBase::Environment::get().getFrameDuration();
-        if (Settings::game().mSmoothMovement)
-            limit *= std::min(absDiff / osg::PIf + 0.1f, 0.5f);
-
-        if (absDiff > limit)
-            diff = osg::sign(diff) * limit;
-
-        movement.mRotation[axis] = diff;
+        movement.mRotation[axis] = Navigation::turnDelta(diff, actor.getClass().getMaxSpeed(actor),
+            MWBase::Environment::get().getFrameDuration(), Settings::game().mSmoothMovement);
         return false;
     }
 

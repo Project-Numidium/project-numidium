@@ -1,0 +1,262 @@
+#include "navigator.hpp"
+
+#include "pathgrid.hpp"
+
+#include <components/detournavigator/agentbounds.hpp>
+#include <components/detournavigator/findsmoothpath.hpp>
+#include <components/detournavigator/makenavmesh.hpp>
+#include <components/detournavigator/navmeshdata.hpp>
+#include <components/detournavigator/offmeshconnectionsmanager.hpp>
+#include <components/detournavigator/preparednavmeshdata.hpp>
+#include <components/detournavigator/raycast.hpp>
+#include <components/misc/coordinateconverter.hpp>
+#include <components/misc/mathutil.hpp>
+#include <components/misc/pathgridutils.hpp>
+#include <components/physics/character.hpp>
+
+#include <limits>
+#include <set>
+
+namespace Navigation
+{
+    namespace
+    {
+        // Keep server simulation independent of a connected client's settings.cfg.
+        const DetourNavigator::Settings settings = [] {
+            DetourNavigator::Settings result{};
+            result.mRecast = { .mCellHeight = 0.2f,
+                .mCellSize = 0.2f,
+                .mDetailSampleDist = 6,
+                .mDetailSampleMaxError = 1,
+                .mMaxClimb = Constants::sStepSizeUp,
+                .mMaxSimplificationError = 1.3f,
+                .mMaxSlope = Constants::sMaxSlope,
+                .mRecastScaleFactor = 1.f / 34,
+                .mBorderSize = 16,
+                .mMaxEdgeLen = 12,
+                .mMaxVertsPerPoly = 6,
+                .mRegionMergeArea = 400,
+                .mRegionMinArea = 64,
+                .mTileSize = 128,
+                .mMaxLogLevel = Debug::Warning };
+            result.mDetour = { .mMaxPolys = 4096,
+                .mMaxNavMeshQueryNodes = 2048,
+                .mMaxPolygonPathSize = 1024,
+                .mMaxSmoothPathSize = 1024 };
+            result.mMaxTilesNumber = 1024;
+            return result;
+        }();
+
+        osg::Vec3f toMesh(const osg::Vec3f& position)
+        {
+            return toNavMeshCoordinates(settings.mRecast, position);
+        }
+
+        osg::Vec3f linkPosition(const ESM::Pathgrid::Point& point)
+        {
+            auto result = toMesh(Misc::Convert::makeOsgVec3f(point));
+            const auto& recast = settings.mRecast;
+            const auto tile = makeTileBounds(recast, getTilePosition(recast, result));
+            // Recast adds and removes a voxel border. Rounding can leave a point on the
+            // tile seam outside both polygons, so keep link endpoints just inside their tile.
+            for (int axis = 0; axis < 2; ++axis)
+            {
+                auto& coordinate = result[axis * 2];
+                const float margin
+                    = 4 * std::numeric_limits<float>::epsilon() * std::max(getTileSize(recast), std::abs(coordinate));
+                coordinate = std::clamp(coordinate, tile.mMin[axis] + margin, tile.mMax[axis] - margin);
+            }
+            return result;
+        }
+    }
+
+    struct Navigator::Impl
+    {
+        Physics::CharacterSettings mShape;
+        DetourNavigator::AgentBounds mBounds;
+        osg::Vec3f mHalfExtents;
+        MeshProvider mProvider;
+        std::shared_ptr<const ESM::Pathgrid> mGrid;
+        std::unique_ptr<PathgridGraph> mGraph;
+        DetourNavigator::OffMeshConnectionsManager mLinks{ settings.mRecast };
+        std::set<DetourNavigator::TilePosition> mBuilt;
+        dtNavMesh mNavigation;
+        dtNavMeshQuery mQuery;
+
+        void addLinks(const ESM::Pathgrid& grid)
+        {
+            for (const auto& edge : grid.mEdges)
+            {
+                const auto start = linkPosition(grid.mPoints.at(edge.mV0));
+                const auto end = linkPosition(grid.mPoints.at(edge.mV1));
+                mLinks.add(DetourNavigator::ObjectId(&grid), { start, end, DetourNavigator::AreaType_pathgrid });
+            }
+        }
+
+        void buildTile(const DetourNavigator::TilePosition& tile)
+        {
+            using namespace DetourNavigator;
+            if (!mBuilt.insert(tile).second)
+                return;
+            const auto mesh = mProvider(makeRealTileBoundsWithBorder(settings.mRecast, tile));
+            if (!mesh || isEmpty(*mesh))
+                return;
+            const auto prepared = prepareNavMeshTileData(*mesh, {}, tile, mBounds, settings.mRecast);
+            if (!prepared)
+                return;
+            auto data = makeNavMeshTileData(*prepared, mLinks.get(tile), mBounds, tile, settings.mRecast);
+            if (dtStatusSucceed(mNavigation.addTile(data.mValue.get(), data.mSize, DT_TILE_FREE_DATA, 0, nullptr)))
+                data.mValue.release();
+            else
+                Log(Debug::Warning) << "Failed to add server navigation tile " << tile.x() << ", " << tile.y();
+        }
+
+        void prepare(const osg::Vec3f& start, const osg::Vec3f& end)
+        {
+            // Include space to go around obstacles outside the direct corridor.
+            const auto a = getTilePosition(settings.mRecast, start);
+            const auto b = getTilePosition(settings.mRecast, end);
+            for (int x = std::min(a.x(), b.x()) - 1; x <= std::max(a.x(), b.x()) + 1; ++x)
+                for (int y = std::min(a.y(), b.y()) - 1; y <= std::max(a.y(), b.y()) + 1; ++y)
+                    buildTile({ x, y });
+        }
+
+        bool clear(const osg::Vec3f& from, const osg::Vec3f& to) const
+        {
+            const auto hit
+                = DetourNavigator::raycast(mQuery, mHalfExtents, toMesh(from), toMesh(to), DetourNavigator::Flag_walk);
+            return hit && (fromNavMeshCoordinates(settings.mRecast, *hit) - to).length2() <= 1;
+        }
+    };
+
+    Navigator::Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,
+        std::span<const std::shared_ptr<const ESM::Pathgrid>> neighbours, const Physics::CharacterSettings& shape)
+        : mImpl(std::make_unique<Impl>())
+    {
+        mImpl->mShape = shape;
+        mImpl->mBounds
+            = { DetourNavigator::CollisionShapeType::Cylinder, { shape.mRadius, shape.mRadius, shape.mHeight / 2 } };
+        mImpl->mHalfExtents = toMesh(mImpl->mBounds.mHalfExtents);
+        mImpl->mProvider = std::move(provider);
+        if (grid && !grid->mPoints.empty())
+        {
+            mImpl->mGrid = std::move(grid);
+            mImpl->mGraph = std::make_unique<PathgridGraph>(*mImpl->mGrid);
+            mImpl->addLinks(*mImpl->mGrid);
+        }
+        for (const auto& neighbour : neighbours)
+            if (neighbour)
+                mImpl->addLinks(*neighbour);
+        initEmptyNavMesh(settings, mImpl->mNavigation);
+        if (dtStatusFailed(mImpl->mQuery.init(&mImpl->mNavigation, settings.mDetour.mMaxNavMeshQueryNodes)))
+            throw std::runtime_error("Could not initialize server navigation query");
+    }
+
+    Navigator::~Navigator() = default;
+
+    const Physics::CharacterSettings& Navigator::shape() const
+    {
+        return mImpl->mShape;
+    }
+
+    Route Navigator::findRoute(const osg::Vec3f& from, const osg::Vec3f& to, bool wander) const
+    {
+        using namespace DetourNavigator;
+        // Match PathFinder::buildLimitedPath. Distant goals advance one cell at a time.
+        const auto offset = to - from;
+        const float distance = offset.length();
+        const auto goal
+            = distance > Constants::CellSizeInUnits ? from + offset * (Constants::CellSizeInUnits / distance) : to;
+        const auto start = toMesh(from);
+        const auto end = toMesh(goal);
+        mImpl->prepare(start, end);
+
+        Route route;
+        const auto search = [&](Flags flags) {
+            route.clear();
+            auto output = std::back_inserter(route);
+            return findSmoothPath(mImpl->mQuery, mImpl->mHalfExtents, start, end, flags, AreaCosts{}, settings.mDetour,
+                       0, ToNavMeshCoordinatesSpan<const osg::Vec3f>({}, settings.mRecast),
+                       FromNavMeshCoordinatesIterator(output, settings.mRecast))
+                == Status::Success
+                && !route.empty();
+        };
+        // Like AiPackage, prefer the mesh for wandering and retry with pathgrid links when needed.
+        if ((wander && search(Flag_walk)) || search(Flag_walk | Flag_usePathgrid))
+            return route;
+        route.clear();
+        if (mImpl->mGraph)
+            buildPathgridRoute(
+                from, goal, *mImpl->mGraph, Misc::CoordinateConverter(0, 0),
+                [this](const auto& a, const auto& b) { return mImpl->clear(a, b); }, std::back_inserter(route));
+        return route;
+    }
+
+    std::optional<osg::Vec3f> Navigator::wanderPoint(
+        const osg::Vec3f& home, const osg::Vec3f& position, float radius, float random) const
+    {
+        if (!mImpl->mGrid)
+            return {};
+        const auto& grid = *mImpl->mGrid;
+        const auto start = Misc::getClosestPoint(grid, position);
+        std::vector<std::size_t> candidates;
+        for (std::size_t i = 0; i < grid.mPoints.size(); ++i)
+        {
+            if (i != start && Misc::distanceSquared(grid.mPoints[i], home) <= radius * radius
+                && mImpl->mGraph->isPointConnected(start, i))
+                candidates.push_back(i);
+        }
+        if (candidates.empty())
+            return home;
+        const auto index = std::min(static_cast<std::size_t>(random * candidates.size()), candidates.size() - 1);
+        return Misc::Convert::makeOsgVec3f(grid.mPoints[candidates[index]]);
+    }
+
+    std::optional<Steering> Navigator::steer(Agent& agent, const osg::Vec3f& position, float yaw,
+        const osg::Vec3f& goal, float speed, float duration, bool wander) const
+    {
+        const auto target = nextPoint(agent, position, goal, speed, duration, wander);
+        if (!target)
+            return {};
+
+        const auto offset = *target - position;
+        const float angle = static_cast<float>(Misc::normalizeAngle(std::atan2(offset.x(), offset.y()) - yaw));
+        const float distance = std::hypot(offset.x(), offset.y());
+        const float nextYaw = static_cast<float>(Misc::normalizeAngle(yaw + turnDelta(angle, speed, duration, true)));
+
+        agent.mObstacle.update(position, *target, speed, duration);
+        const bool evade = agent.mObstacle.isEvading();
+        auto direction = evade ? agent.mObstacle.evasion() : smoothMovement(angle, distance * distance);
+        direction.normalize();
+        const float rate = evade ? speed : std::min(distance / duration, speed);
+        return Steering{ { direction.x() * rate, direction.y() * rate, 0 }, nextYaw };
+    }
+
+    std::optional<osg::Vec3f> Navigator::nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
+        float speed, float duration, bool wander) const
+    {
+        const bool changed = agent.mNavigator.lock().get() != this || agent.mWandering != wander
+            || (agent.mPrevious - position).length2() > 128 * 128 || (agent.mGoal - goal).length2() > 128 * 128;
+        agent.mPrevious = position;
+        agent.mReaction -= duration;
+        const bool react = changed || agent.mReaction <= 0;
+        if (react)
+        {
+            agent.mReaction = 0.25f;
+            if (changed || agent.mRoute.empty() || (agent.mGoal - goal).length2() > 100)
+            {
+                agent.mNavigator = weak_from_this();
+                agent.mWandering = wander;
+                agent.mGoal = goal;
+                agent.mRoute = findRoute(position, goal, wander);
+                if (changed)
+                    agent.mObstacle.clear();
+            }
+        }
+        updateRoute(agent.mRoute, position, pointTolerance(speed, duration, mImpl->mShape.mRadius), 1,
+            { false, react, react }, [this](const auto& a, const auto& b) { return mImpl->clear(a, b); });
+        if (agent.mRoute.empty())
+            return {};
+        return agent.mRoute.front();
+    }
+}

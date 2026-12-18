@@ -23,7 +23,7 @@
 #include "actorutil.hpp"
 #include "creaturestats.hpp"
 #include "movement.hpp"
-#include "pathgrid.hpp"
+#include <components/navigation/pathgrid.hpp>
 #include "steering.hpp"
 
 #include <osg/Quat>
@@ -38,8 +38,7 @@ namespace
 
     float getPointTolerance(float speed, float duration, const osg::Vec3f& halfExtents)
     {
-        const float actorTolerance = 2 * speed * duration + 1.2f * std::max(halfExtents.x(), halfExtents.y());
-        return std::max(MWMechanics::MIN_TOLERANCE, actorTolerance);
+        return Navigation::pointTolerance(speed, duration, std::max(halfExtents.x(), halfExtents.y()));
     }
 
     bool canOpenDoors(const MWWorld::Ptr& ptr)
@@ -224,22 +223,12 @@ bool MWMechanics::AiPackage::pathTo(const MWWorld::Ptr& actor, const osg::Vec3f&
 
     if (smoothMovement)
     {
-        const float smoothTurnReservedDist = 150;
+        const auto delta = destination - position;
+        const auto direction = Navigation::smoothMovement(zAngleToNext - actor.getRefData().getPosition().rot[2],
+            delta.x() * delta.x() + delta.y() * delta.y());
         auto& movement = actor.getClass().getMovementSettings(actor);
-        float distToNextSqr = osg::Vec2f(destination.x() - position.x(), destination.y() - position.y()).length2();
-        float diffAngle = zAngleToNext - actor.getRefData().getPosition().rot[2];
-        if (std::cos(diffAngle) < -0.1)
-            movement.mPosition[0] = movement.mPosition[1] = 0;
-        else if (distToNextSqr > smoothTurnReservedDist * smoothTurnReservedDist)
-        { // Go forward (and slowly turn towards the next path point)
-            movement.mPosition[0] = 0;
-            movement.mPosition[1] = 1;
-        }
-        else
-        { // Next path point is near, so use diagonal movement to follow the path precisely.
-            movement.mPosition[0] = std::sin(diffAngle);
-            movement.mPosition[1] = std::max(std::cos(diffAngle), 0.f);
-        }
+        movement.mPosition[0] = direction.x();
+        movement.mPosition[1] = direction.y();
     }
 
     // handle obstacles on the way

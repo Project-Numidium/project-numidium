@@ -27,7 +27,7 @@
 #include "creaturestats.hpp"
 #include "greetingstate.hpp"
 #include "movement.hpp"
-#include "pathgrid.hpp"
+#include <components/navigation/pathgrid.hpp>
 
 namespace MWMechanics
 {

@@ -1,11 +1,11 @@
-#ifndef GAME_MWMECHANICS_PATHGRID_H
-#define GAME_MWMECHANICS_PATHGRID_H
+#ifndef OPENMW_COMPONENTS_NAVIGATION_PATHGRID_HPP
+#define OPENMW_COMPONENTS_NAVIGATION_PATHGRID_HPP
 
 #include <deque>
 
 #include <components/esm3/loadpgrd.hpp>
 
-namespace MWMechanics
+namespace Navigation
 {
     class PathgridGraph
     {

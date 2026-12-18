@@ -24,7 +24,7 @@
 #include "combat.hpp"
 #include "creaturestats.hpp"
 #include "movement.hpp"
-#include "pathgrid.hpp"
+#include <components/navigation/pathgrid.hpp>
 #include "steering.hpp"
 #include "weapontype.hpp"
 

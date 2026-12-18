@@ -1,0 +1,72 @@
+#ifndef OPENMW_COMPONENTS_NAVIGATION_NAVIGATOR_HPP
+#define OPENMW_COMPONENTS_NAVIGATION_NAVIGATOR_HPP
+
+#include "route.hpp"
+#include "steering.hpp"
+
+#include <components/physics/character.hpp>
+
+#include <memory>
+#include <optional>
+#include <span>
+
+namespace ESM
+{
+    struct Pathgrid;
+}
+
+namespace DetourNavigator
+{
+    class RecastMesh;
+    struct TileBounds;
+}
+
+namespace Navigation
+{
+    class Navigator;
+
+    // Transient state for one actor. Neither routes nor collision queries belong in saves or replication.
+    struct Agent
+    {
+        std::weak_ptr<const Navigator> mNavigator;
+        Route mRoute;
+        Obstacle mObstacle;
+        osg::Vec3f mGoal;
+        osg::Vec3f mPrevious;
+        float mReaction = 0;
+        bool mWandering = false;
+    };
+
+    struct Steering
+    {
+        osg::Vec3f mVelocity;
+        float mYaw;
+    };
+
+    // A streamed collision region, in world units. The owning scene replaces it when geometry changes.
+    class Navigator : public std::enable_shared_from_this<Navigator>
+    {
+    public:
+        using MeshProvider
+            = std::function<std::shared_ptr<DetourNavigator::RecastMesh>(const DetourNavigator::TileBounds&)>;
+
+        Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,
+            std::span<const std::shared_ptr<const ESM::Pathgrid>> neighbours, const Physics::CharacterSettings& shape);
+        ~Navigator();
+
+        const Physics::CharacterSettings& shape() const;
+        Route findRoute(const osg::Vec3f& from, const osg::Vec3f& to, bool wander = false) const;
+        std::optional<osg::Vec3f> wanderPoint(
+            const osg::Vec3f& home, const osg::Vec3f& position, float radius, float random) const;
+        std::optional<Steering> steer(Agent& agent, const osg::Vec3f& position, float yaw, const osg::Vec3f& goal,
+            float speed, float duration, bool wander) const;
+        std::optional<osg::Vec3f> nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
+            float speed, float duration, bool wander) const;
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+    };
+}
+
+#endif
