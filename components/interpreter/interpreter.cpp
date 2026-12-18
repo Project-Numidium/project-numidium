@@ -115,7 +115,7 @@ namespace Interpreter
         }
     }
 
-    void Interpreter::run(const Program& program, Context& context)
+    void Interpreter::run(const Program& program, Context& context, std::size_t budget)
     {
         begin();
 
@@ -125,6 +125,8 @@ namespace Interpreter
 
             while (mRuntime.getPC() >= 0 && static_cast<std::size_t>(mRuntime.getPC()) < program.mInstructions.size())
             {
+                if (budget-- == 0)
+                    throw std::runtime_error("MWScript instruction limit exceeded");
                 const Type_Code instruction = program.mInstructions[mRuntime.getPC()];
                 mRuntime.setPC(mRuntime.getPC() + 1);
                 execute(instruction);

@@ -70,7 +70,7 @@ namespace Interpreter
             installSegment<T>(mSegment5, "5", code, std::forward<TArgs>(args)...);
         }
 
-        void run(const Program& program, Context& context);
+        void run(const Program& program, Context& context, std::size_t budget = static_cast<std::size_t>(-1));
     };
 }
 

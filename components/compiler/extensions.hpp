@@ -64,6 +64,19 @@ namespace Compiler
     public:
         Extensions();
 
+        // The interpreter adapter uses the compiler's argument layout, including explicit references.
+        template <typename Visitor>
+        void visitOpcodes(Visitor visit) const
+        {
+            for (const auto& [name, keyword] : mKeywords)
+            {
+                if (auto it = mFunctions.find(keyword); it != mFunctions.end())
+                    visit(name, it->second, it->second.mReturn);
+                else
+                    visit(name, mInstructions.at(keyword), ' ');
+            }
+        }
+
         int searchKeyword(const std::string& keyword) const;
         ///< Return extension keyword code, that is assigned to the string \a keyword.
         /// - if no match is found 0 is returned.
