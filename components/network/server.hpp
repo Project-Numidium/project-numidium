@@ -2,8 +2,10 @@
 #define OPENMW_NETWORK_SERVER_H
 
 #include "worldstore.hpp"
+#include "charactersave.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -25,17 +27,23 @@ namespace Network
     class Server
     {
     public:
-        // The first protocol only admits local connections.
         Server(Transport& transport, std::uint16_t port, std::optional<WorldSession> world = {},
-            std::optional<WorldSave> save = {});
+            std::optional<WorldSave> save = {}, bool singlePlayer = false, std::string bindAddress = "127.0.0.1");
         ~Server();
         Server(const Server&) = delete;
         Server& operator=(const Server&) = delete;
 
+        std::uint32_t connectLocal(std::function<void(std::uint32_t)> travelStarting = {});
+        std::optional<std::string> inviteCode() const;
         std::uint16_t port() const;
         std::optional<WorldId> worldId() const;
-        // Process requests and advance the world at most once every 50 ms.
-        void poll();
+        // Process admission without running gameplay or dispatching pending UI actions.
+        void pollBeforeEntry();
+        // Private play can suspend simulation while still processing UI requests.
+        void poll(bool pauseRequested = false);
+        void checkpoint();
+        WorldStore& store();
+        CharacterSave characterSave(ActorId actor);
 
     private:
         struct Impl;

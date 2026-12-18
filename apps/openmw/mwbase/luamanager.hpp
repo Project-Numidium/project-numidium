@@ -59,7 +59,7 @@ namespace MWBase
     // \brief LuaManager is the central interface through which the engine invokes lua scripts.
     //
     // The native side invokes functions on this interface, which queues events to be handled by the
-    // scripts in the lua thread. Synchronous calls are not possible.
+    // scripts in the lua thread. MWScript activation must complete synchronously.
     //
     // The main implementation is in apps/openmw/mwlua/luamanagerimp.cpp.
     // Lua logic in general lives under apps/openmw/mwlua and this interface is
@@ -84,7 +84,19 @@ namespace MWBase
         virtual void objectPlaced(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
             const osg::Quat& rotation)
             = 0;
-        virtual void objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor) = 0;
+        enum class ActivationSource
+        {
+            Player,
+            Simulation,
+            MWScript,
+        };
+
+        // False lets MWScript execute its original action for targets outside the v2 migration.
+        virtual bool allowTimePassage(std::string_view) { return true; }
+        virtual bool allowRest() { return true; }
+
+        virtual bool objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor,
+            ActivationSource source = ActivationSource::Simulation) = 0;
         virtual void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) = 0;
         virtual void animationTextKey(const MWWorld::Ptr& actor, const std::string& key) = 0;
         virtual void playAnimation(const MWWorld::Ptr& object, const std::string& groupname,
@@ -109,9 +121,6 @@ namespace MWBase
         virtual void questUpdated(const ESM::RefId& questId, int stage) = 0;
         // `arg` is either forwarded from MWGui::pushGuiMode or empty
         virtual void uiModeChanged(const MWWorld::Ptr& arg) = 0;
-        virtual void requestOptions() = 0;
-        virtual void requestLoadMenu() = 0;
-        virtual void requestSaveMenu() = 0;
         virtual void viewportResized(int width, int height) = 0;
         virtual void savePermanentStorage(const std::filesystem::path& userConfigPath) = 0;
         virtual void applyMagicEffects(ESM::RefId id, const MWWorld::Ptr& caster, ESM::RefNum item,

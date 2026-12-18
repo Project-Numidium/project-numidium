@@ -25,7 +25,7 @@ option(OPENMW_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries. 
 
 # Apps and tools
 option(BUILD_OPENMW             "Build OpenMW" ON)
-option(BUILD_OPENMW_SERVER      "Build the experimental headless server and enable networking in OpenMW" OFF)
+option(BUILD_OPENMW_SERVER      "Build the headless server and enable shared world simulation in OpenMW" ${BUILD_OPENMW})
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
 option(BUILD_MWINIIMPORTER      "Build MWiniImporter" ON)
@@ -706,13 +706,19 @@ add_subdirectory (components)
 # Apps and tools
 add_subdirectory(apps/luau-spec-export)
 
-if (BUILD_OPENMW_SERVER)
+if (BUILD_OPENMW_SERVER OR BUILD_TESTING)
     include(CTest)
+endif()
+if (BUILD_TESTING)
+    add_subdirectory(apps/components_tests/luav2)
+endif()
+
+if (BUILD_OPENMW_SERVER)
     block(SCOPE_FOR VARIABLES)
         set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
         find_package(GameNetworkingSockets CONFIG REQUIRED)
-        if (NOT TARGET OpenSSL::Crypto)
-            find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+        if (NOT TARGET OpenSSL::SSL OR NOT TARGET OpenSSL::Crypto)
+            find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS SSL Crypto)
         endif()
     endblock()
     if (TARGET GameNetworkingSockets::static)

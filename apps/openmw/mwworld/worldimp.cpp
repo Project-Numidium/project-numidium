@@ -5,7 +5,6 @@
 
 #include <osg/Group>
 
-#include <MyGUI_TextIterator.h>
 
 #include <LinearMath/btAabbUtil2.h>
 
@@ -1218,10 +1217,14 @@ namespace MWWorld
         {
             const auto order
                 = flags & MWBase::RotationFlag_inverseOrder ? RotationOrder::inverse : RotationOrder::direct;
-            mWorldScene->updateObjectRotation(ptr, order);
+            const bool replicated = flags & MWBase::RotationFlag_replicated;
+            mWorldScene->updateObjectRotation(ptr, order, replicated);
 
-            if (const auto object = mPhysics->getObject(ptr))
-                updateNavigatorObject(*object);
+            if (!replicated)
+            {
+                if (const auto object = mPhysics->getObject(ptr))
+                    updateNavigatorObject(*object);
+            }
         }
     }
 
@@ -1676,19 +1679,14 @@ namespace MWWorld
         const auto& player = getPlayerPtr();
         const ESM::Position& refpos = player.getRefData().getPosition();
         osg::Vec3f listenerPos, up, forward;
-        osg::Quat listenerOrient;
 
         if (isFirstPerson() || Settings::sound().mCameraListener)
             listenerPos = camera->getPosition();
         else
             listenerPos = refpos.asVec3() + osg::Vec3f(0, 0, 1.85f * mPhysics->getHalfExtents(player).z());
 
-        if (isFirstPerson() || Settings::sound().mCameraListener)
-            listenerOrient = camera->getOrient();
-        else
-            listenerOrient = osg::Quat(refpos.rot[1], osg::Vec3f(0, -1, 0))
-                * osg::Quat(refpos.rot[0], osg::Vec3f(-1, 0, 0)) * osg::Quat(refpos.rot[2], osg::Vec3f(0, 0, -1));
-
+        // Free look can turn the view without changing the actor's replicated facing.
+        const auto listenerOrient = camera->getOrient();
         forward = listenerOrient * osg::Vec3f(0, 1, 0);
         up = listenerOrient * osg::Vec3f(0, 0, 1);
 
@@ -3360,7 +3358,7 @@ namespace MWWorld
             mWeatherManager->playerTeleported(playerRegion, isExterior);
         }
 
-        const TimeStamp time = getTimeStamp();
+        const TimeStamp time = mTimeManager->getRenderingTimeStamp();
         mWeatherManager->update(duration, paused, time, isExterior);
     }
 

@@ -1,14 +1,24 @@
 #include "server.hpp"
+#include "endpoint.hpp"
+#include "securechannel.hpp"
+#include <components/debug/debuglog.hpp>
 
 #include "actorprotocol.hpp"
 #include "characterprotocol.hpp"
-#include "doorprotocol.hpp"
 #include "identityprotocol.hpp"
+#include "interactionprotocol.hpp"
+#include "combatprotocol.hpp"
+#include "inventoryprotocol.hpp"
+#include "inventorysave.hpp"
+#include "movementtick.hpp"
 #include "protocol.hpp"
-#include "scripting/runtime.hpp"
+#include "sessionscripts.hpp"
+#include "worldprotocol.hpp"
+#include <components/luav2/inventory.hpp>
 
 #include <array>
 #include <chrono>
+#include <deque>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -73,37 +83,76 @@ namespace Network
             // An empty deadline marks a peer that passed the protocol handshake.
             std::optional<Clock::time_point> mDeadline;
             std::optional<AccountId> mAccount;
+            std::unique_ptr<SecureChannel> mChannel;
+            Clock::time_point mWindowStart = Clock::now();
+            unsigned mWindowPackets = 0;
+
+            bool mPortable = false;
+            bool mCharacterChanged = false;
+            Clock::time_point mNextProfile{};
+            std::vector<std::byte> mLastProfile;
+
+            bool allowPacket(std::size_t size)
+            {
+                const auto now = Clock::now();
+                if (now - mWindowStart >= std::chrono::seconds(1))
+                {
+                    mWindowStart = now;
+                    mWindowPackets = 0;
+                }
+                // Allow TLS handshakes and bursts of inputs after a network stall.
+                return size <= (mDeadline && mAccount ? maxCharacterBytes + 4096 : 16384) && ++mWindowPackets <= 256;
+            }
+
+            bool mLocalHost = false;
+            std::function<void(std::uint32_t)> mLocalTravelStarting;
             bool mActivationPending = false;
+            std::optional<LuaV2::InteractionChoice> mChoice;
+            std::uint32_t mLastActivation = 0;
             std::optional<ActorId> mActor;
-            std::optional<MovementIntent> mMovement;
+            MovementQueue mMovement;
+            std::uint32_t mLastCombat = 0;
+            std::deque<LuaV2::CombatRequest> mCombat;
+            std::vector<std::string> mSpells;
+            bool mBookSent = false;
+            std::uint32_t mLastInventory = 0;
+            std::deque<LuaV2::InventoryRequest> mInventory;
+            // Only states actually sent to this peer can be referenced or used as delta baselines.
+            std::map<std::string, LuaV2::ObjectState> mBaseline;
+            unsigned mEventsThisTick = 0;
+            std::set<std::string> mRecords;
+            std::set<std::string> mSuppressed;
+            std::string mRegion;
+            std::set<std::string> mReplicatedCells;
         };
 
-        Impl(std::uint16_t port, std::optional<WorldSession> world, const std::optional<WorldSave>& save)
+        Impl(std::uint16_t port, std::optional<WorldSession> world, const std::optional<WorldSave>& save,
+            bool singlePlayer, const std::string& bindAddress)
             : mSockets(*SteamNetworkingSockets())
             , mWorld(std::move(world))
         {
-            if (port == 0)
-                throw std::invalid_argument("The server requires a nonzero port");
+            if (!singlePlayer)
+            {
+                if (port == 0)
+                    throw std::invalid_argument("The server requires a nonzero port");
 
-            SteamNetworkingIPAddr address;
-            address.SetIPv4(0x7f000001, port);
+                const auto address = parseEndpoint(bindAddress, port, true);
+                if (!address.IsLocalHost())
+                    mCredentials.emplace();
 
-            std::array<SteamNetworkingConfigValue_t, 2> options;
-            options[0].SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
-                reinterpret_cast<void*>(&Impl::connectionChanged));
-            // Standalone GNS requires this setting when opening an unauthenticated listener.
-            // The address above limits this listener to the local machine.
-            options[1].SetInt32(k_ESteamNetworkingConfig_IP_AllowWithoutAuth, 2);
+                std::array<SteamNetworkingConfigValue_t, 2> options;
+                options[0].SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
+                    reinterpret_cast<void*>(&Impl::connectionChanged));
+                // Standalone GNS has no Steam identity provider. TLS authenticates public connections.
+                options[1].SetInt32(k_ESteamNetworkingConfig_IP_AllowWithoutAuth, 2);
 
-            mListen = mSockets.CreateListenSocketIP(address, static_cast<int>(options.size()), options.data());
-            if (mListen == k_HSteamListenSocket_Invalid)
-                throw std::runtime_error("Could not listen on the requested loopback port");
-
+                mListen = mSockets.CreateListenSocketIP(address, static_cast<int>(options.size()), options.data());
+                if (mListen == k_HSteamListenSocket_Invalid)
+                    throw std::runtime_error("Could not listen on the requested address and port");
+            }
             try
             {
-                if (!mSockets.GetListenSocketAddress(mListen, &address))
-                    throw std::runtime_error("Could not determine the listening address");
-                mPort = address.m_port;
+                mPort = port;
                 mPollGroup = mSockets.CreatePollGroup();
                 if (mPollGroup == k_HSteamNetPollGroup_Invalid)
                     throw std::runtime_error("Could not create the server receive queue");
@@ -115,10 +164,22 @@ namespace Network
                 if (save && save->mConfig.mWorldId)
                     mStore.emplace(*save, *mWorld);
                 if (mWorld)
-                    mRuntime.emplace(mWorld->scripts(), mWorld->identity().mId);
+                {
+                    mWorld->startObjects();
+                    mWorld->graph()->mPortableCharacters = save && save->mConfig.mPortableCharacters;
+                    mWorld->graph()->mNewGame = save && save->mInitializeCharacter;
+                    if (mStore)
+                        restoreInventories(mStore->data(), *mWorld);
+                    mRuntime.emplace(*mWorld, singlePlayer ? SessionMode::Private : SessionMode::Multiplayer);
+                    mWorld->prepareSpawn(mRuntime->movement());
+                }
                 if (save && !save->mConfig.mWorldId)
+                {
                     mStore.emplace(*save, *mWorld);
-                sListeners.emplace(mListen, this);
+                    restoreInventories(mStore->data(), *mWorld);
+                }
+                if (!singlePlayer)
+                    sListeners.emplace(mListen, this);
             }
             catch (...)
             {
@@ -132,9 +193,25 @@ namespace Network
             sListeners.erase(mListen);
             if (mRuntime)
             {
+                if (mStore)
+                {
+                    try
+                    {
+                        mWorld->graph()->mSimulationDirty = true;
+                        mStore->saveChanges(*mWorld);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Log(Debug::Error) << "Could not save world on shutdown: " << error.what();
+                    }
+                }
                 dispatchDepartures();
                 for (const auto& [id, player] : mWorld->players())
+                {
+                    mWorld->inventory().leave("actor:" + std::to_string(id));
+                    mWorld->graph()->removePlayer("player:" + std::to_string(id));
                     mRuntime->playerLeft(player.mCharacter);
+                }
             }
             // Closing the listener alone leaves remote clients waiting for a timeout.
             for (const auto& peer : mPeers)
@@ -144,7 +221,8 @@ namespace Network
 
         void closeListener()
         {
-            mSockets.CloseListenSocket(mListen);
+            if (mListen != k_HSteamListenSocket_Invalid)
+                mSockets.CloseListenSocket(mListen);
             if (mPollGroup != k_HSteamNetPollGroup_Invalid)
                 mSockets.DestroyPollGroup(mPollGroup);
         }
@@ -162,6 +240,11 @@ namespace Network
             switch (event.m_info.m_eState)
             {
                 case k_ESteamNetworkingConnectionState_Connecting:
+                    if (!mCredentials && !event.m_info.m_addrRemote.IsLocalHost())
+                    {
+                        mSockets.CloseConnection(connection, invalidAccount, "Local connections only", false);
+                        return;
+                    }
                     if (mPeers.size() >= maxConnections)
                     {
                         mSockets.CloseConnection(connection, serverFull, "Server is full", false);
@@ -173,7 +256,17 @@ namespace Network
                         mSockets.CloseConnection(connection, 0, "Could not accept connection", false);
                         return;
                     }
-                    mPeers.try_emplace(connection).first->second.mDeadline = Clock::now() + handshakeTimeout;
+                    try
+                    {
+                        auto& peer = mPeers.try_emplace(connection).first->second;
+                        peer.mDeadline = Clock::now() + handshakeTimeout;
+                        if (mCredentials)
+                            peer.mChannel = std::make_unique<SecureChannel>(*mCredentials);
+                    }
+                    catch (const SecurityError&)
+                    {
+                        disconnect(connection, invalidHandshake, "Could not initialize TLS");
+                    }
                     break;
                 case k_ESteamNetworkingConnectionState_ClosedByPeer:
                 case k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
@@ -213,9 +306,35 @@ namespace Network
             for (int i = 0; i < batch.mCount; ++i)
             {
                 auto* message = batch.mMessages[i];
-                handleMessage(message->m_conn,
-                    { static_cast<const std::uint8_t*>(message->m_pData),
-                        static_cast<std::size_t>(message->m_cbSize) });
+                const auto connection = message->m_conn;
+                const auto it = mPeers.find(connection);
+                if (it == mPeers.end())
+                    continue;
+                const std::span bytes(static_cast<const std::uint8_t*>(message->m_pData),
+                    static_cast<std::size_t>(message->m_cbSize));
+                if (auto& channel = it->second.mChannel)
+                {
+                    if (!it->second.allowPacket(bytes.size()))
+                    {
+                        disconnect(connection, invalidRequest, "Exceeded connection limits");
+                        continue;
+                    }
+                    try
+                    {
+                        const auto data = channel->receive(bytes);
+                        const auto output = channel->takeOutput();
+                        if (!output.empty() && !sendRaw(connection, output))
+                            disconnect(connection, invalidHandshake, "TLS negotiation failed");
+                        else if (!data.empty())
+                            handleMessage(connection, data);
+                    }
+                    catch (const SecurityError&)
+                    {
+                        disconnect(connection, invalidHandshake, "TLS authentication failed");
+                    }
+                }
+                else
+                    handleMessage(connection, bytes);
             }
         }
 
@@ -232,20 +351,79 @@ namespace Network
                     admit(connection, peer->second, bytes);
                 return;
             }
+            if (mWorld && peer->second.mActor && isPacket(bytes, MessageType::SpeechFinished, headerSize + sizeof(std::uint32_t)))
+            {
+                mWorld->finishSpeech(*peer->second.mActor, readUnsigned<std::uint32_t>(bytes.data() + headerSize));
+                return;
+            }
+            if (auto event = readRemoteEvent(bytes); mWorld && event && peer->second.mActor)
+            {
+                auto& source = peer->second;
+                if (++source.mEventsThisTick > 16 || !knowsArguments(source, *event))
+                    return;
+                event->mPlayer = "player:" + std::to_string(*source.mActor);
+                mWorld->graph()->deliver(*event);
+                return;
+            }
+            if (const auto choice = readChoice(bytes); mWorld && choice)
+            {
+                if (peer->second.mActor)
+                {
+                    const auto player = mWorld->graph()->find("player:" + std::to_string(*peer->second.mActor));
+                    if (player && player->mState.mInteraction && choice->mRevision == player->mState.mInteraction->mRevision)
+                        peer->second.mChoice = *choice;
+                }
+                return;
+            }
+            if (const auto input = readCombatRequest(bytes); mWorld && input)
+            {
+                auto& player = peer->second;
+                if (input->mSequence > player.mLastCombat)
+                {
+                    player.mLastCombat = input->mSequence;
+                    // A quick tap can arrive in one tick. Always leave room to end a held attack.
+                    if (player.mCombat.size() < 16)
+                        player.mCombat.push_back(*input);
+                    else if (input->mAction == LuaV2::CombatAction::CancelAttack
+                        || input->mAction == LuaV2::CombatAction::ReleaseAttack)
+                        player.mCombat.back() = *input;
+                }
+                return;
+            }
+            if (const auto input = readInventoryRequest(bytes); mWorld && input)
+            {
+                auto& player = peer->second;
+                if (input->mSequence <= player.mLastInventory || player.mInventory.size() >= 16)
+                {
+                    player.mLastInventory = std::max(input->mSequence, player.mLastInventory);
+                    if (!send(connection, makeInventoryResult({ input->mSequence, false })))
+                        disconnect(connection, 0, "Could not reject inventory request");
+                    return;
+                }
+                player.mLastInventory = input->mSequence;
+                player.mInventory.push_back(*input);
+                return;
+            }
             if (const auto activation = readActivation(bytes); mWorld && activation)
             {
-                if (!peer->second.mActivationPending && mActivations.size() < maxConnections)
+                auto& player = peer->second;
+                if (activation->mSequence <= player.mLastActivation || player.mActivationPending
+                    || mActivations.size() >= maxConnections)
                 {
-                    mActivations.emplace_back(connection, *activation);
-                    peer->second.mActivationPending = true;
+                    const auto reason = activation->mSequence <= player.mLastActivation
+                        ? LuaV2::ActivationFailure::Stale : LuaV2::ActivationFailure::Busy;
+                    player.mLastActivation = std::max(player.mLastActivation, activation->mSequence);
+                    replyActivation(connection, *activation, reason);
+                    return;
                 }
+                player.mLastActivation = activation->mSequence;
+                player.mActivationPending = true;
+                mActivations.emplace_back(connection, *activation);
                 return;
             }
             if (const auto movement = readMovement(bytes); peer->second.mActor && movement)
             {
-                auto& pending = peer->second.mMovement;
-                if (!pending || movement->mSequence > pending->mSequence)
-                    pending = movement;
+                peer->second.mMovement.push(*movement);
                 return;
             }
             disconnect(connection, invalidRequest, "Unsupported world request");
@@ -260,8 +438,11 @@ namespace Network
             if (!matchesContent(bytes, expected))
                 return disconnect(connection, invalidContent, "World content does not match the server");
 
-            const auto account = AccountId::fromBytes(bytes.subspan(accountOffset));
-            if (!account)
+            const auto proof = bytes.subspan(accountOffset);
+            const auto account = peer.mChannel ? peer.mChannel->authenticate(proof) : AccountId::fromBytes(proof);
+            if (peer.mChannel && !account)
+                return disconnect(connection, invalidAccount, "Invalid server invite");
+            if (!account || (!peer.mChannel && account->bytes()[6] >> 4 != 4))
                 return disconnect(connection, invalidAccount, "Invalid account ID");
 
             if (!mWorld)
@@ -279,7 +460,12 @@ namespace Network
 
             peer.mAccount = account;
             peer.mDeadline = Clock::now() + std::chrono::minutes(2);
-            if (!send(connection, makeCharacterList(mWorld->characters(*account))))
+            if (mStore && (peer.mLocalHost || mWorld->graph()->mPortableCharacters))
+            {
+                if (!send(connection, makePacket(MessageType::CharacterPolicy)))
+                    return disconnect(connection, 0, "Could not send character policy");
+            }
+            if (!send(connection, makeCharacterList(mWorld->characters(*account), mStore ? mStore->name() : std::string{})))
                 disconnect(connection, 0, "Could not send character list");
         }
 
@@ -288,8 +474,44 @@ namespace Network
             const auto account = *peer.mAccount;
             const auto& roster = mWorld->characters(account);
             const auto previous = roster.empty() ? std::nullopt : std::optional(roster.front().mId);
+            // Reserve room beside admitted actors before placing another character.
+            try
+            {
+                mWorld->prepareSpawn(mRuntime->movement());
+            }
+            catch (const std::exception& e)
+            {
+                return disconnect(connection, invalidRequest, e.what());
+            }
             const ActivePlayer* player = nullptr;
-            if (const auto id = readSelectCharacter(bytes))
+            if (bytes.size() > headerSize + uuidSize && isPacket(bytes.first(headerSize), MessageType::PortableCharacter))
+            {
+                const auto id = CharacterId::fromBytes(bytes.subspan(headerSize, uuidSize));
+                const auto data = std::as_bytes(bytes.subspan(headerSize + uuidSize));
+                if (!id || !mStore || (!peer.mLocalHost && !mWorld->graph()->mPortableCharacters)
+                    || !mWorld->canAdmit(account, *id) || data.size() > maxCharacterBytes)
+                    return disconnect(connection, invalidRequest, "Portable character not permitted");
+                try
+                {
+                    const auto payload = Persistence::deserialize(data);
+                    const auto& fields = std::get<Persistence::Value::Map>(payload.mData);
+                    auto name = std::get<std::string>(fields.at("name").mData);
+                    if (std::ranges::find(roster, name, &Character::mName) != roster.end())
+                        name = id->toString();
+                    importCharacter(mStore->data(), *mWorld, { *id, name, { data.begin(), data.end() } });
+                    player = mWorld->selectCharacter(account, *id);
+                    if (!player)
+                        player = mWorld->createCharacter(account, name, *id);
+                    peer.mPortable = player != nullptr;
+                    peer.mCharacterChanged = peer.mPortable;
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Warning) << "Character admission: " << e.what();
+                    return disconnect(connection, invalidRequest, "Invalid or incompatible character");
+                }
+            }
+            else if (const auto id = readSelectCharacter(bytes))
                 player = mWorld->selectCharacter(account, *id);
             else if (const auto name = readCreateCharacter(bytes))
                 player = mWorld->createCharacter(account, *name);
@@ -313,82 +535,435 @@ namespace Network
             const auto actor = player.mActor.mId;
             peer.mActor = actor;
             const PlayerAssignment assignment{ mWorld->identity().mId, player.mCharacter, actor };
+            mWorld->addPlayer(player, !mStore);
+            if (peer.mLocalHost)
+                mWorld->graph()->setAttribute(mWorld->graph()->find("player:" + std::to_string(actor)), "SessionHost", true, true);
+            if (mStore && !restoreCharacterInventory(mStore->data(), *mWorld, player))
+                mWorld->inventory().addActor("actor:" + std::to_string(actor), "record:player", true);
+            mRuntime->initializePlayer(player.mCharacter);
+            peer.mRegion = mWorld->identity().mPositions.at(player.mCharacter).mCell;
+            peer.mReplicatedCells = mWorld->replicationRegion(peer.mRegion);
+            mWorld->graph()->mUpdateRegions();
+            // Run admission rules before building the first snapshot, including for existing peers.
+            mRuntime->playerJoined(player.mCharacter);
+            publishChanges();
+            const auto viewer = player.mCharacter.toString();
             if (!send(connection, makePlayerAssignment(assignment))
-                || !send(connection, makeDoorSnapshot(mWorld->door()))
-                || !std::ranges::all_of(mWorld->players(),
-                    [&](const auto& entry) { return send(connection, makeActorSnapshot(entry.second.mActor)); }))
+                || !send(connection, makeCellRegion(peer.mReplicatedCells))
+                || !std::ranges::all_of(mWorld->graph()->objects(),
+                    [&](const auto& entry) {
+                        return publishObject(connection, peer, entry.second->mState, false, viewer);
+                    })
+                || !send(connection, makePacket(MessageType::SnapshotEnd)))
             {
                 disconnect(connection, 0, "Could not send initial player state");
                 return;
             }
             peer.mDeadline.reset();
-            mRuntime->playerJoined(player.mCharacter);
-            broadcast(makeActorSnapshot(player.mActor), connection);
+            publishEvents();
         }
 
-        void tick(double seconds)
+        void replyActivation(
+            HSteamNetConnection connection, const ActivationRequest& request, LuaV2::ActivationFailure reason)
         {
+            if (!send(connection, makeActivationResult({ request.mTarget, request.mSequence, LuaV2::ActivationDecision::Reject, reason })))
+                disconnect(connection, 0, "Could not send activation result");
+        }
+
+        using ActivationReplies = std::vector<std::pair<HSteamNetConnection, ActivationResult>>;
+
+        void processActivations(ActivationReplies& replies)
+        {
+            std::vector<std::pair<HSteamNetConnection, ActivationRequest>> waiting;
             for (const auto& [connection, activation] : mActivations)
             {
                 const auto peer = mPeers.find(connection);
-                if (peer == mPeers.end())
+                if (peer == mPeers.end() || !peer->second.mActor || !peer->second.mActivationPending)
                     continue;
-                peer->second.mActivationPending = false;
-                if (mWorld->activate(activation))
+                if (peer->second.mMovement.pending(activation.mFocus.mMovement))
                 {
-                    if (mStore)
-                        mStore->updateDoor(mWorld->door());
-                    broadcast(makeDoorSnapshot(mWorld->door()));
+                    waiting.emplace_back(connection, activation);
+                    continue;
                 }
-                else if (!send(connection, makeDoorSnapshot(mWorld->door())))
-                    disconnect(connection, 0, "Could not send current door state");
+                peer->second.mActivationPending = false;
+                const auto beforeTravel = [&] {
+                    // A loopback packet would wait for this very tick to finish loading.
+                    if (peer->second.mLocalTravelStarting)
+                        peer->second.mLocalTravelStarting(activation.mSequence);
+                    else if (send(connection, makeTravelStarting(activation.mSequence)))
+                        mSockets.FlushMessagesOnConnection(connection);
+                };
+                ActivationResult reply{ activation.mTarget, activation.mSequence };
+                reply.mDecision = mWorld->activate(*peer->second.mActor, activation, mRuntime->activation(),
+                    beforeTravel, &reply.mFailure);
+                replies.emplace_back(connection, reply);
             }
-            mActivations.clear();
+            mActivations.swap(waiting);
+        }
+
+        void tick(double seconds, bool paused)
+        {
+            ActivationReplies replies;
             if (mWorld)
             {
-                tickPlayers();
-                mRuntime->step(seconds);
+                if (!paused)
+                {
+                    mWorld->stepKinematics(seconds);
+                    tickPlayers(seconds);
+                    processActivations(replies);
+                }
+                mWorld->inventory().checkAccess();
+                std::vector<std::pair<HSteamNetConnection, LuaV2::InventoryResult>> results;
+                for (auto& [connection, peer] : mPeers)
+                {
+                    if (peer.mActor)
+                        mWorld->updateInteraction(*peer.mActor, std::exchange(peer.mChoice, std::nullopt));
+                    if (!paused && peer.mActor && !peer.mCombat.empty())
+                    {
+                        auto graph = mWorld->graph();
+                        const auto actor = graph->find("actor:" + std::to_string(*peer.mActor));
+                        if (actor)
+                            for (auto& request : peer.mCombat)
+                                graph->mCombatInputs.emplace_back(actor, std::move(request));
+                        peer.mCombat.clear();
+                    }
+                    if (!peer.mActor || peer.mInventory.empty()
+                        || (!paused && peer.mMovement.pending(peer.mInventory.front().mFocus.mMovement)))
+                        continue;
+                    const auto request = std::move(peer.mInventory.front());
+                    peer.mInventory.pop_front();
+                    const bool applied
+                        = mWorld->inventory().execute("actor:" + std::to_string(*peer.mActor), request, false);
+                    results.emplace_back(connection, LuaV2::InventoryResult{ request.mSequence, applied });
+                }
+                // Inventory and dialogue replies must reach the client even while the world is frozen.
+                if (paused)
+                    mRuntime->dispatchWorldEvents();
+                else
+                    mRuntime->step(seconds);
+                // Deliver to observers in the source cell before a portal replaces their snapshot.
+                publishActivations();
+                auto transactions = std::exchange(mWorld->graph()->mOutgoingTransactions, {});
+                // A picked up placement is visible before the delta, a dropped placement only afterwards.
+                publishTransactions(transactions, true);
+                publishChanges();
+                publishTransactions(transactions, false);
+                // The client holds input for a portal until its reply. Send the destination first,
+                // including the new player transform, even when the snapshot spans several frames.
+                for (const auto& [connection, reply] : replies)
+                    if (mPeers.contains(connection) && !send(connection, makeActivationResult(reply)))
+                        disconnect(connection, 0, "Could not send activation result");
+                publishEvents();
+                for (const auto& [connection, result] : results)
+                    if (mPeers.contains(connection) && !send(connection, makeInventoryResult(result)))
+                        disconnect(connection, 0, "Could not send inventory result");
             }
         }
 
-        void tickPlayers()
+        bool knowsArguments(const Peer& peer, const LuaV2::RemoteMessage& event) const
         {
-            std::vector<ActorState> updates;
-            for (auto& [connection, peer] : mPeers)
+            for (const auto& arg : event.mArguments)
+                if (const auto* ref = std::get_if<LuaV2::EventObject>(&arg))
+                    if (!peer.mBaseline.contains(ref->mId) && !peer.mRecords.contains(ref->mId))
+                    {
+                        const auto record = mWorld ? mWorld->graph()->resolve(ref->mId) : nullptr;
+                        if (!record || !record->mDefinition || record->mState.mRecordData)
+                            return false;
+                    }
+            return true;
+        }
+
+        void publishActivations()
+        {
+            auto& world = *mWorld->graph();
+            for (const auto& event : std::exchange(world.mOutgoingActivations, {}))
             {
-                if (!peer.mMovement)
+                const auto target = world.find(event.mTarget);
+                if (!target)
                     continue;
-                if (const auto actor = mWorld->movePlayer(*peer.mActor, *peer.mMovement))
-                    updates.push_back(*actor);
-                peer.mMovement.reset();
-            }
-            if (mStore && !updates.empty())
-                mStore->savePositions(*mWorld, updates);
-
-            for (const auto& actor : updates)
-            {
-                if (mWorld->players().contains(actor.mId))
-                    broadcast(makeActorSnapshot(actor));
-            }
-            while (!mRemovedActors.empty())
-            {
-                const auto actor = mRemovedActors.back();
-                mRemovedActors.pop_back();
-                broadcast(makeActorMessage(MessageType::ActorRemoved, actor));
+                const auto packet = makeActivated(event);
+                for (auto it = mPeers.begin(); it != mPeers.end();)
+                {
+                    auto& [connection, peer] = *it++;
+                    if (peer.mDeadline || !peer.mActor || !peer.mBaseline.contains(event.mTarget)
+                        || (!event.mActor.empty() && !peer.mBaseline.contains(event.mActor)))
+                        continue;
+                    const auto viewer = world.find("player:" + std::to_string(*peer.mActor));
+                    if (world.mReplication.visible(target->mState, viewer, &peer.mReplicatedCells)
+                        && !send(connection, packet))
+                        disconnect(connection, 0, "Could not deliver activation");
+                }
             }
         }
 
-        void broadcast(std::span<const std::uint8_t> bytes, HSteamNetConnection except = k_HSteamNetConnection_Invalid)
+        void publishTransactions(const std::vector<LuaV2::InventoryTransaction>& events, bool beforeChanges)
         {
+            for (const auto& event : events)
+            {
+                const bool pickup = event.mAction == LuaV2::InventoryAction::Pickup;
+                if (beforeChanges && !pickup)
+                    continue;
+
+                for (auto it = mPeers.begin(); it != mPeers.end();)
+                {
+                    auto& [connection, peer] = *it++;
+                    if (peer.mDeadline || !peer.mActor || !peer.mBaseline.contains(event.mActor))
+                        continue;
+                    const bool own = event.mActor == "actor:" + std::to_string(*peer.mActor);
+                    if (own && beforeChanges)
+                        continue;
+                    if (!own)
+                    {
+                        // Never expose carried stacks or interactions with private containers.
+                        if (beforeChanges != pickup || event.mPlacement.empty())
+                            continue;
+                        const auto placement = peer.mBaseline.find(event.mPlacement);
+                        if (placement == peer.mBaseline.end() || !placement->second.mParent.starts_with("cell:")
+                            || placement->second.mRecord != event.mItems.front().mRecord)
+                            continue;
+                    }
+                    if (!send(connection, makeInventoryTransaction(event, own)))
+                        disconnect(connection, 0, "Could not deliver inventory transaction");
+                }
+            }
+        }
+
+        void publishEvents()
+        {
+            auto events = std::exchange(mWorld->graph()->mReplication.mOutgoing, {});
             for (auto it = mPeers.begin(); it != mPeers.end();)
             {
-                const auto& [connection, peer] = *it++;
-                if (connection != except && !peer.mDeadline && !send(connection, bytes))
-                    disconnect(connection, 0, "Could not send world update");
+                auto& [connection, peer] = *it++;
+                peer.mEventsThisTick = 0;
+                if (peer.mDeadline || !peer.mActor)
+                    continue;
+                const auto recipient = "player:" + std::to_string(*peer.mActor);
+                for (const auto& event : events)
+                {
+                    if (!event.mPlayer.empty() && event.mPlayer != recipient)
+                        continue;
+                    const auto viewer = mWorld->players().at(*peer.mActor).mCharacter.toString();
+                    for (const auto& argument : event.mArguments)
+                        if (const auto* ref = std::get_if<LuaV2::EventObject>(&argument))
+                            publishDefinition(connection, peer, ref->mId, viewer);
+                    if (!knowsArguments(peer, event))
+                        continue;
+                    if (!send(connection, makeRemoteEvent(event)))
+                    {
+                        disconnect(connection, 0, "Could not deliver event");
+                        break;
+                    }
+                }
+            }
+        }
+
+        bool publishDefinition(HSteamNetConnection connection, Peer& peer, const std::string& key, const std::string& viewer)
+        {
+            const auto& records = mWorld->graph()->mDynamicRecords;
+            const auto it = records.find(key);
+            if (it == records.end() || peer.mBaseline.contains(key))
+                return true;
+            return publishObject(connection, peer, it->second->mState, false, viewer, true);
+        }
+
+        bool publishObject(HSteamNetConnection connection, Peer& peer, const LuaV2::ObjectState& object, bool removed,
+            const std::string& viewer, bool required = false)
+        {
+            using LuaV2::Kind;
+            if (object.mKind == Kind::Record)
+            {
+                if (!object.mRecordData && mWorld->inventory().isItemRecord(object.mId))
+                    return true;
+                // Immutable recipes are private until the viewer learns the spell, sees the item, or receives a reference.
+                if (object.mRecordData && !object.mRecordData->mMutable && !required && !removed)
+                    return true;
+            }
+            const auto& graph = *mWorld->graph();
+            const auto player = graph.find("player:" + std::to_string(*peer.mActor));
+            const auto known = peer.mBaseline.find(object.mId);
+            if (removed || !graph.mReplication.visible(object, player, &peer.mReplicatedCells)
+                || !mWorld->inventory().canSee(player->mState.mActor, object))
+            {
+                const bool suppress = !removed && object.mNetworkId && object.mNetworkId < 0xff000000u
+                    && (object.mKind == Kind::Door || object.mKind == Kind::Container || object.mKind == Kind::Activator)
+                    && peer.mReplicatedCells.contains(object.mParent) && object.mId == std::to_string(object.mNetworkId);
+                if (known == peer.mBaseline.end() && (!suppress || peer.mSuppressed.contains(object.mId)))
+                    return true;
+                if (suppress)
+                    peer.mSuppressed.insert(object.mId);
+                peer.mBaseline.erase(object.mId);
+                return send(connection, makeObjectUpdate(object, true, viewer, suppress));
+            }
+
+            const auto sendRecord = [&](const std::string& record) {
+                if (record.empty())
+                    return true;
+                if (graph.mDynamicRecords.contains(record))
+                    return publishDefinition(connection, peer, record, viewer);
+                if (!peer.mRecords.insert(record).second)
+                    return true;
+                const auto node = mWorld->graph()->find(record);
+                return node && send(connection, makeObjectUpdate(node->mState, false, viewer));
+            };
+            if (object.mRecordData && object.mAttributes.contains("EnchantmentId")
+                && !publishDefinition(connection, peer, "record:" + std::get<std::string>(object.mAttributes.at("EnchantmentId")), viewer))
+                return false;
+            if (!object.mRecordData && !object.mRecord.empty()
+                && !publishDefinition(connection, peer, object.mRecord, viewer))
+                return false;
+            if (object.mStack && !sendRecord(object.mRecord))
+                return false;
+            if (object.mKind == Kind::Equipment)
+                for (const auto& [slot, record] : object.mSlots)
+                    if (!sendRecord(record))
+                        return false;
+
+            peer.mSuppressed.erase(object.mId);
+            auto state = graph.mReplication.project(object, player, &peer.mReplicatedCells);
+            const double now = mWorld->motionTime();
+            const auto bytes = known == peer.mBaseline.end() ? makeObjectUpdate(state, false, viewer, false, now)
+                                                              : makeObjectDelta(known->second, state, viewer, now);
+            if (bytes.empty())
+                return true;
+            if (!send(connection, bytes))
+                return false;
+            peer.mBaseline.insert_or_assign(object.mId, std::move(state));
+            return true;
+        }
+
+        void publishChanges()
+        {
+            // Travel from a script or a paused interaction can occur after the region update.
+            auto& graph = *mWorld->graph();
+            if (std::ranges::any_of(mWorld->changedPositions(), [&](const auto& character) {
+                    return !graph.mActiveCells.contains(mWorld->identity().mPositions.at(character).mCell);
+                }))
+                graph.mUpdateRegions();
+            else if (graph.mSimulationDirty && graph.mPlaceActors)
+                graph.mPlaceActors();
+            if (mStore)
+                mStore->saveChanges(*mWorld);
+            const bool inventoryChanged = mWorld->graph()->mInventoryDirty;
+            const bool changed = inventoryChanged || graph.mSimulationDirty;
+            mWorld->clearPositionChanges();
+            mWorld->graph()->mInventoryDirty = false;
+            mWorld->graph()->mSimulationDirty = false;
+            for (auto it = mPeers.begin(); it != mPeers.end();)
+            {
+                auto& [connection, peer] = *it++;
+                if (peer.mDeadline || !peer.mActor)
+                    continue;
+                const auto character = mWorld->players().at(*peer.mActor).mCharacter;
+                const auto& region = mWorld->identity().mPositions.at(character).mCell;
+                if (inventoryChanged || !peer.mBookSent)
+                {
+                    const auto bag = mWorld->graph()->find("inventory:actor:" + std::to_string(*peer.mActor));
+                    auto spells = mWorld->inventory().spellbook(bag);
+                    const auto sendSpell = [&](const std::string& spell) {
+                        return publishDefinition(connection, peer, "record:" + spell, character.toString());
+                    };
+                    if (peer.mSpells != spells && (!std::ranges::all_of(spells, sendSpell) || !send(connection, makeSpellbook(spells))))
+                    {
+                        disconnect(connection, 0, "Could not synchronize spellbook");
+                        continue;
+                    }
+                    peer.mSpells = std::move(spells);
+                    peer.mBookSent = true;
+                }
+                if (peer.mPortable && !peer.mLocalHost && mStore)
+                {
+                    peer.mCharacterChanged |= changed;
+                    if (peer.mCharacterChanged && (inventoryChanged || Clock::now() >= peer.mNextProfile))
+                    {
+                        peer.mNextProfile = Clock::now() + std::chrono::seconds(1);
+                        peer.mCharacterChanged = false;
+                        const auto& active = mWorld->players().at(*peer.mActor);
+                        try
+                        {
+                            auto save = exportCharacter(mStore->data(), *mWorld, active);
+                            if (save.mData != peer.mLastProfile)
+                            {
+                                if (save.mData.size() > maxCharacterBytes
+                                    || !send(connection, characterPacket(character, save.mData)))
+                                    throw std::runtime_error("Character synchronization failed");
+                                peer.mLastProfile = std::move(save.mData);
+                            }
+                        }
+                        catch (const std::exception&)
+                        {
+                            disconnect(connection, 0, "Could not synchronize portable character");
+                            continue;
+                        }
+                    }
+                }
+                if (peer.mRegion == region)
+                    continue;
+                peer.mRegion = region;
+                peer.mReplicatedCells = mWorld->replicationRegion(region);
+                const auto viewer = character.toString();
+                const auto& objects = mWorld->graph()->objects();
+                // The client may drain a large handoff over several frames. Publish the actor's
+                // new parent only after it has received the destination and its placed objects.
+                const auto destination = mWorld->graph()->find(region);
+                if (!destination || !send(connection, makeCellRegion(peer.mReplicatedCells))
+                    || !publishObject(connection, peer, destination->mState, false, viewer)
+                    || !std::ranges::all_of(objects, [&](const auto& entry) {
+                        const auto& state = entry.second->mState;
+                        return state.mId == "actor:" + std::to_string(*peer.mActor)
+                            || publishObject(connection, peer, state, false, viewer);
+                    })
+                    || !send(connection, makePacket(MessageType::SnapshotEnd)))
+                    disconnect(connection, 0, "Could not change simulation region");
+            }
+            mWorld->graph()->sendChanges([&](const LuaV2::ObjectState& object, bool removed) {
+                if (mStore && object.mKind == LuaV2::Kind::Door && !removed && object.mNetworkId != 0
+                    && object.mNetworkId == mWorld->door().mId)
+                    mStore->updateDoor(mWorld->door());
+                for (auto it = mPeers.begin(); it != mPeers.end();)
+                {
+                    auto& [connection, peer] = *it++;
+                    if (peer.mDeadline)
+                        continue;
+                    const auto viewer = mWorld->players().at(*peer.mActor).mCharacter.toString();
+                    if (!publishObject(connection, peer, object, removed, viewer))
+                        disconnect(connection, 0, "Could not send world update");
+                }
+            });
+        }
+
+        void tickPlayers(double seconds)
+        {
+            for (auto& [connection, peer] : mPeers)
+            {
+                if (peer.mActor)
+                {
+                    const auto& actor = mWorld->players().at(*peer.mActor).mActor;
+                    mWorld->stepPlayer(*peer.mActor, peer.mMovement.take(actor.mTravelSequence), mRuntime->movement(), seconds);
+                }
             }
         }
 
         bool send(HSteamNetConnection connection, std::span<const std::uint8_t> bytes)
+        {
+            const auto it = mPeers.find(connection);
+            if (it == mPeers.end())
+                return false;
+            if (auto& channel = it->second.mChannel)
+            {
+                try
+                {
+                    channel->write(bytes);
+                    return sendRaw(connection, channel->takeOutput());
+                }
+                catch (const SecurityError&)
+                {
+                    return false;
+                }
+            }
+            return sendRaw(connection, bytes);
+        }
+
+        bool sendRaw(HSteamNetConnection connection, std::span<const std::uint8_t> bytes)
         {
             return mSockets.SendMessageToConnection(connection, bytes.data(), static_cast<std::uint32_t>(bytes.size()),
                        k_nSteamNetworkingSend_Reliable, nullptr)
@@ -401,34 +976,68 @@ namespace Network
             if (auto peer = mPeers.extract(connection); peer && peer.mapped().mActor)
             {
                 const auto actor = *peer.mapped().mActor;
+                if (mStore && !peer.mapped().mDeadline)
+                {
+                    mWorld->graph()->mSimulationDirty = true;
+                    mStore->saveChanges(*mWorld);
+                }
                 if (!peer.mapped().mDeadline)
                     mDepartures.push_back(mWorld->players().at(actor).mCharacter);
+                mWorld->inventory().leave("actor:" + std::to_string(actor));
                 mWorld->removePlayer(actor);
-                mRemovedActors.push_back(actor);
+                mWorld->graph()->removePlayer("player:" + std::to_string(actor));
             }
         }
 
         ISteamNetworkingSockets& mSockets;
         std::optional<WorldSession> mWorld;
+        std::optional<ListenerCredentials> mCredentials;
         std::optional<WorldStore> mStore;
-        std::optional<Scripting::Runtime> mRuntime;
+        std::optional<SessionScripts> mRuntime;
         std::vector<CharacterId> mDepartures;
         HSteamListenSocket mListen = k_HSteamListenSocket_Invalid;
         HSteamNetPollGroup mPollGroup = k_HSteamNetPollGroup_Invalid;
         std::uint16_t mPort = 0;
         Clock::time_point mNextTick = Clock::now();
         std::unordered_map<HSteamNetConnection, Peer> mPeers;
-        std::vector<std::pair<HSteamNetConnection, DoorActivation>> mActivations;
-        std::vector<ActorId> mRemovedActors;
+        std::vector<std::pair<HSteamNetConnection, ActivationRequest>> mActivations;
         static inline std::unordered_map<HSteamListenSocket, Impl*> sListeners;
     };
 
-    Server::Server(Transport&, std::uint16_t port, std::optional<WorldSession> world, std::optional<WorldSave> save)
-        : mImpl(std::make_unique<Impl>(port, std::move(world), save))
+    Server::Server(Transport&, std::uint16_t port, std::optional<WorldSession> world, std::optional<WorldSave> save,
+        bool singlePlayer, std::string bindAddress)
+        : mImpl(std::make_unique<Impl>(port, std::move(world), save, singlePlayer, bindAddress))
     {
     }
 
     Server::~Server() = default;
+
+    std::optional<std::string> Server::inviteCode() const
+    {
+        if (mImpl->mCredentials)
+            return mImpl->mCredentials->inviteCode();
+        return {};
+    }
+
+    std::uint32_t Server::connectLocal(std::function<void(std::uint32_t)> travelStarting)
+    {
+        if (!mImpl->mPeers.empty())
+            throw std::logic_error("Expected an unused local server");
+        HSteamNetConnection client, server;
+        if (!mImpl->mSockets.CreateSocketPair(&client, &server, false, nullptr, nullptr))
+            throw std::runtime_error("Could not open local world connection");
+        if (!mImpl->mSockets.SetConnectionPollGroup(server, mImpl->mPollGroup))
+        {
+            mImpl->mSockets.CloseConnection(client, 0, nullptr, false);
+            mImpl->mSockets.CloseConnection(server, 0, nullptr, false);
+            throw std::runtime_error("Could not attach local world connection");
+        }
+        auto& peer = mImpl->mPeers.try_emplace(server).first->second;
+        peer.mDeadline = Clock::now() + handshakeTimeout;
+        peer.mLocalHost = true;
+        peer.mLocalTravelStarting = std::move(travelStarting);
+        return client;
+    }
 
     std::uint16_t Server::port() const
     {
@@ -442,14 +1051,54 @@ namespace Network
         return mImpl->mWorld->identity().mId;
     }
 
-    void Server::poll()
+    CharacterSave Server::characterSave(ActorId actor)
+    {
+        checkpoint();
+        return exportCharacter(store().data(), *mImpl->mWorld, mImpl->mWorld->players().at(actor));
+    }
+
+    WorldStore& Server::store()
+    {
+        if (!mImpl->mStore)
+            throw std::logic_error("No persistent server world");
+        return *mImpl->mStore;
+    }
+
+    void Server::checkpoint()
+    {
+        if (!mImpl->mStore || !mImpl->mWorld)
+            throw std::logic_error("No persistent server world");
+        // A failed checkpoint must not schedule another save during the next replication tick.
+        mImpl->mStore->saveChanges(*mImpl->mWorld, true);
+    }
+
+    void Server::pollBeforeEntry()
     {
         mImpl->poll();
-        if (const auto now = Clock::now(); now >= mImpl->mNextTick)
+        // Loading time must never turn into catch-up ticks when the player enters.
+        mImpl->mNextTick = Clock::now() + movementInterval;
+    }
+
+    void Server::poll(bool pauseRequested)
+    {
+        mImpl->poll();
+        const auto now = Clock::now();
+        if (pauseRequested && mImpl->mListen == k_HSteamListenSocket_Invalid)
         {
-            constexpr auto interval = std::chrono::milliseconds(50);
-            mImpl->tick(std::chrono::duration<double>(interval).count());
-            mImpl->mNextTick = now + interval;
+            if (now >= mImpl->mNextTick)
+            {
+                mImpl->tick(0, true);
+                mImpl->mNextTick = now + movementInterval;
+            }
+            return;
         }
+        // Keep the cadence independent of the host's rendering and polling rate.
+        for (int tick = 0; now >= mImpl->mNextTick && tick < maxCatchUpTicks; ++tick)
+        {
+            mImpl->tick(movementSeconds, false);
+            mImpl->mNextTick += movementInterval;
+        }
+        if (mImpl->mNextTick <= now)
+            mImpl->mNextTick = now + movementInterval;
     }
 }

@@ -1,25 +1,38 @@
 add_library(openmw-network STATIC
+    activationprotocol.hpp
+    addresses.cpp
     actor.hpp
     actorprotocol.hpp
+    combatprotocol.hpp
+    movementtick.hpp
+    prediction.cpp
+    prediction.hpp
+    presentationclock.hpp
+    characterdata.cpp
+    charactersave.cpp
+    charactersave.hpp
+    campaign.cpp
+    campaign.hpp
     character.hpp
     characterprotocol.hpp
+    securechannel.cpp
+    securechannel.hpp
+    endpoint.hpp
     client.cpp
     client.hpp
     content.cpp
     content.hpp
     door.hpp
-    doorprotocol.hpp
-    identity.cpp
-    identity.hpp
+    worldpacket.hpp
+    interactionprotocol.hpp
+    inventoryprotocol.cpp
+    inventoryprotocol.hpp
+    inventorysave.hpp
+    inventorysave.cpp
+    worldprotocol.hpp
+    worldprotocol.cpp
     identityprotocol.hpp
     protocol.hpp
-    scripting/bundle.cpp
-    scripting/bundle.hpp
-    scripting/call.hpp
-    scripting/runtime.cpp
-    scripting/runtime.hpp
-    scripting/signal.cpp
-    scripting/signal.hpp
     server.cpp
     server.hpp
     session.cpp

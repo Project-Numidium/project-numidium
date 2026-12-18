@@ -119,17 +119,18 @@ add_openmw_dir (mwbase
 # Main executable
 
 add_openmw_dir (mwluav2
-    bindings bindingcontext loadingview
+    activation actorpresentation bindings bindingcontext client contentpreparation privateworld worldadapter inventoryadapter
     )
 
 add_openmw_dir (mwluav2/classes/services
-    contentservice cursorservice displayservice fontservice inputactionservice l10nservice menuservice networkservice
-    renderservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
-    userinput userinputservice vfsservice
+    cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice playercontrolservice l10nservice loadingservice menuservice networkservice
+    characterreview morrowindcharacterservice renderservice rendertextureservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
+    uiservice userinput userinputservice vfsservice
     )
 
 add_openmw_dir (mwluav2/classes
-    ui uibindings widget layoutbindings
+    animator
+    camera viewport scenenode ui uibindings widget layoutbindings
     )
 
 add_openmw_dir (mwluav2/datatypes
@@ -151,6 +152,8 @@ add_library(openmw-lib STATIC
 
 if (BUILD_OPENMW_SERVER)
     target_link_libraries(openmw-lib openmw-network)
+    target_sources(openmw-lib PRIVATE mwluav2/networkview.cpp mwluav2/networkview.hpp
+        mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
     set_source_files_properties(mwluav2/classes/services/networkservice.cpp
         PROPERTIES COMPILE_DEFINITIONS OPENMW_NETWORK_ENABLED)
 endif()

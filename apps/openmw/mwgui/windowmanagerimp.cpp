@@ -109,7 +109,7 @@
 #include "keyboardnavigation.hpp"
 #include "levelupdialog.hpp"
 #include "loadingscreen.hpp"
-#include "mainmenu.hpp"
+#include "../mwluav2/classes/ui.hpp"
 #include "merchantrepair.hpp"
 #include "postprocessorhud.hpp"
 #include "quickkeysmenu.hpp"
@@ -260,7 +260,7 @@ namespace MWGui
         mKeyboardNavigation->setEnabled(keyboardNav);
         Gui::ImageButton::setDefaultNeedKeyFocus(keyboardNav);
 
-        mLoadingScreen = std::make_unique<LoadingScreen>(mResourceSystem, mViewer, resources);
+        mLoadingScreen = std::make_unique<LoadingScreen>(mResourceSystem, mViewer);
 
         // set up the hardware cursor manager
         mCursorManager = std::make_unique<SDLUtil::SDLCursorManager>();
@@ -308,8 +308,74 @@ namespace MWGui
         mStatsWatcher = std::make_unique<StatsWatcher>();
     }
 
-    void WindowManager::initUI()
+    void WindowManager::hideScriptedWindows()
     {
+        if (!mClientUi || !mClientUi->mDialoguesEnabled)
+            return;
+        if (getMode() == GM_Dialogue)
+            mDialogueWindow->setVisible(false);
+        if (getMode() == GM_Rest)
+            mWaitDialog->setVisible(false);
+    }
+
+    std::uint64_t WindowManager::scriptDialogRevision() const
+    {
+        if (!mClientUi || !mClientUi->mDialoguesEnabled || !mCurrentModals.empty() || isConsoleMode()
+            || isInteractiveMessageBoxActive())
+            return 0;
+        if (getMode() == GM_Dialogue)
+            return 2ull * mDialogueWindow->revision() + 1;
+        if (getMode() == GM_Rest && mWaitDialog->selectingHours())
+            return 2ull * mWaitDialog->revision() + 2;
+        return 0;
+    }
+
+    ScriptDialog WindowManager::scriptDialog() const
+    {
+        if (!scriptDialogRevision())
+            return {};
+        return getMode() == GM_Dialogue ? mDialogueWindow->scriptDialog() : mWaitDialog->scriptDialog();
+    }
+
+    bool WindowManager::queueDialogChoice(std::uint64_t revision, std::size_t index, int hours)
+    {
+        if (mDialogChoice || !revision || revision != scriptDialogRevision())
+            return false;
+        mDialogChoice = DialogChoice{ revision, index, hours };
+        return true;
+    }
+
+    void WindowManager::applyDialogChoice()
+    {
+        // Quest results can change the GUI stack. Run them outside the CLIENT callback.
+        auto choice = std::exchange(mDialogChoice, std::nullopt);
+        if (!choice || choice->mRevision != scriptDialogRevision())
+            return;
+        if (getMode() == GM_Dialogue)
+            mDialogueWindow->selectOption(choice->mIndex);
+        else if (getMode() == GM_Rest)
+            mWaitDialog->selectOption(choice->mIndex, choice->mHours);
+    }
+
+    bool WindowManager::showsScriptInventory() const
+    {
+        return mClientUi && mClientUi->mInventoryEnabled;
+    }
+
+    bool WindowManager::inventoryModeVisible() const
+    {
+        if (Settings::gui().mControllerMenus)
+        {
+            const auto index = mActiveControllerWindows.at(GM_Inventory);
+            if (mGuiModeStates.at(GM_Inventory).mWindows.at(index) != mInventoryWindow)
+                return false;
+        }
+        return (mShown & mAllowed & ~mForceHidden & GW_Inventory) != 0;
+    }
+
+    void WindowManager::initUI(LuaV2::UiRuntime& clientUi)
+    {
+        mClientUi = &clientUi;
         // Get size info from the Gui object
         int w = MyGUI::RenderManager::getInstance().getViewSize().width;
         int h = MyGUI::RenderManager::getInstance().getViewSize().height;
@@ -322,10 +388,6 @@ namespace MWGui
         auto recharge = std::make_unique<Recharge>();
         mGuiModeStates[GM_Recharge] = GuiModeState(recharge.get());
         mWindows.push_back(std::move(recharge));
-
-        auto menu = std::make_unique<MainMenu>(w, h);
-        mGuiModeStates[GM_MainMenu] = GuiModeState(menu.get());
-        mWindows.push_back(std::move(menu));
 
         mLocalMapRender = MWBase::Environment::get().getWorld()->getRenderingManager()->createLocalMap();
         auto map = std::make_unique<MapWindow>(mCustomMarkers, mDragAndDrop.get(), mLocalMapRender.get(), mWorkQueue);
@@ -631,16 +693,19 @@ namespace MWGui
     {
         bool loading = (getMode() == GM_Loading || getMode() == GM_LoadingWallpaper);
 
-        bool mainmenucover = containsMode(GM_MainMenu)
-            && MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame;
-
-        enableScene(!loading && !mainmenucover);
-
+        // Restore the startup loading masks before the world renderer sets its own camera mask.
         if (!mMap)
-            return; // UI not created yet
+        {
+            enableScene(!loading);
+            return;
+        }
 
-        mHud->setVisible(mHudEnabled && !loading && !mainmenucover);
-        mToolTips->setVisible(mHudEnabled && !loading && !mainmenucover);
+        const bool showWorld = !loading
+            && MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_NoGame;
+        enableScene(showWorld);
+
+        mHud->setVisible(mHudEnabled && showWorld);
+        mToolTips->setVisible(mHudEnabled && showWorld);
 
         bool gameMode = !isGuiMode();
 
@@ -660,23 +725,24 @@ namespace MWGui
 
         // Icons of forced hidden windows are displayed
         setMinimapVisibility((mAllowed & GW_Map) && (!mMap->pinned() || (mForceHidden & GW_Map)));
-        setWeaponVisibility(
-            (mAllowed & GW_Inventory) && (!mInventoryWindow->pinned() || (mForceHidden & GW_Inventory)));
+        const bool pinned = showsScriptInventory() ? Settings::windows().mInventoryPin.get() : mInventoryWindow->pinned();
+        setWeaponVisibility((mAllowed & GW_Inventory) && (!pinned || (mForceHidden & GW_Inventory)));
         setSpellVisibility((mAllowed & GW_Magic) && (!mSpellWindow->pinned() || (mForceHidden & GW_Magic)));
         setHMSVisibility((mAllowed & GW_Stats) && (!mStatsWindow->pinned() || (mForceHidden & GW_Stats)));
 
         mInventoryWindow->setGuiMode(getMode());
 
-        // If in game mode (or interactive messagebox), show the pinned windows
         if (mGuiModes.empty())
         {
-            mMap->setVisible(mMap->pinned() && !isConsoleMode() && !(mForceHidden & GW_Map) && (mAllowed & GW_Map));
+            // Pinned windows need a live player even when no native window is open.
+            const bool showPinned = showWorld && !isConsoleMode();
+            mMap->setVisible(showPinned && mMap->pinned() && !(mForceHidden & GW_Map) && (mAllowed & GW_Map));
             mStatsWindow->setVisible(
-                mStatsWindow->pinned() && !isConsoleMode() && !(mForceHidden & GW_Stats) && (mAllowed & GW_Stats));
-            mInventoryWindow->setVisible(mInventoryWindow->pinned() && !isConsoleMode()
+                showPinned && mStatsWindow->pinned() && !(mForceHidden & GW_Stats) && (mAllowed & GW_Stats));
+            mInventoryWindow->setVisible(showPinned && !showsScriptInventory() && mInventoryWindow->pinned()
                 && !(mForceHidden & GW_Inventory) && (mAllowed & GW_Inventory));
             mSpellWindow->setVisible(
-                mSpellWindow->pinned() && !isConsoleMode() && !(mForceHidden & GW_Magic) && (mAllowed & GW_Magic));
+                showPinned && mSpellWindow->pinned() && !(mForceHidden & GW_Magic) && (mAllowed & GW_Magic));
 
             if (Settings::gui().mControllerMenus)
             {
@@ -709,7 +775,7 @@ namespace MWGui
             // windows we are allowed to show (the 'allowed' var.)
             int eff = mShown & mAllowed & ~mForceHidden;
             mMap->setVisible(eff & GW_Map);
-            mInventoryWindow->setVisible(eff & GW_Inventory);
+            mInventoryWindow->setVisible(!showsScriptInventory() && (eff & GW_Inventory));
             mSpellWindow->setVisible(eff & GW_Magic);
             mStatsWindow->setVisible(eff & GW_Stats);
         }
@@ -764,9 +830,8 @@ namespace MWGui
         {
             if (!window->exit())
             {
-                // unable to exit window, but give access to main menu
-                if (!MyGUI::InputManager::getInstance().isModalAny() && getMode() != GM_MainMenu)
-                    pushGuiMode(GM_MainMenu);
+                if (mClientUi && !MyGUI::InputManager::getInstance().isModalAny())
+                    mClientUi->notifyNativeCloseBlocked();
                 return;
             }
         }
@@ -815,6 +880,12 @@ namespace MWGui
         }
         else if (showInDialogueMode != MWGui::ShowInDialogueMode_Only)
         {
+            if (mClientUi)
+            {
+                const auto text = MyGUI::LanguageManager::getInstance().replaceTags(MyGUI::UString(message));
+                if (mClientUi->queueNotification(text.asUTF8()))
+                    return;
+            }
             mMessageBoxManager->createMessageBox(message);
         }
     }
@@ -884,9 +955,6 @@ namespace MWGui
         if (mWindows.empty())
             return nullptr;
 
-        if (isMenuOverlayOpen())
-            return nullptr;
-
         if (!mGuiModes.empty())
         {
             GuiMode mode = mGuiModes.back();
@@ -895,6 +963,13 @@ namespace MWGui
                 return nullptr;
 
             size_t activeIndex = std::clamp<size_t>(mActiveControllerWindows[mode], 0, state.mWindows.size() - 1);
+
+            if (scriptDialogRevision())
+                return nullptr;
+            // The script handles input for this page. Its native widget stays hidden.
+            if (mode == GM_Inventory && showsScriptInventory() && inventoryModeVisible()
+                && state.mWindows[activeIndex] == mInventoryWindow)
+                return nullptr;
 
             // If the active window is no longer visible, find the next visible window.
             if (!state.mWindows[activeIndex]->isVisible())
@@ -924,7 +999,9 @@ namespace MWGui
             for (size_t i = 0; i < winCount; ++i)
             {
                 activeIndex = wrap(activeIndex, winCount, delta);
-                if (mGuiModeStates[mode].mWindows[activeIndex]->isVisible())
+                const auto* window = mGuiModeStates[mode].mWindows[activeIndex];
+                if (window->isVisible() || (mode == GM_Inventory && window == mInventoryWindow
+                        && showsScriptInventory() && (mShown & mAllowed & ~mForceHidden & GW_Inventory)))
                     break;
             }
         }
@@ -947,7 +1024,7 @@ namespace MWGui
             if (i != mActiveControllerWindows[mode])
                 mGuiModeStates[mode].mWindows[i]->setActiveControllerWindow(false);
         }
-        if (winCount > 0)
+        if (winCount > 0 && !(mode == GM_Inventory && showsScriptInventory() && inventoryModeVisible()))
             mGuiModeStates[mode].mWindows[mActiveControllerWindows[mode]]->setActiveControllerWindow(true);
     }
 
@@ -982,6 +1059,9 @@ namespace MWGui
     void WindowManager::update(float frameDuration)
     {
         handleScheduledMessageBoxes();
+        applyDialogChoice();
+        // A startup script can open a dialogue before the world UI has mounted.
+        hideScriptedWindows();
 
         bool gameRunning
             = MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_NoGame;
@@ -993,9 +1073,13 @@ namespace MWGui
         {
             GuiModeState& state = mGuiModeStates[mGuiModes.back()];
             for (WindowBase* window : state.mWindows)
+            {
+                if (window == mInventoryWindow && getMode() == GM_Inventory && showsScriptInventory())
+                    continue;
                 window->onFrame(frameDuration);
+            }
         }
-        else
+        else if (gameRunning)
         {
             // update pinned windows if visible
             for (WindowBase* window : mGuiModeStates[GM_Inventory].mWindows)
@@ -1303,7 +1387,8 @@ namespace MWGui
         if (changeRes)
         {
             mVideoWrapper->setVideoMode(Settings::video().mResolutionX, Settings::video().mResolutionY,
-                Settings::video().mWindowMode, Settings::video().mWindowBorder);
+                Settings::video().mWindowMode, Settings::video().mWindowBorder,
+                changed.contains({ "Video", "resolution x" }) || changed.contains({ "Video", "resolution y" }));
         }
     }
 
@@ -1395,6 +1480,13 @@ namespace MWGui
 
     void WindowManager::pushGuiMode(GuiMode mode, const MWWorld::Ptr& arg, bool force)
     {
+        if (mode == GM_Rest && !MWBase::Environment::get().getLuaManager()->allowRest())
+            return;
+
+        if (mode == GM_Container && !force && !arg.isEmpty() && showsScriptInventory()
+            && mClientUi->mOpenContainer && mClientUi->mOpenContainer(arg.getCellRef().getRefNum().toString()))
+            return;
+
         if (mode == GM_Inventory && mAllowed == GW_None)
             return;
 
@@ -1413,7 +1505,9 @@ namespace MWGui
             }
             mGuiModes.push_back(mode);
 
-            mGuiModeStates[mode].update(true);
+            // updateVisible applies the inventory mask without opening the hidden native preview.
+            if (mode != GM_Inventory || !showsScriptInventory())
+                mGuiModeStates[mode].update(true);
         }
         if (force)
             mContainerWindow->treatNextOpenAsLoot();
@@ -1430,6 +1524,7 @@ namespace MWGui
         }
 
         mKeyboardNavigation->restoreFocus(mode);
+        hideScriptedWindows();
 
         updateVisible();
         MWBase::Environment::get().getLuaManager()->uiModeChanged(arg);
@@ -1487,6 +1582,8 @@ namespace MWGui
             {
                 mGuiModes.pop_back();
                 mGuiModeStates[mode].update(false);
+                if (mode == GM_Dialogue)
+                    mDialogueWindow->onClose();
                 MWBase::Environment::get().getLuaManager()->uiModeChanged(MWWorld::Ptr());
             }
         }
@@ -1494,8 +1591,11 @@ namespace MWGui
         if (!mGuiModes.empty())
         {
             const GuiMode mode = mGuiModes.back();
-            mGuiModeStates[mode].update(true);
+            // updateVisible applies the inventory mask without opening the hidden native preview.
+            if (mode != GM_Inventory || !showsScriptInventory())
+                mGuiModeStates[mode].update(true);
             mKeyboardNavigation->restoreFocus(mode);
+            hideScriptedWindows();
         }
 
         updateVisible();
@@ -1729,6 +1829,35 @@ namespace MWGui
     }
 
     bool WindowManager::isGuiMode() const
+    {
+        return mUiInputCaptured || isNativeGuiMode();
+    }
+
+    bool WindowManager::isUiInputCaptured() const
+    {
+        return mUiInputCaptured
+            && (mCaptureOverNative || !isNativeGuiMode() || scriptDialogRevision()
+                || (getMode() == GM_Inventory && showsScriptInventory()));
+    }
+
+    void WindowManager::setUiInputCaptured(bool captured, bool overNative, bool allowSaving)
+    {
+        mCaptureOverNative = overNative;
+        mCaptureAllowsSaving = allowSaving;
+        if (mUiInputCaptured == captured)
+            return;
+        mUiInputCaptured = captured;
+        if (mInputBlocker)
+            mInputBlocker->setVisible(!isGuiMode() && !mCursorInteractionEnabled);
+        if (!isNativeGuiMode())
+        {
+            MWBase::Environment::get().getInputManager()->changeInputMode(captured);
+            if (!captured)
+                setKeyFocusWidget(nullptr);
+        }
+    }
+
+    bool WindowManager::isNativeGuiMode() const
     {
         return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive();
     }
@@ -2113,7 +2242,8 @@ namespace MWGui
         return !MyGUI::InputManager::getInstance().isModalAny()
             && !isConsoleMode()
             // TODO: remove this, once we have properly serialized the state of open windows
-            && (!isGuiMode() || (mGuiModes.size() == 1 && (getMode() == GM_MainMenu || getMode() == GM_Rest)));
+            && (!mUiInputCaptured || mCaptureAllowsSaving)
+            && (!isNativeGuiMode() || (mGuiModes.size() == 1 && getMode() == GM_Rest));
     }
 
     void WindowManager::saveUserSettings() const
@@ -2421,19 +2551,6 @@ namespace MWGui
             mKeyboardNavigation->restoreFocus(mGuiModes.back());
 
         updateVisible();
-    }
-
-    void WindowManager::setMenuOverlayOpen(bool open)
-    {
-        open = open && getMode() == GM_MainMenu;
-        if (open == mMenuOverlayOpen)
-            return;
-        if (open)
-            mKeyboardNavigation->saveFocus(GM_MainMenu);
-        mMenuOverlayOpen = open;
-        static_cast<MainMenu*>(mGuiModeStates.at(GM_MainMenu).mWindows.front())->setMenuOverlayOpen(open);
-        if (!open && getMode() == GM_MainMenu)
-            mKeyboardNavigation->restoreFocus(GM_MainMenu);
     }
 
     void WindowManager::cycleSpell(bool next)

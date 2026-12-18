@@ -12,8 +12,6 @@
 #include <components/lua_ui/resources.hpp>
 #include <components/misc/color.hpp>
 
-#include "../mwluav2/classes/services/networkservice.hpp"
-#include "../mwluav2/classes/ui.hpp"
 
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/windowmanager.hpp"
@@ -49,27 +47,19 @@ namespace MWLua
     class LuaManager : public MWBase::LuaManager
     {
     public:
-        LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir);
+        LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir,
+            LuaV2::PrivateWorld* privateWorld = nullptr);
         LuaManager(const LuaManager&) = delete;
         LuaManager(LuaManager&&) = delete;
         ~LuaManager();
 
         // Called by engine.cpp as part of content file loading
         void initPreLoad();
+        void readControlPreferences(LuaV2::ControlState& state);
+        void setAlwaysRun(bool value);
+        void setNetworkWorld(bool active) { mNetworkWorld = active; }
         void contentFilesLoaded() override;
         void initPostLoad();
-        void updateLuaV2(float dt);
-        void initializeNetwork(const Files::Collections& files, const std::vector<std::string>& content,
-            const std::filesystem::path& userData)
-        {
-            mNetwork.initialize(files, content, userData);
-        }
-        void requestOptions() override { mLuaV2Ui.requestOptions(); }
-        void requestLoadMenu() override { mLuaV2Ui.requestLoadMenu(); }
-        void requestSaveMenu() override { mLuaV2Ui.requestSaveMenu(); }
-        void clearLuaV2Ui() { mLuaV2Ui.clear(); }
-        void initializeLuaV2Input(SDL_Window* window) { mLuaV2Ui.initializeInput(window); }
-        void observeLuaV2Input(const SDL_Event& event) { mLuaV2Ui.observeInput(event); }
 
         void loadPermanentStorage(const std::filesystem::path& userConfigPath);
         void savePermanentStorage(const std::filesystem::path& userConfigPath) override;
@@ -115,10 +105,10 @@ namespace MWLua
         {
             mEngineEvents.addToQueue(EngineEvents::OnConsume{ getId(actor), getId(consumable) });
         }
-        void objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor) override
-        {
-            mEngineEvents.addToQueue(EngineEvents::OnActivate{ getId(actor), getId(object) });
-        }
+        bool allowTimePassage(std::string_view source) override;
+        bool allowRest() override;
+        bool objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor,
+            ActivationSource source = ActivationSource::Simulation) override;
         void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) override;
         void objectDropped(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, const osg::Vec3f& position,
             const osg::Quat& rotation) override;
@@ -231,9 +221,9 @@ namespace MWLua
         bool mReloadAllScriptsRequested = false;
         bool mRunningSynchronizedUpdates = false;
         LuaUtil::ScriptsConfiguration mConfiguration;
+        bool mNetworkWorld = false;
+        LuaV2::PrivateWorld* mPrivateWorld;
         LuaUtil::LuaState mLua;
-        LuaV2::UiRuntime mLuaV2Ui;
-        LuaV2::NetworkService mNetwork;
         LuaUi::ResourceManager mUiResourceManager;
         Packages mLocalPackages;
         Packages mPlayerPackages;

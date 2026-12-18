@@ -26,6 +26,7 @@
 #include "mapwindow.hpp"
 #include "messagebox.hpp"
 #include "settings.hpp"
+#include "scriptdialog.hpp"
 #include "soulgemdialog.hpp"
 #include "statswatcher.hpp"
 #include "textcolours.hpp"
@@ -36,6 +37,11 @@
 #include <MyGUI_KeyCode.h>
 #include <MyGUI_Types.h>
 #include <filesystem>
+
+namespace LuaV2
+{
+    class UiRuntime;
+}
 
 namespace MyGUI
 {
@@ -94,7 +100,6 @@ namespace MWGui
 {
     class HUD;
     class MapWindow;
-    class MainMenu;
     class StatsWindow;
     class InventoryWindow;
     struct JournalWindow;
@@ -140,7 +145,12 @@ namespace MWGui
         /// Set the ESMStore to use for retrieving of GUI-related strings.
         void setStore(const MWWorld::ESMStore& store);
 
-        void initUI();
+        void initUI(LuaV2::UiRuntime& clientUi);
+        bool showsScriptInventory() const;
+        std::uint64_t scriptDialogRevision() const;
+        ScriptDialog scriptDialog() const;
+        bool queueDialogChoice(std::uint64_t revision, std::size_t index, int hours);
+        bool inventoryModeVisible() const;
 
         Loading::Listener* getLoadingScreen() override;
 
@@ -166,10 +176,13 @@ namespace MWGui
         bool containsMode(GuiMode mode) const override;
 
         bool isGuiMode() const override;
+        void updateVisible();
+        bool isNativeGuiMode() const;
+        bool isUiInputCaptured() const override;
+        void setUiInputCaptured(bool captured, bool overNative = false, bool allowSaving = false);
 
         bool isConsoleMode() const override;
         bool isPostProcessorHudVisible() const override;
-        bool isMenuOverlayOpen() const override { return mMenuOverlayOpen && getMode() == GM_MainMenu; }
         bool isInteractiveMessageBoxActive() const override;
 
         void toggleVisible(GuiWindow wnd) override;
@@ -379,7 +392,6 @@ namespace MWGui
         void toggleConsole() override;
         void toggleDebugWindow() override;
         void togglePostProcessorHud() override;
-        void setMenuOverlayOpen(bool open);
 
         /// Cycle to next or previous spell
         void cycleSpell(bool next) override;
@@ -467,12 +479,24 @@ namespace MWGui
         DialogueWindow* mDialogueWindow;
         std::unique_ptr<DragAndDrop> mDragAndDrop;
         std::unique_ptr<ItemTransfer> mItemTransfer;
+        LuaV2::UiRuntime* mClientUi = nullptr;
+        struct DialogChoice
+        {
+            std::uint64_t mRevision;
+            std::size_t mIndex;
+            int mHours;
+        };
+        std::optional<DialogChoice> mDialogChoice;
+        void hideScriptedWindows();
+        void applyDialogChoice();
         InventoryWindow* mInventoryWindow;
         ScrollWindow* mScrollWindow;
         BookWindow* mBookWindow;
         CountDialog* mCountDialog;
         TradeWindow* mTradeWindow;
-        bool mMenuOverlayOpen = false;
+        bool mUiInputCaptured = false;
+        bool mCaptureOverNative = false;
+        bool mCaptureAllowsSaving = false;
         ConfirmationDialog* mConfirmationDialog;
         SpellWindow* mSpellWindow;
         QuickKeysMenu* mQuickKeysMenu;
@@ -561,7 +585,6 @@ namespace MWGui
         // is the rest window allowed?
         bool mRestAllowed;
 
-        void updateVisible(); // Update visibility of all windows based on mode, shown and allowed settings
 
         void updateMap();
 

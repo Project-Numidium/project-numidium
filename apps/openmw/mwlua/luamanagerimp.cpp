@@ -37,8 +37,6 @@
 #include "../mwrender/bonegroup.hpp"
 #include "../mwrender/postprocessor.hpp"
 
-#include "../mwluav2/bindings.hpp"
-
 #include "../mwworld/datetimemanager.hpp"
 #include "../mwworld/esmstore.hpp"
 #include "../mwworld/player.hpp"
@@ -114,9 +112,10 @@ namespace MWLua
             .mLogMemoryUsage = Settings::lua().mLogMemoryUsage };
     }
 
-    LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir)
-        : mLua(vfs, &mConfiguration, createLuaStateSettings())
-        , mLuaV2Ui(vfs)
+    LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir,
+        LuaV2::PrivateWorld* privateWorld)
+        : mPrivateWorld(privateWorld)
+        , mLua(vfs, &mConfiguration, createLuaStateSettings())
     {
         Log(Debug::Info) << "Lua version: " << LuaUtil::getLuaVersion();
         mLua.addInternalLibSearchPath(libsDir);
@@ -194,7 +193,6 @@ namespace MWLua
                 mGlobalScripts.addPackage(name, *package);
             for (const auto& [name, package] : initMenuPackages(menuContext))
                 mMenuScripts.addPackage(name, *package);
-            LuaV2::Bindings::registerGlobal(mLuaV2Ui, mMenuScripts, lua, true, mNetwork);
 
             mLocalPackages = initLocalPackages(localContext);
 
@@ -256,7 +254,7 @@ namespace MWLua
 
     void LuaManager::update()
     {
-        if (mPlayer.isEmpty())
+        if (mNetworkWorld || mPlayer.isEmpty())
             return; // The game is not started yet.
 
         MWWorld::Ptr newPlayerPtr = MWBase::Environment::get().getWorld()->getPlayerPtr();
@@ -355,7 +353,7 @@ namespace MWLua
 
     void LuaManager::questUpdated(const ESM::RefId& questId, int stage)
     {
-        if (mPlayer.isEmpty())
+        if (mNetworkWorld || mPlayer.isEmpty())
             return; // The game is not started yet.
         PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
         if (playerScripts)
@@ -464,11 +462,10 @@ namespace MWLua
         {
             BoolScopeGuard processingGuard(mProcessingInputEvents);
 
-            mLuaV2Ui.dispatchInput(mLua.unsafeState(), windowManager->containsMode(MWGui::GM_MainMenu));
             for (const auto& event : mMenuInputEvents)
                 mMenuScripts.processInputEvent(event);
             mMenuInputEvents.clear();
-            if (playerScripts && !windowManager->containsMode(MWGui::GM_MainMenu))
+            if (playerScripts && !windowManager->isUiInputCaptured())
             {
                 for (const auto& event : mInputEvents)
                     playerScripts->processInputEvent(event);
@@ -567,6 +564,8 @@ namespace MWLua
         mObjectLists.objectAddedToScene(ptr);
         mObjectLists.setPlayer(ptr);
         mPlayer = ptr;
+        if (mNetworkWorld)
+            return;
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
         if (!localScripts)
         {
@@ -593,7 +592,6 @@ namespace MWLua
             mGlobalScripts.addAutoStartedScripts();
         mGlobalScriptsStarted = true;
         mMenuScripts.stateChanged();
-        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::gameEnded()
@@ -601,14 +599,12 @@ namespace MWLua
         // TODO: disable scripts and global storage when the game is actually unloaded
         // mGlobalStorage.setActive(false);
         mMenuScripts.stateChanged();
-        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::noGame()
     {
         clear();
         mMenuScripts.stateChanged();
-        mLuaV2Ui.menuStateChanged(mLua.unsafeState());
     }
 
     void LuaManager::uiModeChanged(const MWWorld::Ptr& arg)
@@ -628,7 +624,6 @@ namespace MWLua
 
     void LuaManager::viewportResized(int width, int height)
     {
-        mLuaV2Ui.setViewportSize(width, height);
         if (!mPlayer.isEmpty())
         {
             PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
@@ -736,6 +731,26 @@ namespace MWLua
             mGlobalScripts.onProjectileHit(
                 LuaUtil::Binding::RegistryRef(lua, projectile), LuaUtil::Binding::RegistryRef(lua, hitResult));
         });
+    }
+
+    bool LuaManager::allowTimePassage(std::string_view source)
+    {
+        return !mNetworkWorld && (!mPrivateWorld || mPrivateWorld->allowTimePassage(source));
+    }
+
+    bool LuaManager::allowRest()
+    {
+        return !mNetworkWorld && (!mPrivateWorld || mPrivateWorld->allowRest());
+    }
+
+    bool LuaManager::objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, ActivationSource source)
+    {
+        if (mPrivateWorld && mPrivateWorld->requestActivation(object, actor, source))
+            return true;
+        if (source == ActivationSource::MWScript)
+            return false;
+        mEngineEvents.addToQueue(EngineEvents::OnActivate{ getId(actor), getId(object) });
+        return true;
     }
 
     void LuaManager::useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force)
@@ -884,6 +899,8 @@ namespace MWLua
     void LuaManager::objectAddedToScene(const MWWorld::Ptr& ptr)
     {
         mObjectLists.objectAddedToScene(ptr); // assigns generated RefNum if it is not set yet.
+        if (mNetworkWorld)
+            return;
         mEngineEvents.addToQueue(EngineEvents::OnActive{ getId(ptr) });
 
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
@@ -917,6 +934,8 @@ namespace MWLua
 
     void LuaManager::inputEvent(const InputEvent& event)
     {
+        if (mNetworkWorld)
+            return;
         if (!MyGUI::InputManager::getInstance().isModalAny()
             && !MWBase::Environment::get().getWindowManager()->isConsoleMode())
         {
@@ -928,13 +947,17 @@ namespace MWLua
     MWBase::LuaManager::ActorControls* LuaManager::getActorControls(const MWWorld::Ptr& ptr) const
     {
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
-        if (!localScripts)
-            return nullptr;
-        return localScripts->getActorControls();
+        if (localScripts)
+            return localScripts->getActorControls();
+        if (mPrivateWorld && ptr == mPlayer)
+            return &mPrivateWorld->controls();
+        return nullptr;
     }
 
     void LuaManager::addCustomLocalScript(const MWWorld::Ptr& ptr, int scriptId, std::string_view initData)
     {
+        if (mNetworkWorld)
+            return;
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
         if (!localScripts)
         {
@@ -963,7 +986,6 @@ namespace MWLua
             scripts->setAutoStartConf(mConfiguration.getPlayerConf());
             for (const auto& [name, package] : mPlayerPackages)
                 scripts->addPackage(name, *package);
-            LuaV2::Bindings::registerGlobal(mLuaV2Ui, *scripts, mLua.unsafeState(), false, mNetwork);
         }
         else
         {
@@ -1035,7 +1057,7 @@ namespace MWLua
 
     void LuaManager::loadLocalScripts(const MWWorld::Ptr& ptr, const ESM::LuaScripts& data)
     {
-        if (data.mScripts.empty())
+        if (mNetworkWorld || data.mScripts.empty())
         {
             if (ptr.getRefData().getLuaScripts())
                 ptr.getRefData().setLuaScripts(nullptr);

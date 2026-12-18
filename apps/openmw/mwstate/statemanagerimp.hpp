@@ -2,12 +2,20 @@
 #define GAME_STATE_STATEMANAGER_H
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <utility>
 
 #include "../mwbase/statemanager.hpp"
 
 #include "charactermanager.hpp"
+
+namespace ESM { struct Position; }
+
+namespace LuaV2
+{
+    class PrivateWorld;
+}
 
 namespace MWState
 {
@@ -29,11 +37,16 @@ namespace MWState
         };
 
         bool mQuitRequest;
-        bool mAskLoadRecent;
+        bool mReturnToTitle = false;
         std::optional<NewGameRequest> mNewGameRequest;
         std::optional<std::pair<const Character*, std::filesystem::path>> mLoadRequest;
         std::optional<SaveRequest> mSaveRequest;
         State mState;
+        bool mNetworkWorld = false;
+        std::function<void()> mOnStateChanged;
+        std::function<void()> mOnPlayerDeathFinished;
+        std::function<bool(bool)> mStartServerWorld;
+        LuaV2::PrivateWorld& mPrivateWorld;
         CharacterManager mCharacterManager;
         double mTimePlayed;
         std::filesystem::path mLastSavegame;
@@ -51,13 +64,25 @@ namespace MWState
         std::map<int, int> buildContentFileIndexMap(const ESM::ESMReader& reader) const;
 
     public:
-        StateManager(const std::filesystem::path& saves, const std::vector<std::string>& contentFiles);
+        StateManager(const std::filesystem::path& saves, const std::vector<std::string>& contentFiles,
+            LuaV2::PrivateWorld& privateWorld);
+
+        void beginNetworkGameplay();
+        void prepareNetworkWorld(std::string_view cell, const ESM::Position& position);
+        bool inNetworkWorld() const { return mNetworkWorld; }
+
+        void setStartServerWorld(std::function<bool(bool)> callback) { mStartServerWorld = std::move(callback); }
+        void setStateChangedCallback(std::function<void()> callback) { mOnStateChanged = std::move(callback); }
 
         void requestQuit() override;
 
         bool hasQuitRequest() const override;
 
-        void askLoadRecent() override;
+        void setDeathFinishedCallback(std::function<void()> callback) { mOnPlayerDeathFinished = std::move(callback); }
+        void playerDeathAnimationFinished() override;
+        const Slot* getLastSave() override;
+
+        void requestReturnToTitle() override { mReturnToTitle = mNetworkWorld || mState != State_NoGame; }
 
         void requestNewGame(bool bypass) override { mNewGameRequest = NewGameRequest{ .mBypass = bypass }; }
 

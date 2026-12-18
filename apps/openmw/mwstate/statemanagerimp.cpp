@@ -33,6 +33,8 @@
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwluav2/privateworld.hpp"
+#include "../mwrender/camera.hpp"
 
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
@@ -51,7 +53,10 @@
 
 void MWState::StateManager::cleanup(bool force)
 {
-    if (mState != State_NoGame || force)
+    mReturnToTitle = false;
+    mPrivateWorld.stop();
+    const bool hadNetworkWorld = std::exchange(mNetworkWorld, false);
+    if (mState != State_NoGame || hadNetworkWorld || force)
     {
         MWBase::Environment::get().getSoundManager()->clear();
         MWBase::Environment::get().getDialogueManager()->clear();
@@ -68,6 +73,8 @@ void MWState::StateManager::cleanup(bool force)
 
         mState = State_NoGame;
         MWBase::Environment::get().getLuaManager()->noGame();
+        if (mOnStateChanged)
+            mOnStateChanged();
     }
     else
     {
@@ -97,10 +104,11 @@ std::map<int, int> MWState::StateManager::buildContentFileIndexMap(const ESM::ES
     return map;
 }
 
-MWState::StateManager::StateManager(const std::filesystem::path& saves, const std::vector<std::string>& contentFiles)
+MWState::StateManager::StateManager(const std::filesystem::path& saves, const std::vector<std::string>& contentFiles,
+    LuaV2::PrivateWorld& privateWorld)
     : mQuitRequest(false)
-    , mAskLoadRecent(false)
     , mState(State_NoGame)
+    , mPrivateWorld(privateWorld)
     , mCharacterManager(saves, contentFiles)
     , mTimePlayed(0)
 {
@@ -116,43 +124,19 @@ bool MWState::StateManager::hasQuitRequest() const
     return mQuitRequest;
 }
 
-void MWState::StateManager::askLoadRecent()
+void MWState::StateManager::playerDeathAnimationFinished()
 {
-    if (MWBase::Environment::get().getWindowManager()->getMode() == MWGui::GM_MainMenu)
-        return;
+    if (mOnPlayerDeathFinished)
+        mOnPlayerDeathFinished();
+}
 
-    if (!mAskLoadRecent)
-    {
-        if (mLastSavegame.empty()) // no saves
-        {
-            MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
-        }
-        else
-        {
-            std::string saveName = Files::pathToUnicodeString(mLastSavegame.filename());
-            // Assume the last saved game belongs to the current character's slot list.
-            const Character* character = getCurrentCharacter();
-            if (character)
-            {
-                for (const auto& slot : *character)
-                {
-                    if (slot.mPath == mLastSavegame)
-                    {
-                        saveName = slot.mProfile.mDescription;
-                        break;
-                    }
-                }
-            }
-
-            std::vector<std::string> buttons;
-            buttons.emplace_back("#{Interface:Yes}");
-            buttons.emplace_back("#{Interface:No}");
-            auto l10n = MWBase::Environment::get().getL10nManager()->getContext("OMWEngine");
-            std::string message = l10n->formatMessage("AskLoadLastSave", { "save" }, { L10n::toUnicode(saveName) });
-            MWBase::Environment::get().getWindowManager()->interactiveMessageBox(message, buttons);
-            mAskLoadRecent = true;
-        }
-    }
+const MWState::Slot* MWState::StateManager::getLastSave()
+{
+    if (const auto* character = getCurrentCharacter(); character && !mLastSavegame.empty())
+        for (const auto& slot : *character)
+            if (slot.mPath == mLastSavegame)
+                return &slot;
+    return nullptr;
 }
 
 MWState::StateManager::State MWState::StateManager::getState() const
@@ -160,9 +144,49 @@ MWState::StateManager::State MWState::StateManager::getState() const
     return mState;
 }
 
+void MWState::StateManager::prepareNetworkWorld(std::string_view cell, const ESM::Position& position)
+{
+    if (mState != State_NoGame || mNewGameRequest || mLoadRequest)
+        throw std::logic_error("Cannot attach multiplayer while changing worlds");
+
+    const auto& env = MWBase::Environment::get();
+    auto& world = *env.getWorld();
+    cleanup();
+    mNetworkWorld = true;
+    try
+    {
+        world.setupPlayer();
+        world.renderPlayer();
+        world.getCamera()->reset();
+        world.getCamera()->controller() = {};
+        world.changeToCell(ESM::RefId::deserializeText(cell), position, false);
+        env.getWindowManager()->updatePlayer();
+    }
+    catch (...)
+    {
+        cleanup(true);
+        throw;
+    }
+}
+
+void MWState::StateManager::beginNetworkGameplay()
+{
+    if (!mNetworkWorld || mState != State_NoGame)
+        throw std::logic_error("No prepared world to enter");
+
+    mState = State_Running;
+    if (mOnStateChanged)
+        mOnStateChanged();
+    MWBase::Environment::get().getWindowManager()->fadeScreenIn(0);
+}
+
 void MWState::StateManager::newGame(bool bypass)
 {
+    if (mNetworkWorld)
+        return;
     cleanup();
+    if (mStartServerWorld && mStartServerWorld(bypass))
+        return;
 
     if (!bypass)
         MWBase::Environment::get().getWindowManager()->setNewGame(true);
@@ -170,11 +194,15 @@ void MWState::StateManager::newGame(bool bypass)
     try
     {
         Log(Debug::Info) << "Starting a new game";
+        mPrivateWorld.begin();
         MWBase::Environment::get().getScriptManager()->getGlobalScripts().addStartup();
         MWBase::Environment::get().getWorld()->startNewGame(bypass);
 
         mState = State_Running;
+        mPrivateWorld.worldReady();
         MWBase::Environment::get().getLuaManager()->gameLoaded();
+        if (mOnStateChanged)
+            mOnStateChanged();
 
         MWBase::Environment::get().getWindowManager()->fadeScreenOut(0);
         MWBase::Environment::get().getWindowManager()->fadeScreenIn(1);
@@ -187,8 +215,6 @@ void MWState::StateManager::newGame(bool bypass)
         Log(Debug::Error) << error.str();
         cleanup(true);
 
-        MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
-
         std::vector<std::string> buttons;
         buttons.emplace_back("#{Interface:OK}");
         MWBase::Environment::get().getWindowManager()->interactiveMessageBox(error.str(), buttons);
@@ -199,12 +225,16 @@ void MWState::StateManager::endGame()
 {
     mState = State_Ended;
     MWBase::Environment::get().getLuaManager()->gameEnded();
+    if (mOnStateChanged)
+        mOnStateChanged();
 }
 
 void MWState::StateManager::resumeGame()
 {
     mState = State_Running;
     MWBase::Environment::get().getLuaManager()->gameLoaded();
+    if (mOnStateChanged)
+        mOnStateChanged();
 }
 
 void MWState::StateManager::saveGame(std::string_view description, const Slot* slot)
@@ -214,6 +244,8 @@ void MWState::StateManager::saveGame(std::string_view description, const Slot* s
 
 bool MWState::StateManager::writeSaveGame(std::string_view description, const Slot* slot, bool showErrors)
 {
+    if (mNetworkWorld)
+        return false;
     MWState::Character* character = getCurrentCharacter();
     std::filesystem::path temporaryPath;
     bool createdCharacter = false;
@@ -296,7 +328,7 @@ bool MWState::StateManager::writeSaveGame(std::string_view description, const Sl
         writer.setAuthor("");
         writer.setDescription("");
 
-        size_t recordCount = 1 // saved game header
+        size_t recordCount = 2 // saved game header and private world identity
             + MWBase::Environment::get().getJournal()->countSavedGameRecords()
             + MWBase::Environment::get().getLuaManager()->countSavedGameRecords()
             + MWBase::Environment::get().getWorld()->countSavedGameRecords()
@@ -319,6 +351,7 @@ bool MWState::StateManager::writeSaveGame(std::string_view description, const Sl
         writer.startRecord(ESM::REC_SAVE);
         profile.save(writer);
         writer.endRecord(ESM::REC_SAVE);
+        mPrivateWorld.writeIdentity(writer);
 
         MWBase::Environment::get().getJournal()->write(writer, listener);
         MWBase::Environment::get().getDialogueManager()->write(writer, listener);
@@ -407,7 +440,7 @@ bool MWState::StateManager::writeSaveGame(std::string_view description, const Sl
 
 bool MWState::StateManager::canSave() const
 {
-    return mState == State_Running
+    return !mNetworkWorld && mState == State_Running
         && MWBase::Environment::get().getWorld()->getGlobalInt(MWWorld::Globals::sCharGenState) == -1
         && MWBase::Environment::get().getWindowManager()->isSavingAllowed();
 }
@@ -460,22 +493,13 @@ void MWState::StateManager::processSaveRequest()
         }
     }
 
-    auto& windows = *MWBase::Environment::get().getWindowManager();
-    const bool wasPaused = windows.getMode() == MWGui::GM_MainMenu;
-    if (wasPaused)
-        windows.removeGuiMode(MWGui::GM_MainMenu);
-    if (writeSaveGame(request->mDescription, slot, false))
-        *request->mResult = SaveResult::Saved;
-    else
-    {
-        if (wasPaused)
-            windows.pushGuiMode(MWGui::GM_MainMenu);
-        *request->mResult = SaveResult::WriteFailed;
-    }
+    *request->mResult = writeSaveGame(request->mDescription, slot, false) ? SaveResult::Saved : SaveResult::WriteFailed;
 }
 
 void MWState::StateManager::quickSave(std::string name)
 {
+    if (mNetworkWorld)
+        return;
     if (!canSave())
     {
         // You can not save your game right now
@@ -593,6 +617,15 @@ void MWState::StateManager::loadGame(const Character* character, const std::file
             ESM::NAME n = reader.getRecName();
             reader.getRecHeader();
 
+            // New saves place V2ID immediately after SAVE. Older saves acquire IDs on first use.
+            if (n.toInt() == LuaV2::PrivateWorld::sIdentityRecord)
+            {
+                mPrivateWorld.begin(&reader);
+                continue;
+            }
+            if (n.toInt() != ESM::REC_SAVE && !mPrivateWorld.started())
+                mPrivateWorld.begin();
+
             switch (n.toInt())
             {
                 case ESM::REC_SAVE:
@@ -604,7 +637,6 @@ void MWState::StateManager::loadGame(const Character* character, const std::file
                     if (!missingFiles.empty() && !confirmLoading(missingFiles))
                     {
                         cleanup(true);
-                        MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
                         return;
                     }
                     mTimePlayed = profile.mTimePlayed;
@@ -701,6 +733,8 @@ void MWState::StateManager::loadGame(const Character* character, const std::file
                 currentPercent = progressPercent;
             }
         }
+        if (!mPrivateWorld.started())
+            throw std::runtime_error("Missing saved world data");
         mCharacterManager.setCurrentCharacter(character);
 
         mState = State_Running;
@@ -757,7 +791,10 @@ void MWState::StateManager::loadGame(const Character* character, const std::file
         // But make sure the flag is cleared anyway in case it was set from an earlier game.
         MWBase::Environment::get().getWorldScene()->markCellAsUnchanged();
 
+        mPrivateWorld.worldReady();
         MWBase::Environment::get().getLuaManager()->gameLoaded();
+        if (mOnStateChanged)
+            mOnStateChanged();
         for (int actorId : actorIdConverter.mGraveyard)
         {
             auto mapped = actorIdConverter.mMappings.find(actorId);
@@ -800,8 +837,6 @@ void MWState::StateManager::printSavegameFormatError(
 
     cleanup(true);
 
-    MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
-
     std::vector<std::string> buttons;
     buttons.emplace_back("#{Interface:OK}");
 
@@ -810,6 +845,8 @@ void MWState::StateManager::printSavegameFormatError(
 
 void MWState::StateManager::quickLoad()
 {
+    if (mNetworkWorld)
+        return;
     if (Character* currentCharacter = getCurrentCharacter())
     {
         if (currentCharacter->begin() == currentCharacter->end())
@@ -849,39 +886,29 @@ MWState::StateManager::CharacterIterator MWState::StateManager::characterEnd()
 
 void MWState::StateManager::update(float duration)
 {
+    if (mNetworkWorld)
+    {
+        mLoadRequest.reset();
+        mNewGameRequest.reset();
+    }
     mTimePlayed += duration;
     processSaveRequest();
 
-    // Note: It would be nicer to trigger this from InputManager, i.e. the very beginning of the frame update.
-    if (mAskLoadRecent)
+    // Unload outside the requesting CLIENT callback. An explicit world change takes priority.
+    if (std::exchange(mReturnToTitle, false) && !mNewGameRequest && !mLoadRequest)
     {
-        int iButton = MWBase::Environment::get().getWindowManager()->readPressedButton();
-        MWState::Character* curCharacter = getCurrentCharacter();
-        if (iButton == 0 && curCharacter)
-        {
-            mAskLoadRecent = false;
-            // Load last saved game for current character
-            // loadGame resets the game state along with mLastSavegame so we want to preserve it
-            const std::filesystem::path filePath = std::move(mLastSavegame);
-            loadGame(curCharacter, filePath);
-        }
-        else if (iButton == 1)
-        {
-            mAskLoadRecent = false;
-            MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
-        }
+        cleanup();
+        return;
     }
 
     if (mNewGameRequest.has_value())
     {
-        MWBase::Environment::get().getWindowManager()->removeGuiMode(MWGui::GM_MainMenu);
         newGame(mNewGameRequest->mBypass);
         mNewGameRequest = std::nullopt;
     }
 
     if (mLoadRequest)
     {
-        MWBase::Environment::get().getWindowManager()->removeGuiMode(MWGui::GM_MainMenu);
         const Character* character = mLoadRequest->first;
         // The character may have been deleted after the request was made
         const bool validCharacter = std::ranges::find_if(mCharacterManager, [=](const Character& c) {

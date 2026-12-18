@@ -60,10 +60,83 @@ list(APPEND COMPONENT_FILES "${OpenMW_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}
 
 add_component_dir (lua
     luastate scriptscontainer asyncpackage utilpackage vfspackage serialization configuration l10n storage utf8
-    shapes/box inputactions inputevent yamlloader scripttracker luastateptr binding readonly sharedvalues multiplayerscript
+    shapes/box inputactions inputevent yamlloader scripttracker luastateptr binding readonly sharedvalues
     callback mathbindings
     )
 copy_resource_file("lua/util.lua" "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/util.lua")
+
+# Local worlds use the same player admission and scripts without a socket backend.
+add_component_dir (network
+    identity playerroster privatesession sessionscripts
+    )
+
+add_component_dir (navigation
+    navigator pathgrid route steering
+    )
+
+add_component_dir (physics
+    cast character characterworld kinematic query scene
+    )
+
+add_component_dir (luav2/datatypes math vectors quaternion transform)
+
+add_component_dir (luav2
+    activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation combat crime interaction morrowindactor dynamicrecords morrowindrecords object physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
+    )
+
+# The client and the standalone server use the same trusted preparation code.
+set(TES3_DEFAULTS "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/content_defaults.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DEFAULTS}")
+file(READ "${TES3_DEFAULTS}" TES3_DEFAULTS_SOURCE)
+set(MOVEMENT_RULES "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/movement.lua")
+set(MORROWIND_MOVEMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/locomotion.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MOVEMENT_RULES}" "${MORROWIND_MOVEMENT}")
+file(READ "${MORROWIND_MOVEMENT}" MORROWIND_MOVEMENT_SOURCE)
+file(READ "${MOVEMENT_RULES}" MOVEMENT_SOURCE)
+configure_file(luav2/movementrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/movementrules.hpp" @ONLY)
+set(ACTIVATION_SERVICE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/activation.lua")
+set(TES3_INVENTORY "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/inventory.lua")
+set(TES3_EQUIPMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/equipment.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_INVENTORY}" "${TES3_EQUIPMENT}")
+file(READ "${TES3_EQUIPMENT}" TES3_EQUIPMENT_SOURCE)
+file(READ "${TES3_INVENTORY}" TES3_INVENTORY_SOURCE)
+configure_file(luav2/inventoryrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/inventoryrules.hpp" @ONLY)
+set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/time.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_TIME}")
+file(READ "${TES3_TIME}" TES3_TIME_SOURCE)
+foreach(module IN ITEMS calendar simulation combat attacks magic progression crime detection)
+    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/${module}.lua")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(READ "${source}" ${module}_source)
+endforeach()
+configure_file(luav2/timerules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/timerules.hpp" @ONLY)
+set(TES3_CRAFTING "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/crafting.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_CRAFTING}")
+file(READ "${TES3_CRAFTING}" TES3_CRAFTING_SOURCE)
+set(TES3_COMMERCE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/commerce.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_COMMERCE}")
+file(READ "${TES3_COMMERCE}" TES3_COMMERCE_SOURCE)
+set(TES3_DIALOGUE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/dialogue.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DIALOGUE}")
+file(READ "${TES3_DIALOGUE}" TES3_DIALOGUE_SOURCE)
+set(TES3_ACTIVATION "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/activation.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ACTIVATION_SERVICE}" "${TES3_ACTIVATION}")
+file(READ "${ACTIVATION_SERVICE}" ACTIVATION_SERVICE_SOURCE)
+file(READ "${TES3_ACTIVATION}" TES3_ACTIVATION_SOURCE)
+configure_file(luav2/activationrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/activationrules.hpp" @ONLY)
+configure_file(luav2/contentdefaults.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/contentdefaults.hpp" @ONLY)
+
+add_component_dir (mwscript
+    catalog runtime dispatcher scheduler bindings context classselection
+    )
+
+foreach(module IN ITEMS init commands/character commands/world commands/crime functions/queries)
+    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/mwscript/${module}.lua")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    get_filename_component(name "${module}" NAME)
+    file(READ "${source}" mwscript_${name})
+endforeach()
+configure_file(mwscript/rules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/mwscript/rules.hpp" @ONLY)
 
 add_component_dir (l10n
     messagebundles manager

@@ -38,6 +38,12 @@ namespace Compiler
     class Context;
 }
 
+namespace LuaV2
+{
+    class Client;
+    class PrivateWorld;
+}
+
 namespace MWLua
 {
     class LuaManager;
@@ -146,6 +152,8 @@ namespace OMW
         std::unique_ptr<MWInput::InputManager> mInputManager;
         std::unique_ptr<MWState::StateManager> mStateManager;
         std::unique_ptr<MWLua::LuaManager> mLuaManager;
+        std::unique_ptr<LuaV2::Client> mClient;
+        std::unique_ptr<LuaV2::PrivateWorld> mPrivateWorld;
         // Outlives mLuaWorker, which reports into it from its own thread
         std::unique_ptr<Misc::FrameStats> mFrameStats;
         std::unique_ptr<MWLua::Worker> mLuaWorker;

@@ -1,5 +1,10 @@
 #include "engine.hpp"
 
+#include "mwluav2/client.hpp"
+#include "mwluav2/classes/services/loadingservice.hpp"
+#include "mwluav2/privateworld.hpp"
+#include "mwgui/loadingscreen.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -255,12 +260,14 @@ namespace
 
         // Keeps the window responding while the function is running in another thread and reporting its progress to the
         // given listener.
-        template <class Function>
-        void showWhile(Function&& function)
+        template <class Function, class Initialize>
+        void showWhile(Function&& function, Initialize&& initialize)
         {
             KeepAliveListener listener;
             std::future<void> future
                 = std::async(std::launch::async, std::forward<Function>(function), std::ref(listener));
+            draw();
+            initialize();
             while (future.wait_for(sFrameDuration) != std::future_status::ready)
             {
                 // The events are only pumped while the function makes progress, so that the OS still sees the window as
@@ -438,6 +445,9 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
         // Input handling can run Lua (the menu key does), so the state
         // must not be collected from this point on.
         mLuaWorker->finishGc();
+        mLuaManager->setNetworkWorld(mClient->network().enteringWorld() || mStateManager->inNetworkWorld());
+        mClient->network().syncWorld(*mStateManager, *mClient);
+        mInputManager->setNetworkWorld(mStateManager->inNetworkWorld());
 
         // update input
         {
@@ -454,6 +464,7 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
             if (!mWindowManager->isWindowVisible())
             {
+                mInputManager->takeActions();
                 mSoundManager->pausePlayback();
                 return false;
             }
@@ -469,23 +480,44 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
             ScopedProfile<UserStatsType::LuaSyncUpdate> profile(statsEpoch, frameNumber, frameStats);
             // Should be called after input manager update and before any change to the game world.
             // It applies to the game world queued changes from the previous frame.
-            mLuaManager->synchronizedUpdate();
+            mClient->dispatchInput();
+            const auto actions = mInputManager->takeActions();
+            if (mPrivateWorld->started() || mStateManager->inNetworkWorld())
+            {
+                LuaV2::ControlState state;
+                mLuaManager->readControlPreferences(state);
+                const bool alwaysRun = state.mAlwaysRun;
+                if (mStateManager->inNetworkWorld())
+                    mClient->network().updateInput(state, actions, *mClient);
+                else
+                    mPrivateWorld->updateInput(state, actions);
+                if (state.mAlwaysRun != alwaysRun)
+                    mLuaManager->setAlwaysRun(state.mAlwaysRun);
+            }
+            if (!mStateManager->inNetworkWorld())
+                mLuaManager->synchronizedUpdate();
         }
 
         // update game state
         {
             ScopedProfile<UserStatsType::State> profile(statsEpoch, frameNumber, frameStats);
+            const bool wasNetworkWorld = mStateManager->inNetworkWorld();
             mStateManager->update(frametime);
+            // Returning to the title unloads actor models during this update. Retire world callbacks
+            // before PreRender can access the old scene for one more frame.
+            if (wasNetworkWorld && !mStateManager->inNetworkWorld())
+                mClient->network().syncWorld(*mStateManager, *mClient);
         }
 
+        mPrivateWorld->processActivations();
         bool paused = mWorld->getTimeManager()->isPaused();
 
         {
             ScopedProfile<UserStatsType::Script> profile(statsEpoch, frameNumber, frameStats);
 
-            if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
+            if (!mStateManager->inNetworkWorld() && mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
-                if (!mWindowManager->containsMode(MWGui::GM_MainMenu) || !paused)
+                if (!paused || !mWindowManager->isUiInputCaptured())
                 {
                     if (mWorld->getScriptsEnabled())
                     {
@@ -514,7 +546,12 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
-                mMechanicsManager->update(frametime, paused);
+                const bool serverWorld = mStateManager->inNetworkWorld();
+                mMechanicsManager->update(frametime, paused || serverWorld);
+                // Cell insertion tests range against the old player position during a teleport.
+                // Server simulation skips native AI, but the client still needs the visibility pass.
+                if (serverWorld)
+                    mMechanicsManager->refreshActorVisibility();
             }
 
             if (mStateManager->getState() == MWBase::StateManager::State_Running)
@@ -531,7 +568,7 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
 
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
-                mWorld->updatePhysics(frametime, paused, statsEpoch, frameNumber, frameStats);
+                mWorld->updatePhysics(frametime, paused || mStateManager->inNetworkWorld(), statsEpoch, frameNumber, frameStats);
             }
         }
 
@@ -542,6 +579,8 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
                 mWorld->update(frametime, paused);
+                if (!paused && mStateManager->getState() == MWBase::StateManager::State_Running)
+                    mPrivateWorld->afterSimulation(frametime);
             }
         }
 
@@ -582,6 +621,9 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
     mStereoManager->updateSettings(Settings::camera().mNearClip, Settings::camera().mViewingDistance);
 
     mViewer->eventTraversal();
+    // Equipment updates can attach skinned meshes. The update traversal must bind them
+    // to the player's skeleton before the first cull, even while the inventory pauses play.
+    mClient->updateNetwork(frametime);
     mViewer->updateTraversal();
 
     // update focus object for GUI
@@ -590,15 +632,18 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
         mWorld->updateFocusObject();
     }
 
-    // Poll networking and commit client UI before rendering and before the Lua update worker can access the VM.
-    mLuaManager->updateLuaV2(frametime);
+    // Run CLIENT on the main thread before rendering and the legacy gameplay update.
+    mPrivateWorld->preRender(frametime);
+    mClient->preRender(frametime);
 
     // if there is a separate Lua thread, it starts the update now
-    mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
+    if (!mStateManager->inNetworkWorld())
+        mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
 
     mViewer->renderingTraversals();
 
-    mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
+    if (!mStateManager->inNetworkWorld())
+        mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
 
     // The Lua state is unused until the next frame starts: the worker collects
     // garbage through the frame tail and the framerate-limiter sleep.
@@ -652,11 +697,18 @@ OMW::Engine::~Engine()
     mScreenCaptureHandler = nullptr;
 
     mLuaWorker = nullptr;
+    if (mPrivateWorld)
+        mPrivateWorld->stop();
     mMechanicsManager = nullptr;
     mDialogueManager = nullptr;
     mJournal = nullptr;
-    if (mLuaManager)
-        mLuaManager->clearLuaV2Ui();
+    if (mStateManager)
+    {
+        mStateManager->setStateChangedCallback({});
+        mStateManager->setDeathFinishedCallback({});
+        mStateManager->setStartServerWorld({});
+    }
+    mClient = nullptr;
     mWindowManager = nullptr;
     mScriptManager = nullptr;
     mWorld = nullptr;
@@ -664,6 +716,7 @@ OMW::Engine::~Engine()
     mSoundManager = nullptr;
     mInputManager = nullptr;
     mStateManager = nullptr;
+    mPrivateWorld = nullptr;
     mLuaManager = nullptr;
     mL10nManager = nullptr;
 
@@ -956,9 +1009,6 @@ void OMW::Engine::setWindowIcon()
 
 void OMW::Engine::prepareEngine()
 {
-    mStateManager = std::make_unique<MWState::StateManager>(mCfgMgr.getUserDataPath() / "saves", mContentFiles);
-    mEnvironment.setStateManager(*mStateManager);
-
     const bool stereoEnabled = Settings::stereo().mStereoEnabled || osg::DisplaySettings::instance().get()->getStereo();
     mStereoManager = std::make_unique<Stereo::Manager>(
         mViewer, stereoEnabled, Settings::camera().mNearClip, Settings::camera().mViewingDistance);
@@ -970,10 +1020,16 @@ void OMW::Engine::prepareEngine()
 
     mVFS = std::make_unique<VFS::Manager>();
 
-    StartupScreen(*mViewer, mWindow, mResDir).showWhile([&](Loading::Listener& listener) {
-        VFS::registerArchives(mVFS.get(), mFileCollections, mArchives, true, Settings::general().mIgnoredDataNames,
-            &mEncoder.get()->getStatelessEncoder(), &listener);
-    });
+    StartupScreen(*mViewer, mWindow, mResDir).showWhile(
+        [&](Loading::Listener& listener) {
+            VFS::registerArchives(mVFS.get(), mFileCollections, mArchives, true, Settings::general().mIgnoredDataNames,
+                &mEncoder.get()->getStatelessEncoder(), &listener);
+        },
+        [&] {
+            // The VM and bundled sources are independent of archive indexing. Scripts
+            // first access the VFS in Client::initialize, after MyGUI and input exist.
+            mClient = std::make_unique<LuaV2::Client>(*mVFS, mResDir, mContentFiles);
+        });
 
     mResourceSystem = std::make_unique<Resource::ResourceSystem>(
         mVFS.get(), Settings::cells().mCacheExpiryDelay, &mEncoder.get()->getStatelessEncoder());
@@ -1002,8 +1058,19 @@ void OMW::Engine::prepareEngine()
     mL10nManager->setPreferredLocales(Settings::general().mPreferredLocales, Settings::general().mGmstOverridesL10n);
     mEnvironment.setL10nManager(*mL10nManager);
 
-    mLuaManager = std::make_unique<MWLua::LuaManager>(mVFS.get(), mResDir / "lua_libs");
+    mPrivateWorld = std::make_unique<LuaV2::PrivateWorld>(*mClient, *mVFS, mFileCollections, mContentFiles);
+    mStateManager = std::make_unique<MWState::StateManager>(
+        mCfgMgr.getUserDataPath() / "saves", mContentFiles, *mPrivateWorld);
+    mEnvironment.setStateManager(*mStateManager);
+
+    mLuaManager = std::make_unique<MWLua::LuaManager>(mVFS.get(), mResDir / "lua_libs", mPrivateWorld.get());
     mEnvironment.setLuaManager(*mLuaManager);
+    mStateManager->setStartServerWorld([this](bool bypass) { return mClient->network().newGame(mCellName, bypass); });
+    mStateManager->setStateChangedCallback([this] {
+        mWindowManager->updateVisible();
+        mClient->ui().notifyStateChanged();
+    });
+    mStateManager->setDeathFinishedCallback([this] { mClient->ui().notifyPlayerDeathFinished(); });
 
     // Create input and UI first to set up a bootstrapping environment for
     // showing a loading screen and keeping the window responsive while doing so
@@ -1078,10 +1145,15 @@ void OMW::Engine::prepareEngine()
         mScreenCaptureHandler->captureNextFrame(*mViewer);
     };
     auto inputWrapper = std::make_unique<SDLUtil::InputWrapper>(mWindow, mViewer, mGrab);
-    inputWrapper->setInputObserver([this](const SDL_Event& event) { mLuaManager->observeLuaV2Input(event); });
+    inputWrapper->setInputObserver([this](const SDL_Event& event) { mClient->ui().observeInput(event); });
     mInputManager = std::make_unique<MWInput::InputManager>(mWindow, std::move(inputWrapper), takeScreenshot,
         keybinderUser, keybinderUserExists, userGameControllerdb, gameControllerdb);
-    mLuaManager->initializeLuaV2Input(mWindow);
+    mInputManager->setLookHandler([this](osg::Vec2f delta, osg::Vec2f gyro) {
+        if (mClient->network().blocksLook())
+            return osg::Vec2f();
+        return mClient->camera().look(delta, gyro);
+    });
+    mClient->ui().initializeInput(mWindow);
     mEnvironment.setInputManager(*mInputManager);
 
     // Create sound system
@@ -1134,24 +1206,28 @@ void OMW::Engine::prepareEngine()
     mEnvironment.setDialogueManager(*mDialogueManager);
 
     mLuaManager->loadPermanentStorage(mCfgMgr.getUserConfigPath());
-    mLuaManager->initializeNetwork(mFileCollections, mContentFiles, mCfgMgr.getUserDataPath());
+    mClient->initialize(mFileCollections, mCfgMgr.getUserDataPath(),
+        static_cast<MWGui::LoadingScreen&>(*mWindowManager->getLoadingScreen()), mSkipMenu);
     mLuaManager->initPreLoad();
 
     Loading::Listener* listener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
+    listener->setLabel("#{OMWEngine:LoadingContent}");
     Loading::AsyncListener asyncListener(*listener);
     auto dataLoading = std::async(std::launch::async,
         [&] { mWorld->loadData(mFileCollections, mGroundcoverFiles, mEncoder.get(), &asyncListener); });
 
-    if (!mSkipMenu)
-    {
-        std::string_view logo = Fallback::Map::getString("Movies_Company_Logo");
-        if (!logo.empty())
-            mWindowManager->playVideo(logo, true);
-    }
-
     listener->loadingOn();
     listener->setProgressRange(1);
+    // Content continues loading in parallel while the CLIENT presents its startup UI.
+    while (mClient->loading().startupPending() && !mStateManager->hasQuitRequest())
     {
+        listener->increaseProgress(0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    mClient->loading().endStartup();
+
+    const auto waitForLoading = [&] {
         using namespace std::chrono_literals;
         while (dataLoading.wait_for(50ms) != std::future_status::ready)
         {
@@ -1160,16 +1236,25 @@ void OMW::Engine::prepareEngine()
             listener->increaseProgress(0);
         }
         dataLoading.get();
-    }
+        asyncListener.update();
+    };
+
+    // The worker yields the store while the main thread runs the trusted CLIENT preparation.
+    waitForLoading();
+    mClient->prepareContent(*mWorld);
+    dataLoading = std::async(std::launch::async, [&] { mWorld->finishLoading(&asyncListener); });
+    waitForLoading();
     mSoundManager->warmStoreSounds();
+    mClient->contentLoaded();
     listener->loadingOff();
 
     mWorld->init(mMaxRecastLogLevel, mViewer, std::move(rootNode), mWorkQueue, *mUnrefQueue);
     mEnvironment.setWorldScene(mWorld->getWorldScene());
     mWorld->setupPlayer();
     mWorld->setRandomSeed(mRandomSeed);
-    mWindowManager->initUI();
+    mWindowManager->initUI(mClient->ui());
     mLuaManager->initPostLoad();
+    mClient->engineReady();
 
     // scripts
     if (mCompileAll)
@@ -1263,11 +1348,7 @@ void OMW::Engine::go()
     {
         mStateManager->loadGame(mSaveGameFile);
     }
-    else if (!mSkipMenu)
-    {
-        mWindowManager->pushGuiMode(MWGui::GM_MainMenu);
-    }
-    else
+    else if (mSkipMenu)
     {
         mStateManager->newGame(!mNewGame);
     }
@@ -1297,7 +1378,8 @@ void OMW::Engine::go()
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
-        timeManager.updateIsPaused();
+        timeManager.updateIsPaused(
+            mPrivateWorld->uiPauseRequested() || mClient->network().pauseRequested(mClient->ui()));
         if (!timeManager.isPaused())
         {
             timeManager.setSimulationTime(timeManager.getSimulationTime() + dt);

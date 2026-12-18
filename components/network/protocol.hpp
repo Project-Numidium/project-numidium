@@ -12,20 +12,35 @@ namespace Network
     {
         Hello = 1,
         Welcome = 2,
-        ActivateDoor = 3,
-        DoorSnapshot = 4,
+        Activate = 3,
+        ObjectUpdate = 4,
         MovePlayer = 5,
-        ActorSnapshot = 6,
+        ObjectRemoved = 6,
         PlayerAssigned = 7,
-        ActorRemoved = 8,
+        SnapshotEnd = 8,
         CharacterList = 9,
         CreateCharacter = 10,
         SelectCharacter = 11,
         CharacterRejected = 12,
+        ActivationResult = 13,
+        InventoryRequest = 14,
+        InventoryResult = 15,
+        InteractionChoice = 16,
+        CombatRequest = 17,
+        Spellbook = 18,
+        CellRegion = 19,
+        ObjectDelta = 20,
+        RemoteEvent = 21,
+        Activated = 22,
+        TravelStarting = 23,
+        SpeechFinished = 24,
+        InventoryTransaction = 25,
+        CharacterPolicy = 26,
+        PortableCharacter = 27,
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;
-    inline constexpr std::uint16_t protocolVersion = 6;
+    inline constexpr std::uint16_t protocolVersion = 36;
     inline constexpr std::size_t headerSize = 7;
 
     template <std::size_t Size = headerSize>
@@ -37,7 +52,7 @@ namespace Network
 
     inline bool isPacket(std::span<const std::uint8_t> data, MessageType type, std::size_t size = headerSize)
     {
-        return data.size() == size && std::ranges::equal(data.first(headerSize), makePacket(type));
+        return size >= headerSize && data.size() == size && std::ranges::equal(data.first(headerSize), makePacket(type));
     }
 
     template <class UInt>
