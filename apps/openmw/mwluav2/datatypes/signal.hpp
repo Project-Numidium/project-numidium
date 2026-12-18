@@ -5,7 +5,7 @@
 #include <variant>
 #include <vector>
 
-#include <components/lua/callback.hpp>
+#include <components/lua/binding.hpp>
 
 #include "../../mwbase/inputmanager.hpp"
 #include "../classes/ui.hpp"
@@ -14,7 +14,7 @@
 namespace LuaV2
 {
     void registerSignalBindings(lua_State* lua);
-    using WidgetConnections = std::vector<std::weak_ptr<LuaUtil::Callback>>;
+    using WidgetConnections = std::vector<std::weak_ptr<LuaUtil::Binding::RegistryRef>>;
     WidgetConnections& widgetConnections(lua_State* lua, int index, const std::shared_ptr<UiRuntime::Screen>& screen);
 
     inline constexpr char signalType[] = "LuaV2.UI.Signal";
@@ -38,7 +38,7 @@ namespace LuaV2
         bool mKeyboard;
     };
 
-    using EventArgument = std::variant<std::monostate, double, std::string, const InputEvent*, const UserInput*,
+    using EventArgument = std::variant<std::monostate, double, std::string, const InputEvent*, const UserInput*, PreferredInput,
         WidgetEvent, SettingChange, BindingChange, MWBase::RebindResult>;
 
     struct Signal
@@ -47,7 +47,7 @@ namespace LuaV2
         void close();
         bool connected() const;
 
-        std::vector<std::shared_ptr<LuaUtil::Callback>> mListeners;
+        std::vector<std::shared_ptr<LuaUtil::Binding::RegistryRef>> mListeners;
         bool mClosed = false;
     };
 

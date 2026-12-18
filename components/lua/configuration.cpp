@@ -1,6 +1,6 @@
 #include "configuration.hpp"
 
-#include "multiplayerscript.hpp"
+#include <components/luav2/script.hpp>
 
 #include <algorithm>
 #include <bitset>
@@ -257,7 +257,7 @@ namespace LuaUtil
             while (!scriptPath.empty() && isSpace(scriptPath[0]))
                 scriptPath = scriptPath.substr(1);
 
-            if (multiplayerScript(tagsStr, scriptPath))
+            if (LuaV2::parseScriptKind(tagsStr, scriptPath))
                 continue;
 
             ESM::LuaScriptCfg& script = cfg.mScripts.emplace_back();

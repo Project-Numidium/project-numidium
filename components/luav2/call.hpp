@@ -1,9 +1,9 @@
-#ifndef OPENMW_NETWORK_SCRIPTING_CALL_H
-#define OPENMW_NETWORK_SCRIPTING_CALL_H
+#ifndef OPENMW_COMPONENTS_LUAV2_CALL_H
+#define OPENMW_COMPONENTS_LUAV2_CALL_H
 
 #include <components/lua/binding.hpp>
 
-namespace Network::Scripting
+namespace LuaV2
 {
     // A require inside an entry point or event shares the caller's budget.
     template <class Function>
@@ -14,8 +14,9 @@ namespace Network::Scripting
         struct Reset
         {
             int& mCountdown;
-            ~Reset() { mCountdown = 0; }
-        } reset{ countdown };
+            int mPrevious;
+            ~Reset() { mCountdown = mPrevious; }
+        } reset{ countdown, countdown };
 
         LuaUtil::Binding::protectedCall(
             lua,
