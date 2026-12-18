@@ -6,11 +6,41 @@ declare extern type Alignment with
     read Value: number
 end
 
+-- src/enums/ApparatusType.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.ApparatusType.
+export type ApparatusType = number
+
+-- src/enums/ArmorType.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.ArmorType.
+export type ArmorType = number
+
+-- src/enums/CameraMode.d.luau
+declare extern type CameraMode with
+    read Name: "Static" | "FirstPerson" | "ThirdPerson" | "Preview" | "Vanity"
+    read Value: number
+end
+
+-- src/enums/ClothingType.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.ClothingType.
+export type ClothingType = number
+
+-- src/enums/CursorMode.d.luau
+declare extern type CursorMode with
+    read Name: "Free" | "Confined" | "Locked"
+    read Value: number
+end
+
 -- src/enums/DominantAxis.d.luau
 declare extern type DominantAxis with
     read Name: "X" | "Y"
     read Value: number
 end
+
+-- src/enums/EffectRange.d.luau
+export type EffectRange = number
+
+-- src/enums/EnchantmentType.d.luau
+export type EnchantmentType = number
 
 -- src/enums/FlexDirection.d.luau
 declare extern type FlexDirection with
@@ -30,11 +60,34 @@ declare extern type InputDevice with
     read Value: number
 end
 
+declare extern type PreferredInput with
+    read Name: "KeyboardAndMouse" | "Gamepad" | "Touch"
+    read Value: number
+end
+
 -- src/enums/Justification.d.luau
 declare extern type Justification with
     read Name: "Start" | "Center" | "End" | "SpaceBetween" | "SpaceAround" | "SpaceEvenly"
     read Value: number
 end
+
+-- src/enums/LoadingStage.d.luau
+declare extern type LoadingStage with
+    read Name: "Idle" | "Content" | "Records" | "Cells" | "Collision" | "Terrain" | "World" | "Player" | "Scene" | "Ready" | "Save" | "Load" | "Other"
+    read Value: number
+end
+
+-- src/enums/ReplicationScope.d.luau
+--- Numeric constants exposed through OpenMW.Enum.ReplicationScope.
+export type ReplicationScope = number
+
+-- src/enums/Specialization.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.Specialization.
+export type Specialization = number
+
+-- src/enums/SpellType.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.SpellType.
+export type SpellType = number
 
 -- src/enums/VSyncMode.d.luau
 declare extern type VSyncMode with
@@ -42,11 +95,18 @@ declare extern type VSyncMode with
     read Value: number
 end
 
+-- src/enums/WeaponType.d.luau
+--- Numeric constants exposed through OpenMW.Morrowind.Enum.WeaponType.
+export type WeaponType = number
+
 -- src/enums/WindowMode.d.luau
 declare extern type WindowMode with
     read Name: "Fullscreen" | "BorderlessFullscreen" | "Windowed"
     read Value: number
 end
+
+-- src/datatypes/AttributeValue.d.luau
+export type AttributeValue = boolean | number | string
 
 -- src/datatypes/Color.d.luau
 declare extern type ColorRgb with
@@ -78,6 +138,17 @@ end
 declare extern type Cursor with
     read Name: string
 end
+
+-- src/datatypes/GameTime.d.luau
+export type GameTime = {
+    Year: number,
+    Month: number,
+    Day: number,
+    Hour: number,
+    DaysPassed: number,
+    TimeScale: number,
+    SimulationSeconds: number,
+}
 
 -- src/datatypes/GridTrack.d.luau
 declare extern type GridTrack with
@@ -121,6 +192,7 @@ export type InputEvent = {
     DeltaY: number?,
     Button: number?,
     ButtonName: string?,
+    ButtonLabel: string?,
     Clicks: number?,
     Emulated: boolean?,
     FingerId: (string | number)?,
@@ -141,6 +213,17 @@ declare extern type Insets with
     read Bottom: number
 end
 
+-- src/datatypes/InteractionViewPage.d.luau
+export type InteractionViewPage = {
+    Revision: number,
+    Title: string,
+    Text: string,
+    Options: { string },
+    CanClose: boolean,
+    Hours: boolean,
+    Disposition: number?,
+}
+
 -- src/datatypes/LayoutVector.d.luau
 declare extern type LayoutVector with
     read XScale: number
@@ -149,10 +232,35 @@ declare extern type LayoutVector with
     read YOffset: number
 end
 
+-- src/datatypes/PhysicsHit.d.luau
+--- Frozen query result.
+export type PhysicsHit = {
+    --- Contact point on the surface in world coordinates.
+    Position: Vector3,
+    Normal: Vector3,
+    --- Fraction of the requested displacement before the first contact.
+    Fraction: number,
+}
+
 -- src/datatypes/PixelVector.d.luau
 declare extern type PixelVector with
     read X: number
     read Y: number
+end
+
+-- src/datatypes/Quaternion.d.luau
+--- Unit rotation. OpenMW Euler angles are in radians and positive yaw turns +Y towards +X.
+declare extern type Quaternion with
+    read X: number
+    read Y: number
+    read Z: number
+    read W: number
+    function Inverse(self): Quaternion
+    function RotateVector(self, vector: Vector3): Vector3
+    function ToEulerAngles(self): Vector3
+    function Slerp(self, other: Quaternion, alpha: number): Quaternion
+    function __mul(self, other: Quaternion): Quaternion
+    function __mul(self, other: Vector3): Vector3
 end
 
 -- src/datatypes/Resolution.d.luau
@@ -166,10 +274,100 @@ end
 declare extern type SaveSlot with
 end
 
+-- src/datatypes/SceneHit.d.luau
+export type SceneHit = {
+    Node: SceneNode,
+    Position: Vector3,
+    Normal: Vector3,
+    EquipmentSlot: string?,
+}
+
 -- src/datatypes/Signal.d.luau
 export type Signal<Args...> = {
-    Connect: (self: Signal<Args...>, callback: (Args...) -> (), owner: Widget?) -> Connection,
+    -- Root is a Widget. Referring to Widget directly creates a cycle through its own signals.
+    Connect: (self: Signal<Args...>, callback: (Args...) -> (), owner: typeof(OpenMW.UI.Root)?) -> Connection,
 }
+
+-- src/datatypes/TimeRequest.d.luau
+export type TimeRequest = {
+    Connect: (self: TimeRequest, callback: (source: string) -> boolean) -> Connection,
+}
+
+-- src/datatypes/Transform.d.luau
+--- Rigid transform. Multiplying two transforms applies the right operand first.
+declare extern type Transform with
+    read Position: Vector3
+    read Rotation: Quaternion
+    read RightVector: Vector3
+    read ForwardVector: Vector3
+    read UpVector: Vector3
+    function Inverse(self): Transform
+    function ToWorldSpace(self, localTransform: Transform): Transform
+    function ToObjectSpace(self, worldTransform: Transform): Transform
+    function PointToWorldSpace(self, point: Vector3): Vector3
+    function PointToObjectSpace(self, point: Vector3): Vector3
+    function VectorToWorldSpace(self, vector: Vector3): Vector3
+    function VectorToObjectSpace(self, vector: Vector3): Vector3
+    function Lerp(self, other: Transform, alpha: number): Transform
+    function __mul(self, other: Transform): Transform
+    function __mul(self, point: Vector3): Vector3
+end
+
+-- src/datatypes/Vector2.d.luau
+--- Immutable 2D vector. Multiplication and division by another vector are component-wise.
+declare extern type Vector2 with
+    read X: number
+    read Y: number
+    read Magnitude: number
+    --- Normalized direction, or Zero for the zero vector.
+    read Unit: Vector2
+    function Dot(self, other: Vector2): number
+    function Cross(self, other: Vector2): number
+    function Lerp(self, other: Vector2, alpha: number): Vector2
+    function __add(self, other: Vector2): Vector2
+    function __sub(self, other: Vector2): Vector2
+    function __unm(self): Vector2
+    function __mul(self, other: number | Vector2): Vector2
+    function __div(self, other: number | Vector2): Vector2
+end
+
+-- src/datatypes/Vector3.d.luau
+--- Immutable 3D vector. Multiplication and division by another vector are component-wise.
+declare extern type Vector3 with
+    read X: number
+    read Y: number
+    read Z: number
+    read Magnitude: number
+    --- Normalized direction, or Zero for the zero vector.
+    read Unit: Vector3
+    function Dot(self, other: Vector3): number
+    function Cross(self, other: Vector3): Vector3
+    function Lerp(self, other: Vector3, alpha: number): Vector3
+    function __add(self, other: Vector3): Vector3
+    function __sub(self, other: Vector3): Vector3
+    function __unm(self): Vector3
+    function __mul(self, other: number | Vector3): Vector3
+    function __div(self, other: number | Vector3): Vector3
+end
+
+-- src/classes/Object.d.luau
+declare extern type Object with
+    --- Opaque within this world. After removal only identity, IsValid and IsA remain accessible.
+    read Id: string
+    read Revision: number
+    read ClassName: string
+    read IsValid: boolean
+    read Name: string
+    read Parent: Object?
+    function IsA(self, className: string): boolean
+    function GetChildren(self): { Object }
+    function GetPropertyChangedSignal(self, name: string): Signal<>
+    function GetAttributeChangedSignal(self, name: string): Signal<>
+    function GetAttribute(self, name: string): AttributeValue?
+    --- SERVER only. Attributes last for this object lifetime. Pass nil to clear one.
+    --- @param replicate Use true for normal replication or specify a narrower ReplicationScope. Defaults to server only.
+    function SetAttribute(self, name: string, value: AttributeValue?, replicate: (boolean | ReplicationScope)?): ()
+end
 
 -- src/classes/Widget.d.luau
 declare extern type Widget with
@@ -180,6 +378,10 @@ declare extern type Widget with
     Padding: Insets
     read AbsoluteSize: PixelVector
     read AbsolutePosition: PixelVector
+    MinWidth: number?
+    MaxWidth: number?
+    MinHeight: number?
+    MaxHeight: number?
     FitWidthToContent: boolean
     FitHeightToContent: boolean
     ContributesToContentSize: boolean
@@ -237,11 +439,419 @@ declare extern type Widget with
     read SelectionLost: Signal<>
 end
 
+-- src/classes/Record.d.luau
+declare extern type Record extends Object with
+    read RecordId: string
+    read IsDynamic: boolean
+    read Origin: "Content" | "Runtime" | "Generated"
+    read Model: string
+    read Morrowind: MorrowindDoorRecord?
+end
+
+-- src/classes/WorldObject.d.luau
+declare extern type WorldObject extends Object with
+    read Record: WorldObjectRecord?
+    read Position: Vector3
+    read Rotation: Quaternion
+    read Transform: Transform
+end
+
+-- src/classes/WorldObjectRecord.d.luau
+declare extern type WorldObjectRecord extends Record with
+    read ScriptId: string?
+end
+
+-- src/classes/ActorRecord.d.luau
+declare extern type ActorRecord extends WorldObjectRecord with
+    read Level: number
+    read Flags: number
+    read Spells: {string}
+    read Contents: {RecordInventoryEntry}
+end
+
+-- src/classes/ItemRecord.d.luau
+declare extern type ItemRecord extends WorldObjectRecord with
+    read Weight: number
+    read Value: number
+    read Icon: string
+end
+
+-- src/classes/Actor.d.luau
+declare extern type Actor extends WorldObject with
+    read Record: ActorRecord?
+    --- Full height of the actor's collision shape above its feet, in world units.
+    read CollisionHeight: number
+    --- Horizontal radius of the actor's collision shape, in world units.
+    read CollisionRadius: number
+    --- Effective carried weight, available when the actor's load is known.
+    read Encumbrance: number?
+    --- Present on CLIENT while the actor is rendered.
+    read Animator: Animator?
+    read Morrowind: MorrowindActor?
+    read Inventory: Inventory?
+    read Equipment: Equipment?
+end
+
+-- src/classes/Item.d.luau
+declare extern type Item extends WorldObject with
+    read Record: ItemRecord?
+    read Count: number
+    read Weight: number
+    read Condition: number
+    read Charge: number
+    read Soul: string
+    read Owner: string
+    read Faction: string
+    read Script: string
+    read EquippedSlot: string?
+end
+
+-- src/classes/ActivationContext.d.luau
+--- A read-only snapshot of a validated activation. IDs are opaque within the current world.
+export type ActivationContext = {
+    ActorId: string,
+    CharacterId: string?,
+    TargetId: string,
+    Target: WorldObject?,
+    TargetType: string,
+    Source: "Player" | "Simulation" | "MWScript",
+}
+
+-- src/classes/ActivationEvent.d.luau
+--- Source snapshot. Travel may have unloaded the target before the listener runs.
+export type ActivationEvent = {
+    TargetId: string,
+    TargetType: string,
+    ActorId: string?,
+    Action: "Open" | "Close" | "Travel" | "Interact" | "Handled",
+    Position: Vector3,
+    Record: WorldObjectRecord?,
+}
+
+-- src/classes/ActivationResult.d.luau
+export type ActivationResult = {
+    TargetId: string,
+    Reason: ("Unavailable" | "Busy" | "Stale" | "Controls" | "Interaction" | "Permission" | "Reach" | "Rules" | "Travel" | "InvalidAction")?,
+    Result: "Applied" | "Handled" | "Rejected",
+}
+
+-- src/classes/Activator.d.luau
+declare extern type Activator extends WorldObject with
+    read Record: ActivatorRecord?
+end
+
+-- src/classes/ActivatorRecord.d.luau
+declare extern type ActivatorRecord extends WorldObjectRecord with
+end
+
+-- src/classes/ActorDraft.d.luau
+export type ActorDraft<T> = {
+    Source: T,
+    RecordId: string?,
+    Name: string,
+}
+
+-- src/classes/AnimationTrack.d.luau
+--- Visual playback only. Configure priority, mask and key range while stopped.
+declare extern type AnimationTrack with
+    read Name: string
+    read IsPlaying: boolean
+    read Progress: number
+    read Length: number
+    read Velocity: number
+    read KeyReached: Signal<string>
+    read Stopped: Signal<string>
+    Speed: number
+    Looped: boolean
+    Priority: number
+    BlendMask: number
+    HoldLastFrame: boolean
+    StartKey: string
+    StopKey: string
+    --- Start at a normalized position between zero and one.
+    function Play(self, progress: number?): ()
+    function Stop(self): ()
+end
+
+-- src/classes/Animator.d.luau
+--- Local playback for one visible actor. Discard the handle when the actor leaves the scene.
+declare extern type Animator with
+    read Actor: Actor
+    read IsValid: boolean
+    read IsLocal: boolean
+    read FirstPerson: boolean
+    read Grounded: boolean
+    read Swimming: boolean
+    read Running: boolean
+    read Sneaking: boolean
+    read Stance: string
+    read EquipmentGroup: string
+    read EquipmentSuffix: string
+    read BaseAnimation: string
+    read UpperAnimation: string
+    read Speed: number
+    read Forward: number
+    read Right: number
+    read TurnSpeed: number
+    read SimulationTime: number
+    read HeadYaw: number
+    read HeadPitch: number
+    read LookTarget: Actor?
+    AutoLook: boolean
+    ShowEquipment: boolean
+    --- Supply a cosmetic gaze target or nil to resume automatic tracking.
+    function LookAt(self, target: Actor?): ()
+    function HasAnimation(self, name: string): boolean
+    function LoadAnimation(self, name: string): AnimationTrack
+end
+
+-- src/classes/Apparatus.d.luau
+declare extern type Apparatus extends Item with
+    read Record: ApparatusRecord?
+end
+
+-- src/classes/ApparatusRecord.d.luau
+declare extern type ApparatusRecord extends ItemRecord with
+    read Quality: number
+    read Type: ApparatusType
+end
+
+-- src/classes/Armor.d.luau
+declare extern type Armor extends Item with
+    read Record: ArmorRecord?
+end
+
+-- src/classes/ArmorRecord.d.luau
+declare extern type ArmorRecord extends ItemRecord with
+    read Type: ArmorType
+    read Health: number
+    read Armor: number
+    read EnchantmentId: string
+    read Enchantment: EnchantmentRecord?
+    read EnchantCapacity: number
+    read Parts: {RecordPart}
+end
+
+-- src/classes/AttributeStat.d.luau
+declare extern type AttributeStat with
+    --- SERVER may set the base without removing active modifiers.
+    Base: number?
+    read Modified: number?
+    read Changed: Signal<>
+end
+
+-- src/classes/BirthSignRecord.d.luau
+declare extern type BirthSignRecord extends Record with
+    read Description: string
+    read Texture: string
+    read Spells: {string}
+end
+
+-- src/classes/BodyPartRecord.d.luau
+declare extern type BodyPartRecord extends Record with
+    read RaceId: string
+    read Part: number
+    read Type: number
+    read Flags: number
+    read IsVampire: boolean
+end
+
+-- src/classes/Book.d.luau
+declare extern type Book extends Item with
+    read Record: BookRecord?
+end
+
+-- src/classes/BookRecord.d.luau
+declare extern type BookRecord extends ItemRecord with
+    read Text: string
+    read IsScroll: boolean
+    read SkillId: string
+    read EnchantmentId: string
+    read Enchantment: EnchantmentRecord?
+    read EnchantCapacity: number
+end
+
+-- src/classes/Camera.d.luau
+--- Local presentation camera. Angles are in radians.
+declare extern type Camera with
+    Mode: CameraMode
+    read QueuedMode: CameraMode?
+    PrimaryMode: CameraMode
+    BaseDistance: number
+    TargetDistance: number
+    PreferredDistance: number
+    read Distance: number
+    Yaw: number
+    Pitch: number
+    Roll: number
+    ExtraRoll: number
+    FirstPersonHeight: number
+    FocalOffset: Vector2
+    TransitionSpeed: number
+    read Position: Vector3
+    read Rotation: Quaternion
+    read Transform: Transform
+    read TrackedPosition: Vector3
+    FieldOfView: number
+    read BaseFieldOfView: number
+    read ModeEnabled: boolean
+    read ZoomEnabled: boolean
+    read PreviewEnabled: boolean
+    read OffsetEnabled: boolean
+    read BobbingEnabled: boolean
+    function SetMode(self, mode: CameraMode, force: boolean?): ()
+    function InstantTransition(self): ()
+    function ShowCrosshair(self, visible: boolean): ()
+    function SetCollision(self, includeVisual: boolean, deferredRotation: boolean): ()
+end
+
+-- src/classes/CameraPreferences.d.luau
+export type CameraPreferences = {
+    MaxDistance: number,
+    ViewOverShoulder: boolean,
+    ShoulderOffsetX: number,
+    ShoulderOffsetY: number,
+    AutoSwitchShoulder: boolean,
+    ZoomOutWhenMoveCoef: number,
+    PreviewIfStandStill: boolean,
+    DeferredPreviewRotation: boolean,
+    IgnoreNC: boolean,
+    Move360: boolean,
+    Move360TurnSpeed: number,
+    SlowViewChange: boolean,
+    PovAutoSwitch: boolean,
+    HeadBobbingEnabled: boolean,
+    Step: number,
+    Height: number,
+    Roll: number,
+}
+
+-- src/classes/Cell.d.luau
+declare extern type Cell extends Object with
+    --- SERVER queries against this cell's solid geometry, when loaded.
+    Physics: PhysicsService?
+end
+
+-- src/classes/CellRecord.d.luau
+declare extern type CellRecord extends Record with
+    read RegionId: string
+    read IsInterior: boolean
+    read GridX: number
+    read GridY: number
+    read Flags: number
+end
+
 -- src/classes/Character.d.luau
-export type Character = PlayerDetails & { Handle: SaveCharacter }
+declare extern type Character extends Object with
+end
+
+-- src/classes/ClassRecord.d.luau
+declare extern type ClassRecord extends Record with
+    read Description: string
+    read Specialization: Specialization
+    read FavoriteAttributes: {string}
+    read MajorSkills: {string}
+    read MinorSkills: {string}
+    read IsPlayable: boolean
+    read Services: number
+end
+
+-- src/classes/Clothing.d.luau
+declare extern type Clothing extends Item with
+    read Record: ClothingRecord?
+end
+
+-- src/classes/ClothingRecord.d.luau
+declare extern type ClothingRecord extends ItemRecord with
+    read Type: ClothingType
+    read EnchantmentId: string
+    read Enchantment: EnchantmentRecord?
+    read EnchantCapacity: number
+    read Parts: {RecordPart}
+end
 
 -- src/classes/Constructor.d.luau
 type Constructor<T> = { new: () -> T }
+
+-- src/classes/Container.d.luau
+declare extern type Container extends WorldObject with
+    read Record: ContainerRecord?
+    read Inventory: Inventory?
+end
+
+-- src/classes/ContainerDraft.d.luau
+export type ContainerDraft = {
+    Source: ContainerRecord,
+    RecordId: string?,
+    Name: string,
+    Capacity: number,
+}
+
+-- src/classes/ContainerRecord.d.luau
+declare extern type ContainerRecord extends WorldObjectRecord with
+    read Capacity: number
+    read Flags: number
+    read Contents: {RecordInventoryEntry}
+end
+
+-- src/classes/ControlActions.d.luau
+export type ControlActions = {
+    Use: boolean,
+    UsePressed: boolean?,
+    AttackType: string?,
+    Stance: ("Nothing" | "Weapon" | "Spell")?,
+    Window: ("Inventory" | "QuickKeys" | "Journal" | "Close")?,
+}
+
+-- src/classes/ControlState.d.luau
+--- Local controller state for this input step. Session changes on world replacement.
+export type ControlState = {
+    Session: number,
+    CameraSettings: CameraPreferences,
+    DeltaTime: number,
+    CurrentSpeed: number,
+    Yaw: number,
+    Pitch: number,
+    VanityDelay: number,
+    ZoomDelta: number,
+    --- Whether the player has access to inventory, regardless of whether its window is open.
+    InventoryEnabled: boolean,
+    ViewEnabled: boolean,
+    VanityEnabled: boolean,
+    Idle: boolean,
+    InStance: boolean,
+    CameraEnabled: boolean,
+    Private: boolean,
+    UiEnabled: boolean?,
+    MagicEnabled: boolean?,
+    FightingEnabled: boolean?,
+    JournalEnabled: boolean?,
+    CharacterReady: boolean?,
+    Werewolf: boolean?,
+    Stance: ("Nothing" | "Weapon" | "Spell")?,
+    Window: ("None" | "Inventory" | "Container" | "QuickKeys" | "Journal" | "Other")?,
+    Enabled: boolean,
+    Sneaking: boolean,
+    AlwaysRun: boolean,
+    ToggleSneak: boolean,
+    SmoothControllerMovement: boolean,
+    Grounded: boolean,
+    Swimming: boolean,
+    WalkSpeed: number,
+    RunSpeed: number,
+}
+
+-- src/classes/Creature.d.luau
+declare extern type Creature extends Actor with
+    read Record: CreatureRecord?
+end
+
+-- src/classes/CreatureRecord.d.luau
+declare extern type CreatureRecord extends ActorRecord with
+    read Type: number
+    read Soul: number
+    read Scale: number
+end
 
 -- src/classes/CursorOptions.d.luau
 export type CursorOptions = {
@@ -251,6 +861,91 @@ export type CursorOptions = {
     Hotspot: { X: number, Y: number },
     Rotation: number?,
 }
+
+-- src/classes/DialogueInfoRecord.d.luau
+declare extern type DialogueInfoRecord extends Record with
+    read TopicId: string
+    read Response: string
+    read Sound: string
+    read ActorId: string
+end
+
+-- src/classes/DialogueRecord.d.luau
+declare extern type DialogueRecord extends Record with
+    read Type: number
+end
+
+-- src/classes/Door.d.luau
+declare extern type Door extends WorldObject with
+    read Record: DoorRecord?
+    --- Writable on SERVER for eligible swinging doors.
+    IsOpen: boolean
+end
+
+-- src/classes/DoorRecord.d.luau
+declare extern type DoorRecord extends WorldObjectRecord with
+    read OpenSoundId: string
+    read CloseSoundId: string
+end
+
+-- src/classes/DraftEffects.d.luau
+export type DraftEffects = {
+    [number]: RecordEffect,
+    Add: (self: DraftEffects, effect: MagicEffectRecord, parameters: EffectParameters?) -> (),
+}
+
+-- src/classes/EffectParameters.d.luau
+export type EffectParameters = {
+    SkillId: string?,
+    AttributeId: string?,
+    Range: EffectRange?,
+    Area: number?,
+    Duration: number?,
+    Min: number?,
+    Max: number?,
+}
+
+-- src/classes/EnchantableDraft.d.luau
+export type EnchantableDraft<T> = ItemDraft<T> & {
+    Enchantment: EnchantmentRecord?,
+}
+
+-- src/classes/EnchantmentDraft.d.luau
+export type EnchantmentDraft = {
+    Source: EnchantmentRecord?,
+    RecordId: string?,
+    Type: EnchantmentType?,
+    Cost: number?,
+    Charge: number?,
+    Flags: number?,
+    Effects: DraftEffects,
+}
+
+-- src/classes/EnchantmentRecord.d.luau
+declare extern type EnchantmentRecord extends Record with
+    read Type: EnchantmentType
+    read Cost: number
+    read Charge: number
+    read Flags: number
+    read Effects: {RecordEffect}
+end
+
+-- src/classes/Equipment.d.luau
+declare extern type Equipment extends Object with
+    --- Returns the live stack when its inventory is visible.
+    function GetItem(self, slot: string): Item?
+    --- Public equipped appearance.
+    function GetRecord(self, slot: string): ItemRecord?
+end
+
+-- src/classes/FactionRecord.d.luau
+declare extern type FactionRecord extends Record with
+    read Attributes: {string}
+    read Skills: {string}
+    read Ranks: {string}
+    read Reactions: {RecordReaction}
+    read Flags: number
+end
 
 -- src/classes/Flex.d.luau
 declare extern type Flex extends Widget with
@@ -267,6 +962,16 @@ declare extern type Frame extends Widget with
     Overlay: boolean
 end
 
+-- src/classes/GameSettingRecord.d.luau
+declare extern type GameSettingRecord extends Record with
+    read Value: (string | number)?
+end
+
+-- src/classes/GlobalRecord.d.luau
+declare extern type GlobalRecord extends Record with
+    read Value: number
+end
+
 -- src/classes/Grid.d.luau
 declare extern type Grid extends Widget with
     GridTemplateRows: { GridTrack }
@@ -275,6 +980,14 @@ declare extern type Grid extends Widget with
     GridJustifyItems: Alignment
     GridRowGap: number
     GridColumnGap: number
+end
+
+-- src/classes/HeadPreview.d.luau
+declare extern type HeadPreview with
+    --- Use a playable head and hair from the selected race and sex. An empty hair ID gives a bald preview.
+    function SetAppearance(self, race: string, female: boolean, head: string, hair: string): ()
+    function SetAngle(self, radians: number): ()
+    function Destroy(self): ()
 end
 
 -- src/classes/ImageLabel.d.luau
@@ -286,20 +999,421 @@ declare extern type ImageLabel extends Widget with
     TileVertical: boolean
 end
 
+-- src/classes/Ingredient.d.luau
+declare extern type Ingredient extends Item with
+    read Record: IngredientRecord?
+end
+
+-- src/classes/IngredientRecord.d.luau
+declare extern type IngredientRecord extends ItemRecord with
+    read Effects: {RecordEffect}
+end
+
 -- src/classes/InputAction.d.luau
 export type InputAction = { Id: string, DisplayName: string }
 
 -- src/classes/InputBinding.d.luau
 export type InputBinding = { Kind: string, Code: number, DisplayName: string }
 
+-- src/classes/InputCapture.d.luau
+declare extern type InputCapture with
+    --- Release this capture. Repeated calls are safe.
+    function Release(self): ()
+end
+
+-- src/classes/InputCaptureOptions.d.luau
+export type InputCaptureOptions = {
+    --- A selectable widget inside the captured subtree.
+    InitialFocus: Widget?,
+    --- During gameplay, use a free or confined pointer, or lock and hide it for keyboard-only interaction.
+    --- Defaults to the player's UI cursor preference.
+    CursorMode: CursorMode?,
+    --- Request a pause in private play. Defaults to false. Multiplayer continues to simulate.
+    Pause: boolean?,
+    --- Application CLIENT only. Allow saving while this capture and its children are active.
+    AllowSaving: boolean?,
+    --- Application CLIENT only. Capture input above a non-modal native window.
+    OverNativeUI: boolean?,
+}
+
 -- src/classes/InputDeviceInfo.d.luau
-export type InputDeviceInfo = { Type: InputDevice, Id: string, Name: string }
+export type InputDeviceInfo = { Type: InputDevice, Id: string, Name: string, GamepadType: string? }
 
 -- src/classes/InputSet.d.luau
 export type InputSet = "KeyboardMouse" | "Controller"
 
+-- src/classes/InteractionPage.d.luau
+export type InteractionPage = {
+    Prompt: string?,
+    Speaker: Actor?,
+    Target: WorldObject?,
+    Text: string,
+    Revision: number,
+    Options: {string},
+}
+
+-- src/classes/Inventory.d.luau
+declare extern type Inventory extends Object with
+    read TotalWeight: number
+    read Capacity: number
+    read IsResolved: boolean
+    read ItemAdded: Signal<Item>
+    read ItemRemoved: Signal<Item>
+    function GetItems(self): { Item }
+end
+
+-- src/classes/InventoryAction.d.luau
+export type InventoryAction = "Open" | "Close" | "Transfer" | "TakeAll" | "Pickup" | "Drop" | "Split" | "Merge" | "Equip" | "Unequip" | "Use"
+
+-- src/classes/InventoryResult.d.luau
+export type InventoryResult = {
+    Sequence: number,
+    Applied: boolean,
+}
+
+-- src/classes/InventoryTransaction.d.luau
+--- One successful inventory operation. Stack counts are captured before any subsequent changes.
+export type InventoryTransaction = {
+    ActorId: string,
+    Action: InventoryAction | "Create" | "Destroy",
+    --- The originating request, or zero for a server action or another actor.
+    Sequence: number,
+    Position: Vector3,
+    --- True when the stacks entered the actor's inventory.
+    Acquired: boolean,
+    Items: { { Record: ItemRecord?, Count: number } },
+}
+
+-- src/classes/ItemDraft.d.luau
+export type ItemDraft<T> = {
+    Source: T,
+    RecordId: string?,
+    Name: string,
+    Weight: number,
+    Value: number,
+    Model: string,
+    Icon: string,
+}
+
+-- src/classes/ItemRecordOverrides.d.luau
+export type ItemRecordOverrides = {
+    Name: string?,
+    Model: string?,
+    Icon: string?,
+    Weight: number?,
+    Value: number?,
+}
+
+-- src/classes/LandRecord.d.luau
+declare extern type LandRecord extends Record with
+    read GridX: number
+    read GridY: number
+end
+
+-- src/classes/LandTextureRecord.d.luau
+declare extern type LandTextureRecord extends Record with
+    read Texture: string
+    read Index: number
+end
+
+-- src/classes/LeveledCreatureRecord.d.luau
+declare extern type LeveledCreatureRecord extends Record with
+    read Entries: {RecordLevelEntry}
+    read ChanceNone: number
+    read Flags: number
+end
+
+-- src/classes/LeveledItemRecord.d.luau
+declare extern type LeveledItemRecord extends Record with
+    read Entries: {RecordLevelEntry}
+    read ChanceNone: number
+    read Flags: number
+end
+
+-- src/classes/Light.d.luau
+declare extern type Light extends Item with
+    read Record: LightRecord?
+end
+
+-- src/classes/LightRecord.d.luau
+declare extern type LightRecord extends ItemRecord with
+    read Time: number
+    read Radius: number
+    read Color: number
+    read SoundId: string
+    read Flags: number
+    read IsCarryable: boolean
+end
+
 -- src/classes/Locale.d.luau
 export type Locale = { Code: string, DisplayName: string }
+
+-- src/classes/Lockpick.d.luau
+declare extern type Lockpick extends Item with
+    read Record: LockpickRecord?
+end
+
+-- src/classes/LockpickRecord.d.luau
+declare extern type LockpickRecord extends ItemRecord with
+    read Quality: number
+    read Uses: number
+end
+
+-- src/classes/LookInput.d.luau
+--- Mouse displacement and integrated stick movement. Gyroscope values are in radians.
+export type LookInput = {
+    X: number,
+    Y: number,
+    GyroYaw: number,
+    GyroPitch: number,
+}
+
+-- src/classes/MWScriptContext.d.luau
+--- Context methods are only available during the handler call.
+export type MWScriptContext = {
+    Script: string,
+    Reference: string,
+    Owner: WorldObject?,
+    Target: WorldObject?,
+    Actor: Actor?,
+    Player: Player?,
+    DeltaTime: number,
+    OnActivate: boolean,
+    CellChanged: boolean,
+    MenuMode: boolean,
+    --- Whether the target is speaking to this player.
+    IsSpeaking: boolean,
+    Resolve: (self: MWScriptContext, id: string) -> WorldObject?,
+    GetLocal: (self: MWScriptContext, name: string) -> number,
+    SetLocal: (self: MWScriptContext, name: string, value: number) -> (),
+    GetGlobal: (self: MWScriptContext, name: string) -> number,
+    SetGlobal: (self: MWScriptContext, name: string, value: number) -> (),
+    IsRunning: (self: MWScriptContext, script: string) -> boolean,
+    SetRunning: (self: MWScriptContext, script: string, running: boolean) -> (),
+    Travel: (self: MWScriptContext, x: number, y: number, z: number, yaw: number, cell: string) -> (),
+    --- Use "Message" to send a timed notification without opening an interactive prompt.
+    Prompt: (self: MWScriptContext, kind: string, text: string, file: string?) -> (),
+    GetButtonPressed: (self: MWScriptContext) -> number,
+    Activate: (self: MWScriptContext) -> (),
+    SetProfile: (self: MWScriptContext, key: string, value: boolean) -> (),
+    GetJournal: (self: MWScriptContext, id: string) -> number,
+    SetJournal: (self: MWScriptContext, id: string, index: number) -> (),
+    SetDisabled: (self: MWScriptContext, disabled: boolean) -> (),
+    HasSpell: (self: MWScriptContext, id: string) -> boolean,
+    AddTopic: (self: MWScriptContext, topic: string) -> (),
+    GetItemCount: (self: MWScriptContext, id: string) -> number,
+    ChangeItems: (self: MWScriptContext, id: string, count: number) -> (),
+}
+
+-- src/classes/MagicEffectRecord.d.luau
+declare extern type MagicEffectRecord extends Record with
+    read Description: string
+    read Icon: string
+    read NameSetting: string
+    read SchoolId: string
+    read BaseCost: number
+    read Speed: number
+    read Flags: number
+end
+
+-- src/classes/Miscellaneous.d.luau
+declare extern type Miscellaneous extends Item with
+    read Record: MiscellaneousRecord?
+end
+
+-- src/classes/MiscellaneousRecord.d.luau
+declare extern type MiscellaneousRecord extends ItemRecord with
+    read Flags: number
+    read IsKey: boolean
+end
+
+-- src/classes/MorrowindActor.d.luau
+declare extern type MorrowindActor with
+    read Stats: MorrowindActorStats
+    read FactionId: string?
+    read FactionRank: number?
+    read RaceId: string?
+    read ClassId: string?
+    read BaseDisposition: number
+    read ServiceFlags: number
+    read OffersTravel: boolean
+end
+
+-- src/classes/MorrowindActorStats.d.luau
+declare extern type MorrowindActorStats with
+    --- SERVER may assign a positive integer.
+    Level: number?
+    read LevelProgress: number?
+    read CanLevelUp: boolean?
+    read Health: VitalStat
+    read Magicka: VitalStat
+    read Fatigue: VitalStat
+    read Attributes: MorrowindAttributes
+    read Skills: MorrowindSkills
+    --- SERVER only. Controls attributes, skills, progression and current fatigue within the actor's audience.
+    --- Default is owner-only for player characters and server-only for NPCs and creatures.
+    function SetReplicationScope(self, scope: ReplicationScope): ()
+end
+
+-- src/classes/MorrowindAttributes.d.luau
+--- Missing or private stats return nil.
+declare extern type MorrowindAttributes with
+    read Strength: AttributeStat?
+    read Intelligence: AttributeStat?
+    read Willpower: AttributeStat?
+    read Agility: AttributeStat?
+    read Speed: AttributeStat?
+    read Endurance: AttributeStat?
+    read Personality: AttributeStat?
+    read Luck: AttributeStat?
+end
+
+-- src/classes/MorrowindBirthSign.d.luau
+export type MorrowindBirthSign = {
+    Id: string,
+    Name: string,
+    Description: string,
+    Texture: string,
+    Spells: { MorrowindSpell },
+}
+
+-- src/classes/MorrowindCharacterReview.d.luau
+export type MorrowindCharacterReview = {
+    Name: string,
+    Race: string,
+    RaceDescription: string,
+    Class: string,
+    ClassDescription: string,
+    Specialization: string?,
+    BirthSignId: string,
+    Health: number,
+    Magicka: number,
+    Fatigue: number,
+    MajorSkills: { string },
+    MinorSkills: { string },
+    BaseValues: { [string]: number },
+    Values: { [string]: number },
+    Spells: { MorrowindSpell },
+}
+
+-- src/classes/MorrowindCrime.d.luau
+--- SERVER only, available through OpenMW.Morrowind.Crime.
+export type MorrowindCrime = {
+    IsTheft: (actor: Actor, item: Item, holder: WorldObject?) -> boolean,
+    GetStolenCount: (actor: Actor, recordId: string, owner: string?, faction: boolean?) -> number,
+    IsExpelled: (actor: Actor, faction: string) -> boolean,
+    GetFactionRank: (actor: Actor, faction: string) -> number?,
+    SetFactionRank: (actor: Actor, faction: string, rank: number?) -> (),
+}
+
+-- src/classes/MorrowindCustomClass.d.luau
+export type MorrowindCustomClass = {
+    Description: string,
+    Name: string,
+    Specialization: string,
+    FavoriteAttributes: { string },
+    MajorSkills: { string },
+    MinorSkills: { string },
+}
+
+-- src/classes/MorrowindDoorRecord.d.luau
+export type MorrowindDoorRecord = {
+    OpenSoundId: string?,
+    CloseSoundId: string?,
+}
+
+-- src/classes/MorrowindRace.d.luau
+export type MorrowindRace = {
+    Id: string,
+    Name: string,
+    Male: { Heads: { string }, Hairs: { string } },
+    Female: { Heads: { string }, Hairs: { string } },
+    SkillBonuses: { { Name: string, Description: string, Bonus: number } },
+    Specials: { string },
+}
+
+-- src/classes/MorrowindSkills.d.luau
+--- Missing or private stats return nil.
+declare extern type MorrowindSkills with
+    read Block: SkillStat?
+    read Armorer: SkillStat?
+    read MediumArmor: SkillStat?
+    read HeavyArmor: SkillStat?
+    read BluntWeapon: SkillStat?
+    read LongBlade: SkillStat?
+    read Axe: SkillStat?
+    read Spear: SkillStat?
+    read Athletics: SkillStat?
+    read Enchant: SkillStat?
+    read Destruction: SkillStat?
+    read Alteration: SkillStat?
+    read Illusion: SkillStat?
+    read Conjuration: SkillStat?
+    read Mysticism: SkillStat?
+    read Restoration: SkillStat?
+    read Alchemy: SkillStat?
+    read Unarmored: SkillStat?
+    read Security: SkillStat?
+    read Sneak: SkillStat?
+    read Acrobatics: SkillStat?
+    read LightArmor: SkillStat?
+    read ShortBlade: SkillStat?
+    read Marksman: SkillStat?
+    read Mercantile: SkillStat?
+    read Speechcraft: SkillStat?
+    read HandToHand: SkillStat?
+end
+
+-- src/classes/MorrowindSpell.d.luau
+export type MorrowindSpell = {
+    Id: string,
+    Name: string,
+    Type: "Ability" | "Power" | "Spell",
+    Effects: { MorrowindSpellEffect },
+}
+
+-- src/classes/MorrowindSpellEffect.d.luau
+export type MorrowindSpellEffect = {
+    Id: string,
+    Name: string,
+    Icon: string,
+    MagnitudeUnit: "None" | "Feet" | "Level" | "Percentage" | "Points" | "TimesInt",
+    MinMagnitude: number,
+    MaxMagnitude: number,
+    Area: number,
+    Duration: number,
+    NoDuration: boolean,
+    AppliedOnce: boolean,
+    Range: "Self" | "Touch" | "Target",
+}
+
+-- src/classes/MovementRequest.d.luau
+--- One input step. Both axes are in [-1, 1]. The server determines actor and position.
+export type MovementRequest = {
+    --- Actor orientation in radians. Positive yaw turns right from +Y.
+    Yaw: number?,
+    Pitch: number?,
+    Forward: number,
+    Right: number,
+    Jump: boolean,
+    Run: boolean,
+    Sneak: boolean,
+}
+
+-- src/classes/NPC.d.luau
+declare extern type NPC extends Actor with
+    read Record: NPCRecord?
+end
+
+-- src/classes/NPCRecord.d.luau
+declare extern type NPCRecord extends ActorRecord with
+    read RaceId: string
+    read ClassId: string
+    read FactionId: string
+    read HeadId: string
+    read HairId: string
+    read IsFemale: boolean
+end
 
 -- src/classes/NetworkCharacter.d.luau
 --- Read-only entry in the current account's private character list.
@@ -308,13 +1422,207 @@ export type NetworkCharacter = {
     Name: string,
     --- True for the character used when joining automatically.
     IsDefault: boolean,
+    --- Selecting this character uses a compatible local save.
+    IsPortable: boolean,
 }
+
+-- src/classes/NetworkSession.d.luau
+export type NetworkSession = {
+    Name: string,
+    Address: string,
+    Port: number,
+    IsHost: boolean,
+    Players: { {Name: string, IsHost: boolean, IsLocal: boolean} },
+}
+
+-- src/classes/NetworkWorld.d.luau
+export type NetworkWorld = {
+    Id: string,
+    Name: string,
+    StartingCell: string,
+    Status: string,
+    LastPlayed: number,
+    LastPlayedText: string?,
+    IsPrivate: boolean,
+    Files: {string},
+}
+
+-- src/classes/PathgridRecord.d.luau
+declare extern type PathgridRecord extends Record with
+    read Points: {RecordPathPoint}
+    read Edges: {RecordPathEdge}
+end
+
+-- src/classes/Player.d.luau
+declare extern type Player extends Object with
+    read Character: Character
+    read Actor: Actor?
+end
 
 -- src/classes/PlayerDetails.d.luau
 type PlayerDetails = { PlayerName: string, Level: number, ClassName: string? }
 
+-- src/classes/Potion.d.luau
+declare extern type Potion extends Item with
+    read Record: PotionRecord?
+end
+
+-- src/classes/PotionDraft.d.luau
+export type PotionDraft = {
+    Source: PotionRecord?,
+    RecordId: string?,
+    Name: string?,
+    Weight: number?,
+    Value: number?,
+    Model: string?,
+    Icon: string?,
+    Effects: DraftEffects,
+}
+
+-- src/classes/PotionRecord.d.luau
+declare extern type PotionRecord extends ItemRecord with
+    read Effects: {RecordEffect}
+    read AutoCalculate: boolean
+end
+
+-- src/classes/Probe.d.luau
+declare extern type Probe extends Item with
+    read Record: ProbeRecord?
+end
+
+-- src/classes/ProbeRecord.d.luau
+declare extern type ProbeRecord extends ItemRecord with
+    read Quality: number
+    read Uses: number
+end
+
+-- src/classes/RaceRecord.d.luau
+declare extern type RaceRecord extends Record with
+    read Description: string
+    read Spells: {string}
+    read SkillBonuses: {RecordSkillBonus}
+    read Attributes: {RecordRaceAttribute}
+    read Flags: number
+    read IsPlayable: boolean
+    read MaleHeight: number
+    read FemaleHeight: number
+    read MaleWeight: number
+    read FemaleWeight: number
+end
+
 -- src/classes/Rebind.d.luau
 export type Rebind = { Finished: Signal<"Applied" | "Cancelled">, Cancel: (self: Rebind) -> () }
+
+-- src/classes/RecordCollection.d.luau
+export type RecordCollection<T> = {
+    --- Case-insensitive within this collection. Returns nil for missing or deleted records.
+    Get: (self: RecordCollection<T>, recordId: string) -> T?,
+    --- A read-only snapshot of the effective definitions, including runtime records.
+    GetAll: (self: RecordCollection<T>) -> {T},
+}
+
+-- src/classes/RecordDraftCollection.d.luau
+export type RecordDraftCollection<T, D> = RecordCollection<T> & {
+    --- SERVER only. Items other than potions require a template from this collection.
+    CreateDraft: ((self: RecordDraftCollection<T, D>, source: T?) -> D)?,
+    --- SERVER only. Publish an immutable copy under RecordId or a server-generated ID.
+    Create: ((self: RecordDraftCollection<T, D>, draft: D) -> T)?,
+}
+
+-- src/classes/RecordEffect.d.luau
+export type RecordEffect = {
+    EffectId: string,
+    SkillId: string,
+    AttributeId: string,
+    Range: EffectRange?,
+    Area: number?,
+    Duration: number?,
+    Min: number?,
+    Max: number?,
+}
+
+-- src/classes/RecordInventoryEntry.d.luau
+export type RecordInventoryEntry = {
+    RecordId: string,
+    Count: number,
+}
+
+-- src/classes/RecordLevelEntry.d.luau
+export type RecordLevelEntry = {
+    RecordId: string,
+    Level: number,
+}
+
+-- src/classes/RecordPart.d.luau
+export type RecordPart = {
+    Part: number,
+    MaleId: string,
+    FemaleId: string,
+}
+
+-- src/classes/RecordPathEdge.d.luau
+export type RecordPathEdge = {
+    From: number,
+    To: number,
+}
+
+-- src/classes/RecordPathPoint.d.luau
+export type RecordPathPoint = {
+    X: number,
+    Y: number,
+    Z: number,
+}
+
+-- src/classes/RecordRaceAttribute.d.luau
+export type RecordRaceAttribute = {
+    AttributeId: string,
+    Male: number,
+    Female: number,
+}
+
+-- src/classes/RecordReaction.d.luau
+export type RecordReaction = {
+    FactionId: string,
+    Reaction: number,
+}
+
+-- src/classes/RecordSkillBonus.d.luau
+export type RecordSkillBonus = {
+    SkillId: string,
+    Bonus: number,
+}
+
+-- src/classes/RegionRecord.d.luau
+declare extern type RegionRecord extends Record with
+    read SleepListId: string
+    read MapColor: number
+end
+
+-- src/classes/RemoteEvent.d.luau
+--- World event with up to eight booleans, finite numbers, strings or replicated object references.
+export type RemoteEvent = {
+    --- SERVER receives the authenticated sender before the arguments. Validate requests before applying them.
+    OnServerEvent: Signal<(Player, ...any)>,
+    FireClient: (self: RemoteEvent, player: Player, ...any) -> (),
+    FireAllClients: (self: RemoteEvent, ...any) -> (),
+    --- CLIENT only.
+    OnClientEvent: Signal<...any>,
+    FireServer: (self: RemoteEvent, ...any) -> (),
+}
+
+-- src/classes/Repair.d.luau
+declare extern type Repair extends Item with
+    read Record: RepairRecord?
+end
+
+-- src/classes/RepairRecord.d.luau
+declare extern type RepairRecord extends ItemRecord with
+    read Quality: number
+    read Uses: number
+end
+
+-- src/classes/SaveCharacterEntry.d.luau
+export type SaveCharacterEntry = PlayerDetails & { Handle: SaveCharacter }
 
 -- src/classes/SaveEntry.d.luau
 export type SaveEntry = {
@@ -330,6 +1638,38 @@ export type SaveMetadata = PlayerDetails & {
 -- src/classes/SaveRequest.d.luau
 export type SaveRequest = { Completed: Signal<string> }
 
+-- src/classes/SavedWorld.d.luau
+export type SavedWorld = {
+    Id: string, Name: string, LastPlayed: number, LastPlayedText: string?, Created: number?,
+}
+
+-- src/classes/SceneNode.d.luau
+declare extern type SceneNode with
+    Name: string
+    read Kind: "Group" | "Model" | "Player"
+    --- The root has no parent. Other nodes may move within the same viewport.
+    Parent: SceneNode?
+    Position: Vector3
+    Rotation: Quaternion
+    --- Local position and orientation relative to Parent. Leaves Scale unchanged.
+    Transform: Transform
+    Scale: Vector3
+    Visible: boolean
+    function AddGroup(self, name: string?): SceneNode
+    function AddModel(self, path: string): SceneNode
+    --- Adds one independent player preview per viewport in an active world.
+    function AddLocalPlayer(self): SceneNode
+    function FindFirstChildByName(self, name: string): SceneNode?
+    function GetChildren(self): { SceneNode }
+    --- Removes this node and its descendants. The root is released by Viewport:Destroy().
+    function Destroy(self): ()
+end
+
+-- src/classes/ScriptRecord.d.luau
+declare extern type ScriptRecord extends Record with
+    read Locals: {string}
+end
+
 -- src/classes/ScriptSettingsPage.d.luau
 declare extern type ScriptSettingsPage extends Widget with
     PageId: number?
@@ -341,15 +1681,94 @@ export type ScriptSettingsPageInfo = { Id: number, Name: string, SearchHints: st
 -- src/classes/SettingsWatch.d.luau
 type SettingsWatch = { GetChangedSignal: (self: SettingsWatch, name: string) -> Signal<any, any> }
 
+-- src/classes/SimulationPause.d.luau
+--- A private simulation resumes once all pause requests have been released.
+export type SimulationPause = {
+    --- Releases this request. Calling Release more than once is harmless.
+    Release: (self: SimulationPause) -> (),
+}
+
+-- src/classes/SkillRecord.d.luau
+declare extern type SkillRecord extends Record with
+    read Description: string
+    read Icon: string
+    read AttributeId: string
+    read Specialization: Specialization
+    read UseValues: {number}
+end
+
+-- src/classes/SkillStat.d.luau
+declare extern type SkillStat extends AttributeStat with
+    --- Fraction of the next rank, from zero up to one.
+    read Progress: number?
+    --- SERVER only. Apply the game's skill use and specialization multipliers.
+    function Use(self, scale: number?): boolean
+    --- SERVER only. Add a positive number of ranks directly, including fractional ranks.
+    function AddExperience(self, amount: number): boolean
+end
+
+-- src/classes/SoundGeneratorRecord.d.luau
+declare extern type SoundGeneratorRecord extends Record with
+    read Type: number
+    read SoundId: string
+    read CreatureId: string
+end
+
+-- src/classes/SoundRecord.d.luau
+declare extern type SoundRecord extends Record with
+    read File: string
+    read Volume: number
+    read MinRange: number
+    read MaxRange: number
+end
+
+-- src/classes/SpellDraft.d.luau
+export type SpellDraft = {
+    Source: SpellRecord?,
+    RecordId: string?,
+    Name: string?,
+    Type: SpellType?,
+    Cost: number?,
+    Flags: number?,
+    Effects: DraftEffects,
+}
+
+-- src/classes/SpellRecord.d.luau
+declare extern type SpellRecord extends Record with
+    read Type: SpellType
+    read Cost: number
+    read Flags: number
+    read Effects: {RecordEffect}
+end
+
+-- src/classes/StartScriptRecord.d.luau
+declare extern type StartScriptRecord extends Record with
+end
+
+-- src/classes/Static.d.luau
+declare extern type Static extends WorldObject with
+    read Record: StaticRecord?
+end
+
+-- src/classes/StaticRecord.d.luau
+declare extern type StaticRecord extends WorldObjectRecord with
+end
+
 -- src/classes/TextBox.d.luau
 declare extern type TextBox extends Widget with
     Text: string
+    Masked: boolean
+    --- Wrap long lines and insert newlines on Enter. Ignored when Masked is true.
+    MultiLine: boolean
     read TextChanged: Signal<string>
+    --- Fires with the current text when the focused editor accepts Enter or keypad Enter.
+    read Submitted: Signal<string>
 end
 
 -- src/classes/TextLabel.d.luau
 declare extern type TextLabel extends Widget with
     Text: string
+    TextWrapped: boolean
     Font: string
     TextSize: number
     TextColor: (Color | number)?
@@ -365,11 +1784,154 @@ export type Translate = (key: string, args: { [string]: string | number | boolea
 declare extern type VideoFrame extends Widget with
     Source: string?
     Looped: boolean
+    --- Fill the available rectangle. Defaults to false to preserve the video aspect ratio.
+    Stretch: boolean
     read PlaybackState: "Stopped" | "Pending" | "Playing" | "Ended" | "Failed"
 end
 
+-- src/classes/Viewport.d.luau
+declare extern type Viewport with
+    read Root: SceneNode
+    read Camera: ViewportCamera
+    --- Assign to ImageLabel.Source. The image follows subsequent resizes.
+    read Texture: ImageResource
+    read Width: number
+    read Height: number
+    --- Update model controllers continuously while visible.
+    Animated: boolean
+    LightDirection: Vector3
+    LightColor: Color
+    AmbientColor: Color
+    BackgroundColor: Color
+    BackgroundTransparency: number
+    --- Both dimensions must be integers between 1 and 2048.
+    function Resize(self, width: number, height: number): ()
+    --- Refresh the player's equipment and redraw the next time the image is visible.
+    function Refresh(self): ()
+    --- Normalized image coordinates, measured from the top left. Returns nil on a miss.
+    function Pick(self, x: number, y: number): SceneHit?
+    function Destroy(self): ()
+end
+
+-- src/classes/ViewportCamera.d.luau
+declare extern type ViewportCamera with
+    Position: Vector3
+    Target: Vector3
+    Up: Vector3
+    Orthographic: boolean
+    OrthographicHeight: number
+    --- Vertical field of view in degrees.
+    FieldOfView: number
+    NearPlane: number
+    FarPlane: number
+end
+
+-- src/classes/VitalStat.d.luau
+declare extern type VitalStat with
+    --- SERVER may assign current values. Hidden or unavailable values return nil.
+    Current: number?
+    read Maximum: number?
+    read Changed: Signal<>
+end
+
+-- src/classes/Weapon.d.luau
+declare extern type Weapon extends Item with
+    read Record: WeaponRecord?
+end
+
+-- src/classes/WeaponRecord.d.luau
+declare extern type WeaponRecord extends ItemRecord with
+    read Type: WeaponType
+    read Health: number
+    read Speed: number
+    read Reach: number
+    read EnchantmentId: string
+    read Enchantment: EnchantmentRecord?
+    read EnchantCapacity: number
+    read Flags: number
+    read Chop: {number}
+    read Slash: {number}
+    read Thrust: {number}
+end
+
+-- src/classes/WorldCharacter.d.luau
+export type WorldCharacter = {
+    Id: string, PlayerName: string, ClassName: string, Level: number, CellName: string, Current: WorldSnapshot,
+}
+
+-- src/classes/WorldSnapshot.d.luau
+export type WorldSnapshot = {
+    WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
+    TimestampText: string?, HasScreenshot: boolean,
+    Metadata: { PlayerName: string, ClassName: string, Level: number, CellName: string, TimePlayed: number,
+        MaximumHealth: number?, Health: number? },
+}
+
+-- src/classes/services/ActivationService.d.luau
+export type ActivationService = {
+    --- SERVER only. Handlers run in registration order. Return nil to continue to the next rule.
+    --- Standard delegates to the game rule. Explicit actions must be valid for the target.
+    --- Handled consumes the activation without a default action. Errors reject it.
+    RegisterHandler: ((self: ActivationService, handler: (ActivationContext) -> ("Reject" | "Handled" | "Standard" | "Open" | "Close" | "Travel" | "Interact")?) -> ())?,
+    --- CLIENT only. Queue one target ID per frame. True means queued. Listen to Resolved for the decision.
+    Request: ((self: ActivationService, targetId: string) -> boolean)?,
+    --- Travelling CLIENT only. Fires after approval, before loading the destination.
+    --- The target is still in the source cell. Listen to Activated for successful completion.
+    TravelStarting: Signal<WorldObject>?,
+    --- Successful activations on SERVER and observing CLIENTs. Initial state and restores are silent.
+    Activated: Signal<ActivationEvent>,
+    --- CLIENT only. Reports the outcome to the initiating player.
+    Resolved: Signal<ActivationResult>?,
+}
+
+-- src/classes/services/AnimationService.d.luau
+--- CLIENT world presentation. Includes only actors with a loaded model.
+export type AnimationService = {
+    BlendMask: { LowerBody: number, UpperBody: number, All: number },
+    GetAnimators: (self: AnimationService) -> { Animator },
+}
+
+-- src/classes/services/CameraService.d.luau
+--- Application CLIENT camera controls.
+export type CameraService = {
+    CurrentCamera: Camera,
+    --- Receives the combined input for this frame before gameplay simulation.
+    LookInput: Signal<LookInput>,
+    --- Submit yaw and pitch deltas in radians once during LookInput.
+    Rotate: (self: CameraService, yaw: number, pitch: number) -> (),
+}
+
+-- src/classes/services/CombatService.d.luau
+--- Local and hosted worlds share the same SERVER rules. CLIENT requests return a sequence number.
+--- The local actor reports LastCombatRequest and CombatAccepted when the SERVER processes an intent.
+export type CombatService = {
+    --- CLIENT only. Returns the current character's known spell IDs.
+    GetSpells: ((self: CombatService) -> {string})?,
+    --- CLIENT. Begin a held attack, then release at a target or cancel. The server measures strength.
+    RequestBeginAttack: ((self: CombatService, attackType: string?) -> number)?,
+    RequestReleaseAttack: ((self: CombatService, target: Actor?) -> number)?,
+    RequestCancelAttack: ((self: CombatService) -> number)?,
+    --- Most recent local attack input for prediction. Compare its sequence to LastCombatRequest.
+    GetPendingAttack: ((self: CombatService) -> (number?, string?, string?))?,
+    RequestAttack: ((self: CombatService, target: Actor) -> number)?,
+    RequestCast: ((self: CombatService, target: WorldObject, spell: string) -> number)?,
+    RequestEnchantment: ((self: CombatService, target: WorldObject, item: Item) -> number)?,
+    --- SERVER only. Adds a castable spell to a player actor's spellbook. Returns false if already known.
+    LearnSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- SERVER only. A true result means the action began. It can still miss or be resisted.
+    BeginAttack: ((self: CombatService, actor: Actor, attackType: string?) -> boolean)?,
+    ReleaseAttack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
+    CancelAttack: ((self: CombatService, actor: Actor) -> boolean)?,
+    Attack: ((self: CombatService, actor: Actor, target: Actor) -> boolean)?,
+    Cast: ((self: CombatService, actor: Actor, target: WorldObject, spell: string) -> boolean)?,
+    UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject, item: Item) -> boolean)?,
+    SetDifficulty: ((self: CombatService, value: number) -> ())?,
+    UseSkill: ((self: CombatService, actor: Actor, skill: string, scale: number?) -> boolean)?,
+    ServeJail: ((self: CombatService, actor: Actor, days: number) -> boolean)?,
+}
+
 -- src/classes/services/ContentService.d.luau
-export type ContentService = { HasFile: (name: string) -> boolean }
+export type ContentService = { GetFiles: () -> {string}, HasFile: (name: string) -> boolean }
 
 -- src/classes/services/CursorService.d.luau
 export type CursorService = {
@@ -386,11 +1948,19 @@ export type DisplayService = {
 -- src/classes/services/FontService.d.luau
 export type FontService = {
     GetFonts: (self: FontService) -> { string },
+    --- Insert line breaks using the same glyph measurements as a wrapped TextLabel.
+    WrapText: (self: FontService, text: string, width: number, options: { Font: string?, TextSize: number? }?) -> string,
     MeasureText: (self: FontService, text: string, options: { Font: string?, TextSize: number? }?) -> PixelVector,
 }
 
 -- src/classes/services/InputActionService.d.luau
 export type InputActionService = {
+    --- Current state of a bound action, independent of the device.
+    IsPressed: (self: InputActionService, id: string) -> boolean,
+    --- True during InputStep when a binding activated, including a press released in the same frame.
+    WasPressed: (self: InputActionService, id: string) -> boolean,
+    --- Signed for movement and look axes, otherwise between zero and one.
+    GetValue: (self: InputActionService, id: string) -> number,
     BindingChanged: Signal<string, InputSet>,
     GetBindableActions: (self: InputActionService, set: InputSet) -> { InputAction },
     GetBinding: (self: InputActionService, id: string, set: InputSet) -> InputBinding?,
@@ -399,32 +1969,170 @@ export type InputActionService = {
     SaveBindings: (self: InputActionService) -> (),
 }
 
+-- src/classes/services/InteractionService.d.luau
+export type InteractionService = {
+    --- CLIENT. Current private interaction. Watch LocalPlayer's Interaction property for changes.
+    GetCurrent: ((self: InteractionService) -> InteractionPage?)?,
+    --- CLIENT. Nonblocking speech. Watch LocalPlayer's Speech property for changes.
+    GetSpeech: ((self: InteractionService) -> {Revision: number, Speaker: Actor?, File: string, Text: string}?)?,
+    --- CLIENT. Report playback completion for the current line.
+    FinishSpeech: ((self: InteractionService, revision: number) -> ())?,
+    --- CLIENT. Choose a displayed option by index or use zero to close.
+    Choose: ((self: InteractionService, revision: number, index: number, response: (string | {string})?) -> boolean)?,
+    --- SERVER. During an active page or speech, return true to allow an activation, false to block it,
+    --- or nil to defer to the next rule and then the game default. The first boolean wins.
+    RegisterActivationRule: ((self: InteractionService, rule: (player: Player, target: Object,
+        action: "Activate" | "Open" | "Pickup" | "TakeAll" | "Transfer", page: InteractionPage?,
+        speech: {Revision: number, Speaker: Actor?, File: string, Text: string}?) -> boolean?) -> ())?,
+    --- SERVER. A new interaction starts at -1. Return nil to end it.
+    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?)) -> ())?,
+}
+
+-- src/classes/services/InteractionViewService.d.luau
+export type InteractionViewService = {
+    Enable: (self: InteractionViewService) -> (),
+    GetRevision: (self: InteractionViewService) -> number,
+    GetPage: (self: InteractionViewService) -> InteractionViewPage?,
+    Choose: (self: InteractionViewService, revision: number, index: number, hours: number?) -> boolean,
+}
+
+-- src/classes/services/InventoryService.d.luau
+export type InventoryService = {
+    --- SERVER only. Populate a lazy inventory once without opening it for a player.
+    Resolve: ((self: InventoryService, inventory: Inventory, level: number?) -> ())?,
+    --- SERVER only. Fired for each acquired stack after the entire transaction succeeds.
+    ItemTaken: Signal<{ Actor: Actor, Item: Item, Source: WorldObject?, Count: number, Owner: string,
+        Faction: string, OwnerRank: number?, OwnerGlobal: string? }>?,
+    --- SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.
+    TransferItems: ((self: InventoryService, actor: Actor,
+        transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
+
+    --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
+    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?) -> number?)?,
+    Resolved: Signal<InventoryResult>?,
+    --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
+    --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
+    TransactionCommitted: Signal<InventoryTransaction>?,
+    --- CLIENT only. The subset of transactions that added items, including scripted Create grants.
+    ItemsAcquired: Signal<InventoryTransaction>?,
+    --- CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.
+    Opened: Signal<Inventory>?,
+    --- Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.
+    ItemConsumed: Signal<{ Actor: Actor, Record: ItemRecord }>?,
+    --- SERVER only. Create takes a record ID. Other actions take live objects.
+    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?) -> boolean)?,
+    --- SERVER only. Returning false or raising an error rejects the action.
+    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number) -> boolean?) -> ())?,
+}
+
+-- src/classes/services/InventoryViewService.d.luau
+--- Presentation bridge for the bundled world UI.
+export type InventoryViewService = {
+    Enable: (self: InventoryViewService) -> (),
+    GetMode: (self: InventoryViewService) -> ("Inventory" | "Blocked" | "Requested" | "None" | "Disabled"),
+    Close: (self: InventoryViewService) -> (),
+    IsPinned: (self: InventoryViewService) -> boolean,
+    SetPinned: (self: InventoryViewService, pinned: boolean) -> (),
+    --- Position and size as fractions of the viewport, in x, y, width, height order.
+    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container") -> (number, number, number, number),
+    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container", x: number, y: number, width: number, height: number) -> (),
+    GetArmorRating: (self: InventoryViewService) -> number,
+    ResolveIcon: (self: InventoryViewService, icon: string) -> string,
+}
+
 -- src/classes/services/L10NService.d.luau
+--- GetFallbackString is available at application startup. Other methods require RunService.ContentLoaded.
 export type L10NService = {
     GetContext: (name: string, fallbackLocale: string?) -> Translate,
+    GetGameString: (self: L10NService, key: string, fallback: string) -> string,
+    --- Read a string fallback from the active configuration. Missing values return an empty string.
+    GetFallbackString: (self: L10NService, key: string) -> string,
     GetAvailableLocales: (self: L10NService) -> { Locale },
+}
+
+-- src/classes/services/LoadingService.d.luau
+--- Application CLIENT loading state. Read the current fields from event callbacks.
+export type LoadingService = {
+    --- Whether the application was started with skip-menu enabled.
+    SkipMenu: boolean,
+    --- Keep startup rendering until this non-looping video ends, fails or is destroyed.
+    --- Call once before the first loading frame with a direct child of the loading UI.Root.
+    WaitForStartupVideo: (self: LoadingService, video: VideoFrame) -> (),
+    IsLoading: boolean,
+    Stage: LoadingStage,
+    --- Fraction of work completed in the current loading operation.
+    Progress: number,
+    Label: string,
+    FileName: string?,
+    --- Seconds since loading began.
+    Elapsed: number,
+    --- Captured scene during in-game loads. Absent when the script should draw splash artwork.
+    Background: ImageResource?,
+    CenterPanel: boolean,
+    StretchBackground: boolean,
+    LoadingStarted: Signal<>,
+    --- Fires on the first loading frame and when the displayed status changes.
+    ProgressChanged: Signal<>,
+    --- Runs even during blocking loads. Receives elapsed seconds.
+    LoadingFrame: Signal<number>,
+    LoadingFinished: Signal<>,
+    --- Call before attaching widgets. This script's UI.Root will only render during loading.
+    UseLoadingLayer: (self: LoadingService) -> (),
+}
+
+-- src/classes/services/MWScriptService.d.luau
+--- SERVER only. Handlers run synchronously inside the original script.
+export type MWScriptService = {
+    RegisterCommand: (self: MWScriptService, name: string, handler: (MWScriptContext, ...any) -> ()) -> (),
+    RegisterFunction: (self: MWScriptService, name: string, handler: (MWScriptContext, ...any) -> (number | boolean)) -> (),
+    --- Update a character-scoped global if it exists in the loaded content.
+    SetCharacterGlobal: (self: MWScriptService, actor: Actor, name: string, value: number) -> (),
+    SetGlobalScope: (self: MWScriptService, name: string, scope: "World" | "Session" | "Character") -> (),
+    SetScriptScope: (self: MWScriptService, name: string, scope: "World" | "Session" | "Character" | "Object" | "CharacterObject") -> (),
 }
 
 -- src/classes/services/MenuService.d.luau
 export type MenuService = {
-    ClaimTitle: () -> boolean?,
-    ReleaseTitle: () -> (),
-    IsTitleVisible: () -> boolean,
     GetFallback: (key: string) -> string,
     NewGame: () -> (),
+    --- Leave a private game on the next state update without automatically saving it.
+    ReturnToTitle: () -> (),
     IsGameRunning: () -> boolean,
     HasSaves: () -> boolean,
     GetVersion: () -> string,
-    IsMainMenuVisible: () -> boolean,
-    OptionsRequested: Signal<>,
-    LoadRequested: Signal<>,
-    SaveRequested: Signal<>,
-    SetMenuOverlayOpen: (open: boolean) -> (),
-    SetOptionsOpen: (open: boolean) -> (),
     Quit: () -> (),
     PlayMusic: (path: string) -> (),
     StopMusic: () -> (),
     IsMusicPlaying: () -> boolean,
+}
+
+-- src/classes/services/MorrowindCharacterService.d.luau
+--- Available in the world UI. Appearance IDs refer to records in the active TES3 content.
+export type MorrowindCharacterService = {
+    --- Local preview of the current character creation choices. Only available during review.
+    GetCharacterReview: (self: MorrowindCharacterService) -> MorrowindCharacterReview?,
+    --- Previously confirmed custom class, while editing the player's class.
+    GetCustomClass: (self: MorrowindCharacterService) -> MorrowindCustomClass?,
+    --- Birthsigns and their spells in the active TES3 content. Texture and icon paths are VFS paths.
+    GetBirthSigns: (self: MorrowindCharacterService) -> { MorrowindBirthSign },
+    GetAttributes: (self: MorrowindCharacterService) -> { { Id: string, Name: string, Description: string, Icon: string } },
+    GetSkills: (self: MorrowindCharacterService) -> { {
+        Id: string, Name: string, Description: string, Icon: string,
+        GoverningAttribute: string, Specialization: string,
+    } },
+    GetRaces: (self: MorrowindCharacterService) -> { MorrowindRace },
+    GetAppearance: (self: MorrowindCharacterService) -> { Race: string, Female: boolean, Head: string, Hair: string },
+    --- Assign the second result to ImageLabel.Source.
+    CreateHeadPreview: (self: MorrowindCharacterService) -> (HeadPreview, ImageResource),
+}
+
+-- src/classes/services/MovementService.d.luau
+export type MovementService = {
+    --- SERVER validators run in registration order. The first rejection or error stops the request.
+    --- The simulation supplies the actor. Validators cannot mutate world objects.
+    RegisterValidator: ((self: MovementService, validator: (actorId: string, movement: MovementRequest) -> boolean) -> ())?,
+    --- CLIENT only. Request one input step for the assigned actor. True means queued, not committed.
+    Request: ((self: MovementService, movement: MovementRequest) -> boolean)?,
 }
 
 -- src/classes/services/MultiplayerService.d.luau
@@ -432,6 +2140,8 @@ export type MenuService = {
 export type MultiplayerService = {
     --- The execution role. An embedded host runs one VM for each role.
     Role: "Server" | "Client",
+    --- True for an in-process single-player world. False for hosted and dedicated multiplayer.
+    IsPrivate: boolean,
     WorldId: string,
     --- The local character UUID on the client. Absent on the server.
     CharacterId: string?,
@@ -439,31 +2149,56 @@ export type MultiplayerService = {
     PlayerJoined: Signal<string>?,
     --- Server only. Receives the character UUID when a player disconnects.
     PlayerLeft: Signal<string>?,
-    --- Fired before this VM closes on normal shutdown or disconnect.
+    --- Fired before this session ends on normal shutdown or disconnect.
     Stopping: Signal<>,
 }
 
 -- src/classes/services/NetworkService.d.luau
 --- Available to menu scripts in builds with networking enabled.
+--- Host and Join require the current single-player game to be closed.
 export type NetworkService = {
+    --- Register the game's default starting area for new games, including --skip-menu.
+    SetStartingCell: (self: NetworkService, cell: string) -> (),
+    --- Load a new private world. Wait for WorldPrepared before playing an intro or calling EnterWorld.
+    PrepareNewGame: (self: NetworkService) -> (),
+    --- Open a world locally with no listener. Resuming uses the saved position. Extra cells are optional preloads.
+    StartSinglePlayer: (self: NetworkService, cell: string | {string}, worldId: string?) -> (),
+    --- Locally created worlds, most recently saved first.
+    GetSinglePlayerWorlds: (self: NetworkService) -> {string},
     --- Start a local server with the game's ordered content and connect this client to it.
-    --- The current world loader requires a TES3 interior with an eligible swinging door.
+    --- Pass a cell name, Esm3ExteriorCell:x:y, or an ordered list of cells. The first cell is the spawn. Extra cells are optional preloads.
     --- Omit worldId to create a new world. Pass a saved UUID to resume it with matching content and cell.
     --- Pass true for chooseCharacter to wait for CharactersReady instead of resuming the default or creating Player.
-    Host: (self: NetworkService, port: number, cell: string, worldId: string?, chooseCharacter: boolean?) -> (),
+    --- Defaults to localhost. Supply a LAN IP or 0.0.0.0 to accept players with an invite.
+    Host: (self: NetworkService, port: number, cell: string | {string}, worldId: string?, chooseCharacter: boolean?, bindAddress: string?, name: string?, copyPrivate: boolean?, portableCharacters: boolean?) -> (),
+    --- Local private and hosted worlds. LastPlayed is a Unix timestamp. An empty Status means available.
+    GetWorlds: (self: NetworkService) -> {NetworkWorld},
+    GetListenAddresses: (self: NetworkService) -> {string},
+    --- Accept numeric addresses or localhost without a port. Wildcards are only allowed for listeners.
+    IsValidAddress: (self: NetworkService, address: string, listen: boolean?) -> boolean,
+    GetWorldName: (self: NetworkService) -> string,
+    GetSessionInfo: (self: NetworkService) -> NetworkSession?,
+    GetFailureCode: (self: NetworkService) -> string,
+    --- Saves synchronously before scheduling shutdown. A save error leaves the host active.
+    SaveAndEnd: (self: NetworkService) -> (),
+    CopyInviteCode: (self: NetworkService) -> boolean,
+    --- The private invite for this hosting session. Nil for local games and guests. Never log this value.
+    GetInviteCode: (self: NetworkService) -> string?,
     --- Return the current world's UUID after admission, or nil while disconnected or connecting.
     GetWorldId: (self: NetworkService) -> string?,
-    --- Connect to a matching server on localhost or 127.0.0.1.
+    --- Connect by IPv4 or IPv6 address. An invite is required for remote hosts, even from the same machine.
     --- Pass true for chooseCharacter to choose or create a character before admission.
-    Join: (self: NetworkService, address: string, port: number, chooseCharacter: boolean?) -> (),
+    Join: (self: NetworkService, address: string, port: number, chooseCharacter: boolean?, inviteCode: string?) -> (),
     --- Read-only list for this account and world during selection. The last played character comes first.
-    GetCharacters: (self: NetworkService) -> { NetworkCharacter },
+    GetCharacters: (self: NetworkService) -> ({ NetworkCharacter }, boolean),
     --- Request admission with a character from the list.
     SelectCharacter: (self: NetworkService, id: string) -> (),
     --- Request a new character and play it. Names are unique per account in this world, up to 64 UTF-8 bytes.
     CreateCharacter: (self: NetworkService, name: string) -> (),
     --- Return the current character's UUID after admission, or nil.
     GetCharacterId: (self: NetworkService) -> string?,
+    --- Start gameplay after WorldPrepared for a new private world, or Connected for multiplayer.
+    EnterWorld: (self: NetworkService) -> (),
     --- Cancel a pending connection or disconnect and stop any embedded server.
     Disconnect: (self: NetworkService) -> (),
     IsConnecting: (self: NetworkService) -> boolean,
@@ -475,10 +2210,54 @@ export type NetworkService = {
     CharacterRejected: Signal<>,
     --- Fired after the server assigns a character and actor.
     Connected: Signal<>,
+    --- The private starting scene is loaded. Simulation stays paused until EnterWorld.
+    WorldPrepared: Signal<>,
     --- Fired when preparation or admission fails.
     ConnectionFailed: Signal<string>,
     --- Fired after a requested disconnect, cancellation, or loss of the connection.
     Disconnected: Signal<string>,
+}
+
+-- src/classes/services/PhysicsService.d.luau
+--- Read-only local queries against solid world geometry. Actors are excluded. A miss returns nil.
+export type PhysicsService = {
+    Raycast: (self: PhysicsService, origin: Vector3, destination: Vector3) -> PhysicsHit?,
+    --- Endpoints describe the center of the sphere.
+    Spherecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number) -> PhysicsHit?,
+    --- Tests an upright capsule at rest using the same dimensions as Capsulecast.
+    OverlapsCapsule: (self: PhysicsService, center: Vector3, radius: number, height: number) -> boolean,
+    --- Sweeps an upright capsule between its centers. Total height includes both rounded ends.
+    Capsulecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, height: number) -> PhysicsHit?,
+}
+
+-- src/classes/services/PlayerControlService.d.luau
+export type PlayerControlService = {
+    --- Runs after device input and before camera adjustment and simulation.
+    InputStep: Signal<ControlState>,
+    --- Native single-player actions. A held spell uses a single press.
+    RequestActions: (self: PlayerControlService, actions: ControlActions) -> (),
+    --- Submit at most one request during InputStep.
+    RequestMovement: (self: PlayerControlService, movement: MovementRequest) -> (),
+}
+
+-- src/classes/services/PlayerService.d.luau
+export type PlayerService = {
+    --- Available to the admitted CLIENT only.
+    LocalPlayer: Player?,
+    GetPlayers: (self: PlayerService) -> { Player },
+    PlayerAdded: Signal<Player>,
+    PlayerRemoved: Signal<Player>,
+}
+
+-- src/classes/services/RecordService.d.luau
+export type RecordService = {
+    --- Looks up effective content without loading a cell. World objects take priority.
+    --- Use the game collection to disambiguate other duplicate IDs.
+    GetRecord: (self: RecordService, recordId: string) -> Record?,
+    --- SERVER only. Clone a carryable item under a new world-local ID.
+    CreateRecord: ((self: RecordService, recordId: string, source: ItemRecord, fields: ItemRecordOverrides) -> ItemRecord)?,
+    --- SERVER only. Update a CreateRecord clone and its existing stacks. Collection drafts publish immutable records.
+    UpdateRecord: ((self: RecordService, record: ItemRecord, fields: ItemRecordOverrides) -> ())?,
 }
 
 -- src/classes/services/RenderService.d.luau
@@ -487,20 +2266,84 @@ export type RenderService = {
     UsesDistantTerrain: (self: RenderService) -> boolean,
 }
 
+-- src/classes/services/RenderTextureService.d.luau
+--- Creates isolated scenes in the application CLIENT and its world UI.
+export type RenderTextureService = {
+    --- Defaults to 512×512. Supply both dimensions to override the initial size.
+    CreateViewport: (self: RenderTextureService, width: number?, height: number?) -> Viewport,
+}
+
+-- src/classes/services/ReplicationService.d.luau
+--- SERVER controls which characters receive each world object. CLIENT can only get remote events.
+export type ReplicationService = {
+    --- Owner and Custom also require spatial relevance. Global bypasses distance.
+    SetScope: (self: ReplicationService, object: Object, scope: ReplicationScope) -> (),
+    SetOwner: (self: ReplicationService, object: Object, player: Player?) -> (),
+    --- Restrict the audience to these characters. Passing nil restores the default scope.
+    SetAudience: (self: ReplicationService, object: Object, players: {Player}?) -> (),
+    --- Override audience membership for one character. Pass nil to remove the override.
+    SetVisibleTo: (self: ReplicationService, object: Object, player: Player, allowed: boolean?) -> (),
+    --- Further restrict the audience. Reattach after loading the world. The rule must be read-only.
+    SetVisibilityRule: (self: ReplicationService, object: Object, rule: ((Player) -> boolean)?) -> (),
+    --- Invalidate cached decisions when state outside the object or viewer changes.
+    RefreshVisibility: (self: ReplicationService, object: Object) -> (),
+    SetInstance: (self: ReplicationService, object: Object, id: string?) -> (),
+    GetInstance: (self: ReplicationService, object: Object) -> string?,
+    --- Replace an NPC or creature for one character with a separately spawned actor.
+    --- Passing nil restores the original and keeps the previous variant on the server.
+    SetVariant: (self: ReplicationService, original: WorldObject, player: Player, replacement: WorldObject?) -> (),
+    --- Returns the saved assignment even when the replacement's cell is unloaded.
+    GetVariantId: (self: ReplicationService, original: WorldObject, player: Player) -> string?,
+    CanInteract: (self: ReplicationService, first: Object, second: Object) -> boolean,
+    CreateEvent: (self: ReplicationService, name: string) -> RemoteEvent,
+    GetEvent: (self: ReplicationService, name: string) -> RemoteEvent,
+}
+
 -- src/classes/services/RunService.d.luau
 export type RunService = {
-    --- Menu, player UI and multiplayer clients. Receives frame duration in seconds. Absent on the server.
-    PreRender: Signal<number>,
-    --- Multiplayer server only. Receives the simulation step in seconds after the tick commits.
+    --- Available from application startup, including before network admission.
+    Role: "Server" | "Client",
+    --- Application CLIENT only. Content records, localization and sounds are ready.
+    ContentLoaded: Signal<>?,
+    --- Application CLIENT only. Query again on GameStateChanged.
+    GetGameState: ((self: RunService) -> ("NoGame" | "Running" | "Ended"))?,
+    GameStateChanged: Signal<>?,
+    --- Fires after the local player's native death animation finishes.
+    PlayerDeathAnimationFinished: Signal<>?,
+    --- Application CLIENT only. Menus, rendering, camera and session services are ready.
+    EngineReady: Signal<>?,
+    --- Application CLIENT only. Fires after the player's world UI starts.
+    WorldEntered: Signal<>?,
+    --- Application CLIENT only. Fires after the player's world UI stops.
+    WorldLeft: Signal<>?,
+    --- Fires once when this script scope ends, including on session disconnect.
+    Stopping: Signal<>,
+    --- CLIENT only. Receives frame duration in seconds. Absent on SERVER.
+    PreRender: Signal<number>?,
+    --- SERVER only. Receives the simulation step in seconds after the tick commits.
+    --- Private worlds skip this event while the simulation is paused.
     Heartbeat: Signal<number>?,
 }
 
 -- src/classes/services/SaveService.d.luau
 export type SaveService = {
+    GetWorlds: (self: SaveService) -> { SavedWorld },
+    GetWorldCharacters: (self: SaveService, world: string) -> ({ WorldCharacter }, boolean),
+    GetSnapshots: (self: SaveService, world: string, character: string) -> { WorldSnapshot },
+    GetWorldScreenshot: (self: SaveService, world: string, character: string, snapshot: string?) -> ImageResource?,
+    --- A snapshot restores world state and the character's location. By default the latest character save is used.
+    --- @param restoreCharacter Set true only to replace the selected character's progress with the snapshot version.
+    PlayWorld: (self: SaveService, world: string, character: string?, snapshot: string?, newName: string?,
+        restoreCharacter: boolean?) -> (boolean, string?),
+    CanSnapshot: (self: SaveService) -> boolean,
+    SaveSnapshot: (self: SaveService, name: string, kind: "Manual" | "Quick" | "Auto", overwrite: string?) -> (SaveRequest | false, string?),
+    DeleteSnapshot: (self: SaveService, world: string, character: string, snapshot: string) -> (boolean, string?),
+    --- Last saved or loaded slot for the current character, if available.
+    GetLastSave: (self: SaveService) -> SaveEntry?,
     GetCurrentCharacter: (self: SaveService) -> SaveCharacter?,
     GetSuggestedName: (self: SaveService) -> string?,
     CanSave: (self: SaveService) -> boolean,
-    GetCharacters: (self: SaveService) -> ({ Character }, SaveCharacter?),
+    GetCharacters: (self: SaveService) -> ({ SaveCharacterEntry }, SaveCharacter?),
     GetSaves: (self: SaveService, character: SaveCharacter) -> { SaveEntry },
     GetScreenshot: (self: SaveService, slot: SaveSlot) -> ImageResource?,
     CreateSave: (self: SaveService, description: string) -> (SaveRequest | false, string?),
@@ -542,6 +2385,7 @@ export type SettingsService = {
         InvertXAxis: boolean,
         InvertYAxis: boolean,
         CameraSensitivity: number,
+        CameraYMultiplier: number,
         EnableController: boolean,
     },
     Language: SettingsWatch & {
@@ -601,11 +2445,84 @@ export type SettingsService = {
     Save: () -> (),
 }
 
+-- src/classes/services/SimulationService.d.luau
+--- Authoritative network simulation. Durations are in simulation seconds.
+export type SimulationService = {
+    --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
+    GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
+    --- SERVER only. Keep a cell active without players until unpinned or the session ends.
+    SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
+    SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
+    GetActiveObjects: (self: SimulationService) -> {Object},
+    --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
+    Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
+    Destroy: (self: SimulationService, object: WorldObject) -> (),
+    SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),
+    PlayVoice: (self: SimulationService, actor: Actor, path: string) -> (),
+    --- Play a one-shot sound at the source for clients receiving that object.
+    PlaySound3D: (self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
+    PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
+    AnimationMarker: Signal<string>,
+}
+
 -- src/classes/services/SoundService.d.luau
-export type SoundService = { playSound: (id: string) -> boolean }
+export type SoundService = {
+    playSound: (id: string) -> boolean,
+    --- Play a sound record at a fixed world position relative to the camera listener.
+    PlaySoundAt: (self: SoundService, id: string, position: Vector3, volume: number?, pitch: number?) -> boolean,
+    --- Actor speech follows the speaker's head. Omit the speaker for non-spatial narration.
+    PlayVoice: (path: string, speaker: Actor?) -> (),
+    --- Stop a speaker's voice, or the local narration when the speaker is omitted.
+    StopVoice: (speaker: Actor?) -> (),
+    IsVoiceDone: (speaker: Actor?) -> boolean,
+    PlayMusic: (path: string) -> (),
+    IsMusicPlaying: () -> boolean,
+}
+
+-- src/classes/services/TimeService.d.luau
+--- World clock access is available in network worlds. Only SERVER can change policy.
+export type TimeService = {
+    --- SERVER only. Advances calendar time if all time passage handlers approve.
+    PassTime: ((self: TimeService, source: string, hours: number) -> boolean)?,
+
+    OnTimePassageRequested: TimeRequest?,
+    OnRestRequested: TimeRequest?,
+    --- CLIENT only. Keep the handle until Release. Hosted and joined worlds return nil.
+    Pause: ((self: TimeService) -> SimulationPause?)?,
+    GetTime: ((self: TimeService) -> GameTime)?,
+    SetTimeScale: ((self: TimeService, scale: number) -> ())?,
+    SetPauseWhenEmpty: ((self: TimeService, pause: boolean) -> ())?,
+    --- Runs once after the given number of simulation seconds. Returns a cancellation function.
+    Delay: ((self: TimeService, seconds: number, callback: () -> ()) -> (() -> ()))?,
+}
+
+-- src/classes/services/UIService.d.luau
+--- Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree.
+export type UIService = {
+    --- Suspend gameplay input and restrict interaction to this widget and its children.
+    --- Captures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.
+    CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,
+    --- Current pointer position in UI coordinates.
+    GetPointerPosition: (self: UIService) -> (number, number),
+    --- The keyboard or controller focus in this screen, if any.
+    GetFocusedWidget: (self: UIService) -> Widget?,
+    --- True while a Luau capture exists, including while temporarily covered by native UI.
+    IsInputCaptured: (self: UIService) -> boolean,
+    IsNativeUIActive: (self: UIService) -> boolean,
+    --- Application CLIENT only. A native window refused a request to close.
+    NativeCloseBlocked: Signal<>?,
+    --- World CLIENT only. A localized, non-interactive engine message for the game's UI.
+    Notification: Signal<string>?,
+    --- The current simulation pause state in a running local game.
+    IsPaused: (self: UIService) -> boolean,
+}
 
 -- src/classes/services/UserInputService.d.luau
 export type UserInputService = {
+    read PreferredInput: PreferredInput,
+    read GamepadEnabled: boolean,
+    PreferredInputChanged: Signal<PreferredInput>,
     GetConnectedDevices: (self: UserInputService) -> { InputDeviceInfo },
     GetLastInputDevice: (self: UserInputService) -> (InputDevice?, string?),
     GetPointerPosition: (self: UserInputService) -> (number, number),
@@ -644,7 +2561,20 @@ export type UserInputService = {
 }
 
 -- src/classes/services/VFSService.d.luau
-export type VFSService = { FileExists: (path: string) -> boolean }
+export type VFSService = {
+    FileExists: (path: string) -> boolean,
+    ListFiles: (directory: string) -> {string},
+}
+
+-- src/classes/services/WorldService.d.luau
+--- The server world or the current client snapshot.
+export type WorldService = {
+    GetObjectById: (self: WorldService, id: string) -> Object?,
+    GetCells: (self: WorldService) -> { Cell },
+    GetCell: (self: WorldService, nameOrId: string) -> Cell?,
+    ObjectAdded: Signal<Object>,
+    ObjectRemoved: Signal<Object>,
+}
 
 -- src/interfaces/morrowind/Button.d.luau
 export type Button = {
@@ -672,7 +2602,15 @@ export type Choices<T> = {
 export type Dropdown = { Add: <T>(options: Choices<T>) -> Picker<T>, Close: (restoreFocus: boolean?) -> boolean }
 
 -- src/interfaces/morrowind/MessageModal.d.luau
-export type MessageModalOptions = { Width: number?, Height: number?, Background: Widget?, ZIndex: number? }
+export type MessageModalOptions = {
+    Width: number?,
+    Height: number?,
+    Background: Widget?,
+    DimBackground: boolean?,
+    ZIndex: number?,
+    --- Defaults to true. Only pauses single-player sessions.
+    Pause: boolean?,
+}
 
 export type MessageModal = {
     Root: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,
@@ -680,6 +2618,7 @@ export type MessageModal = {
 
 -- src/interfaces/morrowind/MorrowindUI.d.luau
 export type MorrowindUI = {
+    Constants: { TextColor: Color, ProgressBarColor: Color },
     Button: { new: (options: { FitWidthToContent: boolean? }?) -> Button },
     ListItem: { new: (leadingText: string?) -> Button, GetHeight: () -> number },
     DropdownButton: Constructor<Button>,
@@ -688,6 +2627,8 @@ export type MorrowindUI = {
     Box: { new: (parent: Widget?, size: LayoutVector?, position: LayoutVector?, thick: boolean?) -> Frame },
     Panel: Constructor<Frame>,
     TitledWindow: { new: (title: string?, options: TitledWindowOptions?) -> TitledWindow },
+    Tooltip: { new: (parent: Widget?) -> Tooltip },
+    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame } },
     MessageModal: { new: (parent: Widget, options: MessageModalOptions?) -> MessageModal },
     Dropdown: { new: (parent: Widget, onOpenChanged: ((open: boolean) -> ())?) -> Dropdown },
     ScrollPanel: { new: (options: ScrollPanelOptions?) -> ScrollPanel },
@@ -724,11 +2665,27 @@ export type Slider = {
 
 -- src/interfaces/morrowind/TitledWindow.d.luau
 export type TitledWindowOptions = {
+    Pinnable: boolean?,
+    Pinned: boolean?,
+    --- Called after a drag or resize, with the new bounds in UI pixels.
+    OnBoundsChanged: ((x: number, y: number, width: number, height: number) -> ())?,
     InitialWidth: number?, InitialHeight: number?, MinimumWidth: number?, MinimumHeight: number?, ViewportMargin: number?,
 }
 
 export type TitledWindow = {
+    --- Fired when the player toggles the pin. SetPinned updates the display silently.
+    PinnedChanged: Signal<boolean>,
+    SetPinned: (pinned: boolean) -> (),
     Root: Frame, Heading: TextLabel, FitViewport: () -> (), CancelDrag: () -> (), RefreshAppearance: () -> (),
+}
+
+-- src/interfaces/morrowind/Tooltip.d.luau
+export type Tooltip = {
+    Root: Frame,
+    Content: Frame,
+    Bind: (self: Tooltip, widget: Widget, populate: (content: Frame) -> ()) -> (),
+    Show: (self: Tooltip, anchor: Widget?, immediate: boolean?) -> (),
+    Hide: (self: Tooltip) -> (),
 }
 
 -- src/Colors.d.luau
@@ -747,18 +2704,42 @@ export type Colors = {
 
 -- src/Enum.d.luau
 export type Enum = {
+    ReplicationScope: {
+        Default: ReplicationScope, ServerOnly: ReplicationScope, Owner: ReplicationScope,
+        Spatial: ReplicationScope, Global: ReplicationScope, Custom: ReplicationScope,
+    },
     Alignment: { Start: Alignment, Center: Alignment, End: Alignment, Stretch: Alignment },
     Justification: {
         Start: Justification, Center: Justification, End: Justification,
         SpaceBetween: Justification, SpaceAround: Justification, SpaceEvenly: Justification,
     },
     FlexDirection: { Row: FlexDirection, Column: FlexDirection },
+    LoadingStage: {
+        Idle: LoadingStage,
+        Content: LoadingStage,
+        Records: LoadingStage,
+        Cells: LoadingStage,
+        Collision: LoadingStage,
+        Terrain: LoadingStage,
+        World: LoadingStage,
+        Player: LoadingStage,
+        Scene: LoadingStage,
+        Ready: LoadingStage,
+        Save: LoadingStage,
+        Load: LoadingStage,
+        Other: LoadingStage,
+    },
     DominantAxis: { X: DominantAxis, Y: DominantAxis },
     GridTrackKind: { Auto: GridTrackKind, Pixels: GridTrackKind, Fraction: GridTrackKind },
+    PreferredInput: {
+        KeyboardAndMouse: PreferredInput, Gamepad: PreferredInput, Touch: PreferredInput,
+    },
     InputDevice: {
         Keyboard: InputDevice, Controller: InputDevice, Pointer: InputDevice,
         Touch: InputDevice, Sensor: InputDevice,
     },
+    CameraMode: { Static: CameraMode, FirstPerson: CameraMode, ThirdPerson: CameraMode, Preview: CameraMode, Vanity: CameraMode },
+    CursorMode: { Free: CursorMode, Confined: CursorMode, Locked: CursorMode },
     WindowMode: { Fullscreen: WindowMode, BorderlessFullscreen: WindowMode, Windowed: WindowMode },
     VSyncMode: { Disabled: VSyncMode, Enabled: VSyncMode, Adaptive: VSyncMode },
 }
@@ -769,26 +2750,177 @@ export type Events = {
     OnStateChanged: Signal<>,
 }
 
+-- src/MorrowindEnum.d.luau
+export type MorrowindEnum = {
+    ClothingType: {
+        Pants: ClothingType,
+        Shoes: ClothingType,
+        Shirt: ClothingType,
+        Belt: ClothingType,
+        Robe: ClothingType,
+        RightGlove: ClothingType,
+        LeftGlove: ClothingType,
+        Skirt: ClothingType,
+        Ring: ClothingType,
+        Amulet: ClothingType,
+    },
+    ArmorType: {
+        Helmet: ArmorType,
+        Cuirass: ArmorType,
+        LeftPauldron: ArmorType,
+        RightPauldron: ArmorType,
+        Greaves: ArmorType,
+        Boots: ArmorType,
+        LeftGauntlet: ArmorType,
+        RightGauntlet: ArmorType,
+        Shield: ArmorType,
+        LeftBracer: ArmorType,
+        RightBracer: ArmorType,
+    },
+    ApparatusType: {
+        MortarPestle: ApparatusType,
+        Alembic: ApparatusType,
+        Calcinator: ApparatusType,
+        Retort: ApparatusType,
+    },
+    WeaponType: {
+        ShortBladeOneHand: WeaponType,
+        LongBladeOneHand: WeaponType,
+        LongBladeTwoHand: WeaponType,
+        BluntOneHand: WeaponType,
+        BluntTwoClose: WeaponType,
+        BluntTwoWide: WeaponType,
+        SpearTwoWide: WeaponType,
+        AxeOneHand: WeaponType,
+        AxeTwoHand: WeaponType,
+        MarksmanBow: WeaponType,
+        MarksmanCrossbow: WeaponType,
+        MarksmanThrown: WeaponType,
+        Arrow: WeaponType,
+        Bolt: WeaponType,
+    },
+    EffectRange: {
+        Self: EffectRange,
+        Touch: EffectRange,
+        Target: EffectRange,
+    },
+    EnchantmentType: {
+        CastOnce: EnchantmentType,
+        WhenStrikes: EnchantmentType,
+        WhenUsed: EnchantmentType,
+        ConstantEffect: EnchantmentType,
+    },
+    SpellType: {
+        Spell: SpellType,
+        Ability: SpellType,
+        BlightDisease: SpellType,
+        CommonDisease: SpellType,
+        Curse: SpellType,
+        Power: SpellType,
+    },
+    Specialization: {
+        Combat: Specialization,
+        Magic: Specialization,
+        Stealth: Specialization,
+    },
+}
+
+-- src/MorrowindRecords.d.luau
+export type MorrowindRecords = {
+    Apparatus: RecordDraftCollection<ApparatusRecord, ItemDraft<ApparatusRecord>>,
+    Armor: RecordDraftCollection<ArmorRecord, EnchantableDraft<ArmorRecord>>,
+    Books: RecordDraftCollection<BookRecord, EnchantableDraft<BookRecord>>,
+    Clothing: RecordDraftCollection<ClothingRecord, EnchantableDraft<ClothingRecord>>,
+    Ingredients: RecordDraftCollection<IngredientRecord, ItemDraft<IngredientRecord>>,
+    Lights: RecordDraftCollection<LightRecord, ItemDraft<LightRecord>>,
+    Lockpicks: RecordDraftCollection<LockpickRecord, ItemDraft<LockpickRecord>>,
+    Miscellaneous: RecordDraftCollection<MiscellaneousRecord, ItemDraft<MiscellaneousRecord>>,
+    Potions: RecordDraftCollection<PotionRecord, PotionDraft>,
+    Probes: RecordDraftCollection<ProbeRecord, ItemDraft<ProbeRecord>>,
+    RepairTools: RecordDraftCollection<RepairRecord, ItemDraft<RepairRecord>>,
+    Weapons: RecordDraftCollection<WeaponRecord, EnchantableDraft<WeaponRecord>>,
+    NPCs: RecordDraftCollection<NPCRecord, ActorDraft<NPCRecord>>,
+    Creatures: RecordDraftCollection<CreatureRecord, ActorDraft<CreatureRecord>>,
+    Activators: RecordCollection<ActivatorRecord>,
+    Containers: RecordDraftCollection<ContainerRecord, ContainerDraft>,
+    Doors: RecordCollection<DoorRecord>,
+    Statics: RecordCollection<StaticRecord>,
+    Spells: RecordDraftCollection<SpellRecord, SpellDraft>,
+    Enchantments: RecordDraftCollection<EnchantmentRecord, EnchantmentDraft>,
+    MagicEffects: RecordCollection<MagicEffectRecord>,
+    Sounds: RecordCollection<SoundRecord>,
+    Races: RecordCollection<RaceRecord>,
+    Classes: RecordCollection<ClassRecord>,
+    BirthSigns: RecordCollection<BirthSignRecord>,
+    Factions: RecordCollection<FactionRecord>,
+    Skills: RecordCollection<SkillRecord>,
+    BodyParts: RecordCollection<BodyPartRecord>,
+    LeveledItems: RecordCollection<LeveledItemRecord>,
+    LeveledCreatures: RecordCollection<LeveledCreatureRecord>,
+    Cells: RecordCollection<CellRecord>,
+    Regions: RecordCollection<RegionRecord>,
+    Globals: RecordCollection<GlobalRecord>,
+    GameSettings: RecordCollection<GameSettingRecord>,
+    Scripts: RecordCollection<ScriptRecord>,
+    StartScripts: RecordCollection<StartScriptRecord>,
+    SoundGenerators: RecordCollection<SoundGeneratorRecord>,
+    LandTextures: RecordCollection<LandTextureRecord>,
+    Lands: RecordCollection<LandRecord>,
+    Pathgrids: RecordCollection<PathgridRecord>,
+    Dialogues: RecordCollection<DialogueRecord>,
+    DialogueInfos: RecordCollection<DialogueInfoRecord>,
+}
+
 -- src/Services.d.luau
 export type Services = {
-    MenuService: MenuService,
+    --- Application CLIENT, from RunService.EngineReady onward.
+    MenuService: MenuService?,
+    UIService: UIService,
     NetworkService: NetworkService?,
-    --- Available inside SERVER and CLIENT scripts and their SHARED modules.
+    --- Available in single-player and multiplayer world scripts. Absent in application menus.
     MultiplayerService: MultiplayerService?,
+    --- Available only to world scripts.
+    ActivationService: ActivationService?,
+    ReplicationService: ReplicationService?,
+    MWScriptService: MWScriptService?,
+    TimeService: TimeService?,
+    CombatService: CombatService?,
+    AnimationService: AnimationService?,
+    SimulationService: SimulationService?,
+    InteractionService: InteractionService?,
+    InventoryService: InventoryService?,
+    InteractionViewService: InteractionViewService?,
+    InventoryViewService: InventoryViewService?,
+    MorrowindCharacterService: MorrowindCharacterService?,
+    RenderTextureService: RenderTextureService?,
+    WorldService: WorldService?,
+    RecordService: RecordService?,
+    PlayerService: PlayerService?,
     RunService: RunService,
+    --- Only available to application CLIENT scripts.
+    LoadingService: LoadingService?,
     ContentService: ContentService,
     VFSService: VFSService,
-    L10NService: L10NService,
+    --- CLIENT scripts can read fallback strings before RunService.ContentLoaded.
+    L10NService: L10NService?,
     FontService: FontService,
     SettingsService: SettingsService,
-    SaveService: SaveService,
+    SaveService: SaveService?,
     UserInputService: UserInputService,
     InputActionService: InputActionService,
-    ScriptSettingsService: ScriptSettingsService,
+    --- Bundled CLIENT input controllers.
+    PlayerControlService: PlayerControlService?,
+    CameraService: CameraService?,
+    --- Available to admitted world clients and servers.
+    MovementService: MovementService?,
+    --- CLIENT and SERVER worlds with collision geometry.
+    PhysicsService: PhysicsService?,
+    ScriptSettingsService: ScriptSettingsService?,
     CursorService: CursorService,
     DisplayService: DisplayService,
-    RenderService: RenderService,
-    SoundService: SoundService,
+    RenderService: RenderService?,
+    --- Available to application scripts after RunService.ContentLoaded.
+    SoundService: SoundService?,
 }
 
 -- src/UI.d.luau
@@ -1145,7 +3277,7 @@ declare table: {
     clone: <T>(values: T) -> T,
 
     --- Joins array elements in the inclusive range using the supplied separator.
-    concat: (values: { string | number }, separator: string?, first: number?, last: number?) -> string,
+    concat: (values: { read [number]: string | number }, separator: string?, first: number?, last: number?) -> string,
 
     --- Allocates an array with room for count elements and an optional initial value.
     create: <V>(count: number, value: V?) -> { V },
@@ -1217,12 +3349,40 @@ declare utf8: {
 }
 
 -- src/globals/OpenMW.d.luau
--- This is the UI surface. Multiplayer VMs expose only ContentService, RunService and MultiplayerService.
+-- Application CLIENT entries get the UI services. Session scripts get MultiplayerService.
 -- CLIENT also exposes Events.OnFrame. SERVER has no UI or presentation events.
 declare OpenMW: {
+    --- Available to world scripts when Morrowind.esm is loaded. Game settings are server-only.
+    Morrowind: {
+        Records: MorrowindRecords,
+        Enum: MorrowindEnum,
+        Crime: MorrowindCrime?,
+        GetGameSetting: ((name: string) -> (string | number)?)?,
+    }?,
     UI: UI,
     Enum: Enum,
     Colors: Colors,
+    Vector2: {
+        new: (x: number, y: number) -> Vector2,
+        Zero: Vector2,
+        One: Vector2,
+    },
+    Vector3: {
+        new: (x: number, y: number, z: number) -> Vector3,
+        Zero: Vector3,
+        One: Vector3,
+    },
+    Quaternion: {
+        new: (x: number, y: number, z: number, w: number) -> Quaternion,
+        --- Clockwise rotations around Z, then Y, then X, in radians.
+        FromEulerAngles: (x: number, y: number, z: number) -> Quaternion,
+        FromAxisAngle: (axis: Vector3, radians: number) -> Quaternion,
+        Identity: Quaternion,
+    },
+    Transform: {
+        new: (position: Vector3, rotation: Quaternion?) -> Transform,
+        Identity: Transform,
+    },
     Events: Events,
     Services: Services,
 }

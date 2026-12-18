@@ -1,5 +1,225 @@
 --!strict
 
+local function _actorStats(actor: Actor)
+    local stats = assert(actor.Morrowind).Stats
+    local sneak = assert(stats.Skills.Sneak)
+    local strength = assert(stats.Attributes.Strength)
+    local changed: Connection = sneak.Changed:Connect(function()
+        print(sneak.Progress, sneak.Modified, stats.LevelProgress, stats.CanLevelUp)
+    end)
+
+    stats:SetReplicationScope(OpenMW.Enum.ReplicationScope.Owner)
+    stats.Health.Current = stats.Health.Maximum
+    strength.Base = 50
+    sneak:Use()
+    sneak:AddExperience(0.25)
+    changed:Disconnect()
+end
+
+local function _transform(node: SceneNode, actor: Actor)
+    local delta: Vector3 = (actor.Position - node.Position) * 0.5
+    local scaled: Vector3 = 2 * delta
+    print(-scaled, scaled / 2)
+    local yaw = OpenMW.Quaternion.FromEulerAngles(0, 0, math.pi)
+    local direction: Vector3 = yaw * delta.Unit
+    local rotation: Quaternion = actor.Rotation * yaw
+    local offset = OpenMW.Transform.new(delta, rotation)
+    node.Transform = actor.Transform * offset
+    local point: Vector3 = node.Transform * direction
+    print(point.Magnitude, node.Transform:ToObjectSpace(actor.Transform).Position)
+end
+
+local function _loading(services: Services)
+    local loading = assert(services.LoadingService)
+    loading:UseLoadingLayer()
+    if not loading.SkipMenu then
+        local video = OpenMW.UI.VideoFrame.new()
+        video.Parent = OpenMW.UI.Root
+        video.Source = "video/company.bik"
+        video.Stretch = false
+        loading:WaitForStartupVideo(video)
+    end
+    loading.ProgressChanged:Connect(function()
+        local stage: LoadingStage = loading.Stage
+        local progress: number = loading.Progress
+        print(stage == OpenMW.Enum.LoadingStage.Records, progress, loading.FileName)
+    end)
+    loading.LoadingFrame:Connect(function(elapsed: number)
+        print(loading.Background, elapsed)
+    end)
+    local ready = assert(services.RunService.EngineReady)
+    ready:Connect(function()
+        print(services.MenuService)
+    end)
+end
+
+local function _interview(services: Services)
+    assert(services.L10NService and services.SoundService)
+    local question: string = services.L10NService:GetFallbackString("Question_1_Question")
+    print(question)
+    services.SoundService.PlayVoice("vo/misc/chargen qa1.wav")
+    services.SoundService.StopVoice()
+end
+
+local function _classDetails(records: MorrowindRecords)
+    local classes: { ClassRecord } = records.Classes:GetAll()
+
+    for _, record in classes do
+        print(record.RecordId, record.Name, record.Specialization, record.FavoriteAttributes[1])
+        print(record.MajorSkills[1], record.MinorSkills[1])
+    end
+end
+
+local function _createMagic(records: MorrowindRecords, actor: Actor, combat: CombatService)
+    local spells = records.Spells
+    local effect = records.MagicEffects:Get("RestoreHealth")
+
+    if effect and spells.CreateDraft and spells.Create and combat.LearnSpell then
+        local draft: SpellDraft = spells:CreateDraft()
+        draft.Name = "Restoring Light"
+        draft.Cost = 10
+        draft.Effects:Add(effect, { Duration = 5, Min = 2, Max = 4 })
+
+        local spell: SpellRecord = spells:Create(draft)
+        combat:LearnSpell(actor, spell)
+    end
+end
+
+local function _itemTooltip(root: Frame, item: Widget)
+    local tooltip = OpenMW.UI.Morrowind.Tooltip.new(root)
+    tooltip:Bind(item, function(content: Frame)
+        content.Name = item.Name
+    end)
+    tooltip:Show(item)
+    tooltip:Hide()
+end
+
+local function _captureDialog(root: Frame, focus: Widget)
+    local ui = OpenMW.Services.UIService
+    local capture = ui:CaptureInput(root, {
+        InitialFocus = focus,
+        CursorMode = OpenMW.Enum.CursorMode.Confined,
+        Pause = true,
+    })
+    local selected: Widget? = ui:GetFocusedWidget()
+    print(selected, ui:IsPaused(), ui:IsInputCaptured(), ui:IsNativeUIActive())
+    capture:Release()
+end
+
+local function _sampleControls(services: Services)
+    local input = services.InputActionService
+    local controls = assert(services.PlayerControlService)
+
+    controls.InputStep:Connect(function(state: ControlState)
+        controls:RequestMovement({
+            Forward = -input:GetValue("MoveForwardBackward"),
+            Right = input:GetValue("MoveLeftRight"),
+            Run = input:IsPressed("Run"),
+            Jump = input:WasPressed("Jump"),
+            Sneak = state.Sneaking,
+        })
+    end)
+    local physics = services.PhysicsService
+    if physics then
+        local from = OpenMW.Vector3.new(0, 0, 128)
+        local to = OpenMW.Vector3.Zero
+        local overlap: boolean = physics:OverlapsCapsule(from, 10, 80)
+        local ray = physics:Raycast(from, to)
+        local sphere = physics:Spherecast(from, to, 10)
+        local capsule = physics:Capsulecast(from, to, 10, 80)
+        if ray and sphere and capsule then
+            print(overlap, ray.Fraction, sphere.Position.Z, capsule.Normal.Z)
+        end
+    end
+    local movement = services.MovementService
+    if movement and movement.RegisterValidator then
+        movement.RegisterValidator(movement, function(id, request)
+            return id ~= "" and request.Forward <= 1
+        end)
+    end
+end
+
+local activation = OpenMW.Services.ActivationService
+local register = activation and activation.RegisterHandler
+if activation and register then
+    register(activation, function(context: ActivationContext): "Reject"?
+        if context.TargetType == "Door" then
+            return "Reject"
+        end
+        return nil
+    end)
+end
+local request = activation and activation.Request
+if activation and request and activation.Resolved then
+    activation.Resolved:Connect(function(result: ActivationResult)
+        print(result.TargetId, result.Result)
+    end)
+    request(activation, "example")
+end
+
+local players = OpenMW.Services.PlayerService
+local world = OpenMW.Services.WorldService
+local records = OpenMW.Services.RecordService
+if players and world and records then
+    for _, player in players:GetPlayers() do
+        local actor = player.Actor
+        if actor then
+            local object: Object = actor
+            local replication = OpenMW.Services.ReplicationService
+            if replication and OpenMW.Services.RunService.Role == "Server" then
+                replication:SetVisibilityRule(actor, function(viewer: Player)
+                    return viewer == player
+                end)
+                actor:SetAttribute("Quest", 1, OpenMW.Enum.ReplicationScope.Owner)
+                local event = replication:CreateEvent("Example")
+                event.OnServerEvent:Connect(function(sender: Player, ...: any)
+                    event:FireClient(sender, actor)
+                end)
+            end
+            local character: Character = player.Character
+            print(object:IsA("Actor"), character.Id, actor.Position.X)
+            local animator = actor.Animator
+            local animationService = OpenMW.Services.AnimationService
+            if animator and animationService and animator:HasAnimation("idle") then
+                local track = animator:LoadAnimation("idle")
+                track.BlendMask = animationService.BlendMask.UpperBody
+                track.KeyReached:Connect(function(key) print(key) end)
+                track:Play()
+                track:Stop()
+                animator:LookAt(nil)
+            end
+            local record = actor.Record
+            if record then
+                print(records:GetRecord(record.RecordId))
+            end
+        end
+    end
+    for _, cell in world:GetCells() do
+        for _, child in cell:GetChildren() do
+            print(child.Name, child:GetAttribute("visible"), child.Parent)
+        end
+    end
+end
+
+local session = OpenMW.Services.MultiplayerService
+if session then
+    local private: boolean = session.IsPrivate
+    print(private, session.WorldId)
+end
+local _returnToTitle: () -> () = assert(OpenMW.Services.MenuService).ReturnToTitle
+
+local run = OpenMW.Services.RunService
+if run.Role == "Server" and run.Heartbeat then
+    run.Heartbeat:Connect(function(seconds: number)
+        print(seconds)
+    end)
+end
+if run.Stopping then
+    run.Stopping:Connect(function()
+        print("Stopped")
+    end)
+end
+
 local words = string.split("one,two")
 table.insert(words, "three")
 table.insert(words, 1, "zero")
@@ -14,6 +234,16 @@ local flex: Flex = OpenMW.UI.Flex.new()
 frame.Parent = flex
 frame.Cursor = OpenMW.Services.CursorService.DefaultCursor
 
+local message: TextLabel = OpenMW.UI.TextLabel.new()
+message.MinWidth = 80
+message.MaxWidth = 400
+message.MinHeight = 22
+message.MaxHeight = nil
+message.FitWidthToContent = true
+message.FitHeightToContent = true
+message.TextWrapped = true
+message.Parent = frame
+
 local alignment: Alignment = OpenMW.Enum.Alignment.Center
 flex.FlexAlignItems = alignment
 local index: number = alignment.Value
@@ -25,7 +255,7 @@ end, frame)
 connection:Disconnect()
 
 local page: ScriptSettingsPage = OpenMW.UI.ScriptSettingsPage.new()
-local pages: { ScriptSettingsPageInfo } = OpenMW.Services.ScriptSettingsService:GetPages()
+local pages: { ScriptSettingsPageInfo } = assert(OpenMW.Services.ScriptSettingsService):GetPages()
 if #pages > 0 then
     page.PageId = pages[1].Id
 end

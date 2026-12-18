@@ -113,3 +113,22 @@ test('nested tables, generic packs and multiple returns remain structured', () =
     assert.equal(member('SaveService', 'methods', 'CreateSave').returns.length, 2);
     assert.equal(member('SettingsService', 'properties', 'Video').type.kind, 'Intersection');
 });
+
+test('Morrowind creation methods carry their draft and record types', () => {
+    for (const type of ['Potion', 'Spell', 'Enchantment']) {
+        const collection = member('MorrowindRecords', 'properties', type + 's').type;
+        assert.equal(collection.name, 'RecordDraftCollection');
+        assert.deepEqual(collection.arguments.map(arg => arg.name), [type + 'Record', type + 'Draft']);
+        assert.equal(member(type + 'Draft', 'properties', 'Effects').type.name, 'DraftEffects');
+    }
+
+    const origin = member('Record', 'properties', 'Origin');
+    assert.equal(origin.readOnly, true);
+    assert.equal(origin.type.kind, 'Union');
+});
+
+test('signal owner type expressions survive export', () => {
+    const connect = member('Signal', 'methods', 'Connect');
+    const owner = connect.parameters.find(param => param.name === 'owner');
+    assert.equal(owner.type.value.name, 'typeof(OpenMW.UI.Root)');
+});

@@ -7,7 +7,7 @@ declare table: {
     clone: <T>(values: T) -> T,
 
     --- Joins array elements in the inclusive range using the supplied separator.
-    concat: (values: { string | number }, separator: string?, first: number?, last: number?) -> string,
+    concat: (values: { read [number]: string | number }, separator: string?, first: number?, last: number?) -> string,
 
     --- Allocates an array with room for count elements and an optional initial value.
     create: <V>(count: number, value: V?) -> { V },

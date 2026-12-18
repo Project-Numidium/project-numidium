@@ -1,20 +1,50 @@
 export type Services = {
-    MenuService: MenuService,
+    --- Application CLIENT, from RunService.EngineReady onward.
+    MenuService: MenuService?,
+    UIService: UIService,
     NetworkService: NetworkService?,
-    --- Available inside SERVER and CLIENT scripts and their SHARED modules.
+    --- Available in single-player and multiplayer world scripts. Absent in application menus.
     MultiplayerService: MultiplayerService?,
+    --- Available only to world scripts.
+    ActivationService: ActivationService?,
+    ReplicationService: ReplicationService?,
+    MWScriptService: MWScriptService?,
+    TimeService: TimeService?,
+    CombatService: CombatService?,
+    AnimationService: AnimationService?,
+    SimulationService: SimulationService?,
+    InteractionService: InteractionService?,
+    InventoryService: InventoryService?,
+    InteractionViewService: InteractionViewService?,
+    InventoryViewService: InventoryViewService?,
+    MorrowindCharacterService: MorrowindCharacterService?,
+    RenderTextureService: RenderTextureService?,
+    WorldService: WorldService?,
+    RecordService: RecordService?,
+    PlayerService: PlayerService?,
     RunService: RunService,
+    --- Only available to application CLIENT scripts.
+    LoadingService: LoadingService?,
     ContentService: ContentService,
     VFSService: VFSService,
-    L10NService: L10NService,
+    --- CLIENT scripts can read fallback strings before RunService.ContentLoaded.
+    L10NService: L10NService?,
     FontService: FontService,
     SettingsService: SettingsService,
-    SaveService: SaveService,
+    SaveService: SaveService?,
     UserInputService: UserInputService,
     InputActionService: InputActionService,
-    ScriptSettingsService: ScriptSettingsService,
+    --- Bundled CLIENT input controllers.
+    PlayerControlService: PlayerControlService?,
+    CameraService: CameraService?,
+    --- Available to admitted world clients and servers.
+    MovementService: MovementService?,
+    --- CLIENT and SERVER worlds with collision geometry.
+    PhysicsService: PhysicsService?,
+    ScriptSettingsService: ScriptSettingsService?,
     CursorService: CursorService,
     DisplayService: DisplayService,
-    RenderService: RenderService,
-    SoundService: SoundService,
+    RenderService: RenderService?,
+    --- Available to application scripts after RunService.ContentLoaded.
+    SoundService: SoundService?,
 }

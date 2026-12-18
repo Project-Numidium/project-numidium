@@ -1,16 +1,40 @@
 export type Enum = {
+    ReplicationScope: {
+        Default: ReplicationScope, ServerOnly: ReplicationScope, Owner: ReplicationScope,
+        Spatial: ReplicationScope, Global: ReplicationScope, Custom: ReplicationScope,
+    },
     Alignment: { Start: Alignment, Center: Alignment, End: Alignment, Stretch: Alignment },
     Justification: {
         Start: Justification, Center: Justification, End: Justification,
         SpaceBetween: Justification, SpaceAround: Justification, SpaceEvenly: Justification,
     },
     FlexDirection: { Row: FlexDirection, Column: FlexDirection },
+    LoadingStage: {
+        Idle: LoadingStage,
+        Content: LoadingStage,
+        Records: LoadingStage,
+        Cells: LoadingStage,
+        Collision: LoadingStage,
+        Terrain: LoadingStage,
+        World: LoadingStage,
+        Player: LoadingStage,
+        Scene: LoadingStage,
+        Ready: LoadingStage,
+        Save: LoadingStage,
+        Load: LoadingStage,
+        Other: LoadingStage,
+    },
     DominantAxis: { X: DominantAxis, Y: DominantAxis },
     GridTrackKind: { Auto: GridTrackKind, Pixels: GridTrackKind, Fraction: GridTrackKind },
+    PreferredInput: {
+        KeyboardAndMouse: PreferredInput, Gamepad: PreferredInput, Touch: PreferredInput,
+    },
     InputDevice: {
         Keyboard: InputDevice, Controller: InputDevice, Pointer: InputDevice,
         Touch: InputDevice, Sensor: InputDevice,
     },
+    CameraMode: { Static: CameraMode, FirstPerson: CameraMode, ThirdPerson: CameraMode, Preview: CameraMode, Vanity: CameraMode },
+    CursorMode: { Free: CursorMode, Confined: CursorMode, Locked: CursorMode },
     WindowMode: { Fullscreen: WindowMode, BorderlessFullscreen: WindowMode, Windowed: WindowMode },
     VSyncMode: { Disabled: VSyncMode, Enabled: VSyncMode, Adaptive: VSyncMode },
 }

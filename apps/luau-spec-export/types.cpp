@@ -41,6 +41,25 @@ namespace LuaSpec
             if (ref->hasParameterList)
                 parameters(ref->parameters);
         }
+        else if (node.is<AstTypeTypeof>())
+        {
+            // Keep the expression as written. Resolving its type would require the Luau type checker.
+            const auto& [begin, end] = node.location;
+            std::string expression;
+            for (auto line = begin.line; line <= end.line; ++line)
+            {
+                auto part = mLines.at(line);
+                if (line == end.line)
+                    part = part.substr(0, end.column);
+                if (line == begin.line)
+                    part.remove_prefix(begin.column);
+                if (line != begin.line)
+                    expression += ' ';
+                expression += part;
+            }
+            out.writePair("kind", "Reference");
+            out.writePair("name", expression);
+        }
         else if (const auto* record = node.as<AstTypeTable>())
         {
             if (isArray(*record))

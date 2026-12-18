@@ -17,7 +17,12 @@ const suffix = '.d.luau';
 function order(path: string): number {
     if (path.startsWith('enums/')) return 0;
     if (path.startsWith('datatypes/')) return 1;
-    if (path === 'classes/Widget.d.luau') return 2;
+    if (path === 'classes/Widget.d.luau' || path === 'classes/Object.d.luau') return 2;
+    if (path === 'classes/Record.d.luau') return 2.05;
+    if (path === 'classes/WorldObjectRecord.d.luau') return 2.1;
+    if (path === 'classes/ActorRecord.d.luau' || path === 'classes/ItemRecord.d.luau') return 2.15;
+    if (path === 'classes/WorldObject.d.luau') return 2.1;
+    if (path === 'classes/Actor.d.luau' || path === 'classes/Item.d.luau') return 2.2;
     if (path.startsWith('classes/services/')) return 4;
     if (path.startsWith('classes/')) return 3;
     if (path.startsWith('interfaces/')) return 5;
