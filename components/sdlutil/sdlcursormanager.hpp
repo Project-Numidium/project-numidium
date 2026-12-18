@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include <SDL_stdinc.h>
+#include <SDL3/SDL_stdinc.h>
 
 struct SDL_Cursor;
 struct SDL_Surface;

@@ -8,7 +8,7 @@
 #include <QMessageBox>
 #include <QScreen>
 
-#include <SDL_video.h>
+#include <components/sdlutil/display.hpp>
 
 #include <array>
 
@@ -38,16 +38,17 @@ bool Launcher::GraphicsPage::setupSDL()
         return false;
     }
 
-    int displays = SDL_GetNumVideoDisplays();
+    int displays = 0;
+    SDL_free(SDL_GetDisplays(&displays));
 
-    if (displays < 0)
+    if (displays == 0)
     {
         QMessageBox msgBox;
         msgBox.setWindowTitle(tr("Error receiving number of screens"));
         msgBox.setIcon(QMessageBox::Critical);
         msgBox.setStandardButtons(QMessageBox::Ok);
         msgBox.setText(
-            tr("<br><b>SDL_GetNumVideoDisplays failed:</b><br><br>") + QString::fromUtf8(SDL_GetError()) + "<br>");
+            tr("<br><b>SDL_GetDisplays failed:</b><br><br>") + QString::fromUtf8(SDL_GetError()) + "<br>");
         msgBox.exec();
         return false;
     }
@@ -149,8 +150,16 @@ void Launcher::GraphicsPage::saveSettings()
         cHeight = customHeightSpinBox->value();
     }
 
-    Settings::video().mResolutionX.set(cWidth);
-    Settings::video().mResolutionY.set(cHeight);
+    auto& video = Settings::video();
+    if (video.mWindowMode.get() == Settings::WindowMode::Windowed
+        && (video.mResolutionX != cWidth || video.mResolutionY != cHeight))
+    {
+        video.mWindowMaximized.set(false);
+        video.mWindowWidth.set(cWidth);
+        video.mWindowHeight.set(cHeight);
+    }
+    video.mResolutionX.set(cWidth);
+    video.mResolutionY.set(cHeight);
     Settings::video().mScreen.set(screenComboBox->currentIndex());
 
     if (framerateLimitCheckBox->checkState() != Qt::Unchecked)
@@ -166,35 +175,24 @@ void Launcher::GraphicsPage::saveSettings()
 QStringList Launcher::GraphicsPage::getAvailableResolutions(int screen)
 {
     QStringList result;
-    SDL_DisplayMode mode;
-    int modeIndex, modes = SDL_GetNumDisplayModes(screen);
+    int count = 0;
+    auto modes = SDLUtil::displayModes(screen, count);
 
-    if (modes < 0)
+    if (!modes)
     {
         QMessageBox msgBox;
         msgBox.setWindowTitle(tr("Error receiving resolutions"));
         msgBox.setIcon(QMessageBox::Critical);
         msgBox.setStandardButtons(QMessageBox::Ok);
         msgBox.setText(
-            tr("<br><b>SDL_GetNumDisplayModes failed:</b><br><br>") + QString::fromUtf8(SDL_GetError()) + "<br>");
+            tr("<br><b>SDL_GetFullscreenDisplayModes failed:</b><br><br>") + QString::fromUtf8(SDL_GetError()) + "<br>");
         msgBox.exec();
         return result;
     }
 
-    for (modeIndex = 0; modeIndex < modes; modeIndex++)
+    for (int i = 0; i < count; ++i)
     {
-        if (SDL_GetDisplayMode(screen, modeIndex, &mode) < 0)
-        {
-            QMessageBox msgBox;
-            msgBox.setWindowTitle(tr("Error receiving resolutions"));
-            msgBox.setIcon(QMessageBox::Critical);
-            msgBox.setStandardButtons(QMessageBox::Ok);
-            msgBox.setText(
-                tr("<br><b>SDL_GetDisplayMode failed:</b><br><br>") + QString::fromUtf8(SDL_GetError()) + "<br>");
-            msgBox.exec();
-            return result;
-        }
-
+        const auto& mode = *modes[i];
         auto str = Misc::getResolutionText(mode.w, mode.h);
         result.append(QString(str.c_str()));
     }

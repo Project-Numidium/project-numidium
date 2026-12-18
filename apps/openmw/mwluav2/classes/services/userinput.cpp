@@ -4,11 +4,11 @@
 #include <cmath>
 #include <utility>
 
-#include <SDL_gamecontroller.h>
-#include <SDL_mouse.h>
-#include <SDL_sensor.h>
-#include <SDL_touch.h>
-#include <SDL_video.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_sensor.h>
+#include <SDL3/SDL_touch.h>
+#include <SDL3/SDL_video.h>
 
 namespace LuaV2
 {
@@ -21,27 +21,28 @@ namespace LuaV2
         {
             switch (event.type)
             {
-                case SDL_KEYDOWN:
-                case SDL_KEYUP:
+                case SDL_EVENT_KEY_DOWN:
+                case SDL_EVENT_KEY_UP:
                     return event.key.windowID;
-                case SDL_TEXTINPUT:
+                case SDL_EVENT_TEXT_INPUT:
                     return event.text.windowID;
-                case SDL_TEXTEDITING:
+                case SDL_EVENT_TEXT_EDITING:
                     return event.edit.windowID;
-                case SDL_TEXTEDITING_EXT:
-                    return event.editExt.windowID;
-                case SDL_MOUSEBUTTONDOWN:
-                case SDL_MOUSEBUTTONUP:
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EVENT_MOUSE_BUTTON_UP:
                     return event.button.windowID;
-                case SDL_MOUSEMOTION:
+                case SDL_EVENT_MOUSE_MOTION:
                     return event.motion.windowID;
-                case SDL_MOUSEWHEEL:
+                case SDL_EVENT_MOUSE_WHEEL:
                     return event.wheel.windowID;
-                case SDL_FINGERDOWN:
-                case SDL_FINGERUP:
-                case SDL_FINGERMOTION:
+                case SDL_EVENT_FINGER_DOWN:
+                case SDL_EVENT_FINGER_UP:
+                case SDL_EVENT_FINGER_MOTION:
                     return event.tfinger.windowID;
-                case SDL_WINDOWEVENT:
+                case SDL_EVENT_WINDOW_MOUSE_ENTER:
+                case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
                     return event.window.windowID;
                 default:
                     return 0;
@@ -50,7 +51,7 @@ namespace LuaV2
 
         bool isTrigger(Uint8 axis)
         {
-            return axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
+            return axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
         }
 
         std::optional<InputEvent> classify(const SDL_Event& event)
@@ -61,83 +62,76 @@ namespace LuaV2
             };
             switch (event.type)
             {
-                case SDL_KEYDOWN:
+                case SDL_EVENT_KEY_DOWN:
                     if (event.key.repeat)
                         return make(KeyRepeated, Keyboard);
                     return make(KeyDown, Keyboard, 0, InputBegan, true);
-                case SDL_KEYUP:
+                case SDL_EVENT_KEY_UP:
                     if (!event.key.repeat)
                         return make(KeyUp, Keyboard, 0, InputEnded);
                     return {};
-                case SDL_TEXTINPUT:
+                case SDL_EVENT_TEXT_INPUT:
                     return make(TextInput, Keyboard);
-                case SDL_TEXTEDITING:
-                case SDL_TEXTEDITING_EXT:
+                case SDL_EVENT_TEXT_EDITING:
                     return make(CompositionChanged, Keyboard);
-                case SDL_MOUSEBUTTONDOWN:
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     return make(
                         PointerDown, Pointer, event.button.which, InputBegan, event.button.which != SDL_TOUCH_MOUSEID);
-                case SDL_MOUSEBUTTONUP:
+                case SDL_EVENT_MOUSE_BUTTON_UP:
                     return make(PointerUp, Pointer, event.button.which, InputEnded);
-                case SDL_MOUSEMOTION:
+                case SDL_EVENT_MOUSE_MOTION:
                     return make(PointerMove, Pointer, event.motion.which, InputChanged,
                         event.motion.which != SDL_TOUCH_MOUSEID && (event.motion.xrel != 0 || event.motion.yrel != 0));
-                case SDL_MOUSEWHEEL:
+                case SDL_EVENT_MOUSE_WHEEL:
                     return make(PointerWheel, Pointer, event.wheel.which, InputChanged,
                         event.wheel.which != SDL_TOUCH_MOUSEID
-                            && (event.wheel.preciseX != 0 || event.wheel.preciseY != 0));
-                case SDL_FINGERDOWN:
-                    return make(TouchDown, Touch, event.tfinger.touchId, InputBegan,
-                        event.tfinger.touchId != SDL_MOUSE_TOUCHID);
-                case SDL_FINGERUP:
-                    return make(TouchUp, Touch, event.tfinger.touchId, InputEnded);
-                case SDL_FINGERMOTION:
-                    return make(TouchMove, Touch, event.tfinger.touchId, InputChanged,
-                        event.tfinger.touchId != SDL_MOUSE_TOUCHID);
-                case SDL_CONTROLLERDEVICEADDED:
+                            && (event.wheel.x != 0 || event.wheel.y != 0));
+                case SDL_EVENT_FINGER_DOWN:
+                    return make(TouchDown, Touch, event.tfinger.touchID, InputBegan,
+                        event.tfinger.touchID != SDL_MOUSE_TOUCHID);
+                case SDL_EVENT_FINGER_UP:
+                    return make(TouchUp, Touch, event.tfinger.touchID, InputEnded);
+                case SDL_EVENT_FINGER_MOTION:
+                    return make(TouchMove, Touch, event.tfinger.touchID, InputChanged,
+                        event.tfinger.touchID != SDL_MOUSE_TOUCHID);
+                case SDL_EVENT_GAMEPAD_ADDED:
                 {
-                    const auto id = SDL_JoystickGetDeviceInstanceID(event.cdevice.which);
-                    if (id < 0)
+                    const auto id = event.gdevice.which;
+                    if (id == 0)
                         return {};
                     auto result = make(GamepadConnected, Controller, id);
-                    result.mText = inputNameOr(SDL_GameControllerNameForIndex(event.cdevice.which), "Gamepad");
+                    result.mText = inputNameOr(SDL_GetGamepadNameForID(event.gdevice.which), "Gamepad");
                     return result;
                 }
-                case SDL_CONTROLLERDEVICEREMOVED:
-                    return make(GamepadDisconnected, Controller, event.cdevice.which);
-                case SDL_CONTROLLERDEVICEREMAPPED:
-                    return make(GamepadRemapped, Controller, event.cdevice.which);
-                case SDL_CONTROLLERBUTTONDOWN:
-                    return make(GamepadButtonDown, Controller, event.cbutton.which, InputBegan, true);
-                case SDL_CONTROLLERBUTTONUP:
-                    return make(GamepadButtonUp, Controller, event.cbutton.which, InputEnded);
-                case SDL_CONTROLLERAXISMOTION:
-                    return make(GamepadAxisChanged, Controller, event.caxis.which, InputChanged,
-                        std::abs(controllerAxisValue(event.caxis)) >= 0.2);
-                case SDL_CONTROLLERTOUCHPADDOWN:
-                    return make(GamepadTouchDown, Controller, event.ctouchpad.which, InputBegan, true);
-                case SDL_CONTROLLERTOUCHPADUP:
-                    return make(GamepadTouchUp, Controller, event.ctouchpad.which, InputEnded);
-                case SDL_CONTROLLERTOUCHPADMOTION:
-                    return make(GamepadTouchMove, Controller, event.ctouchpad.which, InputChanged, true);
-                case SDL_CONTROLLERSENSORUPDATE:
-                    return make(GamepadSensorChanged, Controller, event.csensor.which, InputChanged);
-                case SDL_SENSORUPDATE:
+                case SDL_EVENT_GAMEPAD_REMOVED:
+                    return make(GamepadDisconnected, Controller, event.gdevice.which);
+                case SDL_EVENT_GAMEPAD_REMAPPED:
+                    return make(GamepadRemapped, Controller, event.gdevice.which);
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                    return make(GamepadButtonDown, Controller, event.gbutton.which, InputBegan, true);
+                case SDL_EVENT_GAMEPAD_BUTTON_UP:
+                    return make(GamepadButtonUp, Controller, event.gbutton.which, InputEnded);
+                case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                    return make(GamepadAxisChanged, Controller, event.gaxis.which, InputChanged,
+                        std::abs(controllerAxisValue(event.gaxis)) >= 0.2);
+                case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+                    return make(GamepadTouchDown, Controller, event.gtouchpad.which, InputBegan, true);
+                case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+                    return make(GamepadTouchUp, Controller, event.gtouchpad.which, InputEnded);
+                case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+                    return make(GamepadTouchMove, Controller, event.gtouchpad.which, InputChanged, true);
+                case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+                    return make(GamepadSensorChanged, Controller, event.gsensor.which, InputChanged);
+                case SDL_EVENT_SENSOR_UPDATE:
                     return make(SensorChanged, Sensor, event.sensor.which, InputChanged);
-                case SDL_WINDOWEVENT:
-                    switch (event.window.event)
-                    {
-                        case SDL_WINDOWEVENT_ENTER:
-                            return make(PointerEntered, Pointer);
-                        case SDL_WINDOWEVENT_LEAVE:
-                            return make(PointerLeft, Pointer);
-                        case SDL_WINDOWEVENT_FOCUS_GAINED:
-                            return make(FocusGained);
-                        case SDL_WINDOWEVENT_FOCUS_LOST:
-                            return make(FocusLost);
-                        default:
-                            return {};
-                    }
+                case SDL_EVENT_WINDOW_MOUSE_ENTER:
+                    return make(PointerEntered, Pointer);
+                case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                    return make(PointerLeft, Pointer);
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                    return make(FocusGained);
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                    return make(FocusLost);
                 default:
                     return {};
             }
@@ -150,7 +144,7 @@ namespace LuaV2
         return name && *name ? name : fallback;
     }
 
-    double controllerAxisValue(const SDL_ControllerAxisEvent& axis)
+    double controllerAxisValue(const SDL_GamepadAxisEvent& axis)
     {
         if (isTrigger(axis.axis))
             return std::max(0, static_cast<int>(axis.value)) / 32767.0;
@@ -161,29 +155,31 @@ namespace LuaV2
     {
         mWindowId = SDL_GetWindowID(window);
         mFocused = mCaptureFocused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-        SDL_GetMouseState(&mPointerX, &mPointerY);
+        float x = 0, y = 0;
+        SDL_GetMouseState(&x, &y);
+        mPointerX = static_cast<int>(x);
+        mPointerY = static_cast<int>(y);
         mDevices[{ Keyboard, 0 }] = "Keyboard";
         mDevices[{ Pointer, 0 }] = "Mouse";
-        for (int index = 0, count = SDL_NumJoysticks(); index < count; ++index)
+
+        int count = 0;
+        SDL_JoystickID* gamepads = SDL_GetGamepads(&count);
+        for (int i = 0; gamepads && i < count; ++i)
+            mDevices[{ Controller, gamepads[i] }] = inputNameOr(SDL_GetGamepadNameForID(gamepads[i]), "Gamepad");
+        SDL_free(gamepads);
+
+        SDL_TouchID* touches = SDL_GetTouchDevices(&count);
+        for (int i = 0; touches && i < count; ++i)
         {
-            if (!SDL_IsGameController(index))
-                continue;
-            const auto id = SDL_JoystickGetDeviceInstanceID(index);
-            if (id >= 0)
-                mDevices[{ Controller, id }] = inputNameOr(SDL_GameControllerNameForIndex(index), "Gamepad");
+            if (touches[i] != SDL_MOUSE_TOUCHID)
+                mDevices[{ Touch, static_cast<std::int64_t>(touches[i]) }] = inputNameOr(SDL_GetTouchDeviceName(touches[i]), "Touch");
         }
-        for (int index = 0, count = SDL_GetNumTouchDevices(); index < count; ++index)
-        {
-            const auto id = SDL_GetTouchDevice(index);
-            if (id != 0 && id != SDL_MOUSE_TOUCHID)
-                mDevices[{ Touch, id }] = inputNameOr(SDL_GetTouchName(index), "Touch");
-        }
-        for (int index = 0, count = SDL_NumSensors(); index < count; ++index)
-        {
-            const auto id = SDL_SensorGetDeviceInstanceID(index);
-            if (id >= 0)
-                mDevices[{ Sensor, id }] = inputNameOr(SDL_SensorGetDeviceName(index), "Sensor");
-        }
+        SDL_free(touches);
+
+        SDL_SensorID* sensors = SDL_GetSensors(&count);
+        for (int i = 0; sensors && i < count; ++i)
+            mDevices[{ Sensor, sensors[i] }] = inputNameOr(SDL_GetSensorNameForID(sensors[i]), "Sensor");
+        SDL_free(sensors);
     }
 
     const InputEvent* UserInput::observe(const SDL_Event& event, bool consumed)
@@ -201,27 +197,51 @@ namespace LuaV2
             mCaptureFocused = false;
         if (!mCaptureFocused && input->mPhase && (input->mDevice == Controller || input->mDevice == Sensor))
             return nullptr;
-        if (event.type == SDL_TEXTEDITING_EXT)
+        // SDL owns the text pointers only until the next event pump. CLIENT dispatches later.
+        if (event.type == SDL_EVENT_TEXT_INPUT)
         {
-            if (event.editExt.text)
-                input->mText = event.editExt.text;
-            input->mRaw.editExt.text = nullptr;
+            input->mText = inputNameOr(event.text.text, "");
+            input->mRaw.text.text = nullptr;
         }
-        else if (event.type == SDL_CONTROLLERDEVICEREMAPPED)
+        else if (event.type == SDL_EVENT_TEXT_EDITING)
         {
-            if (auto* controller = SDL_GameControllerFromInstanceID(event.cdevice.which))
-                input->mText = inputNameOr(SDL_GameControllerName(controller), "Gamepad");
+            input->mText = inputNameOr(event.edit.text, "");
+            input->mRaw.edit.text = nullptr;
         }
-        else if (event.type == SDL_SENSORUPDATE)
+        else if (event.type == SDL_EVENT_GAMEPAD_REMAPPED)
         {
-            if (auto* sensor = SDL_SensorFromInstanceID(event.sensor.which))
+            if (auto* controller = SDL_GetGamepadFromID(event.gdevice.which))
+                input->mText = inputNameOr(SDL_GetGamepadName(controller), "Gamepad");
+        }
+        else if (event.type == SDL_EVENT_SENSOR_UPDATE)
+        {
+            if (auto* sensor = SDL_GetSensorFromID(event.sensor.which))
             {
-                input->mText = inputNameOr(SDL_SensorGetName(sensor), "Sensor");
-                input->mSensorType = SDL_SensorGetType(sensor);
+                input->mText = inputNameOr(SDL_GetSensorName(sensor), "Sensor");
+                input->mSensorType = SDL_GetSensorType(sensor);
             }
         }
         mEvents.push_back(std::move(*input));
         return &mEvents.back();
+    }
+
+    PreferredInput UserInput::preferredInput() const
+    {
+        if (mLastDevice && mLastDevice->first == Controller)
+            return PreferredInput::Gamepad;
+        if (mLastDevice && mLastDevice->first == Touch)
+            return PreferredInput::Touch;
+        return PreferredInput::KeyboardAndMouse;
+    }
+
+    bool UserInput::gamepadEnabled() const
+    {
+        for (const auto& [key, name] : mDevices)
+        {
+            if (key.first == Controller)
+                return true;
+        }
+        return false;
     }
 
     std::vector<InputEvent> UserInput::takeEvents()
@@ -241,17 +261,17 @@ namespace LuaV2
                 mFocused = false;
                 break;
             case PointerMove:
-                mPointerX = raw.motion.x;
-                mPointerY = raw.motion.y;
+                mPointerX = static_cast<int>(raw.motion.x);
+                mPointerY = static_cast<int>(raw.motion.y);
                 break;
             case PointerDown:
             case PointerUp:
-                mPointerX = raw.button.x;
-                mPointerY = raw.button.y;
+                mPointerX = static_cast<int>(raw.button.x);
+                mPointerY = static_cast<int>(raw.button.y);
                 break;
             case PointerWheel:
-                mPointerX = raw.wheel.mouseX;
-                mPointerY = raw.wheel.mouseY;
+                mPointerX = static_cast<int>(raw.wheel.mouse_x);
+                mPointerY = static_cast<int>(raw.wheel.mouse_y);
                 break;
             default:
                 break;

@@ -31,7 +31,9 @@ declare -rA GROUPED_DEPS=(
     libboost-system-dev libboost-iostreams-dev
 
     libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
-    libsdl2-dev libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev
+    libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev
+    libxkbcommon-dev libwayland-dev libgl-dev libudev-dev libdbus-1-dev
+    libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev
     libunshield-dev libtinyxml-dev libbullet-dev liblz4-dev libpng-dev libjpeg-dev
     librecast-dev libsqlite3-dev ca-certificates libicu-dev
     libyaml-cpp-dev libqt6svg6 libqt6svg6-dev libfreetype6-dev
@@ -43,7 +45,7 @@ declare -rA GROUPED_DEPS=(
 
   # Pre-requisites for building MyGUI and OSG for static linking.
   #
-  # * MyGUI and OSG: libsdl2-dev liblz4-dev libfreetype6-dev
+  # * MyGUI and OSG: liblz4-dev libfreetype6-dev
   # * OSG: libgl-dev
   #
   #   Plugins:
@@ -52,7 +54,7 @@ declare -rA GROUPED_DEPS=(
   #   * PNG: libpng-dev
   [openmw-deps-static]="
     libcollada-dom-dev libfreetype6-dev libjpeg-dev libpng-dev
-    libsdl2-dev libboost-system-dev libboost-filesystem-dev libgl-dev
+    libboost-system-dev libboost-filesystem-dev libgl-dev
   "
 
   [openmw-coverage]="pipx"
@@ -84,7 +86,6 @@ declare -rA GROUPED_DEPS=(
     libpng16-16
     libqt6opengl6
     librecast1
-    libsdl2-2.0-0
     libsqlite3-0
     libswresample4
     libswscale7

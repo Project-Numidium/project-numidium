@@ -434,6 +434,7 @@ namespace MWGui
 
         std::unique_ptr<MyGUIPlatform::Platform> mGuiPlatform;
         osgViewer::Viewer* mViewer;
+        SDL_Window* mSDLWindow;
         /// Runs one frame outside Engine::go(), for loops that block it; renders only if render is true
         std::function<void(bool render)> mStepFrame;
 

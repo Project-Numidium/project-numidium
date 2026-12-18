@@ -13,29 +13,29 @@ namespace LuaUtil
         constexpr char touchEventType[] = "OpenMW.Input.TouchpadEvent";
     }
 
-    void pushKeyEvent(lua_State* lua, const SDL_Keysym& event)
+    void pushKeyEvent(lua_State* lua, const SDL_KeyboardEvent& event)
     {
         using namespace LuaUtil::Binding;
         if (luaL_newmetatable(lua, keyEventType))
         {
             setFunction<+[](lua_State* state) -> int {
-                const auto& key = *static_cast<const SDL_Keysym*>(luaL_checkudata(state, 1, keyEventType));
+                const auto& key = *static_cast<const SDL_KeyboardEvent*>(luaL_checkudata(state, 1, keyEventType));
                 const auto name = checkString(state, 2);
                 if (name == "symbol")
                 {
-                    const char symbol = static_cast<char>(key.sym);
-                    lua_pushlstring(state, &symbol, key.sym > 0 && key.sym <= 255 ? 1 : 0);
+                    const char symbol = static_cast<char>(key.key);
+                    lua_pushlstring(state, &symbol, key.key > 0 && key.key <= 255 ? 1 : 0);
                 }
                 else if (name == "code")
                     lua_pushinteger(state, key.scancode);
                 else if (name == "withShift")
-                    lua_pushboolean(state, (key.mod & KMOD_SHIFT) != 0);
+                    lua_pushboolean(state, (key.mod & SDL_KMOD_SHIFT) != 0);
                 else if (name == "withCtrl")
-                    lua_pushboolean(state, (key.mod & KMOD_CTRL) != 0);
+                    lua_pushboolean(state, (key.mod & SDL_KMOD_CTRL) != 0);
                 else if (name == "withAlt")
-                    lua_pushboolean(state, (key.mod & KMOD_ALT) != 0);
+                    lua_pushboolean(state, (key.mod & SDL_KMOD_ALT) != 0);
                 else if (name == "withSuper")
-                    lua_pushboolean(state, (key.mod & KMOD_GUI) != 0);
+                    lua_pushboolean(state, (key.mod & SDL_KMOD_GUI) != 0);
                 else
                     lua_pushnil(state);
                 return 1;

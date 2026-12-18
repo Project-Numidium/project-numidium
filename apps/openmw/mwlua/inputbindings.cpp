@@ -4,9 +4,9 @@
 
 #include <glm/vec2.hpp>
 
-#include <SDL_events.h>
-#include <SDL_gamecontroller.h>
-#include <SDL_mouse.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
 
 #include <components/lua/inputactions.hpp>
 #include <components/lua/luastate.hpp>
@@ -221,15 +221,15 @@ namespace MWLua
             else
                 return false;
         });
-        Native::bind(lua, "isShiftPressed", []() -> bool { return SDL_GetModState() & KMOD_SHIFT; });
-        Native::bind(lua, "isCtrlPressed", []() -> bool { return SDL_GetModState() & KMOD_CTRL; });
-        Native::bind(lua, "isAltPressed", []() -> bool { return SDL_GetModState() & KMOD_ALT; });
-        Native::bind(lua, "isSuperPressed", []() -> bool { return SDL_GetModState() & KMOD_GUI; });
+        Native::bind(lua, "isShiftPressed", []() -> bool { return SDL_GetModState() & SDL_KMOD_SHIFT; });
+        Native::bind(lua, "isCtrlPressed", []() -> bool { return SDL_GetModState() & SDL_KMOD_CTRL; });
+        Native::bind(lua, "isAltPressed", []() -> bool { return SDL_GetModState() & SDL_KMOD_ALT; });
+        Native::bind(lua, "isSuperPressed", []() -> bool { return SDL_GetModState() & SDL_KMOD_GUI; });
         Native::bind(lua, "isControllerButtonPressed", [input](int button) {
-            return input->isControllerButtonPressed(static_cast<SDL_GameControllerButton>(button));
+            return input->isControllerButtonPressed(static_cast<SDL_GamepadButton>(button));
         });
         Native::bind(lua, "isMouseButtonPressed",
-            [](int button) -> bool { return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(button); });
+            [](int button) -> bool { return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button); });
         Native::bind(lua, "_isGamepadCursorActive", [input]() -> bool { return input->isGamepadGuiCursorEnabled(); });
         Native::bind(lua, "_isControllerMenusEnabled", []() -> bool { return Settings::gui().mControllerMenus; });
         Native::bind(lua, "_setGamepadCursorActive", [input](bool v) {
@@ -239,10 +239,10 @@ namespace MWLua
         Native::bind(lua, "getMouseMoveX", [input]() { return input->getMouseMoveX(); });
         Native::bind(lua, "getMouseMoveY", [input]() { return input->getMouseMoveY(); });
         Native::bind(lua, "getAxisValue", [input](int axis) {
-            if (axis < SDL_CONTROLLER_AXIS_MAX)
-                return input->getControllerAxisValue(static_cast<SDL_GameControllerAxis>(axis));
+            if (axis < SDL_GAMEPAD_AXIS_COUNT)
+                return input->getControllerAxisValue(static_cast<SDL_GamepadAxis>(axis));
             else
-                return input->getActionValue(axis - SDL_CONTROLLER_AXIS_MAX) * 2 - 1;
+                return input->getActionValue(axis - SDL_GAMEPAD_AXIS_COUNT) * 2 - 1;
         });
 
         // input.CONTROL_SWITCH is deprecated, remove after releasing 0.49
@@ -326,46 +326,46 @@ namespace MWLua
 
         Native::constants(lua, "CONTROLLER_BUTTON",
             {
-                { "A", static_cast<int>(SDL_CONTROLLER_BUTTON_A) },
-                { "B", static_cast<int>(SDL_CONTROLLER_BUTTON_B) },
-                { "X", static_cast<int>(SDL_CONTROLLER_BUTTON_X) },
-                { "Y", static_cast<int>(SDL_CONTROLLER_BUTTON_Y) },
-                { "Back", static_cast<int>(SDL_CONTROLLER_BUTTON_BACK) },
-                { "Guide", static_cast<int>(SDL_CONTROLLER_BUTTON_GUIDE) },
-                { "Start", static_cast<int>(SDL_CONTROLLER_BUTTON_START) },
-                { "LeftStick", static_cast<int>(SDL_CONTROLLER_BUTTON_LEFTSTICK) },
-                { "RightStick", static_cast<int>(SDL_CONTROLLER_BUTTON_RIGHTSTICK) },
-                { "LeftShoulder", static_cast<int>(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) },
-                { "RightShoulder", static_cast<int>(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) },
-                { "DPadUp", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_UP) },
-                { "DPadDown", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_DOWN) },
-                { "DPadLeft", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_LEFT) },
-                { "DPadRight", static_cast<int>(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) },
-                { "Misc1", static_cast<int>(SDL_CONTROLLER_BUTTON_MISC1) },
-                { "Paddle1", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE1) },
-                { "Paddle2", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE2) },
-                { "Paddle3", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE3) },
-                { "Paddle4", static_cast<int>(SDL_CONTROLLER_BUTTON_PADDLE4) },
-                { "Touchpad", static_cast<int>(SDL_CONTROLLER_BUTTON_TOUCHPAD) },
-                { "Max", static_cast<int>(SDL_CONTROLLER_BUTTON_MAX) },
+                { "A", static_cast<int>(SDL_GAMEPAD_BUTTON_SOUTH) },
+                { "B", static_cast<int>(SDL_GAMEPAD_BUTTON_EAST) },
+                { "X", static_cast<int>(SDL_GAMEPAD_BUTTON_WEST) },
+                { "Y", static_cast<int>(SDL_GAMEPAD_BUTTON_NORTH) },
+                { "Back", static_cast<int>(SDL_GAMEPAD_BUTTON_BACK) },
+                { "Guide", static_cast<int>(SDL_GAMEPAD_BUTTON_GUIDE) },
+                { "Start", static_cast<int>(SDL_GAMEPAD_BUTTON_START) },
+                { "LeftStick", static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_STICK) },
+                { "RightStick", static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_STICK) },
+                { "LeftShoulder", static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) },
+                { "RightShoulder", static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) },
+                { "DPadUp", static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_UP) },
+                { "DPadDown", static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_DOWN) },
+                { "DPadLeft", static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_LEFT) },
+                { "DPadRight", static_cast<int>(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) },
+                { "Misc1", static_cast<int>(SDL_GAMEPAD_BUTTON_MISC1) },
+                { "Paddle1", static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1) },
+                { "Paddle2", static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_PADDLE1) },
+                { "Paddle3", static_cast<int>(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2) },
+                { "Paddle4", static_cast<int>(SDL_GAMEPAD_BUTTON_LEFT_PADDLE2) },
+                { "Touchpad", static_cast<int>(SDL_GAMEPAD_BUTTON_TOUCHPAD) },
+                { "Max", static_cast<int>(SDL_GAMEPAD_BUTTON_COUNT) },
             });
 
         Native::constants(lua, "CONTROLLER_AXIS",
             {
-                { "LeftX", static_cast<int>(SDL_CONTROLLER_AXIS_LEFTX) },
-                { "LeftY", static_cast<int>(SDL_CONTROLLER_AXIS_LEFTY) },
-                { "RightX", static_cast<int>(SDL_CONTROLLER_AXIS_RIGHTX) },
-                { "RightY", static_cast<int>(SDL_CONTROLLER_AXIS_RIGHTY) },
-                { "TriggerLeft", static_cast<int>(SDL_CONTROLLER_AXIS_TRIGGERLEFT) },
-                { "TriggerRight", static_cast<int>(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) },
+                { "LeftX", static_cast<int>(SDL_GAMEPAD_AXIS_LEFTX) },
+                { "LeftY", static_cast<int>(SDL_GAMEPAD_AXIS_LEFTY) },
+                { "RightX", static_cast<int>(SDL_GAMEPAD_AXIS_RIGHTX) },
+                { "RightY", static_cast<int>(SDL_GAMEPAD_AXIS_RIGHTY) },
+                { "TriggerLeft", static_cast<int>(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) },
+                { "TriggerRight", static_cast<int>(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) },
 
-                { "LookUpDown", static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_LookUpDown) },
+                { "LookUpDown", static_cast<int>(SDL_GAMEPAD_AXIS_COUNT) + static_cast<int>(MWInput::A_LookUpDown) },
                 { "LookLeftRight",
-                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_LookLeftRight) },
+                    static_cast<int>(SDL_GAMEPAD_AXIS_COUNT) + static_cast<int>(MWInput::A_LookLeftRight) },
                 { "MoveForwardBackward",
-                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_MoveForwardBackward) },
+                    static_cast<int>(SDL_GAMEPAD_AXIS_COUNT) + static_cast<int>(MWInput::A_MoveForwardBackward) },
                 { "MoveLeftRight",
-                    static_cast<int>(SDL_CONTROLLER_AXIS_MAX) + static_cast<int>(MWInput::A_MoveLeftRight) },
+                    static_cast<int>(SDL_GAMEPAD_AXIS_COUNT) + static_cast<int>(MWInput::A_MoveLeftRight) },
             });
 
         Native::constants(lua, "KEY",

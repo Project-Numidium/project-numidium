@@ -1,4 +1,7 @@
 export type UserInputService = {
+    read PreferredInput: PreferredInput,
+    read GamepadEnabled: boolean,
+    PreferredInputChanged: Signal<PreferredInput>,
     GetConnectedDevices: (self: UserInputService) -> { InputDeviceInfo },
     GetLastInputDevice: (self: UserInputService) -> (InputDevice?, string?),
     GetPointerPosition: (self: UserInputService) -> (number, number),

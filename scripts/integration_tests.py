@@ -136,6 +136,7 @@ def write_generated_config(
             "[Video]\n"
             f"resolution x = {width}\n"
             f"resolution y = {height}\n"
+            "window maximized = false\n"
             "framerate limit = 60\n"
             "[Game]\n"
             "smooth animation transitions = true\n"

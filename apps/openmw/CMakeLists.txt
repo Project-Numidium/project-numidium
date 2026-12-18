@@ -216,7 +216,7 @@ target_link_libraries(openmw-lib
     OpenAL::OpenAL
     ${FFmpeg_LIBRARIES}
     ${MyGUI_LIBRARIES}
-    SDL2::SDL2
+    SDL3::SDL3
     ${RecastNavigation_LIBRARIES}
     osg-ffmpeg-videoplayer
     oics
@@ -254,10 +254,6 @@ endif (ANDROID)
 
 if (USE_SYSTEM_TINYXML)
     target_link_libraries(openmw-lib ${TinyXML_LIBRARIES})
-endif()
-
-if (NOT UNIX)
-    target_link_libraries(openmw-lib ${SDL2MAIN_LIBRARY})
 endif()
 
 if(APPLE AND BUILD_OPENMW)

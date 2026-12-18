@@ -8,15 +8,15 @@
 #include <utility>
 #include <vector>
 
-#include <SDL_events.h>
-#include <SDL_sensor.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_sensor.h>
 
 #include "../../enums/inputdevice.hpp"
 
 namespace LuaV2
 {
     const char* inputNameOr(const char* name, const char* fallback);
-    double controllerAxisValue(const SDL_ControllerAxisEvent& axis);
+    double controllerAxisValue(const SDL_GamepadAxisEvent& axis);
 
     enum class InputSignal
     {
@@ -51,6 +51,7 @@ namespace LuaV2
         FocusGained,
         FocusLost,
         LastInputDeviceChanged,
+        PreferredInputChanged,
         Count
     };
 
@@ -86,6 +87,8 @@ namespace LuaV2
         const std::map<DeviceKey, std::string>& devices() const { return mDevices; }
         const std::optional<DeviceKey>& lastDevice() const { return mLastDevice; }
         std::pair<int, int> pointerPosition() const { return { mPointerX, mPointerY }; }
+        PreferredInput preferredInput() const;
+        bool gamepadEnabled() const;
         bool isFocused() const { return mFocused; }
 
     private:

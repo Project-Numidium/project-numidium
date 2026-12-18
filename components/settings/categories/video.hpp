@@ -26,6 +26,11 @@ namespace Settings
         SettingValue<int> mScreen{ mIndex, "Video", "screen", makeMaxSanitizerInt(0) };
         SettingValue<bool> mMinimizeOnFocusLoss{ mIndex, "Video", "minimize on focus loss" };
         SettingValue<bool> mWindowBorder{ mIndex, "Video", "window border" };
+        SettingValue<bool> mWindowMaximized{ mIndex, "Video", "window maximized" };
+        SettingValue<int> mWindowX{ mIndex, "Video", "window x" };
+        SettingValue<int> mWindowY{ mIndex, "Video", "window y" };
+        SettingValue<int> mWindowWidth{ mIndex, "Video", "window width" };
+        SettingValue<int> mWindowHeight{ mIndex, "Video", "window height" };
         SettingValue<int> mAntialiasing{ mIndex, "Video", "antialiasing", makeMaxSanitizerInt(0) };
         SettingValue<SDLUtil::VSyncMode> mVsyncMode{ mIndex, "Video", "vsync mode" };
         SettingValue<float> mFramerateLimit{ mIndex, "Video", "framerate limit", makeMaxSanitizerFloat(0) };

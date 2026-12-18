@@ -21,8 +21,8 @@
 // For BT_NO_PROFILE
 #include <LinearMath/btQuickprof.h>
 
-#include <SDL_clipboard.h>
-#include <SDL_keyboard.h>
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_keyboard.h>
 
 #include <components/debug/debuglog.hpp>
 
@@ -162,6 +162,7 @@ namespace MWGui
         , mResourceSystem(resourceSystem)
         , mWorkQueue(workQueue)
         , mViewer(viewer)
+        , mSDLWindow(window)
         , mStepFrame(std::move(stepFrame))
         , mConsoleOnlyScripts(consoleOnlyScripts)
         , mCurrentModals()
@@ -209,12 +210,7 @@ namespace MWGui
         , mWindowVisible(true)
         , mCfgMgr(cfgMgr)
     {
-        int w, h;
-        SDL_GetWindowSize(window, &w, &h);
-        int dw, dh;
-        SDL_GL_GetDrawableSize(window, &dw, &dh);
-
-        mScalingFactor = Settings::gui().mScalingFactor * (dw / w);
+        mScalingFactor = Settings::gui().mScalingFactor * SDL_GetWindowPixelDensity(window);
         constexpr VFS::Path::NormalizedView resourcePath("mygui");
         mGuiPlatform = std::make_unique<MyGUIPlatform::Platform>(viewer, guiRoot, resourceSystem->getImageManager(),
             resourceSystem->getVFS(), mScalingFactor, resourcePath, logpath / "MyGUI.log");
@@ -1922,19 +1918,10 @@ namespace MWGui
                 capturesInput = widget->castType<MyGUI::EditBox>(false);
         }
 
-        // The SDL_IsTextInputActive() check helps to avoid duplicate calls in SDL2.
-        // This may no longer be required when switching to SDL3 where the function
-        // has also been renamed to SDL_TextInputActive() and returns bool instead
-        // of SDL_bool.
-
-        const bool inputActive = SDL_IsTextInputActive() == SDL_TRUE;
-        if (capturesInput == inputActive)
-            return;
-
         if (capturesInput)
-            SDL_StartTextInput();
+            SDL_StartTextInput(mSDLWindow);
         else
-            SDL_StopTextInput();
+            SDL_StopTextInput(mSDLWindow);
     }
 
     void WindowManager::setEnemy(const MWWorld::Ptr& enemy)

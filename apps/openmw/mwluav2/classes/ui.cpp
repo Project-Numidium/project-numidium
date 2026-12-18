@@ -178,7 +178,7 @@ namespace LuaV2
                 case TouchDown:
                 case TouchUp:
                 case TouchMove:
-                    if (event.mRaw.tfinger.touchId != SDL_MOUSE_TOUCHID)
+                    if (event.mRaw.tfinger.touchID != SDL_MOUSE_TOUCHID)
                         touch(event);
                     return;
                 default:
@@ -341,7 +341,7 @@ namespace LuaV2
             mHovered = std::move(next);
         }
 
-        void cancelCaptures(Uint32 timestamp, bool all)
+        void cancelCaptures(Uint64 timestamp, bool all)
         {
             const auto cancel = [&](auto& captures) {
                 for (auto& [key, capture] : captures)
@@ -420,7 +420,7 @@ namespace LuaV2
                             break;
                         }
                         const float scroll
-                            = raw.wheel.preciseY * (raw.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f);
+                            = raw.wheel.y * (raw.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f);
                         if (scroll != 0)
                             target->queueInput(
                                 scroll > 0 ? WidgetSignal::PointerWheelForward : WidgetSignal::PointerWheelBackward,
@@ -435,7 +435,7 @@ namespace LuaV2
         void touch(const InputEvent& event)
         {
             const auto& finger = event.mRaw.tfinger;
-            const auto key = std::pair{ finger.touchId, finger.fingerId };
+            const auto key = std::pair{ finger.touchID, finger.fingerID };
             const auto size = MyGUI::RenderManager::getInstance().getViewSize();
             const MyGUI::FloatPoint point(finger.x * size.width, finger.y * size.height);
             cancelCaptures(event.mRaw.common.timestamp, false);
@@ -464,7 +464,7 @@ namespace LuaV2
                 else
                 {
                     queue(*node, WidgetSignal::TouchUp, event, point);
-                    if (tap && finger.timestamp - press.mPress.mRaw.tfinger.timestamp <= 350
+                    if (tap && finger.timestamp - press.mPress.mRaw.tfinger.timestamp <= SDL_MS_TO_NS(350)
                         && hit(point) == node.get())
                         node->queueInput(WidgetSignal::TouchTap, event, point);
                 }
@@ -499,19 +499,19 @@ namespace LuaV2
         auto& bindings = *MWBase::Environment::get().getInputManager();
         const bool capturing = bindings.isRebinding();
         bool capturedKey = false;
-        if (event.type == SDL_KEYDOWN)
+        if (event.type == SDL_EVENT_KEY_DOWN)
         {
             if (capturing)
-                mRebindKeys.insert(event.key.keysym.scancode);
+                mRebindKeys.insert(event.key.scancode);
             else if (!event.key.repeat)
-                mRebindKeys.erase(event.key.keysym.scancode);
-            capturedKey = mRebindKeys.contains(event.key.keysym.scancode);
+                mRebindKeys.erase(event.key.scancode);
+            capturedKey = mRebindKeys.contains(event.key.scancode);
             mSuppressRebindText = capturedKey;
         }
-        else if (event.type == SDL_KEYUP)
-            capturedKey = mRebindKeys.erase(event.key.keysym.scancode) != 0;
+        else if (event.type == SDL_EVENT_KEY_UP)
+            capturedKey = mRebindKeys.erase(event.key.scancode) != 0;
         const bool capturedText = mSuppressRebindText
-            && (event.type == SDL_TEXTINPUT || event.type == SDL_TEXTEDITING || event.type == SDL_TEXTEDITING_EXT);
+            && (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING);
         const auto* input = mUserInput->observe(event, capturedKey || capturedText || capturing);
         if (!input)
             return;

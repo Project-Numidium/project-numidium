@@ -5,9 +5,9 @@
 
 #include <array>
 
-#include <SDL_gamecontroller.h>
-#include <SDL_mouse.h>
-#include <SDL_touch.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_touch.h>
 
 namespace LuaV2
 {
@@ -48,10 +48,12 @@ namespace LuaV2
             "FocusGained",
             "FocusLost",
             "LastInputDeviceChanged",
+            "PreferredInputChanged",
         };
 
         static_assert(inputSignalNames.size() == static_cast<std::size_t>(InputSignal::Count));
 
+        int getProperty(lua_State* lua);
         int getConnectedDevices(lua_State* lua);
         int getLastInputDevice(lua_State* lua);
         int getPointerPosition(lua_State* lua);
@@ -78,6 +80,12 @@ namespace LuaV2
         setFunction<getPointerPosition>(lua, "GetPointerPosition", 1);
         lua_pushlightuserdata(lua, &input);
         setFunction<isWindowFocused>(lua, "IsWindowFocused", 1);
+
+        lua_newtable(lua);
+        lua_pushlightuserdata(lua, &input);
+        setFunction<getProperty>(lua, "__index", 1);
+        lua_setreadonly(lua, -1, true);
+        lua_setmetatable(lua, -2);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "UserInputService");
     }
@@ -135,6 +143,31 @@ namespace LuaV2
             setNumber(lua, "DeltaY", y);
         }
 
+        const char* gamepadLabel(SDL_GamepadButtonLabel label)
+        {
+            switch (label)
+            {
+                case SDL_GAMEPAD_BUTTON_LABEL_A:
+                    return "A";
+                case SDL_GAMEPAD_BUTTON_LABEL_B:
+                    return "B";
+                case SDL_GAMEPAD_BUTTON_LABEL_X:
+                    return "X";
+                case SDL_GAMEPAD_BUTTON_LABEL_Y:
+                    return "Y";
+                case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+                    return "Cross";
+                case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+                    return "Circle";
+                case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+                    return "Square";
+                case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+                    return "Triangle";
+                default:
+                    return nullptr;
+            }
+        }
+
         void setButton(lua_State* lua, Uint8 button, const char* name)
         {
             setNumber(lua, "Button", button);
@@ -172,6 +205,19 @@ namespace LuaV2
             return *static_cast<const UserInput*>(lua_touserdata(lua, lua_upvalueindex(1)));
         }
 
+        int getProperty(lua_State* lua)
+        {
+            const auto& input = getInput(lua);
+            const char* key = lua_tostring(lua, 2);
+            if (key && std::string_view(key) == "PreferredInput")
+                pushPreferredInput(lua, input.preferredInput());
+            else if (key && std::string_view(key) == "GamepadEnabled")
+                lua_pushboolean(lua, input.gamepadEnabled());
+            else
+                lua_pushnil(lua);
+            return 1;
+        }
+
         int getConnectedDevices(lua_State* lua)
         {
             const auto& devices = getInput(lua).devices();
@@ -184,6 +230,11 @@ namespace LuaV2
                 lua_setfield(lua, -2, "Type");
                 setString(lua, "Id", std::to_string(key.second));
                 setString(lua, "Name", name);
+                if (key.first == InputDevice::Controller)
+                {
+                    const auto type = SDL_GetGamepadTypeForID(static_cast<SDL_JoystickID>(key.second));
+                    setString(lua, "GamepadType", inputNameOr(SDL_GetGamepadStringForType(type), "unknown"));
+                }
                 lua_setreadonly(lua, -1, true);
                 lua_rawseti(lua, -2, ++index);
             }
@@ -238,7 +289,7 @@ namespace LuaV2
         const auto& raw = event.mRaw;
         lua_createtable(lua, 0, 12);
         setString(lua, "Kind", kind.empty() ? inputSignalNames[static_cast<std::size_t>(event.mSignal)] : kind);
-        setNumber(lua, "Timestamp", raw.common.timestamp / 1000.0);
+        setNumber(lua, "Timestamp", raw.common.timestamp / 1.0e9);
         if (event.mDevice)
         {
             pushInputDevice(lua, *event.mDevice);
@@ -247,92 +298,94 @@ namespace LuaV2
         }
         switch (raw.type)
         {
-            case SDL_KEYDOWN:
-            case SDL_KEYUP:
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
             {
-                const auto& key = raw.key.keysym;
+                const auto& key = raw.key;
                 setNumber(lua, "ScanCode", key.scancode);
-                setNumber(lua, "KeyCode", key.sym);
+                setNumber(lua, "KeyCode", key.key);
                 setString(lua, "ScanCodeName", inputNameOr(SDL_GetScancodeName(key.scancode), "Unknown"));
-                setString(lua, "KeyName", inputNameOr(SDL_GetKeyName(key.sym), "Unknown"));
+                setString(lua, "KeyName", inputNameOr(SDL_GetKeyName(key.key), "Unknown"));
                 setBool(lua, "IsRepeat", raw.key.repeat != 0);
-                setBool(lua, "Shift", (key.mod & KMOD_SHIFT) != 0);
-                setBool(lua, "Control", (key.mod & KMOD_CTRL) != 0);
-                setBool(lua, "Alt", (key.mod & KMOD_ALT) != 0);
-                setBool(lua, "Super", (key.mod & KMOD_GUI) != 0);
+                setBool(lua, "Shift", (key.mod & SDL_KMOD_SHIFT) != 0);
+                setBool(lua, "Control", (key.mod & SDL_KMOD_CTRL) != 0);
+                setBool(lua, "Alt", (key.mod & SDL_KMOD_ALT) != 0);
+                setBool(lua, "Super", (key.mod & SDL_KMOD_GUI) != 0);
                 break;
             }
-            case SDL_TEXTINPUT:
-                setString(lua, "Text", raw.text.text);
+            case SDL_EVENT_TEXT_INPUT:
+                setString(lua, "Text", event.mText);
                 break;
-            case SDL_TEXTEDITING:
-                setString(lua, "Text", raw.edit.text);
+            case SDL_EVENT_TEXT_EDITING:
+                setString(lua, "Text", event.mText);
                 setNumber(lua, "Start", raw.edit.start);
                 setNumber(lua, "Length", raw.edit.length);
                 break;
-            case SDL_TEXTEDITING_EXT:
-                setString(lua, "Text", event.mText);
-                setNumber(lua, "Start", raw.editExt.start);
-                setNumber(lua, "Length", raw.editExt.length);
-                break;
-            case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
                 setPosition(lua, raw.button.x, raw.button.y);
                 setButton(lua, raw.button.button, pointerButtonName(raw.button.button));
                 setNumber(lua, "Clicks", raw.button.clicks);
                 setBool(lua, "Emulated", raw.button.which == SDL_TOUCH_MOUSEID);
                 break;
-            case SDL_MOUSEMOTION:
+            case SDL_EVENT_MOUSE_MOTION:
                 setPosition(lua, raw.motion.x, raw.motion.y);
                 setDelta(lua, raw.motion.xrel, raw.motion.yrel);
                 setBool(lua, "Emulated", raw.motion.which == SDL_TOUCH_MOUSEID);
                 break;
-            case SDL_MOUSEWHEEL:
+            case SDL_EVENT_MOUSE_WHEEL:
             {
                 const float direction = raw.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f;
-                setPosition(lua, raw.wheel.mouseX, raw.wheel.mouseY);
-                setDelta(lua, raw.wheel.preciseX * direction, raw.wheel.preciseY * direction);
+                setPosition(lua, raw.wheel.mouse_x, raw.wheel.mouse_y);
+                setDelta(lua, raw.wheel.x * direction, raw.wheel.y * direction);
                 setBool(lua, "Emulated", raw.wheel.which == SDL_TOUCH_MOUSEID);
                 break;
             }
-            case SDL_FINGERDOWN:
-            case SDL_FINGERUP:
-            case SDL_FINGERMOTION:
-                setString(lua, "FingerId", std::to_string(raw.tfinger.fingerId));
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_UP:
+            case SDL_EVENT_FINGER_MOTION:
+                setString(lua, "FingerId", std::to_string(raw.tfinger.fingerID));
                 setPosition(lua, raw.tfinger.x, raw.tfinger.y);
                 setDelta(lua, raw.tfinger.dx, raw.tfinger.dy);
                 setNumber(lua, "Pressure", raw.tfinger.pressure);
-                setBool(lua, "Emulated", raw.tfinger.touchId == SDL_MOUSE_TOUCHID);
+                setBool(lua, "Emulated", raw.tfinger.touchID == SDL_MOUSE_TOUCHID);
                 break;
-            case SDL_CONTROLLERDEVICEADDED:
-            case SDL_CONTROLLERDEVICEREMOVED:
-            case SDL_CONTROLLERDEVICEREMAPPED:
+            case SDL_EVENT_GAMEPAD_ADDED:
+            case SDL_EVENT_GAMEPAD_REMOVED:
+            case SDL_EVENT_GAMEPAD_REMAPPED:
                 setString(lua, "Name", event.mText);
                 break;
-            case SDL_CONTROLLERBUTTONDOWN:
-            case SDL_CONTROLLERBUTTONUP:
-                setButton(lua, raw.cbutton.button,
-                    SDL_GameControllerGetStringForButton(static_cast<SDL_GameControllerButton>(raw.cbutton.button)));
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            {
+                const auto button = static_cast<SDL_GamepadButton>(raw.gbutton.button);
+                setButton(lua, raw.gbutton.button, SDL_GetGamepadStringForButton(button));
+                if (auto* pad = SDL_GetGamepadFromID(raw.gbutton.which))
+                {
+                    if (const char* label = gamepadLabel(SDL_GetGamepadButtonLabel(pad, button)))
+                        setString(lua, "ButtonLabel", label);
+                }
                 break;
-            case SDL_CONTROLLERAXISMOTION:
-                setNumber(lua, "Axis", raw.caxis.axis);
+            }
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                setNumber(lua, "Axis", raw.gaxis.axis);
                 setString(lua, "AxisName",
-                    inputNameOr(SDL_GameControllerGetStringForAxis(static_cast<SDL_GameControllerAxis>(raw.caxis.axis)),
+                    inputNameOr(SDL_GetGamepadStringForAxis(static_cast<SDL_GamepadAxis>(raw.gaxis.axis)),
                         "Unknown"));
-                setNumber(lua, "Value", controllerAxisValue(raw.caxis));
+                setNumber(lua, "Value", controllerAxisValue(raw.gaxis));
                 break;
-            case SDL_CONTROLLERTOUCHPADDOWN:
-            case SDL_CONTROLLERTOUCHPADUP:
-            case SDL_CONTROLLERTOUCHPADMOTION:
-                setNumber(lua, "Touchpad", raw.ctouchpad.touchpad);
-                setNumber(lua, "FingerId", raw.ctouchpad.finger);
-                setPosition(lua, raw.ctouchpad.x, raw.ctouchpad.y);
-                setNumber(lua, "Pressure", raw.ctouchpad.pressure);
+            case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+            case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+            case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+                setNumber(lua, "Touchpad", raw.gtouchpad.touchpad);
+                setNumber(lua, "FingerId", raw.gtouchpad.finger);
+                setPosition(lua, raw.gtouchpad.x, raw.gtouchpad.y);
+                setNumber(lua, "Pressure", raw.gtouchpad.pressure);
                 break;
-            case SDL_CONTROLLERSENSORUPDATE:
-                setSensor(lua, raw.csensor.sensor, raw.csensor.data);
+            case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+                setSensor(lua, raw.gsensor.sensor, raw.gsensor.data);
                 break;
-            case SDL_SENSORUPDATE:
+            case SDL_EVENT_SENSOR_UPDATE:
                 setSensor(lua, event.mSensorType, raw.sensor.data);
                 break;
             default:

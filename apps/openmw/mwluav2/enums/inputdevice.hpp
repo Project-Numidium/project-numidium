@@ -3,6 +3,13 @@
 
 namespace LuaV2
 {
+    enum class PreferredInput
+    {
+        KeyboardAndMouse,
+        Gamepad,
+        Touch
+    };
+
     enum class InputDevice
     {
         Keyboard,

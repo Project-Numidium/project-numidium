@@ -6,7 +6,7 @@
 #include <components/lua/inputevent.hpp>
 #include <components/lua/sharedvalues.hpp>
 
-#include <SDL_events.h>
+#include <SDL3/SDL_events.h>
 #include <components/sdlutil/sdlmappings.hpp>
 #include <ranges>
 
@@ -198,9 +198,9 @@ namespace LuaUi
 
     void WidgetExtension::pushKeyEvent(lua_State* lua, MyGUI::KeyCode code) const
     {
-        auto keySym = SDL_Keysym();
-        keySym.sym = SDLUtil::myGuiKeyToSdl(code);
-        keySym.scancode = SDL_GetScancodeFromKey(keySym.sym);
+        auto keySym = SDL_KeyboardEvent();
+        keySym.key = SDLUtil::myGuiKeyToSdl(code);
+        keySym.scancode = SDL_GetScancodeFromKey(keySym.key, nullptr);
         keySym.mod = static_cast<Uint16>(SDL_GetModState());
         LuaUtil::pushKeyEvent(lua, keySym);
     }

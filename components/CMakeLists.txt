@@ -375,6 +375,7 @@ add_component_dir (fontloader
     )
 
 add_component_dir (sdlutil
+    display
     events
     gl4esinit
     imagetosurface
@@ -607,6 +608,9 @@ if (OPENMW_USE_SYSTEM_SQLITE3)
 endif()
 
 add_library(components STATIC ${COMPONENT_FILES})
+if(TARGET openmw-sdl-runtime)
+    add_dependencies(components openmw-sdl-runtime)
+endif()
 
 if (ANDROID)
     set_property(TARGET components PROPERTY POSITION_INDEPENDENT_CODE ON)
@@ -639,7 +643,7 @@ target_link_libraries(components
     Boost::program_options
     Boost::iostreams
 
-    SDL2::SDL2
+    SDL3::SDL3
     ${OPENGL_gl_LIBRARY}
     ${MyGUI_LIBRARIES}
     Luau.VM

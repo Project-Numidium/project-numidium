@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <functional>
 
-#include <SDL_video.h>
+#include <components/sdlutil/display.hpp>
 
 #include <components/lua/binding.hpp>
 #include <components/settings/values.hpp>
@@ -34,12 +34,13 @@ namespace LuaV2
     std::vector<Resolution> getDisplayModes()
     {
         const int display = Settings::video().mScreen;
-        const int count = SDL_GetNumDisplayModes(display);
+        int count = 0;
+        auto modes = SDLUtil::displayModes(display, count);
         std::vector<Resolution> result;
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; modes && i < count; ++i)
         {
-            SDL_DisplayMode mode;
-            if (SDL_GetDisplayMode(display, i, &mode) == 0 && mode.w > 0 && mode.h > 0)
+            const auto& mode = *modes[i];
+            if (mode.w > 0 && mode.h > 0)
                 result.push_back({ mode.w, mode.h });
         }
         std::ranges::sort(result, std::greater{});

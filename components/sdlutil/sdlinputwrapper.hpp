@@ -5,8 +5,8 @@
 
 #include <osg/ref_ptr>
 
-#include <SDL_events.h>
-#include <SDL_version.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_version.h>
 
 #include "events.hpp"
 
@@ -82,8 +82,8 @@ namespace SDLUtil
         bool mWindowHasFocus;
         bool mMouseInWindow;
 
-        Uint16 mScaleX;
-        Uint16 mScaleY;
+        float mScaleX;
+        float mScaleY;
     };
 
 }

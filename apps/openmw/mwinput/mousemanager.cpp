@@ -39,7 +39,7 @@ namespace MWInput
         , mMouseMoveY(0)
     {
         int w, h;
-        SDL_GetWindowSize(window, &w, &h);
+        SDL_GetWindowSizeInPixels(window, &w, &h);
 
         float uiScale = MWBase::Environment::get().getWindowManager()->getScalingFactor();
         mGuiCursorX = w / (2.f * uiScale);
@@ -163,12 +163,12 @@ namespace MWInput
 
         input->setJoystickLastUsed(false);
         MWBase::Environment::get().getLuaManager()->inputEvent({ MWBase::LuaManager::InputEvent::MouseWheel,
-            MWBase::LuaManager::InputEvent::WheelChange{ arg.x, arg.y } });
+            MWBase::LuaManager::InputEvent::WheelChange{ arg.integer_x, arg.integer_y } });
 
         if (mGuiCursorEnabled)
         {
             if (MyGUI::Widget* widget = MyGUI::InputManager::getInstance().getMouseFocusWidget())
-                LuaUi::dispatchMouseWheel(widget, mGuiCursorX, mGuiCursorY, arg.preciseX, arg.preciseY);
+                LuaUi::dispatchMouseWheel(widget, mGuiCursorX, mGuiCursorY, arg.x, arg.y);
         }
     }
 

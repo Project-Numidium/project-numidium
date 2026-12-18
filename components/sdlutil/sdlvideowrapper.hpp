@@ -3,7 +3,7 @@
 
 #include <osg/ref_ptr>
 
-#include <SDL_types.h>
+#include <SDL3/SDL_stdinc.h>
 
 #include "vsyncmode.hpp"
 
@@ -21,6 +21,8 @@ namespace Settings
 
 namespace SDLUtil
 {
+    void rememberWindow(SDL_Window* window);
+    void restoreWindow(SDL_Window* window, int width, int height, bool useSavedPlacement);
 
     class VideoWrapper
     {
@@ -32,9 +34,7 @@ namespace SDLUtil
 
         void setGammaContrast(float gamma, float contrast);
 
-        void setVideoMode(int width, int height, Settings::WindowMode windowMode, bool windowBorder);
-
-        void centerWindow();
+        void setVideoMode(int width, int height, Settings::WindowMode windowMode, bool windowBorder, bool resize);
 
     private:
         SDL_Window* mWindow;
@@ -45,6 +45,7 @@ namespace SDLUtil
         bool mHasSetGammaContrast;
 
         // Store system gamma ramp on window creation. Restore system gamma ramp on exit
+        void* mGammaDC = nullptr;
         Uint16 mOldSystemGammaRamp[256 * 3];
     };
 

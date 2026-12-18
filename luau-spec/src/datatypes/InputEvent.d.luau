@@ -27,6 +27,7 @@ export type InputEvent = {
     DeltaY: number?,
     Button: number?,
     ButtonName: string?,
+    ButtonLabel: string?,
     Clicks: number?,
     Emulated: boolean?,
     FingerId: (string | number)?,

@@ -502,7 +502,7 @@ Fedora_GCC_Ninja:
   before_script:
     - dnf install -y -q --setopt=install_weak_deps=False
         binutils gcc gcc-c++ ninja-build cmake ccache unzip git pkgconf-pkg-config ca-certificates
-        boost-devel freetype-devel SDL2-devel openal-soft-devel
+        boost-devel freetype-devel SDL3-devel openal-soft-devel
         libavcodec-free-devel libavformat-free-devel libavutil-free-devel
         libswscale-free-devel libswresample-free-devel
         qt6-qtbase-devel qt6-qttools-devel qt6-qtsvg qt6-qtsvg-devel

@@ -317,6 +317,8 @@ namespace ICS
 	{
 		ICS_LOG(" - Deleting InputControlSystem (" + mFileName + ") - ");
 
+        for (const auto& [id, controller] : mJoystickInstanceMap)
+            SDL_CloseGamepad(controller);
 		mJoystickIDList.clear();
 
 		std::vector<Channel *>::const_iterator o;

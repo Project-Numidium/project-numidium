@@ -2,10 +2,12 @@
 #define OPENMW_MWLUAV2_CLASSES_UI_HPP
 
 #include <memory>
+#include <functional>
+#include <string>
 #include <set>
 #include <vector>
 
-#include <SDL_scancode.h>
+#include <SDL3/SDL_scancode.h>
 
 #include "services/settingsstore.hpp"
 

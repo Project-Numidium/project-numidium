@@ -1,7 +1,7 @@
 #ifndef MWLUA_INPUTPROCESSOR_H
 #define MWLUA_INPUTPROCESSOR_H
 
-#include <SDL_events.h>
+#include <SDL3/SDL_events.h>
 
 #include <components/lua/inputevent.hpp>
 #include <components/sdlutil/events.hpp>
@@ -29,13 +29,13 @@ namespace MWLua
             {
                 case InputEvent::KeyPressed:
                     mScriptsContainer->callEngineHandlersWith(mKeyPressHandlers, [&](lua_State* lua) {
-                        LuaUtil::pushKeyEvent(lua, std::get<SDL_Keysym>(event.mValue));
+                        LuaUtil::pushKeyEvent(lua, std::get<SDL_KeyboardEvent>(event.mValue));
                         return 1;
                     });
                     break;
                 case InputEvent::KeyReleased:
                     mScriptsContainer->callEngineHandlersWith(mKeyReleaseHandlers, [&](lua_State* lua) {
-                        LuaUtil::pushKeyEvent(lua, std::get<SDL_Keysym>(event.mValue));
+                        LuaUtil::pushKeyEvent(lua, std::get<SDL_KeyboardEvent>(event.mValue));
                         return 1;
                     });
                     break;
