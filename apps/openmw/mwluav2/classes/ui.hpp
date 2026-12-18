@@ -22,10 +22,13 @@ namespace VFS
 
 namespace LuaV2
 {
+    class Client;
+    class Runtime;
     class Bindings;
     class UserInput;
+    class UiService;
     class CursorService;
-    class LoadingView;
+    class LoadingService;
 
     class UiRuntime
     {
@@ -34,43 +37,49 @@ namespace LuaV2
 
         explicit UiRuntime(const VFS::Manager* vfs);
         void setViewportSize(int width, int height);
-        bool hasTitle() const;
-        static bool claimTitle(Screen& screen);
-        static void releaseTitle(Screen& screen);
-        void menuStateChanged(lua_State* lua);
-        void requestOptions() { mOptionsRequested = true; }
-        void requestLoadMenu() { mLoadRequested = true; }
-        void requestSaveMenu() { mSaveRequested = true; }
+        bool queueNotification(const std::string& text);
+        void notifyStateChanged() { mStateChanged = true; }
+        void notifyPlayerDeathFinished() { mPlayerDeathFinished = true; }
+        void notifyNativeCloseBlocked() { mNativeCloseBlocked = true; }
+        void dispatchLifecycleEvents(lua_State* lua);
         void initializeInput(SDL_Window* window);
         void observeInput(const SDL_Event& event);
-        void dispatchInput(lua_State* lua, bool mainMenu);
-        void preRender(lua_State* lua, float dt, bool mainMenu);
+        void dispatchInput(lua_State* lua, bool loadingOnly = false);
+        void preRender(lua_State* lua, float dt);
         void clear();
+        bool pauseRequested() const;
+        void endWorld();
+        bool mMultiplayer = false;
+        bool mInventoryEnabled = false;
+        bool mDialoguesEnabled = false;
+        bool mInventoryRequested = false;
+        std::function<bool(const std::string&)> mOpenContainer;
         ~UiRuntime();
 
     private:
+        friend class Client;
         friend class Bindings;
-        friend class LoadingView;
+        std::unique_ptr<Runtime> mWorldScope;
+        friend class LoadingService;
         class WidgetInput;
 
-        std::shared_ptr<Screen> createScreen(lua_State* lua, bool menu);
+        std::shared_ptr<Screen> createScreen(bool application);
         static int getViewportSize(lua_State* lua);
-        void pushUi(lua_State* lua, const std::shared_ptr<Screen>& screen);
+        void pushUi(lua_State* lua, const std::shared_ptr<Screen>& screen, int require);
         void registerUiTypes(lua_State* lua);
-        void pushLoadingUi(lua_State* lua);
-        void commitLoadingUi(bool visible);
 
         const VFS::Manager* mVfs;
         std::unique_ptr<UserInput> mUserInput;
+        std::unique_ptr<UiService> mUiService;
         std::unique_ptr<WidgetInput> mWidgetInput;
         std::unique_ptr<CursorService> mCursors;
         std::vector<std::shared_ptr<Screen>> mScreens;
         SettingsStore mSettings;
         std::set<SDL_Scancode> mRebindKeys;
         bool mSuppressRebindText = false;
-        bool mOptionsRequested = false;
-        bool mLoadRequested = false;
-        bool mSaveRequested = false;
+        bool mStateChanged = false;
+        bool mPlayerDeathFinished = false;
+        bool mNativeCloseBlocked = false;
         int mViewportWidth = 0;
         int mViewportHeight = 0;
     };

@@ -30,6 +30,7 @@ namespace LuaV2
 
         using Nodes = std::span<const std::shared_ptr<WidgetNode>>;
         void clear(Nodes nodes);
+        void setModalRoot(const WidgetNode* root) { mModalRoot = root; }
         void apply(Nodes nodes, const char* layer, bool visible);
 
     private:
@@ -39,6 +40,7 @@ namespace LuaV2
         void updateImage(WidgetNode& node, const MyGUI::IntCoord& coord, bool resized);
         void updateVideo(WidgetNode& node);
 
+        const WidgetNode* mModalRoot = nullptr;
         const VFS::Manager* mVfs;
         MyGUI::Widget* mView = nullptr;
         bool mTextureChanged = false;

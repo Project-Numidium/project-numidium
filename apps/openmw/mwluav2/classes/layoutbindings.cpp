@@ -14,6 +14,26 @@ namespace LuaV2
         using namespace LuaUtil::Binding;
         constexpr int maxTracks = 1024;
 
+        void pushLimit(lua_State* lua, std::optional<int> value)
+        {
+            if (value)
+                lua_pushinteger(lua, *value);
+            else
+                lua_pushnil(lua);
+        }
+
+        SizeLimits readLimits(lua_State* lua, SizeLimits limits, bool minimum)
+        {
+            auto& value = minimum ? limits.mMin : limits.mMax;
+            if (lua_isnil(lua, 3))
+                value.reset();
+            else
+                value = checkInteger<unsigned short>(lua, 3);
+            if (limits.mMin && limits.mMax && *limits.mMin > *limits.mMax)
+                throw std::runtime_error("Minimum size cannot exceed maximum size");
+            return limits;
+        }
+
         void pushOptionalAlignment(lua_State* lua, std::optional<Alignment> value)
         {
             if (value)
@@ -91,7 +111,15 @@ namespace LuaV2
 
     bool pushLayoutProperty(lua_State* lua, std::string_view key, const ContainerLayout& layout, const LayoutItem& item)
     {
-        if (key == "AspectRatio")
+        if (key == "MinWidth")
+            pushLimit(lua, item.mWidth.mMin);
+        else if (key == "MaxWidth")
+            pushLimit(lua, item.mWidth.mMax);
+        else if (key == "MinHeight")
+            pushLimit(lua, item.mHeight.mMin);
+        else if (key == "MaxHeight")
+            pushLimit(lua, item.mHeight.mMax);
+        else if (key == "AspectRatio")
         {
             if (item.mAspect.mRatio)
                 lua_pushnumber(lua, *item.mAspect.mRatio);
@@ -155,7 +183,11 @@ namespace LuaV2
 
     bool assignLayoutProperty(lua_State* lua, std::string_view key, ContainerLayout& layout, LayoutItem& item)
     {
-        if (key == "AspectRatio")
+        if (key == "MinWidth" || key == "MaxWidth")
+            item.mWidth = readLimits(lua, item.mWidth, key == "MinWidth");
+        else if (key == "MinHeight" || key == "MaxHeight")
+            item.mHeight = readLimits(lua, item.mHeight, key == "MinHeight");
+        else if (key == "AspectRatio")
         {
             if (lua_isnil(lua, 3))
                 item.mAspect.mRatio.reset();

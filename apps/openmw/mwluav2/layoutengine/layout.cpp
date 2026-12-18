@@ -19,6 +19,31 @@ namespace LuaV2
             width = std::min(height * *mRatio, 65535.0);
     }
 
+    void LayoutItem::constrain(double& width, double& height) const
+    {
+        const double minWidth = mWidth.mMin.value_or(0);
+        const double maxWidth = mWidth.mMax.value_or(65535);
+        const double minHeight = mHeight.mMin.value_or(0);
+        const double maxHeight = mHeight.mMax.value_or(65535);
+        width = std::clamp(width, minWidth, maxWidth);
+        height = std::clamp(height, minHeight, maxHeight);
+        if (!mAspect.mRatio)
+            return;
+
+        mAspect.apply(width, height);
+        // Keep the ratio where both ranges allow it. Explicit bounds take priority if they conflict.
+        if (height < minHeight || height > maxHeight)
+        {
+            height = std::clamp(height, minHeight, maxHeight);
+            width = std::clamp(height * *mAspect.mRatio, minWidth, maxWidth);
+        }
+        else if (width < minWidth || width > maxWidth)
+        {
+            width = std::clamp(width, minWidth, maxWidth);
+            height = std::clamp(width / *mAspect.mRatio, minHeight, maxHeight);
+        }
+    }
+
     namespace
     {
         struct Axis
@@ -77,51 +102,69 @@ namespace LuaV2
             return !item.mAspect.mRatio || item.mAspect.mAxis == (row ? DominantAxis::X : DominantAxis::Y);
         }
 
-        void grow(std::span<double> sizes, std::span<const LayoutItem> items, double free, bool row)
+        double flexLimit(const LayoutItem& item, bool row, bool growing)
         {
-            const auto weight
-                = [row](const LayoutItem& item) { return flexCanChangeMain(item, row) ? item.mFlexGrow : 0.0; };
-            const double largest = weight(*std::ranges::max_element(items, {}, weight));
-            if (largest == 0)
-                return;
-            double total = 0;
-            for (const auto& item : items)
-                total += weight(item) / largest;
-            for (std::size_t i = 0; i < sizes.size(); ++i)
-                sizes[i] += free * (weight(items[i]) / largest) / total;
+            const auto& limits = row ? item.mWidth : item.mHeight;
+            double main = growing ? limits.mMax.value_or(65535) : limits.mMin.value_or(0);
+            // A limit on the other axis can also cap growth through the aspect ratio.
+            if (item.mAspect.mRatio)
+            {
+                double cross = 0;
+                if (row)
+                    item.constrain(main, cross);
+                else
+                    item.constrain(cross, main);
+            }
+            return main;
         }
 
-        void shrink(std::span<double> sizes, std::span<const LayoutItem> items, double deficit, bool row)
+        void distribute(std::span<double> sizes, std::span<const LayoutItem> items, double free, bool row)
         {
-            const std::vector<double> preferred(sizes.begin(), sizes.end());
-            const auto weight
-                = [row](const LayoutItem& item) { return flexCanChangeMain(item, row) ? item.mFlexShrink : 0.0; };
-            // Redistribute shrinkage after freezing any item that reached zero.
-            while (deficit > 0.000001)
+            const bool growing = free > 0;
+            const auto weight = [&](std::size_t i) {
+                const auto& item = items[i];
+                if (!flexCanChangeMain(item, row))
+                    return 0.0;
+                if (growing)
+                    return sizes[i] < flexLimit(item, row, growing) ? item.mFlexGrow : 0.0;
+                return sizes[i] > flexLimit(item, row, growing) ? item.mFlexShrink : 0.0;
+            };
+
+            // Once a sibling reaches its limit, redistribute the remaining space among the others.
+            while (std::abs(free) > 0.000001)
             {
-                double maxShrink = 0;
+                double largest = 0;
                 for (std::size_t i = 0; i < sizes.size(); ++i)
-                    if (sizes[i] > 0)
-                        maxShrink = std::max(maxShrink, weight(items[i]));
-                if (maxShrink == 0)
+                    largest = std::max(largest, weight(i));
+                if (largest == 0)
                     return;
+
+                const auto share = [&](std::size_t i) {
+                    const auto& preferred = items[i].mPreferred;
+                    const double basis = row ? preferred.mWidth : preferred.mHeight;
+                    return weight(i) / largest * (growing ? 1.0 : basis);
+                };
                 double total = 0;
                 for (std::size_t i = 0; i < sizes.size(); ++i)
-                    if (sizes[i] > 0)
-                        total += (weight(items[i]) / maxShrink) * preferred[i];
-                double removed = 0;
+                    total += share(i);
+                if (total == 0)
+                    return;
+
+                double used = 0;
                 for (std::size_t i = 0; i < sizes.size(); ++i)
                 {
-                    if (sizes[i] == 0)
+                    const double fraction = share(i) / total;
+                    if (fraction == 0)
                         continue;
-                    const double share = (weight(items[i]) / maxShrink) * preferred[i];
-                    const double amount = std::min(sizes[i], deficit * (share / total));
-                    sizes[i] -= amount;
-                    removed += amount;
+                    const double target = sizes[i] + free * fraction;
+                    const double limit = flexLimit(items[i], row, growing);
+                    const double next = growing ? std::min(target, limit) : std::max(target, limit);
+                    used += next - sizes[i];
+                    sizes[i] = next;
                 }
-                if (removed <= 0.000001)
+                if (std::abs(used) <= 0.000001)
                     return;
-                deficit -= removed;
+                free -= used;
             }
         }
 
@@ -138,16 +181,13 @@ namespace LuaV2
                 double cross
                     = align(alignment, track.mSize, row ? item.mPreferred.mHeight : item.mPreferred.mWidth).mSize;
                 if (row)
-                    item.mAspect.apply(sizes[i], cross);
+                    item.constrain(sizes[i], cross);
                 else
-                    item.mAspect.apply(cross, sizes[i]);
+                    item.constrain(cross, sizes[i]);
             }
             const double gaps = static_cast<double>(children.size() - 1) * layout.mGap;
             const double free = mainSize - gaps - std::accumulate(sizes.begin(), sizes.end(), 0.0);
-            if (free > 0)
-                grow(sizes, children, free, row);
-            else if (free < 0)
-                shrink(sizes, children, -free, row);
+            distribute(sizes, children, free, row);
 
             const double remaining = mainSize - gaps - std::accumulate(sizes.begin(), sizes.end(), 0.0);
             const auto spacing
@@ -159,12 +199,13 @@ namespace LuaV2
                 Axis main{ cursor, sizes[i] };
                 const auto alignment = item.mFlexAlignSelf.value_or(layout.mAlignItems);
                 Axis cross = align(alignment, track.mSize, row ? item.mPreferred.mHeight : item.mPreferred.mWidth);
-                if (item.mAspect.mRatio)
+                const auto& crossLimits = row ? item.mHeight : item.mWidth;
+                if (item.mAspect.mRatio || crossLimits.mMin || crossLimits.mMax)
                 {
                     if (row)
-                        item.mAspect.apply(main.mSize, cross.mSize);
+                        item.constrain(main.mSize, cross.mSize);
                     else
-                        item.mAspect.apply(cross.mSize, main.mSize);
+                        item.constrain(cross.mSize, main.mSize);
                     cross = align(
                         alignment == Alignment::Stretch ? Alignment::Start : alignment, track.mSize, cross.mSize);
                 }
@@ -381,9 +422,10 @@ namespace LuaV2
                 const auto alignItems = child.mGridAlignSelf.value_or(layout.mAlignItems);
                 auto x = align(justifyItems, colTrack.mSize, child.mPreferred.mWidth);
                 auto y = align(alignItems, rowTrack.mSize, child.mPreferred.mHeight);
-                if (child.mAspect.mRatio)
+                if (child.mAspect.mRatio || child.mWidth.mMin || child.mWidth.mMax || child.mHeight.mMin
+                    || child.mHeight.mMax)
                 {
-                    child.mAspect.apply(x.mSize, y.mSize);
+                    child.constrain(x.mSize, y.mSize);
                     x = align(
                         justifyItems == Alignment::Stretch ? Alignment::Start : justifyItems, colTrack.mSize, x.mSize);
                     y = align(

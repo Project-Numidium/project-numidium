@@ -46,13 +46,13 @@ namespace LuaV2
         registerSignalBindings(lua);
     }
 
-    void UiRuntime::pushUi(lua_State* lua, const std::shared_ptr<Screen>& screen)
+    void UiRuntime::pushUi(lua_State* lua, const std::shared_ptr<Screen>& screen, int require)
     {
         lua_newtable(lua);
         registerWidgetClass<WidgetKind::Frame>(lua, "Frame", screen);
         registerWidgetClass<WidgetKind::TextLabel>(lua, "TextLabel", screen);
         registerWidgetClass<WidgetKind::TextBox>(lua, "TextBox", screen);
-        if (screen->mContext.mMenu)
+        if (screen->mContext.mApplication)
             registerWidgetClass<WidgetKind::ScriptSettingsPage>(lua, "ScriptSettingsPage", screen);
         registerWidgetClass<WidgetKind::ImageLabel>(lua, "ImageLabel", screen);
         registerWidgetClass<WidgetKind::VideoFrame>(lua, "VideoFrame", screen);
@@ -62,18 +62,15 @@ namespace LuaV2
         lua_pushlightuserdata(lua, this);
         setFunction<getViewportSize>(lua, "GetViewportSize", 1);
         setFunction<getImageSize>(lua, "GetImageSize");
-        if (screen->mLayer == std::string_view("LuaV2UI"))
-        {
-            lua_newtable(lua);
-            lua_newtable(lua);
-            lua_pushvalue(lua, 2); // require from this script's environment
-            setFunction<indexMorrowind>(lua, "__index", 1);
-            lua_pushboolean(lua, false);
-            lua_setfield(lua, -2, "__metatable");
-            lua_setmetatable(lua, -2);
-            lua_setreadonly(lua, -1, true);
-            lua_setfield(lua, -2, "Morrowind");
-        }
+        lua_newtable(lua);
+        lua_newtable(lua);
+        lua_pushvalue(lua, require);
+        setFunction<indexMorrowind>(lua, "__index", 1);
+        lua_pushboolean(lua, false);
+        lua_setfield(lua, -2, "__metatable");
+        lua_setmetatable(lua, -2);
+        lua_setreadonly(lua, -1, true);
+        lua_setfield(lua, -2, "Morrowind");
         screen->addNode(lua, WidgetKind::Root);
         screen->mNodes.front()->mViewport = { mViewportWidth, mViewportHeight };
         lua_setfield(lua, -2, "Root");
@@ -106,9 +103,9 @@ namespace LuaV2
             const auto& image = handle<ImageResource>(state, 1, imageResourceType);
             const auto key = checkString(state, 2);
             if (key == "Width")
-                lua_pushinteger(state, image.mSize.width);
+                lua_pushinteger(state, image.size().width);
             else if (key == "Height")
-                lua_pushinteger(state, image.mSize.height);
+                lua_pushinteger(state, image.size().height);
             else
                 throw std::runtime_error(std::format("Unknown ImageResource property '{}'", key));
             return 1;
@@ -258,7 +255,8 @@ namespace LuaV2
                 return 1;
             }
             if (const auto event = std::find(widgetSignalNames.begin(), widgetSignalNames.end(), key);
-                event != widgetSignalNames.end() && (key != "TextChanged" || node.mKind == WidgetKind::TextBox))
+                event != widgetSignalNames.end()
+                && (node.mKind == WidgetKind::TextBox || (key != "TextChanged" && key != "Submitted")))
             {
                 const auto kind = static_cast<WidgetSignal>(event - widgetSignalNames.begin());
                 auto& signal = node.mSignals[kind];
@@ -317,7 +315,7 @@ namespace LuaV2
                 lua_pushinteger(lua, node.mZIndex);
             else if (key == "Source" && (node.mKind == WidgetKind::ImageLabel || node.mKind == WidgetKind::VideoFrame))
             {
-                if (node.mImage.mTexture)
+                if (node.mImage.mTexture || node.mImage.mLive)
                     pushUserdata(lua, imageResourceType, node.mImage);
                 else
                     pushString(lua, node.mSource);
@@ -332,6 +330,8 @@ namespace LuaV2
                 pushString(lua, node.mPlaybackState);
             else if (key == "Looped" && node.mKind == WidgetKind::VideoFrame)
                 lua_pushboolean(lua, node.mLooped);
+            else if (key == "Stretch" && node.mKind == WidgetKind::VideoFrame)
+                lua_pushboolean(lua, node.mStretchVideo);
             else if (key == "PageId" && node.mScriptView)
             {
                 if (node.mScriptPage)
@@ -341,6 +341,12 @@ namespace LuaV2
             }
             else if (key == "Text" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
                 pushString(lua, node.mText);
+            else if (key == "TextWrapped" && node.mKind == WidgetKind::TextLabel)
+                lua_pushboolean(lua, node.mTextWrapped);
+            else if (key == "Masked" && node.mKind == WidgetKind::TextBox)
+                lua_pushboolean(lua, node.mMasked);
+            else if (key == "MultiLine" && node.mKind == WidgetKind::TextBox)
+                lua_pushboolean(lua, node.mMultiLine);
             else if (key == "Font" && node.mKind == WidgetKind::TextLabel)
                 pushString(lua, node.mFont);
             else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
@@ -428,7 +434,7 @@ namespace LuaV2
                 else if (node.mKind != WidgetKind::ImageLabel || !lua_isnil(lua, 3))
                     source = VFS::Path::Normalized(checkString(lua, 3)).value();
                 if (node.mKind == WidgetKind::ImageLabel && source == node.mSource
-                    && image.mTexture == node.mImage.mTexture)
+                    && image.mTexture == node.mImage.mTexture && image.mLive == node.mImage.mLive)
                     return 0;
                 node.mSource = std::move(source);
                 node.mImage = std::move(image);
@@ -455,6 +461,8 @@ namespace LuaV2
             }
             else if (key == "Looped" && node.mKind == WidgetKind::VideoFrame)
                 node.mLooped = checkBoolean(lua, 3);
+            else if (key == "Stretch" && node.mKind == WidgetKind::VideoFrame)
+                node.mStretchVideo = checkBoolean(lua, 3);
             else if (key == "Rotation")
             {
                 const auto value = checkNumber(lua, 3);
@@ -465,22 +473,28 @@ namespace LuaV2
             else if (key == "PageId" && node.mScriptView)
                 node.mScriptPage
                     = lua_isnil(lua, 3) ? std::nullopt : std::optional{ checkInteger<std::size_t>(lua, 3) };
+            else if (key == "Masked" && node.mKind == WidgetKind::TextBox)
+                node.mMasked = checkBoolean(lua, 3);
+            else if (key == "MultiLine" && node.mKind == WidgetKind::TextBox)
+                node.mMultiLine = checkBoolean(lua, 3);
             else if (key == "Text" && (node.mKind == WidgetKind::TextLabel || node.mKind == WidgetKind::TextBox))
             {
                 node.mText = checkString(lua, 3);
-                node.mNaturalSize.reset();
+                node.invalidateTextSize();
             }
+            else if (key == "TextWrapped" && node.mKind == WidgetKind::TextLabel)
+                node.mTextWrapped = checkBoolean(lua, 3);
             else if (key == "Font" && node.mKind == WidgetKind::TextLabel)
             {
                 const auto font = lua_isnil(lua, 3) ? std::string_view("Default") : checkString(lua, 3);
                 getUiFont(font);
                 node.mFont = font;
-                node.mNaturalSize.reset();
+                node.invalidateTextSize();
             }
             else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
             {
                 node.mTextSize = lua_isnil(lua, 3) ? std::nullopt : std::optional{ readTextSize(lua, 3) };
-                node.mNaturalSize.reset();
+                node.invalidateTextSize();
             }
             else if (key == "TextColor" && node.mKind == WidgetKind::TextLabel)
             {

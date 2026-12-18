@@ -33,6 +33,8 @@ namespace LuaV2
 
     LayoutSize WidgetNode::naturalSize() const
     {
+        if (mImage.mLive)
+            return { mImage.size().width, mImage.size().height };
         if (!mNaturalSize)
         {
             if (mKind == WidgetKind::TextLabel || mKind == WidgetKind::TextBox)
@@ -46,6 +48,33 @@ namespace LuaV2
         }
 
         return { mNaturalSize->width, mNaturalSize->height };
+    }
+
+    void WidgetNode::invalidateTextSize()
+    {
+        mNaturalSize.reset();
+        mWrappedText.reset();
+        mPreviousWrap.reset();
+    }
+
+    const WidgetNode::WrappedText& WidgetNode::wrappedText(int width) const
+    {
+        // Flex and Grid can repeatedly measure at one width and render at another.
+        if (mWrappedText && mWrappedText->fits(width))
+            return *mWrappedText;
+        if (mPreviousWrap && mPreviousWrap->fits(width))
+            return *mPreviousWrap;
+
+        auto caption = wrapUiText(mText, mFont, mTextSize, width);
+        const auto size = measureUiText(caption, mFont, mTextSize);
+        mPreviousWrap = std::move(mWrappedText);
+        mWrappedText = std::make_unique<WrappedText>(width, std::move(caption), LayoutSize{ size.width, size.height });
+        return *mWrappedText;
+    }
+
+    LayoutSize WidgetNode::wrappedSize(int width) const
+    {
+        return wrappedText(width).mSize;
     }
 
     MyGUI::IntCoord WidgetNode::absoluteCoord() const
@@ -120,7 +149,20 @@ namespace LuaV2
             return;
         mText = text;
         mNaturalSize.reset();
-        const auto listener = mSignals.find(WidgetSignal::TextChanged);
+        queueText(WidgetSignal::TextChanged);
+    }
+
+    void WidgetNode::textSubmitted(MyGUI::EditBox* editor)
+    {
+        if (mDestroyed)
+            return;
+        textChanged(editor);
+        queueText(WidgetSignal::Submitted);
+    }
+
+    void WidgetNode::queueText(WidgetSignal kind)
+    {
+        const auto listener = mSignals.find(kind);
         if (listener != mSignals.end() && listener->second->connected())
             if (auto screen = mScreen.lock())
                 screen->mPendingSignals.push_back({ listener->second, mText });

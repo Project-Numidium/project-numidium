@@ -6,6 +6,10 @@ declare extern type Widget with
     Padding: Insets
     read AbsoluteSize: PixelVector
     read AbsolutePosition: PixelVector
+    MinWidth: number?
+    MaxWidth: number?
+    MinHeight: number?
+    MaxHeight: number?
     FitWidthToContent: boolean
     FitHeightToContent: boolean
     ContributesToContentSize: boolean

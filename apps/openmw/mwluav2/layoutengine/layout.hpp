@@ -47,6 +47,14 @@ namespace LuaV2
         void apply(double& width, double& height) const;
     };
 
+    struct SizeLimits
+    {
+        std::optional<int> mMin;
+        std::optional<int> mMax;
+
+        int clamp(int value) const { return std::clamp(value, mMin.value_or(0), mMax.value_or(65535)); }
+    };
+
     struct LayoutItem
     {
         LayoutSize mPreferred;
@@ -58,6 +66,10 @@ namespace LuaV2
         std::optional<Alignment> mGridJustifySelf;
         std::optional<int> mGridColumn;
         std::optional<int> mGridRow;
+        SizeLimits mWidth;
+        SizeLimits mHeight;
+
+        void constrain(double& width, double& height) const;
     };
 
     // Output coordinates follow the input order.

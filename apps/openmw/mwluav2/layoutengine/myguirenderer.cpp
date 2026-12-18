@@ -1,7 +1,7 @@
 #include "myguirenderer.hpp"
 
-#include "../classes/widget.hpp"
 #include "../classes/services/fontservice.hpp"
+#include "../classes/widget.hpp"
 
 #include <array>
 #include <cmath>
@@ -44,15 +44,29 @@ namespace LuaV2
             node.mWidget->eventKeyLostFocus += MyGUI::newDelegate(&node, &WidgetNode::selectionLost);
         }
 
-        void updatePicking(WidgetNode& node)
+        bool isAncestor(const WidgetNode& ancestor, const WidgetNode& node)
         {
-            const bool picksInput = node.picksInput();
+            for (auto* current = &node; current; current = current->mParent)
+                if (current == &ancestor)
+                    return true;
+            return false;
+        }
+
+        void updatePicking(WidgetNode& node, const WidgetNode* modal)
+        {
+            // Keep the ancestor path enabled for layout and picking, but restrict focus to the modal subtree.
+            const bool inside = !modal || isAncestor(*modal, node);
+            const bool ancestor = !inside && isAncestor(node, *modal);
+            const bool enabled = node.mEnabled && (inside || ancestor);
+            if (enabled != node.mWidget->getEnabled())
+                node.mWidget->setEnabled(enabled);
+            const bool picksInput = (inside && node.picksInput()) || (ancestor && !node.mParent);
             node.mWidget->setNeedMouseFocus(picksInput);
             node.mWidget->setInheritsPick(!picksInput);
-            if (!node.mSelectable && node.mWidget->getNeedKeyFocus()
+            if ((!inside || !node.mSelectable) && node.mWidget->getNeedKeyFocus()
                 && MyGUI::InputManager::getInstance().getKeyFocusWidget() == node.mWidget)
                 MyGUI::InputManager::getInstance().setKeyFocusWidget(nullptr);
-            node.mWidget->setNeedKeyFocus(node.mSelectable);
+            node.mWidget->setNeedKeyFocus(inside && node.mSelectable);
         }
 
         void applyStyle(WidgetNode& node)
@@ -61,7 +75,6 @@ namespace LuaV2
                 node.mWidget->setWidgetStyle(
                     node.mOverlay ? MyGUI::WidgetStyle::Overlapped : MyGUI::WidgetStyle::Child);
             node.mWidget->setVisible(node.mVisible);
-            node.mWidget->setEnabled(node.mEnabled);
             node.mWidget->setAlpha(node.mOpacity);
             node.mWidget->setDepth(-node.mZIndex);
             node.mWidget->setRotation(static_cast<float>(std::fmod(node.mRotation, 360.) * (std::numbers::pi / 180.)));
@@ -70,6 +83,16 @@ namespace LuaV2
             else if (node.mKind == WidgetKind::TextBox)
             {
                 auto* editor = node.mWidget->castType<MyGUI::EditBox>();
+                if (editor->getEditPassword() != node.mMasked)
+                    editor->setEditPassword(node.mMasked);
+                const bool multiline = node.mMultiLine && !node.mMasked;
+                if (editor->getEditMultiLine() != multiline)
+                {
+                    editor->setEditMultiLine(multiline);
+                    editor->setEditWordWrap(multiline);
+                    editor->setTextAlign(multiline ? MyGUI::Align::Left | MyGUI::Align::Top
+                                                   : MyGUI::Align::Left | MyGUI::Align::VCenter);
+                }
                 if (editor->getOnlyText().asUTF8() != node.mText)
                     editor->setOnlyText(node.mText);
             }
@@ -83,7 +106,16 @@ namespace LuaV2
                     text->setFontHeight(textSize);
                 constexpr std::array horizontal{ MyGUI::Align::Left, MyGUI::Align::HCenter, MyGUI::Align::Right };
                 constexpr std::array vertical{ MyGUI::Align::Top, MyGUI::Align::VCenter, MyGUI::Align::Bottom };
-                text->setCaption(MyGUI::TextIterator::toTagsString(node.mText));
+                const auto area = node.mPadding.inset({ text->getWidth(), text->getHeight() });
+                const MyGUI::IntCoord region(area.mLeft, area.mTop, area.mWidth, area.mHeight);
+                if (text->getTextRegion() != region)
+                {
+                    auto* surface = text->getSubWidgetText();
+                    surface->setCoord(region);
+                    surface->_setAlign(text->getSize());
+                }
+                const auto& caption = node.mTextWrapped ? node.wrappedText(area.mWidth).mCaption : node.mText;
+                text->setCaption(MyGUI::TextIterator::toTagsString(caption));
                 text->setTextAlign(horizontal[static_cast<std::size_t>(node.mTextAlignH)]
                     | vertical[static_cast<std::size_t>(node.mTextAlignV)]);
                 if (const auto* color = std::get_if<Misc::Color>(&node.mTextColor))
@@ -139,7 +171,7 @@ namespace LuaV2
             root.mWidget = mView;
             registerWidget(root);
         }
-        updatePicking(root);
+        updatePicking(root, mModalRoot);
         mView->setSize(size);
         mView->setVisible(true);
         updateWidgets(root);
@@ -156,6 +188,7 @@ namespace LuaV2
         {
             auto* editor = widget.createWidget<MyGUI::EditBox>("MW_TextEdit", coord, MyGUI::Align::Default);
             editor->eventEditTextChange += MyGUI::newDelegate(&node, &WidgetNode::textChanged);
+            editor->eventEditSelectAccept += MyGUI::newDelegate(&node, &WidgetNode::textSubmitted);
             node.mWidget = editor;
         }
         else if (node.mScriptView)
@@ -211,16 +244,20 @@ namespace LuaV2
 
     void MyGuiRenderer::updateImage(WidgetNode& node, const MyGUI::IntCoord& coord, bool resized)
     {
-        const bool textureChanged = std::exchange(node.mSourceChanged, false);
+        const auto& live = node.mImage.mLive;
+        if (live && node.mWidget->getInheritedVisible() && coord.width > 0 && coord.height > 0)
+            live->prepare();
+        const auto& image = live ? live->mTexture : node.mImage.mTexture;
+        const bool textureChanged = std::exchange(node.mSourceChanged, false) || image != node.mDisplayedImage;
         if (textureChanged)
         {
-            auto* source = static_cast<MyGUIPlatform::OSGTexture*>(node.mImage.mTexture.get());
+            auto* source = static_cast<MyGUIPlatform::OSGTexture*>(image.get());
             if (!source && !node.mSource.empty())
                 source = static_cast<MyGUIPlatform::OSGTexture*>(
                     MyGUI::RenderManager::getInstance().getTexture(node.mSource));
             auto* texture = source;
             std::unique_ptr<MyGUIPlatform::OSGTexture> tiledTexture;
-            if (source && source->getWidth() > 0 && source->getHeight() > 0
+            if (!live && source && source->getWidth() > 0 && source->getHeight() > 0
                 && (node.mTileHorizontal || node.mTileVertical))
             {
                 // Share the pixels with the source without changing its wrap mode.
@@ -234,7 +271,7 @@ namespace LuaV2
             }
             node.mWidget->setRenderItemTexture(texture);
             node.mTiledTexture = std::move(tiledTexture);
-            node.mDisplayedImage = node.mImage.mTexture;
+            node.mDisplayedImage = image;
             mTextureChanged = true;
         }
         if (textureChanged || (resized && node.mTiledTexture))
@@ -266,7 +303,7 @@ namespace LuaV2
             node.mPlaybackState = "Ended";
         }
         if (node.mPlaybackState == "Playing")
-            node.mVideo->autoResize(false);
+            node.mVideo->autoResize(node.mStretchVideo);
     }
 
     void MyGuiRenderer::updateWidgets(WidgetNode& parent)
@@ -283,11 +320,11 @@ namespace LuaV2
             const MyGUI::IntCoord coord(bounds.mLeft, bounds.mTop, bounds.mWidth, bounds.mHeight);
             if (!node.mWidget)
                 createWidget(node, *parent.mWidget, coord);
-            updatePicking(node);
+            updatePicking(node, mModalRoot);
             const bool resized = node.mWidget->getSize() != coord.size();
             if (node.mWidget->getCoord() != coord)
                 node.mWidget->setCoord(coord);
-            if (node.mDirty)
+            if (node.mDirty || (resized && node.mKind == WidgetKind::TextLabel))
             {
                 applyStyle(node);
                 node.mDirty = false;
@@ -296,13 +333,18 @@ namespace LuaV2
                 updateImage(node, coord, resized);
             if (node.mVideo)
             {
-                if (node.mVideo->isPaused() && node.mPlaybackState == "Playing")
-                    node.mVideo->resume();
-                updateVideo(node);
+                if (MWBase::Environment::get().getWindowManager()->isWindowVisible())
+                {
+                    if (node.mVideo->isPaused() && node.mPlaybackState == "Playing")
+                        node.mVideo->resume();
+                    updateVideo(node);
+                }
+                else if (node.mPlaybackState == "Playing" && !node.mVideo->isPaused())
+                    node.mVideo->pause();
                 node.mVideo->setVisible(node.mPlaybackState == "Playing");
             }
-            if (std::exchange(node.mFocusRequested, false) && node.mSelectable && node.mWidget->getInheritedVisible()
-                && node.mWidget->getInheritedEnabled())
+            if (std::exchange(node.mFocusRequested, false) && node.mWidget->getNeedKeyFocus()
+                && node.mWidget->getInheritedVisible() && node.mWidget->getInheritedEnabled())
                 MWBase::Environment::get().getWindowManager()->setKeyFocusWidget(node.mWidget);
             if (node.mScriptView)
                 node.mScriptView->update(node.mWidget->getInheritedVisible() ? node.mScriptPage : std::nullopt);

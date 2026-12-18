@@ -20,6 +20,7 @@ namespace LuaV2
     {
         int getFonts(lua_State* state);
         int measureText(lua_State* state);
+        int wrapText(lua_State* state);
     }
 
     void registerFontService(lua_State* lua)
@@ -27,6 +28,7 @@ namespace LuaV2
         lua_newtable(lua);
         setFunction<getFonts>(lua, "GetFonts");
         setFunction<measureText>(lua, "MeasureText");
+        setFunction<wrapText>(lua, "WrapText");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "FontService");
     }
@@ -64,6 +66,57 @@ namespace LuaV2
         return layout.getViewSize();
     }
 
+    std::string wrapUiText(std::string_view text, std::string_view fontName, std::optional<int> textSize, int width)
+    {
+        // MyGUI's word wrap skips the overflowing character when a word has no break point.
+        // Insert breaks in a display copy so even long names and scripts without spaces keep every glyph.
+        auto& font = getUiFont(fontName);
+        const float scale = static_cast<float>(textSize.value_or(font.getDefaultHeight())) / font.getDefaultHeight();
+        const MyGUI::UString source(text);
+        MyGUI::UString result;
+        std::size_t start = 0;
+        std::size_t space = MyGUI::UString::npos;
+        float advance = 0;
+        MyGUI::Char previous = 0;
+        for (std::size_t i = 0; i < source.size(); ++i)
+        {
+            const auto character = source[i];
+            if (character == U'\n' || character == U'\r' || character == U'\u0085')
+            {
+                result.append(source.substr(start, i - start + 1));
+                start = i + 1;
+            }
+            else
+            {
+                if (character == U' ' || character == U'\t')
+                    space = i;
+                const auto* glyph = font.getGlyphInfo(character);
+                if (glyph)
+                {
+                    const float kerning = previous ? font.getKerning(previous, character) : 0;
+                    advance += glyph->advance * scale + kerning * scale;
+                }
+                previous = glyph ? character : 0;
+                if (advance <= width || i == start)
+                    continue;
+
+                const bool splitWord = space == MyGUI::UString::npos;
+                const auto end = splitWord ? i : space;
+                result.append(source.substr(start, end - start));
+                result.push_back(U'\n');
+                start = splitWord ? end : end + 1;
+                i = start - 1;
+            }
+
+            space = MyGUI::UString::npos;
+            advance = 0;
+            previous = 0;
+        }
+
+        result.append(source.substr(start));
+        return result.asUTF8();
+    }
+
     namespace
     {
         int getFonts(lua_State* state)
@@ -86,25 +139,46 @@ namespace LuaV2
             return 1;
         }
 
+        struct TextOptions
+        {
+            std::string mFont = "Default";
+            std::optional<int> mSize;
+        };
+
+        TextOptions readOptions(lua_State* state, int index)
+        {
+            TextOptions options;
+            if (lua_isnoneornil(state, index))
+                return options;
+
+            luaL_checktype(state, index, LUA_TTABLE);
+            lua_rawgetfield(state, index, "Font");
+            if (!lua_isnil(state, -1))
+                options.mFont = checkString(state, -1);
+            lua_pop(state, 1);
+            lua_rawgetfield(state, index, "TextSize");
+            if (!lua_isnil(state, -1))
+                options.mSize = readTextSize(state, -1);
+            lua_pop(state, 1);
+            return options;
+        }
+
+        int wrapText(lua_State* state)
+        {
+            const auto text = checkString(state, 2);
+            const int width = checkInteger<unsigned short>(state, 3);
+            if (width == 0)
+                throw std::runtime_error("Wrap width must be positive");
+            const auto options = readOptions(state, 4);
+            pushString(state, wrapUiText(text, options.mFont, options.mSize, width));
+            return 1;
+        }
+
         int measureText(lua_State* state)
         {
             const auto text = checkString(state, 2);
-            std::string fontName = "Default";
-            std::optional<int> textSize;
-            if (!lua_isnoneornil(state, 3))
-            {
-                luaL_checktype(state, 3, LUA_TTABLE);
-                lua_rawgetfield(state, 3, "Font");
-                if (!lua_isnil(state, -1))
-                    fontName = checkString(state, -1);
-                lua_pop(state, 1);
-                lua_rawgetfield(state, 3, "TextSize");
-                if (!lua_isnil(state, -1))
-                    textSize = readTextSize(state, -1);
-                lua_pop(state, 1);
-            }
-
-            const auto size = measureUiText(text, fontName, textSize);
+            const auto options = readOptions(state, 3);
+            const auto size = measureUiText(text, options.mFont, options.mSize);
             pushPixelVector(state, { size.width, size.height });
             return 1;
         }

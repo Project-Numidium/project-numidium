@@ -1,6 +1,7 @@
 #include "ui.hpp"
 
 #include "services/saveservice.hpp"
+#include "services/uiservice.hpp"
 #include "services/userinput.hpp"
 #include "widget.hpp"
 
@@ -15,12 +16,11 @@
 #include <MyGUI_RenderManager.h>
 #include <MyGUI_Widget.h>
 
-#include <SDL_timer.h>
+#include <SDL3/SDL_timer.h>
 
 #include <components/debug/debuglog.hpp>
-#include <components/lua/callback.hpp>
-#include <components/lua/scriptscontainer.hpp>
 #include <components/lua/sharedvalues.hpp>
+#include <components/luav2/runtime.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "../../mwbase/environment.hpp"
@@ -34,10 +34,10 @@ namespace LuaV2
     using namespace LuaUtil::Binding;
     using Screen = UiRuntime::Screen;
 
-    UiRuntime::Screen::Screen(lua_State* lua, int hiddenData, bool menu, UiRuntime& runtime, const VFS::Manager* vfs)
+    UiRuntime::Screen::Screen(bool application, UiRuntime& runtime, const VFS::Manager* vfs)
         : mRuntime(runtime)
         , mRenderer(vfs)
-        , mContext(lua, hiddenData, menu, runtime.mSettings)
+        , mContext(application, runtime.mSettings)
     {
     }
 
@@ -68,8 +68,19 @@ namespace LuaV2
         mRebuild = true;
     }
 
+    void UiRuntime::Screen::clearViewports()
+    {
+        for (auto& weak : mViewports)
+            if (auto image = weak.lock())
+                image->destroy();
+        mViewports.clear();
+    }
+
     void UiRuntime::Screen::close()
     {
+        clearViewports();
+        if (mNotification)
+            mNotification->close();
         mContext.close();
         mRenderer.clear(mNodes);
         for (const auto& node : mNodes)
@@ -81,9 +92,13 @@ namespace LuaV2
     void UiRuntime::Screen::dispatch(lua_State* lua, float dt, bool visible)
     {
         const auto pending = std::exchange(mPendingSignals, {});
-        if (visible)
-            for (const auto& event : pending)
+        // Input capture suppresses widget events, but gameplay notices still need delivery.
+        for (const auto& event : pending)
+            if (visible || event.mSignal == mNotification)
                 event.mSignal->emit(lua, event.mValue);
+        for (auto& weak : mViewports)
+            if (auto image = weak.lock())
+                image->tick(dt);
         mContext.mPreRender->emit(lua, static_cast<double>(dt));
     }
 
@@ -92,7 +107,7 @@ namespace LuaV2
         if (std::exchange(mRebuild, false))
             mRenderer.clear(mNodes);
         std::erase_if(mNodes, [](const auto& node) { return node->mDestroyed; });
-        mRenderer.apply(mNodes, mLayer, visible);
+        mRenderer.apply(mNodes, mLoadingLayer ? "LoadingScreen" : "LuaV2UI", visible);
     }
 
     BindingContext& getBindingContext(UiRuntime::Screen& screen)
@@ -100,53 +115,21 @@ namespace LuaV2
         return screen.mContext;
     }
 
-    std::shared_ptr<UiRuntime::Screen> UiRuntime::createScreen(lua_State* lua, bool menu)
+    std::shared_ptr<UiRuntime::Screen> UiRuntime::createScreen(bool application)
     {
-        auto screen = std::make_shared<Screen>(lua, 1, menu, *this, mVfs);
+        auto screen = std::make_shared<Screen>(application, *this, mVfs);
         mScreens.push_back(screen);
         return screen;
-    }
-
-    void UiRuntime::pushLoadingUi(lua_State* lua)
-    {
-        registerUiTypes(lua);
-        lua_newtable(lua);
-        auto screen = std::make_shared<Screen>(lua, -1, false, *this, mVfs);
-        lua_pop(lua, 1);
-        screen->mLayer = "LoadingScreen";
-        mScreens.push_back(screen);
-        pushUi(lua, screen);
-    }
-
-    void UiRuntime::commitLoadingUi(bool visible)
-    {
-        mScreens.front()->commit(visible);
-    }
-
-    bool UiRuntime::claimTitle(Screen& screen)
-    {
-        if (screen.mNodes.empty() || screen.mNodes.front()->mChildren.empty() || screen.mRuntime.hasTitle())
-            return false;
-        screen.mTitle = true;
-        Log(Debug::Verbose) << "Lua API v2 title script claimed the title screen";
-        return true;
-    }
-
-    void UiRuntime::releaseTitle(Screen& screen)
-    {
-        screen.mTitle = false;
-    }
-
-    bool UiRuntime::hasTitle() const
-    {
-        return std::any_of(mScreens.begin(), mScreens.end(), [](const auto& screen) {
-            return screen->mTitle && screen->mContext.valid(screen->mContext.mHiddenData.state());
-        });
     }
 
     class UiRuntime::WidgetInput
     {
     public:
+        explicit WidgetInput(const UiService& service)
+            : mService(service)
+        {
+        }
+
         void initialize(SDL_Window* window) { mWindow = window; }
 
         void observe(const InputEvent& event)
@@ -218,8 +201,15 @@ namespace LuaV2
 
         void refresh()
         {
+            if (mLastPointer && pointerLocked())
+            {
+                clearHover(*mLastPointer);
+                mLastPointer.reset();
+                cancelCaptures(SDL_GetTicksNS(), true);
+                return;
+            }
             if (!mPointerCaptures.empty() || !mTouchCaptures.empty())
-                cancelCaptures(SDL_GetTicks(), false);
+                cancelCaptures(SDL_GetTicksNS(), false);
             if (mLastPointer)
             {
                 const auto point = pointerPosition(*mLastPointer);
@@ -263,9 +253,9 @@ namespace LuaV2
                 && node->mWidget->getInheritedEnabled();
         }
 
-        static bool eligible(const WidgetNode* node)
+        bool eligible(const WidgetNode* node) const
         {
-            return displayed(node) && !MyGUI::InputManager::getInstance().isModalAny();
+            return displayed(node) && mService.acceptsInput(*node) && !MyGUI::InputManager::getInstance().isModalAny();
         }
 
         static CursorHandle cursorFor(const WidgetNode* node)
@@ -276,30 +266,28 @@ namespace LuaV2
             return {};
         }
 
-        static WidgetNode* hit(MyGUI::FloatPoint point)
+        WidgetNode* hit(MyGUI::FloatPoint point) const
         {
-            if (MyGUI::InputManager::getInstance().isModalAny())
-                return nullptr;
             auto* node = nodeFor(MyGUI::LayerManager::getInstance().getWidgetFromPoint(
                 static_cast<int>(std::floor(point.left)), static_cast<int>(std::floor(point.top))));
-            return displayed(node) ? node : nullptr;
+            return eligible(node) ? node : nullptr;
         }
 
         MyGUI::FloatPoint pointerPosition(const InputEvent& event) const
         {
             const auto& raw = event.mRaw;
-            MyGUI::IntPoint position;
+            MyGUI::FloatPoint position;
             if (event.mSignal == InputSignal::PointerMove)
                 position.set(raw.motion.x, raw.motion.y);
             else if (event.mSignal == InputSignal::PointerWheel)
-                position.set(raw.wheel.mouseX, raw.wheel.mouseY);
+                position.set(raw.wheel.mouse_x, raw.wheel.mouse_y);
             else
                 position.set(raw.button.x, raw.button.y);
             int width, height;
             SDL_GetWindowSize(mWindow, &width, &height);
             const auto size = MyGUI::RenderManager::getInstance().getViewSize();
-            return { static_cast<float>(position.left) * size.width / std::max(width, 1),
-                static_cast<float>(position.top) * size.height / std::max(height, 1) };
+            return { position.left * size.width / std::max(width, 1),
+                position.top * size.height / std::max(height, 1) };
         }
 
         static void queue(
@@ -327,7 +315,7 @@ namespace LuaV2
         void hover(const InputEvent& event, MyGUI::FloatPoint point, WidgetNode* target)
         {
             std::vector<std::weak_ptr<WidgetNode>> next;
-            for (auto* node = target; node; node = node->mParent)
+            for (auto* node = target; node && mService.acceptsInput(*node); node = node->mParent)
                 next.push_back(node->weak_from_this());
             const auto contains = [](const auto& list, const auto& node) {
                 return std::any_of(list.begin(), list.end(), [&](const auto& item) { return item.lock() == node; });
@@ -359,8 +347,17 @@ namespace LuaV2
             cancel(mTouchCaptures);
         }
 
+        static bool pointerLocked()
+        {
+            const auto& env = MWBase::Environment::get();
+            return env.getWindowManager()->isUiInputCaptured()
+                && env.getInputManager()->getCursorMode() == MWBase::CursorMode::Locked;
+        }
+
         void pointer(const InputEvent& event)
         {
+            if (pointerLocked())
+                return;
             const auto& raw = event.mRaw;
             const auto point = pointerPosition(event);
             auto* target = hit(point);
@@ -410,7 +407,7 @@ namespace LuaV2
                     {
                         queue(*target, WidgetSignal::PointerWheel, event, point);
                         // Let a scroll container handle wheel events over children that do not handle them.
-                        for (auto* node = target; node; node = node->mParent)
+                        for (auto* node = target; node && mService.acceptsInput(*node); node = node->mParent)
                         {
                             const auto listener = node->mSignals.find(WidgetSignal::PointerWheel);
                             if (listener == node->mSignals.end() || !listener->second->connected())
@@ -473,6 +470,7 @@ namespace LuaV2
                 mTouchCaptures.erase(capture);
         }
 
+        const UiService& mService;
         SDL_Window* mWindow = nullptr;
         std::optional<InputEvent> mLastPointer;
         std::vector<std::weak_ptr<WidgetNode>> mHovered;
@@ -483,7 +481,8 @@ namespace LuaV2
     UiRuntime::UiRuntime(const VFS::Manager* vfs)
         : mVfs(vfs)
         , mUserInput(std::make_unique<UserInput>())
-        , mWidgetInput(std::make_unique<WidgetInput>())
+        , mUiService(std::make_unique<UiService>())
+        , mWidgetInput(std::make_unique<WidgetInput>(*mUiService))
         , mCursors(std::make_unique<CursorService>(vfs))
     {
     }
@@ -530,16 +529,18 @@ namespace LuaV2
             mWidgetInput->observe(*input);
     }
 
-    void UiRuntime::dispatchInput(lua_State* lua, bool mainMenu)
+    void UiRuntime::dispatchInput(lua_State* lua, bool loadingOnly)
     {
         auto events = mUserInput->takeEvents();
         if (events.empty())
             return;
         auto screens = mScreens;
-        std::erase_if(screens,
-            [&](const auto& screen) { return (!screen->mContext.mMenu && mainMenu) || !screen->mContext.valid(lua); });
+        std::erase_if(screens, [&](const auto& screen) {
+            return screen->mLoadingLayer != loadingOnly;
+        });
         for (auto& event : events)
         {
+            const auto previous = mUserInput->preferredInput();
             const auto changed = mUserInput->apply(event);
             if (!changed
                 || (event.mConsumed && event.mSignal != InputSignal::FocusLost
@@ -547,6 +548,9 @@ namespace LuaV2
                 continue;
             for (const auto& screen : screens)
             {
+                if (!mUiService->acceptsInput(*screen) && event.mSignal != InputSignal::FocusLost
+                    && event.mSignal != InputSignal::GamepadDisconnected)
+                    continue;
                 const auto emit = [&](InputSignal signal, EventArgument argument) {
                     const auto& listeners = screen->mContext.mInputSignals[static_cast<std::size_t>(signal)];
                     if (listeners)
@@ -554,6 +558,8 @@ namespace LuaV2
                 };
                 if (*changed)
                     emit(InputSignal::LastInputDeviceChanged, mUserInput.get());
+                if (previous != mUserInput->preferredInput())
+                    emit(InputSignal::PreferredInputChanged, mUserInput->preferredInput());
                 if (event.mPhase)
                     emit(*event.mPhase, &event);
                 emit(event.mSignal, &event);
@@ -561,12 +567,41 @@ namespace LuaV2
         }
     }
 
-    void UiRuntime::menuStateChanged(lua_State* lua)
+    bool UiRuntime::queueNotification(const std::string& text)
     {
+        bool queued = false;
+        for (const auto& screen : mScreens)
+        {
+            if (screen->mNotification && screen->mNotification->connected())
+            {
+                screen->mPendingSignals.push_back({ screen->mNotification, text });
+                queued = true;
+            }
+        }
+        return queued;
+    }
+
+    void UiRuntime::dispatchLifecycleEvents(lua_State* lua)
+    {
+        const bool changed = std::exchange(mStateChanged, false);
+        const bool death = std::exchange(mPlayerDeathFinished, false);
+        const bool blocked = std::exchange(mNativeCloseBlocked, false);
+        if (!changed && !death && !blocked)
+            return;
+
         const auto screens = mScreens;
         for (const auto& screen : screens)
-            if (screen->mContext.mMenu && screen->mContext.valid(lua))
-                screen->mContext.mStateChanged->emit(lua);
+        {
+            auto& context = screen->mContext;
+            if (!context.mApplication)
+                continue;
+            if (changed)
+                context.mStateChanged->emit(lua);
+            if (death && context.mPlayerDeathFinished)
+                context.mPlayerDeathFinished->emit(lua);
+            if (blocked && context.mNativeCloseBlocked)
+                context.mNativeCloseBlocked->emit(lua);
+        }
     }
 
     void UiRuntime::setViewportSize(int width, int height)
@@ -579,69 +614,68 @@ namespace LuaV2
             screen->mNodes.front()->mViewport = { width, height };
     }
 
-    void UiRuntime::preRender(lua_State* lua, float dt, bool mainMenu)
+    void UiRuntime::preRender(lua_State* lua, float dt)
     {
         const auto size = MyGUI::RenderManager::getInstance().getViewSize();
         setViewportSize(size.width, size.height);
-        std::erase_if(mScreens, [&](const auto& screen) {
-            if (screen->mContext.valid(lua))
-                return false;
-            screen->close();
-            return true;
-        });
-        const bool title
-            = MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame;
+        dispatchLifecycleEvents(lua);
         const auto screens = mScreens;
-        const bool optionsRequested = std::exchange(mOptionsRequested, false);
-        const bool loadRequested = std::exchange(mLoadRequested, false);
-        const bool saveRequested = std::exchange(mSaveRequested, false);
-        if ((optionsRequested || loadRequested || saveRequested) && mainMenu && !title)
-            for (const auto& screen : screens)
-            {
-                const auto& context = screen->mContext;
-                const auto& signal = saveRequested ? context.mSaveRequested
-                    : loadRequested                ? context.mLoadRequested
-                                                   : context.mOptionsRequested;
-                if (signal)
-                    signal->emit(lua);
-            }
         mWidgetInput->refresh();
         for (const auto& screen : screens)
         {
             dispatchSaveCompletion(lua, screen->mContext);
-            screen->dispatch(lua, dt, screen->mContext.mMenu == mainMenu && (!screen->mTitle || title));
+            screen->dispatch(lua, dt, mUiService->acceptsInput(*screen));
         }
         mSettings.apply();
         for (const auto& screen : screens)
         {
             screen->mContext.dispatchSettingChanges(lua);
-            if (screen->mContext.mMenu && (!mainMenu || (screen->mTitle && !title)))
-                screen->mContext.cancelRebind();
             screen->mContext.dispatchBindingChanges(lua);
         }
-        auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
-        const bool menuOverlayOpen = mainMenu && std::ranges::any_of(screens, [&](const auto& screen) {
-            return screen->mContext.mMenuOverlayOpen && (!screen->mTitle || title);
-        });
-        windows.setMenuOverlayOpen(menuOverlayOpen);
+        mUiService->update();
         for (const auto& screen : screens)
         {
-            if (screen->mTitle && !title)
-                screen->mRenderer.clear(screen->mNodes);
-            else
-                screen->commit(screen->mContext.mMenu == mainMenu);
+            if (screen->mLoadingLayer)
+                continue;
+            screen->mRenderer.setModalRoot(mUiService->modalRoot());
+            screen->commit(true);
         }
+        mUiService->restoreFocus();
         mCursors->update(mWidgetInput->cursor());
+    }
+
+    bool UiRuntime::pauseRequested() const
+    {
+        return mUiService->pauseRequested();
+    }
+
+    void UiRuntime::endWorld()
+    {
+        mUiService->endWorld();
+        mMultiplayer = false;
+        mOpenContainer = {};
+        mInventoryEnabled = false;
+        mDialoguesEnabled = false;
+        mInventoryRequested = false;
+        mWorldScope.reset();
+        std::erase_if(mScreens, [](const auto& screen) {
+            if (!screen->mContext.mApplication)
+            {
+                screen->close();
+                return true;
+            }
+            screen->clearViewports();
+            return false;
+        });
     }
 
     void UiRuntime::clear()
     {
+        mWorldScope.reset();
+        mUiService->clear();
         for (const auto& screen : mScreens)
             screen->close();
         mScreens.clear();
-        mOptionsRequested = false;
-        mLoadRequested = false;
-        mSaveRequested = false;
         mCursors->clear();
     }
 

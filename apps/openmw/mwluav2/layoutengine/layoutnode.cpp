@@ -10,7 +10,11 @@ namespace LuaV2
             mSize.mY.resolve<unsigned short>(parentFitsHeight ? 0 : parent.mHeight) };
         if (fitWidth || fitHeight)
         {
-            const auto available = mPadding.inset(size).size();
+            // Measure wrapped text against the inner width, before adding padding to its preferred size.
+            const int width = fitWidth ? mLayoutItem.mWidth.mMax.value_or(65535) : size.mWidth;
+            const int bound = parentFitsWidth ? std::min(width, parent.mWidth) : width;
+            const auto available = mPadding.inset({ mLayoutItem.mWidth.clamp(bound),
+                mLayoutItem.mHeight.clamp(size.mHeight) }).size();
             auto measured = measureContent(available, fitWidth, fitHeight);
             measured.mWidth = std::clamp(measured.mWidth + mPadding.mLeft + mPadding.mRight, 0, 65535);
             measured.mHeight = std::clamp(measured.mHeight + mPadding.mTop + mPadding.mBottom, 0, 65535);
@@ -19,22 +23,46 @@ namespace LuaV2
             if (fitHeight)
                 size.mHeight = mFitHeightToContent ? measured.mHeight : std::max(size.mHeight, measured.mHeight);
         }
-        if (mLayoutItem.mAspect.mRatio)
+        double width = size.mWidth;
+        double height = size.mHeight;
+        mLayoutItem.constrain(width, height);
+        return { static_cast<int>(std::round(width)), static_cast<int>(std::round(height)) };
+    }
+
+    // A grid track or flex sibling can change the line count after the initial measurement.
+    bool LayoutNode::reflow(std::span<LayoutItem> items, std::span<const LayoutRect> slots, bool measuring) const
+    {
+        bool changed = false;
+        std::size_t index = 0;
+        for (std::size_t i = 0; i < childCount(); ++i)
         {
-            double width = size.mWidth;
-            double height = size.mHeight;
-            mLayoutItem.mAspect.apply(width, height);
-            size = { static_cast<int>(std::round(width)), static_cast<int>(std::round(height)) };
+            const auto& child = childAt(i);
+            if (!child.mVisible || (measuring && !child.mContributesToContentSize))
+                continue;
+            auto& item = items[index];
+            const auto& slot = slots[index++];
+            if (!child.mTextWrapped || !child.mFitHeightToContent || slot.mWidth == item.mPreferred.mWidth
+                || item.mAspect.mRatio)
+                continue;
+            const auto& padding = child.mPadding;
+            const auto text = child.wrappedSize(padding.inset(slot.size()).mWidth);
+            const int height = item.mHeight.clamp(text.mHeight + padding.mTop + padding.mBottom);
+            if (height != item.mPreferred.mHeight)
+            {
+                item.mPreferred.mHeight = height;
+                changed = true;
+            }
         }
-        return size;
+        return changed;
     }
 
     LayoutSize LayoutNode::measureContent(const LayoutSize& available, bool fitWidth, bool fitHeight) const
     {
         const bool managed = !std::holds_alternative<std::monostate>(mLayout);
-        auto measured = naturalSize();
+        auto measured = mTextWrapped ? wrappedSize(available.mWidth) : naturalSize();
         std::vector<LayoutItem> items;
         const auto count = childCount();
+        bool needsReflow = false;
         if (managed)
             items.reserve(count);
         for (std::size_t i = 0; i < count; ++i)
@@ -46,6 +74,7 @@ namespace LuaV2
             if (managed)
             {
                 items.emplace_back(child.mLayoutItem).mPreferred = size;
+                needsReflow |= child.mTextWrapped && child.mFitHeightToContent;
                 continue;
             }
             // Relative offsets resolve after the fitted axis has a size.
@@ -55,7 +84,11 @@ namespace LuaV2
             measured.mHeight = std::max(measured.mHeight, y + size.mHeight);
         }
         if (managed)
+        {
+            if (needsReflow && fitHeight && !fitWidth)
+                reflow(items, arrange(mLayout, available, items), true);
             return measureLayout(mLayout, available, fitWidth, fitHeight, items);
+        }
         return measured;
     }
 
@@ -68,13 +101,18 @@ namespace LuaV2
         std::vector<LayoutItem> items;
         const auto count = childCount();
         items.reserve(count);
+        bool needsReflow = false;
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& child = childAt(i);
-            if (child.mVisible)
-                items.emplace_back(child.mLayoutItem).mPreferred = child.preferredSize(available);
+            if (!child.mVisible)
+                continue;
+            items.emplace_back(child.mLayoutItem).mPreferred = child.preferredSize(available);
+            needsReflow |= child.mTextWrapped && child.mFitHeightToContent;
         }
         result.mSlots = arrange(mLayout, available, items);
+        if (needsReflow && reflow(items, result.mSlots, false))
+            result.mSlots = arrange(mLayout, available, items);
         return result;
     }
 
