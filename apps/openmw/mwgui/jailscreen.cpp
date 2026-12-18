@@ -81,11 +81,12 @@ namespace MWGui
 
         MWWorld::Ptr player = MWMechanics::getPlayer();
 
-        MWBase::Environment::get().getMechanicsManager()->rest(mDays * 24, true);
-        MWBase::Environment::get().getWorld()->advanceTime(mDays * 24);
-
-        // We should not worsen corprus when in prison
-        player.getClass().getCreatureStats(player).getActiveSpells().skipWorsenings(mDays * 24);
+        if (MWBase::Environment::get().getLuaManager()->allowTimePassage("Jail"))
+        {
+            MWBase::Environment::get().getMechanicsManager()->rest(mDays * 24, true);
+            MWBase::Environment::get().getWorld()->advanceTime(mDays * 24);
+            player.getClass().getCreatureStats(player).getActiveSpells().skipWorsenings(mDays * 24);
+        }
         MWBase::Environment::get().getLuaManager()->jailTimeServed(player, mDays);
     }
 }

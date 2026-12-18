@@ -11,6 +11,7 @@
 #include <components/widgets/box.hpp>
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/luamanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
@@ -137,8 +138,33 @@ namespace MWGui
         mTimeAdvancer.stop();
     }
 
+    ScriptDialog WaitDialog::scriptDialog() const
+    {
+        ScriptDialog page;
+        page.mTitle = mDateTimeText->getCaption().asUTF8();
+        page.mText = mRestText->getCaption().asUTF8();
+        page.mHours = true;
+        page.mOptions.push_back(mWaitButton->getCaption().asUTF8());
+        if (mUntilHealedButton->getVisible())
+            page.mOptions.push_back(mUntilHealedButton->getCaption().asUTF8());
+        return page;
+    }
+
+    void WaitDialog::selectOption(std::size_t index, int hours)
+    {
+        if (!selectingHours())
+            return;
+        if (index == 0)
+            onCancelButtonClicked(nullptr);
+        else if (index == 1 && hours >= 1 && hours <= 24)
+            startWaiting(hours);
+        else if (index == 2 && mUntilHealedButton->getVisible())
+            onUntilHealedButtonClicked(nullptr);
+    }
+
     void WaitDialog::onOpen()
     {
+        ++mRevision;
         if (mTimeAdvancer.isRunning())
         {
             mProgressBar.setVisible(true);
@@ -181,6 +207,9 @@ namespace MWGui
 
     void WaitDialog::startWaiting(int hoursToWait)
     {
+        if (!MWBase::Environment::get().getLuaManager()->allowTimePassage(mSleeping ? "Rest" : "Wait"))
+            return;
+
         if (Settings::saves().mAutosave) // autosaves when enabled
             MWBase::Environment::get().getStateManager()->quickSave("Autosave");
 

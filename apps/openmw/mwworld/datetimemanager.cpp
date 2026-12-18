@@ -52,6 +52,7 @@ namespace MWWorld
 {
     void DateTimeManager::setup(Globals& globalVariables)
     {
+        mRenderingGameTime = -1.0;
         mGameHour = globalVariables[Globals::sGameHour].getFloat();
         mDaysPassed = globalVariables[Globals::sDaysPassed].getInteger();
         mDay = globalVariables[Globals::sDay].getInteger();
@@ -108,6 +109,14 @@ namespace MWWorld
     TimeStamp DateTimeManager::getTimeStamp() const
     {
         return TimeStamp(mGameHour, mDaysPassed);
+    }
+
+    TimeStamp DateTimeManager::getRenderingTimeStamp() const
+    {
+        if (mRenderingGameTime < 0)
+            return getTimeStamp();
+        const auto time = Duration::fromHours(mRenderingGameTime / 3600);
+        return TimeStamp(time.getHours(), time.getDays());
     }
 
     void DateTimeManager::setGameTimeScale(float scale)
@@ -262,11 +271,11 @@ namespace MWWorld
             mPausedTags.erase(it);
     }
 
-    void DateTimeManager::updateIsPaused()
+    void DateTimeManager::updateIsPaused(bool privateUiPause)
     {
         auto stateManager = MWBase::Environment::get().getStateManager();
         auto wm = MWBase::Environment::get().getWindowManager();
-        mPaused = !mPausedTags.empty() || wm->isConsoleMode() || wm->isPostProcessorHudVisible()
+        mPaused = privateUiPause || !mPausedTags.empty() || wm->isConsoleMode() || wm->isPostProcessorHudVisible()
             || wm->isInteractiveMessageBoxActive() || stateManager->getState() == MWBase::StateManager::State_NoGame;
     }
 }

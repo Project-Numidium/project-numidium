@@ -3,6 +3,7 @@
 
 #include "timeadvancer.hpp"
 #include "windowbase.hpp"
+#include "scriptdialog.hpp"
 #include <components/esm/refid.hpp>
 
 namespace MWGui
@@ -26,6 +27,11 @@ namespace MWGui
     {
     public:
         WaitDialog();
+
+        bool selectingHours() const { return mFadeTimeRemaining <= 0 && !mTimeAdvancer.isRunning(); }
+        ScriptDialog scriptDialog() const;
+        void selectOption(std::size_t index, int hours);
+        unsigned revision() const { return mRevision; }
 
         void setPtr(const MWWorld::Ptr& ptr) override;
 
@@ -58,6 +64,7 @@ namespace MWGui
         MyGUI::ScrollBar* mHourSlider;
 
         TimeAdvancer mTimeAdvancer;
+        unsigned mRevision = 0;
         bool mSleeping;
         int mHours;
         int mManualHours; // stores the hours to rest selected via slider

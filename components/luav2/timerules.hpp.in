@@ -1,0 +1,14 @@
+#pragma once
+
+namespace LuaV2
+{
+    constexpr char sCalendar[] = R"luau(@calendar_source@)luau";
+    constexpr char sSimulation[] = R"luau(@simulation_source@)luau";
+    constexpr char sCrime[] = R"luau(@crime_source@)luau";
+    constexpr char sDetection[] = R"luau(@detection_source@)luau";
+    constexpr char sAttacks[] = R"luau(@attacks_source@)luau";
+    constexpr char sCombat[] = R"luau(@combat_source@)luau";
+    constexpr char sMagic[] = R"luau(@magic_source@)luau";
+    constexpr char sProgression[] = R"luau(@progression_source@)luau";
+    constexpr char sTimeRules[] = R"luau(@TES3_TIME_SOURCE@)luau";
+}

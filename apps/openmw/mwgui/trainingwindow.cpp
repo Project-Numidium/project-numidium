@@ -217,9 +217,11 @@ namespace MWGui
     {
         mProgressBar.setVisible(false);
 
-        // advance time
-        MWBase::Environment::get().getMechanicsManager()->rest(2, false);
-        MWBase::Environment::get().getWorld()->advanceTime(2);
+        if (MWBase::Environment::get().getLuaManager()->allowTimePassage("Training"))
+        {
+            MWBase::Environment::get().getMechanicsManager()->rest(2, false);
+            MWBase::Environment::get().getWorld()->advanceTime(2);
+        }
 
         // go back to game mode
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_Training);

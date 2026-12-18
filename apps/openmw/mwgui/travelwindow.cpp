@@ -11,6 +11,7 @@
 #include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/luamanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
@@ -210,8 +211,11 @@ namespace MWGui
                                               .find("fTravelTimeMult")
                                               ->mValue.getFloat();
             int hours = static_cast<int>(d / fTravelTimeMult);
-            MWBase::Environment::get().getMechanicsManager()->rest(hours, true);
-            MWBase::Environment::get().getWorld()->advanceTime(hours);
+            if (MWBase::Environment::get().getLuaManager()->allowTimePassage("Travel"))
+            {
+                MWBase::Environment::get().getMechanicsManager()->rest(hours, true);
+                MWBase::Environment::get().getWorld()->advanceTime(hours);
+            }
         }
 
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_Travel);

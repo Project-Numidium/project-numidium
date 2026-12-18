@@ -27,6 +27,8 @@ namespace MWWorld
         // The time of the day as the Calendar localization shows it.
         std::string formatTimeOfDay(float hour) const;
         TimeStamp getTimeStamp() const;
+        TimeStamp getRenderingTimeStamp() const;
+        void setRenderingGameTime(double seconds) { mRenderingGameTime = seconds; }
         ESM::EpochTimeStamp getEpochTimeStamp() const;
         double getGameTime() const { return (static_cast<double>(mDaysPassed) * 24 + mGameHour) * 3600.0; }
         float getGameTimeScale() const { return mGameTimeScale; }
@@ -51,7 +53,7 @@ namespace MWWorld
         const std::set<std::string, std::less<>>& getPausedTags() const { return mPausedTags; }
 
         // Updates mPaused; should be called once a frame.
-        void updateIsPaused();
+        void updateIsPaused(bool privateUiPause);
 
     private:
         friend class World;
@@ -72,6 +74,7 @@ namespace MWWorld
         float mGameTimeScale = 0.f;
         float mSimulationTimeScale = 1.0;
         double mRenderingSimulationTime = 0.0;
+        double mRenderingGameTime = -1.0;
         double mSimulationTime = 0.0;
         bool mPaused = false;
         std::set<std::string, std::less<>> mPausedTags;
