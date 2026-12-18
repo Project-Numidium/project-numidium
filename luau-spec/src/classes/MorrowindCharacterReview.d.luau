@@ -1,0 +1,17 @@
+export type MorrowindCharacterReview = {
+    Name: string,
+    Race: string,
+    RaceDescription: string,
+    Class: string,
+    ClassDescription: string,
+    Specialization: string?,
+    BirthSignId: string,
+    Health: number,
+    Magicka: number,
+    Fatigue: number,
+    MajorSkills: { string },
+    MinorSkills: { string },
+    BaseValues: { [string]: number },
+    Values: { [string]: number },
+    Spells: { MorrowindSpell },
+}

@@ -82,6 +82,13 @@ namespace ESM
         mRace = ESM::RefId();
     }
 
+    bool isPlayableAppearancePart(const BodyPart& value)
+    {
+        const auto& data = value.mData;
+        return !(data.mFlags & BodyPart::BPF_NotPlayable) && data.mType == BodyPart::MT_Skin
+            && (data.mPart == BodyPart::MP_Head || data.mPart == BodyPart::MP_Hair) && !isFirstPersonBodyPart(value);
+    }
+
     bool isFirstPersonBodyPart(const BodyPart& value)
     {
         return value.mId.endsWith("1st");

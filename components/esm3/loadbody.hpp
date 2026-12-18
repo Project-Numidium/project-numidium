@@ -74,6 +74,7 @@ namespace ESM
         ///< Set record to default state (does not touch the ID).
     };
 
+    bool isPlayableAppearancePart(const BodyPart& value);
     bool isFirstPersonBodyPart(const BodyPart& value);
 }
 #endif
