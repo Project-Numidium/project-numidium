@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <components/files/configurationmanager.hpp>
 #include <components/network/content.hpp>
@@ -18,8 +19,8 @@ namespace
     std::atomic_bool sStop = false;
     static_assert(std::atomic_bool::is_always_lock_free);
     constexpr std::string_view usage
-        = "Usage: openmw-server [--port PORT] [--user-data DIR] [--world UUID] [--config FILE | --content FILE --cell "
-          "NAME]";
+        = "Usage: openmw-server [--bind IP] [--port PORT] [--user-data DIR] [--world UUID] [--config FILE | --content FILE --cell "
+          "NAME [--cell NAME ...]]";
 
     void stop(int)
     {
@@ -40,19 +41,20 @@ int main(int argc, char** argv)
 {
     if (argc == 2 && std::string_view(argv[1]) == "--help")
     {
-        std::cout << usage << "\nListen on 127.0.0.1 (default port 25565).\n"
+        std::cout << usage << "\nDefault 127.0.0.1:25565. Use --bind LAN_IP or --bind 0.0.0.0 for invite-only remote play.\n"
                   << "Supply --world to resume a saved world. Otherwise hosting content creates a new world.\n";
         return 0;
     }
 
     try
     {
+        std::optional<std::string> bindOverride;
         std::optional<std::uint16_t> portOverride;
         std::filesystem::path configPath;
         std::filesystem::path userData;
         std::optional<Network::WorldId> worldId;
         std::filesystem::path content;
-        std::string_view cell;
+        std::vector<std::string> cells;
         if (argc % 2 == 0)
             throw std::invalid_argument(std::string(usage));
         for (int i = 1; i < argc; i += 2)
@@ -60,6 +62,8 @@ int main(int argc, char** argv)
             const std::string_view option(argv[i]);
             if (option == "--port")
                 portOverride = parsePort(argv[i + 1]);
+            else if (option == "--bind")
+                bindOverride = argv[i + 1];
             else if (option == "--user-data")
                 userData = argv[i + 1];
             else if (option == "--world")
@@ -73,13 +77,13 @@ int main(int argc, char** argv)
             else if (option == "--content")
                 content = argv[i + 1];
             else if (option == "--cell")
-                cell = argv[i + 1];
+                cells.emplace_back(argv[i + 1]);
             else
                 throw std::invalid_argument(std::string(usage));
         }
-        if (!configPath.empty() && (!content.empty() || !cell.empty()))
+        if (!configPath.empty() && (!content.empty() || !cells.empty()))
             throw std::invalid_argument("--config cannot be combined with --content or --cell");
-        if (content.empty() != cell.empty())
+        if (content.empty() != cells.empty())
             throw std::invalid_argument("--content and --cell must be supplied together");
         Network::Content::Config config;
         if (!configPath.empty())
@@ -87,12 +91,15 @@ int main(int argc, char** argv)
         else if (!content.empty())
         {
             config.mContent.push_back(content);
-            config.mCell = cell;
+            config.mCell = cells.front();
+            config.mAdditionalCells.assign(cells.begin() + 1, cells.end());
         }
         if (worldId)
             config.mWorldId = worldId;
         if (config.mWorldId && config.mContent.empty())
             throw std::invalid_argument("Resuming a world requires its content and cell");
+        if (bindOverride)
+            config.mBindAddress = *bindOverride;
         const auto port = portOverride.value_or(config.mPort);
         std::optional<Network::WorldSave> save;
         std::optional<Network::WorldSession> world;
@@ -102,7 +109,7 @@ int main(int argc, char** argv)
             if (userData.empty())
                 userData = Files::ConfigurationManager(true).getUserDataPath();
             save.emplace(Network::WorldSave{ userData, config });
-            std::cout << "Loaded door " << world->door().mId << " in " << config.mCell << '\n';
+            std::cout << "Starting cell " << config.mCell << '\n';
         }
 
         std::signal(SIGINT, stop);
@@ -111,10 +118,12 @@ int main(int argc, char** argv)
         std::signal(SIGBREAK, stop);
 #endif
         Network::Transport transport;
-        Network::Server server(transport, port, std::move(world), std::move(save));
+        Network::Server server(transport, port, std::move(world), std::move(save), false, config.mBindAddress);
         if (const auto id = server.worldId())
             std::cout << "World ID: " << id->toString() << '\n';
-        std::cout << "Listening on 127.0.0.1:" << server.port() << std::endl;
+        if (const auto invite = server.inviteCode())
+            std::cout << "Private invite (share only with players you trust): " << *invite << '\n';
+        std::cout << "Listening on " << config.mBindAddress << " UDP port " << server.port() << std::endl;
         while (!sStop.load(std::memory_order_relaxed))
         {
             transport.poll();
