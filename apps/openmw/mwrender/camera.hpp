@@ -35,6 +35,21 @@ namespace MWRender
             Preview = 4
         };
 
+        // Shared with the version-0 distance save reader and legacy camera override tags.
+        struct Controller
+        {
+            Mode mPrimary = Mode::FirstPerson;
+            float mBaseDistance = 192;
+            float mTargetDistance = 192;
+            bool mModeEnabled = true;
+            bool mPreviewEnabled = true;
+            bool mZoomEnabled = true;
+            bool mOffsetEnabled = true;
+            bool mBobbingEnabled = true;
+        };
+        Controller& controller() { return mController; }
+        float getPreferredCameraDistance() const { return mPreferredCameraDistance; }
+
         Camera(osg::Camera* camera);
         ~Camera();
 
@@ -128,6 +143,7 @@ namespace MWRender
         // the camera should return to `FirstPerson` view after it.
         bool mFirstPersonView;
 
+        Controller mController;
         Mode mMode;
         std::optional<Mode> mQueuedMode;
         bool mVanityAllowed;

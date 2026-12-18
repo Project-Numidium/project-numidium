@@ -45,8 +45,15 @@ namespace MWInput
         void setMouseLookEnabled(bool enabled) { mMouseLookEnabled = enabled; }
         void setGuiCursorEnabled(bool enabled) { mGuiCursorEnabled = enabled; }
 
-        int getMouseMoveX() const { return mMouseMoveX; }
-        int getMouseMoveY() const { return mMouseMoveY; }
+        osg::Vec2f takeLookDelta()
+        {
+            const auto delta = mLookDelta;
+            mLookDelta.set(0, 0);
+            return delta;
+        }
+
+        int getMouseMoveX() const { return static_cast<int>(mMouseMoveX); }
+        int getMouseMoveY() const { return static_cast<int>(mMouseMoveY); }
 
     private:
         BindingsManager* mBindingsManager;
@@ -61,8 +68,9 @@ namespace MWInput
         float mLastWarpX;
         float mLastWarpY;
 
-        int mMouseMoveX;
-        int mMouseMoveY;
+        osg::Vec2f mLookDelta;
+        float mMouseMoveX;
+        float mMouseMoveY;
     };
 }
 #endif

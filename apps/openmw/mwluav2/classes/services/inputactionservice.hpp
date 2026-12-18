@@ -5,7 +5,8 @@
 
 namespace LuaV2
 {
-    void registerInputActionService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
+    class PlayerControlService;
+    void registerInputActionService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen, PlayerControlService& controls);
 }
 
 #endif

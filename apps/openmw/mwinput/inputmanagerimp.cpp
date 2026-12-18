@@ -1,5 +1,8 @@
 #include "inputmanagerimp.hpp"
 
+#include <utility>
+#include <MyGUI_InputManager.h>
+
 #include <components/esm3/esmreader.hpp>
 #include <components/esm3/esmwriter.hpp>
 #include <components/sdlutil/sdlinputwrapper.hpp>
@@ -10,6 +13,7 @@
 #include "../mwbase/world.hpp"
 
 #include "../mwworld/esmstore.hpp"
+#include "../mwworld/player.hpp"
 
 #include "actionmanager.hpp"
 #include "bindingsmanager.hpp"
@@ -46,6 +50,7 @@ namespace MWInput
 
     void InputManager::clear()
     {
+        mActions.clear();
         // Enable all controls
         mControlSwitch->clear();
     }
@@ -61,7 +66,9 @@ namespace MWInput
 
         if (disableControls)
         {
+            mActions.clear();
             mMouseManager->updateCursorMode();
+            mMouseManager->takeLookDelta();
             return;
         }
 
@@ -74,16 +81,38 @@ namespace MWInput
         mSensorManager->update(dt);
         mActionManager->update(dt);
 
+        osg::Vec2f gyro;
         if (Settings::input().mEnableGyroscope)
         {
             bool controllerAvailable = mControllerManager->isGyroAvailable();
             bool sensorAvailable = mSensorManager->isGyroAvailable();
             if (controllerAvailable || sensorAvailable)
             {
-                mGyroManager->update(
+                gyro = mGyroManager->update(
                     dt, controllerAvailable ? mControllerManager->getGyroValues() : mSensorManager->getGyroValues());
             }
         }
+        applyLook(mMouseManager->takeLookDelta(), gyro);
+    }
+
+    void InputManager::applyLook(osg::Vec2f delta, osg::Vec2f gyro)
+    {
+        if (!mLookHandler || (delta.length2() == 0 && gyro.length2() == 0))
+            return;
+        const auto& env = MWBase::Environment::get();
+        if (env.getWindowManager()->isGuiMode())
+            return;
+        auto& world = *env.getWorld();
+        const auto angles = mLookHandler(delta, gyro);
+        const float rotation[] = { -angles.y(), 0, -angles.x() };
+        const bool looking = getControlSwitch("playerlooking");
+        if (!world.vanityRotateCamera(rotation) && looking)
+        {
+            world.getPlayer().yaw(angles.x());
+            world.getPlayer().pitch(angles.y());
+        }
+        else if (!looking)
+            world.disableDeferredPreviewRotation();
     }
 
     void InputManager::setDragDrop(bool dragDrop)
@@ -112,8 +141,7 @@ namespace MWInput
 
         if (!guiMode)
             setCursorMode(MWBase::CursorMode::Locked);
-        else if (MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_MainMenu)
-            || MWBase::Environment::get().getWindowManager()->isConsoleMode())
+        else if (MWBase::Environment::get().getWindowManager()->isConsoleMode())
             setCursorMode(MWBase::CursorMode::Free);
         else
             setCursorMode(Settings::input().mGrabCursor ? MWBase::CursorMode::Confined : MWBase::CursorMode::Free);
@@ -126,7 +154,9 @@ namespace MWInput
         mControllerManager->setGuiCursorEnabled(guiCursorEnabled);
         mMouseManager->setGuiCursorEnabled(guiCursorEnabled);
         mGyroManager->setGuiCursorEnabled(guiCursorEnabled);
-        mMouseManager->setMouseLookEnabled(!guiCursorEnabled);
+        // A keyboard-only UI can lock the pointer without returning control to the camera.
+        mMouseManager->setMouseLookEnabled(
+            !guiCursorEnabled && !MWBase::Environment::get().getWindowManager()->isUiInputCaptured());
         MWBase::Environment::get().getWindowManager()->setCursorInteractionEnabled(guiCursorEnabled);
         mBindingsManager->setPlayerControlsEnabled(!guiCursorEnabled);
         mMouseManager->setCursorMode(mode);
@@ -325,7 +355,20 @@ namespace MWInput
 
     void InputManager::executeAction(int action)
     {
+        const auto windows = MWBase::Environment::get().getWindowManager();
+        if (!windows->isUiInputCaptured() && !windows->isConsoleMode() && !MyGUI::InputManager::getInstance().isModalAny())
+            mActions.push_back(action);
+        if (mNetworkWorld && action != A_GameMenu && action != A_Screenshot)
+        {
+            resetIdleTime();
+            return;
+        }
         mActionManager->executeAction(action);
+    }
+
+    std::vector<int> InputManager::takeActions()
+    {
+        return std::exchange(mActions, {});
     }
 
     void InputManager::saveBindings()

@@ -2,6 +2,7 @@
 #define MWINPUT_MWINPUTMANAGERIMP_H
 
 #include <functional>
+#include <osg/Vec2f>
 #include <memory>
 
 #include <components/sdlutil/events.hpp>
@@ -11,6 +12,8 @@
 #include "../mwbase/inputmanager.hpp"
 
 #include "actions.hpp"
+
+#include <vector>
 
 namespace MWWorld
 {
@@ -111,9 +114,18 @@ namespace MWInput
 
         void executeAction(int action) override;
 
+        std::vector<int> takeActions();
+        void setNetworkWorld(bool active) { mNetworkWorld = active; }
+        using LookHandler = std::function<osg::Vec2f(osg::Vec2f, osg::Vec2f)>;
+        void setLookHandler(LookHandler handler) { mLookHandler = std::move(handler); }
+
         bool controlsDisabled() override { return mControlsDisabled; }
 
     private:
+        void applyLook(osg::Vec2f delta, osg::Vec2f gyro);
+        bool mNetworkWorld = false;
+        std::vector<int> mActions;
+        LookHandler mLookHandler;
         bool mControlsDisabled;
 
         void saveBindings() override;

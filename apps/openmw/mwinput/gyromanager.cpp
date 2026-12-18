@@ -2,8 +2,6 @@
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
-#include "../mwbase/world.hpp"
-#include "../mwworld/player.hpp"
 
 #include <components/settings/values.hpp>
 
@@ -37,35 +35,20 @@ namespace MWInput
         }
     }
 
-    void GyroManager::update(float dt, std::array<float, 3> values) const
+    osg::Vec2f GyroManager::update(float dt, std::array<float, 3> values) const
     {
         if (mGuiCursorEnabled)
-            return;
+            return {};
 
         const float threshold = Settings::input().mGyroInputThreshold;
         const float gyroH = getAxisValue(Settings::input().mGyroHorizontalAxis, threshold, values);
         const float gyroV = getAxisValue(Settings::input().mGyroVerticalAxis, threshold, values);
 
         if (gyroH == 0.f && gyroV == 0.f)
-            return;
-
-        const float rot[3] = {
-            -gyroV * dt * Settings::input().mGyroVerticalSensitivity,
-            0.0f,
-            -gyroH * dt * Settings::input().mGyroHorizontalSensitivity,
-        };
-
-        // Only actually turn player when we're not in vanity mode
-        const bool playerLooking = MWBase::Environment::get().getInputManager()->getControlSwitch("playerlooking");
-        if (!MWBase::Environment::get().getWorld()->vanityRotateCamera(rot) && playerLooking)
-        {
-            MWWorld::Player& player = MWBase::Environment::get().getWorld()->getPlayer();
-            player.yaw(-rot[2]);
-            player.pitch(-rot[0]);
-        }
-        else if (!playerLooking)
-            MWBase::Environment::get().getWorld()->disableDeferredPreviewRotation();
+            return {};
 
         MWBase::Environment::get().getInputManager()->resetIdleTime();
+        return { gyroH * dt * Settings::input().mGyroHorizontalSensitivity,
+            gyroV * dt * Settings::input().mGyroVerticalSensitivity };
     }
 }

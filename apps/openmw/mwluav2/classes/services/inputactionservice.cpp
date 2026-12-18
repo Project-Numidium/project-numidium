@@ -1,4 +1,5 @@
 #include "inputactionservice.hpp"
+#include "playercontrolservice.hpp"
 
 #include "../../bindingcontext.hpp"
 
@@ -16,6 +17,9 @@ namespace LuaV2
     namespace
     {
         void cacheBindings(BindingContext& context);
+        int isPressed(lua_State* lua);
+        int wasPressed(lua_State* lua);
+        int getValue(lua_State* lua);
         int getBindableActions(lua_State* state);
         int getBinding(lua_State* state);
         int cancelRebinding(lua_State* callback);
@@ -24,9 +28,14 @@ namespace LuaV2
         int saveBindings(lua_State*);
     }
 
-    void registerInputActionService(lua_State* lua, const std::shared_ptr<Screen>& screen)
+    void registerInputActionService(lua_State* lua, const std::shared_ptr<Screen>& screen, PlayerControlService& controls)
     {
         lua_newtable(lua);
+        lua_pushlightuserdata(lua, &controls);
+        setFunction<isPressed>(lua, "IsPressed", 1);
+        setFunction<getValue>(lua, "GetValue");
+        lua_pushlightuserdata(lua, &controls);
+        setFunction<wasPressed>(lua, "WasPressed", 1);
         setFunction<getBindableActions>(lua, "GetBindableActions");
         setFunction<getBinding>(lua, "GetBinding");
         auto& context = getBindingContext(*screen);
@@ -34,7 +43,7 @@ namespace LuaV2
         context.mBindingChanged = std::make_shared<Signal>();
         pushUserdata(lua, signalType, SignalHandle{ screen, context.mBindingChanged });
         lua_setfield(lua, -2, "BindingChanged");
-        if (context.mMenu)
+        if (context.mApplication)
         {
             pushUserdata(lua, screenType, screen);
             setFunction<beginRebind>(lua, "BeginRebind", 1);
@@ -103,6 +112,42 @@ namespace LuaV2
             names[MWInput::A_TogglePostProcessorHUD] = "TogglePostProcessorHUD";
             return names;
         }();
+
+        int readAction(lua_State* lua)
+        {
+            const auto id = checkString(lua, 2);
+            const auto it = std::ranges::find(actionNames, id);
+            if (id.empty() || it == actionNames.end())
+                throw std::invalid_argument(std::format("Unknown action '{}'", id));
+            return static_cast<int>(it - actionNames.begin());
+        }
+
+        int isPressed(lua_State* lua)
+        {
+            const auto& controls = *static_cast<PlayerControlService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto id = readAction(lua);
+            lua_pushboolean(lua, MWBase::Environment::get().getInputManager()->actionIsActive(id)
+                || controls.alternateHeld(actionNames[id]));
+            return 1;
+        }
+
+        int wasPressed(lua_State* lua)
+        {
+            const auto& controls = *static_cast<PlayerControlService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto id = readAction(lua);
+            lua_pushboolean(lua, controls.wasPressed(id) || controls.alternatePressed(actionNames[id]));
+            return 1;
+        }
+
+        int getValue(lua_State* lua)
+        {
+            const int id = readAction(lua);
+            const auto value = MWBase::Environment::get().getInputManager()->getActionValue(id);
+            const bool axis = id == MWInput::A_MoveForwardBackward || id == MWInput::A_MoveLeftRight
+                || id == MWInput::A_LookUpDown || id == MWInput::A_LookLeftRight;
+            lua_pushnumber(lua, axis ? 2 * value - 1 : value);
+            return 1;
+        }
 
         const std::initializer_list<int>& bindableActions(MWBase::InputManager& input, bool keyboard)
         {

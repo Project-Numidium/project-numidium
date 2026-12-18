@@ -67,6 +67,7 @@ namespace LuaV2
             Setting{ "Gameplay", "BestAttack", "Game", "best attack", false },
             Setting{ "Input", "InvertXAxis", "Input", "invert x axis", false },
             Setting{ "Input", "InvertYAxis", "Input", "invert y axis", false },
+            Setting{ "Input", "CameraYMultiplier", "Input", "camera y multiplier", 0.f },
             Setting{ "Input", "CameraSensitivity", "Input", "camera sensitivity", 0.f },
             Setting{ "Input", "EnableController", "Input", "enable controller", false },
             Setting{ "Language", "PrimaryLanguage", "General", "preferred locales", LocaleSlot::Primary },

@@ -4,6 +4,7 @@
 #include <MyGUI_InputManager.h>
 #include <MyGUI_RenderManager.h>
 
+#include <components/esm/refid.hpp>
 #include <components/lua_ui/input.hpp>
 #include <components/sdlutil/sdlinputwrapper.hpp>
 #include <components/sdlutil/sdlmappings.hpp>
@@ -13,10 +14,6 @@
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/windowmanager.hpp"
-#include "../mwbase/world.hpp"
-
-
-#include "../mwworld/player.hpp"
 
 #include "actions.hpp"
 #include "bindingsmanager.hpp"
@@ -91,29 +88,7 @@ namespace MWInput
         }
 
         if (mMouseLookEnabled && !input->controlsDisabled())
-        {
-            MWBase::World* world = MWBase::Environment::get().getWorld();
-
-            const float cameraSensitivity = Settings::input().mCameraSensitivity;
-            float x = arg.xrel * cameraSensitivity * (Settings::input().mInvertXAxis ? -1 : 1) / 256.f;
-            float y = arg.yrel * cameraSensitivity * (Settings::input().mInvertYAxis ? -1 : 1)
-                * Settings::input().mCameraYMultiplier / 256.f;
-
-            float rot[3];
-            rot[0] = -y;
-            rot[1] = 0.0f;
-            rot[2] = -x;
-
-            // Only actually turn player when we're not in vanity mode
-            if (!world->vanityRotateCamera(rot) && input->getControlSwitch("playerlooking"))
-            {
-                MWWorld::Player& player = world->getPlayer();
-                player.yaw(x);
-                player.pitch(y);
-            }
-            else if (!input->getControlSwitch("playerlooking"))
-                MWBase::Environment::get().getWorld()->disableDeferredPreviewRotation();
-        }
+            mLookDelta += osg::Vec2f(static_cast<float>(arg.xrel), static_cast<float>(arg.yrel));
     }
 
     void MouseManager::mouseReleased(const SDL_MouseButtonEvent& arg, Uint8 id)
@@ -203,7 +178,7 @@ namespace MWInput
         // Keep menu bindings such as Inventory active, but don't send gameplay bindings when Lua frees the cursor.
         // Don't trigger any mouse bindings while in settings menu or while input controls are disabled.
         if ((!mGuiCursorEnabled || MWBase::Environment::get().getWindowManager()->isGuiMode())
-            && !MWBase::Environment::get().getWindowManager()->isMenuOverlayOpen() && !input->controlsDisabled())
+            && !MWBase::Environment::get().getWindowManager()->isUiInputCaptured() && !input->controlsDisabled())
             mBindingsManager->mousePressed(arg, id);
         MWBase::Environment::get().getLuaManager()->inputEvent(
             { MWBase::LuaManager::InputEvent::MouseButtonPressed, arg.button });
@@ -242,25 +217,7 @@ namespace MWInput
         if (xAxis == 0 && yAxis == 0)
             return;
 
-        const float cameraSensitivity = Settings::input().mCameraSensitivity;
-        const float rot[3] = {
-            -yAxis * dt * 1000.0f * cameraSensitivity * (Settings::input().mInvertYAxis ? -1 : 1)
-                * Settings::input().mCameraYMultiplier / 256.f,
-            0.0f,
-            -xAxis * dt * 1000.0f * cameraSensitivity * (Settings::input().mInvertXAxis ? -1 : 1) / 256.f,
-        };
-
-        // Only actually turn player when we're not in vanity mode
-        bool playerLooking = MWBase::Environment::get().getInputManager()->getControlSwitch("playerlooking");
-        if (!MWBase::Environment::get().getWorld()->vanityRotateCamera(rot) && playerLooking)
-        {
-            MWWorld::Player& player = MWBase::Environment::get().getWorld()->getPlayer();
-            player.yaw(-rot[2]);
-            player.pitch(-rot[0]);
-        }
-        else if (!playerLooking)
-            MWBase::Environment::get().getWorld()->disableDeferredPreviewRotation();
-
+        mLookDelta += osg::Vec2f(xAxis, yAxis) * (dt * 1000.f);
         MWBase::Environment::get().getInputManager()->resetIdleTime();
     }
 

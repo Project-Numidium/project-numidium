@@ -77,6 +77,30 @@ namespace MWLua
         LuaUtil::wrapReadOnly(lua, true);
         lua_setfield(lua, -2, "MODE");
 
+        // Bridge the existing Camera interface and version-0 save payload to the CLIENT controller.
+        setFunction<+[](lua_State* state) -> int {
+            return pushResult(state, camera()->controller().mBaseDistance);
+        }>(lua, "_baseDistance");
+        setFunction<+[](lua_State* state) -> int {
+            camera()->controller().mBaseDistance = std::max(0.f, checkFiniteFloat(state, 1));
+            return 0;
+        }>(lua, "_setBaseDistance");
+        setFunction<+[](lua_State* state) -> int {
+            return pushResult(state, camera()->controller().mTargetDistance);
+        }>(lua, "_targetDistance");
+        setFunction<+[](lua_State* state) -> int {
+            return pushResult(state, static_cast<int>(camera()->controller().mPrimary));
+        }>(lua, "_primaryMode");
+        setFunction<+[](lua_State* state) -> int {
+            auto& controller = camera()->controller();
+            controller.mModeEnabled = checkBoolean(state, 1);
+            controller.mPreviewEnabled = checkBoolean(state, 2);
+            controller.mZoomEnabled = checkBoolean(state, 3);
+            controller.mOffsetEnabled = checkBoolean(state, 4);
+            controller.mBobbingEnabled = checkBoolean(state, 5);
+            return 0;
+        }>(lua, "_setOverrides");
+
         setFunction<+[](lua_State* state) -> int { return pushResult(state, static_cast<int>(camera()->getMode())); }>(
             lua, "getMode");
         setFunction<+[](lua_State* state) -> int {

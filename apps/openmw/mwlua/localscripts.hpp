@@ -97,6 +97,9 @@ namespace MWLua
 
         MWBase::LuaManager::ActorControls mControls;
         bool mIsActive;
+        bool mMovementOverride = false;
+        bool mCombatOverride = false;
+        bool mUiOverride = false;
 
     private:
         friend class LocalScripts;
@@ -113,6 +116,9 @@ namespace MWLua
         ~LocalScripts() override;
 
         MWBase::LuaManager::ActorControls* getActorControls() { return &mData.mControls; }
+        bool combatOverridden() const { return mData.mCombatOverride; }
+        bool uiOverridden() const { return mData.mUiOverride; }
+        bool movementOverridden() const { return mData.mMovementOverride; }
         const MWWorld::Ptr& getPtrOrEmpty() const { return mData.ptrOrEmpty(); }
 
         void setActive(bool active, bool callHandlers = true);

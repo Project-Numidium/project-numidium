@@ -13,6 +13,7 @@
 #include "apps/openmw/mwbase/journal.hpp"
 #include "apps/openmw/mwbase/mechanicsmanager.hpp"
 #include "apps/openmw/mwbase/world.hpp"
+#include "apps/openmw/mwbase/windowmanager.hpp"
 #include "apps/openmw/mwmechanics/npcstats.hpp"
 #include "apps/openmw/mwworld/class.hpp"
 #include "apps/openmw/mwworld/esmstore.hpp"
@@ -388,6 +389,10 @@ namespace MWLua
         MWBase::InputManager* input = MWBase::Environment::get().getInputManager();
         Native::bind(lua, "getControlSwitch", [input](const Object& object, std::string_view key) {
             verifyPlayer(object);
+            // Legacy controls poll these switches even when no native window mode is on the stack.
+            if ((key == "playercontrols" || key == "playerlooking" || key == "playerviewswitch")
+                && MWBase::Environment::get().getWindowManager()->isUiInputCaptured())
+                return false;
             return input->getControlSwitch(key);
         });
         Native::bind(lua, "setControlSwitch", [input](const Object& object, std::string_view key, bool v) {

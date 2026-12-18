@@ -44,19 +44,20 @@ namespace MWLua
         constexpr std::pair<std::string_view, bool Controls::*> toggleControls[]
             = { { "run", &Controls::mRun }, { "sneak", &Controls::mSneak }, { "jump", &Controls::mJump } };
 
-        Controls& getControls(lua_State* lua)
+        SelfObject& controlOwner(lua_State* lua)
         {
             auto* self = **static_cast<const std::shared_ptr<SelfObject*>*>(luaL_checkudata(lua, 1, controlsType));
             if (!self)
                 throw std::runtime_error("Actor controls are no longer available");
-            return self->mControls;
+            return *self;
         }
 
         void registerControls(lua_State* lua)
         {
             luaL_newmetatable(lua, controlsType);
             setFunction<+[](lua_State* state) -> int {
-                const auto& controls = getControls(state);
+                const auto& owner = controlOwner(state);
+                const auto& controls = owner.mControls;
                 const auto key = checkString(state, 2);
                 for (const auto& [name, member] : movementControls)
                 {
@@ -81,7 +82,8 @@ namespace MWLua
                 return 1;
             }>(lua, "__index");
             setFunction<+[](lua_State* state) -> int {
-                auto& controls = getControls(state);
+                auto& owner = controlOwner(state);
+                auto& controls = owner.mControls;
                 const auto key = checkString(state, 2);
                 for (const auto& [name, member] : movementControls)
                 {
@@ -100,6 +102,17 @@ namespace MWLua
                         controls.mChanged = true;
                         return 0;
                     }
+                }
+                if (key == "_combatOverride" || key == "_uiOverride")
+                {
+                    auto& flag = key == "_combatOverride" ? owner.mCombatOverride : owner.mUiOverride;
+                    flag = checkBoolean(state, 3);
+                    return 0;
+                }
+                if (key == "_movementOverride")
+                {
+                    owner.mMovementOverride = checkBoolean(state, 3);
+                    return 0;
                 }
                 if (key != "use")
                     throw std::runtime_error("Unknown actor control");
