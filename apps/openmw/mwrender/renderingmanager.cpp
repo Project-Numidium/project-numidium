@@ -460,6 +460,24 @@ namespace MWRender
         return mResourceSystem;
     }
 
+    void RenderingManager::updatePreview(PreviewScene& scene, const ViewSettings& settings, double time)
+    {
+        scene.configure(settings, time);
+        updatePreview(scene);
+    }
+
+    void RenderingManager::updatePreview(PreviewScene& scene)
+    {
+        scene.updateIfDirty(mViewer->getFrameStamp());
+    }
+
+    std::unique_ptr<PreviewScene> RenderingManager::createPreviewScene(int width, int height, const MWWorld::Ptr& actor)
+    {
+        if (!actor.isEmpty())
+            return std::make_unique<InventoryPreview>(mRootNode, mResourceSystem, actor, width, height);
+        return std::make_unique<PreviewScene>(mRootNode, mResourceSystem, width, height);
+    }
+
     std::unique_ptr<InventoryPreview> RenderingManager::createInventoryPreview(const MWWorld::Ptr& character)
     {
         return std::make_unique<InventoryPreview>(mRootNode, mResourceSystem, character);

@@ -109,6 +109,8 @@ namespace MWRender
     class ObjectPaging;
     class Groundcover;
     class PostProcessor;
+    class PreviewScene;
+    struct ViewSettings;
     class InventoryPreview;
     class RaceSelectionPreview;
     class LocalMap;
@@ -128,6 +130,9 @@ namespace MWRender
 
         Resource::ResourceSystem* getResourceSystem();
 
+        void updatePreview(PreviewScene& scene);
+        void updatePreview(PreviewScene& scene, const ViewSettings& settings, double time);
+        std::unique_ptr<PreviewScene> createPreviewScene(int width, int height, const MWWorld::Ptr& actor);
         std::unique_ptr<InventoryPreview> createInventoryPreview(const MWWorld::Ptr& character);
         std::unique_ptr<RaceSelectionPreview> createRaceSelectionPreview();
         std::unique_ptr<LocalMap> createLocalMap();

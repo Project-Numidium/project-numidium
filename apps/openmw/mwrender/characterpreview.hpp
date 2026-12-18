@@ -2,6 +2,7 @@
 #define MWRENDER_CHARACTERPREVIEW_H
 
 #include <memory>
+#include <optional>
 #include <osg/ref_ptr>
 
 #include <osg/PositionAttitudeTransform>
@@ -33,36 +34,71 @@ namespace MWRender
     class DrawOnceCallback;
     class CharacterPreviewRTTNode;
 
-    class CharacterPreview
+    struct ViewSettings
+    {
+        osg::Vec3f mPosition{ 0, 100, 0 };
+        osg::Vec3f mTarget{ 0, 0, 0 };
+        osg::Vec3f mUp{ 0, 0, 1 };
+        osg::Vec4f mBackground{ 0, 0, 0, 0 };
+        osg::Vec4f mAmbient{ 0.5f, 0.5f, 0.5f, 1 };
+        osg::Vec4f mDiffuse{ 0.8f, 0.8f, 0.8f, 1 };
+        osg::Vec3f mDirection{ 0, 1, 1 };
+        float mFov = 45;
+        float mNear = 1;
+        float mFar = 10000;
+        float mOrthoHeight = 150;
+        bool mOrthographic = false;
+    };
+
+    struct SceneHit
+    {
+        osg::NodePath mPath;
+        osg::Vec3f mPosition;
+        osg::Vec3f mNormal;
+    };
+
+    class PreviewScene
     {
     public:
-        CharacterPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
-            int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt);
-        virtual ~CharacterPreview();
+        PreviewScene(osg::Group* parent, Resource::ResourceSystem* resourceSystem, int width, int height);
+        virtual ~PreviewScene();
+        PreviewScene(const PreviewScene&) = delete;
+        PreviewScene& operator=(const PreviewScene&) = delete;
 
         int getTextureWidth() const;
         int getTextureHeight() const;
-
-        void redraw();
-
-        void rebuild();
-
         std::unique_ptr<MyGUI::ITexture> makeGuiTexture();
-
-    private:
-        CharacterPreview(const CharacterPreview&);
-        CharacterPreview& operator=(const CharacterPreview&);
+        void redraw();
+        void configure(const ViewSettings& settings, double time);
+        void updateIfDirty(osg::FrameStamp* stamp);
+        osg::Group& root();
+        static void prepareModel(osg::Node& node);
+        std::optional<SceneHit> pick(double x, double y);
 
     protected:
-        virtual bool renderHeadOnly() { return false; }
-        void setBlendMode();
-        virtual void onSetup();
-
         osg::ref_ptr<osg::Group> mParent;
         Resource::ResourceSystem* mResourceSystem;
         osg::ref_ptr<osg::StateSet> mTextureStateSet;
         osg::ref_ptr<DrawOnceCallback> mDrawOnceCallback;
         osg::ref_ptr<CharacterPreviewRTTNode> mRTTNode;
+        int mSizeX;
+        int mSizeY;
+    };
+
+    class CharacterPreview : public PreviewScene
+    {
+    public:
+        CharacterPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
+            int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt);
+        ~CharacterPreview() override;
+        void rebuild();
+        void attachTo(osg::Group& parent);
+        int slotForPath(const osg::NodePath& path) const;
+
+    protected:
+        virtual bool renderHeadOnly() { return false; }
+        void setBlendMode();
+        virtual void onSetup();
 
         osg::Vec3f mPosition;
         osg::Vec3f mLookAt;
@@ -72,15 +108,13 @@ namespace MWRender
         std::unique_ptr<MWRender::NpcAnimation> mAnimation;
         osg::ref_ptr<osg::PositionAttitudeTransform> mNode;
         std::string mCurrentAnimGroup;
-
-        int mSizeX;
-        int mSizeY;
     };
 
     class InventoryPreview : public CharacterPreview
     {
     public:
-        InventoryPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character);
+        InventoryPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character,
+            int width = 512, int height = 1024);
 
         void updatePtr(const MWWorld::Ptr& ptr);
 

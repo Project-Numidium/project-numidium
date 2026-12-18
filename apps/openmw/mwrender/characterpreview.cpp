@@ -9,6 +9,7 @@
 #include <osg/Texture2D>
 #include <osg/ValueObject>
 #include <osgUtil/IntersectionVisitor>
+#include <osgUtil/UpdateVisitor>
 #include <osgUtil/LineSegmentIntersector>
 
 #include <components/debug/debuglog.hpp>
@@ -59,7 +60,7 @@ namespace MWRender
 
                 osg::ref_ptr<osg::FrameStamp> previousFramestamp = const_cast<osg::FrameStamp*>(nv->getFrameStamp());
                 osg::FrameStamp* fs = new osg::FrameStamp(*previousFramestamp);
-                fs->setSimulationTime(0.0);
+                fs->setSimulationTime(mTime);
 
                 nv->setFrameStamp(fs);
 
@@ -77,7 +78,9 @@ namespace MWRender
             }
         }
 
+        double mTime = 0;
         void redrawNextFrame() { mRendered = false; }
+        bool needsRedraw() const { return !mRendered; }
 
         unsigned int getLastRenderedFrame() const { return mLastRenderedFrame; }
 
@@ -148,7 +151,7 @@ namespace MWRender
     public:
         CharacterPreviewRTTNode(uint32_t sizeX, uint32_t sizeY)
             : RTTNode(sizeX, sizeY, Settings::video().mAntialiasing, false, 0,
-                StereoAwareness::Unaware_MultiViewShaders, shouldAddMSAAIntermediateTarget())
+                  StereoAwareness::Unaware_MultiViewShaders, shouldAddMSAAIntermediateTarget())
             , mAspectRatio(static_cast<float>(sizeX) / static_cast<float>(sizeY))
         {
             if (SceneUtil::AutoDepth::isReversed())
@@ -185,6 +188,11 @@ namespace MWRender
             if (mCameraStateset)
                 camera->setStateSet(mCameraStateset);
             camera->setViewMatrix(mViewMatrix);
+            if (mProjection)
+            {
+                camera->setProjectionMatrix(*mProjection);
+                camera->setClearColor(mClear);
+            }
 
             if (shouldDoTextureArray())
                 Stereo::setMultiviewMatrices(mGroup->getOrCreateStateSet(), { mPerspectiveMatrix, mPerspectiveMatrix });
@@ -200,6 +208,9 @@ namespace MWRender
         osg::Matrixf mPerspectiveMatrix;
         osg::Matrixf mViewMatrix;
         osg::ref_ptr<osg::StateSet> mCameraStateset;
+        std::optional<osg::Matrix> mProjection;
+        osg::Vec4f mClear;
+        osg::ref_ptr<SceneUtil::LightManager> mLights;
         float mAspectRatio;
 
         static constexpr float fovYDegrees = 12.3f;
@@ -209,12 +220,19 @@ namespace MWRender
 
     CharacterPreview::CharacterPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem,
         const MWWorld::Ptr& character, int sizeX, int sizeY, const osg::Vec3f& position, const osg::Vec3f& lookAt)
-        : mParent(parent)
-        , mResourceSystem(resourceSystem)
+        : PreviewScene(parent, resourceSystem, sizeX, sizeY)
         , mPosition(position)
         , mLookAt(lookAt)
         , mCharacter(character)
-        , mAnimation(nullptr)
+    {
+        mNode = new osg::PositionAttitudeTransform;
+        root().addChild(mNode);
+        mCharacter.mCell = nullptr;
+    }
+
+    PreviewScene::PreviewScene(osg::Group* parent, Resource::ResourceSystem* resourceSystem, int sizeX, int sizeY)
+        : mParent(parent)
+        , mResourceSystem(resourceSystem)
         , mSizeX(sizeX)
         , mSizeY(sizeY)
     {
@@ -290,36 +308,108 @@ namespace MWRender
 
         mRTTNode->addChild(lightManager);
 
-        mNode = new osg::PositionAttitudeTransform;
-        lightManager->addChild(mNode);
+        mRTTNode->mLights = lightManager;
 
         mDrawOnceCallback = new DrawOnceCallback(mRTTNode->mGroup);
         mRTTNode->addUpdateCallback(mDrawOnceCallback);
 
         mParent->addChild(mRTTNode);
-
-        mCharacter.mCell = nullptr;
     }
 
     CharacterPreview::~CharacterPreview()
     {
+        // The script's scene graph can outlive the render target when it is resized.
+        if (mNode->getNumParents())
+            mNode->getParent(0)->removeChild(mNode);
+    }
+
+    osg::Group& PreviewScene::root()
+    {
+        return *mRTTNode->mLights;
+    }
+
+    void CharacterPreview::attachTo(osg::Group& parent)
+    {
+        root().removeChild(mNode);
+        parent.addChild(mNode);
+    }
+
+    void PreviewScene::configure(const ViewSettings& settings, double time)
+    {
+        auto& node = *mRTTNode;
+        const float aspect = node.mAspectRatio;
+        const double n = settings.mNear;
+        const double f = settings.mFar;
+        node.setViewMatrix(osg::Matrixf::lookAt(settings.mPosition, settings.mTarget, settings.mUp));
+        node.mClear = settings.mBackground;
+        node.mClear.x() *= node.mClear.a();
+        node.mClear.y() *= node.mClear.a();
+        node.mClear.z() *= node.mClear.a();
+
+        // CPU picking and culling use a conventional projection even with reversed shader depth.
+        const bool reversed = SceneUtil::AutoDepth::isReversed();
+        if (settings.mOrthographic)
+        {
+            const double h = settings.mOrthoHeight * .5;
+            const double w = h * aspect;
+            node.mProjection = osg::Matrix::ortho(-w, w, -h, h, n, f);
+            node.mPerspectiveMatrix
+                = reversed ? SceneUtil::getReversedZProjectionMatrixAsOrtho(-w, w, -h, h, n, f) : *node.mProjection;
+        }
+        else
+        {
+            node.mProjection = osg::Matrix::perspective(settings.mFov, aspect, n, f);
+            node.mPerspectiveMatrix = reversed
+                ? SceneUtil::getReversedZProjectionMatrixAsPerspective(settings.mFov, aspect, n, f)
+                : *node.mProjection;
+        }
+        node.mGroup->getOrCreateStateSet()->getUniform("projectionMatrix")->set(node.mPerspectiveMatrix);
+        root().getOrCreateStateSet()->getUniform("near")->set(settings.mNear);
+        auto light = node.mLights->getSunlight();
+        light->setPosition(osg::Vec4f(settings.mDirection, 0));
+        light->setDiffuse(settings.mDiffuse);
+        light->setAmbient(settings.mAmbient);
+        mDrawOnceCallback->mTime = time;
+        redraw();
+    }
+
+    void PreviewScene::updateIfDirty(osg::FrameStamp* stamp)
+    {
+        // CLIENT can change a preview after the viewer update. Keep the skeleton and
+        // its head-following camera on the same pose before this frame is culled.
+        if (!mDrawOnceCallback->needsRedraw())
+            return;
+
+        osgUtil::UpdateVisitor update;
+        update.setFrameStamp(stamp);
+        update.setTraversalNumber(stamp->getFrameNumber());
+        mRTTNode->accept(update);
+    }
+
+    PreviewScene::~PreviewScene()
+    {
         mParent->removeChild(mRTTNode);
     }
 
-    int CharacterPreview::getTextureWidth() const
+    int PreviewScene::getTextureWidth() const
     {
         return mSizeX;
     }
 
-    int CharacterPreview::getTextureHeight() const
+    int PreviewScene::getTextureHeight() const
     {
         return mSizeY;
     }
 
     void CharacterPreview::setBlendMode()
     {
+        prepareModel(*mNode);
+    }
+
+    void PreviewScene::prepareModel(osg::Node& node)
+    {
         SetUpBlendVisitor visitor;
-        mNode->accept(visitor);
+        node.accept(visitor);
     }
 
     void CharacterPreview::onSetup()
@@ -327,7 +417,7 @@ namespace MWRender
         setBlendMode();
     }
 
-    std::unique_ptr<MyGUI::ITexture> CharacterPreview::makeGuiTexture()
+    std::unique_ptr<MyGUI::ITexture> PreviewScene::makeGuiTexture()
     {
         return std::make_unique<MyGUIPlatform::OSGTexture>(
             static_cast<osg::Texture2D*>(mRTTNode->getColorTexture(nullptr)), mTextureStateSet);
@@ -345,7 +435,7 @@ namespace MWRender
         redraw();
     }
 
-    void CharacterPreview::redraw()
+    void PreviewScene::redraw()
     {
         mRTTNode->setNodeMask(Mask_RenderToTexture);
         mDrawOnceCallback->redrawNextFrame();
@@ -353,9 +443,10 @@ namespace MWRender
 
     // --------------------------------------------------------------------------------------------------
 
-    InventoryPreview::InventoryPreview(
-        osg::Group* parent, Resource::ResourceSystem* resourceSystem, const MWWorld::Ptr& character)
-        : CharacterPreview(parent, resourceSystem, character, 512, 1024, osg::Vec3f(0, 700, 71), osg::Vec3f(0, 0, 71))
+    InventoryPreview::InventoryPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem,
+        const MWWorld::Ptr& character, int width, int height)
+        : CharacterPreview(
+              parent, resourceSystem, character, width, height, osg::Vec3f(0, 700, 71), osg::Vec3f(0, 0, 71))
     {
     }
 
@@ -447,6 +538,17 @@ namespace MWRender
             return -1;
         double projX = (posX / mViewport->width()) * 2 - 1;
         double projY = (posY / mViewport->height()) * 2 - 1;
+        const auto hit = pick(projX, projY);
+        return hit ? slotForPath(hit->mPath) : -1;
+    }
+
+    int CharacterPreview::slotForPath(const osg::NodePath& path) const
+    {
+        return mAnimation ? mAnimation->getSlot(path) : -1;
+    }
+
+    std::optional<SceneHit> PreviewScene::pick(double projX, double projY)
+    {
         // With Intersector::WINDOW, the intersection ratios are slightly inaccurate. Seems to be a
         // precision issue - compiling with OSG_USE_FLOAT_MATRIX=0, Intersector::WINDOW works ok.
         // Using Intersector::PROJECTION results in better precision because the start/end points and the model matrices
@@ -470,9 +572,10 @@ namespace MWRender
         if (intersector->containsIntersections())
         {
             osgUtil::LineSegmentIntersector::Intersection intersection = intersector->getFirstIntersection();
-            return mAnimation->getSlot(intersection.nodePath);
+            return SceneHit{ intersection.nodePath, intersection.getWorldIntersectPoint(),
+                intersection.getWorldIntersectNormal() };
         }
-        return -1;
+        return std::nullopt;
     }
 
     void InventoryPreview::updatePtr(const MWWorld::Ptr& ptr)
@@ -496,7 +599,7 @@ namespace MWRender
 
     RaceSelectionPreview::RaceSelectionPreview(osg::Group* parent, Resource::ResourceSystem* resourceSystem)
         : CharacterPreview(
-            parent, resourceSystem, MWMechanics::getPlayer(), 512, 512, osg::Vec3f(0, 125, 8), osg::Vec3f(0, 0, 8))
+              parent, resourceSystem, MWMechanics::getPlayer(), 512, 512, osg::Vec3f(0, 125, 8), osg::Vec3f(0, 0, 8))
         , mBase(*mCharacter.get<ESM::NPC>()->mBase)
         , mRef(ESM::makeBlankCellRef(), &mBase)
         , mPitchRadians(osg::DegreesToRadians(6.f))
