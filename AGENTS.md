@@ -11,3 +11,13 @@
 
 ## Luau API Spec
 - Any changes to the Luau API spec in C must be reflected in the type declarations in `luau-spec/src`
+
+## Ultimate Goal of the Repository and Project
+- Overhaul OpenMW to a new engine architecture focusing on client/server relationship with multiplayer support but a seamless and latency-free single-playe experience that is in parity with the original OpenMW experience
+- Complete removal of the previous Lua API (which is now Luau) in favor of the v2 API
+- Complete removal of the previous LuaJIT and sol libraries in favor of Luau
+- Segment all systems (engine and Luau) into game agnostic modules when they can be or game-specific modules when they must be (Morrowind, Oblivion, etc.)	
+	- This includes the UI as well - moved into Luau components (game agnostic) or specific game components
+	- By the end of the project, all UI should only exist and be triggered from Luau scripts and components, with no hardcoded UI in the engine
+- Support for multiple games (Morrowind, Oblivion, Skyrim, etc.) with a single engine and Luau API
+- Eventually renamed separate from OpenMW - a new name for the engine and project will be chosen when the project is ready to be released as a standalone product

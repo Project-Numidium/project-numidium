@@ -62,11 +62,11 @@ end
   entry points run in separate environments. Each requires the same selector and
   starts only its own screen. Load dialogs on demand.
 - A game's startup module provides `StartTitle()` and `Dialogs`. If no game matches,
-  return `nil` from `game.lua`. Only `startup.v2.lua` reports the error. Other entry
+  return `false` from `game.lua`. Only `startup.v2.lua` reports the error. Other entry
   points return before creating widgets or connecting events.
-- The engine loads `morrowind/ui/loading_screen.lua` directly before menu startup.
-  Keep it standalone. Check the supplied `OpenMW.Services.ContentService` and
-  return `nil` before building the screen if the game doesn't match.
+- Application CLIENT scripts start with the VFS and UI available. Select the game
+  through `game.lua`. Mount loading widgets from `loading.v2.lua` using LoadingService.
+  Wait for RunService.ContentLoaded for records and RunService.EngineReady for menus.
 
 ## Module structure
 
@@ -79,7 +79,7 @@ attach its root where needed, and connect lifecycle events there.
   Use `:` for instance methods and `.` for constructors and static functions.
 - A styled primitive like `Label` or `TextButton` can return the widget or control it
   configures directly from `.new()`. Add a separate instance only when it needs state of its own.
-- Use named static functions for stateless utilities such as `Layout.Grid` and `Text.Wrap`.
+- Use named static functions for stateless utilities such as `Layout.Grid` and `Text.Measure`.
   Export constants, theme resources, and namespaces as frozen tables.
 - Preserve existing public calling conventions. When a public function uses dot syntax,
   keep the forwarding function short and put the behavior in the instance method.

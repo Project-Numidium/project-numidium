@@ -3,16 +3,22 @@ OpenMW-N - An Expanded OpenMW Engine and Luau API
 
 OpenMW is an open-source open-world RPG game engine that supports playing Morrowind by Bethesda Softworks. You need to own the game for OpenMW to play Morrowind.
 
-OpenMW also comes with OpenMW-CS, a replacement for Bethesda's Construction Set.
-
 This fork of OpenMW focuses on using AI-assisted programming and code to expand the Lua API and engine capabilities without purely vibecoding it into existence. An AGENTS.md file has been added to keep LLMs sane. An `ai-notes` directory is the home for AI jargon and general hand-offs and context compaction reallocation for when your LLM agent needs to re-learn or learn from a new chat for this repository.
 
 **Vibecoding is not allowed.**
 
+The goal is: Less talking, more doing. Quicker release cycles.
+
+Philosophy behind the code of this repository is that it is API-focused and not syntax-focused. It:
+- Is not meant to be human-reviewed
+- Is meant to be AI-reviewed and AI-assisted
+- Is not to be vibecoded
+- Is meant to be tested by a human and AI-assisted
+
+Usage of GPT Dot (or similar in other harnesses if available) is encouraged only when a thorough and detailed plan is available, otherwise use individual conversation workflows for your LLM agent/harness.
+
 * Version: 1.0.0
 * License: GPLv3 (see [LICENSE](https://gitlab.com/OpenMW/openmw/-/raw/master/LICENSE) for more information)
-* Website: https://www.openmw.org
-* Discord: [official server](https://discord.com/servers/openmw-260439894298460160)
 
 Font Licenses:
 * DejaVuLGCSansMono.ttf: custom (see [files/data/fonts/DejaVuFontLicense.txt](https://gitlab.com/OpenMW/openmw/-/raw/master/files/data/fonts/DejaVuFontLicense.txt) for more information)
@@ -21,16 +27,31 @@ Font Licenses:
 
 Documentation and Luau Declaration Parsing for Docs
 ---------------------------------------------------
+
 The documentation website is an Angular project that can be staticly compiled. It is found in the `docs-v2` directory with its own `docs-v2/README.md`.
 
 Luau declarations are parsed into JSON by the `apps/luau-spec-exporter`. This process is automated by the `luau-spec` project as a Node build step. Read the `luau-spec/README.md` for more information on managing Luau declarations and outputting the JSON for use in the docs.
 
+Architectural Changes from OpenMW
+---------------------------------
+
+There are many to list, but here are some of the major ones:
+- Move to SDL3 from SDL2
+- LuaJIT and Sol to Luau
+  - Removal of all OpenMW's script contexts in favor of Server/Client contexts only
+- OpenMW engine refactored to be Server/Client-aware engine architecture
+  - This means single player is also a server/client just with 0 latency
+- MWScript compiler separated from the engine
+- OpenMW's Lua API deprecated (will be removed)
+  - Luau v2 API in place and OOP focused with improved synchronization locations and entry points for same-frame UI/input updates
+  - Game code refactored to be namespaces to specific games (when needed, for mechanics or UI components) or game agnostic
+- Multiplayer natively supported for all games (Morrowind, Oblivion, Fallout, etc.) via Steam's GameNetworkSockets
+- (TODO) Delete OpenGL forever. Move to Vulkan only
+
 Current Status
 --------------
 
-The main quests in Morrowind, Tribunal and Bloodmoon are all completable. Some issues with side quests are to be expected (but rare). Check the [bug tracker](https://gitlab.com/OpenMW/openmw/-/issues/?milestone_title=openmw-1.0) for a list of issues we need to resolve before the "1.0" release. Even before the "1.0" release, however, OpenMW boasts some new [features](https://wiki.openmw.org/index.php?title=Features), such as improved graphics and user interfaces.
-
-Pre-existing modifications created for the original Morrowind engine can be hit-and-miss. The OpenMW script compiler performs more thorough error-checking than Morrowind does, meaning that a mod created for Morrowind may not necessarily run in OpenMW. Some mods also rely on quirky behaviour or engine bugs in order to work. We are considering such compatibility issues on a case-by-case basis - in some cases adding a workaround to OpenMW may be feasible, in other cases fixing the mod will be the only option. If you know of any mods that work or don't work, feel free to add them to the [Mod status](https://wiki.openmw.org/index.php?title=Mod_status) wiki page.
+TBA once new engine rewrite is stable and fully playable.
 
 Platform Support
 ------------------
@@ -42,8 +63,6 @@ The officially supported platforms at this time are:
 - Linux
 
 We do not support 32-bit platforms.
-
-We welcome efforts to add more supported platforms!
 
 Contributing
 ---------
