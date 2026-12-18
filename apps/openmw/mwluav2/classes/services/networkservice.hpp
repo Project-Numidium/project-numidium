@@ -4,6 +4,15 @@
 #include "../ui.hpp"
 
 #include <filesystem>
+#include <optional>
+#include <span>
+
+namespace MWState { class StateManager; }
+
+namespace VFS
+{
+    class Manager;
+}
 
 namespace Files
 {
@@ -12,14 +21,31 @@ namespace Files
 
 namespace LuaV2
 {
+    class Runtime;
+    class Client;
+    struct ControlState;
     class NetworkService
     {
     public:
         NetworkService();
         ~NetworkService();
         void initialize(const Files::Collections& files, const std::vector<std::string>& content,
-            const std::filesystem::path& userData);
+            const std::filesystem::path& userData, Runtime& runtime, const VFS::Manager& vfs);
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
+        bool active() const;
+        struct LoadProgress
+        {
+            const char* mLabel;
+            double mFraction;
+            std::string mFile{};
+        };
+        std::optional<LoadProgress> worldLoadProgress() const;
+        bool newGame(const std::string& overrideCell, bool bypass = false);
+        bool enteringWorld() const;
+        bool blocksLook() const;
+        bool pauseRequested(const UiRuntime& ui) const;
+        void syncWorld(MWState::StateManager& state, Client& client);
+        void updateInput(ControlState& state, std::span<const int> presses, Client& client);
         void update(lua_State* lua, float dt);
 
     private:
