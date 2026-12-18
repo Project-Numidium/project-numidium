@@ -195,7 +195,7 @@ namespace MWWorld
 
         bool isPagedRef(const Ptr& ptr) const;
 
-        void updateObjectRotation(const Ptr& ptr, RotationOrder order);
+        void updateObjectRotation(const Ptr& ptr, RotationOrder order, bool immediate = false);
         void updateObjectScale(const Ptr& ptr);
 
         bool isCellActive(const CellStore& cell);

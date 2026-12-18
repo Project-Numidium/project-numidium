@@ -334,11 +334,11 @@ namespace MWWorld
         return ptr.getRefData().getBaseNode() == pagedNode.get();
     }
 
-    void Scene::updateObjectRotation(const Ptr& ptr, RotationOrder order)
+    void Scene::updateObjectRotation(const Ptr& ptr, RotationOrder order, bool immediate)
     {
         const auto rot = makeNodeRotation(ptr, order);
         setNodeRotation(ptr, mRendering, rot);
-        mPhysics->updateRotation(ptr, rot);
+        mPhysics->updateRotation(ptr, rot, immediate);
     }
 
     void Scene::updateObjectScale(const Ptr& ptr)
@@ -1297,7 +1297,7 @@ namespace MWWorld
         Loading::Listener* loadingListener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
         Loading::ScopedLoad load(loadingListener);
 
-        loadingListener->setLabel("#{OMWEngine:InitializingData}");
+        loadingListener->setLabel("#{OMWEngine:LoadingTerrain}");
 
         mPreloader->syncTerrainLoad(*loadingListener);
     }

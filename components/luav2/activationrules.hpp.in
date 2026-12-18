@@ -1,0 +1,10 @@
+#pragma once
+
+namespace LuaV2
+{
+    constexpr char sTes3Crafting[] = R"luau(@TES3_CRAFTING_SOURCE@)luau";
+    constexpr char sTes3Commerce[] = R"luau(@TES3_COMMERCE_SOURCE@)luau";
+    constexpr char sTes3Dialogue[] = R"luau(@TES3_DIALOGUE_SOURCE@)luau";
+    constexpr char sActivationService[] = R"luau(@ACTIVATION_SERVICE_SOURCE@)luau";
+    constexpr char sTes3Activation[] = R"luau(@TES3_ACTIVATION_SOURCE@)luau";
+}

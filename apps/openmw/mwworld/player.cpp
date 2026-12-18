@@ -203,7 +203,7 @@ namespace MWWorld
         if (!toActivate.getClass().hasToolTip(toActivate))
             return;
 
-        MWBase::Environment::get().getLuaManager()->objectActivated(toActivate, player);
+        MWBase::Environment::get().getLuaManager()->objectActivated(toActivate, player, MWBase::LuaManager::ActivationSource::Player);
     }
 
     bool Player::wasTeleported() const

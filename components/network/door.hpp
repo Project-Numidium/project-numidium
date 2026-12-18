@@ -14,11 +14,6 @@ namespace Network
         bool operator==(const DoorState&) const = default;
     };
 
-    struct DoorActivation
-    {
-        std::uint32_t mId;
-        std::uint32_t mExpectedRevision;
-    };
 }
 
 #endif

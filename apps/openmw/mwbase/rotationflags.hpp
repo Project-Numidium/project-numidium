@@ -10,6 +10,8 @@ namespace MWBase
         RotationFlag_none = 0,
         RotationFlag_adjust = 1,
         RotationFlag_inverseOrder = 1 << 1,
+        // Server-driven motion needs collision immediately and uses server navigation.
+        RotationFlag_replicated = 1 << 2,
     };
 }
 
