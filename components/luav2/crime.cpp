@@ -1,0 +1,174 @@
+#include "crime.hpp"
+
+#include "call.hpp"
+#include "combat.hpp"
+#include "inventory.hpp"
+
+#include <cmath>
+#include <luav2/timerules.hpp>
+
+namespace LuaV2
+{
+    using namespace LuaUtil::Binding;
+
+    namespace
+    {
+        int globalValue(lua_State* lua);
+        int requestConversation(lua_State* lua);
+        int findContainer(lua_State* lua);
+        int transferItems(lua_State* lua);
+        int itemValue(lua_State* lua);
+        int voice(lua_State* lua);
+        void pushAcquisition(lua_State* lua, WorldBindings& view, const ObjectPtr& actor,
+            const ObjectPtr& item, const ObjectPtr& holder, const ObjectState& original, unsigned count);
+    }
+
+    void installCrimeRules(lua_State* lua, WorldBindings& view)
+    {
+        lua_pushlightuserdata(lua, &view);
+        setFunction<transferItems>(lua, "TransferItems", 1);
+
+        loadText(lua, sCrime, "morrowind/crime.lua");
+        lua_pushvalue(lua, -2);
+        lua_newtable(lua);
+        pushActorOperations(lua, view);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<globalValue>(lua, "Global", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<itemValue>(lua, "Value", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<requestConversation>(lua, "RequestConversation", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<findContainer>(lua, "FindContainer", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<voice>(lua, "Voice", 1);
+        call(lua, 2, 1);
+        view.mCrime = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
+
+        view.world().mItemTaken = [&view](const ObjectPtr& actor, const ObjectPtr& item,
+                                     const ObjectPtr& holder, const ObjectState& original, unsigned count) {
+            if (!item || !item->mValid)
+                return;
+            view.mItemTaken.emit([&](lua_State* state) {
+                pushAcquisition(state, view, actor, item, holder, original, count);
+            });
+        };
+    }
+
+    namespace
+    {
+        void pushAcquisition(lua_State* lua, WorldBindings& view, const ObjectPtr& actor,
+            const ObjectPtr& item, const ObjectPtr& holder, const ObjectState& original, unsigned count)
+        {
+            lua_newtable(lua);
+            view.push(lua, actor);
+            lua_setfield(lua, -2, "Actor");
+            view.push(lua, item);
+            lua_setfield(lua, -2, "Item");
+            view.push(lua, holder);
+            lua_setfield(lua, -2, "Source");
+            lua_pushnumber(lua, count);
+            lua_setfield(lua, -2, "Count");
+            pushString(lua, original.mStack->mOwner);
+            lua_setfield(lua, -2, "Owner");
+            pushString(lua, original.mStack->mFaction);
+            lua_setfield(lua, -2, "Faction");
+            const auto& attributes = original.mAttributes;
+            if (const auto rank = attributes.find("OwnerRank"); rank != attributes.end())
+            {
+                lua_pushnumber(lua, std::get<double>(rank->second));
+                lua_setfield(lua, -2, "OwnerRank");
+            }
+            if (const auto global = attributes.find("OwnerGlobal"); global != attributes.end())
+            {
+                pushString(lua, std::get<std::string>(global->second));
+                lua_setfield(lua, -2, "OwnerGlobal");
+            }
+            lua_setreadonly(lua, -1, true);
+        }
+
+        WorldBindings& bindings(lua_State* lua)
+        {
+            return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        int voice(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto& lookup = view.world().mVoice;
+            if (!lookup)
+                return 0;
+            const auto path = lookup(checkObject(lua, 1, view), checkObject(lua, 2, view), checkString(lua, 3));
+            if (path.empty() || path.size() > 256 || path.find("..") != std::string::npos || path.find(':') != std::string::npos)
+                return 0;
+            pushString(lua, path);
+            return 1;
+        }
+
+        int globalValue(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto actor = checkObject(lua, 1, view);
+            const auto player = world.find("player:" + std::to_string(actor->mState.mNetworkId));
+            lua_pushnumber(lua, world.mReadGlobal && player
+                    ? world.mReadGlobal(player, std::string(checkString(lua, 2))) : 0.);
+            return 1;
+        }
+
+        int itemValue(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto item = checkObject(lua, 1, view);
+            const auto& values = view.world().mInventorySystem->catalog().mValues;
+            const auto value = values.find(item->mState.mRecord);
+            lua_pushinteger(lua, value == values.end() ? 0 : value->second);
+            return 1;
+        }
+
+        int requestConversation(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            const auto npc = checkObject(lua, 2, view);
+            view.world().mRequestedConversations.try_emplace(actor->mState.mId, npc->mState.mId);
+            return 0;
+        }
+
+        int findContainer(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            auto& find = view.world().mMarkerContainer;
+            view.push(lua, find ? find(actor, checkString(lua, 2), checkString(lua, 3), checkBoolean(lua, 4)) : nullptr);
+            return 1;
+        }
+
+        int transferItems(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 2, view);
+            luaL_checktype(lua, 3, LUA_TTABLE);
+            const auto size = lua_objlen(lua, 3);
+            std::vector<InventorySystem::Transfer> entries;
+            for (int i = 1; i <= size; ++i)
+            {
+                lua_rawgeti(lua, 3, i);
+                luaL_checktype(lua, -1, LUA_TTABLE);
+                lua_getfield(lua, -1, "Item");
+                lua_getfield(lua, -2, "Recipient");
+                lua_getfield(lua, -3, "Count");
+                const double count = checkNumber(lua, -1);
+                if (!(count >= 1 && count <= INT32_MAX && std::floor(count) == count))
+                    throw std::invalid_argument("Invalid transfer count");
+                entries.push_back({ checkObject(lua, -3, view),
+                    lua_isnil(lua, -2) ? nullptr : checkObject(lua, -2, view), static_cast<unsigned>(count) });
+                lua_pop(lua, 4);
+            }
+            auto* inventory = view.world().mInventorySystem;
+            lua_pushboolean(lua, inventory && inventory->transfer(actor, entries));
+            return 1;
+        }
+    }
+}
