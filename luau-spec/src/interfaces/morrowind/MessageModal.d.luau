@@ -1,4 +1,12 @@
-export type MessageModalOptions = { Width: number?, Height: number?, Background: Widget?, ZIndex: number? }
+export type MessageModalOptions = {
+    Width: number?,
+    Height: number?,
+    Background: Widget?,
+    DimBackground: boolean?,
+    ZIndex: number?,
+    --- Defaults to true. Only pauses single-player sessions.
+    Pause: boolean?,
+}
 
 export type MessageModal = {
     Root: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,

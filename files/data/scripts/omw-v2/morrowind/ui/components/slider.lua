@@ -2,7 +2,6 @@ local UI = OpenMW.UI
 local GridTrack = UI.GridTrack
 local LayoutVector = UI.LayoutVector
 local fill = LayoutVector.new(1, 0, 1, 0)
-local SoundService = OpenMW.Services.SoundService
 local thinBorderWidth = 2
 local Layout = require('scripts.omw-v2.ui.layout')
 local Signal = require('scripts.omw-v2.signal')
@@ -176,7 +175,7 @@ function Slider:OnPointerDown(event)
         return
     end
 
-    SoundService.playSound('Menu Click')
+    OpenMW.Services.SoundService.playSound('Menu Click')
     self.Root:Focus()
 
     local x = event.LocalX

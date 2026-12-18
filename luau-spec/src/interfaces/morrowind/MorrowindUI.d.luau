@@ -1,4 +1,5 @@
 export type MorrowindUI = {
+    Constants: { TextColor: Color, ProgressBarColor: Color },
     Button: { new: (options: { FitWidthToContent: boolean? }?) -> Button },
     ListItem: { new: (leadingText: string?) -> Button, GetHeight: () -> number },
     DropdownButton: Constructor<Button>,
@@ -7,6 +8,8 @@ export type MorrowindUI = {
     Box: { new: (parent: Widget?, size: LayoutVector?, position: LayoutVector?, thick: boolean?) -> Frame },
     Panel: Constructor<Frame>,
     TitledWindow: { new: (title: string?, options: TitledWindowOptions?) -> TitledWindow },
+    Tooltip: { new: (parent: Widget?) -> Tooltip },
+    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame } },
     MessageModal: { new: (parent: Widget, options: MessageModalOptions?) -> MessageModal },
     Dropdown: { new: (parent: Widget, onOpenChanged: ((open: boolean) -> ())?) -> Dropdown },
     ScrollPanel: { new: (options: ScrollPanelOptions?) -> ScrollPanel },

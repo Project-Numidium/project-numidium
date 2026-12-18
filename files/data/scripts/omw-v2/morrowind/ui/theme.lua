@@ -7,6 +7,8 @@ return table.freeze({
     Constants = constants,
     Cursors = require('scripts.omw-v2.morrowind.ui.components.cursors'),
     TitledWindow = require('scripts.omw-v2.morrowind.ui.components.titled_window'),
+    Tooltip = require('scripts.omw-v2.morrowind.ui.components.tooltip'),
+    MessageBox = require('scripts.omw-v2.morrowind.ui.components.message_box'),
     MessageModal = require('scripts.omw-v2.morrowind.ui.components.message_modal'),
     Dropdown = require('scripts.omw-v2.morrowind.ui.components.dropdown'),
     ScrollPanel = require('scripts.omw-v2.morrowind.ui.components.scroll_panel'),

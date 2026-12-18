@@ -1,4 +1,3 @@
-local Text = require('scripts.omw-v2.ui.components.text')
 local Signal = require('scripts.omw-v2.signal')
 
 local UI = OpenMW.UI
@@ -122,9 +121,13 @@ function SettingsShell.new()
 end
 
 function SettingsShell:Open()
+    if self.InputCapture then
+        return
+    end
+
     self.Window.FitViewport()
     self.Root.Visible = true
-    Services.MenuService.SetOptionsOpen(true)
+    self.InputCapture = Services.UIService:CaptureInput(self.Root)
     self.Pages[self.Selected].Focus()
 end
 
@@ -167,8 +170,7 @@ function SettingsShell:CloseConfirmation()
 end
 
 function SettingsShell:OnConfirmationRequested(changeMessage, control, callback)
-    local available = math.min(self.Root.AbsoluteSize.X, 568) - 24
-    Text.Wrap(self.Prompt, changeMessage, available)
+    self.Prompt.Text = changeMessage
 
     self.OnAccept = callback
     self.Cancel.Root.Visible = callback ~= nil
@@ -221,7 +223,11 @@ function SettingsShell:CloseWindow(restoreFocus)
 
     self.Window.CancelDrag()
     self.Root.Visible = false
-    Services.MenuService.SetOptionsOpen(false)
+    if self.InputCapture then
+        self.InputCapture:Release()
+        self.InputCapture = nil
+    end
+
     self.Pages.Scripts.Save()
     SettingsService:Save()
     self.Closed:Fire(restoreFocus ~= false)
@@ -263,7 +269,8 @@ function SettingsShell:CreateConfirmation()
     self.Confirm.Root.Name = 'VideoConfirmation'
 
     self.Prompt = MorrowindUI.Label.new()
-    self.Prompt.Size = LayoutVector.new(1, -16, 0, 53)
+    self.Prompt.TextWrapped = true
+    self.Prompt.Size = LayoutVector.new(1, 0, 0, 53)
     self.Prompt.TextAlignH, self.Prompt.TextAlignV = Alignment.Center, Alignment.Center
 
     local confirmationBody = Layout.Grid(self.Confirm.Content,

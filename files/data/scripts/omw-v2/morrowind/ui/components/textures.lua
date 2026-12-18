@@ -35,6 +35,28 @@ local borderTextures = {
         BottomLeft = 'textures/menu_button_frame_bottom_left_corner.dds',
         BottomRight = 'textures/menu_button_frame_bottom_right_corner.dds',
     },
+    PinUp = table.freeze({
+        Top = 'textures/menu_rightbuttonup_top.dds',
+        Bottom = 'textures/menu_rightbuttonup_bottom.dds',
+        Left = 'textures/menu_rightbuttonup_left.dds',
+        Right = 'textures/menu_rightbuttonup_right.dds',
+        TopLeft = 'textures/menu_rightbuttonup_top_left.dds',
+        TopRight = 'textures/menu_rightbuttonup_top_right.dds',
+        BottomLeft = 'textures/menu_rightbuttonup_bottom_left.dds',
+        BottomRight = 'textures/menu_rightbuttonup_bottom_right.dds',
+        Center = 'textures/menu_rightbuttonup_center.dds',
+    }),
+    PinDown = table.freeze({
+        Top = 'textures/menu_rightbuttondown_top.dds',
+        Bottom = 'textures/menu_rightbuttondown_bottom.dds',
+        Left = 'textures/menu_rightbuttondown_left.dds',
+        Right = 'textures/menu_rightbuttondown_right.dds',
+        TopLeft = 'textures/menu_rightbuttondown_top_left.dds',
+        TopRight = 'textures/menu_rightbuttondown_top_right.dds',
+        BottomLeft = 'textures/menu_rightbuttondown_bottom_left.dds',
+        BottomRight = 'textures/menu_rightbuttondown_bottom_right.dds',
+        Center = 'textures/menu_rightbuttondown_center.dds',
+    }),
     Caption = {
         Top = 'textures/menu_head_block_top.dds',
         Bottom = 'textures/menu_head_block_bottom.dds',
@@ -69,6 +91,17 @@ table.freeze(borderTextures.Button)
 table.freeze(borderTextures.Caption)
 
 return table.freeze({
+    StatBar = 'textures/menu_bar_gray.dds',
+    StatIcons = table.freeze({
+        Health = 'icons/k/health.dds',
+        Magicka = 'icons/k/magicka.dds',
+        Fatigue = 'icons/k/fatigue.dds',
+    }),
+    ItemFrames = table.freeze({
+        Equipped = 'textures/menu_icon_equip.dds',
+        Magic = 'textures/menu_icon_magic.dds',
+        MagicEquipped = 'textures/menu_icon_magic_equip.dds',
+    }),
     ScrollTextures = table.freeze(scrollTextures),
     CursorTextures = table.freeze(cursorTextures),
     BorderTextures = table.freeze(borderTextures),

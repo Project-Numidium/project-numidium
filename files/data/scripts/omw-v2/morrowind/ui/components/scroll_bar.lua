@@ -2,7 +2,6 @@ local UI = OpenMW.UI
 local LayoutVector = UI.LayoutVector
 local GridTrack = UI.GridTrack
 local fill = LayoutVector.new(1, 0, 1, 0)
-local SoundService = OpenMW.Services.SoundService
 local Layout = require('scripts.omw-v2.ui.layout')
 local Box = require('scripts.omw-v2.morrowind.ui.components.box')
 local Interaction = require('scripts.omw-v2.ui.components.button')
@@ -61,34 +60,33 @@ function ScrollBar.new(panel, name, horizontal, paths)
     self.Thumb.Parent = channel
 
     self.Back, self.Forward = self:CreateArrowButton('Back', paths.Back, -1), self:CreateArrowButton('Forward', paths.Forward, 1)
-    self.Dragging, self.ThumbLength, self.Travel = false, 0, 0
+    self.Travel = 0
 
     self.Rail.PointerWheel:Connect(function(event) self.Panel:OnWheel(event, self.Horizontal) end)
     track.PointerDown:Connect(function(event) self:OnTrackPressed(event) end)
 
-    track.PointerMove:Connect(function(event)
-        if self.Dragging then
-            self:OnDrag(event)
-        end
-    end)
+    track.PointerMove:Connect(function(event) self:OnDrag(event) end)
 
     track.PointerUp:Connect(function(event)
-        if event.ButtonName == 'Left' then
-            self.Dragging = false
+        if event.ButtonName == 'Left' and self.Drag and self.Drag.DeviceId == event.DeviceId then
+            self.Drag = nil
         end
     end)
-    track.InputCancelled:Connect(function() self.Dragging = false end)
+    track.InputCancelled:Connect(function() self.Drag = nil end)
 
     return self
 end
 
 function ScrollBar:OnTrackPressed(event)
-    if event.ButtonName ~= 'Left' then
+    if event.ButtonName ~= 'Left' or self.Drag or self.Travel <= 0 then
         return
     end
 
-    self.Dragging = true
-    self:OnDrag(event)
+    self.Drag = {
+        DeviceId = event.DeviceId,
+        StartPointer = if self.Horizontal then event.UiX else event.UiY,
+        StartOffset = if self.Horizontal then self.Panel.X else self.Panel.Y,
+    }
 end
 
 function ScrollBar:ScrollTo(value)
@@ -132,7 +130,7 @@ function ScrollBar:CreateArrowButton(name, texture, direction)
     icon.Parent = Layout.Cell(item.Root, UI.Insets.new(inset, inset, inset, inset))
 
     item.Activated:Connect(function()
-        SoundService.playSound('Menu Click')
+        OpenMW.Services.SoundService.playSound('Menu Click')
 
         local offset = if self.Horizontal then self.Panel.X else self.Panel.Y
 
@@ -143,22 +141,24 @@ function ScrollBar:CreateArrowButton(name, texture, direction)
 end
 
 function ScrollBar:OnDrag(event)
-    if self.Travel <= 0 then
+    local drag = self.Drag
+
+    if not drag or drag.DeviceId ~= event.DeviceId or self.Travel <= 0 then
         return
     end
 
-    local cursor = if self.Horizontal then event.LocalX else event.LocalY
-
+    local pointer = if self.Horizontal then event.UiX else event.UiY
+    local delta = pointer - drag.StartPointer
     local range = if self.Horizontal then self.Panel.RangeX else self.Panel.RangeY
 
-    self:ScrollTo((cursor - inset - self.ThumbLength / 2) * range / self.Travel)
+    self:ScrollTo(drag.StartOffset + delta * range / self.Travel)
 end
 
 function ScrollBar:Update(visible, length, range, offset)
     self.Rail.Visible = visible
 
     if not visible then
-        self.Dragging = false
+        self.Drag = nil
         return
     end
 
@@ -182,14 +182,14 @@ function ScrollBar:Update(visible, length, range, offset)
 
     local channelLength = math.max(0, length - 2 * (arrowSize + gap + inset))
 
-    self.ThumbLength = math.min(channelLength, math.max(thickness,
+    local thumbLength = math.min(channelLength, math.max(thickness,
         math.floor(channelLength * length / math.max(1, length + range))))
 
-    self.Travel = channelLength - self.ThumbLength
+    self.Travel = channelLength - thumbLength
 
     local top = if range > 0 then math.round(self.Travel * offset / range) else 0
 
-    self.Thumb.Size = GetAxisVector(self.Horizontal, self.ThumbLength, thickness - 2 * inset)
+    self.Thumb.Size = GetAxisVector(self.Horizontal, thumbLength, thickness - 2 * inset)
     self.Thumb.Position = GetAxisVector(self.Horizontal, top, 0)
 end
 

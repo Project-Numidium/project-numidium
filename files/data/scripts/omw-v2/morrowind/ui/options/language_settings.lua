@@ -1,6 +1,5 @@
 local FontService = OpenMW.Services.FontService
 
-local Text = require('scripts.omw-v2.ui.components.text')
 local Signal = require('scripts.omw-v2.signal')
 
 local UI = OpenMW.UI
@@ -14,15 +13,6 @@ local fill = LayoutVector.new(1, 0, 1, 0)
 local rowHeight = 24
 local Layout = require('scripts.omw-v2.ui.layout')
 local GridTrack = UI.GridTrack
-
-local function WrapHelp(widget, message, width)
-    local lines = Text.Wrap(widget, message, width)
-    local height = lines * 22
-
-    widget.Size = LayoutVector.new(1, 0, 0, height)
-
-    return height
-end
 
 local LanguageSettings = {}
 LanguageSettings.__index = LanguageSettings
@@ -39,6 +29,7 @@ function LanguageSettings.new()
     self.View.Root.Parent = self.Root
 
     self.Content = self.View.Content
+    self.Content.FitHeightToContent = true
 
     local locales = Services.L10NService:GetAvailableLocales()
     local secondaryLocales = {{DisplayName = LocalizeInterface('None')}}
@@ -53,24 +44,8 @@ function LanguageSettings.new()
             GridTrack.Auto(), GridTrack.Auto()},
         UI.Insets.new(8, 4, 8, 4))
 
-    self.PrimaryHelp = MorrowindUI.Label.new()
-    self.PrimaryHelp.Name = 'PrimaryLanguageHelp'
-    self.PrimaryHelp.Size = LayoutVector.new(1, 0, 0, 22)
-    self.PrimaryHelp.Parent = rows
-    self.PrimaryHelp.GridRow = 7
-
-    self.SecondaryHelp = MorrowindUI.Label.new()
-    self.SecondaryHelp.Name = 'SecondaryLanguageHelp'
-    self.SecondaryHelp.Size = LayoutVector.new(1, 0, 0, 22)
-    self.SecondaryHelp.Parent = rows
-    self.SecondaryHelp.GridRow = 8
-
-    self.PrimaryHelp.TextAlignV = OpenMW.Enum.Alignment.Start
-    self.SecondaryHelp.TextAlignV = OpenMW.Enum.Alignment.Start
-
-    self.PrimaryHint, self.SecondaryHint = LocalizeEngine('PrimaryLanguageTooltip'), LocalizeEngine('SecondaryLanguageTooltip')
-
-    Services.RunService.PreRender:Connect(function() self:UpdateHelpLayout() end, self.Root)
+    self.PrimaryHelp = self:CreateHelpLabel(rows, 'PrimaryLanguage', 7)
+    self.SecondaryHelp = self:CreateHelpLabel(rows, 'SecondaryLanguage', 8)
 
     self.Dropdowns = MorrowindUI.Dropdown.new(self.Root, function(open) self:ShowHelp(not open) end)
 
@@ -137,24 +112,24 @@ function LanguageSettings:Focus()
     first.Root:Focus()
 end
 
+function LanguageSettings:CreateHelpLabel(rows, name, row)
+    local label = MorrowindUI.Label.new()
+    label.Name = name .. 'Help'
+    label.Text = LocalizeEngine(name .. 'Tooltip')
+    label.TextAlignV = OpenMW.Enum.Alignment.Start
+    label.TextWrapped = true
+    label.FitHeightToContent = true
+    label.MinHeight = 22
+    label.Size = LayoutVector.new(1, 0, 0, 0)
+    label.GridRow = row
+    label.Parent = rows
+
+    return label
+end
+
 function LanguageSettings:ShowHelp(visible)
     self.PrimaryHelp.Visible = visible
     self.SecondaryHelp.Visible = visible
-end
-
-function LanguageSettings:UpdateHelpLayout()
-    local width = self.Content.AbsoluteSize.X - 16
-
-    if not self.Root.Visible or width <= 0 or self.PreviousWidth == width then
-        return
-    end
-
-    self.PreviousWidth = width
-
-    local primaryHeight = WrapHelp(self.PrimaryHelp, self.PrimaryHint, width)
-    local secondaryHeight = WrapHelp(self.SecondaryHelp, self.SecondaryHint, width)
-
-    self.Content.Size = LayoutVector.new(1, 0, 0, 130 + primaryHeight + secondaryHeight)
 end
 
 function LanguageSettings:CreateLanguagePicker(name, choices, column)

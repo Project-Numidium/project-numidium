@@ -203,6 +203,12 @@ function WindowDrag:ConnectDrag(handle, horizontal, vertical)
         if event.ButtonName == 'Left' and self:IsActiveDrag(handle, event) then
             self:MoveWindow(event)
             self.Drag = nil
+
+            if self.Options.OnBoundsChanged then
+                local position, size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
+
+                self.Options.OnBoundsChanged(position.X, position.Y, size.X, size.Y)
+            end
         end
     end)
 

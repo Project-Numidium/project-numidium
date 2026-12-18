@@ -1,5 +1,4 @@
 local Colors = OpenMW.Colors
-local SoundService = OpenMW.Services.SoundService
 local TextButton = require('scripts.omw-v2.ui.components.text_button')
 
 local buttonTextColors = {
@@ -19,7 +18,7 @@ function ThemedTextButton.new(leadingLabel)
     control.LeadingLabel = leadingLabel
 
     control.StateChanged:Connect(ThemedTextButton.UpdateAppearance)
-    control.Activated:Connect(function() SoundService.playSound('Menu Click') end)
+    control.Activated:Connect(function() OpenMW.Services.SoundService.playSound('Menu Click') end)
     ThemedTextButton.UpdateAppearance(control)
 
     return control

@@ -87,11 +87,14 @@ end
 function ScrollPanel:RefreshLayout()
     local bounds, size = self.Root.AbsoluteSize, self.Content.Size
 
-    if self.Width == bounds.X and self.Height == bounds.Y and size == self.LastSize then
+    local fittedHeight = if self.Content.FitHeightToContent then self.Content.AbsoluteSize.Y else nil
+
+    if self.Width == bounds.X and self.Height == bounds.Y and size == self.LastSize and fittedHeight == self.LastFittedHeight then
         return
     end
 
     self.Width, self.Height, self.LastSize = bounds.X, bounds.Y, size
+    self.LastFittedHeight = fittedHeight
     self.ShowHorizontal, self.ShowVertical = self.AlwaysShowHorizontal, self.AlwaysShowVertical
 
     local verticalWidth, horizontalHeight
@@ -106,7 +109,8 @@ function ScrollPanel:RefreshLayout()
         self.ViewHeight = math.max(0, self.Height - horizontalHeight)
 
         self.RangeX = math.max(0, ResolveLength(size.XScale, size.XOffset, self.ViewWidth) - self.ViewWidth)
-        self.RangeY = math.max(0, ResolveLength(size.YScale, size.YOffset, self.ViewHeight) - self.ViewHeight)
+        local contentHeight = fittedHeight or ResolveLength(size.YScale, size.YOffset, self.ViewHeight)
+        self.RangeY = math.max(0, contentHeight - self.ViewHeight)
 
         if (self.ShowHorizontal or self.RangeX == 0) and (self.ShowVertical or self.RangeY == 0) then
             break
