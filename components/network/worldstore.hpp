@@ -2,6 +2,7 @@
 #define OPENMW_NETWORK_WORLDSTORE_H
 
 #include "content.hpp"
+#include "campaign.hpp"
 
 #include <components/persistence/store.hpp>
 #include <components/sqlite3/db.hpp>
@@ -15,7 +16,25 @@ namespace Network
     {
         std::filesystem::path mUserData;
         Content::Config mConfig;
+        bool mInitializeCharacter = false;
+        std::optional<PlayRequest> mRestore;
+        std::optional<AccountId> mOwner;
     };
+
+    struct WorldSummary
+    {
+        WorldId mId;
+        std::string mName;
+        std::string mCell;
+        std::string mStatus;
+        std::int64_t mLastPlayed;
+        bool mPrivate;
+        std::vector<std::string> mFiles;
+        std::int64_t mCreated = 0;
+    };
+
+    std::vector<WorldSummary> listWorlds(const std::filesystem::path& userData,
+        const std::vector<std::filesystem::path>& content);
 
     // One writer per world. Commit each permanent change before announcing it to clients.
     class WorldStore
@@ -23,10 +42,15 @@ namespace Network
     public:
         WorldStore(const WorldSave& save, WorldSession& world);
 
+        void publishRestore();
+        bool needsCharacterRefresh(CharacterId id) const;
+        void markCharacterCurrent(CharacterId id);
+        sqlite3& database() { return *mDatabase; }
+        const std::string& name() const { return mName; }
         Persistence::Store data() & { return Persistence::Store(*mDatabase); }
 
         void saveRoster(const WorldSession& world, AccountId account);
-        void savePositions(const WorldSession& world, std::span<const ActorState> updates);
+        void saveChanges(const WorldSession& world, bool checkpoint = false);
         void updateDoor(DoorState door);
 
     private:
@@ -37,6 +61,8 @@ namespace Network
         DoorState readDoor(std::uint32_t expectedId) const;
 
         Sqlite3::Db mDatabase;
+        Sqlite3::Db mOriginal;
+        std::string mName;
     };
 }
 

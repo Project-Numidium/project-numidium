@@ -2,7 +2,7 @@
 
 ## Direction
 
-Use one authoritative simulation for a dedicated server, a game hosting friends, and eventually a private single-player world. The embedded host connects as a player. Grant administration separately. A dedicated world must load, run or pause, and save with zero players. A private game could use direct in-process communication later.
+Use one authoritative simulation for a dedicated server, a game hosting friends, and a private single-player world. The embedded host connects as a player. Grant administration separately. A dedicated world must load, run or pause, and save with zero players. Since 7H a private game uses an in-process socket pair and the same server database. New worlds are separate from legacy save files.
 
 Keep rendering, screenshots, and menu state in the client. The application decides when to start and stop a server. Server policy covers remote access, capacity, empty-world pause, autosave, administrators, character transfer and shutdown when the host leaves. Use the same persistence code regardless of which executable is running.
 
@@ -10,16 +10,16 @@ Keep rendering, screenshots, and menu state in the client. The application decid
 
 | Key | Meaning | Lifetime |
 | --- | --- | --- |
-| AccountId | Local profile for the loopback prototype | Reused across client launches |
+| AccountId | Local UUID or authenticated remote key identity | Reused across client launches |
 | WorldId | A particular world, independent of content, address and cell | Generated for a new world, retained when restoring its identity |
 | CharacterId | A particular character, independent of name and live actor | Server creates one UUID per character within a world |
 | ActorId | An active simulation actor | New on each admission, local to the running simulation |
 
 The first three are distinct C++ UUID types. The client reads or creates `multiplayer-account.id` in the configured OpenMW user-data directory on first multiplayer use. Two local players need separate user-data directories. Copying the file copies the identity. Preserve an unreadable file for recovery. The headless executable needs no player profile.
 
-Protocol v6 validates the version, ordered content fingerprint and account UUID before admitting a player. The server rejects a second live connection for the same account in a world. Only the joining client receives its world, character and actor assignment. Actor replication uses runtime IDs. Disconnection releases the actor and input sequence. Reconnecting to the same running world reuses the character. The port-only transport test has no world or character.
+Protocol 16 checks content and account identity before returning a roster. The server rejects a second live connection for the same account in a world. Only the joining client receives its world, character and actor assignment. Actor replication uses runtime IDs. Disconnection releases the actor and input sequence. Reconnecting to the same running world reuses the character. The port-only transport test has no world or character.
 
-An account UUID is a client claim. Keep the prototype on loopback. Before admitting remote users, establish authenticated identities and bind character access to them. Never grant privileges based on a claimed UUID. Decide how profiles can move or be recovered.
+Private and embedded hosts continue to use the existing local account UUID. Guests on an externally bound listener use a separate identity derived from their Ed25519 public key. The private seed is stored in `multiplayer-account.key` in the guest profile. Preserve it when moving profiles or backing up the account. Anyone with a copy can access that account given a valid invite. A missing key creates a new account on the next remote join. Never replace an unreadable key automatically. Local UUID claims cannot select remote accounts.
 
 [WorldSession](../components/network/worldsession.hpp) accepts a restored `WorldIdentity` containing the world ID, character lists and world positions, separate from the list of connected actors. World saves retain the ID and roster even when every player disconnects. A new world always gets a new UUID, even with identical content. Stats, inventory and progression depend on gameplay systems outside the current simulation.
 
@@ -62,6 +62,22 @@ Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and th
 - The server reserves the account for two minutes while choosing. It looks up the requested ID only in that account's roster. An unknown or foreign ID, duplicate name or full list triggers `CharacterRejected`. Retry within the original deadline. Malformed packets end the connection.
 - `Connected` fires after assignment. `GetCharacterId()` then returns the character UUID. To switch, reconnect with manual selection enabled. No character picker UI is installed.
 
+### First visit with an existing character
+
+Revisit once more gameplay and [SERVER MWScript](server-mwscript.md) behavior has moved into Luau, especially quest initialization and character generation.
+
+Today, an existing character without a saved position in the destination world uses that world's starting cell. For a standard Morrowind world this is the Seyda Neen exterior (`Esm3ExteriorCell:-2:-9`). The server finds a standing position and skips character generation. There is no dedicated arrival sequence for visitors.
+
+Expose three cases to SERVER Luau so each game can decide how to handle entry. A possible hook is `PlayerService.CharacterEnteringWorld`. The name and signature are still open.
+
+- **New character** — run the game's character creation sequence.
+- **Existing character, first visit** — keep portable progress and equipment. Let the game's scripts choose a safe arrival point and initialize any required local state once.
+- **Returning character** — resume that character's position and script state in this world. Reconnecting must not repeat arrival rewards.
+
+The destination world stays authoritative. If an NPC is dead or a quest is no longer possible, the player accepts those consequences. Never revive NPCs or rewind quests to accommodate an arriving character.
+
+For Morrowind, decide how to handle characters who left before finishing generation, menu permissions, the package for Caius Cosades and related journal entries. Test first arrival, rejoining and loading a snapshot from before the character's first visit. Check that these paths cannot duplicate quest items or reset shared progress.
+
 ### Format 3
 
 The `world` table stores the format version, UUID, cell and ordered SHA-256 content fingerprint. `content` lists the logical filenames in load order. `doors` stores the selected door's reference, revision and open flag. `characters` stores each account's ordered character IDs, names and world-local X/Y positions. Slot zero identifies the last played character. Live actors, network connections and movement sequences stay out of the save.
@@ -98,6 +114,8 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 
 ## Checkpoint after revised batch 2
 
+The [scripting migration](luau-client-server-migration.md) now takes precedence over the compatibility proposal below. The standalone role runtime is in [components/luav2](../components/luav2). The application startup migration is next.
+
 The loopback prototype supports dedicated and embedded hosting, ordered content checks, persistent world and character selection, a replicated door and basic movement. Joining assigns a network actor. It does not load a conventional OpenMW game or start its player scripts. The format 3 scoped store is available to C++ only.
 
 The [multiplayer Luau environments](headless-multiplayer.md#multiplayer-luau-environments) run with separate server and client VMs. RelWithDebInfo checks passed for the game, server, all three server tests, eight declaration checks and a Morrowind smoke test in both hosting modes. The next design task is to settle the v2 lifecycle before exposing persistence.
@@ -105,8 +123,8 @@ The [multiplayer Luau environments](headless-multiplayer.md#multiplayer-luau-env
 ### Current VM boundaries
 
 - [LuaManager](../apps/openmw/mwlua/luamanagerimp.hpp) passes the same `mLua` to the `LOAD`, `MENU` and `GLOBAL` script containers. [Player and object-local scripts](../apps/openmw/mwlua/luamanagerimp.cpp) use that same state. These contexts have distinct sandboxes, permissions and schedules within one VM.
-- The [first-party v2 title and pause scripts](../files/data/builtin.omwscripts) still start as `MENU` scripts. The menu provides `NetworkService` for hosting and joining. [LoadingView](../apps/openmw/mwluav2/loadingview.hpp) has its own Luau state for loading-screen UI, separate from the legacy `LOAD` hook for content processing.
-- The [multiplayer runtime](../components/network/scripting/runtime.cpp) creates a VM for each role with declared entry points. The server starts with the world. The client starts after character assignment and stops on disconnect. An embedded host can run both alongside the game VM and loading view. `SHARED` declares a module, with a separate cache in each role VM.
+- The [first-party title and pause entries](../files/data/client.omwscripts.in) run in the application CLIENT VM alongside [LoadingView](../apps/openmw/mwluav2/loadingview.hpp). They keep their UI when the network session ends.
+- The [multiplayer adapter](../components/network/sessionscripts.cpp) starts SERVER with the world. The CLIENT session starts after character assignment and stops on disconnect. Each scope has its own module cache.
 - Multiplayer currently leaves the normal script schedules intact. If a conventional local game is active, legacy gameplay scripts can still run there. Before connecting the network simulation to that world, decide how to prevent the same gameplay decision from running independently on each client.
 
 ### Proposed v2 direction
@@ -121,7 +139,7 @@ Keep two execution roles, client and server. Use services on the global `OpenMW`
 | Player scripts | Client for local input, camera and HUD. Server for character admission, gameplay decisions and persistent changes. |
 | Object-local scripts | Server for simulation and activation. Client for visible effects. Subscribe by stable object ID or filter and release subscriptions when the object leaves scope. |
 
-The first gap is startup. The current client VM starts too late to display the menu that initiates a connection. Explore a long-lived client with session-scoped state and subscriptions. Keep application UI alive across disconnects, clear session references on leave and avoid registering duplicate handlers on reconnect. Decide whether the early loading view can use that client before removing its separate VM.
+Application startup moved to CLIENT in batch 3. See the [migration checkpoint](luau-client-server-migration.md#checkpoint-after-batch-3) before starting single-player SERVER work.
 
 Use the same two roles for single-player with a local authority. Preserve the current compatibility path for existing single-player mods. Decide separately which legacy scripts, if any, are allowed in multiplayer. No legacy contexts have been disabled. Keep server and client authority separate even in one process.
 

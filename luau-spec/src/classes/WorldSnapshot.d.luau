@@ -1,0 +1,6 @@
+export type WorldSnapshot = {
+    WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
+    TimestampText: string?, HasScreenshot: boolean,
+    Metadata: { PlayerName: string, ClassName: string, Level: number, CellName: string, TimePlayed: number,
+        MaximumHealth: number?, Health: number? },
+}

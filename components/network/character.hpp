@@ -16,6 +16,7 @@ namespace Network
     {
         CharacterId mId;
         std::string mName;
+        bool mPortable = false;
     };
 
     // The most recently played character comes first.

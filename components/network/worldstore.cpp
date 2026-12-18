@@ -1,11 +1,17 @@
 #include "worldstore.hpp"
+#include "inventorysave.hpp"
+#include "charactersave.hpp"
 
+#include <components/esmloader/interiordoor.hpp>
+#include <components/files/conversion.hpp>
+#include <chrono>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/conversion.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/query.hpp>
 #include <components/sqlite3/transaction.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <tuple>
 #include <utility>
@@ -18,7 +24,7 @@ namespace Network
         using Persistence::Query;
         using Persistence::writeRow;
 
-        constexpr int formatVersion = 3;
+        constexpr int formatVersion = 5;
 
         constexpr char schema[] = R"(
             CREATE TABLE world (
@@ -46,16 +52,119 @@ namespace Network
                 name TEXT NOT NULL,
                 x INTEGER NOT NULL,
                 y INTEGER NOT NULL,
+                z INTEGER NOT NULL,
+                cell TEXT NOT NULL DEFAULT '',
+                placed INTEGER NOT NULL CHECK (placed IN (0, 1)),
                 UNIQUE(account, slot),
                 UNIQUE(account, name)
             ) STRICT;
         )";
 
+        std::string displayName(sqlite3& db, const std::string& cell, const WorldId& id)
+        {
+            const std::string shortId = id.toString().substr(0, 8);
+            std::string fallback = cell + " (" + shortId + ")";
+            if (!validCharacterName(fallback))
+                fallback = shortId;
+
+            Sqlite3::Statement exists(db, Query{ "SELECT 1 FROM sqlite_master WHERE type='table' AND name='title'" });
+            if (!Sqlite3::executeStep(db, exists))
+                return fallback;
+
+            Sqlite3::Statement title(db, Query{ "SELECT name FROM title" });
+            std::string name;
+            if (Sqlite3::executeStep(db, title))
+                Sqlite3::getRow(db, *title.mHandle, name);
+            return validCharacterName(name) ? name : fallback;
+        }
+
+        void setName(sqlite3& db, const std::string& name)
+        {
+            executeSql(db, "CREATE TABLE IF NOT EXISTS title(name TEXT NOT NULL); DELETE FROM title;");
+            writeRow(db, "INSERT INTO title VALUES (?)", name);
+        }
+
         std::string digest(const WorldSession& world)
         {
-            const auto fingerprint = world.fingerprint();
+            const auto fingerprint = world.saveFingerprint();
             return Misc::StringUtils::toHex({ reinterpret_cast<const char*>(fingerprint.data()), fingerprint.size() });
         }
+    }
+
+    std::vector<WorldSummary> listWorlds(const std::filesystem::path& userData,
+        const std::vector<std::filesystem::path>& content)
+    {
+        const auto root = userData / "multiplayer" / "worlds";
+        std::vector<WorldSummary> result;
+        if (!std::filesystem::is_directory(root))
+            return result;
+
+        std::vector<std::string> files;
+        for (const auto& path : content)
+            files.push_back(Content::logicalName(path));
+
+        for (const auto& entry : std::filesystem::directory_iterator(root))
+        {
+            const auto id = WorldId::parse(entry.path().filename().string());
+            const auto path = entry.path() / "world.sqlite3";
+            if (!id || !std::filesystem::is_regular_file(path))
+                continue;
+
+            auto& info = result.emplace_back(WorldSummary{ *id, id->toString().substr(0, 8), {}, {}, 0,
+                std::filesystem::is_regular_file(entry.path() / "singleplayer"), {} });
+            try
+            {
+                const auto modified = std::filesystem::last_write_time(path);
+                info.mLastPlayed = std::chrono::duration_cast<std::chrono::seconds>(
+                    (modified - std::chrono::file_clock::now()) + std::chrono::system_clock::now().time_since_epoch()).count();
+                auto db = Sqlite3::makeDb(Files::pathToUnicodeString(path), "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;");
+                Sqlite3::Statement world(*db, Query{ "SELECT version, id, cell FROM world" });
+                if (!Sqlite3::executeStep(*db, world))
+                    throw std::runtime_error("Missing world");
+                std::string savedId;
+                std::int64_t version;
+                auto fields = std::tie(version, savedId, info.mCell);
+                Sqlite3::getColumns(*db, *world.mHandle, fields);
+                if (savedId != id->toString() || version < 1 || version > formatVersion)
+                    throw std::runtime_error("Invalid world");
+                info.mCreated = createdTime(*db);
+                info.mName = displayName(*db, info.mCell, info.mId);
+                Sqlite3::Statement items(*db, Query{ "SELECT filename FROM content ORDER BY load_order" });
+                while (Sqlite3::executeStep(*db, items))
+                    Sqlite3::getRow(*db, *items.mHandle, info.mFiles.emplace_back());
+                if (files != info.mFiles)
+                    info.mStatus = "ContentMismatch";
+            }
+            catch (const std::exception& error)
+            {
+                info.mStatus = std::string_view(error.what()).find("locked") == std::string_view::npos
+                    ? "Unreadable" : "Locked";
+            }
+        }
+        std::ranges::sort(result, std::greater{}, &WorldSummary::mLastPlayed);
+        return result;
+    }
+
+    bool WorldStore::needsCharacterRefresh(CharacterId id) const
+    {
+        Sqlite3::Statement query(*mDatabase, Query{ "SELECT 1 FROM pending_profiles WHERE character=?" });
+        const auto key = id.toString();
+        Sqlite3::prepare(*mDatabase, query, key);
+        return Sqlite3::executeStep(*mDatabase, query);
+    }
+
+    void WorldStore::markCharacterCurrent(CharacterId id)
+    {
+        writeRow(*mDatabase, "DELETE FROM pending_profiles WHERE character=?", id.toString());
+    }
+
+    void WorldStore::publishRestore()
+    {
+        if (!mOriginal)
+            return;
+        Persistence::executeSql(*mDatabase, "DROP TABLE slot");
+        Persistence::copyDatabase(*mDatabase, *mOriginal);
+        mDatabase = std::move(mOriginal);
     }
 
     WorldStore::WorldStore(const WorldSave& save, WorldSession& world)
@@ -63,6 +172,11 @@ namespace Network
         if (save.mUserData.empty() || save.mConfig.mContent.empty() || save.mConfig.mCell.empty()
             || !world.players().empty())
             throw std::invalid_argument("Open a multiplayer world before admitting players");
+
+        if (!save.mConfig.mWorldName.empty() && !validCharacterName(save.mConfig.mWorldName))
+            throw std::invalid_argument("Invalid world name");
+        if (save.mConfig.mCopyPrivate && (!save.mConfig.mWorldId || save.mConfig.mWorldName.empty()))
+            throw std::invalid_argument("Choose a private world and a name for its copy");
 
         const auto id = save.mConfig.mWorldId.value_or(world.identity().mId);
         const auto directory = save.mUserData / "multiplayer" / "worlds" / id.toString();
@@ -76,19 +190,76 @@ namespace Network
             throw std::runtime_error("Multiplayer world already exists: " + id.toString());
 
         mDatabase = Persistence::openDatabase(path);
+        if (save.mRestore)
+        {
+            const auto& request = *save.mRestore;
+            if (!save.mOwner || request.mWorld != id || !request.mCharacter || !request.mSnapshot
+                || !std::filesystem::is_regular_file(directory / "singleplayer") || save.mConfig.mCopyPrivate)
+                throw std::invalid_argument("Invalid private snapshot request");
+            auto source = readSave(snapshotPath(directory, *request.mSnapshot));
+            checkSnapshot(*source, id, *save.mOwner, *request.mCharacter);
+            // Keep the live writer locked and untouched until admission succeeds.
+            mOriginal = std::move(mDatabase);
+            mDatabase = Sqlite3::makeDb("", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
+            Persistence::copyDatabase(*source, *mDatabase);
+        }
         if (save.mConfig.mWorldId)
         {
             std::int64_t version;
             auto restored = restore(world, save.mConfig, version);
-            if (version == formatVersion)
+            if (version >= 3)
                 data().validate();
-            Persistence::backupDatabase(*mDatabase, directory / "previous.sqlite3");
+            if (save.mConfig.mCopyPrivate)
+            {
+                if (!std::filesystem::is_regular_file(directory / "singleplayer"))
+                    throw std::invalid_argument("Only private worlds can be copied");
+                // Validate the source first. Publish a new directory only after the cloned save is complete.
+                auto copy = save.mConfig;
+                copy.mWorldId = WorldId::generate();
+                const auto target = directory.parent_path() / copy.mWorldId->toString();
+                const auto staging = directory.parent_path() / (copy.mWorldId->toString() + ".pending");
+                if (!std::filesystem::create_directory(staging))
+                    throw std::runtime_error("Could not create world copy");
+                Persistence::backupDatabase(*mDatabase, staging / "world.sqlite3");
+                mDatabase = Persistence::openDatabase(staging / "world.sqlite3");
+                {
+                    Sqlite3::Transaction transaction(*mDatabase);
+                    writeRow(*mDatabase, "UPDATE world SET id = ?", copy.mWorldId->toString());
+                    setName(*mDatabase, copy.mWorldName);
+                    transaction.commit();
+                }
+                restored = restore(world, copy, version);
+                mDatabase.reset();
+                std::filesystem::rename(staging, target);
+                mDatabase = Persistence::openDatabase(target / "world.sqlite3");
+            }
+            else
+                Persistence::backupDatabase(mOriginal ? *mOriginal : *mDatabase, directory / "previous.sqlite3");
             if (version < formatVersion)
                 migrate(restored, version);
             world = std::move(restored);
         }
         else
             create(world, save.mConfig);
+        initializeMetadata(*mDatabase, save.mConfig.mWorldId ? 0 : saveTime());
+        executeSql(*mDatabase, "CREATE TABLE IF NOT EXISTS pending_profiles(character TEXT PRIMARY KEY)");
+        if (save.mRestore)
+        {
+            // A restored roster contains historical copies even for characters whose most recent
+            // world is this one. Each must rejoin with their own save before that copy can be trusted.
+            executeSql(*mDatabase, "DELETE FROM pending_profiles");
+            Sqlite3::Statement pending(*mDatabase,
+                Query{ "INSERT INTO pending_profiles SELECT character FROM characters WHERE account=?" });
+            Sqlite3::execute(*mDatabase, pending, save.mOwner->toString());
+            if (save.mRestore->mRestoreCharacter)
+                markCharacterCurrent(save.mRestore->mCharacter.value());
+        }
+        if (characterContent(*mDatabase).empty())
+        {
+            executeSql(*mDatabase, "CREATE TABLE IF NOT EXISTS compatibility(fingerprint TEXT)");
+            writeRow(*mDatabase, "INSERT INTO compatibility VALUES(?)", characterContent(world));
+        }
+        mName = displayName(*mDatabase, save.mConfig.mCell, world.identity().mId);
     }
 
     void WorldStore::create(const WorldSession& world, const Content::Config& config)
@@ -100,13 +271,16 @@ namespace Network
 
         writeRow(*mDatabase, "INSERT INTO world VALUES (?, ?, ?, ?)", formatVersion, world.identity().mId.toString(),
             digest(world), config.mCell);
+        if (!config.mWorldName.empty())
+            setName(*mDatabase, config.mWorldName);
         int index = 0;
         for (const auto& path : config.mContent)
             writeRow(*mDatabase, "INSERT INTO content VALUES (?, ?)", index++, Content::logicalName(path));
 
         const auto door = world.door();
-        writeRow(*mDatabase, "INSERT INTO doors VALUES (?, ?, ?)", std::int64_t(door.mId), std::int64_t(door.mRevision),
-            int(door.mOpen));
+        if (door.mId)
+            writeRow(*mDatabase, "INSERT INTO doors VALUES (?, ?, ?)", std::int64_t(door.mId),
+                std::int64_t(door.mRevision), int(door.mOpen));
         for (const auto& entry : world.identity().mCharacters)
             insertRoster(world, entry.first);
         transaction.commit();
@@ -142,31 +316,56 @@ namespace Network
         if (Sqlite3::executeStep(db, files))
             throw std::runtime_error("Unexpected file in saved content list");
 
-        const DoorState state = readDoor(content.door().mId);
+        const DoorState state = content.door().mId ? readDoor(content.door().mId) : DoorState{};
         WorldIdentity identity{ *config.mWorldId, {}, {} };
-        const auto sql = version == 1
-            ? "SELECT account, character, 0, 'Player', 0, 0 FROM characters"
-            : "SELECT account, character, slot, name, x, y FROM characters ORDER BY account, slot";
+        const char* sql
+            = "SELECT account, character, slot, name, x, y, z, placed, cell FROM characters ORDER BY account, slot";
+        if (version == 4)
+            sql = "SELECT account, character, slot, name, x, y, z, placed, '' FROM characters ORDER BY account, slot";
+        if (version == 1)
+            sql = "SELECT account, character, 0, 'Player', 0, 0, 0, 1, '' FROM characters";
+        else if (version < 4)
+            sql = "SELECT account, character, slot, name, x, y, 0, 1, '' FROM characters ORDER BY account, slot";
         Sqlite3::Statement roster(db, Query{ sql });
         while (Sqlite3::executeStep(db, roster))
         {
-            std::string accountText, characterText, name;
-            std::int64_t slot, x, y;
-            auto row = std::tie(accountText, characterText, slot, name, x, y);
+            std::string accountText, characterText, name, location;
+            std::int64_t slot, x, y, z, placed;
+            auto row = std::tie(accountText, characterText, slot, name, x, y, z, placed, location);
             Sqlite3::getColumns(db, *roster.mHandle, row);
             const auto account = AccountId::parse(accountText);
             const auto character = CharacterId::parse(characterText);
-            if (!account || !character || !std::in_range<std::int32_t>(x) || !std::in_range<std::int32_t>(y))
+            if (!account || !character || !std::in_range<std::int32_t>(x) || !std::in_range<std::int32_t>(y)
+                || !std::in_range<std::int32_t>(z) || (placed != 0 && placed != 1))
                 throw std::runtime_error("Invalid multiplayer character");
             auto& list = identity.mCharacters[*account];
             if (list.size() >= maxCharacters || !std::cmp_equal(slot, list.size()))
                 throw std::runtime_error("Invalid multiplayer character slot");
             list.push_back({ *character, std::move(name) });
-            identity.mPositions.emplace(
-                *character, WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y) });
+            if (!location.empty())
+            {
+                if (Misc::StringUtils::ciEqual(location, "cell:" + config.mCell))
+                    location = "cell:" + config.mCell;
+                else
+                {
+                    const auto savedCell = content.interior() && location.starts_with("cell:")
+                        ? content.interior()->resolveCell(location.substr(5)) : std::nullopt;
+                    if (!savedCell)
+                        throw std::runtime_error("Saved character requires unavailable " + location);
+                    location = "cell:" + *savedCell;
+                }
+            }
+            // Prototype offsets relative to a test door are not cell coordinates.
+            if (placed && (version >= 4 || !content.interior() || content.interior()->mGeometry.empty()))
+                identity.mPositions.emplace(*character,
+                    WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
+                        static_cast<std::int32_t>(z), location });
         }
 
-        return WorldSession(content.fingerprint(), state, std::move(identity), content.scripts());
+        WorldSession restored(content.fingerprint(), state, std::move(identity), content.scripts(),
+            content.saveFingerprint(), content.interior());
+        restored.setExteriorRadius(config.mExteriorRadius);
+        return restored;
     }
 
     DoorState WorldStore::readDoor(std::uint32_t expectedId) const
@@ -188,15 +387,13 @@ namespace Network
     void WorldStore::migrate(const WorldSession& world, std::int64_t version)
     {
         Sqlite3::Transaction transaction(*mDatabase);
-        if (version == 1)
-        {
-            executeSql(*mDatabase, "DROP TABLE characters");
-            executeSql(*mDatabase, characterSchema);
-            for (const auto& entry : world.identity().mCharacters)
-                insertRoster(world, entry.first);
-        }
+        executeSql(*mDatabase, "DROP TABLE characters");
+        executeSql(*mDatabase, characterSchema);
+        for (const auto& entry : world.identity().mCharacters)
+            insertRoster(world, entry.first);
 
-        data().createSchema();
+        if (version < 3)
+            data().createSchema();
         writeRow(*mDatabase, "UPDATE world SET version = ?", formatVersion);
         transaction.commit();
     }
@@ -210,8 +407,10 @@ namespace Network
             const auto it = positions.find(character.mId);
             const auto position = it == positions.end() ? WorldPosition{} : it->second;
             writeRow(*mDatabase,
-                "INSERT INTO characters (character, account, slot, name, x, y) VALUES (?, ?, ?, ?, ?, ?)",
-                character.mId.toString(), account.toString(), slot++, character.mName, position.mX, position.mY);
+                "INSERT INTO characters (character, account, slot, name, x, y, z, placed, cell) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                character.mId.toString(), account.toString(), slot++, character.mName, position.mX, position.mY,
+                position.mZ, int(it != positions.end()), position.mCell);
         }
     }
 
@@ -225,14 +424,27 @@ namespace Network
         transaction.commit();
     }
 
-    void WorldStore::savePositions(const WorldSession& world, std::span<const ActorState> updates)
+    void WorldStore::saveChanges(const WorldSession& world, bool checkpoint)
     {
+        const bool inventory = checkpoint || world.graph()->mInventoryDirty;
+        const bool simulation = checkpoint || world.graph()->mSimulationDirty;
+        if (!inventory && !simulation && world.changedPositions().empty())
+            return;
+
+        // A paid trip and its fare must survive a restart together.
         Sqlite3::Transaction transaction(*mDatabase);
-        for (const auto& actor : updates)
+        if (inventory)
+            writeInventories(data(), world);
+        if (simulation)
+            writeSimulation(data(), world);
+
+        // Movement can follow a portal crossing in the same tick. The roster retains the
+        // final position even if sending the activation result disconnected the player.
+        for (const CharacterId& character : world.changedPositions())
         {
-            const auto& player = world.players().at(actor.mId);
-            writeRow(*mDatabase, "UPDATE characters SET x = ?, y = ? WHERE character = ?", actor.mX, actor.mY,
-                player.mCharacter.toString());
+            const auto& position = world.identity().mPositions.at(character);
+            writeRow(*mDatabase, "UPDATE characters SET x = ?, y = ?, z = ?, placed = 1, cell = ? WHERE character = ?",
+                position.mX, position.mY, position.mZ, position.mCell, character.toString());
         }
         transaction.commit();
     }

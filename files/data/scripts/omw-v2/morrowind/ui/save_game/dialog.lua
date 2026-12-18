@@ -2,7 +2,6 @@ local UI = OpenMW.UI
 local MorrowindUI = UI.Morrowind
 local Services = OpenMW.Services
 local SaveService = Services.SaveService
-local MenuService = Services.MenuService
 local LocalizeEngine = Services.L10NService.GetContext('OMWEngine')
 local LocalizeInterface = Services.L10NService.GetContext('Interface')
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
@@ -11,7 +10,7 @@ local Enum = OpenMW.Enum
 local Signal = require('scripts.omw-v2.signal')
 local SaveList = require('scripts.omw-v2.morrowind.ui.save_games.list')
 local SavePreview = require('scripts.omw-v2.morrowind.ui.save_games.preview')
-local SaveConfirmation = require('scripts.omw-v2.morrowind.ui.save_games.confirmation')
+local Confirmation = require('scripts.omw-v2.morrowind.ui.components.confirmation')
 local DialogControls = require('scripts.omw-v2.morrowind.ui.save_games.controls')
 
 local SaveDialog = {}
@@ -20,6 +19,7 @@ SaveDialog.__index = SaveDialog
 function SaveDialog.new()
     local self = setmetatable({}, SaveDialog)
     self.Closed = Signal.new()
+    self.Saved = Signal.new()
 
     self.Window = MorrowindUI.TitledWindow.new(LocalizeMenu('SaveGame'), {
         InitialWidth = 680, InitialHeight = 470, MinimumWidth = 500, MinimumHeight = 365, ViewportMargin = 12,
@@ -36,7 +36,7 @@ function SaveDialog.new()
     self.Preview.Root.GridColumn = 2
     self.Preview.Root.Parent = body
 
-    self.Modal = SaveConfirmation.new(self.Window, content)
+    self.Modal = Confirmation.new(self.Window.Root, content, self.Window.CancelDrag)
 
     local newSave = DialogControls.CreateButton(header, 'NewSave', LocalizeMenu('NewSave'), 124)
     newSave.Root.GridJustifySelf = Enum.Alignment.Start
@@ -80,6 +80,7 @@ function SaveDialog.new()
     return table.freeze({
         Root = self.Root,
         Closed = self.Closed.Event,
+        Saved = self.Saved.Event,
         Open = function() self:Open() end,
         Close = function() return self:Close() end,
         Back = function() self:Back() end,
@@ -121,12 +122,23 @@ function SaveDialog:Close()
     end
 
     self.IsClosed = true
-    MenuService.SetMenuOverlayOpen(false)
+    if self.InputCapture then
+        self.InputCapture:Release()
+        self.InputCapture = nil
+    end
+
     self.Root:Destroy()
     self.Closed:Fire()
 end
 
 function SaveDialog:RefreshSaves()
+    local network = Services.NetworkService
+
+    if network and SaveService:CanSnapshot() then
+        self.List.SetSlots(SaveService:GetSnapshots(network:GetWorldId(), network:GetCharacterId()))
+        return
+    end
+
     local character = SaveService:GetCurrentCharacter()
     self.List.SetSlots(
         if character then
@@ -147,6 +159,7 @@ function SaveDialog:OnSaveCompleted(result, description)
 
     if result == 'Saved' then
         self:Close()
+        self.Saved:Fire()
         return
     end
 
@@ -163,7 +176,9 @@ end
 function SaveDialog:RequestSave(slot, description)
     local operation, reason
 
-    if slot then
+    if Services.NetworkService and SaveService:CanSnapshot() then
+        operation, reason = SaveService:SaveSnapshot(description, 'Manual', if slot then slot.Id else nil)
+    elseif slot then
         operation, reason = SaveService:OverwriteSave(slot.Handle, description)
     else
         operation, reason = SaveService:CreateSave(description)
@@ -211,9 +226,13 @@ function SaveDialog:SubmitSave()
 end
 
 function SaveDialog:Open()
+    if self.InputCapture then
+        return
+    end
+
     self.Window.FitViewport()
     self:RefreshSaves()
-    MenuService.SetMenuOverlayOpen(true)
+    self.InputCapture = Services.UIService:CaptureInput(self.Root)
     self:StartNewSave()
 end
 

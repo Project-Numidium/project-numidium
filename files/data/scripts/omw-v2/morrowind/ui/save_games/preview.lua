@@ -83,7 +83,15 @@ function SavePreview:FitScreenshot()
 end
 
 function SavePreview:ShowSlot(slot, playerName)
-    local screenshot = if slot and slot.HasScreenshot then SaveService:GetScreenshot(slot.Handle) else nil
+    local screenshot = nil
+
+    if slot and slot.HasScreenshot then
+        if slot.WorldId then
+            screenshot = SaveService:GetWorldScreenshot(slot.WorldId, slot.CharacterId, slot.Id)
+        else
+            screenshot = SaveService:GetScreenshot(slot.Handle)
+        end
+    end
 
     self.Image.Source = screenshot
     self.Image.Visible = screenshot ~= nil

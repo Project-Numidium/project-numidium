@@ -7,9 +7,9 @@ local center = OpenMW.Enum.Alignment.Center
 
 local DialogControls = {}
 
-function DialogControls.CreateLayout(content)
+function DialogControls.CreateLayout(content, headerHeight)
     local shell = Layout.Grid(content, {GridTrack.Fraction(1)},
-        {GridTrack.Pixels(24), GridTrack.Pixels(8), GridTrack.Fraction(1), GridTrack.Pixels(8), GridTrack.Pixels(24)},
+        {GridTrack.Pixels(headerHeight or 24), GridTrack.Pixels(8), GridTrack.Fraction(1), GridTrack.Pixels(8), GridTrack.Pixels(24)},
         UI.Insets.new(8, 6, 8, 6))
 
     local header = Layout.Cell(shell)
