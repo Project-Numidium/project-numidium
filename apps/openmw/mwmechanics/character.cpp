@@ -999,23 +999,16 @@ namespace MWMechanics
         }
     }
 
-    void CharacterController::handleTextKey(
-        std::string_view groupname, SceneUtil::TextKeyMap::ConstIterator key, const SceneUtil::TextKeyMap& map)
+    bool playAnimationSound(const MWWorld::Ptr& actor, std::string_view evt)
     {
-        if (!mAnimation)
-            return;
-        std::string_view evt = key->second;
-
-        MWBase::Environment::get().getLuaManager()->animationTextKey(mPtr, key->second);
-
         if (evt.substr(0, 7) == "sound: ")
         {
             MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
-            sndMgr->playSound3D(mPtr, ESM::RefId::stringRefId(evt.substr(7)), 1.0f, 1.0f);
-            return;
+            sndMgr->playSound3D(actor, ESM::RefId::stringRefId(evt.substr(7)), 1.0f, 1.0f);
+            return true;
         }
 
-        auto& charClass = mPtr.getClass();
+        auto& charClass = actor.getClass();
         if (evt.substr(0, 10) == "soundgen: ")
         {
             std::string_view soundgen = evt.substr(10);
@@ -1041,24 +1034,40 @@ namespace MWMechanics
                 }
             }
 
-            const ESM::RefId sound = charClass.getSoundIdFromSndGen(mPtr, soundgen);
+            const ESM::RefId sound = charClass.getSoundIdFromSndGen(actor, soundgen);
             if (!sound.empty())
             {
                 MWBase::SoundManager* sndMgr = MWBase::Environment::get().getSoundManager();
                 if (soundgen == "left" || soundgen == "right")
                 {
-                    if (!sndMgr->getSoundPlaying(mPtr, wolfRun))
+                    if (!sndMgr->getSoundPlaying(actor, wolfRun))
                         sndMgr->playSound3D(
-                            mPtr, sound, volume, pitch, MWSound::Type::Foot, MWSound::PlayMode::NoPlayerLocal);
+                            actor, sound, volume, pitch, MWSound::Type::Foot, MWSound::PlayMode::NoPlayerLocal);
                 }
                 else
                 {
-                    sndMgr->playSound3D(mPtr, sound, volume, pitch);
+                    sndMgr->playSound3D(actor, sound, volume, pitch);
                 }
             }
-            return;
+            return true;
         }
 
+        return false;
+    }
+
+    void CharacterController::handleTextKey(
+        std::string_view groupname, SceneUtil::TextKeyMap::ConstIterator key, const SceneUtil::TextKeyMap& map)
+    {
+        if (!mAnimation)
+            return;
+        std::string_view evt = key->second;
+
+        MWBase::Environment::get().getLuaManager()->animationTextKey(mPtr, key->second);
+
+        if (playAnimationSound(mPtr, evt))
+            return;
+
+        auto& charClass = mPtr.getClass();
         if (evt.substr(0, groupname.size()) != groupname || evt.substr(groupname.size(), 2) != ": ")
         {
             // Not ours, skip it
@@ -3119,52 +3128,61 @@ namespace MWMechanics
 
     void CharacterController::updateHeadTracking(float duration)
     {
-        if (!mAnimation->hasNode("Bip01 Head"))
+        updateHeadRotation(mPtr, *mAnimation, mHeadTrackTarget, duration);
+    }
+
+    void updateHeadRotation(const MWWorld::Ptr& actor, MWRender::Animation& animation,
+        const MWWorld::ConstPtr& target, float duration)
+    {
+        if (!animation.hasNode("Bip01 Head"))
             return;
 
         float zAngleRadians = 0.f;
         float xAngleRadians = 0.f;
 
-        if (!mHeadTrackTarget.isEmpty())
+        if (!target.isEmpty())
         {
-            const osg::Vec3f headPos = mAnimation->getNodeWorldTransform("Bip01 Head")->getTrans();
+            const auto head = animation.getNodeWorldTransform("Bip01 Head");
+            if (!head)
+                return;
+            const osg::Vec3f headPos = head->getTrans();
 
             osg::Vec3f direction;
-            if (const MWRender::Animation* anim = MWBase::Environment::get().getWorld()->getAnimation(mHeadTrackTarget))
+            if (const MWRender::Animation* anim = MWBase::Environment::get().getWorld()->getAnimation(target))
             {
                 if (const std::optional<osg::Matrixf> targetHead = anim->getHeadWorldTransform())
                     direction = targetHead->getTrans() - headPos;
                 else
                     // no head node to look at, fall back to look at center of collision box
-                    direction = MWBase::Environment::get().getWorld()->aimToTarget(mPtr, mHeadTrackTarget, false);
+                    direction = MWBase::Environment::get().getWorld()->aimToTarget(actor, target, false);
             }
             direction.normalize();
 
-            if (!mPtr.getRefData().getBaseNode())
+            if (!actor.getRefData().getBaseNode())
                 return;
-            const osg::Vec3f actorDirection = mPtr.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0);
+            const osg::Vec3f actorDirection = actor.getRefData().getBaseNode()->getAttitude() * osg::Vec3f(0, 1, 0);
 
             zAngleRadians
                 = std::atan2(actorDirection.x(), actorDirection.y()) - std::atan2(direction.x(), direction.y());
             zAngleRadians = static_cast<float>(
-                Misc::normalizeAngle(zAngleRadians - mAnimation->getHeadYaw()) + mAnimation->getHeadYaw());
+                Misc::normalizeAngle(zAngleRadians - animation.getHeadYaw()) + animation.getHeadYaw());
             zAngleRadians *= (1 - direction.z() * direction.z());
             xAngleRadians = std::asin(direction.z());
         }
 
         const float xLimit = osg::DegreesToRadians(40.f);
         const float zLimit = osg::DegreesToRadians(30.f);
-        float zLimitOffset = mAnimation->getUpperBodyYawRadians();
+        float zLimitOffset = animation.getUpperBodyYawRadians();
         xAngleRadians = std::clamp(xAngleRadians, -xLimit, xLimit);
         zAngleRadians = std::clamp(zAngleRadians, -zLimit + zLimitOffset, zLimit + zLimitOffset);
 
         float factor = duration * 5;
         factor = std::min(factor, 1.f);
-        xAngleRadians = (1.f - factor) * mAnimation->getHeadPitch() + factor * xAngleRadians;
-        zAngleRadians = (1.f - factor) * mAnimation->getHeadYaw() + factor * zAngleRadians;
+        xAngleRadians = (1.f - factor) * animation.getHeadPitch() + factor * xAngleRadians;
+        zAngleRadians = (1.f - factor) * animation.getHeadYaw() + factor * zAngleRadians;
 
-        mAnimation->setHeadPitch(xAngleRadians);
-        mAnimation->setHeadYaw(zAngleRadians);
+        animation.setHeadPitch(xAngleRadians);
+        animation.setHeadYaw(zAngleRadians);
     }
 
     MWWorld::MovementDirectionFlags CharacterController::getSupportedMovementDirections() const

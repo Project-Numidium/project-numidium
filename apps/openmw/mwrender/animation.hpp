@@ -121,6 +121,7 @@ namespace MWRender
             virtual ~TextKeyListener() = default;
         };
 
+        TextKeyListener* getTextKeyListener() const { return mTextKeyListener; }
         void setTextKeyListener(TextKeyListener* listener);
 
         virtual bool updateCarriedLeftVisible(ESM::RefId weaptype) const { return false; }

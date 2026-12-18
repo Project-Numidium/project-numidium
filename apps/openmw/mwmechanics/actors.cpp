@@ -1544,6 +1544,15 @@ namespace MWMechanics
         }
     }
 
+    void Actors::refreshVisibility()
+    {
+        for (Actor& actor : mActors)
+        {
+            if (!actor.isInvalid() && actor.getPtr().getRefData().getBaseNode())
+                updateVisibility(actor.getPtr(), actor.getCharacterController());
+        }
+    }
+
     void Actors::update(float duration, bool paused)
     {
         if (!paused)
@@ -1877,7 +1886,7 @@ namespace MWMechanics
                 if (isPlayer)
                 {
                     // player's death animation is over
-                    MWBase::Environment::get().getStateManager()->askLoadRecent();
+                    MWBase::Environment::get().getStateManager()->playerDeathAnimationFinished();
                 }
                 else
                 {

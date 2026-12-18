@@ -57,6 +57,8 @@ namespace MWMechanics
         void drop(const MWWorld::CellStore* cellStore) override;
         ///< Deregister all objects in the given cell.
 
+        void refreshActorVisibility() { mActors.refreshVisibility(); }
+
         void update(float duration, bool paused);
         ///< Update objects
         ///

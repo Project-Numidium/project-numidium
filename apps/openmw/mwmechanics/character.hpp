@@ -22,6 +22,10 @@ namespace MWRender
 namespace MWMechanics
 {
 
+    void updateHeadRotation(const MWWorld::Ptr& actor, MWRender::Animation& animation,
+        const MWWorld::ConstPtr& target, float duration);
+    bool playAnimationSound(const MWWorld::Ptr& actor, std::string_view event);
+
     struct Movement;
     class CreatureStats;
 
