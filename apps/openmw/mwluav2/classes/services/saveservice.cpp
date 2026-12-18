@@ -52,6 +52,7 @@ namespace LuaV2
         void registerHandle(lua_State* lua, const char* type);
 
         int getCurrentCharacter(lua_State* state);
+        int getLastSave(lua_State* state);
         int canSave(lua_State* state);
         int getSuggestedName(lua_State* state);
         int createSave(lua_State* state);
@@ -73,6 +74,7 @@ namespace LuaV2
     {
         lua_newtable(lua);
         setFunction<getCurrentCharacter>(lua, "GetCurrentCharacter");
+        setFunction<getLastSave>(lua, "GetLastSave");
         setFunction<canSave>(lua, "CanSave");
         setFunction<getSuggestedName>(lua, "GetSuggestedName");
         pushUserdata(lua, screenType, screen);
@@ -269,6 +271,15 @@ namespace LuaV2
         {
             if (const auto* character = game().getCurrentCharacter())
                 pushUserdata(state, characterType, CharacterHandle{ character->getPath() });
+            else
+                lua_pushnil(state);
+            return 1;
+        }
+
+        int getLastSave(lua_State* state)
+        {
+            if (const auto* slot = game().getLastSave())
+                pushSave(state, CharacterHandle{ game().getCurrentCharacter()->getPath() }, *slot);
             else
                 lua_pushnil(state);
             return 1;

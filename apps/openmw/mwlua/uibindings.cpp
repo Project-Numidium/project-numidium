@@ -46,7 +46,6 @@ namespace MWLua
             { MWGui::GM_Inventory, "Interface" },
             { MWGui::GM_Container, "Container" },
             { MWGui::GM_Companion, "Companion" },
-            { MWGui::GM_MainMenu, "MainMenu" },
             { MWGui::GM_Journal, "Journal" },
             { MWGui::GM_Scroll, "Scroll" },
             { MWGui::GM_Book, "Book" },

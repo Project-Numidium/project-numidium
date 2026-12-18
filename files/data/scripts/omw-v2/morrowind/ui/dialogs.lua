@@ -1,5 +1,15 @@
 local Dialogs = {}
 
+function Dialogs.CreateMultiplayer(controller)
+    local Menu = require('scripts.omw-v2.morrowind.ui.multiplayer.menu')
+    return Menu.new(controller)
+end
+
+function Dialogs.CreateSession(parent, resume)
+    local Session = require('scripts.omw-v2.morrowind.ui.multiplayer.session')
+    return Session.new(parent, resume)
+end
+
 function Dialogs.CreateLoadDialog()
     local LoadDialog = require('scripts.omw-v2.morrowind.ui.load_game.dialog')
     return LoadDialog.new()

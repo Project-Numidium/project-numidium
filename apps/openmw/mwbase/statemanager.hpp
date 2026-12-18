@@ -52,9 +52,12 @@ namespace MWBase
 
         virtual bool hasQuitRequest() const = 0;
 
-        virtual void askLoadRecent() = 0;
+        virtual void playerDeathAnimationFinished() = 0;
+        virtual const MWState::Slot* getLastSave() = 0;
 
         virtual void requestNewGame(bool bypass) = 0;
+
+        virtual void requestReturnToTitle() = 0;
         virtual void requestLoad(const MWState::Character* character, const std::filesystem::path& filepath) = 0;
         virtual bool canSave() const = 0;
         virtual std::shared_ptr<SaveResult> requestSave(std::string description, const MWState::Slot* slot) = 0;

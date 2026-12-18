@@ -9,7 +9,6 @@ namespace MWGui
         GM_Inventory, // Inventory mode
         GM_Container,
         GM_Companion,
-        GM_MainMenu, // Main menu mode
 
         GM_Journal, // Journal mode
 

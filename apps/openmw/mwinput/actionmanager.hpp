@@ -18,7 +18,7 @@ namespace MWInput
 
         bool checkAllowedToUseItems() const;
 
-        void toggleMainMenu();
+        void dismissNativeWindow();
         void toggleConsole();
         void screenshot();
         void activate();

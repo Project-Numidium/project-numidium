@@ -3,6 +3,8 @@ local Alignment = OpenMW.Enum.Alignment
 local LayoutVector = UI.LayoutVector
 local Services = OpenMW.Services
 local MenuService = Services.MenuService
+local RunService = Services.RunService
+local NetworkService = Services.NetworkService
 local UserInputService = Services.UserInputService
 local VFSService = Services.VFSService
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
@@ -15,17 +17,20 @@ local fill = LayoutVector.new(1, 0, 1, 0)
 local TitleMenu = {}
 TitleMenu.__index = TitleMenu
 
-function TitleMenu.new(actions, dialogs, media)
+function TitleMenu.new(actions, dialogs, media, startingCell)
     local self = setmetatable({}, TitleMenu)
     self.Actions = actions
     self.Dialogs = dialogs
     self.Media = media
+    self.StartingCell = startingCell
     self.HasArtwork = media.Artwork ~= nil and VFSService.FileExists(media.Artwork)
     self.Started = false
     self.StartingGame = false
+    self.PreparingNewGame = false
 
     self.Root = UI.Frame.new()
     self.Root.Size = fill
+    self.Root.Visible = false
 
     self:CreateBackground()
     self:CreateActions()
@@ -38,24 +43,55 @@ end
 function TitleMenu:Mount()
     self.Root.Parent = UI.Root
 
-    if not MenuService.ClaimTitle() then
-        self.Root:Destroy()
-        return
+    self:RefreshWorlds()
+
+    if NetworkService then
+        NetworkService:SetStartingCell(self.StartingCell)
+
+        if self.Actions.Multiplayer then
+            local Multiplayer = require('scripts.omw-v2.ui.multiplayer')
+            self.Multiplayer = Multiplayer.new(self)
+        end
+        NetworkService.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
+        NetworkService.ConnectionFailed:Connect(function(reason)
+            if self.Multiplayer and self.Multiplayer:OnDisconnect(reason) then
+                return
+            end
+
+            self:RestoreTitle()
+            self.Version.Text = reason
+            print('World could not start', reason)
+        end)
+        NetworkService.Disconnected:Connect(function(reason)
+            if self.Multiplayer then
+                self.Multiplayer:OnDisconnect(reason)
+            end
+
+            if self.PreparingNewGame then
+                self:RestoreTitle()
+            end
+
+            self.StartingGame = false
+            self:RefreshWorlds()
+        end)
     end
 
     self.Connections = {
         Frame = OpenMW.Events.OnFrame:Connect(function() self:OnFrame() end),
-        State = OpenMW.Events.OnStateChanged:Connect(function() self:OnStateChanged() end),
+        State = RunService.GameStateChanged:Connect(function() self:OnStateChanged() end),
+        Entered = RunService.WorldEntered:Connect(function() self:Hide() end),
         Keyboard = UserInputService.KeyDown:Connect(function(event) self:OnKeyDown(event) end),
         Gamepad = UserInputService.GamepadButtonDown:Connect(function(event) self:OnGamepadButtonDown(event) end),
     }
 end
 
 function TitleMenu:OnFrame()
-    if not MenuService.IsTitleVisible() then
+    if RunService:GetGameState() ~= 'NoGame' then
+        self:Hide()
         return
     end
 
+    self:Show()
     local success, message = pcall(self.Update, self)
 
     if not success then
@@ -64,7 +100,6 @@ function TitleMenu:OnFrame()
         end
 
         self.Root:Destroy()
-        MenuService.ReleaseTitle()
         error(message)
     end
 end
@@ -174,7 +209,7 @@ end
 function TitleMenu:ShowTitle()
     self.Actions.Root.Visible = true
     self.Skip.Root.Visible = false
-    self.Actions:FocusDefault(MenuService.HasSaves())
+    self.Actions:FocusDefault(self.HasSaves)
 
     self.Video.Looped = true
     local background = self.Media.Background
@@ -207,15 +242,60 @@ function TitleMenu:OnCreditsFinished()
 end
 
 function TitleMenu:OnNewGame()
-    MenuService.StopMusic()
+    if self.StartingGame then
+        return
+    end
 
-    self:PlayConfiguredVideo('Movies_New_Game', self.Media.Intro, TitleMenu.StartNewGame)
+    MenuService.StopMusic()
+    self.StartingGame = true
+    self.Actions.Root.Visible = false
+    self.Version.Text = MenuService.GetVersion()
+    self.Video.Source = ''
+
+    if NetworkService then
+        self.PreparingNewGame = true
+        NetworkService:PrepareNewGame()
+    else
+        self:PlayNewGameIntro()
+    end
+end
+
+function TitleMenu:PlayNewGameIntro()
+    if self.Media.IntroSetting then
+        self:PlayConfiguredVideo(self.Media.IntroSetting, self.Media.Intro, TitleMenu.StartNewGame)
+    else
+        self:PlayForeground(self.Media.Intro, TitleMenu.StartNewGame)
+    end
+end
+
+function TitleMenu:OnWorldPrepared()
+    if self.PreparingNewGame then
+        self:PlayNewGameIntro()
+    end
 end
 
 function TitleMenu:StartNewGame()
-    self.StartingGame = true
+    if NetworkService then
+        NetworkService:EnterWorld()
+    else
+        MenuService.NewGame()
+    end
+end
+
+function TitleMenu:RestoreTitle()
+    self.PreparingNewGame = false
+    self.StartingGame = false
+    self.AfterVideo = nil
     self:ShowTitle()
-    MenuService.NewGame()
+end
+
+function TitleMenu:RefreshWorlds()
+    if NetworkService then
+        self.Worlds = OpenMW.Services.SaveService:GetWorlds()
+        self.HasSaves = #self.Worlds > 0
+    else
+        self.HasSaves = MenuService.HasSaves()
+    end
 end
 
 function TitleMenu:OpenLoadDialog()
@@ -233,7 +313,7 @@ function TitleMenu:OnLoadClosed(restoreFocus)
     self.Actions.Root.Visible = true
 
     if restoreFocus then
-        self.Actions:FocusDefault(MenuService.HasSaves())
+        self.Actions:FocusDefault(self.HasSaves)
     end
 end
 
@@ -258,6 +338,11 @@ function TitleMenu:OnOptionsClosed(restoreFocus)
 end
 
 function TitleMenu:CloseActiveDialog()
+    if self.Multiplayer and self.Multiplayer.View then
+        self.Multiplayer.View:Back()
+        return true
+    end
+
     if self.LoadWindow then
         self.LoadWindow.Back()
         return true
@@ -272,28 +357,65 @@ function TitleMenu:CloseActiveDialog()
 end
 
 function TitleMenu:OnKeyDown(event)
-    if event.ScanCodeName == 'Escape' and MenuService.IsTitleVisible() and not self:CloseActiveDialog() then
+    if event.ScanCodeName == 'Escape' and self.Root.Visible and not self:CloseActiveDialog() then
         self:FinishVideo()
     end
 end
 
 function TitleMenu:OnGamepadButtonDown(event)
-    if not MenuService.IsTitleVisible() then
+    if not self.Root.Visible then
         return
     end
 
     if event.ButtonName == 'b' or event.ButtonName == 'start' then
         self:CloseActiveDialog()
-    elseif event.ButtonName == 'y' and self.LoadWindow then
+    elseif event.ButtonName == 'y' and self.LoadWindow and self.LoadWindow.OpenCharacterPicker then
         self.LoadWindow.OpenCharacterPicker()
     end
 end
 
+function TitleMenu:Show()
+    if self.Root.Visible then
+        return
+    end
+
+    self.Root.Visible = true
+    self.Capture = Services.UIService:CaptureInput(self.Root, {CursorMode = OpenMW.Enum.CursorMode.Free})
+end
+
+function TitleMenu:Hide()
+    if not self.Root.Visible then
+        return
+    end
+
+    if self.LoadWindow then
+        self.LoadWindow.Close(false)
+    end
+
+    if self.OptionsWindow and self.OptionsWindow.IsOpen() then
+        self.OptionsWindow.Close(false)
+    end
+
+    self.Video.Source = ''
+    self.Root.Visible = false
+    self.Capture:Release()
+    self.Capture = nil
+end
+
 function TitleMenu:OnStateChanged()
     self.StartingGame = false
+    self.PreparingNewGame = false
 
-    if self.LoadWindow and not MenuService.IsTitleVisible() then
-        self.LoadWindow.Close(false)
+    if RunService:GetGameState() ~= 'NoGame' then
+        self:Hide()
+        return
+    end
+
+    self:Show()
+    self:RefreshWorlds()
+
+    if not (self.Multiplayer and self.Multiplayer.View) then
+        self:ShowTitle()
     end
 end
 
@@ -336,21 +458,22 @@ function TitleMenu:Update()
     self:UpdatePlayback()
 
     local playback = self.Video.PlaybackState
-    local showArtwork = self.HasArtwork and not self.AfterVideo
+    local showArtwork = self.HasArtwork and not self.AfterVideo and not self.StartingGame
         and (playback == 'Stopped' or playback == 'Failed' or playback == 'Ended')
 
     if self.Background.Visible ~= showArtwork then
         self.Background.Visible = showArtwork
     end
 
-    local showVersion = self.AfterVideo == nil and not self.LoadWindow
+    local showVersion = self.AfterVideo == nil and not self.LoadWindow and not self.StartingGame
+        and not (self.Multiplayer and self.Multiplayer.View)
         and not (self.OptionsWindow and self.OptionsWindow.IsOpen())
 
     if self.Version.Visible ~= showVersion then
         self.Version.Visible = showVersion
     end
 
-    self.Actions.LoadRow.Visible = MenuService.HasSaves()
+    self.Actions.LoadRow.Visible = self.HasSaves
     self:UpdateLayout()
 end
 

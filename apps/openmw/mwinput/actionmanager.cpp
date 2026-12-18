@@ -55,14 +55,16 @@ namespace MWInput
 
     void ActionManager::executeAction(int action)
     {
-        MWBase::Environment::get().getLuaManager()->inputEvent({ MWBase::LuaManager::InputEvent::Action, action });
         const auto inputManager = MWBase::Environment::get().getInputManager();
         const auto windowManager = MWBase::Environment::get().getWindowManager();
+        if (windowManager->isUiInputCaptured() && action != A_Screenshot)
+            return;
+        MWBase::Environment::get().getLuaManager()->inputEvent({ MWBase::LuaManager::InputEvent::Action, action });
         // trigger action activated
         switch (action)
         {
             case A_GameMenu:
-                toggleMainMenu();
+                dismissNativeWindow();
                 break;
             case A_Screenshot:
                 screenshot();
@@ -169,34 +171,17 @@ namespace MWInput
         mTakeScreenshot();
     }
 
-    void ActionManager::toggleMainMenu()
+    void ActionManager::dismissNativeWindow()
     {
+        const auto windows = MWBase::Environment::get().getWindowManager();
         if (MyGUI::InputManager::getInstance().isModalAny())
-        {
-            MWBase::Environment::get().getWindowManager()->exitCurrentModal();
-            return;
-        }
-
-        if (MWBase::Environment::get().getWindowManager()->isConsoleMode())
-        {
-            MWBase::Environment::get().getWindowManager()->toggleConsole();
-            return;
-        }
-
-        if (MWBase::Environment::get().getWindowManager()->isPostProcessorHudVisible())
-        {
-            MWBase::Environment::get().getWindowManager()->togglePostProcessorHud();
-            return;
-        }
-
-        if (!MWBase::Environment::get().getWindowManager()->isGuiMode()) // No open GUIs, open up the MainMenu
-        {
-            MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_MainMenu);
-        }
-        else // Close current GUI
-        {
-            MWBase::Environment::get().getWindowManager()->exitCurrentGuiMode();
-        }
+            windows->exitCurrentModal();
+        else if (windows->isConsoleMode())
+            windows->toggleConsole();
+        else if (windows->isPostProcessorHudVisible())
+            windows->togglePostProcessorHud();
+        else if (windows->isGuiMode())
+            windows->exitCurrentGuiMode();
     }
 
     void ActionManager::quickLoad()

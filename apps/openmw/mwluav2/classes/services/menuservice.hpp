@@ -5,7 +5,7 @@
 
 namespace LuaV2
 {
-    void registerMenuService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
+    void registerMenuService(lua_State* lua);
 }
 
 #endif

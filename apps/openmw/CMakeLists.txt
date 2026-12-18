@@ -36,7 +36,7 @@ add_openmw_dir (mwgui
     windowbase statswindow messagebox journalwindow charactercreation
     mapwindow windowpinnablebase tooltips scrollwindow bookwindow resourceskin
     formatting inventorywindow container hud countdialog tradewindow
-    confirmationdialog alchemywindow referenceinterface spellwindow mainmenu quickkeysmenu
+    confirmationdialog alchemywindow referenceinterface spellwindow quickkeysmenu
     itemselection spellbuyingwindow loadingscreen levelupdialog waitdialog spellcreationdialog
     enchantingdialog trainingwindow travelwindow exposedwindow cursor spellicons
     merchantrepair repair soulgemdialog companionwindow bookpage journalviewmodel journalbooks
