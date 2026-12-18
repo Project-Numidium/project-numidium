@@ -1,3 +1,6 @@
 MENU: menu.lua
 GLOBAL: global.lua
 PLAYER: player.lua
+
+SERVER: private_server.v2.lua
+CLIENT: private_client.v2.lua

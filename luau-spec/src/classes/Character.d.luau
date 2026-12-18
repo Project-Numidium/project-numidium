@@ -1,1 +1,2 @@
-export type Character = PlayerDetails & { Handle: SaveCharacter }
+declare extern type Character extends Object with
+end

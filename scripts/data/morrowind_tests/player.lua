@@ -121,6 +121,76 @@ testing.registerLocalTestStep('Player quest status should update and its journal
             'Quest journal entries texts differ')
     end)
 
+local interfaces = require('openmw.interfaces')
+
+testing.registerLocalTest('[gameplay] disabling movement clears movement input', function()
+    local controls = types.Player.CONTROL_SWITCH.Controls
+    local previous = types.Player.getControlSwitch(self, controls)
+
+    types.Player.setControlSwitch(self, controls, false)
+    self.controls.movement = 1
+    self.controls.sideMovement = 1
+    coroutine.yield()
+
+    types.Player.setControlSwitch(self, controls, previous)
+    testing.expectEqual(self.controls.movement, 0)
+    testing.expectEqual(self.controls.sideMovement, 0)
+end)
+
+testing.registerLocalTest('[gameplay] a skill gain advances the player once at the threshold', function()
+    local skills = interfaces.SkillProgression
+    local skill = types.NPC.stats.skills.alchemy(self)
+    local before = skill.base
+    local required = skills.getSkillProgressRequirement('alchemy')
+
+    skill.progress = 0
+    coroutine.yield()
+    skills.skillUsed('alchemy', { skillGain = required / 2 })
+    coroutine.yield()
+    testing.expectEqualWithDelta(skill.progress, 0.5, 0.001)
+    testing.expectEqual(skill.base, before)
+
+    skills.skillUsed('alchemy', { skillGain = required / 2 })
+    coroutine.yield()
+    testing.expectEqual(skill.base, before + 1)
+    testing.expectEqual(skill.progress, 0)
+end)
+
+testing.registerLocalTest('[gameplay] a successful hit applies damage once', function()
+    local health = types.Actor.stats.dynamic.health(self)
+    local before = health.current
+
+    interfaces.Combat.onHit({
+        successful = true,
+        damage = { health = 2 },
+        ignoreArmor = true,
+        ignoreDifficulty = true,
+        ignoreStagger = true,
+        muteSound = true,
+    })
+    coroutine.yield()
+    coroutine.yield()
+    testing.expectEqualWithDelta(health.current, before - 2, 0.001)
+end)
+
+testing.registerLocalTest('[gameplay] spell dispatch adds an active effect', function()
+    local spells = types.Actor.activeSpells(self)
+
+    testing.expect(not spells:isSpellActive('chameleon'))
+    interfaces.SpellCasting.applyMagicEffects({ id = 'chameleon', effects = { 0 } })
+    coroutine.yield()
+    coroutine.yield()
+    testing.expect(spells:isSpellActive('chameleon'))
+end)
+
+testing.registerLocalTestStep('set saved camera distance', function()
+    interfaces.Camera.setBaseThirdPersonDistance(177)
+end)
+
+testing.registerLocalTestStep('check restored camera distance', function()
+    testing.expectEqual(interfaces.Camera.getBaseThirdPersonDistance(), 177)
+end)
+
 return {
     engineHandlers = {
         onFrame = testing.updateLocal,
