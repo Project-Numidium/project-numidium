@@ -28,6 +28,12 @@
 #include "object.hpp"
 #include "objectlists.hpp"
 
+namespace LuaV2
+{
+    class PrivateWorld;
+    struct ControlState;
+}
+
 namespace Misc
 {
     class FrameStats;
@@ -215,7 +221,7 @@ namespace MWLua
         LocalScripts* createLocalScripts(const MWWorld::Ptr& ptr,
             std::optional<LuaUtil::ScriptIdsWithInitializationData> autoStartConf = std::nullopt);
         void reloadAllScriptsImpl();
-        void synchronizedUpdateUnsafe();
+        void synchronizedUpdateUnsafe(lua_State* lua);
 
         bool mInitialized = false;
         bool mGlobalScriptsStarted = false;
@@ -281,6 +287,7 @@ namespace MWLua
         std::optional<ObjectId> mDelayedUiModeChangedArg;
 
         LuaUtil::LuaStorage mGlobalStorage;
+        std::set<std::string, std::less<>> mHeldBindings;
         LuaUtil::LuaStorage mPlayerStorage;
 
         LuaUtil::InputAction::Registry mInputActions;

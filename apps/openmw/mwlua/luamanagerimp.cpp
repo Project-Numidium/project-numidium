@@ -1,5 +1,7 @@
 #include "luamanagerimp.hpp"
 #include "nativefunction.hpp"
+#include "../mwluav2/privateworld.hpp"
+#include "../mwluav2/classes/services/playercontrolservice.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -7,6 +9,9 @@
 #include <functional>
 
 #include <MyGUI_InputManager.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
+#include "../mwbase/inputmanager.hpp"
 
 #include <components/debug/debuglog.hpp>
 
@@ -359,28 +364,89 @@ namespace MWLua
         }
     }
 
+    namespace
+    {
+        // Auxiliary bindings created by the old Scripts page are separate from input_v3.xml.
+        void readAlternateBinding(lua_State* lua, LuaV2::ControlState& state)
+        {
+            if (!lua_istable(lua, -1) && !lua_isuserdata(lua, -1))
+                return;
+            lua_getfield(lua, -1, "key");
+            lua_getfield(lua, -2, "device");
+            lua_getfield(lua, -3, "button");
+            if (lua_isstring(lua, -3) && lua_isstring(lua, -2) && lua_isnumber(lua, -1))
+            {
+                std::string_view key = lua_tostring(lua, -3);
+                const std::string_view device = lua_tostring(lua, -2);
+                const int button = lua_tointeger(lua, -1);
+                if (key == "ToggleSneak")
+                    key = "Sneak";
+                int count = 0;
+                const auto keys = SDL_GetKeyboardState(&count);
+                const bool held = (device == "keyboard" && button >= 0 && button < count && keys[button])
+                    || (device == "mouse" && button > 0 && button <= 31 && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button)))
+                    || (device == "controller" && button >= 0 && button < SDL_GAMEPAD_BUTTON_COUNT
+                        && MWBase::Environment::get().getInputManager()->isControllerButtonPressed(
+                            static_cast<SDL_GamepadButton>(button)));
+                if (held)
+                    state.mAlternateHeld.emplace(key);
+            }
+            lua_pop(lua, 3);
+        }
+    }
+
+    // Keep existing player_storage.bin and the mod settings page in sync during migration.
+    void LuaManager::readControlPreferences(LuaV2::ControlState& state)
+    {
+        mLua.protectedStackCall([&](lua_State* lua) {
+            mPlayerStorage.visitValues(lua, "OMWInputBindings", [&] { readAlternateBinding(lua, state); });
+            for (const auto& key : state.mAlternateHeld)
+                if (!mHeldBindings.contains(key))
+                    state.mAlternatePressed.insert(key);
+            mHeldBindings = state.mAlternateHeld;
+
+            constexpr std::string_view section = "SettingsOMWControls";
+            state.mAlwaysRun = mPlayerStorage.getBoolean(lua, section, "alwaysRun", false);
+            state.mToggleSneak = mPlayerStorage.getBoolean(lua, section, "toggleSneak", false);
+            state.mSmoothMovement = mPlayerStorage.getBoolean(lua, section, "smoothControllerMovement", true);
+            auto& camera = state.mCamera;
+            constexpr std::string_view view = "SettingsOMWCameraThirdPerson";
+            constexpr std::string_view bob = "SettingsOMWCameraHeadBobbing";
+            camera.mMaxDistance = mPlayerStorage.getNumber(lua, view, "maxDistance", camera.mMaxDistance);
+            camera.mViewOverShoulder = mPlayerStorage.getBoolean(lua, view, "viewOverShoulder", camera.mViewOverShoulder);
+            camera.mShoulderOffsetX = mPlayerStorage.getNumber(lua, view, "shoulderOffsetX", camera.mShoulderOffsetX);
+            camera.mShoulderOffsetY = mPlayerStorage.getNumber(lua, view, "shoulderOffsetY", camera.mShoulderOffsetY);
+            camera.mAutoSwitchShoulder = mPlayerStorage.getBoolean(lua, view, "autoSwitchShoulder", camera.mAutoSwitchShoulder);
+            camera.mZoomOutWhenMoveCoef = mPlayerStorage.getNumber(lua, view, "zoomOutWhenMoveCoef", camera.mZoomOutWhenMoveCoef);
+            camera.mPreviewIfStandStill = mPlayerStorage.getBoolean(lua, view, "previewIfStandStill", camera.mPreviewIfStandStill);
+            camera.mDeferredPreviewRotation = mPlayerStorage.getBoolean(lua, view, "deferredPreviewRotation", camera.mDeferredPreviewRotation);
+            camera.mIgnoreNC = mPlayerStorage.getBoolean(lua, view, "ignoreNC", camera.mIgnoreNC);
+            camera.mMove360 = mPlayerStorage.getBoolean(lua, view, "move360", camera.mMove360);
+            camera.mMove360TurnSpeed = mPlayerStorage.getNumber(lua, view, "move360TurnSpeed", camera.mMove360TurnSpeed);
+            camera.mSlowViewChange = mPlayerStorage.getBoolean(lua, view, "slowViewChange", camera.mSlowViewChange);
+            camera.mPovAutoSwitch = mPlayerStorage.getBoolean(lua, view, "povAutoSwitch", camera.mPovAutoSwitch);
+            camera.mHeadBobbingEnabled = mPlayerStorage.getBoolean(lua, bob, "enabled", camera.mHeadBobbingEnabled);
+            camera.mStep = mPlayerStorage.getNumber(lua, bob, "step", camera.mStep);
+            camera.mHeight = mPlayerStorage.getNumber(lua, bob, "height", camera.mHeight);
+            camera.mRoll = mPlayerStorage.getNumber(lua, bob, "roll", camera.mRoll);
+        });
+    }
+
+    void LuaManager::setAlwaysRun(bool value)
+    {
+        mLua.protectedStackCall([&](lua_State* lua) {
+            lua_pushboolean(lua, value);
+            mPlayerStorage.setSingleValue(lua, "SettingsOMWControls", "alwaysRun", -1);
+            lua_pop(lua, 1);
+        });
+    }
+
     void LuaManager::synchronizedUpdate()
     {
-        mLua.protectedStackCall([&](lua_State*) { synchronizedUpdateUnsafe(); });
+        mLua.protectedStackCall([&](lua_State* lua) { synchronizedUpdateUnsafe(lua); });
     }
 
-    void LuaManager::updateLuaV2(float dt)
-    {
-        const bool mainMenu = MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_MainMenu);
-        try
-        {
-            mLua.protectedStackCall([&](lua_State* lua) {
-                mNetwork.update(lua, dt);
-                mLuaV2Ui.preRender(lua, dt, mainMenu);
-            });
-        }
-        catch (const std::exception& e)
-        {
-            Log(Debug::Error) << "Lua API v2 update: " << e.what();
-        }
-    }
-
-    void LuaManager::synchronizedUpdateUnsafe()
+    void LuaManager::synchronizedUpdateUnsafe(lua_State* lua)
     {
         if (mNewGameStarted)
         {
@@ -483,6 +549,7 @@ namespace MWLua
         mGlobalStorage.clearTemporaryAndRemoveCallbacks();
         mGlobalStorage.setActive(false);
         mPlayerStorage.clearTemporaryAndRemoveCallbacks();
+        mHeldBindings.clear();
         mInputActions.clear();
         mInputTriggers.clear();
         mQueuedAutoStartedScripts.clear();

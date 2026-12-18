@@ -2,6 +2,7 @@
 #define COMPONENTS_LUA_STORAGE_H
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -38,6 +39,9 @@ namespace LuaUtil
 
         void pushSection(lua_State* lua, std::string_view name, bool readOnly, bool forMenuScripts = false);
         void pushAllSections(lua_State* lua, bool readOnly = false);
+        void visitValues(lua_State* lua, std::string_view section, const std::function<void()>& visitor) const;
+        float getNumber(lua_State* lua, std::string_view section, std::string_view key, float fallback);
+        bool getBoolean(lua_State* lua, std::string_view section, std::string_view key, bool fallback);
         void setSingleValue(lua_State* lua, std::string_view section, std::string_view key, int index);
         void setSectionValues(lua_State* lua, std::string_view section, int index);
 

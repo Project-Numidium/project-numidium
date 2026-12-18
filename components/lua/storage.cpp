@@ -1,5 +1,7 @@
 #include "storage.hpp"
 
+#include <cmath>
+
 #include "callback.hpp"
 #include "readonly.hpp"
 #include "serialization.hpp"
@@ -376,6 +378,42 @@ namespace LuaUtil
             pushSection(lua, name, readOnly);
             lua_rawset(lua, -3);
         }
+    }
+
+    void LuaStorage::visitValues(lua_State* lua, std::string_view section, const std::function<void()>& visitor) const
+    {
+        const auto it = mData.find(section);
+        if (it == mData.end())
+            return;
+        checkIfActive();
+        for (const auto& [key, value] : it->second->mValues)
+        {
+            value.pushReadOnly(lua);
+            visitor();
+            lua_pop(lua, 1);
+        }
+    }
+
+    float LuaStorage::getNumber(lua_State* lua, std::string_view section, std::string_view key, float fallback)
+    {
+        const auto it = mData.find(section);
+        if (it == mData.end())
+            return fallback;
+        it->second->get(key).pushReadOnly(lua);
+        const float value = lua_isnumber(lua, -1) ? static_cast<float>(lua_tonumber(lua, -1)) : fallback;
+        lua_pop(lua, 1);
+        return std::isfinite(value) ? value : fallback;
+    }
+
+    bool LuaStorage::getBoolean(lua_State* lua, std::string_view section, std::string_view key, bool fallback)
+    {
+        const auto it = mData.find(section);
+        if (it == mData.end())
+            return fallback;
+        it->second->get(key).pushReadOnly(lua);
+        const bool result = lua_isboolean(lua, -1) ? lua_toboolean(lua, -1) != 0 : fallback;
+        lua_pop(lua, 1);
+        return result;
     }
 
     void LuaStorage::setSingleValue(lua_State* lua, std::string_view section, std::string_view key, int index)
