@@ -400,6 +400,55 @@ namespace MWGui
         onScrollbarMoved(mScrollBar, mScrollBar->getScrollPosition());
     }
 
+    ScriptDialog DialogueWindow::scriptDialog() const
+    {
+        ScriptDialog page;
+        if (mPtr.isEmpty())
+            return page;
+        page.mTitle = mPtr.getClass().getName(mPtr);
+        if (mPtr.getClass().isNpc())
+            page.mDisposition = MWBase::Environment::get().getMechanicsManager()->getDerivedDisposition(mPtr);
+
+        // Keep messages following the most recent response (e.g. quest updates).
+        for (auto it = mHistoryContents.rbegin(); it != mHistoryContents.rend(); ++it)
+        {
+            page.mText.insert(0, (*it)->mText + "\n");
+            if (dynamic_cast<Response*>(it->get()))
+                break;
+        }
+
+        page.mCanClose = mChoices.empty();
+        if (!page.mCanClose)
+        {
+            for (const auto& [text, id] : mChoices)
+                page.mOptions.push_back(text);
+        }
+        else if (!mGoodbye)
+        {
+            for (std::size_t i = 0; i < mTopicsList->getItemCount(); ++i)
+            {
+                const auto& name = mTopicsList->getItemNameAt(i);
+                if (!name.empty())
+                    page.mOptions.push_back(name);
+            }
+        }
+        return page;
+    }
+
+    void DialogueWindow::selectOption(std::size_t index)
+    {
+        const auto page = scriptDialog();
+        if (index == 0 && page.mCanClose)
+            onByeClicked(nullptr);
+        else if (index && index <= page.mOptions.size())
+        {
+            if (mChoices.empty())
+                onSelectListItem(page.mOptions[index - 1]);
+            else
+                onChoiceActivated(mChoices[index - 1].second);
+        }
+    }
+
     void DialogueWindow::onByeClicked(MyGUI::Widget* /*sender*/)
     {
         if (exit())
@@ -470,6 +519,7 @@ namespace MWGui
 
     void DialogueWindow::setPtr(const MWWorld::Ptr& actor)
     {
+        ++mRevision;
         if (actor.isEmpty() || !actor.getClass().isActor())
         {
             Log(Debug::Warning) << "Warning: can not talk with non-actor object.";
@@ -648,6 +698,7 @@ namespace MWGui
 
     void DialogueWindow::updateHistory(bool scrollbar)
     {
+        ++mRevision;
         if (!scrollbar && mScrollBar->getVisible())
         {
             mHistory->setSize(mHistory->getSize() + MyGUI::IntSize(mScrollBar->getWidth(), 0));

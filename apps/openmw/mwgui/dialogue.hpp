@@ -5,6 +5,7 @@
 
 #include "referenceinterface.hpp"
 #include "windowbase.hpp"
+#include "scriptdialog.hpp"
 
 #include "bookpage.hpp"
 
@@ -146,6 +147,10 @@ namespace MWGui
 
         void notifyLinkClicked(TypesetBook::InteractiveId link);
 
+        ScriptDialog scriptDialog() const;
+        void selectOption(std::size_t index);
+        unsigned revision() const { return mRevision; }
+
         void setPtr(const MWWorld::Ptr& actor) override;
 
         /// @return true if stale keywords were updated successfully
@@ -191,6 +196,7 @@ namespace MWGui
         void deleteLater();
         void redrawTopicsList();
 
+        unsigned mRevision = 0;
         bool mIsCompanion;
         std::list<std::string> mKeywords;
 

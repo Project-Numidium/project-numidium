@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace LuaV2
+{
+    using Value = std::variant<bool, double, std::string>;
+    using Attributes = std::map<std::string, Value, std::less<>>;
+
+    class Runtime;
+    class WorldBindings;
+
+    struct Speech
+    {
+        std::uint32_t mRevision = 0;
+        std::string mSpeaker;
+        std::string mFile;
+        std::string mText;
+        bool operator==(const Speech&) const = default;
+    };
+
+    // The actor and action are resolved by SERVER. Clients only choose a displayed option.
+    struct Interaction
+    {
+        std::string mTarget;
+        std::uint32_t mRevision = 0;
+        std::string mText;
+        std::vector<std::string> mOptions;
+        std::string mSpeaker;
+        // Private server data for the current page, sent only to the interacting player.
+        Attributes mData;
+        bool operator==(const Interaction&) const = default;
+    };
+
+    struct InteractionChoice
+    {
+        static constexpr std::size_t MaxFields = 16;
+        static constexpr std::size_t MaxFieldBytes = 512;
+
+        std::uint32_t mRevision;
+        std::uint8_t mIndex; // Zero closes the current interaction.
+        std::string mText;
+        std::vector<std::string> mFields;
+    };
+
+    void registerInteractionService(Runtime& runtime, WorldBindings& view);
+}
