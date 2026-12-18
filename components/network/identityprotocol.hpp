@@ -11,11 +11,13 @@ namespace Network
     constexpr std::size_t accountOffset = headerSize + ContentFingerprint{}.size();
     using Hello = std::array<std::uint8_t, accountOffset + uuidSize>;
 
-    inline Hello makeHello(ContentFingerprint fingerprint, AccountId account)
+    inline Hello makeHello(ContentFingerprint fingerprint, std::optional<AccountId> account)
     {
         auto packet = makePacket<Hello{}.size()>(MessageType::Hello);
         std::ranges::copy(fingerprint, packet.begin() + headerSize);
-        std::ranges::copy(account.bytes(), packet.begin() + accountOffset);
+        // Remote clients fill this field with the admission token after the TLS handshake.
+        if (account)
+            std::ranges::copy(account->bytes(), packet.begin() + accountOffset);
         return packet;
     }
 

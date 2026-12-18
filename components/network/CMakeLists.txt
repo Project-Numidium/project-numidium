@@ -29,4 +29,7 @@ add_library(openmw-network STATIC
     worldstore.cpp
     worldstore.hpp
 )
-target_link_libraries(openmw-network PRIVATE components OpenSSL::Crypto ${OPENMW_NETWORK_BACKEND})
+target_link_libraries(openmw-network PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${OPENMW_NETWORK_BACKEND})
+if(WIN32)
+    target_link_libraries(openmw-network PRIVATE iphlpapi ws2_32)
+endif()

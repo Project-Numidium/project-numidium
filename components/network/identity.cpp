@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <random>
 #include <stdexcept>
-
-#include <openssl/rand.h>
+#include <type_traits>
 
 namespace Network
 {
@@ -13,8 +13,10 @@ namespace Network
     PersistentId<Tag> PersistentId<Tag>::generate()
     {
         Bytes bytes;
-        if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
-            throw std::runtime_error("Could not generate a multiplayer identity");
+        std::random_device source;
+        std::uniform_int_distribution<unsigned> octet(0, 255);
+        for (auto& byte : bytes)
+            byte = static_cast<std::uint8_t>(octet(source));
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         return PersistentId(bytes);
@@ -23,7 +25,11 @@ namespace Network
     template <class Tag>
     std::optional<PersistentId<Tag>> PersistentId<Tag>::fromBytes(std::span<const std::uint8_t> bytes)
     {
-        if (bytes.size() != Bytes{}.size() || (bytes[6] & 0xf0) != 0x40 || (bytes[8] & 0xc0) != 0x80)
+        if (bytes.size() != Bytes{}.size() || (bytes[8] & 0xc0) != 0x80)
+            return {};
+        // Only authenticated accounts use UUIDv8. All randomly generated IDs use v4.
+        const int version = bytes[6] >> 4;
+        if (version != 4 && !(std::is_same_v<Tag, AccountTag> && version == 8))
             return {};
         Bytes result;
         std::ranges::copy(bytes, result.begin());
@@ -68,6 +74,7 @@ namespace Network
     template class PersistentId<AccountTag>;
     template class PersistentId<WorldTag>;
     template class PersistentId<CharacterTag>;
+    template class PersistentId<SnapshotTag>;
 
     AccountId loadOrCreateAccountId(const std::filesystem::path& userData)
     {
@@ -100,7 +107,7 @@ namespace Network
         input.width(37);
         if (input >> text && (input >> std::ws).eof())
         {
-            if (const auto id = AccountId::parse(text))
+            if (const auto id = AccountId::parse(text); id && id->bytes()[6] >> 4 == 4)
                 return *id;
         }
         throw std::runtime_error("Cannot read multiplayer-account.id. Expected a valid account UUID.");

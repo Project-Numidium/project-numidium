@@ -38,9 +38,10 @@ namespace Network
 
     using AccountId = PersistentId<struct AccountTag>;
     using WorldId = PersistentId<struct WorldTag>;
+    using SnapshotId = PersistentId<struct SnapshotTag>;
     using CharacterId = PersistentId<struct CharacterTag>;
 
-    // Local profile identity for loopback. A UUID alone does not authenticate a remote player.
+    // Local profile for private games and loopback. Remote accounts are derived from authenticated keys.
     AccountId loadOrCreateAccountId(const std::filesystem::path& userData);
 }
 
