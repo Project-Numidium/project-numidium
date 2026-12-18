@@ -16,6 +16,7 @@
 #include <components/esm3/loadclas.hpp>
 #include <components/esm3/loadmgef.hpp>
 #include <components/esm3/loadnpc.hpp>
+#include <components/esm3/npcattributes.hpp>
 #include <components/esm3/loadrace.hpp>
 #include <components/esm3/loadsoun.hpp>
 #include <components/esm3/npcstate.hpp>
@@ -86,73 +87,16 @@ namespace
 
     const NpcParts npcParts;
 
-    bool isEven(double d)
-    {
-        double intPart;
-        std::modf(d / 2.0, &intPart);
-        return 2.0 * intPart == d;
-    }
-
-    float round_ieee_754(float f)
-    {
-        float i = std::floor(f);
-        f -= i;
-        if (f < 0.5)
-            return i;
-        if (f > 0.5)
-            return i + 1.f;
-        if (isEven(i))
-            return i;
-        return i + 1.f;
-    }
-
-    bool contains(const auto& array, ESM::RefId id)
-    {
-        return std::find(array.begin(), array.end(), id) != array.end();
-    }
-
     void autoCalculateAttributes(const ESM::NPC* npc, const ESM::Race* race, MWMechanics::CreatureStats& creatureStats)
     {
-        // race bonus
-        bool male = (npc->mFlags & ESM::NPC::Female) == 0;
-
-        const auto& attributes = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>();
-        int level = creatureStats.getLevel();
-        for (const ESM::Attribute& attribute : attributes)
-            creatureStats.setAttribute(
-                attribute.mId, static_cast<float>(race->mData.getAttribute(attribute.mId, male)));
-
-        // class bonus
-        const ESM::Class* npcClass = MWBase::Environment::get().getESMStore()->get<ESM::Class>().find(npc->mClass);
-
-        for (const ESM::RefId& id : npcClass->mData.mAttribute)
+        const bool male = (npc->mFlags & ESM::NPC::Female) == 0;
+        const auto& store = *MWBase::Environment::get().getESMStore();
+        const auto* npcClass = store.get<ESM::Class>().find(npc->mClass);
+        for (const ESM::Attribute& attribute : store.get<ESM::Attribute>())
         {
-            if (!id.empty())
-                creatureStats.setAttribute(id, creatureStats.getAttribute(id).getBase() + 10);
-        }
-
-        // skill bonus
-        for (const ESM::Attribute& attribute : attributes)
-        {
-            float modifierSum = 0;
-
-            for (const ESM::Skill& skill : MWBase::Environment::get().getESMStore()->get<ESM::Skill>())
-            {
-                if (skill.mData.mAttribute != attribute.mId)
-                    continue;
-
-                // is this a minor or major skill?
-                float add = 0.2f;
-                if (contains(npcClass->mData.mMajorSkills, skill.mId))
-                    add = 1.0;
-                else if (contains(npcClass->mData.mMinorSkills, skill.mId))
-                    add = 0.5;
-                modifierSum += add;
-            }
-            creatureStats.setAttribute(attribute.mId,
-                std::min(
-                    round_ieee_754(creatureStats.getAttribute(attribute.mId).getBase() + (level - 1) * modifierSum),
-                    100.f));
+            const int value = ESM::calculateNpcAttribute(
+                attribute.mId, male, creatureStats.getLevel(), *race, *npcClass, store.get<ESM::Skill>());
+            creatureStats.setAttribute(attribute.mId, static_cast<float>(value));
         }
 
         // initial health
@@ -192,48 +136,9 @@ namespace
     {
         const ESM::Class* npcClass = MWBase::Environment::get().getESMStore()->get<ESM::Class>().find(npc->mClass);
 
-        unsigned int level = npcStats.getLevel();
-
-        for (const auto& id : npcClass->mData.mMinorSkills)
-        {
-            if (!id.empty())
-                npcStats.getSkill(id).setBase(npcStats.getSkill(id).getBase() + 10);
-        }
-        for (const auto& id : npcClass->mData.mMajorSkills)
-        {
-            if (!id.empty())
-                npcStats.getSkill(id).setBase(npcStats.getSkill(id).getBase() + 25);
-        }
-
         for (const ESM::Skill& skill : MWBase::Environment::get().getESMStore()->get<ESM::Skill>())
-        {
-            float majorMultiplier = 0.1f;
-            float specMultiplier = 0.0f;
-
-            int raceBonus = 0;
-            int specBonus = 0;
-
-            auto bonusIt = std::find_if(race->mData.mBonus.begin(), race->mData.mBonus.end(),
-                [&](const auto& bonus) { return bonus.mSkill == skill.mId; });
-            if (bonusIt != race->mData.mBonus.end())
-                raceBonus = bonusIt->mBonus;
-
-            // is this a minor or major skill?
-            if (contains(npcClass->mData.mMinorSkills, skill.mId) || contains(npcClass->mData.mMajorSkills, skill.mId))
-                majorMultiplier = 1.0f;
-
-            // is this skill in the same Specialization as the class?
-            if (skill.mData.mSpecialization == npcClass->mData.mSpecialization)
-            {
-                specMultiplier = 0.5f;
-                specBonus = 5;
-            }
-
             npcStats.getSkill(skill.mId).setBase(
-                std::min(round_ieee_754(npcStats.getSkill(skill.mId).getBase() + 5 + raceBonus + specBonus
-                             + (int(level) - 1) * (majorMultiplier + specMultiplier)),
-                    100.f)); // Must gracefully handle level 0
-        }
+                static_cast<float>(ESM::calculateNpcSkill(skill, npcStats.getLevel(), *race, *npcClass)));
 
         if (!spellsInitialised)
         {

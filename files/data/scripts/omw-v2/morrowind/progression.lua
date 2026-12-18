@@ -1,0 +1,123 @@
+local Progression = {}
+Progression.__index = Progression
+
+function Progression.new(native, settings)
+    local self = setmetatable({}, Progression)
+    self.Native = native
+    self.Settings = settings
+
+    return self
+end
+
+function Progression:ChangeSkill(actor, skill, delta)
+    local stats = self.Native.Stats(actor)
+    local value = stats[skill] or 0
+
+    if value + delta < 0 or value + delta > 100 then
+        return false
+    end
+
+    self.Native.Gain(actor, skill, delta)
+    return true
+end
+
+function Progression:Use(actor, skill, scale, explicit)
+    if (not explicit and actor.ClassName ~= 'Actor') or type(skill) ~= 'string' or not (scale > 0 and scale < math.huge) then
+        return false
+    end
+
+    local native = self.Native
+    local stats = native.Stats(actor)
+    local value = stats[skill]
+    local settings = self.Settings
+
+    if not value or value >= 100 then
+        return false
+    end
+
+    local major = stats['Major' .. skill]
+    local minor = stats['Minor' .. skill]
+    local factor = settings.fmiscskillbonus or 1
+
+    if major then
+        factor = settings.fmajorskillbonus or 0.75
+    elseif minor then
+        factor = settings.fminorskillbonus or 1
+    end
+
+    local gain, specialization = native.Gain(actor, skill)
+
+    if specialization == stats.Specialization then
+        factor *= settings.fspecialskillbonus or 0.8
+    end
+
+    local requirement = math.max(0.01, (value + 1) * factor)
+
+    -- Ordinary uses grant at most one rank and reset the meter when a rank is earned.
+    return self:AddExperience(actor, skill, gain * scale / requirement, true)
+end
+
+function Progression:PublishLevel(actor, progress)
+    local points = progress.LevelProgress or 0
+
+    actor:SetAttribute('LevelProgress', points, true)
+    actor:SetAttribute('CanLevelUp', points >= (self.Settings.ileveluptotal or 10), true)
+end
+
+-- Experience is measured in fractions of one skill rank. Keep the remainder across increases.
+function Progression:AddExperience(actor, skill, amount, fromUse)
+    local stats = self.Native.Stats(actor)
+    local value = stats[skill]
+
+    if not value or value >= 100 or not (amount > 0 and amount < math.huge) then
+        return false
+    end
+
+    local progress = self.Native.Load(actor, 'Progress')
+    local total = (progress[skill] or 0) + amount
+    if fromUse then
+        total = math.min(1, total)
+    end
+
+    local ranks = math.min(math.floor(total), 100 - value)
+
+    if ranks > 0 then
+        if not self:ChangeSkill(actor, skill, ranks) then
+            return false
+        end
+
+        local major = stats['Major' .. skill]
+        local minor = stats['Minor' .. skill]
+
+        if major or minor then
+            local points = if major then self.Settings.ilevelupmajormult else self.Settings.ilevelupminormult
+
+            progress.LevelProgress = (progress.LevelProgress or 0) + ranks * (points or 1)
+            self:PublishLevel(actor, progress)
+        end
+    end
+
+    progress[skill] = if value + ranks >= 100 then 0 else total - ranks
+    self.Native.Save(actor, 'Progress', progress, true)
+    return true
+end
+
+function Progression:ServeJail(actor, days)
+    assert(actor.ClassName == 'Actor' and days >= 1 and days <= 365 and days % 1 == 0)
+
+    local skills = self.Native.Skills
+
+    if #skills == 0 then
+        return false
+    end
+
+    for _ = 1, days do
+        local skill = skills[math.random(#skills)]
+        self:ChangeSkill(actor, skill, if skill == 'Security' or skill == 'Sneak' then 1 else -1)
+    end
+
+    actor:SetAttribute('Bounty', 0, true)
+    return true
+end
+
+return Progression
