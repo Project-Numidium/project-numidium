@@ -511,7 +511,7 @@ add_component_dir(sqlite3
 )
 
 add_component_dir(esmloader
-    interiordoor
+    interiordoor interiorcollision inventory recordloader
     lessbyid
     load
     esmdata

@@ -1,0 +1,85 @@
+#ifndef OPENMW_COMPONENTS_LUAV2_INVENTORYTYPES_H
+#define OPENMW_COMPONENTS_LUAV2_INVENTORYTYPES_H
+
+#include "activationtypes.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace LuaV2
+{
+    struct ItemStack
+    {
+        std::uint32_t mCount = 1;
+        float mWeight = 0;
+        int mCondition = -1;
+        float mCharge = -1;
+        std::string mSoul;
+        std::string mOwner;
+        std::string mFaction;
+        std::string mScript;
+        std::string mSlot;
+        int mType = -1;
+        bool operator==(const ItemStack&) const = default;
+    };
+
+    enum class InventoryAction : std::uint8_t
+    {
+        Open,
+        Close,
+        Transfer,
+        TakeAll,
+        Pickup,
+        Drop,
+        Split,
+        Merge,
+        Equip,
+        Unequip,
+        Use,
+        Create,
+        Destroy,
+        CheckAccess,
+        Craft,
+        Read
+    };
+
+    struct InventoryRequest
+    {
+        InventoryAction mAction{};
+        std::string mTarget;
+        std::string mDestination;
+        std::string mSlot;
+        std::uint32_t mCount = 1;
+        std::uint32_t mRevision = 0;
+        std::uint32_t mDestinationRevision = 0;
+        std::uint32_t mSequence = 0;
+        InteractionFocus mFocus;
+    };
+
+    // Record snapshots survive stack splits, consumption and removal of the source reference.
+    struct InventoryEntry
+    {
+        std::string mRecord;
+        std::uint32_t mCount;
+    };
+
+    struct InventoryTransaction
+    {
+        std::string mActor;
+        InventoryAction mAction{};
+        std::uint32_t mSequence = 0;
+        Physics::Point mPosition{};
+        bool mAcquired = false;
+        std::vector<InventoryEntry> mItems;
+        // SERVER only. Observers must already know this world placement.
+        std::string mPlacement;
+    };
+
+    struct InventoryResult
+    {
+        std::uint32_t mSequence;
+        bool mApplied;
+    };
+}
+#endif

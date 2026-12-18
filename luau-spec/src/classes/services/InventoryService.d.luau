@@ -1,0 +1,27 @@
+export type InventoryService = {
+    --- SERVER only. Populate a lazy inventory once without opening it for a player.
+    Resolve: ((self: InventoryService, inventory: Inventory, level: number?) -> ())?,
+    --- SERVER only. Fired for each acquired stack after the entire transaction succeeds.
+    ItemTaken: Signal<{ Actor: Actor, Item: Item, Source: WorldObject?, Count: number, Owner: string,
+        Faction: string, OwnerRank: number?, OwnerGlobal: string? }>?,
+    --- SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.
+    TransferItems: ((self: InventoryService, actor: Actor,
+        transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
+
+    --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
+    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?) -> number?)?,
+    Resolved: Signal<InventoryResult>?,
+    --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
+    --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
+    TransactionCommitted: Signal<InventoryTransaction>?,
+    --- CLIENT only. The subset of transactions that added items, including scripted Create grants.
+    ItemsAcquired: Signal<InventoryTransaction>?,
+    --- CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.
+    Opened: Signal<Inventory>?,
+    --- Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.
+    ItemConsumed: Signal<{ Actor: Actor, Record: ItemRecord }>?,
+    --- SERVER only. Create takes a record ID. Other actions take live objects.
+    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?) -> boolean)?,
+    --- SERVER only. Returning false or raising an error rejects the action.
+    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number) -> boolean?) -> ())?,
+}

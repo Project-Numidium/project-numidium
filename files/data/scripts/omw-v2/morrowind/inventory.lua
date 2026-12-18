@@ -1,0 +1,129 @@
+local Enum, Equipment = ...
+local Inventory = {}
+local handlers = {}
+
+function Inventory.RegisterHandler(_, handler)
+    assert(type(handler) == "function")
+    assert(#handlers < 128, "Too many inventory handlers")
+    table.insert(handlers, handler)
+end
+
+function Inventory.CalculateLoad(actor, strengthMultiplier, weight, baseStrength)
+    local strength = tonumber(actor:GetAttribute("Strength")) or baseStrength or 40
+    local feather = tonumber(actor:GetAttribute("Feather")) or 0
+    local burden = tonumber(actor:GetAttribute("Burden")) or 0
+
+    local capacity = math.clamp(strength * strengthMultiplier, 0, 1e9)
+
+    return capacity, math.max(0, weight - feather + burden)
+end
+
+function Inventory.CanEquip(item, slot)
+    if item.Count > 1 then
+        if not item:IsA("Weapon") then
+            return false
+        end
+
+        local weaponType = item.Record.Type
+
+        if weaponType ~= Enum.WeaponType.MarksmanThrown and weaponType ~= Enum.WeaponType.Arrow
+            and weaponType ~= Enum.WeaponType.Bolt then
+            return false
+        end
+    end
+
+    if item.Condition == 0 and not item:IsA("Clothing") and not item:IsA("Light") then
+        return false
+    end
+
+    return table.find(Equipment.GetSlots(item, Enum), slot) ~= nil
+end
+
+function Inventory.CanAccess(holder)
+    if holder:GetAttribute("Locked") or holder:GetAttribute("Trapped") or holder:GetAttribute("Disabled") then
+        return false
+    end
+
+    if holder:IsA("Actor") then
+        return holder:GetAttribute("Dead") or holder:GetAttribute("Companion")
+    end
+
+    return holder:IsA("Container")
+end
+
+function Inventory.CanInteract(actor)
+    -- Characters that skip the tutorial have no menu flag.
+    return actor:GetAttribute("InventoryMenuEnabled") ~= false
+end
+
+function Inventory.Decide(actor, action, target, destination, slot, count, nativeItemUse)
+    -- Scripted grants and removals are independent of the player's menu access.
+    if action ~= "Create" and action ~= "Destroy" and not Inventory.CanInteract(actor) then
+        return false
+    end
+
+    if action == "CheckAccess" then
+        return Inventory.CanAccess(target)
+    end
+
+    for _, handler in handlers do
+        if handler(actor, action, target, destination, slot, count) == false then
+            return false
+        end
+    end
+
+    if action == "Open" then
+        return Inventory.CanAccess(target)
+    end
+
+    -- Native use runs MWScript and the item's activation logic, including books and tools.
+    if nativeItemUse and action == "Use" then
+        return target.Parent == actor.Inventory
+    end
+
+    if target:GetAttribute("Cursed") or target:GetAttribute("Bound") then
+        return false
+    end
+
+    if (action == "Pickup" or action == "Use") and target:IsA("Book") then
+        if action == "Use" and actor:GetAttribute("InCombat") then
+            return false
+        end
+
+        return "Read"
+    end
+
+    -- SERVER checks scripted pickup before committing the transfer.
+    local receiving = action == "TakeAll" or (action == "Transfer" and destination == actor.Inventory)
+
+    if target.Script ~= "" and not receiving and action ~= "Pickup" and action ~= "Destroy" then
+        return false
+    end
+
+    if action == "Pickup" or action == "Transfer" or action == "TakeAll" then
+        if target.Parent:IsA("Inventory") and target.Parent ~= actor.Inventory then
+            return Inventory.CanAccess(target.Parent.Parent)
+        end
+
+        if destination and destination ~= actor.Inventory then
+            local holder = destination.Parent
+
+            return Inventory.CanAccess(holder) and not holder:GetAttribute("Organic")
+        end
+    elseif action == "Equip" or action == "Use" then
+        if Inventory.CanEquip(target, slot) then
+            return "Equip"
+        end
+
+        if action == "Use" and count == 1 and (target:IsA("Repair") or target.Soul ~= ""
+            or (target:IsA("Apparatus") and target.Record.Type == Enum.ApparatusType.MortarPestle)) then
+            return "Craft"
+        end
+
+        return action == "Use" and count == 1 and (target:IsA("Potion") or target:IsA("Ingredient"))
+    end
+
+    return true
+end
+
+return Inventory.RegisterHandler, Inventory.Decide, Inventory.CalculateLoad

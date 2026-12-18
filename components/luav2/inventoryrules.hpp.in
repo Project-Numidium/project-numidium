@@ -1,0 +1,6 @@
+#pragma once
+namespace LuaV2
+{
+    constexpr char sTes3Equipment[] = R"luau(@TES3_EQUIPMENT_SOURCE@)luau";
+    constexpr char sTes3Inventory[] = R"luau(@TES3_INVENTORY_SOURCE@)luau";
+}

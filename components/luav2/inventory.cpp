@@ -1,0 +1,712 @@
+#include "inventory.hpp"
+
+#include <components/debug/debuglog.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace LuaV2
+{
+    using Action = InventoryAction;
+
+    InventorySystem::InventorySystem(World& world, const InventoryCatalog& catalog, float reach)
+        : mWorld(world)
+        , mCatalog(catalog)
+        , mReach(reach)
+    {
+        for (const auto& state : catalog.mPlaced)
+            place(state);
+    }
+
+    ObjectPtr InventorySystem::place(ObjectState state)
+    {
+        addRecord(state);
+        if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
+            mWorld.mPendingPlacements.insert(state.mId);
+        const auto node = mWorld.put(std::move(state));
+        if (!node->mState.mStack && node->mState.mKind != Kind::Activator)
+            addActor(node->mState.mId, node->mState.mRecord, false);
+        return node;
+    }
+
+    void InventorySystem::addRecord(const ObjectState& state)
+    {
+        if (!state.mRecord.empty() && !mWorld.find(state.mRecord))
+        {
+            ObjectState record{ .mId = state.mRecord, .mKind = Kind::Record, .mName = state.mName, .mModel = state.mModel };
+            if (state.mStack && state.mStack->mType >= 0)
+                record.mAttributes["Type"] = double(state.mStack->mType);
+            if (const auto value = catalog().mValues.find(state.mRecord); value != catalog().mValues.end())
+                record.mAttributes["Value"] = double(value->second);
+            if (isItemRecord(state.mRecord))
+                record.mAttributes["Health"] = double(prototype(state.mRecord).mStack->mCondition);
+            mWorld.put(std::move(record));
+        }
+    }
+
+    void InventorySystem::restore(ObjectState state, Attributes privateData)
+    {
+        if (state.mStack)
+            addRecord(state);
+        mWorld.put(std::move(state))->mPrivate = std::move(privateData);
+    }
+
+    void InventorySystem::addActor(const std::string& actor, const std::string& record, bool initialize)
+    {
+        const auto owner = mWorld.find(actor);
+        const auto inventory = mWorld.put({ .mId = "inventory:" + actor,
+            .mKind = Kind::Inventory,
+            .mParent = actor,
+            .mRecord = record,
+            .mCapacity = owner->mState.mCapacity });
+        if (isA(owner->mState.mKind, "Actor"))
+            mWorld.put({ .mId = "equipment:" + actor, .mKind = Kind::Equipment, .mParent = actor });
+        if (initialize)
+        {
+            resolve(inventory, 1);
+            updateLoad(actor);
+        }
+    }
+
+    std::string InventorySystem::allocateId()
+    {
+        return "stack:" + std::to_string(mNextId++);
+    }
+
+    void InventorySystem::addContents(const std::string& record, unsigned level, std::uint32_t count, unsigned depth,
+        std::vector<ObjectState>& items, int& budget)
+    {
+        if (depth > 32 || --budget < 0)
+            throw std::runtime_error("Invalid recursive or oversized inventory list");
+        auto list = catalog().mContents.find(record);
+        if (list == catalog().mContents.end())
+        {
+            const auto item = catalog().mRecords.find(record);
+            if (item == catalog().mRecords.end() || !item->second.mStack)
+                return;
+            auto& state = items.emplace_back(item->second);
+            state.mId = allocateId();
+            state.mStack->mCount = count;
+            return;
+        }
+        const auto& contents = list->second;
+        if (!contents.mLeveled)
+        {
+            if (depth == 0)
+                for (const auto& entry : contents.mEntries)
+                    addContents(entry.mRecord, level, entry.mCount, depth + 1, items, budget);
+            return;
+        }
+        unsigned best = 0;
+        if (!contents.mAllLevels)
+            for (const auto& entry : contents.mEntries)
+                if (entry.mLevel <= level)
+                    best = std::max(best, entry.mLevel);
+        std::vector<const Contents::Entry*> choices;
+        for (const auto& entry : contents.mEntries)
+            if (entry.mLevel <= level && entry.mLevel >= best)
+                choices.push_back(&entry);
+        if (choices.empty())
+            return;
+        const unsigned rolls = contents.mEach ? count : 1;
+        if (rolls > static_cast<unsigned>(budget))
+            throw std::runtime_error("Oversized inventory roll");
+        for (unsigned i = 0; i < rolls; ++i)
+        {
+            if (std::uniform_int_distribution<unsigned>(0, 99)(mRandom) < contents.mChanceNone)
+                continue;
+            const auto index = std::uniform_int_distribution<std::size_t>(0, choices.size() - 1)(mRandom);
+            addContents(choices[index]->mRecord, level, contents.mEach ? 1 : count, depth + 1, items, budget);
+        }
+    }
+
+    void InventorySystem::resolve(const ObjectPtr& inventory, unsigned level)
+    {
+        auto state = inventory->mState;
+        if (state.mResolved)
+            return;
+        std::vector<ObjectState> items;
+        int budget = 4096;
+        addContents(state.mRecord, level, 1, 0, items, budget);
+        state.mResolved = true;
+        mWorld.put(std::move(state));
+        for (auto& item : items)
+        {
+            item.mParent = inventory->mState.mId;
+            restore(std::move(item));
+        }
+    }
+
+    void InventorySystem::updateLoad(const std::string& actor)
+    {
+        const auto owner = mWorld.find(actor);
+        const auto inventory = mWorld.find("inventory:" + actor);
+        if (!owner || !inventory || !mWorld.mCalculateLoad)
+            return;
+        auto state = inventory->mState;
+        const auto result = mWorld.mCalculateLoad(owner, mWorld.totalWeight(state.mId));
+        state.mCapacity = result.mCapacity;
+        state.mEncumbrance = result.mEncumbrance;
+        const double load = state.mEncumbrance / std::max(1.f, state.mCapacity);
+        mWorld.put(std::move(state));
+        mWorld.setAttribute(owner, "Encumbrance", load, true);
+    }
+
+    bool InventorySystem::inReach(const ObjectState& actor, const ObjectState& target, const InteractionFocus& focus) const
+    {
+        if (mInReach)
+            return mInReach(actor, target, focus);
+        const auto& a = actor.mPosition;
+        const auto& b = target.mPosition;
+        if (!sharesSpace(actor.mParent, target.mParent)
+            || std::hypot(a.mX - b.mX, a.mY - b.mY, a.mZ - b.mZ) > mReach)
+            return false;
+        if (mCellLineOfSight)
+            return mCellLineOfSight(actor, { a.mX, a.mY, a.mZ + 48 }, { b.mX, b.mY, b.mZ + 4 }, target.mNetworkId);
+        if (!mLineOfSight)
+            return true;
+        const Point eyes{ a.mX, a.mY, a.mZ + 48 };
+        return mLineOfSight(eyes, { b.mX, b.mY, b.mZ + 4 }, target.mNetworkId);
+    }
+
+    void InventorySystem::view(const std::string& actor, std::string inventory)
+    {
+        const auto previous = mViews.extract(actor);
+        const auto refresh = [&](const std::string& id) {
+            mWorld.refresh(id);
+            for (const auto& [key, node] : mWorld.objects())
+                if (node->mState.mParent == id)
+                    mWorld.refresh(key);
+        };
+        if (previous)
+            refresh(previous.mapped());
+        if (!inventory.empty())
+        {
+            refresh(inventory);
+            mViews.emplace(actor, std::move(inventory));
+        }
+    }
+
+    bool InventorySystem::canSee(std::string_view actor, const ObjectState& state) const
+    {
+        if (!state.mStack && state.mKind != Kind::Inventory)
+            return true;
+        const auto& id = state.mStack ? state.mParent : state.mId;
+        if (id.starts_with("cell:") || id == "inventory:" + std::string(actor))
+            return true;
+        const auto open = mViews.find(actor);
+        return open != mViews.end() && open->second == id;
+    }
+
+    void InventorySystem::checkAccess()
+    {
+        for (auto it = mViews.begin(); it != mViews.end();)
+        {
+            const auto [actor, inventory] = *it++;
+            const auto target = mWorld.find(inventory);
+            const auto owner = target ? mWorld.find(target->mState.mParent) : nullptr;
+            const auto player = mWorld.find(actor);
+            if (!owner || !player || !mWorld.mReplication.interacts(player, owner)
+                || !inReach(player->mState, owner->mState)
+                || !mWorld.mInventoryRule(player, { Action::CheckAccess, owner->mState.mId }, owner, {}))
+                view(actor, {});
+        }
+    }
+
+    void InventorySystem::leave(const std::string& actor)
+    {
+        view(actor, {});
+        const auto id = "inventory:" + actor;
+        for (auto it = mWorld.objects().begin(); it != mWorld.objects().end();)
+        {
+            auto node = (it++)->second;
+            if (node->mState.mParent == id)
+                mWorld.remove(node->mState.mId);
+        }
+        mWorld.remove(id);
+        mWorld.remove("equipment:" + actor);
+    }
+
+    bool InventorySystem::execute(std::string_view actorId, const InventoryRequest& request, bool privileged)
+    {
+        ActivationFailure failure = ActivationFailure::Unavailable;
+        const bool applied = executeRequest(actorId, request, privileged, false, failure);
+        if (!applied && !privileged && (request.mAction == Action::Pickup || request.mAction == Action::Open))
+            Log(Debug::Verbose) << "Inventory activation " << request.mSequence << " target " << request.mTarget
+                                << " rejected: " << failureName(failure);
+        return applied;
+    }
+
+    bool InventorySystem::takeAfterReading(std::string_view actor, const InventoryRequest& request)
+    {
+        // Only the server can resume the original pickup. Recheck the stack, permissions and reach.
+        ActivationFailure failure{};
+        return request.mAction == Action::Pickup && executeRequest(actor, request, false, true, failure);
+    }
+
+    bool InventorySystem::executeRequest(
+        std::string_view actorId, const InventoryRequest& request, bool privileged, bool taking, ActivationFailure& failure)
+    {
+        if (request.mAction > Action::Destroy || request.mCount > INT32_MAX)
+            return false;
+        const auto actor = mWorld.find(actorId);
+        if (!actor || !isA(actor->mState.mKind, "Actor") || !mWorld.authority() || mWorld.mEvaluating
+            || !mWorld.mInventoryRule || !request.mCount)
+            return false;
+        if (!privileged && actor->mState.mAttributes.contains("Dead") && actor->mState.mAttributes.at("Dead") == Value(true))
+            return false;
+        const auto& id = actor->mState.mId;
+        const auto own = mWorld.find("inventory:" + id);
+        if (!own || !own->mState.mResolved)
+            return false;
+        const auto& bag = own->mState.mId;
+        auto action = request.mAction;
+        if (action == Action::Close)
+        {
+            view(id, {});
+            return true;
+        }
+        if (!privileged && (action == Action::Create || action == Action::Destroy))
+            return false;
+
+        auto target = mWorld.find(request.mTarget);
+        auto destination = mWorld.find(request.mDestination);
+        failure = ActivationFailure::Permission;
+        if (!privileged && ((target && !mWorld.mReplication.interacts(actor, target))
+                || (destination && !mWorld.mReplication.interacts(actor, destination))))
+            return false;
+        if (action == Action::Create)
+        {
+            const auto record = catalog().mRecords.find(request.mTarget);
+            if (record == catalog().mRecords.end() || !record->second.mStack)
+                return false;
+            auto state = record->second;
+            state.mId = allocateId();
+            state.mParent = bag;
+            state.mStack->mCount = request.mCount;
+            restore(std::move(state));
+            auto changed = own->mState;
+            ++changed.mRevision;
+            mWorld.put(std::move(changed));
+            updateLoad(id);
+            mWorld.reportTransaction({ id, action, request.mSequence, actor->mState.mPosition, true,
+                { { request.mTarget, request.mCount } } });
+            return true;
+        }
+        failure = target ? ActivationFailure::Stale : ActivationFailure::Unavailable;
+        if (!target || target->mState.mRevision != request.mRevision
+            || (!request.mDestination.empty()
+                && (!destination || destination->mState.mRevision != request.mDestinationRevision)))
+            return false;
+
+        if (!privileged && (action == Action::Pickup || action == Action::Open))
+        {
+            const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            if (player && !mWorld.allowsActivation(player, target, action == Action::Pickup ? "Pickup" : "Open"))
+            {
+                failure = ActivationFailure::Interaction;
+                return false;
+            }
+        }
+
+        failure = ActivationFailure::Unavailable;
+        if (action == Action::Open)
+        {
+            const auto inventory = mWorld.find("inventory:" + request.mTarget);
+            if (!inventory || target == actor || target->mState.mKind == Kind::Actor)
+                return false;
+            failure = ActivationFailure::Reach;
+            if (!inReach(actor->mState, target->mState, request.mFocus))
+                return false;
+            failure = ActivationFailure::Rules;
+            if (!mWorld.mInventoryRule(actor, request, target, {}))
+                return false;
+            if (target->mState.mAttributes.contains("Scripted")
+                && target->mState.mAttributes.at("Scripted") == Value(true))
+            {
+                const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+                if (!player || !mWorld.mScriptActivation
+                    || mWorld.mScriptActivation(player, target) || !target->mValid)
+                    return false;
+            }
+            unsigned level = 1;
+            if (auto found = actor->mState.mAttributes.find("Level"); found != actor->mState.mAttributes.end())
+                if (const auto* number = std::get_if<double>(&found->second))
+                    level = static_cast<unsigned>(std::clamp(*number, 1., 65535.));
+            resolve(inventory, level);
+            view(id, inventory->mState.mId);
+            return true;
+        }
+
+        if (destination && !canSee(id, destination->mState))
+            return false;
+        if (const auto open = mViews.find(id); open != mViews.end())
+        {
+            const auto inventory = mWorld.find(open->second);
+            const auto holder = inventory ? mWorld.find(inventory->mState.mParent) : nullptr;
+            if (!holder || !mWorld.mReplication.interacts(actor, holder) || !inReach(actor->mState, holder->mState))
+                view(id, {});
+        }
+
+        // Validate every participating stack before making the first change.
+        std::vector<ObjectPtr> items;
+        if (action == Action::TakeAll)
+        {
+            if (target == own || target->mState.mKind != Kind::Inventory || !canSee(id, target->mState))
+                return false;
+            for (const auto& [key, item] : mWorld.objects())
+                if (item->mState.mParent == request.mTarget && item->mState.mStack
+                    && (privileged || mWorld.mReplication.interacts(actor, item)))
+                    items.push_back(item);
+        }
+        else
+            items.push_back(target);
+        if (items.empty())
+            return false;
+
+        Transaction transaction;
+        for (const auto& item : items)
+            if (!stage(transaction, actor, item, destination, request, taking, failure))
+                return false;
+        if (transaction.mReading)
+            return mReadItem && mReadItem(actor, request);
+        if (transaction.mCrafting)
+            return mUseTool && mUseTool(actor, target);
+        std::vector<std::string> scripted;
+        if (action == Action::Pickup || action == Action::TakeAll || (action == Action::Transfer && destination == own))
+            for (const auto& [state, data] : transaction.mWrites)
+                if (state.mParent == bag && state.mStack && !state.mStack->mScript.empty())
+                    scripted.push_back(state.mId);
+
+        ObjectPtr player;
+        if (!scripted.empty())
+        {
+            player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            if (!player || !mWorld.mScriptPickup)
+                return false;
+            if (action != Action::Pickup && !mWorld.allowsActivation(player, target, action == Action::TakeAll ? "TakeAll" : "Transfer"))
+                return false;
+        }
+        // Capture before commit moves split stacks and scripted hooks can remove or replace items.
+        InventoryTransaction event{ id, transaction.mEquipping ? Action::Equip : action, request.mSequence,
+            actor->mState.mPosition, !transaction.mTaken.empty() };
+        if (action == Action::Pickup)
+        {
+            event.mPosition = target->mState.mPosition;
+            event.mPlacement = target->mState.mId;
+        }
+        else if (action == Action::Drop)
+            event.mPlacement = transaction.mWrites.back().first.mId;
+
+        for (const auto& item : items)
+        {
+            const auto count = action == Action::TakeAll ? item->mState.mStack->mCount : request.mCount;
+            event.mItems.push_back({ item->mState.mRecord, count });
+        }
+
+        commit(transaction);
+        mWorld.reportTransaction(std::move(event));
+        if (mWorld.mItemTaken)
+            for (const auto& taken : transaction.mTaken)
+            {
+                const auto item = mWorld.find(taken.mId);
+                if (item && !taken.mHolder)
+                    for (const auto* key : { "OwnerRank", "OwnerGlobal" })
+                        if (item->mState.mAttributes.contains(key))
+                            mWorld.setAttribute(item, key, std::nullopt, true);
+                mWorld.mItemTaken(actor, item, taken.mHolder, taken.mOriginal, taken.mCount);
+            }
+        for (const auto& key : scripted)
+            if (auto item = mWorld.find(key))
+                mWorld.mScriptPickup(player, item);
+        if (action == Action::Use && !transaction.mEquipping)
+        {
+            if (mWorld.mCombatEnabled)
+                mWorld.mConsumables.emplace_back(actor, target->mState.mRecord);
+            mWorld.consumed(actor, target->mState.mRecord);
+        }
+        updateLoad(id);
+        return true;
+    }
+
+    bool InventorySystem::stage(Transaction& transaction, const ObjectPtr& actor, const ObjectPtr& item,
+        const ObjectPtr& destination, const InventoryRequest& request, bool taking, ActivationFailure& failure)
+    {
+        const auto& id = actor->mState.mId;
+        const auto bag = "inventory:" + id;
+        const auto own = mWorld.find(bag);
+        auto action = request.mAction;
+        auto state = item->mState;
+        const auto count = action == Action::TakeAll && state.mStack ? state.mStack->mCount : request.mCount;
+        if (!state.mStack || count > state.mStack->mCount || !canSee(id, state)
+            || (state.mAttributes.contains("Disabled") && state.mAttributes.at("Disabled") == Value(true)))
+            return false;
+        const auto& source = item->mState.mParent;
+        const bool local = source == bag;
+        if (action == Action::Pickup)
+        {
+            failure = ActivationFailure::Reach;
+            if (!source.starts_with("cell:") || !inReach(actor->mState, state, request.mFocus))
+                return false;
+            if (!state.mStack->mScript.empty())
+            {
+                failure = ActivationFailure::Rules;
+                // OnActivate may consume the action or change permissions before the default pickup.
+                const auto player = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+                if (!player || !mWorld.mScriptActivation || !mWorld.mScriptPickup
+                    || state.mRevision == UINT32_MAX || !state.mStack->mSlot.empty())
+                    return false;
+                if (!taking && mWorld.mScriptActivation(player, item))
+                    return false;
+                if (!actor->mValid || !item->mValid || item->mState.mRevision != request.mRevision
+                    || !mWorld.mReplication.interacts(actor, item) || !inReach(actor->mState, item->mState, request.mFocus))
+                    return false;
+            }
+        }
+        else if (!local && (source.starts_with("cell:") || (action != Action::Transfer && action != Action::TakeAll)))
+            return false;
+        if (action == Action::Transfer
+            && (!destination || destination->mState.mKind != Kind::Inventory || !canSee(id, destination->mState)
+                || local == (destination == own)))
+            return false;
+        auto part = request;
+        part.mCount = count;
+        failure = ActivationFailure::Rules;
+        const auto decision = mWorld.mInventoryRule(actor, part, item, destination);
+        if (!decision)
+            return false;
+        action = *decision;
+        if (state.mRevision == UINT32_MAX)
+            return false;
+        if (!state.mStack->mSlot.empty() && action != Action::Unequip)
+            return false;
+        if (action == Action::Read)
+        {
+            if (!taking)
+            {
+                transaction.mReading = true;
+                return true;
+            }
+            action = Action::Pickup;
+        }
+        if (action == Action::Craft)
+        {
+            transaction.mCrafting = true;
+            return local && request.mAction == Action::Use && count == 1;
+        }
+        transaction.mTouched.insert(source);
+        ++state.mRevision;
+        switch (action)
+        {
+            case Action::Transfer:
+            case Action::TakeAll:
+            case Action::Pickup:
+            case Action::Drop:
+            case Action::Split:
+            case Action::Destroy:
+            case Action::Use:
+            {
+                if (action == Action::Split && count == state.mStack->mCount)
+                    return false;
+                if (count < state.mStack->mCount)
+                {
+                    state.mStack->mCount -= count;
+                    transaction.mWrites.emplace_back(state, item->mPrivate);
+                    state.mId = allocateId();
+                    state.mNetworkId = 0;
+                    state.mStack->mCount = count;
+                    if (action != Action::Destroy && action != Action::Use && mWorld.mReplication.policy(item->mState))
+                        transaction.mSplits.emplace_back(item, state.mId);
+                }
+                else if (action == Action::Destroy || action == Action::Use)
+                    transaction.mRemovals.push_back(state.mId);
+                if (action == Action::Destroy || action == Action::Use)
+                    return true;
+                if (action == Action::Drop)
+                {
+                    state.mParent = actor->mState.mParent;
+                    state.mPosition = actor->mState.mPosition;
+                }
+                else
+                {
+                    state.mParent = action == Action::Transfer ? request.mDestination : bag;
+                    state.mPosition = {};
+                    if (destination && state.mParent != bag && destination->mState.mCapacity >= 0
+                        && mWorld.totalWeight(state.mParent) + double(state.mStack->mWeight) * count
+                            > destination->mState.mCapacity)
+                        return false;
+                }
+                if (!local && state.mParent == bag)
+                {
+                    const auto inventory = mWorld.find(source);
+                    const auto holder = inventory && inventory->mState.mKind == Kind::Inventory
+                        ? mWorld.find(inventory->mState.mParent) : nullptr;
+                    transaction.mTaken.push_back({ state.mId, holder, item->mState, count });
+                    // Placement ownership does not travel with a carried stack or its later drops.
+                    state.mStack->mOwner.clear();
+                    state.mStack->mFaction.clear();
+                    state.mAttributes.erase("OwnerRank");
+                    state.mAttributes.erase("OwnerGlobal");
+                }
+                transaction.mTouched.insert(state.mParent);
+                break;
+            }
+            case Action::Merge:
+            {
+                if (!destination || destination == item || destination->mState.mParent != bag
+                    || destination->mState.mRecord != state.mRecord || !destination->mState.mStack
+                    || count != state.mStack->mCount || destination->mPrivate != item->mPrivate
+                    || state.mAttributes != destination->mState.mAttributes)
+                    return false;
+                const auto* sourcePolicy = mWorld.mReplication.policy(state);
+                const auto* destinationPolicy = mWorld.mReplication.policy(destination->mState);
+                if ((sourcePolicy || destinationPolicy) && (!sourcePolicy || !destinationPolicy
+                        || sourcePolicy->mRequiresRule || *sourcePolicy != *destinationPolicy))
+                    return false;
+                auto merged = destination->mState;
+                state.mStack->mCount = merged.mStack->mCount;
+                if (merged.mRevision == UINT32_MAX || *state.mStack != *merged.mStack
+                    || count > INT32_MAX - merged.mStack->mCount)
+                    return false;
+                merged.mStack->mCount += count;
+                ++merged.mRevision;
+                transaction.mWrites.emplace_back(std::move(merged), destination->mPrivate);
+                transaction.mRemovals.push_back(state.mId);
+                return true;
+            }
+            case Action::Equip:
+            case Action::Unequip:
+            {
+                const auto gear = mWorld.find("equipment:" + id);
+                if (!gear || request.mSlot.empty() || request.mSlot.size() > 64)
+                    return false;
+                auto slots = gear->mState;
+                if (action == Action::Equip)
+                {
+                    if (slots.mSlots.contains(request.mSlot) || count != state.mStack->mCount)
+                        return false;
+                    transaction.mEquipping = true;
+                    slots.mSlots.emplace(request.mSlot, state.mRecord);
+                    state.mStack->mSlot = request.mSlot;
+                }
+                else
+                {
+                    if (state.mStack->mSlot != request.mSlot)
+                        return false;
+                    slots.mSlots.erase(request.mSlot);
+                    state.mStack->mSlot.clear();
+                }
+                ++slots.mRevision;
+                transaction.mWrites.emplace_back(std::move(slots), gear->mPrivate);
+                break;
+            }
+            default:
+                return false;
+        }
+        transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
+        return true;
+    }
+
+    bool InventorySystem::transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers)
+    {
+        if (!mWorld.authority() || mWorld.mEvaluating || !actor || !actor->mValid)
+            return false;
+        const auto bag = "inventory:" + actor->mState.mId;
+        const auto gear = mWorld.find("equipment:" + actor->mState.mId);
+        std::set<std::string> seen;
+        std::optional<ObjectState> equipment;
+        Transaction transaction;
+        for (const auto& [item, recipient, count] : transfers)
+        {
+            if (!item || !item->mValid || !item->mState.mStack || item->mState.mParent != bag
+                || !seen.insert(item->mState.mId).second || count == 0 || count > item->mState.mStack->mCount
+                || item->mState.mRevision == UINT32_MAX)
+                return false;
+            auto state = item->mState;
+            ++state.mRevision;
+            const bool partial = count < state.mStack->mCount;
+            if (partial)
+            {
+                if (!state.mStack->mSlot.empty())
+                    return false;
+                state.mStack->mCount -= count;
+                transaction.mWrites.emplace_back(state, item->mPrivate);
+                state.mId = allocateId();
+                state.mNetworkId = 0;
+                state.mStack->mCount = count;
+                if (recipient && mWorld.mReplication.policy(item->mState))
+                    transaction.mSplits.emplace_back(item, state.mId);
+            }
+            else if (!state.mStack->mSlot.empty())
+            {
+                if (!gear || gear->mState.mRevision == UINT32_MAX)
+                    return false;
+                if (!equipment)
+                    equipment = gear->mState;
+                equipment->mSlots.erase(state.mStack->mSlot);
+                state.mStack->mSlot.clear();
+            }
+            if (recipient)
+            {
+                if (!recipient->mValid || recipient->mState.mKind != Kind::Inventory || recipient->mState.mId == bag)
+                    return false;
+                state.mParent = recipient->mState.mId;
+                transaction.mTouched.insert(state.mParent);
+                transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
+            }
+            else if (!partial)
+                transaction.mRemovals.push_back(state.mId);
+        }
+        if (equipment)
+        {
+            ++equipment->mRevision;
+            transaction.mWrites.emplace_back(std::move(*equipment), gear->mPrivate);
+        }
+        transaction.mTouched.insert(bag);
+        for (const auto& id : transaction.mTouched)
+        {
+            const auto inventory = mWorld.find(id);
+            if (!inventory || inventory->mState.mRevision == UINT32_MAX)
+                return false;
+        }
+        for (const auto& id : transaction.mTouched)
+        {
+            const auto inventory = mWorld.find(id);
+            if (!inventory->mState.mResolved)
+                resolve(inventory, 1);
+        }
+        commit(transaction);
+        for (const auto& id : transaction.mTouched)
+        {
+            const auto holder = mWorld.find(mWorld.find(id)->mState.mParent);
+            if (holder && isA(holder->mState.mKind, "Actor"))
+                updateLoad(holder->mState.mId);
+        }
+        return true;
+    }
+
+    void InventorySystem::commit(Transaction& transaction)
+    {
+        for (auto& [state, data] : transaction.mWrites)
+            restore(std::move(state), std::move(data));
+        for (const auto& [source, id] : transaction.mSplits)
+            mWorld.mReplication.inherit(source, mWorld.find(id));
+        for (const auto& key : transaction.mRemovals)
+        {
+            if (auto item = mWorld.find(key))
+                mWorld.mReplication.forget(item);
+            mWorld.remove(key);
+        }
+        for (const auto& key : transaction.mTouched)
+        {
+            if (const auto node = mWorld.find(key); node && node->mState.mKind == Kind::Inventory)
+            {
+                auto state = node->mState;
+                ++state.mRevision;
+                mWorld.put(std::move(state));
+            }
+        }
+    }
+}

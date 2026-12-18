@@ -1,0 +1,655 @@
+#include "inventorysave.hpp"
+
+#include <components/luav2/inventory.hpp>
+#include <components/luav2/recordcatalog.hpp>
+#include <components/esmloader/interiordoor.hpp>
+#include <components/misc/strings/algorithm.hpp>
+
+#include <algorithm>
+#include <iterator>
+#include <stdexcept>
+
+namespace Network
+{
+    namespace
+    {
+        using Persistence::Scope;
+        using Persistence::Value;
+        using Map = Value::Map;
+        using Array = Value::Array;
+        using LuaV2::Kind;
+        using LuaV2::ObjectState;
+
+        const Persistence::Schema schema{ { Persistence::Domain::Game, "inventory" }, 1 };
+        const Persistence::Key recordsKey{ Scope::World, {}, "records" };
+        const Persistence::Key worldKey{ Scope::World, {}, "contents" };
+
+        // Keep individual rows below the persistence size limit even for fully attributed stacks.
+        constexpr std::size_t pageSize = 32;
+
+        void saveStacks(Persistence::Store& store, const Persistence::Key& key, Array& items,
+            const Persistence::Schema& target = schema)
+        {
+            const auto previous = store.read(target, key);
+            const auto oldPages = previous ? std::get<std::int64_t>(previous->mData) : 0;
+            auto page = key;
+            std::int64_t pages = 0;
+            for (std::size_t offset = 0; offset < items.size(); offset += pageSize)
+            {
+                auto first = items.begin() + offset;
+                auto last = items.begin() + std::min(items.size(), offset + pageSize);
+                page.mName = key.mName + "." + std::to_string(pages++);
+                Array data(std::make_move_iterator(first), std::make_move_iterator(last));
+                store.write(target, page, Value{ std::move(data) });
+            }
+            store.write(target, key, Value{ pages });
+            for (auto i = pages; i < oldPages; ++i)
+            {
+                page.mName = key.mName + "." + std::to_string(i);
+                store.erase(target, page);
+            }
+        }
+
+        Value attributes(const LuaV2::Attributes& source)
+        {
+            Map result;
+            for (const auto& [key, value] : source)
+                std::visit([&](const auto& v) { result[key] = Value{ v }; }, value);
+            return Value{ std::move(result) };
+        }
+
+        LuaV2::Attributes readAttributes(const Value& source)
+        {
+            LuaV2::Attributes result;
+            for (const auto& [key, entry] : std::get<Map>(source.mData))
+            {
+                if (const auto* text = std::get_if<std::string>(&entry.mData))
+                    result.emplace(key, *text);
+                else if (const auto* number = std::get_if<double>(&entry.mData))
+                    result.emplace(key, *number);
+                else
+                    result.emplace(key, std::get<bool>(entry.mData));
+            }
+            return result;
+        }
+
+        Value mechanics(const LuaV2::Node& actor)
+        {
+            Map groups;
+            for (const auto& [key, values] : actor.mMechanics)
+                groups.emplace(key, attributes(values));
+            return Value{ std::move(groups) };
+        }
+
+        void readMechanics(LuaV2::Node& actor, const Value& data)
+        {
+            for (const auto& [key, values] : std::get<Map>(data.mData))
+                actor.mMechanics[key] = readAttributes(values);
+        }
+
+        Value serviceData(const LuaV2::Attributes& source)
+        {
+            LuaV2::Attributes data;
+            for (const auto& [key, value] : source)
+                if (key == "GoldPool" || key.starts_with("Spell:") || key.starts_with("Skill:")
+                    || key.starts_with("Disposition:"))
+                    data.emplace(key, value);
+            return attributes(data);
+        }
+
+        Value point(LuaV2::Point p)
+        {
+            return Value{ Array{ Value{ double(p.mX) }, Value{ double(p.mY) }, Value{ double(p.mZ) } } };
+        }
+
+        LuaV2::Point readPoint(const Value& value)
+        {
+            const auto& data = std::get<Array>(value.mData);
+            return { float(std::get<double>(data.at(0).mData)), float(std::get<double>(data.at(1).mData)),
+                float(std::get<double>(data.at(2).mData)) };
+        }
+
+        Value saveStack(const LuaV2::Node& node, bool portable)
+        {
+            const auto& state = node.mState;
+            const auto& stack = *state.mStack;
+            Map data;
+            data["id"] = Value{ state.mId };
+            data["record"] = Value{ state.mRecord };
+            data["revision"] = Value{ std::int64_t(state.mRevision) };
+            if (!portable)
+            {
+                data["parent"] = Value{ state.mParent };
+                data["position"] = point(state.mPosition);
+                data["rotation"] = point(state.mRotation);
+                data["reference"] = Value{ std::int64_t(state.mNetworkId) };
+            }
+            data["count"] = Value{ std::int64_t(stack.mCount) };
+            data["condition"] = Value{ std::int64_t(stack.mCondition) };
+            data["charge"] = Value{ double(stack.mCharge) };
+            data["owner"] = Value{ stack.mOwner };
+            data["faction"] = Value{ stack.mFaction };
+            data["soul"] = Value{ stack.mSoul };
+            data["slot"] = Value{ stack.mSlot };
+            data["attributes"] = attributes(state.mAttributes);
+            data["private"] = attributes(node.mPrivate);
+            return Value{ std::move(data) };
+        }
+
+        std::string resolveCell(const WorldSession& world, const std::string& key)
+        {
+            if (const auto cell = world.graph()->find(key); cell && cell->mState.mKind == Kind::Cell)
+                return key;
+            for (const auto& [id, node] : world.graph()->objects())
+                if (node->mState.mKind == Kind::Cell && Misc::StringUtils::ciEqual(id, key))
+                    return id;
+            throw std::runtime_error("Missing saved inventory cell " + key);
+        }
+
+        void restoreStack(WorldSession& world, const Value& value, ObjectState* gear)
+        {
+            const auto& data = std::get<Map>(value.mData);
+            const auto text = [&](const char* key) { return std::get<std::string>(data.at(key).mData); };
+            const auto number = [&](const char* key) {
+                auto v = std::get<std::int64_t>(data.at(key).mData);
+                if (v < 0 || v > UINT32_MAX)
+                    throw std::runtime_error("Invalid saved inventory value");
+                return static_cast<std::uint32_t>(v);
+            };
+            auto state = world.inventory().prototype(text("record"));
+            state.mId = text("id");
+            state.mParent = gear ? "inventory:" + gear->mParent : text("parent");
+            if (state.mParent.starts_with("cell:") && !world.graph()->find(state.mParent))
+                state.mParent = resolveCell(world, state.mParent);
+            state.mRevision = number("revision");
+            const auto parent = world.graph()->find(state.mParent);
+            if (!state.mStack || !parent || world.graph()->find(state.mId) || !number("count")
+                || (parent->mState.mKind != Kind::Inventory && parent->mState.mKind != Kind::Cell))
+                throw std::runtime_error("Invalid saved item or inventory");
+            if (!gear)
+            {
+                state.mNetworkId = number("reference");
+                state.mPosition = readPoint(data.at("position"));
+                state.mRotation = readPoint(data.at("rotation"));
+            }
+            auto& stack = *state.mStack;
+            stack.mCount = number("count");
+            stack.mCondition = static_cast<int>(std::get<std::int64_t>(data.at("condition").mData));
+            stack.mCharge = static_cast<float>(std::get<double>(data.at("charge").mData));
+            stack.mOwner = text("owner");
+            stack.mFaction = text("faction");
+            stack.mSoul = text("soul");
+            stack.mSlot = text("slot");
+            if (!stack.mSlot.empty())
+            {
+                // World stacks retain their resident owner. Player stacks use the selected character instead.
+                const auto resident = !gear && parent->mState.mKind == Kind::Inventory
+                    ? world.graph()->find("equipment:" + parent->mState.mParent) : nullptr;
+                if (resident && resident->mState.mKind == Kind::Equipment)
+                {
+                    gear = &resident->mState;
+                    ++gear->mRevision;
+                }
+                if (!gear || !gear->mSlots.emplace(stack.mSlot, state.mRecord).second)
+                    throw std::runtime_error("Invalid equipped item in save");
+            }
+            state.mAttributes = readAttributes(data.at("attributes"));
+            world.inventory().restore(std::move(state), readAttributes(data.at("private")));
+        }
+
+        bool restoreStacks(
+            Persistence::Store& store, WorldSession& world, const Persistence::Key& key, ObjectState* gear)
+        {
+            const auto saved = store.read(schema, key);
+            if (!saved)
+                return false;
+            const auto pages = std::get<std::int64_t>(saved->mData);
+            auto page = key;
+            for (std::int64_t i = 0; i < pages; ++i)
+            {
+                page.mName = key.mName + "." + std::to_string(i);
+                const auto data = store.read(schema, page);
+                if (!data)
+                    throw std::runtime_error("Missing inventory page");
+                for (const auto& stack : std::get<Array>(data->mData))
+                    restoreStack(world, stack, gear);
+            }
+            return true;
+        }
+    }
+
+    namespace
+    {
+        const Persistence::Schema simulation{ { Persistence::Domain::Game, "simulation" }, 1 };
+        const Persistence::Key simulationKey{ Scope::World, {}, "objects" };
+
+        const Persistence::Key replicationKey{ Scope::World, {}, "replication" };
+
+        void saveReplication(Persistence::Store& store, const LuaV2::Replication& replication)
+        {
+            Array entries;
+            for (const auto& [id, policy] : replication.mPolicies)
+            {
+                Map entry;
+                entry["id"] = Value{ id };
+                entry["scope"] = Value{ static_cast<std::int64_t>(policy.mScope) };
+                entry["stats"] = Value{ static_cast<std::int64_t>(policy.mStatScope) };
+                entry["owner"] = Value{ policy.mOwner };
+                entry["instance"] = Value{ policy.mInstance };
+                entry["rule"] = Value{ policy.mRequiresRule };
+                Map audience, variants, attributes;
+                for (const auto& [key, allowed] : policy.mVisibility)
+                    audience[key] = Value{ allowed };
+                for (const auto& [key, actor] : policy.mVariants)
+                    variants[key] = Value{ actor };
+                for (const auto& [key, scope] : policy.mAttributes)
+                    attributes[key] = Value{ static_cast<std::int64_t>(scope) };
+                entry["audience"] = Value{ std::move(audience) };
+                entry["variants"] = Value{ std::move(variants) };
+                entry["attributes"] = Value{ std::move(attributes) };
+                entries.push_back(Value{ std::move(entry) });
+            }
+            saveStacks(store, replicationKey, entries, simulation);
+        }
+
+        LuaV2::ReplicationScope readScope(const Value& value)
+        {
+            const auto number = std::get<std::int64_t>(value.mData);
+            if (number < 0 || number > static_cast<int>(LuaV2::ReplicationScope::Custom))
+                throw std::runtime_error("Unknown saved replication scope");
+            return static_cast<LuaV2::ReplicationScope>(number);
+        }
+
+        void restoreReplication(Persistence::Store& store, LuaV2::Replication& replication)
+        {
+            const auto count = store.read(simulation, replicationKey);
+            if (!count)
+                return;
+            auto page = replicationKey;
+            for (std::int64_t i = 0; i < std::get<std::int64_t>(count->mData); ++i)
+            {
+                page.mName = replicationKey.mName + "." + std::to_string(i);
+                const auto data = store.read(simulation, page);
+                if (!data)
+                    throw std::runtime_error("Missing replication policy page");
+                for (const auto& value : std::get<Array>(data->mData))
+                {
+                    const auto& row = std::get<Map>(value.mData);
+                    auto& policy = replication.mPolicies[std::get<std::string>(row.at("id").mData)];
+                    policy.mScope = readScope(row.at("scope"));
+                    if (const auto it = row.find("stats"); it != row.end())
+                        policy.mStatScope = readScope(it->second);
+                    policy.mOwner = std::get<std::string>(row.at("owner").mData);
+                    policy.mInstance = std::get<std::string>(row.at("instance").mData);
+                    policy.mRequiresRule = std::get<bool>(row.at("rule").mData);
+                    for (const auto& [key, field] : std::get<Map>(row.at("audience").mData))
+                        policy.mVisibility[key] = std::get<bool>(field.mData);
+                    for (const auto& [key, field] : std::get<Map>(row.at("variants").mData))
+                        policy.mVariants[key] = std::get<std::string>(field.mData);
+                    for (const auto& [key, field] : std::get<Map>(row.at("attributes").mData))
+                        policy.mAttributes[key] = readScope(field);
+                }
+            }
+        }
+
+        void restoreSimulation(Persistence::Store& store, WorldSession& world)
+        {
+            store.registerNamespace(simulation);
+            restoreReplication(store, world.graph()->mReplication);
+            const auto count = store.read(simulation, simulationKey);
+            if (!count)
+                return;
+            auto page = simulationKey;
+            for (std::int64_t i = 0; i < std::get<std::int64_t>(count->mData); ++i)
+            {
+                page.mName = simulationKey.mName + "." + std::to_string(i);
+                const auto data = store.read(simulation, page);
+                if (!data)
+                    throw std::runtime_error("Missing world simulation page");
+                for (const auto& value : std::get<Array>(data->mData))
+                {
+                    const auto& saved = std::get<Map>(value.mData);
+                    const auto& id = std::get<std::string>(saved.at("id").mData);
+                    const auto& record = std::get<std::string>(saved.at("record").mData);
+                    auto node = world.graph()->find(id);
+                    if (!node)
+                    {
+                        const auto number = std::stoul(id);
+                        if (number < 0xff000000u || std::to_string(number) != id)
+                            throw std::runtime_error("Missing saved world object " + id);
+                        auto state = world.inventory().prototype(record);
+                        state.mId = id;
+                        state.mNetworkId = static_cast<std::uint32_t>(number);
+                        node = world.inventory().place(std::move(state));
+                    }
+                    if (node->mState.mRecord != record)
+                        throw std::runtime_error("Saved actor record changed");
+                    auto& state = node->mState;
+                    if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
+                    {
+                        if (!saved.contains("pendingPlacement"))
+                            world.graph()->mPendingPlacements.erase(id);
+                        state.mGrounded = saved.contains("grounded");
+                        if (const auto inertia = saved.find("inertia"); inertia != saved.end())
+                            state.mInertia = readPoint(inertia->second);
+                    }
+                    if (state.mKind == Kind::Door)
+                    {
+                        if (saved.contains("opened") && state.mNetworkId != world.door().mId)
+                        {
+                            state.mOpen = std::get<bool>(saved.at("opened").mData);
+                            state.mRevision = static_cast<std::uint32_t>(std::get<std::int64_t>(saved.at("revision").mData));
+                        }
+                        for (auto& [key, field] : readAttributes(saved.at("public")))
+                            state.mAttributes.insert_or_assign(key, std::move(field));
+                    }
+                    else
+                        state.mAttributes = readAttributes(saved.at("public"));
+                    if (state.mAttributes.contains("Disabled"))
+                        world.graph()->mDisabledChanged(state);
+                    node->mPrivate = readAttributes(saved.at("private"));
+                    if (const auto fields = saved.find("mechanics"); fields != saved.end())
+                        readMechanics(*node, fields->second);
+                    if (state.mKind != Kind::Cell && id != "simulation")
+                    {
+                        state.mParent = resolveCell(world, std::get<std::string>(saved.at("cell").mData));
+                        state.mPosition = readPoint(saved.at("position"));
+                        state.mRotation = readPoint(saved.at("rotation"));
+                    }
+                }
+            }
+        }
+    }
+
+    void writeSimulation(Persistence::Store store, const WorldSession& world)
+    {
+        Array objects;
+        world.forEachSavedObject([&](const auto& id, const auto& node) {
+            const auto& state = node->mState;
+            if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell && state.mKind != Kind::NPC
+                && state.mKind != Kind::Creature && state.mKind != Kind::Container
+                && state.mKind != Kind::Door && !(state.mKind == Kind::Activator && state.mAttributes.contains("Disabled")))
+                return;
+            Map entry;
+            entry["id"] = Value{ id };
+            entry["record"] = Value{ state.mRecord };
+            entry["cell"] = Value{ state.mParent };
+            entry["position"] = point(state.mPosition);
+            entry["rotation"] = point(state.mRotation);
+            if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
+            {
+                if (world.graph()->mPendingPlacements.contains(id))
+                    entry["pendingPlacement"] = Value{ true };
+                if (state.mGrounded)
+                    entry["grounded"] = Value{ true };
+                if (state.mInertia != Physics::Point{})
+                    entry["inertia"] = point(state.mInertia);
+            }
+            entry["private"] = attributes(node->mPrivate);
+            entry["public"] = attributes(state.mAttributes);
+            if (state.mKind == Kind::Door && state.mNetworkId != world.door().mId)
+            {
+                entry["opened"] = Value{ state.mOpen };
+                entry["revision"] = Value{ std::int64_t(state.mRevision) };
+            }
+            if (!node->mMechanics.empty())
+                entry["mechanics"] = mechanics(*node);
+            objects.push_back(Value{ std::move(entry) });
+        });
+        saveStacks(store, simulationKey, objects, simulation);
+        saveReplication(store, world.graph()->mReplication);
+        for (const auto& [id, player] : world.players())
+        {
+            const auto node = world.graph()->find("actor:" + std::to_string(id));
+            if (node && !node->mMechanics.empty())
+                store.write(simulation, { Scope::Character, player.mCharacter.toString(), "mechanics" }, mechanics(*node));
+        }
+    }
+
+    namespace
+    {
+        // Collect on world load, before any scripts can hold references. Saved stacks include unloaded cells
+        // and offline characters. A runtime definition created explicitly by a mod is always retained.
+        std::set<std::string> savedRecordRoots(Persistence::Store& store)
+        {
+            std::set<std::string> roots;
+            for (const auto& key : store.keys(schema))
+            {
+                if (key.mName.starts_with("items."))
+                {
+                    const auto page = store.read(schema, key);
+                    for (const auto& row : std::get<Array>(page->mData))
+                        roots.insert(std::get<std::string>(std::get<Map>(row.mData).at("record").mData));
+                }
+                else if (key.mName == "services")
+                {
+                    const auto services = store.read(schema, key);
+                    for (const auto& [field, value] : std::get<Map>(services->mData))
+                        if (field.starts_with("Spell:"))
+                            roots.insert("record:" + field.substr(6));
+                }
+            }
+            return roots;
+        }
+
+        void restoreRecords(Persistence::Store& store, WorldSession& world)
+        {
+            const auto count = store.read(schema, recordsKey);
+            if (!count)
+                return;
+            const auto pages = std::get<std::int64_t>(count->mData);
+            if (pages < 0 || pages > 4096 / pageSize || !world.graph()->mRecords)
+                throw std::runtime_error("Invalid runtime record catalog");
+            auto roots = savedRecordRoots(store);
+            std::map<std::string, Map> rows;
+            for (std::int64_t i = 0; i < pages; ++i)
+            {
+                auto page = recordsKey;
+                page.mName += "." + std::to_string(i);
+                const auto entries = store.read(schema, page);
+                if (!entries)
+                    throw std::runtime_error("Missing runtime records");
+                for (const auto& entry : std::get<Array>(entries->mData))
+                {
+                    const auto& row = std::get<Map>(entry.mData);
+                    const auto key = "record:" + std::get<std::string>(row.at("id").mData);
+                    if (!rows.emplace(key, row).second)
+                        throw std::runtime_error("Duplicate runtime record");
+                    if (!row.contains("generated") || !std::get<bool>(row.at("generated").mData))
+                        roots.insert(key);
+                }
+            }
+
+            // Item definitions refer to enchantments. Magic effects and item templates are content records.
+            for (const auto& [key, row] : rows)
+            {
+                if (!roots.contains(key))
+                    continue;
+                const auto& fields = std::get<Map>(row.at("fields").mData);
+                if (fields.contains("EnchantmentId"))
+                    roots.insert("record:" + std::get<std::string>(fields.at("EnchantmentId").mData));
+            }
+
+            for (const bool dependencies : { true, false })
+                for (const auto& [key, row] : rows)
+                {
+                    if (!roots.contains(key))
+                        continue;
+                    LuaV2::RecordDraft draft;
+                    draft.mSource = std::get<std::string>(row.at("source").mData);
+                    draft.mId = key.substr(7);
+                    if (row.contains("collection"))
+                        draft.mCollection = std::get<std::string>(row.at("collection").mData);
+                    else if (const auto* source = world.graph()->mRecords->find(draft.mSource))
+                        draft.mCollection = source->mType->mCollection;
+                    if ((draft.mCollection == "Enchantments") != dependencies)
+                        continue;
+                    const auto revision = std::get<std::int64_t>(row.at("revision").mData);
+                    if (revision < 1 || revision > UINT32_MAX)
+                        throw std::runtime_error("Invalid runtime record revision");
+                    draft.mFields = readAttributes(row.at("fields"));
+                    if (row.contains("effects"))
+                        for (const auto& effect : std::get<Array>(row.at("effects").mData))
+                            draft.mEffects.push_back(readAttributes(effect));
+                    const bool generated = row.contains("generated") && std::get<bool>(row.at("generated").mData);
+                    const bool editable = !row.contains("editable") || std::get<bool>(row.at("editable").mData);
+                    auto& inventory = world.inventory();
+                    inventory.publishRecord(inventory.restoreRecord(
+                        std::move(draft), generated, editable, static_cast<std::uint32_t>(revision)));
+                }
+        }
+    }
+
+    void restoreInventories(Persistence::Store store, WorldSession& world)
+    {
+        store.registerNamespace(schema);
+        restoreRecords(store, world);
+        const auto value = store.read(schema, worldKey);
+        // Resolve placed references before applying snapshots, even for an unoccupied cell.
+        if (value)
+        {
+            const auto& data = std::get<Map>(value->mData);
+            if (const auto cells = data.find("cells"); cells != data.end())
+                for (const auto& name : std::get<Array>(cells->second.mData))
+                    world.loadCellObjects(std::get<std::string>(name.mData));
+        }
+        restoreSimulation(store, world);
+        if (!value)
+            return;
+        const auto& data = std::get<Map>(value->mData);
+        if (data.contains("nextRecord"))
+            world.inventory().nextRecordId() = std::get<std::int64_t>(data.at("nextRecord").mData);
+        world.inventory().nextId() = std::get<std::int64_t>(data.at("next").mData);
+        auto& graph = *world.graph();
+        // Only replace placements that were part of the saved simulation. Newly added cells
+        // must retain their original loose items, even if another cell was already looted.
+        std::set<std::string> savedCells;
+        if (const auto cells = data.find("cells"); cells != data.end())
+        {
+            for (const auto& name : std::get<Array>(cells->second.mData))
+                savedCells.insert(resolveCell(world, std::get<std::string>(name.mData)));
+        }
+        else if (world.interior())
+            savedCells.insert("cell:" + world.interior()->mCellName);
+        for (auto it = graph.objects().begin(); it != graph.objects().end();)
+        {
+            const auto item = (it++)->second;
+            if (item->mState.mStack && savedCells.contains(item->mState.mParent))
+                graph.remove(item->mState.mId);
+        }
+        if (const auto found = data.find("merchants"); found != data.end())
+            for (const auto& [id, attributes] : std::get<Map>(found->second.mData))
+            {
+                const auto bag = graph.find(id);
+                if (!bag || bag->mState.mKind != Kind::Inventory)
+                    throw std::runtime_error("Missing merchant inventory");
+                bag->mPrivate = readAttributes(attributes);
+            }
+        for (const auto& [id, revision] : std::get<Map>(data.at("resolved").mData))
+        {
+            const auto inventory = graph.find(id);
+            if (!inventory || inventory->mState.mKind != Kind::Inventory)
+                throw std::runtime_error("Missing saved inventory");
+            auto state = inventory->mState;
+            state.mResolved = true;
+            state.mRevision = static_cast<std::uint32_t>(std::get<std::int64_t>(revision.mData));
+            graph.put(std::move(state));
+        }
+        if (!restoreStacks(store, world, { Scope::World, {}, "items" }, nullptr))
+            throw std::runtime_error("Missing saved world items");
+    }
+
+    bool restoreCharacterInventory(Persistence::Store store, WorldSession& world, const ActivePlayer& player)
+    {
+        const auto actor = "actor:" + std::to_string(player.mActor.mId);
+        if (auto data = store.read(simulation, { Scope::Character, player.mCharacter.toString(), "mechanics" }))
+            readMechanics(*world.graph()->find(actor), *data);
+        auto gear = world.graph()->find("equipment:" + actor)->mState;
+        if (!restoreStacks(store, world, { Scope::Character, player.mCharacter.toString(), "items" }, &gear))
+            return false;
+        auto inventory = world.graph()->find("inventory:" + actor)->mState;
+        const auto stats = store.read(schema, { Scope::Character, player.mCharacter.toString(), "services" });
+        if (stats)
+            world.graph()->find(inventory.mId)->mPrivate = readAttributes(*stats);
+        inventory.mResolved = true;
+        world.graph()->put(std::move(inventory));
+        world.graph()->put(std::move(gear));
+        world.inventory().applyTraining(world.graph()->find(actor));
+        world.inventory().updateLoad(actor);
+        return true;
+    }
+
+    void saveCharacterStacks(Persistence::Store store, CharacterId character, Persistence::Value::Array& items)
+    {
+        saveStacks(store, { Scope::Character, character.toString(), "items" }, items);
+    }
+
+    void writeInventories(Persistence::Store store, const WorldSession& world)
+    {
+        std::map<std::string, Array> characters;
+        for (const auto& [actor, player] : world.players())
+            characters.try_emplace("inventory:actor:" + std::to_string(actor));
+
+        Array items;
+        Map resolved;
+        Map merchants;
+        Array cells;
+        world.forEachSavedObject([&](const auto& id, const auto& node) {
+            const auto& state = node->mState;
+            if (state.mKind == Kind::Cell)
+                cells.push_back(Value{ id });
+            if (state.mKind == Kind::Inventory && state.mResolved && !characters.contains(id))
+            {
+                resolved[id] = Value{ std::int64_t(state.mRevision) };
+                if (node->mPrivate.contains("GoldPool"))
+                    merchants[id] = serviceData(node->mPrivate);
+            }
+            if (!state.mStack)
+                return;
+            auto it = characters.find(state.mParent);
+            const bool portable = it != characters.end();
+            (portable ? it->second : items).push_back(saveStack(*node, portable));
+        });
+        Map data;
+        data["nextRecord"] = Value{ std::int64_t(world.inventory().nextRecordId()) };
+        data["next"] = Value{ std::int64_t(world.inventory().nextId()) };
+        data["cells"] = Value{ std::move(cells) };
+        data["merchants"] = Value{ std::move(merchants) };
+        data["resolved"] = Value{ std::move(resolved) };
+
+        if (!world.graph()->mDynamicRecords.empty() || store.read(schema, recordsKey))
+        {
+            Array records;
+            for (const auto& [key, node] : world.graph()->mDynamicRecords)
+            {
+                const auto& state = node->mState;
+                Map row;
+                row["id"] = Value{ key.substr(7) };
+                row["source"] = Value{ state.mRecord.empty() ? std::string{} : state.mRecord.substr(7) };
+                row["collection"] = Value{ state.mRecordData->mCollection };
+                row["generated"] = Value{ state.mRecordData->mGenerated };
+                row["editable"] = Value{ state.mRecordData->mMutable };
+                Array effects;
+                for (const auto& effect : state.mRecordData->mEffects)
+                    effects.push_back(attributes(effect));
+                row["effects"] = Value{ std::move(effects) };
+                row["revision"] = Value{ std::int64_t(state.mRevision) };
+                row["fields"] = attributes(state.mAttributes);
+                records.emplace_back(std::move(row));
+            }
+            saveStacks(store, recordsKey, records);
+        }
+        store.write(schema, worldKey, Value{ std::move(data) });
+        saveStacks(store, { Scope::World, {}, "items" }, items);
+        for (const auto& [actor, player] : world.players())
+            saveCharacterStacks(store, player.mCharacter,
+                characters.at("inventory:actor:" + std::to_string(actor)));
+        for (const auto& [actor, player] : world.players())
+        {
+            const auto bag = world.graph()->find("inventory:actor:" + std::to_string(actor));
+            if (bag)
+                store.write(
+                    schema, { Scope::Character, player.mCharacter.toString(), "services" }, serviceData(bag->mPrivate));
+        }
+    }
+}
