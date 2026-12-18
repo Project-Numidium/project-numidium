@@ -13,6 +13,20 @@ ccache/
 /deps
 /MSVC*
 
+## Generated test profiles, content and SQLite saves
+/network-test-*/
+/attack-tests/
+/combat-tests/
+/physics-tests/
+/service-tests/
+/stat-tests/
+/streaming-tests/
+/content-match-base/
+/content-match-overlay/
+/runtime-fixtures/
+/*.sqlite3
+/*.sqlite3-*
+
 ## doxygen
 Doxygen
 
