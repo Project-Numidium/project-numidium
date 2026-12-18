@@ -1,0 +1,6 @@
+#pragma once
+
+namespace LuaV2
+{
+    constexpr char sContentDefaults[] = R"luau(@TES3_DEFAULTS_SOURCE@)luau";
+}
