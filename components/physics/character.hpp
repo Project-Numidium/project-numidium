@@ -1,0 +1,69 @@
+#ifndef OPENMW_COMPONENTS_PHYSICS_CHARACTER_HPP
+#define OPENMW_COMPONENTS_PHYSICS_CHARACTER_HPP
+
+#include <components/misc/constants.hpp>
+
+#include <osg/Vec3f>
+
+#include <limits>
+
+class btCollisionObject;
+
+namespace Physics
+{
+    struct CharacterSettings
+    {
+        float mRadius = 16;
+        float mHeight = 120;
+        float mStepUp = Constants::sStepSizeUp;
+        float mStepDown = 62;
+        float mMaxSlope = Constants::sMaxSlope;
+        float mGroundOffset = 1;
+        float mCollisionMargin = 0.2f;
+        float mGravity = Constants::GravityUnits;
+        float mMaxFallSpeed = Constants::MaxFallSpeed;
+        bool mExtraSteps = false;
+    };
+
+    struct CharacterHit
+    {
+        osg::Vec3f mEndPos;
+        osg::Vec3f mPlaneNormal{ 0, 0, 1 };
+        osg::Vec3f mHitPoint;
+        float mFraction = 1;
+        bool mActor = false;
+        bool mWater = false;
+        const btCollisionObject* mObject = nullptr;
+    };
+
+    // Sweeps use hull centers. The game adapter keeps its collision filters and contact notifications.
+    class CharacterWorld
+    {
+    public:
+        virtual ~CharacterWorld() = default;
+        virtual CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const = 0;
+        virtual void contact(const CharacterHit&) const {}
+    };
+
+    struct CharacterMotion
+    {
+        osg::Vec3f mPosition; // feet
+        osg::Vec3f mInertia;
+        bool mIsOnGround = false;
+        bool mIsOnSlope = false;
+        bool mFlying = false;
+        float mSwimLevel = std::numeric_limits<float>::lowest();
+        float mSlowFall = 1;
+        bool mIsAquatic = false;
+        float mWaterlevel = 0;
+        bool mStuck = false;
+        bool mWalkingOnWater = false;
+        const btCollisionObject* mStandingOn = nullptr;
+    };
+
+    osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch);
+
+    void moveCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
+        osg::Vec3f velocity, float time);
+}
+#endif

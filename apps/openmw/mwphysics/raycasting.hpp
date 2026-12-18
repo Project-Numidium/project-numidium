@@ -1,6 +1,8 @@
 #ifndef OPENMW_MWPHYSICS_RAYCASTING_H
 #define OPENMW_MWPHYSICS_RAYCASTING_H
 
+#include <components/physics/query.hpp>
+
 #include <osg/Vec3f>
 
 #include "../mwworld/ptr.hpp"
@@ -22,6 +24,7 @@ namespace MWPhysics
     {
     public:
         virtual ~RayCastingInterface() = default;
+        virtual std::optional<Physics::Hit> castWorld(const Physics::Query& query) const = 0;
 
         /// @param ignore Optional, a list of Ptr to ignore in the list of results. targets are actors to filter for,
         /// ignoring all other actors.

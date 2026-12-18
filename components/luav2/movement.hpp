@@ -1,0 +1,46 @@
+#ifndef OPENMW_COMPONENTS_LUAV2_MOVEMENT_H
+#define OPENMW_COMPONENTS_LUAV2_MOVEMENT_H
+
+#include "movementtypes.hpp"
+
+#include <components/lua/binding.hpp>
+#include <components/physics/character.hpp>
+#include <components/physics/query.hpp>
+
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace LuaV2
+{
+    class Runtime;
+    class World;
+
+    Movement readMovementRequest(lua_State* lua);
+
+    class MovementService
+    {
+    public:
+        void registerClient(Runtime& runtime);
+        std::optional<Movement> takeRequest();
+        void registerServer(Runtime& runtime, World& world);
+        void loadRules(lua_State* lua, World& world);
+        Physics::ActorBounds playerBounds() const { return { mSettings.mRadius, mSettings.mHeight }; }
+        Physics::Point spawn(Physics::Point anchor, std::string_view cell = {}, bool tryAnchor = false,
+            std::string_view actorId = {}) const;
+        std::optional<MovementDelta> simulate(const Movement& movement, double seconds, Physics::Point position,
+            Physics::Point inertia, std::string_view actorId = {}) const;
+        bool allows(std::string_view character, const Movement& movement) const;
+
+    private:
+        static int request(lua_State* lua);
+        std::optional<Movement> mPending;
+        static int registerValidator(lua_State* lua);
+        World* mWorld = nullptr;
+        LuaUtil::Binding::RegistryRef mSimulate;
+        Physics::CharacterSettings mSettings;
+        std::vector<LuaUtil::Binding::RegistryRef> mValidators;
+    };
+}
+
+#endif

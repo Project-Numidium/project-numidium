@@ -1,5 +1,7 @@
 #include "physicssystem.hpp"
 
+#include <components/physics/cast.hpp>
+
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -245,6 +247,11 @@ namespace MWPhysics
                 result.mHitObject = ptrHolder->getPtr();
         }
         return result;
+    }
+
+    std::optional<Physics::Hit> PhysicsSystem::castWorld(const Physics::Query& query) const
+    {
+        return Physics::cast(*mTaskScheduler, query, CollisionType_World | CollisionType_Door | CollisionType_HeightMap);
     }
 
     RayCastingResult PhysicsSystem::castSphere(
@@ -523,19 +530,19 @@ namespace MWPhysics
         }
     }
 
-    void PhysicsSystem::updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate)
+    void PhysicsSystem::updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate, bool immediate)
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
             foundObject->second->setRotation(rotate);
-            mTaskScheduler->updateSingleAabb(foundObject->second);
+            mTaskScheduler->updateSingleAabb(foundObject->second, immediate);
         }
         else if (auto foundActor = mActors.find(ptr.mRef); foundActor != mActors.end())
         {
             if (!foundActor->second->isRotationallyInvariant())
             {
                 foundActor->second->setRotation(rotate);
-                mTaskScheduler->updateSingleAabb(foundActor->second);
+                mTaskScheduler->updateSingleAabb(foundActor->second, immediate);
             }
         }
     }

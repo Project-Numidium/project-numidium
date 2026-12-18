@@ -14,18 +14,6 @@ namespace MWWorld
 
 namespace MWPhysics
 {
-    /// Vector projection
-    static inline osg::Vec3f project(const osg::Vec3f& u, const osg::Vec3f& v)
-    {
-        return v * (u * v);
-    }
-
-    /// Vector rejection
-    static inline osg::Vec3f reject(const osg::Vec3f& direction, const osg::Vec3f& planeNormal)
-    {
-        return direction - project(direction, planeNormal);
-    }
-
     template <class Vec3>
     static bool isWalkableSlope(const Vec3& normal)
     {

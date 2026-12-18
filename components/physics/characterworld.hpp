@@ -1,0 +1,34 @@
+#ifndef OPENMW_COMPONENTS_PHYSICS_CHARACTERWORLD_HPP
+#define OPENMW_COMPONENTS_PHYSICS_CHARACTERWORLD_HPP
+
+#include "character.hpp"
+#include "query.hpp"
+
+#include <span>
+
+namespace Physics
+{
+    // A server scene and a graphical client's synchronized scene use the same swept hull.
+    class SweepWorld final : public CharacterWorld
+    {
+    public:
+        SweepWorld(const Cast& cast, const CharacterSettings& settings, std::span<const Occupant> occupants)
+            : mCast(cast)
+            , mSettings(settings)
+            , mOccupants(occupants)
+        {
+        }
+
+        CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const override;
+        Point findSpawn(Point anchor, bool tryAnchor = false) const;
+        // Find support under the original XY without searching for a different spawn point.
+        std::optional<Point> settle(Point feet, float lift, float depth, float maxDiscrepancy) const;
+        bool supported(Point feet) const;
+
+    private:
+        const Cast& mCast;
+        const CharacterSettings& mSettings;
+        std::span<const Occupant> mOccupants;
+    };
+}
+#endif

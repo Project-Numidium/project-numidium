@@ -1,0 +1,20 @@
+#ifndef OPENMW_COMPONENTS_ESMLOADER_INTERIORCOLLISION_HPP
+#define OPENMW_COMPONENTS_ESMLOADER_INTERIORCOLLISION_HPP
+
+#include <components/physics/scene.hpp>
+
+namespace VFS
+{
+    class Manager;
+}
+
+namespace EsmLoader
+{
+    struct InteriorCell;
+    // Copies of the returned loader share source meshes across all cells using the same content.
+    Physics::InteractionMeshLoader cacheInteractionMeshes(Physics::InteractionMeshLoader load);
+    std::shared_ptr<const Resource::BulletShape> loadInteractionMesh(
+        const Resource::BulletShape& body, const VFS::Manager& vfs);
+    void loadCollision(InteriorCell& interior, const VFS::Manager& vfs);
+}
+#endif

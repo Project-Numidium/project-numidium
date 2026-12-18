@@ -177,7 +177,7 @@ namespace MWPhysics
         void remove(const MWWorld::Ptr& ptr);
 
         void updateScale(const MWWorld::Ptr& ptr);
-        void updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate);
+        void updateRotation(const MWWorld::Ptr& ptr, osg::Quat rotate, bool immediate = false);
         void updatePosition(const MWWorld::Ptr& ptr);
 
         void addHeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
@@ -208,6 +208,7 @@ namespace MWPhysics
         RayCastingResult castRay(const osg::Vec3f& from, const osg::Vec3f& to,
             const std::vector<MWWorld::ConstPtr>& ignore = {}, const std::vector<MWWorld::Ptr>& targets = {},
             int mask = CollisionType_Default, int group = 0xff) const override;
+        std::optional<Physics::Hit> castWorld(const Physics::Query& query) const override;
         using RayCastingInterface::castRay;
 
         RayCastingResult castSphere(const osg::Vec3f& from, const osg::Vec3f& to, float radius,

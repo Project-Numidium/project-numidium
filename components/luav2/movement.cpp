@@ -1,0 +1,301 @@
+#include "movement.hpp"
+
+#include "call.hpp"
+#include "datatypes/math.hpp"
+#include "runtime.hpp"
+#include "world.hpp"
+
+#include <components/debug/debuglog.hpp>
+#include <components/physics/characterworld.hpp>
+
+#include <luav2/movementrules.hpp>
+
+#include <cmath>
+#include <numbers>
+
+namespace LuaV2
+{
+    using namespace LuaUtil::Binding;
+
+    void MovementService::registerServer(Runtime& runtime, World& world)
+    {
+        runtime.registerService(Role::Server, "MovementService", [&](lua_State* lua) {
+            loadRules(lua, world);
+            lua_pushlightuserdata(lua, this);
+            setFunction<registerValidator>(lua, "RegisterValidator", 1);
+        });
+    }
+
+    void MovementService::loadRules(lua_State* lua, World& world)
+    {
+        mWorld = &world;
+        loadText(lua, sMovementRules, "movement.lua");
+        lua_newtable(lua);
+        for (const auto& [name, value] : world.mGameSettings)
+        {
+            if (const auto* number = std::get_if<double>(&value))
+            {
+                lua_pushnumber(lua, *number);
+                lua_setfield(lua, -2, name.c_str());
+            }
+        }
+        loadText(lua, sMorrowindMovement, "morrowind/locomotion.lua");
+        call(lua, 0, 1);
+        call(lua, 2, 2);
+        mSettings = {};
+        if (!lua_isnil(lua, -2))
+        {
+            const auto read = [&](const char* key) {
+                lua_rawgetfield(lua, -2, key);
+                const float value = static_cast<float>(checkNumber(lua, -1));
+                lua_pop(lua, 1);
+                if (!std::isfinite(value) || value < 0)
+                    throw std::invalid_argument("Invalid character settings");
+                return value;
+            };
+            mSettings.mRadius = read("Radius");
+            mSettings.mHeight = read("Height");
+            mSettings.mStepUp = read("StepUp");
+            mSettings.mStepDown = read("StepDown");
+            mSettings.mMaxSlope = read("MaxSlope");
+            mSettings.mGravity = read("Gravity");
+            if (mSettings.mRadius <= 0 || mSettings.mHeight < 2 * mSettings.mRadius || mSettings.mMaxSlope >= 90)
+                throw std::invalid_argument("Invalid character dimensions or slope");
+            lua_rawgetfield(lua, -2, "ExtraSteps");
+            mSettings.mExtraSteps = checkBoolean(lua, -1);
+            lua_pop(lua, 1);
+        }
+        mSimulate = RegistryRef(lua, -1);
+        lua_pop(lua, 2);
+    }
+
+    void MovementService::registerClient(Runtime& runtime)
+    {
+        runtime.registerService(Role::Client, "MovementService", [&](lua_State* lua) {
+            lua_pushlightuserdata(lua, this);
+            setFunction<request>(lua, "Request", 1);
+        });
+    }
+
+    Movement readMovementRequest(lua_State* lua)
+    {
+        luaL_checktype(lua, 2, LUA_TTABLE);
+        const auto axis = [&](const char* name) {
+            lua_rawgetfield(lua, 2, name);
+            const double value = checkNumber(lua, -1);
+            lua_pop(lua, 1);
+            if (!(value >= -1 && value <= 1))
+                throw std::invalid_argument("Movement axes must be between -1 and 1");
+            return static_cast<float>(value);
+        };
+        const auto flag = [&](const char* name) {
+            lua_rawgetfield(lua, 2, name);
+            const bool value = checkBoolean(lua, -1);
+            lua_pop(lua, 1);
+            return value;
+        };
+        bool hasFacing = false;
+        const auto angle = [&](const char* name) {
+            lua_rawgetfield(lua, 2, name);
+            hasFacing |= !lua_isnil(lua, -1);
+            const auto value = lua_isnil(lua, -1) ? 0.f : static_cast<float>(checkNumber(lua, -1));
+            lua_pop(lua, 1);
+            return value;
+        };
+        Movement result{ axis("Forward"), axis("Right"), flag("Run"), flag("Sneak"), flag("Jump"), angle("Yaw"),
+            angle("Pitch"), hasFacing };
+        if (!result.valid())
+            throw std::invalid_argument("Invalid movement angles");
+        return result;
+    }
+
+    int MovementService::request(lua_State* lua)
+    {
+        auto& service = *static_cast<MovementService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto input = readMovementRequest(lua);
+        const bool accepted = !service.mPending;
+        if (accepted)
+            service.mPending = input;
+        lua_pushboolean(lua, accepted);
+        return 1;
+    }
+
+    std::optional<Movement> MovementService::takeRequest()
+    {
+        return std::exchange(mPending, std::nullopt);
+    }
+
+    int MovementService::registerValidator(lua_State* lua)
+    {
+        auto& service = *static_cast<MovementService*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        luaL_checktype(lua, 2, LUA_TFUNCTION);
+        if (service.mWorld->mEvaluating || service.mValidators.size() >= 64)
+            throw std::runtime_error("Cannot register a movement validator");
+        service.mValidators.emplace_back(lua, 2);
+        return 0;
+    }
+
+    namespace
+    {
+        void pushMovement(lua_State* lua, const Movement& movement)
+        {
+            lua_createtable(lua, 0, 7);
+            lua_pushnumber(lua, movement.mYaw);
+            lua_setfield(lua, -2, "Yaw");
+            lua_pushnumber(lua, movement.mPitch);
+            lua_setfield(lua, -2, "Pitch");
+            lua_pushnumber(lua, movement.mForward);
+            lua_setfield(lua, -2, "Forward");
+            lua_pushnumber(lua, movement.mRight);
+            lua_setfield(lua, -2, "Right");
+            lua_pushboolean(lua, movement.mRun);
+            lua_setfield(lua, -2, "Run");
+            lua_pushboolean(lua, movement.mSneak);
+            lua_setfield(lua, -2, "Sneak");
+            lua_pushboolean(lua, movement.mJump);
+            lua_setfield(lua, -2, "Jump");
+            lua_setreadonly(lua, -1, true);
+        }
+    }
+
+    namespace
+    {
+        std::vector<Physics::Occupant> occupants(const World& world, const ObjectPtr& actor, std::string_view cell = {})
+        {
+            if (actor && cell.empty())
+                cell = actor->mState.mParent;
+            std::vector<Physics::Occupant> result;
+            for (const auto& [id, other] : world.objects())
+            {
+                const auto& state = other->mState;
+                if (other == actor || !isSolidActor(state) || (actor && !world.mReplication.interacts(actor, other)))
+                    continue;
+                if (cell.empty() || sharesSpace(cell, state.mParent))
+                    result.push_back({ state.mPosition, state.mBounds });
+            }
+            return result;
+        }
+
+        void pushAttributes(lua_State* lua, const Attributes& attributes)
+        {
+            for (const auto& [key, value] : attributes)
+                if (const auto* number = std::get_if<double>(&value))
+                {
+                    lua_pushnumber(lua, *number);
+                    lua_setfield(lua, -2, key.c_str());
+                }
+        }
+    }
+
+    Point MovementService::spawn(Point anchor, std::string_view cell, bool tryAnchor, std::string_view actorId) const
+    {
+        const auto actor = mWorld->find(actorId);
+        const auto others = occupants(*mWorld, actor, cell);
+        const auto cast = mWorld->actorCast(actor, cell);
+        return Physics::SweepWorld(cast, mSettings, others).findSpawn(anchor, tryAnchor);
+    }
+
+    std::optional<MovementDelta> MovementService::simulate(
+        const Movement& movement, double seconds, Point position, Point inertia, std::string_view actorId) const
+    {
+        if (!(seconds > 0 && seconds <= 1) || !movement.valid())
+            return {};
+        try
+        {
+            const auto actor = mWorld->find(actorId);
+            const auto others = occupants(*mWorld, actor);
+            const auto cast = actor ? mWorld->actorCast(actor, actor->mState.mParent) : mWorld->mCast;
+            const Physics::SweepWorld scene(cast, mSettings, others);
+            Physics::CharacterMotion motion;
+            motion.mPosition.set(position.mX, position.mY, position.mZ);
+            motion.mIsOnGround = cast && inertia.mZ <= 0 && scene.supported(position);
+            motion.mInertia.set(inertia.mX, inertia.mY, inertia.mZ);
+
+            osg::Vec3f local;
+            float fatigue = -1;
+            runProtected(mSimulate.state(), [&](lua_State* lua) {
+                mSimulate.push(lua);
+                pushMovement(lua, movement);
+                lua_pushnumber(lua, seconds);
+                Math::push(lua, Math::vector3(position));
+                lua_newtable(lua);
+                if (actor)
+                {
+                    pushAttributes(lua, actor->mState.mAttributes);
+                    pushAttributes(lua, actor->mPrivate);
+                    if (const auto cell = mWorld->find(actor->mState.mParent))
+                        pushAttributes(lua, cell->mState.mAttributes);
+                }
+                lua_pushboolean(lua, motion.mIsOnGround);
+                call(lua, 5, 6);
+                local.set(static_cast<float>(checkNumber(lua, -6)), static_cast<float>(checkNumber(lua, -5)),
+                    static_cast<float>(checkNumber(lua, -4)));
+                motion.mFlying = checkBoolean(lua, -3);
+                if (!lua_isnil(lua, -2))
+                    motion.mSwimLevel = static_cast<float>(checkNumber(lua, -2));
+                if (!lua_isnil(lua, -1))
+                    fatigue = static_cast<float>(checkNumber(lua, -1));
+            });
+            if (!(local.length2() <= 4096.f * 4096.f) || !std::isfinite(fatigue))
+                return {};
+
+            const auto velocity = Physics::characterVelocity(motion, local, movement.mYaw, movement.mPitch);
+            if (!cast)
+                return MovementDelta{ velocity.x() * seconds, velocity.y() * seconds, 0, {}, true, fatigue };
+
+            const auto start = motion.mPosition;
+            Physics::moveCharacter(scene, mSettings, motion, velocity, static_cast<float>(seconds));
+            const auto displacement = motion.mPosition - start;
+            if (!std::isfinite(displacement.length2()) || !(motion.mInertia.length2() <= 4096.f * 4096.f))
+                return {};
+            return MovementDelta{ displacement.x(), displacement.y(), displacement.z(),
+                { motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() },
+                motion.mIsOnGround && !motion.mIsOnSlope, fatigue };
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Error) << "Character movement failed: " << error.what();
+            return {};
+        }
+    }
+
+    bool Movement::valid() const
+    {
+        return mStance <= Stance::Spell && std::abs(mForward) <= 1 && std::abs(mRight) <= 1
+            && std::abs(mYaw) <= std::numbers::pi_v<float> && std::abs(mPitch) <= std::numbers::pi_v<float> / 2;
+    }
+
+    bool MovementService::allows(std::string_view character, const Movement& movement) const
+    {
+        if (!mWorld || mWorld->mEvaluating || !movement.valid())
+            return false;
+        const auto player = mWorld->playerFor(character);
+        if (!player || !mWorld->find(player->mState.mActor))
+            return false;
+        if (mValidators.empty())
+            return true;
+
+        WorldEvaluation evaluation(*mWorld);
+        for (const auto& validator : mValidators)
+        {
+            bool accepted = false;
+            try
+            {
+                runProtected(validator.state(), [&](lua_State* lua) {
+                    validator.push(lua);
+                    pushString(lua, player->mState.mActor);
+                    pushMovement(lua, movement);
+                    call(lua, 2, 1);
+                    accepted = checkBoolean(lua, -1);
+                });
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Error) << "SERVER rejected movement: " << error.what();
+            }
+            if (!accepted)
+                return false;
+        }
+        return true;
+    }
+}

@@ -1,0 +1,7 @@
+#pragma once
+
+namespace LuaV2
+{
+    constexpr char sMorrowindMovement[] = R"luau(@MORROWIND_MOVEMENT_SOURCE@)luau";
+    constexpr char sMovementRules[] = R"luau(@MOVEMENT_SOURCE@)luau";
+}

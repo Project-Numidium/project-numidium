@@ -81,6 +81,35 @@ namespace NifBullet
         return mShape;
     }
 
+    std::shared_ptr<Resource::BulletShape> BulletNifLoader::loadInteractionMesh(Nif::FileView nif)
+    {
+        bool hasProxy = false;
+        for (std::size_t i = 0; i < nif.numRoots(); ++i)
+        {
+            const auto* root = dynamic_cast<const Nif::NiNode*>(nif.getRoot(i));
+            if (root && root->findRootCollisionNode(true))
+                hasProxy = true;
+        }
+        if (!hasProxy)
+            return {};
+
+        mShape = std::make_shared<Resource::BulletShape>();
+        mShape->mFileName = nif.getFilename();
+        mCompoundShape.reset();
+        mAvoidCompoundShape.reset();
+        HandleNodeArgs args;
+        args.mVisibleOnly = true;
+        args.mGenerateCollision = true;
+        for (std::size_t i = 0; i < nif.numRoots(); ++i)
+            if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(nif.getRoot(i)))
+                handleRoot(nif, *node, args);
+
+        if (!mCompoundShape)
+            return {};
+        mShape->mCollisionShape = std::move(mCompoundShape);
+        return mShape;
+    }
+
     // Find a bounding box in the node hierarchy to use for actor collision
     bool BulletNifLoader::findBoundingBox(const Nif::NiAVObject& node)
     {
@@ -184,6 +213,10 @@ namespace NifBullet
 
     void BulletNifLoader::handleNode(const Nif::NiAVObject& node, const Nif::Parent* parent, HandleNodeArgs args)
     {
+        if (args.mVisibleOnly && (node.isHidden() || node.mRecordType == Nif::RC_RootCollisionNode
+                || node.mRecordType == Nif::RC_AvoidNode))
+            return;
+
         // TODO: allow on-the fly collision switching via toggling this flag
         if (node.mRecordType == Nif::RC_NiCollisionSwitch && !node.collisionActive())
             return;

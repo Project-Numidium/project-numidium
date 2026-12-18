@@ -1,0 +1,42 @@
+#ifndef OPENMW_COMPONENTS_LUAV2_MOVEMENTTYPES_H
+#define OPENMW_COMPONENTS_LUAV2_MOVEMENTTYPES_H
+
+#include <components/physics/query.hpp>
+
+namespace LuaV2
+{
+    struct MovementDelta
+    {
+        double mX = 0;
+        double mY = 0;
+        double mZ = 0;
+        Physics::Point mInertia;
+        bool mGrounded = false;
+        float mFatigue = -1;
+    };
+
+    enum class Stance : unsigned char
+    {
+        Relaxed,
+        Weapon,
+        Spell
+    };
+
+    // Input for one simulation step. Identity and elapsed time come from the server.
+    struct Movement
+    {
+        float mForward = 0;
+        float mRight = 0;
+        bool mRun = false;
+        bool mSneak = false;
+        bool mJump = false;
+        float mYaw = 0;
+        float mPitch = 0;
+        bool mHasFacing = false;
+        Stance mStance = Stance::Relaxed;
+
+        bool valid() const;
+    };
+}
+
+#endif
