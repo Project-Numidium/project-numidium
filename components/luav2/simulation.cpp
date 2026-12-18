@@ -1,0 +1,692 @@
+#include "simulation.hpp"
+
+#include "call.hpp"
+#include "combat.hpp"
+#include "inventory.hpp"
+#include "datatypes/math.hpp"
+#include "worldbindings.hpp"
+#include <components/debug/debuglog.hpp>
+#include <components/physics/characterworld.hpp>
+#include <components/navigation/navigator.hpp>
+#include <luav2/timerules.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace LuaV2
+{
+    using namespace LuaUtil::Binding;
+    namespace
+    {
+        constexpr char pauseType[] = "LuaV2.SimulationPause";
+        using PauseHandle = std::shared_ptr<World::SimulationPause>;
+        int requestPause(lua_State* lua);
+        int releasePause(lua_State* lua);
+        void placePendingActors(WorldBindings& view);
+        void stepIdleActors(WorldBindings& view, float dt);
+        int getAnimationKeys(lua_State* lua);
+        int getActive(lua_State* lua);
+        int setCellPinned(lua_State* lua);
+        int setPortableCharacters(lua_State* lua);
+        int move(lua_State* lua);
+        int spawn(lua_State* lua);
+        int destroy(lua_State* lua);
+        int reset(lua_State* lua);
+        int wanderPoint(lua_State* lua);
+        int canInteract(lua_State* lua);
+        int approveTime(lua_State* lua);
+        int occupied(lua_State* lua);
+        int crossings(lua_State* lua);
+        int follow(lua_State* lua);
+        int identity(lua_State* lua);
+        int playerForActor(lua_State* lua);
+        int mark(lua_State* lua);
+        int leveled(lua_State* lua);
+    }
+
+    void registerSimulation(Runtime& runtime, WorldBindings& view, Role role, bool privateWorld)
+    {
+        auto& world = view.world();
+        const bool simulatedWorld = world.find("simulation") != nullptr;
+        if (!simulatedWorld && role == Role::Client)
+            return;
+        RegistryRef advance;
+        runtime.registerService(role, "TimeService", [&](lua_State* lua) {
+            if (role == Role::Server)
+            {
+                auto& passage = runtime.createSignal();
+                auto& rest = runtime.createSignal();
+                passage.push(lua);
+                lua_setfield(lua, -2, "OnTimePassageRequested");
+                rest.push(lua);
+                lua_setfield(lua, -2, "OnRestRequested");
+                loadText(lua, sTimeRules, "morrowind/time.lua");
+                lua_pushvalue(lua, -2);
+                lua_pushboolean(lua, privateWorld);
+                call(lua, 2, 0);
+                world.mTimePassage = [&passage](std::string_view source) { return passage.approve(source); };
+                world.mRestAction = [&rest](std::string_view source) { return rest.approve(source); };
+                view.mTime = RegistryRef(lua, -1);
+            }
+            else
+            {
+                if (luaL_newmetatable(lua, pauseType))
+                {
+                    lua_newtable(lua);
+                    setFunction<releasePause>(lua, "Release");
+                    lua_setreadonly(lua, -1, true);
+                    lua_setfield(lua, -2, "__index");
+                    lua_pushboolean(lua, false);
+                    lua_setfield(lua, -2, "__metatable");
+                    lua_setreadonly(lua, -1, true);
+                }
+                lua_pop(lua, 1);
+                lua_pushlightuserdata(lua, privateWorld ? &world : nullptr);
+                setFunction<requestPause>(lua, "Pause", 1);
+            }
+            if (!simulatedWorld)
+                return;
+            loadText(lua, sCalendar, "morrowind/calendar.lua");
+            lua_pushvalue(lua, -2);
+            view.push(lua, world.find("simulation"));
+            lua_pushboolean(lua, role == Role::Server);
+            lua_pushlightuserdata(lua, &view);
+            pushFunction<approveTime>(lua, 1);
+            call(lua, 4, 1);
+            if (role == Role::Server)
+                advance = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+        });
+        if (!simulatedWorld)
+            return;
+        RegistryRef simulation;
+        RegistryRef native;
+        runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
+            auto& marker = runtime.createSignal();
+            marker.push(lua);
+            lua_setfield(lua, -2, "AnimationMarker");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setPortableCharacters>(lua, "SetPortableCharactersEnabled", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setCellPinned>(lua, "SetCellPinned", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
+            simulation = RegistryRef(lua, -1);
+            loadText(lua, sSimulation, "morrowind/simulation.lua");
+            lua_pushvalue(lua, -2);
+            advance.push(lua);
+            view.push(lua, world.find("simulation"));
+            lua_newtable(lua);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getActive>(lua, "Active", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<occupied>(lua, "Occupied", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<canInteract>(lua, "CanInteract", 1);
+            view.mReplicationService.push(lua);
+            lua_setfield(lua, -2, "ReplicationService");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<crossings>(lua, "Crossings", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<follow>(lua, "Follow", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<identity>(lua, "Identity", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<playerForActor>(lua, "PlayerForActor", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<mark>(lua, "Mark", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<leveled>(lua, "Leveled", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<move>(lua, "Move", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<spawn>(lua, "Spawn", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<destroy>(lua, "Destroy", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<reset>(lua, "Reset", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<wanderPoint>(lua, "WanderPoint", 1);
+            lua_newtable(lua);
+            for (const auto& [key, value] : view.world().mGameSettings)
+            {
+                if (const auto* number = std::get_if<double>(&value))
+                {
+                    lua_pushnumber(lua, *number);
+                    lua_setfield(lua, -2, key.c_str());
+                }
+            }
+            lua_setfield(lua, -2, "Settings");
+            native = RegistryRef(lua, -1);
+            Math::pushVector3Library(lua);
+            call(lua, 5, 2);
+            view.mPlacementRule = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+            world.mPlaceActors = [&view] { placePendingActors(view); };
+            view.mStepSimulation = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+            world.mSimulate = [&view, &marker, &world, checkpoint = 0.0](double seconds) mutable {
+                view.mMovedActors.clear();
+                view.mCellActors.clear();
+                try
+                {
+                    runProtected(view.mStepSimulation.state(), [&](lua_State* state) {
+                        view.mStepSimulation.push(state);
+                        lua_pushnumber(state, seconds);
+                        call(state, 1, 0);
+                    });
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Error) << "World simulation step failed: " << e.what();
+                }
+                stepCombat(view, seconds);
+                stepIdleActors(view, static_cast<float>(seconds));
+                const auto& attributes = world.find("simulation")->mState.mAttributes;
+                const auto it = attributes.find("Seconds");
+                if (it != attributes.end())
+                {
+                    const auto* current = std::get_if<double>(&it->second);
+                    if (current && *current >= checkpoint + 5)
+                    {
+                        checkpoint = *current;
+                        world.mSimulationDirty = true;
+                    }
+                }
+                auto markers = std::exchange(world.mAnimationMarkers, {});
+                for (const auto& id : markers)
+                    marker.emit(std::string_view(id));
+            };
+        });
+        registerCombat(runtime, view, role, simulation, native);
+    }
+
+    namespace
+    {
+        WorldBindings& bindings(lua_State* lua)
+        {
+            return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        }
+
+        int setPortableCharacters(lua_State* lua)
+        {
+            bindings(lua).world().mPortableCharacters = checkBoolean(lua, 2);
+            return 0;
+        }
+
+        bool simulated(Kind kind)
+        {
+            return kind == Kind::NPC || kind == Kind::Creature || kind == Kind::Container;
+        }
+
+        int mark(lua_State* lua)
+        {
+            bindings(lua).world().mAnimationMarkers.emplace_back(checkString(lua, 1));
+            return 0;
+        }
+
+        int playerForActor(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            view.push(lua, view.world().mReplication.player(actor->mState));
+            return 1;
+        }
+
+        int identity(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto target = checkObject(lua, 1, view);
+            if (target->mState.mKind == Kind::Actor)
+                for (const auto& [id, node] : view.world().objects())
+                    if (node->mState.mKind == Kind::Player && node->mState.mActor == target->mState.mId)
+                    {
+                        pushString(lua, node->mState.mCharacter);
+                        return 1;
+                    }
+            pushString(lua, target->mState.mId);
+            return 1;
+        }
+
+        int crossings(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& crossing : std::exchange(view.world().mCrossings, {}))
+            {
+                if (!crossing.mOrigin || !crossing.mLeader->mValid)
+                    continue;
+                lua_newtable(lua);
+                view.push(lua, crossing.mLeader);
+                lua_setfield(lua, -2, "Leader");
+                view.push(lua, crossing.mOrigin);
+                lua_setfield(lua, -2, "Origin");
+                Math::push(lua, Math::vector3(crossing.mPosition));
+                lua_setfield(lua, -2, "Position");
+                lua_rawseti(lua, -2, ++index);
+            }
+            return 1;
+        }
+
+        int follow(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto follower = checkObject(lua, 1, view);
+            const auto target = checkObject(lua, 2, view);
+            if (!world.mReplication.interacts(follower, target))
+                return 0;
+            auto state = follower->mState;
+            const auto& leader = target->mState;
+            if ((state.mKind != Kind::Creature && state.mKind != Kind::NPC)
+                || !world.mActiveCells.contains(leader.mParent) || !world.castFor(leader.mParent))
+                return 0;
+
+            std::vector<Physics::Occupant> others;
+            for (const auto& [id, node] : world.objects())
+                if (sharesSpace(leader.mParent, node->mState.mParent) && isSolidActor(node->mState)
+                    && world.mReplication.interacts(follower, node))
+                    others.push_back({ node->mState.mPosition, node->mState.mBounds });
+            Physics::CharacterSettings settings;
+            const auto cast = world.actorCast(follower, leader.mParent);
+            const Physics::SweepWorld collision(cast, settings, others);
+            try
+            {
+                state.mPosition = collision.findSpawn(leader.mPosition);
+            }
+            catch (const std::runtime_error&)
+            {
+                return 0;
+            }
+            state.mParent = leader.mParent;
+            state.mInertia = {};
+            state.mGrounded = true;
+            const auto moved = world.put(std::move(state));
+            world.setAttribute(moved, "Transferred", true, true);
+            world.mSimulationDirty = true;
+            return 0;
+        }
+
+        int approveTime(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            lua_pushboolean(lua, !world.mEvaluating && world.mTimePassage && world.mTimePassage(checkString(lua, 1)));
+            return 1;
+        }
+
+        int canInteract(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            lua_pushboolean(lua, view.world().mReplication.interacts(
+                checkObject(lua, 1, view), checkObject(lua, 2, view)));
+            return 1;
+        }
+
+        int occupied(lua_State* lua)
+        {
+            lua_pushboolean(lua, !bindings(lua).world().mActiveCells.empty());
+            return 1;
+        }
+
+        int setCellPinned(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            const auto name = checkString(lua, 2);
+            const bool pinned = checkBoolean(lua, 3);
+            lua_pushboolean(lua, !world.mEvaluating && world.mPinCell && world.mPinCell(name, pinned));
+            return 1;
+        }
+
+        int getAnimationKeys(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            const std::string path(checkString(lua, 2));
+            const std::string group(checkString(lua, 3));
+            if (path.empty() || path.size() > 512 || group.empty() || group.size() > 128)
+                throw std::invalid_argument("Expected animation path and group");
+            lua_newtable(lua);
+            if (world.mLoadAnimationKeys)
+            {
+                auto [file, inserted] = world.mAnimationKeys.try_emplace(path);
+                if (inserted)
+                    file->second = world.mLoadAnimationKeys(path);
+                if (auto it = file->second.find(group); it != file->second.end())
+                    for (const auto& [name, seconds] : it->second)
+                    {
+                        lua_pushnumber(lua, seconds);
+                        lua_setfield(lua, -2, name.c_str());
+                    }
+            }
+            lua_setreadonly(lua, -1, true);
+            return 1;
+        }
+
+        int getActive(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto& world = view.world();
+            view.mCellActors.clear();
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& [id, node] : world.objects())
+            {
+                const auto& object = node->mState;
+                const bool cell = object.mKind == Kind::Cell;
+                if (!world.mActiveCells.contains(cell ? id : object.mParent))
+                    continue;
+                if (!cell && !simulated(object.mKind) && object.mKind != Kind::Actor && object.mKind != Kind::Door
+                    && !object.mAttributes.contains("SpawnList"))
+                    continue;
+                if (object.mKind == Kind::Actor || object.mKind == Kind::NPC || object.mKind == Kind::Creature)
+                    view.mCellActors[object.mParent].push_back(node);
+                view.push(lua, node);
+                lua_rawseti(lua, -2, ++index);
+            }
+            return 1;
+        }
+
+        int leveled(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto& catalog = view.world().mInventorySystem->catalog();
+            const auto& lists = catalog.mContents;
+            const auto it = lists.find("record:" + std::string(checkString(lua, 1)));
+            if (it == lists.end() || !it->second.mLeveled)
+                return 0;
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& entry : it->second.mEntries)
+            {
+                const auto record = catalog.mRecords.find(entry.mRecord);
+                if (record == catalog.mRecords.end())
+                    continue;
+                lua_newtable(lua);
+                pushString(lua, std::string_view(entry.mRecord).substr(7));
+                lua_setfield(lua, -2, "Id");
+                lua_pushinteger(lua, entry.mLevel);
+                lua_setfield(lua, -2, "Level");
+                lua_pushboolean(lua, record->second.mKind == Kind::Creature);
+                lua_setfield(lua, -2, "Creature");
+                lua_rawseti(lua, -2, ++index);
+            }
+            lua_pushinteger(lua, it->second.mChanceNone);
+            lua_pushboolean(lua, it->second.mAllLevels);
+            return 3;
+        }
+
+        osg::Vec3f vector(Point p)
+        {
+            return { p.mX, p.mY, p.mZ };
+        }
+
+        int wanderPoint(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto& state = checkObject(lua, 1, view)->mState;
+            const auto home = vector(Math::readPoint(lua, 2, 1000000));
+            const float radius = static_cast<float>(checkNumber(lua, 3));
+            const float random = static_cast<float>(checkNumber(lua, 4));
+            if (!world.mNavigation || !(random >= 0 && random <= 1))
+                return 0;
+            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
+            if (!navigator)
+                return 0;
+            const auto next = navigator->wanderPoint(home, vector(state.mPosition), radius, random);
+            if (!next)
+                return 0;
+            Math::push(lua, Math::Vector3(next->x(), next->y(), next->z()));
+            return 1;
+        }
+
+        void placeActor(lua_State* lua, WorldBindings& view, const ObjectPtr& actor)
+        {
+            auto& world = view.world();
+            const auto& state = actor->mState;
+            if (!world.mNavigation || !isSolidActor(state))
+                return;
+            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
+            if (!navigator)
+                return;
+            const auto& shape = navigator->shape();
+            view.mPlacementRule.push(lua);
+            view.push(lua, actor);
+            lua_pushnumber(lua, shape.mHeight);
+            call(lua, 2, 3);
+
+            auto placed = state;
+            placed.mBounds = { shape.mRadius, shape.mHeight };
+            if (!lua_isnil(lua, -3))
+            {
+                const auto cast = world.actorCast(actor, state.mParent);
+                const Physics::SweepWorld collision(cast, shape, {});
+                const float lift = static_cast<float>(checkNumber(lua, -3));
+                const float depth = static_cast<float>(checkNumber(lua, -2));
+                const float tolerance = static_cast<float>(checkNumber(lua, -1));
+                if (const auto feet = collision.settle(state.mPosition, lift, depth, tolerance))
+                {
+                    placed.mPosition = *feet;
+                    placed.mInertia = {};
+                    placed.mGrounded = true;
+                }
+            }
+            lua_pop(lua, 3);
+            world.put(std::move(placed));
+            world.mSimulationDirty = true;
+        }
+
+        void placePendingActors(WorldBindings& view)
+        {
+            auto& world = view.world();
+            if (world.mPendingPlacements.empty())
+                return;
+
+            runProtected(view.mPlacementRule.state(), [&](lua_State* lua) {
+                std::erase_if(world.mPendingPlacements, [&](const std::string& id) {
+                    const auto actor = world.find(id);
+                    if (!actor || !world.mActiveCells.contains(actor->mState.mParent) || !isSolidActor(actor->mState))
+                        return false;
+                    placeActor(lua, view, actor);
+                    return true;
+                });
+            });
+        }
+
+        void stepActor(WorldBindings& view, const ObjectPtr& object, const Physics::CharacterSettings& settings,
+            float dt, const osg::Vec3f& velocity, float yaw)
+        {
+            auto& world = view.world();
+            const auto& state = object->mState;
+            const auto& pos = state.mPosition;
+            const auto cast = world.actorCast(object, state.mParent);
+            const Physics::ActorBounds bounds{ settings.mRadius, settings.mHeight };
+            // Resting actors still need to detect a floor moving out from under them.
+            // A support sweep avoids collecting every nearby actor for each idle NPC.
+            if (velocity.length2() == 0 && yaw == state.mRotation.mZ && state.mGrounded
+                && state.mInertia == Point{} && bounds == state.mBounds
+                && Physics::SweepWorld(cast, settings, {}).supported(pos))
+                return;
+
+            Physics::CharacterMotion motion{ .mPosition = { pos.mX, pos.mY, pos.mZ },
+                .mInertia = { state.mInertia.mX, state.mInertia.mY, state.mInertia.mZ },
+                .mIsOnGround = state.mGrounded };
+            motion.mFlying = state.mAttributes.contains("Flying") && state.mAttributes.at("Flying") == Value(true);
+            if (const auto cell = world.find(state.mParent))
+            {
+                const auto& attrs = cell->mState.mAttributes;
+                if (const auto it = attrs.find("WaterLevel"); it != attrs.end())
+                    if (const auto level = std::get_if<double>(&it->second))
+                        motion.mSwimLevel = static_cast<float>(*level) - settings.mHeight / 2;
+            }
+
+            std::vector<Physics::Occupant> others;
+            for (const auto& [cell, actors] : view.mCellActors)
+            {
+                if (!sharesSpace(state.mParent, cell))
+                    continue;
+                for (const auto& node : actors)
+                {
+                    const auto& other = node->mState;
+                    if (node == object || !node->mValid || other.mParent != cell || !isSolidActor(other)
+                        || !world.mReplication.interacts(object, node))
+                        continue;
+                    others.push_back({ other.mPosition, other.mBounds });
+                }
+            }
+
+            const Physics::SweepWorld collision(cast, settings, others);
+            Physics::moveCharacter(collision, settings, motion,
+                Physics::characterVelocity(motion, velocity, state.mRotation.mZ, 0), dt);
+            const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
+            const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
+            if (feet == pos && inertia == state.mInertia && motion.mIsOnGround == state.mGrounded
+                && yaw == state.mRotation.mZ && bounds == state.mBounds)
+                return;
+
+            auto next = state;
+            next.mPosition = feet;
+            next.mRotation.mZ = yaw;
+            next.mInertia = inertia;
+            next.mGrounded = motion.mIsOnGround;
+            next.mBounds = bounds;
+            world.put(std::move(next));
+        }
+
+        int requestPause(lua_State* lua)
+        {
+            auto* world = static_cast<World*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            if (!world)
+            {
+                lua_pushnil(lua);
+                return 1;
+            }
+            auto pause = world->mPause.lock();
+            if (!pause)
+            {
+                pause = std::make_shared<World::SimulationPause>();
+                world->mPause = pause;
+            }
+            pushUserdata(lua, pauseType, std::move(pause));
+            return 1;
+        }
+
+        int releasePause(lua_State* lua)
+        {
+            static_cast<PauseHandle*>(luaL_checkudata(lua, 1, pauseType))->reset();
+            return 0;
+        }
+
+        void stepIdleActors(WorldBindings& view, float dt)
+        {
+            auto& world = view.world();
+            if (!world.mNavigation || !(dt > 0 && dt <= 0.25f))
+                return;
+            // A missing AI goal must not suspend gravity. Walk and combat already stepped movers.
+            for (const auto& [cell, actors] : view.mCellActors)
+            {
+                if (!world.castFor(cell))
+                    continue;
+                for (const auto& node : actors)
+                {
+                    const auto& state = node->mState;
+                    if (!node->mValid || state.mParent != cell || state.mKind == Kind::Actor
+                        || view.mMovedActors.contains(node) || !isSolidActor(state))
+                        continue;
+                    if (const auto nav = world.mNavigation(cell, state.mNetworkId))
+                        stepActor(view, node, nav->shape(), dt, {}, state.mRotation.mZ);
+                }
+            }
+        }
+
+        int move(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto object = checkObject(lua, 1, view);
+            const auto& current = object->mState;
+            const auto goal = vector(Math::readPoint(lua, 2, 1000000));
+            const auto dt = static_cast<float>(checkNumber(lua, 3));
+            const float speed = static_cast<float>(checkNumber(lua, 4));
+            const bool wander = lua_toboolean(lua, 5);
+            if (!simulated(current.mKind) || current.mKind == Kind::Container || !(dt > 0 && dt <= 0.25f)
+                || !std::isfinite(speed) || speed <= 0 || !world.mActiveCells.contains(current.mParent)
+                || !world.mNavigation || !world.castFor(current.mParent))
+                return 0;
+
+            const auto navigator = world.mNavigation(current.mParent, current.mNetworkId);
+            if (!navigator)
+                return 0;
+            if (!object->mNavigationAgent)
+                object->mNavigationAgent = std::make_shared<Navigation::Agent>();
+            const auto steering = navigator->steer(*object->mNavigationAgent, vector(current.mPosition),
+                current.mRotation.mZ, goal, speed, dt, wander);
+            if (!steering)
+                return 0;
+
+            stepActor(view, object, navigator->shape(), dt, steering->mVelocity, steering->mYaw);
+            view.mMovedActors.insert(object);
+            lua_pushboolean(lua, steering->mVelocity.length2() > 0);
+            return 1;
+        }
+
+        int spawn(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto cell = checkObject(lua, 1, view);
+            const auto key = "record:" + std::string(checkString(lua, 2));
+            if (world.mEvaluating || cell->mState.mKind != Kind::Cell || !world.mInventorySystem)
+                throw std::invalid_argument("Expected a simulation cell");
+            const auto& records = world.mInventorySystem->catalog().mRecords;
+            const auto it = records.find(key);
+            if (it == records.end() || !simulated(it->second.mKind) || key == "record:player")
+                throw std::invalid_argument("Expected an actor or container record");
+            auto state = it->second;
+            state.mParent = cell->mState.mId;
+            state.mPosition = Math::readPoint(lua, 3, 1000000);
+            const auto clock = world.find("simulation");
+            const auto& attrs = clock->mState.mAttributes;
+            const auto serial = attrs.contains("Serial") ? std::get<double>(attrs.at("Serial")) + 1 : 1;
+            if (!(serial <= 1000000))
+                throw std::runtime_error("Spawn ID limit reached");
+            world.setAttribute(clock, "Serial", serial, true);
+            state.mId = std::to_string(0xff000000u + static_cast<unsigned>(serial));
+            state.mNetworkId = static_cast<unsigned>(0xff000000u + serial);
+            const auto node = world.mInventorySystem->place(std::move(state));
+            if (world.mPendingPlacements.erase(node->mState.mId) && checkBoolean(lua, 4))
+                placeActor(lua, view, node);
+            world.mSimulationDirty = true;
+            view.push(lua, node);
+            return 1;
+        }
+
+        int destroy(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto node = checkObject(lua, 1, view);
+            if (world.mEvaluating || !simulated(node->mState.mKind) || node->mState.mNetworkId < 0xff000000u)
+                throw std::invalid_argument("Expected a dynamically spawned object");
+            world.mInventorySystem->leave(node->mState.mId);
+            world.mReplication.forget(node);
+            world.remove(node->mState.mId);
+            world.mSimulationDirty = true;
+            return 0;
+        }
+
+        int reset(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto node = checkObject(lua, 1, view);
+            if (world.mEvaluating || !simulated(node->mState.mKind))
+                throw std::invalid_argument("Expected an actor or container");
+            world.mInventorySystem->leave(node->mState.mId);
+            world.mInventorySystem->addActor(node->mState.mId, node->mState.mRecord, false);
+            world.mInventoryDirty = true;
+            return 0;
+        }
+    }
+}

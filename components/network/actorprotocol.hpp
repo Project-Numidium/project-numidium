@@ -5,65 +5,57 @@
 #include "protocol.hpp"
 
 #include <bit>
+#include <cmath>
 #include <optional>
+#include <stdexcept>
 
 namespace Network
 {
-    constexpr auto makeMovement(MovementIntent movement)
+    // Quantize [-1, 1] to [0, 254]. The midpoint represents exact zero.
+    inline std::uint8_t encodeAxis(float axis)
     {
-        auto packet = makePacket<headerSize + 6>(MessageType::MovePlayer);
+        return static_cast<std::uint8_t>(127 + std::lround(axis * 127));
+    }
+
+    inline float decodeAxis(std::uint8_t axis)
+    {
+        return (axis - 127) / 127.f;
+    }
+
+    inline auto makeMovement(MovementIntent movement)
+    {
+        const auto& input = movement.mInput;
+        if (movement.mSequence == 0 || !input.valid())
+            throw std::invalid_argument("Invalid movement intent");
+        auto packet = makePacket<headerSize + 19>(MessageType::MovePlayer);
         writeUnsigned(packet.data() + headerSize, movement.mSequence);
-        packet[headerSize + 4] = static_cast<std::uint8_t>(movement.mX);
-        packet[headerSize + 5] = static_cast<std::uint8_t>(movement.mY);
+        packet[headerSize + 4] = encodeAxis(input.mForward);
+        packet[headerSize + 5] = encodeAxis(input.mRight);
+        packet[headerSize + 6] = (input.mRun ? 1 : 0) | (input.mSneak ? 2 : 0) | (input.mJump ? 4 : 0)
+            | (static_cast<unsigned>(input.mStance) << 3);
+        writeUnsigned(packet.data() + headerSize + 7, std::bit_cast<std::uint32_t>(input.mYaw));
+        writeUnsigned(packet.data() + headerSize + 11, std::bit_cast<std::uint32_t>(input.mPitch));
+        writeUnsigned(packet.data() + headerSize + 15, movement.mTravelSequence);
         return packet;
     }
 
     inline std::optional<MovementIntent> readMovement(std::span<const std::uint8_t> bytes)
     {
-        if (!isPacket(bytes, MessageType::MovePlayer, headerSize + 6)
-            || bytes[headerSize + 4] > static_cast<std::uint8_t>(MoveAxis::Positive)
-            || bytes[headerSize + 5] > static_cast<std::uint8_t>(MoveAxis::Positive))
+        if (!isPacket(bytes, MessageType::MovePlayer, headerSize + 19))
             return {};
         const auto sequence = readUnsigned<std::uint32_t>(bytes.data() + headerSize);
-        if (sequence == 0)
+        const auto flags = bytes[headerSize + 6];
+        if (sequence == 0 || flags >= 24 || bytes[headerSize + 4] == 255 || bytes[headerSize + 5] == 255)
             return {};
-        return MovementIntent{ sequence, static_cast<MoveAxis>(bytes[headerSize + 4]),
-            static_cast<MoveAxis>(bytes[headerSize + 5]) };
-    }
-
-    constexpr auto makeActorSnapshot(ActorState actor)
-    {
-        auto packet = makePacket<headerSize + 16>(MessageType::ActorSnapshot);
-        writeUnsigned(packet.data() + headerSize, actor.mId);
-        writeUnsigned(packet.data() + headerSize + 4, std::bit_cast<std::uint32_t>(actor.mX));
-        writeUnsigned(packet.data() + headerSize + 8, std::bit_cast<std::uint32_t>(actor.mY));
-        writeUnsigned(packet.data() + headerSize + 12, actor.mMovementSequence);
-        return packet;
-    }
-
-    inline std::optional<ActorState> readActorSnapshot(std::span<const std::uint8_t> bytes)
-    {
-        if (!isPacket(bytes, MessageType::ActorSnapshot, headerSize + 16))
+        const auto forward = decodeAxis(bytes[headerSize + 4]);
+        const auto right = decodeAxis(bytes[headerSize + 5]);
+        const auto yaw = std::bit_cast<float>(readUnsigned<std::uint32_t>(bytes.data() + headerSize + 7));
+        const auto pitch = std::bit_cast<float>(readUnsigned<std::uint32_t>(bytes.data() + headerSize + 11));
+        LuaV2::Movement input{ forward, right, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, yaw, pitch };
+        input.mStance = static_cast<LuaV2::Stance>(flags >> 3);
+        if (!input.valid())
             return {};
-        const auto* payload = bytes.data() + headerSize;
-        return ActorState{ readUnsigned<ActorId>(payload),
-            std::bit_cast<std::int32_t>(readUnsigned<std::uint32_t>(payload + 4)),
-            std::bit_cast<std::int32_t>(readUnsigned<std::uint32_t>(payload + 8)),
-            readUnsigned<std::uint32_t>(payload + 12) };
-    }
-
-    constexpr auto makeActorMessage(MessageType type, ActorId id)
-    {
-        auto packet = makePacket<headerSize + 4>(type);
-        writeUnsigned(packet.data() + headerSize, id);
-        return packet;
-    }
-
-    inline std::optional<ActorId> readActorMessage(std::span<const std::uint8_t> bytes, MessageType type)
-    {
-        if (!isPacket(bytes, type, headerSize + 4))
-            return {};
-        return readUnsigned<ActorId>(bytes.data() + headerSize);
+        return MovementIntent{ sequence, input, readUnsigned<std::uint32_t>(bytes.data() + headerSize + 15) };
     }
 }
 

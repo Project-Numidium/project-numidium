@@ -1,0 +1,19 @@
+--- Authoritative network simulation. Durations are in simulation seconds.
+export type SimulationService = {
+    --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
+    GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
+    --- SERVER only. Keep a cell active without players until unpinned or the session ends.
+    SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
+    SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
+    GetActiveObjects: (self: SimulationService) -> {Object},
+    --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
+    Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
+    Destroy: (self: SimulationService, object: WorldObject) -> (),
+    SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),
+    PlayVoice: (self: SimulationService, actor: Actor, path: string) -> (),
+    --- Play a one-shot sound at the source for clients receiving that object.
+    PlaySound3D: (self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
+    PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
+    AnimationMarker: Signal<string>,
+}

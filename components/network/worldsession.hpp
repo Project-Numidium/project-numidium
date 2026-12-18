@@ -1,74 +1,130 @@
 #ifndef OPENMW_NETWORK_WORLDSESSION_H
 #define OPENMW_NETWORK_WORLDSESSION_H
 
-#include "actor.hpp"
-#include "character.hpp"
+#include "activationprotocol.hpp"
 #include "door.hpp"
-#include "identity.hpp"
+#include "playerroster.hpp"
 #include "protocol.hpp"
 
-#include <map>
+#include <components/luav2/inventory.hpp>
+#include <components/physics/scene.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <set>
+#include <utility>
+
+namespace EsmLoader
+{
+    struct Interior;
+    struct InteriorCell;
+}
+
+namespace LuaV2
+{
+    struct Bundle;
+    class MovementService;
+    class InventorySystem;
+}
 
 namespace Network
 {
-    namespace Scripting
-    {
-        struct Bundle;
-    }
-
-    struct WorldPosition
-    {
-        std::int32_t mX = 0;
-        std::int32_t mY = 0;
-    };
-
-    // These keys survive disconnects. Runtime actors and input sequences never enter the roster.
-    struct WorldIdentity
-    {
-        WorldId mId = WorldId::generate();
-        std::map<AccountId, CharacterList> mCharacters;
-        std::map<CharacterId, WorldPosition> mPositions;
-    };
-
-    struct ActivePlayer
-    {
-        AccountId mAccount;
-        CharacterId mCharacter;
-        ActorState mActor;
-    };
-
-    class WorldSession
+    class WorldSession : public PlayerRoster
     {
     public:
         WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity = {},
-            std::shared_ptr<const Scripting::Bundle> scripts = {});
+            std::shared_ptr<const LuaV2::Bundle> scripts = {});
         WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
-            std::shared_ptr<const Scripting::Bundle> scripts = {});
+            std::shared_ptr<const LuaV2::Bundle> scripts = {}, std::optional<ContentFingerprint> saveFingerprint = {},
+            std::shared_ptr<const EsmLoader::Interior> interior = {});
 
-        const WorldIdentity& identity() const { return mIdentity; }
+        void startObjects();
+        void stepKinematics(double seconds);
+        double motionTime() const { return mMotionTime; }
+        bool loadCellObjects(const std::string& id);
+        void setExteriorRadius(unsigned radius);
+        std::set<std::string> replicationRegion(const std::string& center) const
+        {
+            return neighbors(center, mExteriorRadius);
+        }
+
+        template <class Visitor>
+        void forEachSavedObject(Visitor visit) const
+        {
+            for (const auto& [id, node] : mObjects->objects())
+                visit(id, node);
+            for (const auto& [cell, nodes] : mDormant)
+                for (const auto& node : nodes)
+                    visit(node->mState.mId, node);
+        }
+        LuaV2::InventorySystem& inventory() const { return *mInventory; }
+
+        void finishSpeech(ActorId id, std::uint32_t revision);
+        void updateInteraction(ActorId id, std::optional<LuaV2::InteractionChoice> choice);
+        const std::set<CharacterId>& changedPositions() const { return mChangedPositions; }
+        void clearPositionChanges() { mChangedPositions.clear(); }
+        void prepareSpawn(const LuaV2::MovementService& rules);
+        std::optional<ActorState> stepPlayer(
+            ActorId id, std::optional<MovementIntent> input, const LuaV2::MovementService& rules, double seconds);
+        void addPlayer(const ActivePlayer& player, bool initializeInventory = true);
+        const auto& graph() const { return mObjects; }
+        const auto& interior() const { return mInterior; }
         const auto& scripts() const { return mScripts; }
         ContentFingerprint fingerprint() const { return mFingerprint; }
+        ContentFingerprint saveFingerprint() const { return mSaveFingerprint; }
         DoorState door() const { return mDoor; }
-        bool activate(DoorActivation request);
-        const CharacterList& characters(AccountId account) const;
-        const ActivePlayer* createCharacter(AccountId account, std::string_view name);
-        const ActivePlayer* selectCharacter(AccountId account, CharacterId character);
-        void removePlayer(ActorId id);
-        const std::map<ActorId, ActivePlayer>& players() const { return mPlayers; }
-        std::optional<ActorState> movePlayer(ActorId id, MovementIntent intent);
+        LuaV2::ActivationDecision activate(
+            ActorId actor, const ActivationRequest& request, const LuaV2::ActivationService& rules,
+            const std::function<void()>& beforeTravel = {}, LuaV2::ActivationFailure* failure = nullptr);
 
     private:
-        bool hasPlayer(AccountId account) const;
-        const ActivePlayer* spawn(AccountId account, CharacterId character);
+        bool inReach(const LuaV2::ObjectState& actor, const LuaV2::ObjectState& target,
+            const LuaV2::InteractionFocus& focus = {});
+        bool canInteract(const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& target,
+            const LuaV2::InteractionFocus& focus = {}, LuaV2::ActivationFailure* failure = nullptr);
+        void interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, int choice);
+        std::uint32_t mNextPage = 0;
 
-        WorldIdentity mIdentity;
-        std::shared_ptr<const Scripting::Bundle> mScripts;
+        void updateActor(const ActorState& actor, std::string name);
+        void setDoorOpen(const LuaV2::ObjectState& door, bool open, std::string actor = {});
+        struct MovingBody
+        {
+            Physics::Transform mClosed;
+            Physics::Transform mOpen;
+        };
+        double mMotionTime = 0;
+        std::map<std::string, MovingBody> mMovingBodies;
+        void updateRegions();
+        bool loadRegion(const std::string& id);
+        const EsmLoader::InteriorCell* loadGeometry(const std::string& id);
+        std::set<std::string> neighbors(const std::string& id, int radius) const;
+        std::map<std::string, std::shared_ptr<EsmLoader::InteriorCell>> mLoaded;
+        std::map<std::uint32_t, LuaV2::Destination> mPortals;
+        // Inactive snapshots are excluded from Luau queries and replication but included in checkpoints.
+        std::map<std::string, std::vector<LuaV2::ObjectPtr>> mDormant;
+        std::set<std::string> mLiveCells;
+        void suspendCell(const std::string& id);
+        std::set<std::string> mPinned;
+        int mExteriorRadius = 1;
+        std::set<std::uint32_t> mDisabledBodies;
+        std::map<std::string, std::shared_ptr<Physics::Scene>> mScenes;
+        const EsmLoader::InteriorCell* readRegion(const std::string& id);
+        void registerCell(const std::string& id, const EsmLoader::InteriorCell& cell);
+        bool mHasPhysics = false;
+        Physics::ActorBounds mPlayerBounds;
+        bool travel(
+            const LuaV2::ObjectPtr& actor, const LuaV2::Destination& destination, const LuaV2::MovementService& rules);
+        std::set<CharacterId> mChangedPositions;
+
+        std::shared_ptr<LuaV2::World> mObjects = std::make_shared<LuaV2::World>();
+        std::shared_ptr<LuaV2::InventorySystem> mInventory;
+        std::string mCell;
+        std::shared_ptr<const LuaV2::Bundle> mScripts;
+        std::shared_ptr<const EsmLoader::Interior> mInterior;
         ContentFingerprint mFingerprint;
+        ContentFingerprint mSaveFingerprint;
         DoorState mDoor;
-        ActorId mNextActor = 1;
-        std::map<ActorId, ActivePlayer> mPlayers;
+        int mActivationDistance = 192;
     };
 }
 

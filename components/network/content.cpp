@@ -1,7 +1,9 @@
 #include "content.hpp"
 
-#include "scripting/bundle.hpp"
+#include <components/luav2/bundle.hpp>
+#include <components/esmloader/recordloader.hpp>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <limits>
@@ -12,6 +14,7 @@
 #include <boost/program_options.hpp>
 #include <openssl/evp.h>
 
+#include <components/esmloader/interiorcollision.hpp>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/files/collections.hpp>
 #include <components/files/configfileparser.hpp>
@@ -19,10 +22,63 @@
 #include <components/files/conversion.hpp>
 #include <components/files/openfile.hpp>
 #include <components/misc/pathhelpers.hpp>
+#include <components/nif/niffile.hpp>
+#include <components/nif/extra.hpp>
+#include <components/misc/strings/algorithm.hpp>
+#include <components/debug/debuglog.hpp>
+#include <cmath>
 #include <components/misc/strings/lower.hpp>
+#include <components/toutf8/toutf8.hpp>
+#include <components/vfs/manager.hpp>
+#include <components/vfs/registerarchives.hpp>
 
 namespace Network::Content
 {
+    namespace
+    {
+        // Read just the timing information. Dedicated servers have no animation scene or renderer.
+        LuaV2::World::AnimationKeys loadAnimationKeys(const VFS::Manager& vfs, std::string_view name)
+        {
+            LuaV2::World::AnimationKeys groups;
+            const VFS::Path::Normalized path(name);
+            if (!path.value().ends_with(".kf"))
+                return groups;
+            try
+            {
+                auto stream = vfs.find(path);
+                if (!stream)
+                    return groups;
+                Nif::NIFFile file(path);
+                Nif::Reader(file, nullptr).parse(std::move(stream));
+                for (const auto& record : file.mRecords)
+                {
+                    if (record->mRecordType != Nif::RC_NiTextKeyExtraData)
+                        continue;
+                    for (const auto& key : static_cast<const Nif::NiTextKeyExtraData&>(*record).mList)
+                    {
+                        if (!std::isfinite(key.mTime))
+                            continue;
+                        std::vector<std::string> lines;
+                        Misc::StringUtils::split(key.mText, lines, "\r\n");
+                        for (auto& line : lines)
+                        {
+                            Misc::StringUtils::trim(line);
+                            Misc::StringUtils::lowerCaseInPlace(line);
+                            const auto separator = line.find(": ");
+                            if (separator != std::string::npos)
+                                groups[line.substr(0, separator)][line.substr(separator + 2)] = key.mTime;
+                        }
+                    }
+                }
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Warning) << "Cannot read animation keys for " << name << ": " << error.what();
+            }
+            return groups;
+        }
+    }
+
     namespace
     {
         class Sha256
@@ -32,6 +88,12 @@ namespace Network::Content
             {
                 if (!mContext || EVP_DigestInit_ex(mContext.get(), EVP_sha256(), nullptr) != 1)
                     throw std::runtime_error("Could not initialize the content digest");
+            }
+
+            Sha256(const Sha256& other)
+            {
+                if (!mContext || EVP_MD_CTX_copy_ex(mContext.get(), other.mContext.get()) != 1)
+                    throw std::runtime_error("Could not copy the content digest");
             }
 
             void add(const void* bytes, std::size_t size)
@@ -70,9 +132,15 @@ namespace Network::Content
         namespace bpo = boost::program_options;
         bpo::options_description options;
         options.add_options()("data", bpo::value<Files::MaybeQuotedPathContainer>()->composing())(
-            "content", bpo::value<std::vector<std::string>>()->composing()->required())(
-            "cell", bpo::value<std::string>()->required())("port", bpo::value<unsigned>()->default_value(25565))(
-            "world", bpo::value<std::string>());
+            "content", bpo::value<std::vector<std::string>>()->composing()->required())("fallback-archive",
+            bpo::value<std::vector<std::string>>()->composing())("cell",
+            bpo::value<std::vector<std::string>>()->composing()->required())(
+            "exterior-radius", bpo::value<unsigned>()->default_value(1))(
+            "normalise-race-speed", bpo::value<bool>()->default_value(false))(
+            "world-name", bpo::value<std::string>()->default_value(""))(
+            "portable-characters", bpo::value<bool>()->default_value(false))(
+            "bind", bpo::value<std::string>()->default_value("127.0.0.1"))(
+            "port", bpo::value<unsigned>()->default_value(25565))("world", bpo::value<std::string>());
         auto stream = Files::openBinaryInputFileStream(path);
         bpo::variables_map values;
         bpo::store(Files::parse_config_file(*stream, options), values);
@@ -94,13 +162,23 @@ namespace Network::Content
             directories.push_back(parent);
 
         Config config;
+        config.mData.assign(directories.begin(), directories.end());
+        if (!values["fallback-archive"].empty())
+            config.mArchives = values["fallback-archive"].as<std::vector<std::string>>();
         if (!values["world"].empty())
         {
             config.mWorldId = WorldId::parse(values["world"].as<std::string>());
             if (!config.mWorldId)
                 throw std::invalid_argument("Expected a world UUID in the server config");
         }
-        config.mCell = values["cell"].as<std::string>();
+        const auto& cells = values["cell"].as<std::vector<std::string>>();
+        config.mCell = cells.front();
+        config.mWorldName = values["world-name"].as<std::string>();
+        config.mPortableCharacters = values["portable-characters"].as<bool>();
+        config.mBindAddress = values["bind"].as<std::string>();
+        config.mExteriorRadius = values["exterior-radius"].as<unsigned>();
+        config.mNormaliseRaceSpeed = values["normalise-race-speed"].as<bool>();
+        config.mAdditionalCells.assign(cells.begin() + 1, cells.end());
         const auto port = values["port"].as<unsigned>();
         if (port == 0 || port > std::numeric_limits<std::uint16_t>::max() || config.mCell.empty())
             throw std::runtime_error("The server config requires a cell and a port between 1 and 65535");
@@ -123,9 +201,21 @@ namespace Network::Content
         return Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
     }
 
-    Manifest prepare(const std::vector<std::filesystem::path>& content)
+    static std::function<void(std::size_t, float)> fileProgress(const LoadProgress& progress, LoadStage stage)
     {
-        auto scripts = std::make_shared<Scripting::Bundle>();
+        if (!progress)
+            return {};
+        return [&progress, stage](std::size_t index, float fraction) {
+            progress({ stage, static_cast<std::uint16_t>(index), fraction });
+        };
+    }
+
+    static Manifest prepareSources(
+        const std::vector<std::filesystem::path>& content, ContentFingerprint* saveFingerprint, bool withRecords = true,
+        const LoadProgress& progress = {})
+    {
+        const auto sources = saveFingerprint ? LuaV2::SourceSet::All : LuaV2::SourceSet::ClientOnly;
+        auto scripts = std::make_shared<LuaV2::Bundle>();
         Sha256 manifest;
         constexpr std::string_view version = "OpenMW-Nox ordered content v1";
         manifest.add(version.data(), version.size());
@@ -142,38 +232,120 @@ namespace Network::Content
             scripts->mContentNames.push_back(name);
             if (name.ends_with(".omwscripts"))
             {
-                const auto text = Scripting::readSource(path);
+                const auto text = LuaV2::readSource(path);
                 Sha256 hash;
                 hash.add(text.data(), text.size());
                 const auto digest = hash.finish();
                 manifest.add(digest.data(), digest.size());
-                Scripting::addDeclarations(*scripts, path, text);
+                LuaV2::addDeclarations(*scripts, path, text, sources);
                 continue;
             }
             const auto digest = hashFile(path);
             manifest.add(digest.data(), digest.size());
         }
-        // The manifest already covers each path and role. Include the resolved source in declaration order.
-        // Preserve the original fingerprint for content without multiplayer scripts.
+        // Saves retain the original digest of every source in declaration order. Peers agree on the
+        // manifest and client-visible sources without needing a copy of private server code.
+        Sha256 savedContent(manifest);
         for (const auto& source : scripts->mSources)
         {
             Sha256 hash;
             hash.add(source.mText.data(), source.mText.size());
             const auto digest = hash.finish();
-            manifest.add(digest.data(), digest.size());
+            if (saveFingerprint)
+                savedContent.add(digest.data(), digest.size());
+            if (LuaV2::isEntry(source.mKind, LuaV2::Role::Client) || LuaV2::isModule(source.mKind, LuaV2::Role::Client))
+                manifest.add(digest.data(), digest.size());
         }
+        if (saveFingerprint)
+            *saveFingerprint = savedContent.finish();
+        if (withRecords)
+            scripts->mRecords = EsmLoader::loadRecords(content, fileProgress(progress, LoadStage::Records));
         return { manifest.finish(), std::move(scripts) };
+    }
+
+    Manifest prepare(const std::vector<std::filesystem::path>& content)
+    {
+        return prepareSources(content, nullptr);
     }
 
     ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
     {
-        return prepare(content).mFingerprint;
+        return prepareSources(content, nullptr, false).mFingerprint;
     }
 
-    Network::WorldSession loadWorld(const Config& config)
+    static void loadServerCollision(const Config& config, EsmLoader::Interior& interior)
     {
-        auto manifest = prepare(config.mContent);
-        const auto door = EsmLoader::loadInteriorDoor(config.mContent, config.mCell);
-        return { manifest.mFingerprint, door.toUint32(), {}, std::move(manifest.mScripts) };
+        Files::PathContainer directories(config.mData.begin(), config.mData.end());
+        if (directories.empty())
+        {
+            for (const auto& path : config.mContent)
+                if (std::ranges::find(directories, path.parent_path()) == directories.end())
+                    directories.push_back(path.parent_path());
+        }
+        Files::Collections files(directories);
+        auto archives = config.mArchives;
+        if (archives.empty())
+        {
+            for (auto path : config.mContent)
+            {
+                const auto name = Files::pathToUnicodeString(path.replace_extension(".bsa").filename());
+                if (files.doesExist(name) && std::ranges::find(archives, name) == archives.end())
+                    archives.push_back(name);
+            }
+        }
+        struct Assets
+        {
+            ToUTF8::Utf8Encoder mEncoder{ ToUTF8::WINDOWS_1252 };
+            VFS::Manager mVfs;
+        };
+        auto assets = std::make_shared<Assets>();
+        VFS::registerArchives(&assets->mVfs, files, archives, true, {}, &assets->mEncoder.getStatelessEncoder());
+        interior.mLoadInteractionMesh = [assets](const auto& body) {
+            return EsmLoader::loadInteractionMesh(body, assets->mVfs);
+        };
+        interior.mLoadAnimationKeys = [assets](auto path) { return loadAnimationKeys(assets->mVfs, path); };
+        interior.mLoadCollision = [assets](auto& cell) { EsmLoader::loadCollision(cell, assets->mVfs); };
+    }
+
+    Network::WorldSession loadWorld(const Config& config, const VFS::Manager* vfs, const LoadProgress& progress)
+    {
+        if (progress)
+            progress({ LoadStage::Content });
+        ContentFingerprint saveFingerprint;
+        auto manifest = prepareSources(config.mContent, &saveFingerprint, true, progress);
+        auto interior = std::make_shared<EsmLoader::Interior>(EsmLoader::loadInterior(config.mContent, config.mCell,
+            config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells)));
+        if (vfs)
+        {
+            interior->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
+            interior->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };
+            interior->mLoadInteractionMesh = [vfs](const auto& body) {
+                return EsmLoader::loadInteractionMesh(body, *vfs);
+            };
+        }
+        else if (interior->mLand || !interior->mPlacements.empty() || !interior->mAdditionalCells.empty())
+            loadServerCollision(config, *interior);
+        if (interior->mLoadInteractionMesh)
+            interior->mLoadInteractionMesh = EsmLoader::cacheInteractionMeshes(std::move(interior->mLoadInteractionMesh));
+        if (progress)
+            progress({ LoadStage::Collision });
+        if (interior->mLoadCollision)
+        {
+            interior->mLoadCollision(*interior);
+            for (auto& [key, cell] : interior->mAdditionalCells)
+                interior->mLoadCollision(cell);
+        }
+        if (interior->mGeometry.empty() && (!interior->mPlacements.empty() || !interior->mDoor.isSet()))
+            throw std::runtime_error("No solid collision geometry in the selected interior");
+        for (const auto& [key, cell] : interior->mAdditionalCells)
+            if (cell.mGeometry.empty())
+                throw std::runtime_error("No solid collision geometry in " + cell.mCellName);
+        const DoorState door{ interior->mDoor.isSet() ? interior->mDoor.toUint32() : 0 };
+        if (progress)
+            progress({ LoadStage::World });
+        Network::WorldSession world(manifest.mFingerprint, door, {}, std::move(manifest.mScripts),
+            saveFingerprint, std::move(interior));
+        world.setExteriorRadius(config.mExteriorRadius);
+        return world;
     }
 }

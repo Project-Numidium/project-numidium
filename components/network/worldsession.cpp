@@ -1,164 +1,1098 @@
 #include "worldsession.hpp"
-
-#include <components/misc/utf8stream.hpp>
+#include <components/luav2/bundle.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <components/esm3/loadland.hpp>
+#include <components/debug/debuglog.hpp>
+#include <components/esmloader/interiordoor.hpp>
+#include <components/luav2/activation.hpp>
+#include <components/luav2/movement.hpp>
+#include <components/misc/strings/algorithm.hpp>
 #include <limits>
-#include <set>
-#include <stdexcept>
+#include <numbers>
 #include <utility>
 
 namespace Network
 {
-    namespace
-    {
-        constexpr std::int32_t positionLimit = 1000000;
-        constexpr std::int32_t straightStep = 32;
-        constexpr std::int32_t diagonalStep = 22;
-
-        std::int32_t moveAxis(std::int32_t position, MoveAxis axis, std::int32_t step)
-        {
-            if (axis == MoveAxis::Negative)
-                return std::max(position - step, -positionLimit);
-            if (axis == MoveAxis::Positive)
-                return std::min(position + step, positionLimit);
-            return position;
-        }
-    }
-
-    bool validCharacterName(std::string_view name)
-    {
-        if (name.empty() || name.size() > maxCharacterNameBytes || name.front() == ' ' || name.back() == ' ')
-            return false;
-
-        Utf8Stream stream(name);
-        while (!stream.eof())
-        {
-            const auto start = stream.current();
-            const auto ch = stream.consume();
-            if (ch < 32 || (ch >= 127 && ch <= 159) || (ch >= 0xd800 && ch <= 0xdfff) || ch > 0x10ffff)
-                return false;
-            // Utf8Stream also decodes overlong sequences. Require the canonical encoding.
-            const auto width = ch < 0x80 ? 1 : ch < 0x800 ? 2 : ch < 0x10000 ? 3 : 4;
-            if (stream.current() - start != width)
-                return false;
-        }
-        return true;
-    }
-
     WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity,
-        std::shared_ptr<const Scripting::Bundle> scripts)
+        std::shared_ptr<const LuaV2::Bundle> scripts)
         : WorldSession(fingerprint, DoorState{ doorId }, std::move(identity), std::move(scripts))
     {
     }
 
     WorldSession::WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
-        std::shared_ptr<const Scripting::Bundle> scripts)
-        : mIdentity(std::move(identity))
+        std::shared_ptr<const LuaV2::Bundle> scripts, std::optional<ContentFingerprint> saveFingerprint,
+        std::shared_ptr<const EsmLoader::Interior> interior)
+        : PlayerRoster(std::move(identity))
         , mScripts(std::move(scripts))
+        , mInterior(std::move(interior))
         , mFingerprint(fingerprint)
+        , mSaveFingerprint(saveFingerprint.value_or(fingerprint))
         , mDoor(door)
     {
-        std::set<CharacterId> characters;
-        for (const auto& [account, roster] : mIdentity.mCharacters)
+        if (mInterior)
         {
-            if (roster.empty() || roster.size() > maxCharacters)
-                throw std::invalid_argument("Invalid multiplayer character count");
-
-            std::set<std::string> names;
-            for (const auto& character : roster)
-            {
-                if (!characters.insert(character.mId).second || !validCharacterName(character.mName)
-                    || !names.insert(character.mName).second)
-                    throw std::invalid_argument("Invalid multiplayer character roster");
-            }
+            const auto setting = mInterior->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
+            if (setting != mInterior->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
+                mActivationDistance = setting->second.mValue.getInteger();
         }
-        for (const auto& [id, position] : mIdentity.mPositions)
-            if (!characters.contains(id) || position.mX < -positionLimit || position.mX > positionLimit
-                || position.mY < -positionLimit || position.mY > positionLimit)
-                throw std::invalid_argument("Invalid multiplayer character position");
     }
 
-    bool WorldSession::activate(DoorActivation request)
+    void WorldSession::startObjects()
     {
-        if (request.mId != mDoor.mId || request.mExpectedRevision != mDoor.mRevision
-            || mDoor.mRevision == std::numeric_limits<std::uint32_t>::max())
+        using LuaV2::Kind;
+        // WorldSession can be copied before hosting. Each live server needs its own graph.
+        mObjects = std::make_shared<LuaV2::World>();
+        if (mScripts)
+            mObjects->mRecords = mScripts->mRecords;
+        if (mInterior)
+            mObjects->mResponses
+                = [interior = mInterior](const auto&, const auto& target, auto) { return interior->responses(target); };
+        mObjects->put({ .mId = "simulation", .mName = "Simulation" });
+        const std::string cellName = mInterior ? mInterior->mCellName : "Interior";
+        mCell = "cell:" + cellName;
+        mScenes.clear();
+        mMovingBodies.clear();
+        mMotionTime = 0;
+        mDisabledBodies.clear();
+        mLoaded.clear();
+        mPinned.clear();
+        mLiveCells.clear();
+        mDormant.clear();
+        mPortals.clear();
+        mChangedPositions.clear();
+        mHasPhysics = mInterior && !mInterior->mGeometry.empty();
+        if (mInterior)
+        {
+            registerCell(mCell, *mInterior);
+            for (const auto& [id, region] : mInterior->mAdditionalCells)
+                registerCell("cell:" + region.mCellName, region);
+            if (mHasPhysics)
+                mObjects->mCast = mObjects->mCellCasts.at(mCell);
+
+            mObjects->mHasCell = [this](std::string_view name) { return mInterior->resolveCell(name).has_value(); };
+            mObjects->mPinCell = [this](std::string_view name, bool pinned) {
+                const auto resolved = mInterior->resolveCell(name);
+                if (!resolved)
+                    return false;
+                const auto id = "cell:" + *resolved;
+                if (!pinned)
+                    return mPinned.erase(id) != 0;
+                if (!loadRegion(id))
+                    return false;
+                mPinned.insert(id);
+                return true;
+            };
+        }
+        else
+            mObjects->put({ .mId = mCell, .mKind = Kind::Cell, .mName = cellName });
+        mObjects->mUpdateRegions = [this] { updateRegions(); };
+        mObjects->mReplication.mInRegion = [this](const LuaV2::ObjectState& actor, std::string_view cell) {
+            return actor.mParent == cell || replicationRegion(actor.mParent).contains(std::string(cell));
+        };
+        mObjects->mDisabledChanged = [this](const LuaV2::ObjectState& state) {
+            const auto id = state.mNetworkId;
+            if (id == 0 || state.mId != std::to_string(id))
+                return;
+            const auto flag = state.mAttributes.find("Disabled");
+            const bool disabled = flag != state.mAttributes.end() && flag->second == LuaV2::Value(true);
+            if (disabled)
+                mDisabledBodies.insert(id);
+            else
+                mDisabledBodies.erase(id);
+
+            // Adjacent exterior scenes share placements along their seams.
+            for (const auto& [cell, scene] : mScenes)
+                scene->setEnabled(id, !disabled);
+        };
+        mObjects->mNavigation = [this](std::string_view cell, std::uint32_t actor)
+            -> std::shared_ptr<const Navigation::Navigator> {
+            const std::string id(cell);
+            if (!loadRegion(id))
+                return {};
+            const auto* region = readRegion(id);
+            if (const auto it = region->mActorShapes.find(actor); it != region->mActorShapes.end())
+                return mScenes.at(id)->navigation(it->second);
+            return mScenes.at(id)->navigation();
+        };
+        static const LuaV2::InventoryCatalog empty;
+        mInventory = std::make_shared<LuaV2::InventorySystem>(
+            *mObjects, mInterior ? mInterior->mInventory : empty, static_cast<float>(mActivationDistance));
+        if (mHasPhysics)
+        {
+            mInventory->mInReach = [this](const auto& actor, const auto& target, const auto& focus) {
+                return inReach(actor, target, focus);
+            };
+            mInventory->mCellLineOfSight
+                = [this](const LuaV2::ObjectState& actor, LuaV2::Point a, LuaV2::Point b, std::uint32_t target) {
+                      return loadRegion(actor.mParent) && mScenes.at(actor.mParent)->hasLineOfSight(
+                          a, b, target, mObjects->collisionFilter(mObjects->find(actor.mId)));
+                  };
+        }
+        mInventory->mReadItem = [this](const auto& actor, const LuaV2::InventoryRequest& request) {
+            const auto id = actor->mState.mNetworkId;
+            const auto player = mObjects->find("player:" + std::to_string(id));
+            const auto active = mPlayers.find(id);
+            if (!player || active == mPlayers.end() || player->mState.mInteraction)
+                return false;
+
+            auto state = player->mState;
+            auto& page = state.mInteraction.emplace();
+            page.mTarget = request.mTarget;
+            page.mRevision = ++mNextPage;
+            if (request.mAction == LuaV2::InventoryAction::Pickup)
+                page.mOptions.emplace_back("Take");
+            active->second.mReading = request;
+            mObjects->put(std::move(state));
+            return true;
+        };
+        mInventory->mUseTool = [this](const auto& actor, const auto& item) {
+            const auto player = mObjects->find("player:" + std::to_string(actor->mState.mNetworkId));
+            if (!player || player->mState.mInteraction || !canInteract(actor, item))
+                return false;
+            interact(player, item, -1);
+            return player->mState.mInteraction.has_value();
+        };
+        mObjects->mInventorySystem = mInventory.get();
+        mObjects->mMarkerContainer = [this](const auto& actor, std::string_view marker, std::string_view record,
+                                         bool relocate) -> LuaV2::ObjectPtr {
+            if (!mInterior)
+                return {};
+            const auto destination = mInterior->closestMarker(
+                actor->mState.mParent.substr(5), actor->mState.mPosition, marker);
+            if (!destination)
+                return {};
+            const auto cell = "cell:" + destination->mCell;
+            if (!loadCellObjects(cell))
+                return {};
+            const auto recordId = "record:" + std::string(record);
+            for (const auto& [key, node] : mObjects->objects())
+            {
+                if (node->mState.mParent != cell || node->mState.mKind != LuaV2::Kind::Container
+                    || node->mState.mRecord != recordId)
+                    continue;
+                if (relocate && (!mObjects->mTravel || !mObjects->mTravel(actor, *destination)))
+                    throw std::runtime_error("Could not travel to marker in " + cell);
+                return node;
+            }
+            return {};
+        };
+        mObjects->mActorAttributeChanged = [this](const std::string& id, std::string_view name) {
+            if (name == "Strength" || name == "Feather" || name == "Burden")
+                mInventory->updateLoad(id);
+        };
+        mObjects->mExecuteInventory = [this](std::string_view actor, const LuaV2::InventoryRequest& input,
+                                          bool privileged) { return mInventory->execute(actor, input, privileged); };
+        // Worlds without a content index can supply a stand-alone door.
+        if (mDoor.mId && !mObjects->find(std::to_string(mDoor.mId)))
+        {
+            const auto position = mInterior ? mInterior->mDoorPosition : ESM::Position{};
+            mObjects->put({ .mId = std::to_string(mDoor.mId),
+                .mKind = Kind::Door,
+                .mName = "Door",
+                .mParent = mCell,
+                .mPosition = { position.pos[0], position.pos[1], position.pos[2] },
+                .mOpen = mDoor.mOpen,
+                .mRevision = mDoor.mRevision,
+                .mNetworkId = mDoor.mId,
+                .mAttributes = { { "PrimaryDoor", true } } });
+        }
+        mObjects->setDoorWriter([this](const LuaV2::ObjectState& object, bool open) {
+            if (object.mAttributes.contains("Teleport") || object.mRevision == std::numeric_limits<std::uint32_t>::max())
+                throw std::runtime_error("Unavailable door");
+            setDoorOpen(object, open);
+        });
+    }
+
+    void WorldSession::setExteriorRadius(unsigned radius)
+    {
+        if (radius > 4)
+            throw std::invalid_argument("Exterior radius must be between 0 and 4");
+        mExteriorRadius = static_cast<int>(radius);
+    }
+
+    void WorldSession::registerCell(const std::string& id, const EsmLoader::InteriorCell& cell)
+    {
+        mLiveCells.insert(id);
+        const auto node = mObjects->put({ .mId = id, .mKind = LuaV2::Kind::Cell, .mName = cell.mCellName });
+        node->mState.mAttributes = cell.mEnvironment;
+        if (cell.mWaterLevel)
+            mObjects->setAttribute(node, "WaterLevel", static_cast<double>(*cell.mWaterLevel), true);
+        mPortals.insert(cell.mPortals.begin(), cell.mPortals.end());
+        for (const auto& [key, record] : cell.mDoorRecords)
+            if (!mObjects->find(key))
+                mObjects->put(record);
+        for (const auto& [key, door] : cell.mDoors)
+        {
+            auto placed = mObjects->put(door);
+            if (key == mDoor.mId)
+            {
+                placed->mState.mOpen = mDoor.mOpen;
+                placed->mState.mRevision = mDoor.mRevision;
+                placed->mState.mAttributes["PrimaryDoor"] = true;
+            }
+        }
+        if (mHasPhysics)
+        {
+            // Cell.Physics handles remain valid across eviction of the Bullet scene.
+            mObjects->mCellCasts[id] = [this, id](const Physics::Query& query) -> std::optional<Physics::Hit> {
+                if (!loadRegion(id))
+                    return {};
+                return mScenes.at(id)->cast(query);
+            };
+        }
+    }
+
+    const EsmLoader::InteriorCell* WorldSession::readRegion(const std::string& id)
+    {
+        if (!mInterior || !id.starts_with("cell:"))
+            return nullptr;
+        if (id == mCell)
+            return mInterior.get();
+        if (const auto cached = mLoaded.find(id); cached != mLoaded.end())
+            return cached->second.get();
+
+        const auto name = id.substr(5);
+        const auto key = name.starts_with("Esm3ExteriorCell:") ? ESM::RefId::deserializeText(name)
+                                                              : ESM::RefId::stringRefId(name);
+        if (const auto it = mInterior->mAdditionalCells.find(key); it != mInterior->mAdditionalCells.end())
+            return &it->second;
+        if (!mInterior->mIndex || !mInterior->resolveCell(name))
+            return nullptr;
+
+        auto cell = std::make_shared<EsmLoader::InteriorCell>(mInterior->readCell(name));
+        return mLoaded.emplace(id, std::move(cell)).first->second.get();
+    }
+
+    bool WorldSession::loadCellObjects(const std::string& id)
+    {
+        if (auto snapshot = mDormant.extract(id))
+        {
+            for (const auto& old : snapshot.mapped())
+            {
+                const auto node = mObjects->put(old->mState);
+                node->mPrivate = old->mPrivate;
+                node->mMechanics = old->mMechanics;
+            }
+            mLiveCells.insert(id);
+            return true;
+        }
+        if (const auto node = mObjects->find(id))
+            return node->mState.mKind == LuaV2::Kind::Cell;
+        const auto* cell = readRegion(id);
+        if (!cell)
             return false;
-        mDoor.mOpen = !mDoor.mOpen;
-        ++mDoor.mRevision;
+
+        registerCell(id, *cell);
+        for (const auto& object : cell->mObjects)
+            mInventory->place(object);
+        mObjects->mSimulationDirty = true;
+        mObjects->mInventoryDirty = true;
         return true;
     }
 
-    const CharacterList& WorldSession::characters(AccountId account) const
+    void WorldSession::suspendCell(const std::string& id)
     {
-        static const CharacterList empty;
-        const auto it = mIdentity.mCharacters.find(account);
-        return it == mIdentity.mCharacters.end() ? empty : it->second;
+        // Preserve the cell handle itself, including weather and Cell.Physics.
+        auto& snapshot = mDormant[id];
+        for (const auto& [key, node] : mObjects->objects())
+        {
+            const auto& state = node->mState;
+            if (state.mKind == LuaV2::Kind::Actor || (state.mKind == LuaV2::Kind::Door && state.mNetworkId == mDoor.mId))
+                continue;
+
+            auto parent = mObjects->find(state.mParent);
+            if (parent && parent->mState.mKind == LuaV2::Kind::Inventory)
+                parent = mObjects->find(parent->mState.mParent);
+            if (!parent || parent->mState.mKind == LuaV2::Kind::Actor)
+                continue;
+            if (state.mParent == id || parent->mState.mParent == id)
+                snapshot.push_back(node);
+        }
+        for (const auto& node : snapshot)
+        {
+            auto& state = node->mState;
+            // Dormant and saved doors retain their destination, not a running clock.
+            if (const auto it = mMovingBodies.find(state.mId); it != mMovingBodies.end())
+            {
+                for (const auto& [cell, scene] : mScenes)
+                    scene->setTransform(state.mNetworkId, state.mOpen ? it->second.mOpen : it->second.mClosed);
+                state.mMotion.reset();
+                mMovingBodies.erase(it);
+            }
+            mObjects->remove(state.mId);
+        }
     }
 
-    bool WorldSession::hasPlayer(AccountId account) const
+    std::set<std::string> WorldSession::neighbors(const std::string& id, int radius) const
     {
-        return std::ranges::any_of(mPlayers, [&](const auto& entry) { return entry.second.mAccount == account; });
+        std::set<std::string> result{ id };
+        if (!mInterior || !mInterior->mIndex || !id.starts_with("cell:Esm3ExteriorCell:"))
+            return result;
+
+        const auto key = ESM::RefId::deserializeText(id.substr(5));
+        const auto* grid = key.getIf<ESM::ESM3ExteriorCellRefId>();
+        if (!grid)
+            return result;
+        for (int x = -radius; x <= radius; ++x)
+            for (int y = -radius; y <= radius; ++y)
+            {
+                const auto column = std::int64_t(grid->getX()) + x;
+                const auto row = std::int64_t(grid->getY()) + y;
+                if (std::in_range<int>(column) && std::in_range<int>(row))
+                    result.insert("cell:" + ESM::RefId::esm3ExteriorCell(int(column), int(row)).serializeText());
+            }
+        return result;
     }
 
-    const ActivePlayer* WorldSession::createCharacter(AccountId account, std::string_view name)
+    const EsmLoader::InteriorCell* WorldSession::loadGeometry(const std::string& id)
     {
-        const auto& existing = characters(account);
-        if (hasPlayer(account) || existing.size() >= maxCharacters || !validCharacterName(name)
-            || std::ranges::find(existing, name, &Character::mName) != existing.end())
-            return nullptr;
-
-        const auto id = CharacterId::generate();
-        auto& roster = mIdentity.mCharacters[account];
-        roster.insert(roster.begin(), Character{ id, std::string(name) });
-        return spawn(account, id);
+        const auto* cell = readRegion(id);
+        if (cell && cell->mGeometry.empty() && mLoaded.contains(id) && mInterior->mLoadCollision)
+            mInterior->mLoadCollision(*mLoaded.at(id));
+        return cell;
     }
 
-    const ActivePlayer* WorldSession::selectCharacter(AccountId account, CharacterId character)
+    bool WorldSession::loadRegion(const std::string& id)
     {
-        const auto it = mIdentity.mCharacters.find(account);
-        if (it == mIdentity.mCharacters.end() || hasPlayer(account))
-            return nullptr;
+        if (mScenes.contains(id))
+            return true;
+        if (!mHasPhysics)
+            return false;
+        try
+        {
+            const auto* cell = loadGeometry(id);
+            if (!cell || cell->mGeometry.empty() || !loadCellObjects(id))
+                return false;
 
-        auto& roster = it->second;
-        const auto selected = std::ranges::find(roster, character, &Character::mId);
-        if (selected == roster.end())
-            return nullptr;
+            // Character sweeps can straddle a seam before the player's center crosses it.
+            Physics::Geometry geometry;
+            std::vector<std::shared_ptr<const ESM::Pathgrid>> grids;
+            unsigned terrain = 0xfff00000;
+            for (const auto& neighbor : neighbors(id, 1))
+            {
+                const auto* region = loadGeometry(neighbor);
+                if (!region)
+                    continue;
+                if (neighbor != id && region->mPathgrid)
+                    grids.push_back(region->mPathgrid);
+                // A neighboring cell can contribute collision before its objects become active.
+                std::set<std::uint32_t> openDoors;
+                if (const auto dormant = mDormant.find(neighbor); dormant != mDormant.end())
+                {
+                    for (const auto& object : dormant->second)
+                        if (object->mState.mOpen)
+                            openDoors.insert(object->mState.mNetworkId);
+                }
+                for (const auto& body : region->mGeometry)
+                {
+                    geometry.push_back(body);
+                    if (const auto pose = region->mOpenDoors.find(body.mId); pose != region->mOpenDoors.end())
+                    {
+                        const auto door = mObjects->find(std::to_string(body.mId));
+                        if (door && door->mState.mMotion)
+                            geometry.back().mTransform = Physics::interpolate(
+                                body.mTransform, pose->second, door->mState.mMotion->sample(mMotionTime));
+                        else if (door ? door->mState.mOpen : openDoors.contains(body.mId))
+                            geometry.back().mTransform = pose->second;
+                    }
+                    if (body.mId == 0)
+                        geometry.back().mId = terrain++;
+                }
+            }
 
-        std::rotate(roster.begin(), selected, selected + 1);
-        return spawn(account, character);
+            auto scene = std::make_shared<Physics::Scene>(
+                geometry, cell->mPathgrid, std::move(grids), mInterior->mLoadInteractionMesh);
+            for (const auto& body : geometry)
+                if (mDisabledBodies.contains(body.mId))
+                    scene->setEnabled(body.mId, false);
+            mScenes.emplace(id, std::move(scene));
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            Log(Debug::Error) << "Failed to stream " << id << ": " << e.what();
+            return false;
+        }
     }
 
-    const ActivePlayer* WorldSession::spawn(AccountId account, CharacterId character)
+    void WorldSession::updateRegions()
     {
-        if (mNextActor == 0)
-            throw std::runtime_error("Session actor IDs exhausted");
+        auto centers = mPinned;
+        for (const auto& [id, player] : mPlayers)
+        {
+            const auto& cell = mIdentity.mPositions.at(player.mCharacter).mCell;
+            if (!cell.empty())
+                centers.insert(cell);
+        }
 
-        const auto id = mNextActor++;
-        const auto position = mIdentity.mPositions[character];
-        const ActivePlayer player{ account, character, ActorState{ id, position.mX, position.mY } };
-        return &mPlayers.emplace(id, player).first->second;
+        auto& active = mObjects->mActiveCells;
+        active.clear();
+        std::set<std::string> resident;
+        for (const auto& center : centers)
+        {
+            for (const auto& id : neighbors(center, std::max(1, mExteriorRadius)))
+                resident.insert(id);
+            for (const auto& id : replicationRegion(center))
+                if (loadCellObjects(id))
+                    active.insert(id);
+        }
+
+        if (mObjects->mPlaceActors)
+            mObjects->mPlaceActors();
+
+        // Followers transfer during the next simulation step, after active cells are updated.
+        if (mInterior && mInterior->mIndex)
+        {
+            std::erase_if(mLiveCells, [&](const auto& id) {
+                if (active.contains(id) || std::ranges::any_of(mObjects->mCrossings, [&](const auto& crossing) {
+                        return crossing.mOrigin && crossing.mOrigin->mState.mId == id;
+                    }))
+                    return false;
+                suspendCell(id);
+                return true;
+            });
+        }
+        std::erase_if(mScenes, [&](const auto& entry) { return !active.contains(entry.first); });
+        std::erase_if(mLoaded, [&](const auto& entry) { return !resident.contains(entry.first); });
     }
 
-    void WorldSession::removePlayer(ActorId id)
+    void WorldSession::prepareSpawn(const LuaV2::MovementService& rules)
     {
-        mPlayers.erase(id);
+        mPlayerBounds = rules.playerBounds();
+        if (!mHasPhysics)
+            return;
+        mObjects->mTravel
+            = [this, &rules](const auto& actor, const auto& destination) { return travel(actor, destination, rules); };
+        const auto& entry = mInterior->mEntry ? *mInterior->mEntry : mInterior->mDoorPosition;
+        const auto findSpawn = [&]() -> LuaV2::Point {
+            if (!mInterior->mLand)
+                return rules.spawn({ entry.pos[0], entry.pos[1], entry.pos[2] }, mCell);
+
+            // A cell center may be inside a building, cliff or tree. Search dry land first.
+            constexpr int side = ESM::Land::LAND_SIZE;
+            constexpr int spacing = ESM::Land::REAL_SIZE / (side - 1);
+            for (bool allowWater : { false, true })
+                for (int radius = 0; radius <= 28; radius += 4)
+                    for (int y = -radius; y <= radius; y += 4)
+                        for (int x = -radius; x <= radius; x += 4)
+                        {
+                            if (std::max(std::abs(x), std::abs(y)) != radius)
+                                continue;
+                            const auto index = (side / 2 + y) * side + side / 2 + x;
+                            const float z = mInterior->mLand->mHeights[index];
+                            if ((z < 0) != allowWater)
+                                continue;
+                            try
+                            {
+                                return rules.spawn(
+                                    { entry.pos[0] + x * spacing, entry.pos[1] + y * spacing, z + 48 }, mCell);
+                            }
+                            catch (const std::runtime_error&)
+                            {
+                                // There is no clear standing position near this sample.
+                            }
+                        }
+            throw std::runtime_error("No clear spawn in exterior " + mCell);
+        };
+        const auto spawn = findSpawn();
+        const auto coordinate = [](float value) {
+            if (!(std::abs(value) <= positionLimit))
+                throw std::runtime_error("Invalid spawn position");
+            return static_cast<std::int32_t>(value);
+        };
+        mSpawn = { coordinate(spawn.mX), coordinate(spawn.mY), coordinate(spawn.mZ), mCell };
     }
 
-    std::optional<ActorState> WorldSession::movePlayer(ActorId id, MovementIntent intent)
+    void WorldSession::setDoorOpen(const LuaV2::ObjectState& door, bool open, std::string actor)
+    {
+        const auto id = door.mNetworkId;
+        auto [it, inserted] = mMovingBodies.try_emplace(door.mId);
+        if (inserted && mHasPhysics)
+        {
+            const auto* cell = loadGeometry(door.mParent);
+            if (cell && cell->mOpenDoors.contains(id))
+            {
+                const auto body = std::ranges::find(cell->mGeometry, id, &Physics::Body::mId);
+                if (body != cell->mGeometry.end())
+                    it->second = { body->mTransform, cell->mOpenDoors.at(id) };
+            }
+        }
+
+        auto state = door;
+        const float from = door.mMotion ? door.mMotion->sample(mMotionTime) : (door.mOpen ? 1.f : 0.f);
+        state.mMotion = Physics::KinematicMotion{ from, open ? 1.f : 0.f, mObjects->mDoorSwingSeconds, mMotionTime };
+        state.mOpen = open;
+        ++state.mRevision;
+        if (id == mDoor.mId)
+            mDoor = { id, state.mRevision, open };
+        mObjects->put(std::move(state));
+        mObjects->mSimulationDirty = true;
+        mObjects->activated(door, std::move(actor), open ? "Open" : "Close", door.mPosition);
+    }
+
+    void WorldSession::stepKinematics(double seconds)
+    {
+        if (seconds <= 0 || mMovingBodies.empty())
+            return;
+
+        const double previous = mMotionTime;
+        mMotionTime += seconds;
+        std::vector<LuaV2::ObjectPtr> actors;
+        for (const auto& [id, node] : mObjects->objects())
+            if (LuaV2::isSolidActor(node->mState))
+                actors.push_back(node);
+
+        std::erase_if(mMovingBodies, [&](const auto& entry) {
+            const auto object = mObjects->find(entry.first);
+            if (!object || !object->mState.mMotion)
+                return true;
+
+            auto& state = object->mState;
+            auto& motion = *state.mMotion;
+            const auto& body = entry.second;
+            const auto scene = mScenes.find(state.mParent);
+            const auto blocked = [&](const Physics::Transform& pose) {
+                if (scene == mScenes.end())
+                    return false;
+                for (const auto& actor : actors)
+                {
+                    const auto& other = actor->mState;
+                    if (LuaV2::sharesSpace(state.mParent, other.mParent)
+                        && scene->second->overlaps(state.mNetworkId, pose, { other.mPosition, other.mBounds })
+                        && mObjects->mReplication.interacts(actor, object))
+                        return true;
+                }
+                return false;
+            };
+
+            // Retry a blocked track from rest. Never catch up through the obstruction.
+            auto trial = motion;
+            if (trial.mPaused)
+            {
+                trial.mStart = previous;
+                trial.mPaused = false;
+            }
+            const float from = trial.sample(previous);
+            const float to = trial.sample(mMotionTime);
+            const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(to - from) * 40)));
+            float progress = from;
+            for (int i = 1; i <= steps; ++i)
+            {
+                const float next = std::lerp(from, to, static_cast<float>(i) / steps);
+                if (blocked(Physics::interpolate(body.mClosed, body.mOpen, next)))
+                    break;
+                progress = next;
+            }
+
+            const bool settled = progress == trial.mTo;
+            if (progress != from || settled)
+            {
+                const auto pose = Physics::interpolate(body.mClosed, body.mOpen, progress);
+                for (const auto& [cell, physics] : mScenes)
+                    physics->setTransform(state.mNetworkId, pose, settled);
+            }
+
+            // Replicate transitions only. Normal ticks change Bullet, not the object baseline.
+            if (settled)
+            {
+                state.mMotion.reset();
+                mObjects->refresh(state.mId);
+            }
+            else if (progress != to)
+            {
+                if (!motion.mPaused || progress != from)
+                {
+                    motion = { progress, trial.mTo, trial.mSecondsPerUnit, mMotionTime, true };
+                    mObjects->refresh(state.mId);
+                }
+            }
+            else if (motion.mPaused)
+            {
+                motion = trial;
+                mObjects->refresh(state.mId);
+            }
+            return settled;
+        });
+    }
+
+    void WorldSession::addPlayer(const ActivePlayer& player, bool initializeInventory)
+    {
+        const auto& roster = characters(player.mAccount);
+        const auto& name = std::ranges::find(roster, player.mCharacter, &Character::mId)->mName;
+        const auto id = std::to_string(player.mActor.mId);
+        auto& location = mIdentity.mPositions.at(player.mCharacter).mCell;
+        if (location.empty())
+            location = mCell;
+        if (mHasPhysics && !loadRegion(location))
+            throw std::runtime_error("Could not load player location " + location);
+        updateActor(player.mActor, name);
+        if (mInterior)
+        {
+            const auto actor = mObjects->find("actor:" + id);
+            for (const auto& [key, value] : mInterior->mPlayerAttributes)
+                mObjects->setAttribute(actor, key, value, true);
+        }
+        mInventory->addActor("actor:" + id, "record:player", initializeInventory);
+        mObjects->addPlayer("player:" + id, player.mCharacter.toString(), "actor:" + id, name);
+    }
+
+    bool WorldSession::travel(
+        const LuaV2::ObjectPtr& actor, const LuaV2::Destination& destination, const LuaV2::MovementService& rules)
+    {
+        const auto it = mPlayers.find(actor->mState.mNetworkId);
+        if (!mInterior || it == mPlayers.end() || !std::isfinite(destination.mYaw))
+            return false;
+        const auto name = mInterior->resolveCell(destination.mCell);
+        if (!name || !loadRegion("cell:" + *name))
+            return false;
+        const auto scene = mScenes.find("cell:" + *name);
+
+        LuaV2::Point spawn;
+        try
+        {
+            spawn = rules.spawn(destination.mPosition, scene->first, destination.mTryAnchor, actor->mState.mId);
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+        for (float v : { spawn.mX, spawn.mY, spawn.mZ })
+            if (!(std::abs(v) <= positionLimit))
+                return false;
+
+        auto& player = it->second;
+        auto& state = player.mActor;
+        state.mX = static_cast<int>(std::round(spawn.mX));
+        state.mY = static_cast<int>(std::round(spawn.mY));
+        state.mZ = static_cast<int>(std::round(spawn.mZ));
+        ++state.mTravelSequence;
+        // Content can use a full turn. The client echoes this heading in its first
+        // movement packet after travel, where yaw must be in [-pi, pi].
+        state.mYaw = std::remainder(destination.mYaw, 2 * std::numbers::pi_v<float>);
+        state.mPitch = 0;
+        state.mInertia = {};
+        state.mGrounded = true;
+        player.mRemainder = {};
+        if (actor->mState.mParent != scene->first)
+            mObjects->mCrossings.push_back({ actor, mObjects->find(actor->mState.mParent), actor->mState.mPosition });
+        mIdentity.mPositions.at(player.mCharacter) = { state.mX, state.mY, state.mZ, scene->first };
+        updateActor(state, actor->mState.mName);
+        mChangedPositions.insert(player.mCharacter);
+        mInventory->checkAccess();
+        return true;
+    }
+
+    void WorldSession::updateActor(const ActorState& actor, std::string name)
+    {
+        // Saved coordinates remain integral. A correction must start at the same sub-unit
+        // position the server will use for its next collision test.
+        const auto& remainder = mPlayers.at(actor.mId).mRemainder;
+        const auto position = mHasPhysics ? Physics::Point{ static_cast<float>(actor.mX + remainder.mX),
+            static_cast<float>(actor.mY + remainder.mY), static_cast<float>(actor.mZ + remainder.mZ) }
+                                     : Physics::Point{ static_cast<float>(actor.mX), static_cast<float>(actor.mY),
+                                           static_cast<float>(actor.mZ) };
+        const auto* records = mInterior ? &mInterior->mInventory.mRecords : nullptr;
+        const auto* player = records && records->contains("record:player") ? &records->at("record:player") : nullptr;
+        const auto previous = mObjects->find("actor:" + std::to_string(actor.mId));
+        mObjects->put({ .mId = "actor:" + std::to_string(actor.mId),
+            .mKind = LuaV2::Kind::Actor,
+            .mName = std::move(name),
+            .mParent = mIdentity.mPositions.at(mPlayers.at(actor.mId).mCharacter).mCell,
+            .mRecord = player ? player->mRecord : std::string{},
+            .mPosition = position,
+            .mRotation = { actor.mPitch, 0, actor.mYaw },
+            .mRevision = actor.mMovementSequence,
+            .mNetworkId = actor.mId,
+            .mTravelSequence = actor.mTravelSequence,
+            .mInertia = actor.mInertia,
+            .mGrounded = actor.mGrounded,
+            .mBounds = mPlayerBounds,
+            .mMorrowind = previous ? previous->mState.mMorrowind : player ? player->mMorrowind : std::nullopt });
+    }
+
+    LuaV2::ActivationDecision WorldSession::activate(
+        ActorId actor, const ActivationRequest& request, const LuaV2::ActivationService& rules,
+        const std::function<void()>& beforeTravel, LuaV2::ActivationFailure* failure)
+    {
+        using Failure = LuaV2::ActivationFailure;
+        if (failure)
+            *failure = Failure::None;
+        const auto reject = [&](Failure reason) {
+            if (failure)
+                *failure = reason;
+            return LuaV2::ActivationDecision::Reject;
+        };
+        const auto player = mPlayers.find(actor);
+        if (player == mPlayers.end())
+            return reject(Failure::Unavailable);
+        const auto sourceActor = mObjects->find("actor:" + std::to_string(actor));
+        if (sourceActor && sourceActor->mState.mAttributes.contains("PlayerControlsDisabled")
+            && sourceActor->mState.mAttributes.at("PlayerControlsDisabled") == LuaV2::Value(true))
+            return reject(Failure::Controls);
+        if (sourceActor && sourceActor->mState.mAttributes.contains("Dead")
+            && sourceActor->mState.mAttributes.at("Dead") == LuaV2::Value(true))
+            return reject(Failure::Controls);
+
+        const auto target = mObjects->find(std::to_string(request.mTarget));
+        const auto owner = mObjects->find("player:" + std::to_string(actor));
+        if (!owner || !sourceActor || !target || target->mState.mStack)
+            return reject(Failure::Unavailable);
+        if (target->mState.mRevision != request.mExpectedRevision)
+            return reject(Failure::Stale);
+        if (!canInteract(sourceActor, target, request.mFocus, failure))
+            return LuaV2::ActivationDecision::Reject;
+
+        if (!mObjects->allowsActivation(owner, target, "Activate"))
+            return reject(Failure::Interaction);
+
+        const auto& state = target->mState;
+        const auto actorId = sourceActor->mState.mId;
+        const auto position = state.mPosition;
+        // OnActivate consumes the request unless the attached script calls Activate.
+        if (mObjects->mScriptActivation && mObjects->mScriptActivation(owner, target))
+        {
+            mObjects->activated(state, actorId, "Handled", position);
+            return LuaV2::ActivationDecision::Handled;
+        }
+
+        std::string action;
+        const auto decision = rules.decide({ actorId, player->second.mCharacter.toString(), state.mId,
+            std::string(LuaV2::className(state.mKind)), "Player" }, &action);
+        if (decision == LuaV2::ActivationDecision::Reject)
+            return reject(Failure::Rules);
+        if (decision == LuaV2::ActivationDecision::Handled)
+            action = "Handled";
+        else if (action == "Open" || action == "Close")
+        {
+            if (state.mKind != LuaV2::Kind::Door || state.mAttributes.contains("Teleport")
+                || state.mRevision == std::numeric_limits<std::uint32_t>::max() || state.mOpen == (action == "Open"))
+                return reject(Failure::InvalidAction);
+            setDoorOpen(state, action == "Open", actorId);
+            return decision;
+        }
+        else if (action == "Travel")
+        {
+            const auto portal = mPortals.find(request.mTarget);
+            if (portal == mPortals.end() || !mObjects->mTravel)
+                return reject(Failure::Travel);
+
+            // Destination preparation can block the embedded server and its local client.
+            if (beforeTravel)
+                beforeTravel();
+            if (!mObjects->mTravel(sourceActor, portal->second))
+                return reject(Failure::Travel);
+        }
+        else if (action == "Interact" && mObjects->mInteract)
+        {
+            // A new conversation cannot replace an unanswered prompt.
+            if (owner->mState.mInteraction)
+                return reject(Failure::Busy);
+            interact(owner, target, -1);
+            if (!owner->mState.mInteraction)
+                return reject(Failure::Interaction);
+        }
+        else
+            return reject(Failure::InvalidAction);
+
+        mObjects->activated(state, actorId, std::move(action), position);
+        return decision;
+    }
+
+    bool WorldSession::inReach(const LuaV2::ObjectState& actor, const LuaV2::ObjectState& target,
+        const LuaV2::InteractionFocus& focus)
+    {
+        if (!LuaV2::sharesSpace(actor.mParent, target.mParent))
+            return false;
+
+        const auto& feet = actor.mPosition;
+        auto point = target.mPosition;
+        if (!mHasPhysics)
+            return std::hypot(feet.mX - point.mX, feet.mY - point.mY, feet.mZ - point.mZ) <= mActivationDistance;
+        if (!loadRegion(actor.mParent))
+            return false;
+
+        const auto& scene = *mScenes.at(actor.mParent);
+        const auto filter = mObjects->collisionFilter(mObjects->find(actor.mId));
+        const Physics::Point eyes{ feet.mX, feet.mY, feet.mZ + actor.mBounds.mHeight };
+        // The render eye and collision capsule differ slightly. Only grant the extra margin
+        // for a server-confirmed surface, never just because the client supplied coordinates.
+        constexpr float margin = 8.f;
+        if (LuaV2::isA(target.mKind, "Actor"))
+        {
+            // Actors have upright bounds instead of a static collision mesh.
+            point.mZ = std::clamp(eyes.mZ, point.mZ, point.mZ + target.mBounds.mHeight);
+            const float dx = eyes.mX - point.mX;
+            const float dy = eyes.mY - point.mY;
+            const float length = std::hypot(dx, dy);
+            if (length > 0)
+            {
+                const float scale = std::min(1.f, target.mBounds.mRadius / length);
+                point.mX += dx * scale;
+                point.mY += dy * scale;
+            }
+        }
+        else if (target.mNetworkId != 0)
+        {
+            if (const auto reachable = scene.canReachBody(eyes, target.mNetworkId, static_cast<float>(mActivationDistance), filter, focus.mHit, margin))
+                return *reachable;
+        }
+
+        // Loose items have no solid body. Bound the offset from their authoritative origin.
+        if (focus.mHit && target.mStack)
+        {
+            const auto& hit = *focus.mHit;
+            if (std::hypot(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ) <= 16.f
+                && std::hypot(eyes.mX - hit.mX, eyes.mY - hit.mY, eyes.mZ - hit.mZ) <= mActivationDistance + margin
+                && scene.hasInteractionLineOfSight(eyes, hit, target.mNetworkId, filter)
+                && scene.hasInteractionLineOfSight(hit, point, target.mNetworkId, filter))
+                return true;
+        }
+        return std::hypot(eyes.mX - point.mX, eyes.mY - point.mY, eyes.mZ - point.mZ) <= mActivationDistance
+            && scene.hasInteractionLineOfSight(eyes, point, target.mNetworkId, filter);
+    }
+
+    bool WorldSession::canInteract(const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& target,
+        const LuaV2::InteractionFocus& focus, LuaV2::ActivationFailure* failure)
+    {
+        const auto deny = [&](LuaV2::ActivationFailure reason) {
+            if (failure)
+                *failure = reason;
+            return false;
+        };
+        if (!mObjects->mReplication.interacts(actor, target)
+            || (!target->mState.mStack && target->mState.mKind != LuaV2::Kind::NPC
+                && target->mState.mKind != LuaV2::Kind::Creature && target->mState.mKind != LuaV2::Kind::Activator
+                && target->mState.mKind != LuaV2::Kind::Door))
+            return deny(LuaV2::ActivationFailure::Permission);
+        for (const auto& node : { actor, target })
+        {
+            for (const auto key : { "Dead", "Disabled", "InCombat", "KnockedDown" })
+            {
+                if (target->mState.mKind == LuaV2::Kind::Door && std::string_view(key) == "InCombat")
+                    continue;
+                const auto& attributes = node->mPrivate.contains(key) ? node->mPrivate : node->mState.mAttributes;
+                if (attributes.contains(key) && attributes.at(key) == LuaV2::Value(true))
+                    return deny(LuaV2::ActivationFailure::Permission);
+            }
+        }
+        if (target->mState.mStack)
+            return target->mState.mParent == "inventory:" + actor->mState.mId;
+        return inReach(actor->mState, target->mState, focus) || deny(LuaV2::ActivationFailure::Reach);
+    }
+
+    void WorldSession::interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, int choice)
+    {
+        auto state = player->mState;
+        state.mInteraction.reset();
+        const auto source = mObjects->find(state.mActor);
+        if (choice && mObjects->mInteract)
+        {
+            state.mInteraction = mObjects->mInteract(source, target, choice);
+            if (!target->mValid || !canInteract(source, target))
+                state.mInteraction.reset();
+            if (state.mInteraction)
+            {
+                state.mInteraction->mTarget = target->mState.mId;
+                state.mInteraction->mRevision = ++mNextPage;
+            }
+        }
+        if (source && target && LuaV2::isA(target->mState.mKind, "Actor"))
+        {
+            const auto& attributes = target->mState.mAttributes;
+            if (state.mInteraction)
+                mObjects->setAttribute(target, "ConversationTarget", source->mState.mId, true);
+            else if (attributes.contains("ConversationTarget")
+                && attributes.at("ConversationTarget") == LuaV2::Value(source->mState.mId))
+                mObjects->setAttribute(target, "ConversationTarget", std::nullopt, true);
+        }
+        mObjects->put(std::move(state));
+    }
+
+    void WorldSession::finishSpeech(ActorId id, std::uint32_t revision)
+    {
+        const auto player = mObjects->find("player:" + std::to_string(id));
+        if (!player || !player->mState.mSpeech || player->mState.mSpeech->mRevision != revision)
+            return;
+        auto state = player->mState;
+        state.mSpeech.reset();
+        mObjects->put(std::move(state));
+    }
+
+    void WorldSession::updateInteraction(ActorId id, std::optional<LuaV2::InteractionChoice> choice)
+    {
+        const auto player = mObjects->find("player:" + std::to_string(id));
+        if (!player)
+            return;
+        if (auto request = mObjects->mRequestedConversations.extract(player->mState.mActor))
+        {
+            const auto target = mObjects->find(request.mapped());
+            if (!player->mState.mInteraction && target && canInteract(mObjects->find(player->mState.mActor), target))
+            {
+                interact(player, target, -1);
+                return;
+            }
+        }
+        if (!player->mState.mInteraction)
+            return;
+        const auto& page = *player->mState.mInteraction;
+        const auto active = mPlayers.find(id);
+        if (active != mPlayers.end() && active->second.mReading)
+        {
+            auto& reading = active->second.mReading;
+            const auto target = mObjects->find(reading->mTarget);
+            const auto actor = mObjects->find(player->mState.mActor);
+            const bool fromWorld = reading->mAction == LuaV2::InventoryAction::Pickup;
+            const bool valid = target && actor && page.mTarget == reading->mTarget
+                && target->mState.mRevision == reading->mRevision && mObjects->mReplication.interacts(actor, target)
+                && (fromWorld ? LuaV2::sharesSpace(actor->mState.mParent, target->mState.mParent)
+                              : target->mState.mParent == "inventory:" + actor->mState.mId);
+            const bool responded = choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size();
+            if (valid && !responded)
+                return;
+
+            // Clear the reader first so OnPCAdd can open a new prompt immediately.
+            auto request = std::move(*reading);
+            reading.reset();
+            auto state = player->mState;
+            state.mInteraction.reset();
+            mObjects->put(std::move(state));
+            if (valid && fromWorld && choice && choice->mIndex == 1)
+                mInventory->takeAfterReading(actor->mState.mId, request);
+            return;
+        }
+        if (page.mTarget.starts_with("mwscript:"))
+        {
+            if (choice && mObjects->mScriptResponse && choice->mRevision == page.mRevision
+                && choice->mIndex <= page.mOptions.size())
+                mObjects->mScriptResponse(player, *choice);
+            return;
+        }
+        const auto target = mObjects->find(page.mTarget);
+        if (!canInteract(mObjects->find(player->mState.mActor), target))
+            interact(player, target, 0);
+        else if (choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size())
+            interact(player, target, choice->mIndex);
+    }
+
+    std::optional<ActorState> WorldSession::stepPlayer(
+        ActorId id, std::optional<MovementIntent> input, const LuaV2::MovementService& rules, double seconds)
     {
         const auto player = mPlayers.find(id);
         if (player == mPlayers.end())
             return {};
-        auto& actor = player->second.mActor;
-        if (intent.mSequence <= actor.mMovementSequence)
+        auto& active = player->second;
+        auto& actor = active.mActor;
+        if (input && input->mSequence <= actor.mMovementSequence)
+            input.reset();
+        // A rejected sample must still retire the corresponding predicted movement.
+        const auto received = input ? input->mSequence : actor.mMovementSequence;
+        const auto object = mObjects->find("actor:" + std::to_string(id));
+        if (object && object->mState.mAttributes.contains("Dead") && object->mState.mAttributes.at("Dead") == LuaV2::Value(true))
+            input.reset();
+        if (object && input)
+        {
+            const auto disabled = [&](std::string_view key) {
+                auto it = object->mState.mAttributes.find(key);
+                return it != object->mState.mAttributes.end() && it->second == LuaV2::Value(true);
+            };
+            auto& movement = input->mInput;
+            if (disabled("PlayerLookingDisabled"))
+            {
+                movement.mYaw = actor.mYaw;
+                movement.mPitch = actor.mPitch;
+            }
+            if (disabled("PlayerControlsDisabled"))
+            {
+                const auto yaw = movement.mYaw;
+                const auto pitch = movement.mPitch;
+                movement = { .mYaw = yaw, .mPitch = pitch, .mHasFacing = true };
+            }
+            else if (disabled("PlayerJumpingDisabled"))
+                input->mInput.mJump = false;
+        }
+        if (input && !rules.allows(active.mCharacter.toString(), input->mInput))
+            input.reset();
+        if (!input && !mHasPhysics && received == actor.mMovementSequence)
             return {};
-        const auto step
-            = intent.mX != MoveAxis::Neutral && intent.mY != MoveAxis::Neutral ? diagonalStep : straightStep;
-        actor.mX = moveAxis(actor.mX, intent.mX, step);
-        actor.mY = moveAxis(actor.mY, intent.mY, step);
-        actor.mMovementSequence = intent.mSequence;
-        mIdentity.mPositions.at(player->second.mCharacter) = { actor.mX, actor.mY };
+
+        auto& remainder = active.mRemainder;
+        const Physics::Point position{ static_cast<float>(actor.mX + remainder.mX),
+            static_cast<float>(actor.mY + remainder.mY), static_cast<float>(actor.mZ + remainder.mZ) };
+        const auto delta = rules.simulate(input ? input->mInput : LuaV2::Movement{}, seconds, position, actor.mInertia,
+            "actor:" + std::to_string(id));
+        if (!delta)
+            return {};
+
+        if (object && delta->mFatigue >= 0 && std::isfinite(delta->mFatigue))
+            mObjects->setAttribute(object, "Fatigue", static_cast<double>(delta->mFatigue), false);
+
+        // Publish the accepted pose, never a client-selected animation or a gameplay action.
+        if (input && object)
+        {
+            const auto& movement = input->mInput;
+            mObjects->setAttribute(object, "Running", movement.mRun && !movement.mSneak, true);
+            mObjects->setAttribute(object, "Sneaking", movement.mSneak, true);
+            const auto stance = movement.mStance == LuaV2::Stance::Weapon ? "Weapon"
+                : movement.mStance == LuaV2::Stance::Spell ? "Spell" : "Nothing";
+            mObjects->setAttribute(object, "Stance", std::string(stance), true);
+        }
+
+        const auto previous = actor;
+        actor.mInertia = delta->mInertia;
+        actor.mGrounded = mHasPhysics && delta->mGrounded;
+        actor.mMovementSequence = received;
+        const auto advance = [](std::int32_t& position, double distance, double& fraction) {
+            const double step = distance + fraction;
+            const int whole = static_cast<int>(step);
+            position = std::clamp(position + whole, -positionLimit, positionLimit);
+            const bool atEdge = (position == positionLimit && step > 0) || (position == -positionLimit && step < 0);
+            fraction = atEdge ? 0 : step - whole;
+        };
+        advance(actor.mX, delta->mX, remainder.mX);
+        advance(actor.mY, delta->mY, remainder.mY);
+        advance(actor.mZ, delta->mZ, remainder.mZ);
+        if (input)
+        {
+            actor.mYaw = input->mInput.mYaw;
+            actor.mPitch = input->mInput.mPitch;
+        }
+        if (actor == previous)
+            return {};
+        if (actor.mX != previous.mX || actor.mY != previous.mY || actor.mZ != previous.mZ)
+            mChangedPositions.insert(active.mCharacter);
+        auto& saved = mIdentity.mPositions.at(active.mCharacter);
+        if (saved.mCell.starts_with("cell:Esm3ExteriorCell:"))
+        {
+            constexpr double size = ESM::Land::REAL_SIZE;
+            const auto key = "cell:"
+                + ESM::RefId::esm3ExteriorCell(
+                    static_cast<int>(std::floor(actor.mX / size)), static_cast<int>(std::floor(actor.mY / size)))
+                      .serializeText();
+            if (key != saved.mCell)
+            {
+                if (loadRegion(key))
+                {
+                    if (const auto node = mObjects->find("actor:" + std::to_string(id)))
+                        mObjects->mCrossings.push_back({ node, mObjects->find(saved.mCell), node->mState.mPosition });
+                    saved.mCell = key;
+                }
+                else
+                {
+                    actor.mX = previous.mX;
+                    actor.mY = previous.mY;
+                    actor.mZ = previous.mZ;
+                    actor.mInertia = {};
+                    remainder = {};
+                }
+            }
+        }
+        saved.mX = actor.mX;
+        saved.mY = actor.mY;
+        saved.mZ = actor.mZ;
+        if (const auto node = mObjects->find("actor:" + std::to_string(id)))
+            updateActor(actor, node->mState.mName);
         return actor;
     }
 }
