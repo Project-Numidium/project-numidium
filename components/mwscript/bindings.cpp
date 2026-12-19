@@ -54,6 +54,31 @@ namespace MWScriptServer
             return 0;
         }
 
+        template<bool Write>
+        int accessObjectLocal(lua_State* lua)
+        {
+            auto& engine = runtime(lua);
+            const auto actor = LuaV2::checkObject(lua, 2, engine.mView);
+            const auto owner = LuaV2::checkObject(lua, 3, engine.mView);
+            const auto player = engine.mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            const auto name = lower(checkString(lua, 4));
+            std::optional<double> result;
+            if (player && player->mState.mActor == actor->mState.mId)
+            {
+                std::optional<double> value;
+                if constexpr (Write)
+                    value = checkNumber(lua, 5);
+                result = engine.objectLocal(player, owner, name, value);
+            }
+            if constexpr (Write)
+                lua_pushboolean(lua, result.has_value());
+            else if (result)
+                lua_pushnumber(lua, *result);
+            else
+                lua_pushnil(lua);
+            return 1;
+        }
+
         template<bool Global>
         int setScope(lua_State* lua)
         {
@@ -107,6 +132,8 @@ namespace MWScriptServer
         bindService<registerHandler<false>>(lua, *this, "RegisterCommand");
         bindService<registerHandler<true>>(lua, *this, "RegisterFunction");
         bindService<setScope<false>>(lua, *this, "SetScriptScope");
+        bindService<accessObjectLocal<false>>(lua, *this, "GetObjectLocal");
+        bindService<accessObjectLocal<true>>(lua, *this, "SetObjectLocal");
         bindService<setPlayerGlobal>(lua, *this, "SetCharacterGlobal");
         bindService<setScope<true>>(lua, *this, "SetGlobalScope");
 
@@ -125,7 +152,8 @@ namespace MWScriptServer
         mView.mCrime.push(lua);
         mView.mRegisterDialogue.push(lua);
         LuaV2::Math::pushVector3Library(lua);
-        call(lua, 10, 0);
+        mView.mInventoryService.push(lua);
+        call(lua, 11, 0);
     }
 
     void Runtime::pushContext(lua_State* lua, Invocation& frame)

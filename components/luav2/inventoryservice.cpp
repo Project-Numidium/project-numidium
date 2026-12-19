@@ -21,6 +21,53 @@ namespace LuaV2
         constexpr std::string_view actions[] = { "Open", "Close", "Transfer", "TakeAll", "Pickup", "Drop", "Split",
             "Merge", "Equip", "Unequip", "Use", "Create", "Destroy", "CheckAccess" };
 
+        void pushEquipmentChange(lua_State* lua, WorldBindings& view, const World::EquipmentChange& change)
+        {
+            lua_newtable(lua);
+            view.push(lua, change.mActor);
+            lua_setfield(lua, -2, "Actor");
+            pushString(lua, change.mItem->mState.mId);
+            lua_setfield(lua, -2, "ItemId");
+            if (change.mItem->mValid)
+            {
+                view.push(lua, change.mItem);
+                lua_setfield(lua, -2, "Item");
+            }
+            pushString(lua, change.mSlot);
+            lua_setfield(lua, -2, "Slot");
+            pushString(lua, actions[static_cast<unsigned>(change.mAction)]);
+            lua_setfield(lua, -2, "Action");
+            lua_setreadonly(lua, -1, true);
+        }
+
+        void installEquipmentEvents(lua_State* lua, WorldBindings& view)
+        {
+            view.mEquipmentRequested.push(lua);
+            lua_setfield(lua, -2, "EquipmentRequested");
+            view.mEquipmentChanged.push(lua);
+            lua_setfield(lua, -2, "EquipmentChanged");
+
+            view.world().mEquipmentRequested = [&view](const World::EquipmentChange& change) {
+                bool handled = false;
+                const bool allowed = view.mEquipmentRequested.approve(
+                    [&](lua_State* state) { pushEquipmentChange(state, view, change); },
+                    [&](lua_State* state) {
+                        if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Handled")
+                        {
+                            handled = true;
+                            return true;
+                        }
+                        return lua_isnil(state, -1) || checkBoolean(state, -1);
+                    });
+                if (!allowed)
+                    return World::EquipmentDecision::Deny;
+                return handled ? World::EquipmentDecision::Handled : World::EquipmentDecision::Allow;
+            };
+            view.world().mEquipmentChanged = [&view](const World::EquipmentChange& change) {
+                view.mEquipmentChanged.emit([&](lua_State* state) { pushEquipmentChange(state, view, change); });
+            };
+        }
+
         int request(lua_State* lua);
         int execute(lua_State* lua);
         int resolve(lua_State* lua);
@@ -87,6 +134,7 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<resolve>(lua, "Resolve", 1);
             view.mInventoryService = RegistryRef(lua, -1);
+            installEquipmentEvents(lua, view);
             installRules(lua, view);
             installCrimeRules(lua, view);
         });

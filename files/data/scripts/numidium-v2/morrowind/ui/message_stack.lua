@@ -17,7 +17,7 @@ MessageStack.__index = MessageStack
 local actions = {
     sForward = 'MoveForward', sBack = 'MoveBackward', sLeft = 'MoveLeft', sRight = 'MoveRight',
     sActivate = 'Activate', sRestKey = 'Rest', sInventory = 'Inventory', sJournal = 'Journal',
-    sJump = 'Jump', sRun = 'Run',
+    sJump = 'Jump', sRun = 'Run', sReady_Weapon = 'ToggleWeapon',
 }
 
 local function CurrentBinding(key)
@@ -32,7 +32,7 @@ local function GameString(key)
 end
 
 function MessageStack.FormatMessage(text)
-    local bound = text:gsub('%^#{(%w+)}', CurrentBinding)
+    local bound = text:gsub('%^#{([%w_]+)}', CurrentBinding)
 
     return (bound:gsub('#{(s%w+)}', GameString))
 end

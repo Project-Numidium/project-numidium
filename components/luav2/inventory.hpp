@@ -192,7 +192,7 @@ namespace LuaV2
                 unsigned mCount;
             };
             std::vector<Acquisition> mTaken;
-            bool mEquipping = false;
+            std::vector<World::EquipmentChange> mEquipmentChanges;
             bool mCrafting = false;
             bool mReading = false;
         };

@@ -37,6 +37,9 @@ namespace LuaV2
         int hasAnimation(lua_State* lua);
         int loadAnimation(lua_State* lua);
         int lookAt(lua_State* lua);
+        int setEquipmentAnimation(lua_State* lua);
+        int setBlendPriority(lua_State* lua);
+        int getKeyTime(lua_State* lua);
         int readTrack(lua_State* lua);
         int writeTrack(lua_State* lua);
         int play(lua_State* lua);
@@ -193,6 +196,10 @@ namespace LuaV2
                 handle.mPresentation->bindings().push(lua, handle.mPresentation->bindings().world().find(actor.mGaze));
             else if (key == "AutoLook")
                 lua_pushboolean(lua, actor.mAutomatic);
+            else if (key == "SetEquipmentAnimation")
+                pushFunction<setEquipmentAnimation>(lua);
+            else if (key == "IsBipedal")
+                lua_pushboolean(lua, actor.mPtr.getClass().isBipedal(actor.mPtr));
             else if (key == "ShowEquipment")
                 lua_pushboolean(lua, actor.mShowEquipment);
             else if (key == "ShowOffhand")
@@ -293,6 +300,16 @@ namespace LuaV2
             return 0;
         }
 
+        int setEquipmentAnimation(lua_State* lua)
+        {
+            auto& actor = requireActor(animator(lua).mActor);
+            const std::string group(checkString(lua, 2));
+            if (!group.empty() && !actor.mAnimation->hasAnimation(group))
+                throw std::runtime_error("Unknown equipment animation group");
+            actor.mAnimation->setWeaponGroup(group, checkBoolean(lua, 3));
+            return 0;
+        }
+
         int hasAnimation(lua_State* lua)
         {
             auto& actor = requireActor(animator(lua).mActor);
@@ -319,6 +336,42 @@ namespace LuaV2
             return *static_cast<Track*>(luaL_checkudata(lua, 1, trackType));
         }
 
+        int checkBlendMask(lua_State* lua, int index)
+        {
+            const int mask = checkInteger(lua, index);
+            if (mask < 1 || mask > MWRender::BlendMask_All)
+                throw std::runtime_error("Invalid animation blend mask");
+            return mask;
+        }
+
+        int setBlendPriority(lua_State* lua)
+        {
+            auto& track = *playback(lua).mTrack;
+            requireActor(track.mOwner);
+            if (track.mPlaying)
+                throw std::runtime_error("Stop the track before changing its playback settings");
+            const int mask = checkBlendMask(lua, 2);
+            const int priority = checkInteger<unsigned char>(lua, 3);
+            for (int i = 0; i < MWRender::Num_BoneGroups; ++i)
+                if (mask & (1 << i))
+                    track.mBlendPriority[static_cast<MWRender::BoneGroup>(i)] = priority;
+            return 0;
+        }
+
+        int getKeyTime(lua_State* lua)
+        {
+            const auto& track = *playback(lua).mTrack;
+            const auto& animation = *requireActor(track.mOwner).mAnimation;
+            const auto prefix = track.mName + ": ";
+            const float start = animation.getTextKeyTime(prefix + track.mStart);
+            const float time = animation.getTextKeyTime(prefix + std::string(checkString(lua, 2)));
+            if (start < 0 || time < 0)
+                lua_pushnil(lua);
+            else
+                lua_pushnumber(lua, time - start);
+            return 1;
+        }
+
         int readTrack(lua_State* lua)
         {
             const auto& handle = playback(lua);
@@ -340,6 +393,17 @@ namespace LuaV2
                 lua_pushnumber(lua, track.mSpeed);
             else if (key == "Progress")
                 lua_pushnumber(lua, track.mProgress);
+            else if (key == "SetBlendPriority")
+                pushFunction<setBlendPriority>(lua);
+            else if (key == "GetKeyTime")
+                pushFunction<getKeyTime>(lua);
+            else if (key == "LoopCount")
+            {
+                if (track.mLoopCount)
+                    lua_pushnumber(lua, *track.mLoopCount);
+                else
+                    lua_pushnil(lua);
+            }
             else if (key == "Velocity")
                 lua_pushnumber(lua, actor.mAnimation->getVelocity(track.mName));
             else if (key == "Looped")
@@ -398,14 +462,19 @@ namespace LuaV2
             else if (key == "HoldLastFrame")
                 track.mHold = checkBoolean(lua, 3);
             else if (key == "Priority")
-                track.mPriority = checkInteger<unsigned char>(lua, 3);
-            else if (key == "BlendMask")
             {
-                const int mask = checkInteger(lua, 3);
-                if (mask < 1 || mask > MWRender::BlendMask_All)
-                    throw std::runtime_error("Invalid animation blend mask");
-                track.mMask = mask;
+                track.mPriority = checkInteger<unsigned char>(lua, 3);
+                track.mBlendPriority = MWRender::AnimPriority(track.mPriority);
             }
+            else if (key == "LoopCount")
+            {
+                if (lua_isnil(lua, 3))
+                    track.mLoopCount.reset();
+                else
+                    track.mLoopCount = checkInteger<unsigned>(lua, 3);
+            }
+            else if (key == "BlendMask")
+                track.mMask = checkBlendMask(lua, 3);
             else if (key == "StartKey" || key == "StopKey")
                 (key == "StartKey" ? track.mStart : track.mStop) = checkString(lua, 3);
             else

@@ -26,6 +26,7 @@ namespace LuaV2
         void emit(Argument argument = {});
         void emitArguments(const std::function<int(lua_State*)>& push);
         bool approve(std::string_view source);
+        bool approve(const PushArgument& push, const std::function<bool(lua_State*)>& readResponse);
 
     private:
         static int connect(lua_State* lua);

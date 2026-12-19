@@ -207,6 +207,21 @@ namespace LuaV2
         std::function<bool(const ObjectPtr&, const Destination&)> mTravel;
         using ExecuteInventory = std::function<bool(std::string_view actor, const InventoryRequest&, bool privileged)>;
         ExecuteInventory mExecuteInventory;
+        struct EquipmentChange
+        {
+            ObjectPtr mActor;
+            ObjectPtr mItem;
+            std::string mSlot;
+            InventoryAction mAction;
+        };
+        enum class EquipmentDecision
+        {
+            Allow,
+            Deny,
+            Handled
+        };
+        std::function<EquipmentDecision(const EquipmentChange&)> mEquipmentRequested;
+        std::function<void(const EquipmentChange&)> mEquipmentChanged;
         // Called after all stacks in a pickup or transfer have committed.
         std::function<void(const ObjectPtr&, const ObjectPtr&, const ObjectPtr&, const ObjectState&, unsigned)> mItemTaken;
         std::function<double(const ObjectPtr&, const std::string&)> mReadGlobal;

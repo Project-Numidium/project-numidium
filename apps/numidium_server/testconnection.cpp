@@ -1557,6 +1557,51 @@ static void verifyBookshelf(Network::WorldSession& world, const LuaV2::ObjectPtr
     std::cout << "Read The Firmament and placed and recovered bread on the Census Office shelf.\n";
 }
 
+static void verifyDaggerTutorial(Network::WorldSession& world, Network::SessionScripts& runtime,
+    Network::ActorId id, const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& actor)
+{
+    using Action = LuaV2::InventoryAction;
+    const auto graph = world.graph();
+    const auto dagger = graph->find("119577");
+    if (!dagger || dagger->mState.mRecord != "record:chargen dagger" || !dagger->mState.mStack
+        || !graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 520, 640, 210 } }))
+        throw std::runtime_error("Cannot approach the Census Office tutorial dagger");
+
+    const auto& item = dagger->mState;
+    const auto& page = player->mState.mInteraction;
+    const auto execute = [&](Action action, std::string slot = {}) {
+        LuaV2::InventoryRequest request{ action, item.mId, {}, slot, 1, item.mRevision };
+        if (action == Action::Pickup)
+            request.mFocus.mHit = item.mPosition;
+        return graph->mExecuteInventory(actor->mState.mId, request, false);
+    };
+    if (!execute(Action::Pickup) || item.mParent != "inventory:" + actor->mState.mId || !page
+        || page->mText.find("Equip the dagger") == std::string::npos)
+        throw std::runtime_error("Missing dagger pickup instructions");
+    world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, 1 });
+    if (execute(Action::Use, "Helmet") || !item.mStack->mSlot.empty() || page)
+        throw std::runtime_error("Invalid dagger slot changed the equipment or tutorial");
+
+    // Dropping an inventory item on the paper doll sends Use with a proposed slot.
+    if (!execute(Action::Use, "CarriedRight") || item.mStack->mSlot != "CarriedRight"
+        || graph->find("equipment:" + actor->mState.mId)->mState.mSlots.at("CarriedRight") != item.mRecord)
+        throw std::runtime_error("The paper doll could not equip the tutorial dagger");
+    runtime.step(0.05);
+    if (!page || page->mText.find("^#{sReady_Weapon}") == std::string::npos || page->mText.find("hold and release") == std::string::npos)
+        throw std::runtime_error("Missing ready and swing instructions: " + (page ? page->mText : "no prompt"));
+    world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, 1 });
+
+    const auto& locals = actor->mMechanics.at("MWScript");
+    const auto key = "object/" + item.mId + "/chargendagger/onpcequip";
+    if (!execute(Action::Unequip, "CarriedRight") || locals.at(key) != LuaV2::Value(0.)
+        || !execute(Action::Equip, "CarriedRight") || locals.at(key) != LuaV2::Value(1.))
+        throw std::runtime_error("OnPCEquip did not track the equipped dagger");
+    runtime.step(0.05);
+    if (page || !execute(Action::Unequip, "CarriedRight"))
+        throw std::runtime_error("Repeated the dagger tutorial or failed to unequip");
+    std::cout << "Equipped the Census Office dagger and completed both tutorial prompts once.\n";
+}
+
 static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScripts& runtime,
     Network::ActorId id, const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& actor)
 {
@@ -2164,6 +2209,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (door->mState.mMotion || !(closed & ~opened) || !(opened & ~closed))
                 throw std::runtime_error("Census Office door collision did not swing out of the doorway");
             std::cout << "Census Office door cleared its old collision and blocked at the open angle.\n";
+            verifyDaggerTutorial(world, runtime, id, player, actor);
             verifyPlatterTheft(world, runtime, id, player, actor);
 
             // The captain can leave his starting position in response to the theft.

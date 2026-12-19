@@ -64,6 +64,8 @@ namespace MWScriptServer
         void pushContext(lua_State* lua, Invocation& frame);
         ObjectPtr find(const ObjectPtr& player, std::string_view ref) const;
         std::string attachment(const ObjectPtr& object) const;
+        std::optional<double> objectLocal(const ObjectPtr& player, const ObjectPtr& owner, const std::string& name,
+            std::optional<double> value = {});
         void globalChanged(const std::string& name);
         Attributes& storage(const ObjectPtr& player, std::string_view name, bool global) const;
         void prompt(const ObjectPtr& player, std::string type, std::string text, std::vector<std::string> options,

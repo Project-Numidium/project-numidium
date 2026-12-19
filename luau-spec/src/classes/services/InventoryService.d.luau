@@ -4,6 +4,12 @@ export type InventoryService = {
     --- SERVER only. Fired for each acquired stack after the entire transaction succeeds.
     ItemTaken: Signal<{ Actor: Actor, Item: Item, Source: WorldObject?, Count: number, Owner: string,
         Faction: string, OwnerRank: number?, OwnerGlobal: string? }>?,
+    --- SERVER only. Called after validation, before an equip, unequip or full drop of equipped gear.
+    --- Return false to deny or "Handled" to finish without changing equipment. Errors veto the request.
+    EquipmentRequested: EquipmentRequest?,
+    --- SERVER only. Fires after slot changes, including forced removal, breakage and consumption.
+    --- Item is nil if the stack no longer exists. ItemId always identifies the original stack.
+    EquipmentChanged: Signal<{ Actor: Actor, Item: Item?, ItemId: string, Slot: string, Action: "Equip" | "Unequip" }>?,
     --- SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.
     TransferItems: ((self: InventoryService, actor: Actor,
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,

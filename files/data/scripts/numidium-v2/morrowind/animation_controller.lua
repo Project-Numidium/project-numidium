@@ -2,18 +2,39 @@ local Services = Numidium.Services
 local AnimationService = Services.AnimationService
 local BlendMask = AnimationService.BlendMask
 
-local motionPriority = 2
-local gesturePriority = 3
-local actionPriority = 5
-local heldLightPriority = 6
-local deathPriority = 8
+-- Layer order follows the Morrowind skeleton. A drawn weapon takes precedence over
+-- idle, but only its upper body should override movement and crouching.
+local idlePriority = 0
+local weaponLegsPriority = 1
+local sneakLegsPriority = 2
+local swimPriority = 3
+local jumpPriority = 4
+local motionPriority = 5
+local gesturePriority = 6
+local actionPriority = 7
+local blockPriority = 8
+local heldLightPriority = 10
+local deathPriority = 12
+
+local function IsWeaponOrTool(group)
+    return group ~= '' and group ~= 'handtohand' and group ~= 'spellcast'
+end
+
+local function IsRanged(group)
+    return group == 'bowandarrow' or group == 'crossbow'
+end
 
 local ActorController = {}
 ActorController.__index = ActorController
 
 function ActorController.new(animator, previous)
     if previous then
-        previous:SetHeldLightVisible(nil)
+        previous:SetOffhand(nil, false)
+
+        -- A camera switch changes the animation sources on the same animator.
+        for _, track in {previous.Idle, previous.Motion, previous.IdleGesture, previous.Draw, previous.Action, previous.Death} do
+            track:Stop()
+        end
     end
 
     local self = setmetatable({}, ActorController)
@@ -22,6 +43,7 @@ function ActorController.new(animator, previous)
     self.FirstPerson = animator.FirstPerson
     self.Stance = if previous then previous.Stance else 'Nothing'
     self.Equipment = if previous then previous.Equipment else ''
+    self.RawGroup = if previous then previous.RawGroup else ''
     self.TurnTime = 0
     self.AirTime = 0
     self.IdleTime = 0
@@ -58,6 +80,7 @@ function ActorController:CreateTrack(name, priority, mask, startKey, stopKey)
     local track = self.Animator:LoadAnimation(name)
     track.Priority = priority
     track.BlendMask = mask
+
     track.StartKey = startKey or 'start'
     track.StopKey = stopKey or 'stop'
 
@@ -68,51 +91,118 @@ function ActorController:CreateTrack(name, priority, mask, startKey, stopKey)
     return track
 end
 
+function ActorController:CreateWeaponTrack(name, startKey, stopKey)
+    local track = self:CreateTrack(name, actionPriority, BlendMask.All, startKey, stopKey)
+
+    if not track then
+        return nil
+    end
+
+    local movingParts = if self.Animator.IsBipedal then BlendMask.LowerBody else BlendMask.All
+
+    track:SetBlendPriority(movingParts, weaponLegsPriority)
+    return track
+end
+
+function ActorController:GetWeaponGroup(group)
+    if not IsWeaponOrTool(group) or self:HasGroup(group) then
+        return group
+    end
+
+    return if self.TwoHandedMelee then 'weapontwohand' else 'weapononehand'
+end
+
+function ActorController:UpdateDraw()
+    local drawing = self.Stance == 'Weapon'
+    local track = self.Draw
+
+    if track and track.IsPlaying then
+        if self.AttachTime and track.Progress * self.DrawLength < self.AttachTime then
+            self.Animator.ShowEquipment = self.BeforeAttach
+            return
+        end
+    else
+        self.Draw = nil
+    end
+
+    self.Animator.ShowEquipment = drawing
+end
+
 function ActorController:UpdateEquipment()
-    local stance = self.Animator.Stance
+    local animator = self.Animator
+    local stance = animator.Stance
 
     if stance == 'Nothing' and self.Actor:GetAttribute('InCombat') and self.Actor.ClassName == 'NPC' then
         stance = 'Weapon'
     end
 
-    local group = if stance == 'Nothing' then '' else self.Animator.EquipmentGroup
-    self.Animator.ShowEquipment = stance == 'Weapon'
+    local group = if stance == 'Nothing' then '' else animator.EquipmentGroup
 
-    if stance == self.Stance and group == self.Equipment then
+    if self.Configured and stance == self.Stance and group == self.RawGroup then
+        self:UpdateDraw()
         return
     end
 
-    local action = if stance == 'Nothing' then 'unequip' else 'equip'
-    local name = if stance == 'Nothing' then self.Equipment else group
-    local track = self:CreateTrack(name, gesturePriority, BlendMask.UpperBody, action .. ' start', action .. ' stop')
+    local previous = self.Equipment
+    local changed = stance ~= self.Stance or group ~= self.RawGroup
+    local swapping = IsWeaponOrTool(self.RawGroup) and IsWeaponOrTool(group)
 
+    self.Configured = true
     self.Stance = stance
-    self.Equipment = group
+    self.RawGroup = group
+    self.TwoHandedMelee = IsWeaponOrTool(group) and animator.EquipmentTwoHanded and not IsRanged(group)
+    self.Equipment = self:GetWeaponGroup(group)
+    self.Suffix = if group == '' or (not animator.IsBipedal and not IsWeaponOrTool(group)) then '' else animator.EquipmentSuffix
 
-    if track then
-        track:Play()
+    if self.Draw then
+        self.Draw:Stop()
+        self.Draw = nil
     end
+
+    local holstering = stance == 'Nothing'
+    local name = if holstering then previous else self.Equipment
+
+    animator:SetEquipmentAnimation(if self:HasGroup(name) then name else '', IsRanged(name))
+
+    if changed and not swapping and (animator.IsBipedal or IsWeaponOrTool(name)) then
+        local action = if holstering then 'unequip' else 'equip'
+        local track = self:CreateWeaponTrack(name, action .. ' start', action .. ' stop')
+
+        if track then
+            self.BeforeAttach = holstering and animator.ShowEquipment
+            self.AttachTime = track:GetKeyTime(if holstering then 'unequip detach' else 'equip attach')
+            self.DrawLength = track.Length
+            self.Draw = track
+            track:Play()
+        end
+    end
+
+    self:UpdateDraw()
 end
 
-function ActorController:UpdateHeldLight()
+function ActorController:UpdateOffhand()
     -- Other players expose their equipped records even when their inventory is private.
     local equipment = self.Actor.Equipment
     local offhand = equipment and equipment:GetRecord('CarriedLeft')
+    local light = offhand and offhand:IsA('LightRecord')
+    local visible = nil
 
-    if offhand and offhand:IsA('LightRecord') then
-        self:SetHeldLightVisible(self.Stance == 'Nothing' or not self.Animator.EquipmentTwoHanded)
-    else
-        self:SetHeldLightVisible(nil)
+    if offhand and self.Stance ~= 'Nothing' then
+        visible = not self.Animator.EquipmentTwoHanded
+    elseif light then
+        visible = true
     end
+
+    self:SetOffhand(visible, light)
 end
 
-function ActorController:SetHeldLightVisible(visible)
-    if self.HeldLightVisible ~= visible then
+function ActorController:SetOffhand(visible, light)
+    if self.OffhandVisible ~= visible then
         self.Animator.ShowOffhand = visible
-        self.HeldLightVisible = visible
+        self.OffhandVisible = visible
     end
 
-    if not visible then
+    if not light or not visible then
         if self.HeldLight then
             self.HeldLight:Stop()
             self.HeldLight = nil
@@ -150,9 +240,79 @@ function ActorController:GetDirection()
     return if forward < 0 then 'back' else 'forward'
 end
 
+-- Stock Morrowind has no 1s/1b/2b locomotion. Prefer an exact clip from a
+-- mod, then the appropriate sword set, then keep the ready pose above the legs.
+function ActorController:GetMotionGroup(base, turning)
+    local suffix = self.Suffix
+
+    if suffix == '' or (self.Animator.Swimming and base ~= 'idle') then
+        return self:FindGroup(base), BlendMask.All
+    end
+
+    local exact = if turning and suffix == 'spell' then suffix .. base else base .. suffix
+
+    if self:HasGroup(exact) then
+        return exact, BlendMask.All
+    end
+
+    if IsWeaponOrTool(self.RawGroup) then
+        local fallback = base .. (if self.TwoHandedMelee then '2c' else '1h')
+
+        if self:HasGroup(fallback) then
+            local mask = if self.RawGroup == 'crossbow' then BlendMask.LowerBody else BlendMask.All
+
+            return fallback, mask
+        end
+    end
+
+    return self:FindGroup(base), BlendMask.LowerBody
+end
+
+function ActorController:GetIdleGroup()
+    if self.Animator.Swimming and self:HasGroup('idleswim') then
+        return 'idleswim', swimPriority
+    elseif self.Animator.Sneaking and not self.Animator.Swimming and self:HasGroup('idlesneak') then
+        return 'idlesneak', idlePriority
+    end
+
+    local name = self:GetMotionGroup('idle')
+
+    return name, idlePriority
+end
+
+function ActorController:UpdateReadyPose()
+    local name, priority = self:GetIdleGroup()
+
+    if self.Idle and self.Idle.Name == name and self.Idle.IsPlaying then
+        return
+    end
+
+    if self.Idle then
+        self.Idle:Stop()
+        self.Idle = nil
+    end
+
+    if not name then
+        return
+    end
+
+    local track = self.Animator:LoadAnimation(name)
+    track.Priority = priority
+    track.Looped = true
+
+    if name == 'idlesneak' then
+        track:SetBlendPriority(BlendMask.LowerBody, sneakLegsPriority)
+    elseif name ~= 'idle' and name ~= 'idleswim' then
+        -- Let the clip reach its ending occasionally, including the first-person sword flourish.
+        track.LoopCount = math.random(1, 4)
+    end
+
+    track:Play()
+    self.Idle = track
+end
+
 function ActorController:GetMotion(delta)
     local animator = self.Animator
-    local suffix = if self.Stance == 'Nothing' then '' else animator.EquipmentSuffix
 
     -- A newly streamed actor may arrive one physics step before the floor contact.
     if animator.Grounded or animator.Swimming or self.Actor:GetAttribute('Flying') then
@@ -162,7 +322,9 @@ function ActorController:GetMotion(delta)
     end
 
     if self.AirTime > 0.045 then
-        return self:FindGroup('jump' .. suffix, 'jump', 'idle'), 'Air'
+        local name, mask = self:GetMotionGroup('jump')
+
+        return name, 'Air', mask
     end
 
     if animator.Speed > 3 and (animator.Forward ~= 0 or animator.Right ~= 0) then
@@ -175,53 +337,64 @@ function ActorController:GetMotion(delta)
             gait = 'sneak'
         end
 
-        local name = gait .. direction
-        local walk = 'walk' .. direction
+        local name, mask = self:GetMotionGroup(gait .. direction)
 
-        return self:FindGroup(name .. suffix, name, walk .. suffix, walk, 'walkforward', 'idle'), 'Moving'
+        if not name then
+            name, mask = self:GetMotionGroup('walk' .. direction)
+        end
+
+        if not name then
+            name, mask = self:GetMotionGroup('walkforward')
+        end
+
+        return name, 'Moving', mask
     end
 
     if math.abs(animator.TurnSpeed) > 0.45 then
-        self.TurnTime = 0
-    self.AirTime = 0.12
+        self.TurnTime = 0.12
         self.TurnGroup = if animator.TurnSpeed > 0 then 'turnright' else 'turnleft'
     else
         self.TurnTime -= delta
     end
 
     if self.TurnTime > 0 and not animator.Sneaking then
-        local turn = self.TurnGroup
-        local name = if animator.Swimming then 'swim' .. turn else turn
+        local base = if animator.Swimming then 'swim' .. self.TurnGroup else self.TurnGroup
+        local name, mask = self:GetMotionGroup(base, true)
 
-        return self:FindGroup(name .. suffix, name, turn, 'idle' .. suffix, 'idle'), 'Turn'
+        return name, 'Turn', mask
     end
 
-    local idle = if animator.Swimming then 'idleswim' elseif animator.Sneaking then 'idlesneak' else 'idle'
-
-    return self:FindGroup(idle .. suffix, idle, 'idle' .. suffix, 'idle'), 'Idle'
+    return nil, 'Idle'
 end
 
 function ActorController:UpdateMotion(delta)
-    local name, state = self:GetMotion(delta)
+    self:UpdateReadyPose()
+
+    local name, state, mask = self:GetMotion(delta)
     local previous = self.Motion
+    local progress = 0
 
-    if self.State == 'Air' and state ~= 'Air' and previous and not self.Animator.Swimming then
-        local landing = self:CreateTrack(previous.Name, gesturePriority, BlendMask.LowerBody, 'loop stop')
+    if previous and (previous.Name ~= name or previous.BlendMask ~= mask or not previous.IsPlaying) then
+        if self.State == 'Moving' and state == 'Moving' then
+            progress = previous.Progress
+        end
 
-        if landing then
-            landing:Play()
+        previous:Stop()
+        self.Motion = nil
+
+        if self.State == 'Air' and state ~= 'Air' and not self.Animator.Swimming then
+            local landing = self:CreateTrack(previous.Name, jumpPriority, previous.BlendMask, 'loop stop')
+
+            if landing then
+                landing:Play()
+            end
         end
     end
 
-    if not name and previous then
-        previous:Stop()
-        self.Motion = nil
-    end
-
-    if name and (not previous or previous.Name ~= name or not previous.IsPlaying) then
-        local progress = if previous and self.State == 'Moving' and state == 'Moving' then previous.Progress else 0
+    if name and not self.Motion then
         local track = self.Animator:LoadAnimation(name)
-        track.Priority = motionPriority
+        track.Priority = if state == 'Air' then jumpPriority else motionPriority
+        track.BlendMask = mask
         track.Looped = true
         track:Play(progress)
 
@@ -272,19 +445,27 @@ function ActorController:CreateAction(name)
             return nil
         end
 
-        return self:CreateTrack(name, actionPriority, BlendMask.UpperBody, 'block start', 'block stop')
+        local track = self:CreateTrack(name, blockPriority, BlendMask.All, 'block start', 'block stop')
+
+        if track then
+            track:SetBlendPriority(BlendMask.All, gesturePriority)
+            track:SetBlendPriority(BlendMask.LowerBody, weaponLegsPriority)
+            track:SetBlendPriority(BlendMask.LeftArm, blockPriority)
+        end
+
+        return track
     end
 
     if name == 'attack1' and not self:HasGroup(name) then
-        local group = self.Animator.EquipmentGroup
+        local group = self.Equipment
 
-        return self:CreateTrack(group, actionPriority, BlendMask.UpperBody, 'chop start', 'chop large follow stop')
-            or self:CreateTrack(group, actionPriority, BlendMask.UpperBody, 'shoot start', 'shoot follow stop')
+        return self:CreateWeaponTrack(group, 'chop start', 'chop large follow stop')
+            or self:CreateWeaponTrack(group, 'shoot start', 'shoot follow stop')
     end
 
     if name == 'spellcast' then
-        return self:CreateTrack(name, actionPriority, BlendMask.UpperBody, 'target start', 'target stop')
-            or self:CreateTrack(name, actionPriority, BlendMask.UpperBody, 'self start', 'self stop')
+        return self:CreateWeaponTrack(name, 'target start', 'target stop')
+            or self:CreateWeaponTrack(name, 'self start', 'self stop')
     end
 
     return self:CreateTrack(name, actionPriority, BlendMask.All)
@@ -296,21 +477,20 @@ function ActorController:GetAttackTrack(group, kind, phase, strength)
     end
 
     local prefix = kind .. ' '
-    local mask = BlendMask.UpperBody
 
     if phase == 'Windup' then
-        return self:CreateTrack(group, actionPriority, mask, prefix .. 'start', prefix .. 'max attack'), 0
+        return self:CreateWeaponTrack(group, prefix .. 'start', prefix .. 'max attack'), 0
     elseif phase == 'Recovery' then
         local size = if strength < 0.33 then 'small' elseif strength < 0.66 then 'medium' else 'large'
         local follow = prefix .. size .. ' follow '
 
-        return self:CreateTrack(group, actionPriority, mask, follow .. 'start', follow .. 'stop'), 0
+        return self:CreateWeaponTrack(group, follow .. 'start', follow .. 'stop'), 0
     end
 
     local start = prefix .. 'max attack'
     local stop = if kind == 'shoot' then 'shoot follow stop' else prefix .. 'hit'
-    local track = self:CreateTrack(group, actionPriority, mask, start, stop)
-    local skip = self:CreateTrack(group, actionPriority, mask, start, prefix .. 'min hit')
+    local track = self:CreateWeaponTrack(group, start, stop)
+    local skip = self:CreateWeaponTrack(group, start, prefix .. 'min hit')
 
     return track, if skip then skip.Length * (1 - strength) else 0
 end
@@ -324,14 +504,10 @@ function ActorController:PredictAttack()
         return nil
     end
 
-    local group = self.Animator.EquipmentGroup
-
-    if not self:HasGroup(group) then
-        group = if group == 'blunttwohand' then 'weapontwohand' else 'weapononehand'
-    end
+    local group = self.Equipment
 
     if input == 'Begin' then
-        if group == 'bowandarrow' or group == 'crossbow' or group == 'throwweapon' then
+        if IsRanged(group) or group == 'throwweapon' then
             direction = 'shoot'
         elseif direction ~= 'slash' and direction ~= 'thrust' then
             direction = 'chop'
@@ -340,8 +516,7 @@ function ActorController:PredictAttack()
         return 'Windup', group, direction
     elseif input == 'Release' and self.Phase == 'Windup' and self.Action then
         local prefix = self.Direction .. ' '
-        local lead = self:CreateTrack(self.ActionName, actionPriority, BlendMask.UpperBody,
-            prefix .. 'start', prefix .. 'min attack')
+        local lead = self:CreateWeaponTrack(self.ActionName, prefix .. 'start', prefix .. 'min attack')
         local minimum = if lead then lead.Length else 0
         local elapsed = self.Action.Progress * self.Action.Length
 
@@ -422,6 +597,10 @@ function ActorController:UpdateAction()
     local direction = self.Actor:GetAttribute('AttackType')
     local strength = self.Actor:GetAttribute('AttackStrength') or 0
 
+    if phase and name and direction ~= 'natural' then
+        name = self:GetWeaponGroup(name)
+    end
+
     if phase == 'Hold' then
         phase = 'Windup'
     end
@@ -488,7 +667,7 @@ end
 
 function ActorController:Update(delta)
     if self.Actor:GetAttribute('Dead') then
-        self:SetHeldLightVisible(nil)
+        self:SetOffhand(nil, false)
 
         if not self.Death then
             local name = self:FindGroup(self.Animator.Swimming and 'swimdeath', 'death1', 'death2', 'death')
@@ -508,7 +687,7 @@ function ActorController:Update(delta)
     end
 
     self:UpdateEquipment()
-    self:UpdateHeldLight()
+    self:UpdateOffhand()
     self:UpdateMotion(delta)
     self:UpdateAction()
 end

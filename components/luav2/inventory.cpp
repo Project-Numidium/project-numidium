@@ -389,8 +389,19 @@ namespace LuaV2
             if (action != Action::Pickup && !mWorld.allowsActivation(player, target, action == Action::TakeAll ? "TakeAll" : "Transfer"))
                 return false;
         }
+        // Resolve Use first. Invalid slots, stale stacks and partial equips must never trigger script requests.
+        const bool equipping = !transaction.mEquipmentChanges.empty()
+            && transaction.mEquipmentChanges.front().mAction == Action::Equip;
+        if (!transaction.mEquipmentChanges.empty() && mWorld.mEquipmentRequested)
+        {
+            WorldEvaluation evaluating(mWorld);
+            const auto decision = mWorld.mEquipmentRequested(transaction.mEquipmentChanges.front());
+            if (decision != World::EquipmentDecision::Allow)
+                return decision == World::EquipmentDecision::Handled;
+        }
+
         // Capture before commit moves split stacks and scripted hooks can remove or replace items.
-        InventoryTransaction event{ id, transaction.mEquipping ? Action::Equip : action, request.mSequence,
+        InventoryTransaction event{ id, equipping ? Action::Equip : action, request.mSequence,
             actor->mState.mPosition, !transaction.mTaken.empty() };
         if (action == Action::Pickup)
         {
@@ -430,7 +441,7 @@ namespace LuaV2
         for (const auto& key : scripted)
             if (auto item = mWorld.find(key))
                 mWorld.mScriptPickup(player, item);
-        if (action == Action::Use && !transaction.mEquipping)
+        if (action == Action::Use && !equipping)
         {
             if (mWorld.mCombatEnabled)
                 mWorld.mConsumables.emplace_back(actor, target->mState.mRecord);
@@ -500,6 +511,7 @@ namespace LuaV2
                 if (!gear || gear->mState.mRevision == UINT32_MAX)
                     return false;
                 auto slots = gear->mState;
+                transaction.mEquipmentChanges.push_back({ actor, item, state.mStack->mSlot, Action::Unequip });
                 if (!slots.mSlots.erase(state.mStack->mSlot))
                     return false;
                 ++slots.mRevision;
@@ -611,11 +623,13 @@ namespace LuaV2
                 if (!gear || request.mSlot.empty() || request.mSlot.size() > 64)
                     return false;
                 auto slots = gear->mState;
+                if (slots.mRevision == UINT32_MAX)
+                    return false;
+                transaction.mEquipmentChanges.push_back({ actor, item, request.mSlot, action });
                 if (action == Action::Equip)
                 {
                     if (slots.mSlots.contains(request.mSlot) || count != state.mStack->mCount)
                         return false;
-                    transaction.mEquipping = true;
                     slots.mSlots.emplace(request.mSlot, state.mRecord);
                     state.mStack->mSlot = request.mSlot;
                 }
@@ -673,6 +687,7 @@ namespace LuaV2
                     return false;
                 if (!equipment)
                     equipment = gear->mState;
+                transaction.mEquipmentChanges.push_back({ actor, item, state.mStack->mSlot, Action::Unequip });
                 equipment->mSlots.erase(state.mStack->mSlot);
                 state.mStack->mSlot.clear();
             }
@@ -736,5 +751,8 @@ namespace LuaV2
                 mWorld.put(std::move(state));
             }
         }
+        if (mWorld.mEquipmentChanged)
+            for (const auto& change : transaction.mEquipmentChanges)
+                mWorld.mEquipmentChanged(change);
     }
 }

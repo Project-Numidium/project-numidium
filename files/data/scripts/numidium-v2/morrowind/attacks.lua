@@ -12,6 +12,10 @@ local fallbackGroups = {
     shortbladeonehand = 'weapononehand',
     bluntonehand = 'weapononehand',
     blunttwohand = 'weapontwohand',
+    weapontwowide = 'weapontwohand',
+    bowandarrow = 'weapononehand',
+    crossbow = 'weapononehand',
+    throwweapon = 'weapononehand',
 }
 
 function Attacks.new(combat, simulation)

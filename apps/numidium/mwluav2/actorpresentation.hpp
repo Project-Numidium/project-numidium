@@ -3,6 +3,7 @@
 
 #include <optional>
 
+#include "../mwrender/animationpriority.hpp"
 #include "../mwworld/ptr.hpp"
 
 #include <components/luav2/movementtypes.hpp>
@@ -26,6 +27,8 @@ namespace LuaV2
         float mSpeed = 1;
         float mProgress = 0;
         int mPriority = 10;
+        MWRender::AnimPriority mBlendPriority{ 10 };
+        std::optional<unsigned> mLoopCount;
         int mMask = 15;
         bool mLooped = false;
         bool mPlaying = false;

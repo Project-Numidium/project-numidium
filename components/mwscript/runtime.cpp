@@ -55,9 +55,7 @@ namespace MWScriptServer
         mWorld.mScriptActivation = [this](const auto& player, const auto& owner) { return activate(player, owner); };
         mWorld.mScriptPickup = [this](const auto& player, const auto& item) { pickedUp(player, item); };
         mWorld.mScriptDrop = [this](const auto& player, const auto& item) {
-            const auto script = attachment(item);
-            if (!script.empty() && getMemberType("onpcdrop", ESM::RefId::stringRefId(script)).first != ' ')
-                storage(player, script, false)["object/" + item->mState.mId + "/" + script + "/onpcdrop"] = 1.;
+            objectLocal(player, item, "onpcdrop", 1.);
         };
         mWorld.mScriptResponse = [this](const auto& player, const auto& response) { respond(player, response); };
     }

@@ -310,8 +310,9 @@ namespace LuaV2
                 continue;
             }
             animation.disable(track->mName);
-            animation.play(track->mName, priority, track->mMask, !track->mHold, track->mSpeed, track->mStart,
-                track->mStop, track->mProgress, track->mLooped ? std::numeric_limits<unsigned>::max() : 0, track->mLooped);
+            const auto loops = track->mLooped ? track->mLoopCount.value_or(std::numeric_limits<unsigned>::max()) : 0;
+            animation.play(track->mName, track->mBlendPriority, track->mMask, !track->mHold, track->mSpeed,
+                track->mStart, track->mStop, track->mProgress, loops, track->mLooped);
             track->mRestart = false;
         }
 

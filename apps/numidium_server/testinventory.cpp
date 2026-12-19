@@ -376,7 +376,31 @@ namespace
             assert(not other.IsValid)
             assert(service:Execute(actor, "Create", "hat"))
             local hat = bag:GetItems()[2]
-            assert(service:Execute(actor,"Equip",hat,nil,nil,"Helmet"))
+            local attempts, changes = 0, 0
+            local policy = false
+            service.EquipmentRequested:Connect(function(event)
+                assert(event.Actor == actor and event.Item == hat and event.Slot == "Helmet")
+                assert(not service:Execute(actor, "Equip", hat, nil, nil, "Helmet"))
+                attempts += 1
+                return policy
+            end)
+            service.EquipmentChanged:Connect(function(event)
+                assert(event.Actor == actor and event.Item == hat and event.ItemId == hat.Id)
+                assert(event.Slot == "Helmet")
+                assert((event.Action == "Equip") == (actor.Equipment:GetItem(event.Slot) == hat))
+                changes += 1
+            end)
+            assert(not service:Execute(actor, "Use", hat, nil, nil, "CarriedRight"))
+            assert(attempts == 0)
+            assert(not service:Execute(actor, "Equip", hat, nil, nil, "Helmet"))
+            policy = "Handled"
+            assert(service:Execute(actor, "Use", hat, nil, nil, "Helmet"))
+            assert(attempts == 2 and changes == 0 and not hat.EquippedSlot and hat.Count == 1)
+            policy = true
+            assert(service:Execute(actor, "Use", hat, nil, nil, "Helmet"))
+            assert(service:Execute(actor, "Unequip", hat, nil, nil, "Helmet"))
+            assert(service:Execute(actor, "Equip", hat, nil, nil, "Helmet"))
+            assert(attempts == 5 and changes == 3)
             assert(actor.Equipment:GetItem("Helmet") == hat)
             assert(actor.Equipment:GetRecord("Helmet") == hat.Record and hat.Record == base)
             local clone = records:CreateRecord("Test:hat", base, {Name = "Blue Hat", Weight = 2})

@@ -47,6 +47,8 @@ namespace LuaV2
             mWorld->mInteractionRule = {};
             mWorld->mInteract = {};
             mWorld->mInventoryRule = {};
+            mWorld->mEquipmentRequested = {};
+            mWorld->mEquipmentChanged = {};
             mWorld->mItemTaken = {};
             mWorld->mProjectViewerData = {};
             mWorld->mCalculateLoad = {};

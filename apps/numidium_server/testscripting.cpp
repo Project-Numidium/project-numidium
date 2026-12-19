@@ -1,5 +1,6 @@
 #include <components/lua/configuration.hpp>
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/inventory.hpp>
 #include <components/network/session.hpp>
 #include <components/mwscript/runtime.hpp>
 
@@ -66,6 +67,7 @@ namespace
                 end
             end)
             service:SetScriptScope("meeting", "CharacterObject")
+            service:SetScriptScope("intercept", "CharacterObject")
             service:RegisterFunction("Random", function(context, bound)
                 assert(bound == 8 and context.Owner == context.Target)
                 local visits = context:GetLocal("visitsHere")
@@ -79,6 +81,18 @@ namespace
         content.mGlobals["personal"] = { 's', 0 };
         content.mGlobals["speechstate"] = { 's', -1 };
         content.mGlobals["visits"] = { 's', 0 };
+        content.mAttachments["blade"] = "intercept";
+        content.mScripts["intercept"] = R"(begin intercept
+short PCSkipEquip
+short OnPCEquip
+short handled
+if ( OnPCEquip == 1 )
+    set handled to handled + 1
+    set OnPCEquip to 0
+    set PCSkipEquip to 0
+endif
+end
+)";
         content.mAttachments["bell"] = "meeting";
         content.mScripts["meeting"] = R"(begin meeting
 short visitsHere
@@ -100,13 +114,17 @@ end
         graph->put({ .mId = "cell:Test", .mKind = Kind::Cell });
         auto bell = graph->put({ .mId = "bell1", .mKind = Kind::Activator, .mParent = "cell:Test",
             .mRecord = "record:bell" });
+        InventoryCatalog catalog;
+        InventorySystem inventory(*graph, catalog, 100);
+        graph->mInventorySystem = &inventory;
         Runtime runtime(Role::Server, scripts);
         auto& view = runtime.bindWorld(graph, {});
         MWScriptServer::Runtime interpreter(content, view, runtime, false);
         runtime.start();
         for (const auto id : { std::string("1"), std::string("2") })
         {
-            graph->put({ .mId = "actor:" + id, .mKind = Kind::Actor, .mParent = "cell:Test" });
+            graph->put({ .mId = "actor:" + id, .mKind = Kind::Actor, .mParent = "cell:Test",
+                .mNetworkId = static_cast<std::uint32_t>(std::stoul(id)) });
             graph->addPlayer("player:" + id, id, "actor:" + id, id);
         }
         const auto first = graph->find("player:1");
@@ -166,6 +184,19 @@ end
         checkSpeech(first, bell, 0);
         if (graph->allowsActivation(first, bell, "Open") || !graph->allowsActivation(first, bell, "Pickup"))
             throw std::runtime_error("Speech override or default activation rule failed");
+        inventory.addActor("actor:1", "record:player", true);
+        const auto blade = inventory.place({ .mId = "blade1", .mKind = Kind::Weapon, .mParent = "inventory:actor:1",
+            .mRecord = "record:blade", .mStack = ItemStack{ .mCondition = 10, .mScript = "intercept", .mType = 0 } });
+        const InventoryRequest use{ InventoryAction::Use, "blade1", {}, "CarriedRight", 1, blade->mState.mRevision };
+        if (!interpreter.objectLocal(first, blade, "PCSkipEquip", 1.)
+            || !inventory.execute("actor:1", use, false) || !blade->mState.mStack->mSlot.empty()
+            || blade->mState.mRevision != use.mRevision || interpreter.objectLocal(first, blade, "onpcequip") != 1.
+            || interpreter.objectLocal(second, blade, "onpcequip") != 0.)
+            throw std::runtime_error("PCSkipEquip did not intercept Use for just the requesting player");
+        interpreter.step(0.05);
+        if (interpreter.objectLocal(first, blade, "handled") != 1. || !inventory.execute("actor:1", use, false)
+            || blade->mState.mStack->mSlot != "CarriedRight")
+            throw std::runtime_error("Clearing PCSkipEquip failed to restore normal equip behavior");
         std::cout << "Verified server MWScript conditions, overrides, personal prompts and shared state.\n";
     }
 

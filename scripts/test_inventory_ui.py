@@ -25,6 +25,19 @@ def write_chargen_prompt(profile, scenario):
     script = subrecord(b"SCHD", struct.pack("<32s5I", b"Main", 0, 0, 0, 0, 0))
     command = {
         "reader": 'Player->AddItem "bk_firmament" 1',
+        # Grant the heavy weapons after the moving attack so the test actor can walk.
+        "weapons": (
+            'short ticks\nset ticks to ticks + 1\nif (ticks == 1)\nEnableInventoryMenu\n'
+            'EnablePlayerControls\nEnablePlayerFighting\nPlayer->AddItem "chargen dagger" 1\n'
+            'Player->AddItem "torch" 1\nendif\n'
+            'if (ticks < 160)\nreturn\nendif\n'
+        ) + "\n".join(
+            f'Player->AddItem "{name}" 1' for name in (
+                "iron longsword", "iron claymore", "iron club", "iron warhammer",
+                "steel staff", "iron spear", "iron war axe", "iron battle axe", "long bow",
+                "steel crossbow", "iron throwing knife",
+            )
+        ),
         "equipment": (
             'EnableInventoryMenu\nPlayer->AddItem "iron_helmet" 1\nPlayer->AddItem "iron dagger" 1\n'
             'Player->AddItem "expensive_shirt_01" 1\n'
@@ -69,7 +82,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
     fixture = Path(__file__).parent / "data/inventory_ui"
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
-    private = scenario in ("pause", "private_review", "equipment")
+    private = scenario in ("pause", "private_review", "equipment", "weapons")
     network = private or chargen or scenario in ("network", "exterior", "singleplayer", "skipmenu", "multiplayer", "reader")
     if chargen or private or scenario in ("reader", "death"):
         write_chargen_prompt(profile, scenario)
@@ -78,8 +91,12 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
         shutil.copyfile(fixture / "death.v2.lua", entry / "startup.v2.lua")
         (entry / "pause.v2.lua").write_text("", encoding="utf-8")
     elif private:
-        shutil.copyfile(fixture / "private.v2.lua", entry / "startup.v2.lua")
-        if scenario in ("pause", "equipment"):
+        startup = (fixture / "private.v2.lua").read_text(encoding="utf-8")
+        if scenario == "weapons":
+            startup = startup.replace("frames == 490", "frames == 950")
+            shutil.copyfile(fixture / "weapon_controls.v2.lua", entry / "controls.v2.lua")
+        (entry / "startup.v2.lua").write_text(startup, encoding="utf-8")
+        if scenario in ("pause", "equipment", "weapons"):
             shutil.copyfile(fixture / f"{scenario}.v2.lua", entry / "world_ui.v2.lua")
         else:
             review = (fixture / "review.v2.lua").read_text(encoding="utf-8")
@@ -134,7 +151,7 @@ end)
     if scenario != "skipmenu":
         prefix = (fixture / "lifecycle.v2.lua").read_text(encoding="utf-8") if scenario == "singleplayer" else ""
         on_ready(entry / "startup.v2.lua", prefix)
-    if scenario == "network":
+    if scenario in ("network", "weapons"):
         on_ready(entry / "controls.v2.lua")
 
     commands = profile / "spawn.txt"
@@ -270,6 +287,7 @@ if __name__ == "__main__":
     parser.add_argument("--birthsign", action="store_true", help="Test birthsign artwork, effects, Back and persistence")
     parser.add_argument("--review", action="store_true", help="Test character review, editing and confirmation")
     parser.add_argument("--pause", action="store_true", help="Test private pauses and uninterrupted hosting")
+    parser.add_argument("--weapons", action="store_true", help="Check drawn weapon poses with the stock animations")
     parser.add_argument("--equipment", action="store_true", help="Check inventory layout and paper doll interaction")
     parser.add_argument("--reader", action="store_true", help="Test illustrated books and scrolls")
     args = parser.parse_args()
@@ -288,6 +306,8 @@ if __name__ == "__main__":
         scenarios = ("review",)
     if args.pause:
         scenarios = ("pause", "private_review", "review", "death")
+    if args.weapons:
+        scenarios = ("weapons",)
     if args.equipment:
         scenarios = ("equipment",)
     if args.reader:

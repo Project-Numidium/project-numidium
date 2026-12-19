@@ -544,6 +544,7 @@ namespace LuaV2
             stack.mCondition = std::max(0, stack.mCondition - wear);
         if (consume)
             --stack.mCount;
+        const auto previousSlot = stack.mSlot;
         if (!stack.mSlot.empty() && (!stack.mCount || (wear && stack.mCondition == 0)))
         {
             auto equipment = mWorld.find("equipment:" + bag->mState.mParent)->mState;
@@ -563,6 +564,9 @@ namespace LuaV2
         mWorld.mInventoryDirty = true;
         if (consume)
             updateLoad(bag->mState.mParent);
+        if (!previousSlot.empty() && (!item->mValid || item->mState.mStack->mSlot.empty()) && mWorld.mEquipmentChanged)
+            mWorld.mEquipmentChanged(
+                { mWorld.find(bag->mState.mParent), item, previousSlot, InventoryAction::Unequip });
         return true;
     }
 }

@@ -6029,11 +6029,27 @@
           }
         },
         {
+          "name": "LoopCount",
+          "source": {
+            "file": "src/classes/AnimationTrack.d.luau",
+            "line": 13
+          },
+          "description": "Extra repeats before the final section of a looped clip. Nil repeats indefinitely.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
           "name": "Priority",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 12
+            "line": 15
           },
+          "description": "The playback layer. Setting it resets all per-mask priorities.",
           "type": {
             "kind": "Primitive",
             "name": "number"
@@ -6043,7 +6059,7 @@
           "name": "BlendMask",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 13
+            "line": 16
           },
           "type": {
             "kind": "Primitive",
@@ -6054,7 +6070,7 @@
           "name": "HoldLastFrame",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 14
+            "line": 17
           },
           "type": {
             "kind": "Primitive",
@@ -6065,7 +6081,7 @@
           "name": "StartKey",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 15
+            "line": 18
           },
           "type": {
             "kind": "Primitive",
@@ -6076,7 +6092,7 @@
           "name": "StopKey",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 16
+            "line": 19
           },
           "type": {
             "kind": "Primitive",
@@ -6086,10 +6102,61 @@
       ],
       "methods": [
         {
+          "name": "SetBlendPriority",
+          "source": {
+            "file": "src/classes/AnimationTrack.d.luau",
+            "line": 21
+          },
+          "description": "Override priority for selected body groups without moving the track to a different layer.",
+          "parameters": [
+            {
+              "name": "mask",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "priority",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetKeyTime",
+          "source": {
+            "file": "src/classes/AnimationTrack.d.luau",
+            "line": 23
+          },
+          "description": "Time of a text key in seconds relative to StartKey. Nil if either key is missing.",
+          "parameters": [
+            {
+              "name": "key",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
           "name": "Play",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 18
+            "line": 25
           },
           "description": "Start at a normalized position between zero and one.",
           "parameters": [
@@ -6110,7 +6177,7 @@
           "name": "Stop",
           "source": {
             "file": "src/classes/AnimationTrack.d.luau",
-            "line": 19
+            "line": 26
           },
           "parameters": [],
           "returns": []
@@ -6214,7 +6281,7 @@
           }
         },
         {
-          "name": "Grounded",
+          "name": "IsBipedal",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 7
@@ -6226,7 +6293,7 @@
           }
         },
         {
-          "name": "Swimming",
+          "name": "Grounded",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 8
@@ -6238,7 +6305,7 @@
           }
         },
         {
-          "name": "Running",
+          "name": "Swimming",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 9
@@ -6250,7 +6317,7 @@
           }
         },
         {
-          "name": "Sneaking",
+          "name": "Running",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 10
@@ -6262,7 +6329,7 @@
           }
         },
         {
-          "name": "Stance",
+          "name": "Sneaking",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 11
@@ -6270,11 +6337,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "string"
+            "name": "boolean"
           }
         },
         {
-          "name": "EquipmentGroup",
+          "name": "Stance",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 12
@@ -6286,10 +6353,22 @@
           }
         },
         {
+          "name": "EquipmentGroup",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
           "name": "EquipmentTwoHanded",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 14
+            "line": 15
           },
           "description": "Whether the animation group for the selected weapon or spell requires both hands.",
           "readOnly": true,
@@ -6302,7 +6381,7 @@
           "name": "EquipmentSuffix",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 15
+            "line": 16
           },
           "readOnly": true,
           "type": {
@@ -6314,7 +6393,7 @@
           "name": "BaseAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 16
+            "line": 17
           },
           "readOnly": true,
           "type": {
@@ -6326,7 +6405,7 @@
           "name": "UpperAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 17
+            "line": 18
           },
           "readOnly": true,
           "type": {
@@ -6338,7 +6417,7 @@
           "name": "Speed",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 18
+            "line": 19
           },
           "readOnly": true,
           "type": {
@@ -6350,7 +6429,7 @@
           "name": "Forward",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 19
+            "line": 20
           },
           "readOnly": true,
           "type": {
@@ -6362,7 +6441,7 @@
           "name": "Right",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 20
+            "line": 21
           },
           "readOnly": true,
           "type": {
@@ -6374,7 +6453,7 @@
           "name": "TurnSpeed",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 21
+            "line": 22
           },
           "readOnly": true,
           "type": {
@@ -6386,7 +6465,7 @@
           "name": "SimulationTime",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 22
+            "line": 23
           },
           "readOnly": true,
           "type": {
@@ -6398,7 +6477,7 @@
           "name": "HeadYaw",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 23
+            "line": 24
           },
           "readOnly": true,
           "type": {
@@ -6410,7 +6489,7 @@
           "name": "HeadPitch",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 24
+            "line": 25
           },
           "readOnly": true,
           "type": {
@@ -6422,7 +6501,7 @@
           "name": "LookTarget",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 25
+            "line": 26
           },
           "readOnly": true,
           "type": {
@@ -6437,7 +6516,7 @@
           "name": "AutoLook",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Primitive",
@@ -6448,7 +6527,7 @@
           "name": "ShowEquipment",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 27
+            "line": 28
           },
           "type": {
             "kind": "Primitive",
@@ -6459,7 +6538,7 @@
           "name": "ShowOffhand",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 29
+            "line": 30
           },
           "description": "Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.",
           "type": {
@@ -6476,7 +6555,7 @@
           "name": "LookAt",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 31
+            "line": 32
           },
           "description": "Supply a cosmetic gaze target or nil to resume automatic tracking.",
           "parameters": [
@@ -6497,7 +6576,7 @@
           "name": "HasAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 32
+            "line": 33
           },
           "parameters": [
             {
@@ -6516,10 +6595,35 @@
           ]
         },
         {
+          "name": "SetEquipmentAnimation",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 35
+          },
+          "description": "Drive equipped model controllers from this group. Use an empty name to clear it.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "relativeTime",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "LoadAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 33
+            "line": 36
           },
           "parameters": [
             {
@@ -9670,6 +9774,113 @@
       "events": [],
       "source": {
         "file": "src/classes/Equipment.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "EquipmentRequest",
+      "kind": "Class",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "Connect",
+          "source": {
+            "file": "src/classes/EquipmentRequest.d.luau",
+            "line": 2
+          },
+          "parameters": [
+            {
+              "name": "callback",
+              "type": {
+                "kind": "Function",
+                "parameters": [
+                  {
+                    "name": "event",
+                    "type": {
+                      "kind": "Table",
+                      "fields": [
+                        {
+                          "name": "Actor",
+                          "type": {
+                            "kind": "Reference",
+                            "name": "Actor"
+                          }
+                        },
+                        {
+                          "name": "Item",
+                          "type": {
+                            "kind": "Reference",
+                            "name": "Item"
+                          }
+                        },
+                        {
+                          "name": "ItemId",
+                          "type": {
+                            "kind": "Primitive",
+                            "name": "string"
+                          }
+                        },
+                        {
+                          "name": "Slot",
+                          "type": {
+                            "kind": "Primitive",
+                            "name": "string"
+                          }
+                        },
+                        {
+                          "name": "Action",
+                          "type": {
+                            "kind": "Union",
+                            "types": [
+                              {
+                                "kind": "Literal",
+                                "value": "Equip"
+                              },
+                              {
+                                "kind": "Literal",
+                                "value": "Unequip"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "returns": [
+                  {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Union",
+                      "types": [
+                        {
+                          "kind": "Primitive",
+                          "name": "boolean"
+                        },
+                        {
+                          "kind": "Literal",
+                          "value": "Handled"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "Connection"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/EquipmentRequest.d.luau",
         "line": 1
       }
     },
@@ -20561,10 +20772,94 @@
           }
         },
         {
+          "name": "EquipmentRequested",
+          "source": {
+            "file": "src/classes/services/InventoryService.d.luau",
+            "line": 9
+          },
+          "description": "SERVER only. Called after validation, before an equip, unequip or full drop of equipped gear.\nReturn false to deny or \"Handled\" to finish without changing equipment. Errors veto the request.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "EquipmentRequest"
+            }
+          }
+        },
+        {
+          "name": "EquipmentChanged",
+          "source": {
+            "file": "src/classes/services/InventoryService.d.luau",
+            "line": 12
+          },
+          "description": "SERVER only. Fires after slot changes, including forced removal, breakage and consumption.\nItem is nil if the stack no longer exists. ItemId always identifies the original stack.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Table",
+                  "fields": [
+                    {
+                      "name": "Actor",
+                      "type": {
+                        "kind": "Reference",
+                        "name": "Actor"
+                      }
+                    },
+                    {
+                      "name": "Item",
+                      "type": {
+                        "kind": "Optional",
+                        "value": {
+                          "kind": "Reference",
+                          "name": "Item"
+                        }
+                      }
+                    },
+                    {
+                      "name": "ItemId",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    },
+                    {
+                      "name": "Slot",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    },
+                    {
+                      "name": "Action",
+                      "type": {
+                        "kind": "Union",
+                        "types": [
+                          {
+                            "kind": "Literal",
+                            "value": "Equip"
+                          },
+                          {
+                            "kind": "Literal",
+                            "value": "Unequip"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "TransferItems",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 8
+            "line": 14
           },
           "description": "SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.",
           "type": {
@@ -20635,7 +20930,7 @@
           "name": "Request",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 13
+            "line": 19
           },
           "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.\nDrop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.",
           "type": {
@@ -20724,7 +21019,7 @@
           "name": "Resolved",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 14
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -20744,7 +21039,7 @@
           "name": "TransactionCommitted",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 17
+            "line": 23
           },
           "description": "CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.\nDelivered before the corresponding Resolved event. A read prompt only commits on Take.",
           "type": {
@@ -20765,7 +21060,7 @@
           "name": "ItemsAcquired",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 19
+            "line": 25
           },
           "description": "CLIENT only. The subset of transactions that added items, including scripted Create grants.",
           "type": {
@@ -20786,7 +21081,7 @@
           "name": "Opened",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 21
+            "line": 27
           },
           "description": "CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.",
           "type": {
@@ -20807,7 +21102,7 @@
           "name": "ItemConsumed",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 23
+            "line": 29
           },
           "description": "Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.",
           "type": {
@@ -20843,7 +21138,7 @@
           "name": "Execute",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 25
+            "line": 31
           },
           "description": "SERVER only. Create takes a record ID. Other actions take live objects.",
           "type": {
@@ -20958,7 +21253,7 @@
           "name": "RegisterHandler",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 27
+            "line": 33
           },
           "description": "SERVER only. Returning false or raising an error rejects the action.",
           "type": {
@@ -21733,10 +22028,94 @@
           "returns": []
         },
         {
-          "name": "SetCharacterGlobal",
+          "name": "GetObjectLocal",
           "source": {
             "file": "src/classes/services/MWScriptService.d.luau",
             "line": 6
+          },
+          "description": "Read a declared local on the attached script in the player's scope. Missing locals or non-player actors return nil.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "object",
+              "type": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetObjectLocal",
+          "source": {
+            "file": "src/classes/services/MWScriptService.d.luau",
+            "line": 8
+          },
+          "description": "Write a declared local using its original numeric type. Returns false for missing locals or non-player actors.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "object",
+              "type": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "value",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetCharacterGlobal",
+          "source": {
+            "file": "src/classes/services/MWScriptService.d.luau",
+            "line": 10
           },
           "description": "Update a character-scoped global if it exists in the loaded content.",
           "parameters": [
@@ -21768,7 +22147,7 @@
           "name": "SetGlobalScope",
           "source": {
             "file": "src/classes/services/MWScriptService.d.luau",
-            "line": 7
+            "line": 11
           },
           "parameters": [
             {
@@ -21805,7 +22184,7 @@
           "name": "SetScriptScope",
           "source": {
             "file": "src/classes/services/MWScriptService.d.luau",
-            "line": 8
+            "line": 12
           },
           "parameters": [
             {

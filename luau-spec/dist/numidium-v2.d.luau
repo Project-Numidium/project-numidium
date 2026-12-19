@@ -600,11 +600,18 @@ declare extern type AnimationTrack with
     read Stopped: Signal<string>
     Speed: number
     Looped: boolean
+    --- Extra repeats before the final section of a looped clip. Nil repeats indefinitely.
+    LoopCount: number?
+    --- The playback layer. Setting it resets all per-mask priorities.
     Priority: number
     BlendMask: number
     HoldLastFrame: boolean
     StartKey: string
     StopKey: string
+    --- Override priority for selected body groups without moving the track to a different layer.
+    function SetBlendPriority(self, mask: number, priority: number): ()
+    --- Time of a text key in seconds relative to StartKey. Nil if either key is missing.
+    function GetKeyTime(self, key: string): number?
     --- Start at a normalized position between zero and one.
     function Play(self, progress: number?): ()
     function Stop(self): ()
@@ -617,6 +624,7 @@ declare extern type Animator with
     read IsValid: boolean
     read IsLocal: boolean
     read FirstPerson: boolean
+    read IsBipedal: boolean
     read Grounded: boolean
     read Swimming: boolean
     read Running: boolean
@@ -643,6 +651,8 @@ declare extern type Animator with
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
     function LookAt(self, target: Actor?): ()
     function HasAnimation(self, name: string): boolean
+    --- Drive equipped model controllers from this group. Use an empty name to clear it.
+    function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack
 end
 
@@ -992,6 +1002,13 @@ declare extern type Equipment extends Object with
     --- Public equipped appearance.
     function GetRecord(self, slot: string): ItemRecord?
 end
+
+-- src/classes/EquipmentRequest.d.luau
+export type EquipmentRequest = {
+    Connect: (self: EquipmentRequest, callback: (event: {
+        Actor: Actor, Item: Item, ItemId: string, Slot: string, Action: "Equip" | "Unequip",
+    }) -> (boolean | "Handled")?) -> Connection,
+}
 
 -- src/classes/FactionRecord.d.luau
 declare extern type FactionRecord extends Record with
@@ -2058,6 +2075,12 @@ export type InventoryService = {
     --- SERVER only. Fired for each acquired stack after the entire transaction succeeds.
     ItemTaken: Signal<{ Actor: Actor, Item: Item, Source: WorldObject?, Count: number, Owner: string,
         Faction: string, OwnerRank: number?, OwnerGlobal: string? }>?,
+    --- SERVER only. Called after validation, before an equip, unequip or full drop of equipped gear.
+    --- Return false to deny or "Handled" to finish without changing equipment. Errors veto the request.
+    EquipmentRequested: EquipmentRequest?,
+    --- SERVER only. Fires after slot changes, including forced removal, breakage and consumption.
+    --- Item is nil if the stack no longer exists. ItemId always identifies the original stack.
+    EquipmentChanged: Signal<{ Actor: Actor, Item: Item?, ItemId: string, Slot: string, Action: "Equip" | "Unequip" }>?,
     --- SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.
     TransferItems: ((self: InventoryService, actor: Actor,
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
@@ -2141,6 +2164,10 @@ export type LoadingService = {
 export type MWScriptService = {
     RegisterCommand: (self: MWScriptService, name: string, handler: (MWScriptContext, ...any) -> ()) -> (),
     RegisterFunction: (self: MWScriptService, name: string, handler: (MWScriptContext, ...any) -> (number | boolean)) -> (),
+    --- Read a declared local on the attached script in the player's scope. Missing locals or non-player actors return nil.
+    GetObjectLocal: (self: MWScriptService, actor: Actor, object: WorldObject, name: string) -> number?,
+    --- Write a declared local using its original numeric type. Returns false for missing locals or non-player actors.
+    SetObjectLocal: (self: MWScriptService, actor: Actor, object: WorldObject, name: string, value: number) -> boolean,
     --- Update a character-scoped global if it exists in the loaded content.
     SetCharacterGlobal: (self: MWScriptService, actor: Actor, name: string, value: number) -> (),
     SetGlobalScope: (self: MWScriptService, name: string, scope: "World" | "Session" | "Character") -> (),

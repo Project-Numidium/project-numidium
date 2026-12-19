@@ -309,7 +309,7 @@ local function CheckNeighboringObjects()
 end
 
 local checked = false
-local request = combat:RequestCast(actor, 'unknown-test-spell')
+local request = combat:RequestCast('unknown-test-spell')
 
 Services.RunService.PreRender:Connect(function()
     if checked then

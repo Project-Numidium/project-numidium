@@ -38,6 +38,8 @@ namespace LuaV2
         std::string mLocalPlayer;
         RuntimeSignal mItemConsumed;
         RuntimeSignal mItemTaken;
+        RuntimeSignal mEquipmentRequested;
+        RuntimeSignal mEquipmentChanged;
         LuaUtil::Binding::RegistryRef mCrime;
         LuaUtil::Binding::RegistryRef mTime;
         LuaUtil::Binding::RegistryRef mReplicationService;

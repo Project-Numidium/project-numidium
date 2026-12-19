@@ -2,6 +2,9 @@
 
 #include <components/debug/debuglog.hpp>
 
+#include <cmath>
+#include <limits>
+
 namespace MWScriptServer
 {
     namespace
@@ -24,6 +27,36 @@ namespace MWScriptServer
         {
             return owner ? "object/" + owner->mState.mId + "/" + name + "/" : "global/" + name + "/";
         }
+    }
+
+    std::optional<double> Runtime::objectLocal(
+        const ObjectPtr& player, const ObjectPtr& owner, const std::string& name, std::optional<double> value)
+    {
+        const auto script = attachment(owner);
+        if (script.empty())
+            return {};
+        const auto type = getMemberType(name, ESM::RefId::stringRefId(script)).first;
+        if (type == ' ')
+            return {};
+
+        auto& variables = storage(player, script, false);
+        const auto key = prefix(script, owner) + lower(name);
+        const double current = readNumber(variables, key);
+        if (!value)
+            return current;
+
+        const double number = *value;
+        if (!std::isfinite(number) || std::abs(number) > std::numeric_limits<float>::max()
+            || (type != 'f' && (std::trunc(number) != number || number < INT32_MIN || number > INT32_MAX))
+            || (type == 's' && (number < INT16_MIN || number > INT16_MAX)))
+            throw std::invalid_argument("Value out of range for MWScript local " + name);
+        const double stored = type == 'f' ? static_cast<float>(number) : number;
+        if (current != stored)
+        {
+            variables[key] = stored;
+            mWorld.mSimulationDirty = true;
+        }
+        return stored;
     }
 
     Invocation::Invocation(Runtime& engine, const Script& program, const std::string& script,

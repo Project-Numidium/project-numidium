@@ -65,6 +65,12 @@ namespace LuaV2
 
     bool RuntimeSignal::approve(std::string_view source)
     {
+        return approve([&](lua_State* lua) { pushString(lua, source); },
+            [](lua_State* lua) { return checkBoolean(lua, -1); });
+    }
+
+    bool RuntimeSignal::approve(const PushArgument& push, const std::function<bool(lua_State*)>& readResponse)
+    {
         bool allowed = mActive;
         const auto listeners = mListeners;
         for (const auto& listener : listeners)
@@ -75,9 +81,9 @@ namespace LuaV2
             {
                 runProtected(listener->state(), [&](lua_State* lua) {
                     listener->push(lua);
-                    pushString(lua, source);
+                    push(lua);
                     call(lua, 1, 1);
-                    const bool result = checkBoolean(lua, -1);
+                    const bool result = readResponse(lua);
                     allowed = allowed && result;
                 });
             }

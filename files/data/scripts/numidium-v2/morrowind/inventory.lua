@@ -100,6 +100,14 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
         return Placement.ResolveDrop(actor, point, Vector3)
     end
 
+    if action == "Unequip" then
+        return true
+    end
+
+    if (action == "Equip" or action == "Use") and Inventory.CanEquip(target, slot) then
+        return "Equip"
+    end
+
     if target.Script ~= "" and not receiving and action ~= "Pickup" and action ~= "Destroy" then
         return false
     end
@@ -114,17 +122,15 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
 
             return Inventory.CanAccess(holder) and not holder:GetAttribute("Organic")
         end
-    elseif action == "Equip" or action == "Use" then
-        if Inventory.CanEquip(target, slot) then
-            return "Equip"
-        end
-
-        if action == "Use" and count == 1 and (target:IsA("Repair") or target.Soul ~= ""
+    elseif action == "Equip" then
+        return false
+    elseif action == "Use" then
+        if count == 1 and (target:IsA("Repair") or target.Soul ~= ""
             or (target:IsA("Apparatus") and target.Record.Type == Enum.ApparatusType.MortarPestle)) then
             return "Craft"
         end
 
-        return action == "Use" and count == 1 and (target:IsA("Potion") or target:IsA("Ingredient"))
+        return count == 1 and (target:IsA("Potion") or target:IsA("Ingredient"))
     end
 
     return true

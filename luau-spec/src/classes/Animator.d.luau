@@ -4,6 +4,7 @@ declare extern type Animator with
     read IsValid: boolean
     read IsLocal: boolean
     read FirstPerson: boolean
+    read IsBipedal: boolean
     read Grounded: boolean
     read Swimming: boolean
     read Running: boolean
@@ -30,5 +31,7 @@ declare extern type Animator with
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
     function LookAt(self, target: Actor?): ()
     function HasAnimation(self, name: string): boolean
+    --- Drive equipped model controllers from this group. Use an empty name to clear it.
+    function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack
 end
