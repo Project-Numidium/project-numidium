@@ -1,6 +1,7 @@
 local Services = Numidium.Services
 local AnimationService = Services.AnimationService
 local BlendMask = AnimationService.BlendMask
+local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 
 -- Layer order follows the Morrowind skeleton. A drawn weapon takes precedence over
 -- idle, but only its upper body should override movement and crouching.
@@ -41,7 +42,7 @@ function ActorController.new(animator, previous)
     self.Animator = animator
     self.Actor = animator.Actor
     self.FirstPerson = animator.FirstPerson
-    self.Stance = if previous then previous.Stance else 'Nothing'
+    self.Stance = previous and previous.Stance
     self.Equipment = if previous then previous.Equipment else ''
     self.RawGroup = if previous then previous.RawGroup else ''
     self.TurnTime = 0
@@ -128,6 +129,29 @@ function ActorController:UpdateDraw()
     self.Animator.ShowEquipment = drawing
 end
 
+function ActorController:PlayWeaponSound(stance, group)
+    -- The first observation establishes the pose of an actor entering view.
+    if not self.Stance or self.Stance == stance then
+        return
+    end
+
+    local drawing = stance == 'Weapon' and IsWeaponOrTool(group)
+    local sheathing = stance == 'Nothing' and IsWeaponOrTool(self.RawGroup)
+
+    if not drawing and not sheathing then
+        return
+    end
+
+    -- Animation fallbacks can share a pose, but the sound belongs to the item.
+    local equipment = self.Actor.Equipment
+    local record = equipment and equipment:GetRecord('CarriedRight')
+    local sound = if drawing then ItemSounds.GetPickupSound(record) else ItemSounds.GetDropSound(record)
+
+    if sound then
+        Services.SoundService:PlaySoundOn(sound, self.Actor)
+    end
+end
+
 function ActorController:UpdateEquipment()
     local animator = self.Animator
     local stance = animator.Stance
@@ -144,8 +168,10 @@ function ActorController:UpdateEquipment()
     end
 
     local previous = self.Equipment
-    local changed = stance ~= self.Stance or group ~= self.RawGroup
+    local changed = stance ~= (self.Stance or 'Nothing') or group ~= self.RawGroup
     local swapping = IsWeaponOrTool(self.RawGroup) and IsWeaponOrTool(group)
+
+    self:PlayWeaponSound(stance, group)
 
     self.Configured = true
     self.Stance = stance

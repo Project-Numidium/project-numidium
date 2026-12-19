@@ -26418,6 +26418,56 @@
               "name": "boolean"
             }
           ]
+        },
+        {
+          "name": "PlaySoundOn",
+          "source": {
+            "file": "src/classes/services/SoundService.d.luau",
+            "line": 6
+          },
+          "description": "Play locally for the player or follow another actor in 3D. Returns false if playback could not start.",
+          "parameters": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "volume",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            },
+            {
+              "name": "pitch",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
         }
       ],
       "functions": [
@@ -26447,7 +26497,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 6
+            "line": 8
           },
           "description": "Actor speech follows the speaker's head. Omit the speaker for non-spatial narration.",
           "parameters": [
@@ -26475,7 +26525,7 @@
           "name": "StopVoice",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 8
+            "line": 10
           },
           "description": "Stop a speaker's voice, or the local narration when the speaker is omitted.",
           "parameters": [
@@ -26496,7 +26546,7 @@
           "name": "IsVoiceDone",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 9
+            "line": 11
           },
           "parameters": [
             {
@@ -26521,7 +26571,7 @@
           "name": "PlayMusic",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 10
+            "line": 12
           },
           "parameters": [
             {
@@ -26538,7 +26588,7 @@
           "name": "IsMusicPlaying",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 11
+            "line": 13
           },
           "parameters": [],
           "returns": [

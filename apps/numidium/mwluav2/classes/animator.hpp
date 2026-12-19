@@ -10,7 +10,7 @@ namespace LuaV2
     class ActorPresentation;
     class Runtime;
     void registerAnimationService(Runtime& runtime, ActorPresentation& presentation);
-    MWWorld::Ptr voiceActor(lua_State* lua, int index);
+    MWWorld::Ptr getPresentedActor(lua_State* lua, int index);
 }
 
 #endif

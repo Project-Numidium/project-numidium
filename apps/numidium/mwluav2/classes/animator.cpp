@@ -119,11 +119,11 @@ namespace LuaV2
         }
     }
 
-    MWWorld::Ptr voiceActor(lua_State* lua, int index)
+    MWWorld::Ptr getPresentedActor(lua_State* lua, int index)
     {
         if (lua_isnoneornil(lua, index))
             return {};
-        // Speech can outlive its speaker. An invalid object rejects access to Animator.
+        // An invalid object rejects access to Animator.
         lua_getfield(lua, index, "IsValid");
         const bool valid = lua_toboolean(lua, -1);
         lua_pop(lua, 1);

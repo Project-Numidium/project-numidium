@@ -193,6 +193,11 @@ if players and world and records then
         local actor = player.Actor
         if actor then
             local object: Object = actor
+            local sound = Numidium.Services.SoundService
+            if sound and actor.Animator then
+                local started: boolean = sound:PlaySoundOn("Item Weapon Shortblade Up", actor)
+                print(started)
+            end
             local replication = Numidium.Services.ReplicationService
             if replication and Numidium.Services.RunService.Role == "Server" then
                 replication:SetVisibilityRule(actor, function(viewer: Player)
