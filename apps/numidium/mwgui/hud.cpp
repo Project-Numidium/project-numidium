@@ -208,7 +208,7 @@ namespace MWGui
             else // if ((mode == GM_Container) || (mode == GM_Inventory))
             {
                 // pick up object
-                if (!object.isEmpty())
+                if (!object.isEmpty() && winMgr->getInventoryWindow()->isVisible())
                     winMgr->getInventoryWindow()->pickUpObject(object);
             }
         }

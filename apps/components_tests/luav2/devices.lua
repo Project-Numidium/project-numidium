@@ -8,8 +8,12 @@ local view = {
 local camera = { CurrentCamera = view }
 local physics = {}
 
-function physics:Raycast(origin, destination)
-    return self.Hit
+function physics:Raycast(ray)
+    assert(typeof(ray) == "Ray")
+
+    if self.Hit then
+        return { Distance = ray.Length * self.Hit.Fraction }
+    end
 end
 
 function view:SetMode(mode)
@@ -57,6 +61,7 @@ end
 return {
     Vector2 = Numidium.Vector2,
     Vector3 = Numidium.Vector3,
+    Ray = Numidium.Ray,
     Enum = { CameraMode = { Static = 0, FirstPerson = 1, ThirdPerson = 2, Vanity = 3, Preview = 4 } },
     Services = {
         InputActionService = actions,

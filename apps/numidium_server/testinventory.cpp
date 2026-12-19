@@ -933,6 +933,42 @@ namespace
         auto bytes = makeInventoryRequest(split);
         for (std::size_t i = 0; i < bytes.size(); ++i)
             require(!readInventoryRequest(std::span(bytes).first(i)), "Accepted truncated inventory packet");
+
+        require(run({ Action::Equip, hat->mState.mId, {}, "Helmet", 1, hat->mState.mRevision }),
+            "Could not equip item for placement");
+        const auto feet = graph.find(actor)->mState.mPosition;
+        const Point surface{ feet.mX + 60, feet.mY, feet.mZ + 30 };
+        InventoryRequest place{ Action::Drop, hat->mState.mId, {}, "Helmet", 1, hat->mState.mRevision };
+        place.mSequence = 42;
+        place.mFocus.mHit = surface;
+        const auto placement = readInventoryRequest(makeInventoryRequest(place));
+        require(placement && placement->mFocus.mHit == surface && !run(*placement), "Accepted an unsupported placement");
+        bool blocked = true;
+        Point normal{ 0, 0, 1 };
+        graph.mInteractionRay = [&](const ObjectPtr&, Point start, Point end) -> std::optional<Physics::Hit> {
+            if (start.mX == surface.mX)
+                return Physics::Hit{ surface, normal, 0.5f };
+            if (start.mZ == feet.mZ + 20 && end.mZ == start.mZ - 1000000)
+                return Physics::Hit{ { feet.mX, feet.mY, feet.mZ - 4 }, { 0, 0, 1 }, 0.1f };
+            if (blocked)
+                return Physics::Hit{ start, normal, 0 };
+            return {};
+        };
+        require(!run(place), "Placed through a wall");
+        blocked = false;
+        normal = { 1, 0, 0 };
+        require(!run(place), "Placed on a vertical surface");
+        normal = { 0, 0, 1 };
+        place.mFocus.mHit->mX += 1000;
+        require(!run(place) && graph.equipped(actor, "Helmet") == hat, "Remote placement changed equipment");
+        require(run(*placement) && !graph.equipped(actor, "Helmet") && hat->mState.mPosition == surface
+                && hat->mState.mStack->mSlot.empty() && graph.mOutgoingTransactions.back().mPosition == surface,
+            "Failed to place an equipped item on a visible surface");
+        require(run({ Action::Drop, plant->mState.mId, {}, {}, 1, plant->mState.mRevision })
+                && plant->mState.mStack->mCount == 1 && plant->mState.mParent == bag
+                && graph.mOutgoingTransactions.back().mPosition == Point{ feet.mX, feet.mY, feet.mZ - 4 },
+            "Ground drop did not split the stack at the actor's feet");
+        graph.mInteractionRay = {};
     }
 }
 

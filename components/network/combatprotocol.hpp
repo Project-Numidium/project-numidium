@@ -10,7 +10,6 @@ namespace Network
         Packet::Writer out(MessageType::CombatRequest);
         out.integer(request.mSequence);
         out.integer(static_cast<std::uint8_t>(request.mAction));
-        out.text(request.mTarget);
         out.text(request.mSource);
         return std::move(out.mBytes);
     }
@@ -25,7 +24,6 @@ namespace Network
             LuaV2::CombatRequest request;
             request.mSequence = in.integer<std::uint32_t>();
             request.mAction = static_cast<LuaV2::CombatAction>(in.integer<std::uint8_t>());
-            request.mTarget = in.text(128);
             request.mSource = in.text(384);
             using Action = LuaV2::CombatAction;
             if (!in.mBytes.empty() || !request.mSequence)
@@ -33,13 +31,10 @@ namespace Network
             switch (request.mAction)
             {
                 case Action::BeginAttack:
-                    if (!request.mTarget.empty() || request.mSource.size() > 32)
+                    if (request.mSource.size() > 32)
                         return {};
                     break;
                 case Action::CancelAttack:
-                    if (!request.mTarget.empty())
-                        return {};
-                    [[fallthrough]];
                 case Action::ReleaseAttack:
                 case Action::Attack:
                     if (!request.mSource.empty())
@@ -47,7 +42,7 @@ namespace Network
                     break;
                 case Action::Cast:
                 case Action::Enchantment:
-                    if (request.mSource.empty() || request.mTarget.empty())
+                    if (request.mSource.empty())
                         return {};
                     break;
                 default:

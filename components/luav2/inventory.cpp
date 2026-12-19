@@ -398,7 +398,10 @@ namespace LuaV2
             event.mPlacement = target->mState.mId;
         }
         else if (action == Action::Drop)
+        {
             event.mPlacement = transaction.mWrites.back().first.mId;
+            event.mPosition = transaction.mWrites.back().first.mPosition;
+        }
 
         for (const auto& item : items)
         {
@@ -407,6 +410,12 @@ namespace LuaV2
         }
 
         commit(transaction);
+        if (action == Action::Drop && mWorld.mScriptDrop && !target->mState.mStack->mScript.empty())
+        {
+            const auto owner = mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            if (owner && owner->mState.mActor == id)
+                mWorld.mScriptDrop(owner, mWorld.find(event.mPlacement));
+        }
         mWorld.reportTransaction(std::move(event));
         if (mWorld.mItemTaken)
             for (const auto& taken : transaction.mTaken)
@@ -477,11 +486,26 @@ namespace LuaV2
         const auto decision = mWorld.mInventoryRule(actor, part, item, destination);
         if (!decision)
             return false;
-        action = *decision;
+        action = decision->mAction;
         if (state.mRevision == UINT32_MAX)
             return false;
         if (!state.mStack->mSlot.empty() && action != Action::Unequip)
-            return false;
+        {
+            if (action != Action::Drop || request.mSlot != state.mStack->mSlot)
+                return false;
+            // A partial drop leaves the rest equipped. A full drop frees the slot atomically.
+            if (count == state.mStack->mCount)
+            {
+                const auto gear = mWorld.find("equipment:" + id);
+                if (!gear || gear->mState.mRevision == UINT32_MAX)
+                    return false;
+                auto slots = gear->mState;
+                if (!slots.mSlots.erase(state.mStack->mSlot))
+                    return false;
+                ++slots.mRevision;
+                transaction.mWrites.emplace_back(std::move(slots), gear->mPrivate);
+            }
+        }
         if (action == Action::Read)
         {
             if (!taking)
@@ -526,8 +550,12 @@ namespace LuaV2
                     return true;
                 if (action == Action::Drop)
                 {
+                    state.mStack->mSlot.clear();
                     state.mParent = actor->mState.mParent;
-                    state.mPosition = actor->mState.mPosition;
+                    state.mPosition = decision->mDropPosition.value_or(actor->mState.mPosition);
+                    state.mRotation = { 0, 0, actor->mState.mRotation.mZ };
+                    if (mAlignPlacement)
+                        mAlignPlacement(state);
                 }
                 else
                 {

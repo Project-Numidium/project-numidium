@@ -78,7 +78,7 @@ add_component_dir (physics
     cast character characterworld kinematic query scene
     )
 
-add_component_dir (luav2/datatypes math vectors quaternion transform)
+add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
 add_component_dir (luav2
     activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation combat crime interaction morrowindactor dynamicrecords morrowindrecords object physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
@@ -97,14 +97,16 @@ configure_file(luav2/movementrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/mov
 set(ACTIVATION_SERVICE "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/activation.lua")
 set(TES3_INVENTORY "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/inventory.lua")
 set(TES3_EQUIPMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/equipment.lua")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_INVENTORY}" "${TES3_EQUIPMENT}")
+set(TES3_PLACEMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/placement.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_INVENTORY}" "${TES3_EQUIPMENT}" "${TES3_PLACEMENT}")
+file(READ "${TES3_PLACEMENT}" TES3_PLACEMENT_SOURCE)
 file(READ "${TES3_EQUIPMENT}" TES3_EQUIPMENT_SOURCE)
 file(READ "${TES3_INVENTORY}" TES3_INVENTORY_SOURCE)
 configure_file(luav2/inventoryrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/inventoryrules.hpp" @ONLY)
 set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/time.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_TIME}")
 file(READ "${TES3_TIME}" TES3_TIME_SOURCE)
-foreach(module IN ITEMS calendar simulation combat attacks magic progression crime detection)
+foreach(module IN ITEMS calendar simulation combat attacks targeting magic progression crime detection)
     set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" ${module}_source)
@@ -221,7 +223,7 @@ add_component_dir (sceneutil
     detourdebugdraw navmesh agentpath animblendrules shadow mwshadowtechnique recastmesh shadowsbin osgacontroller rtt
     screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon clearcolor
     cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material
-    billboardgeometry
+    billboardgeometry viewportprojection
     )
 
 add_component_dir (nif

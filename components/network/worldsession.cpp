@@ -62,6 +62,7 @@ namespace Network
         mDormant.clear();
         mPortals.clear();
         mChangedPositions.clear();
+        mObjects->mPhysicsCell = mCell;
         mHasPhysics = mInterior && !mInterior->mGeometry.empty();
         if (mInterior)
         {
@@ -121,6 +122,39 @@ namespace Network
             *mObjects, mInterior ? mInterior->mInventory : empty, static_cast<float>(mActivationDistance));
         if (mHasPhysics)
         {
+            mObjects->mInteractionRay = [this](const LuaV2::ObjectPtr& actor, Physics::Point from, Physics::Point to)
+                -> std::optional<Physics::Hit> {
+                const auto& cell = actor->mState.mParent;
+                if (!loadRegion(cell))
+                    return {};
+                return mScenes.at(cell)->castInteraction(from, to, mObjects->collisionFilter(actor));
+            };
+            mInventory->mAlignPlacement = [this, bases = std::map<std::string, Physics::Point>{}](LuaV2::ObjectState& item) mutable {
+                // A drop point denotes the centre of the bottom of the rendered model.
+                auto& pos = item.mPosition;
+                const auto record = mObjects->record(item.mRecord);
+                if (record && !record->mState.mModel.empty() && mInterior->mItemBase)
+                {
+                    const auto& model = record->mState.mModel;
+                    auto [it, inserted] = bases.try_emplace(model);
+                    if (inserted)
+                        it->second = mInterior->mItemBase(model);
+                    const auto& base = it->second;
+                    const float cosine = std::cos(item.mRotation.mZ);
+                    const float sine = std::sin(item.mRotation.mZ);
+                    pos.mX -= base.mX * cosine + base.mY * sine;
+                    pos.mY -= base.mY * cosine - base.mX * sine;
+                    pos.mZ -= base.mZ;
+                }
+                if (item.mParent.starts_with("cell:Esm3ExteriorCell:"))
+                {
+                    constexpr double size = ESM::Land::REAL_SIZE;
+                    const auto cell = "cell:" + ESM::RefId::esm3ExteriorCell(static_cast<int>(std::floor(pos.mX / size)),
+                        static_cast<int>(std::floor(pos.mY / size))).serializeText();
+                    if (cell != item.mParent && loadRegion(cell))
+                        item.mParent = cell;
+                }
+            };
             mInventory->mInReach = [this](const auto& actor, const auto& target, const auto& focus) {
                 return inReach(actor, target, focus);
             };

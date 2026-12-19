@@ -136,6 +136,16 @@ namespace LuaV2
             return *object;
         }
 
+        int raycastInteraction(lua_State* lua)
+        {
+            const auto& [view, node] = self(lua);
+            const auto& ray = view->world().mInteractionRay;
+            const auto query = readRay(lua);
+            if (!ray || !isA(node->mState.mKind, "Actor"))
+                return pushRaycastResult(lua, query, {}, view);
+            return pushRaycastResult(lua, query, ray(node, query.mFrom, query.mTo), view);
+        }
+
         int getEquipped(lua_State* lua)
         {
             const auto& [view, node] = self(lua);
@@ -236,6 +246,8 @@ namespace LuaV2
             }
             else if (key == "Morrowind" && state.mMorrowind)
                 view->pushMorrowindActor(lua, node);
+            else if (key == "RaycastInteraction" && isA(state.mKind, "Actor"))
+                pushFunction<raycastInteraction>(lua);
             else if (key == "CollisionHeight" && isA(state.mKind, "Actor"))
                 lua_pushnumber(lua, state.mBounds.mHeight);
             else if (key == "CollisionRadius" && isA(state.mKind, "Actor"))
@@ -268,7 +280,9 @@ namespace LuaV2
             {
                 auto& casts = view->world().mCellCasts;
                 if (const auto it = casts.find(state.mId); it != casts.end())
-                    pushPhysicsService(lua, it->second);
+                    pushPhysicsService(lua, it->second, view, nullptr, state.mId);
+                else if (view->world().authority() && !view->world().mCast)
+                    pushPhysicsService(lua, view->world().mCast, view, nullptr, state.mId);
                 else
                     lua_pushnil(lua);
             }

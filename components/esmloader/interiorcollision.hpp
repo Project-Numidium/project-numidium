@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_ESMLOADER_INTERIORCOLLISION_HPP
 
 #include <components/physics/scene.hpp>
+#include <string_view>
 
 namespace VFS
 {
@@ -16,5 +17,6 @@ namespace EsmLoader
     std::shared_ptr<const Resource::BulletShape> loadInteractionMesh(
         const Resource::BulletShape& body, const VFS::Manager& vfs);
     void loadCollision(InteriorCell& interior, const VFS::Manager& vfs);
+    Physics::Point itemBase(std::string_view model, const VFS::Manager& vfs);
 }
 #endif

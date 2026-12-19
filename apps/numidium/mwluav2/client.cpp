@@ -11,6 +11,8 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwphysics/raycasting.hpp"
+#include "../mwrender/renderingmanager.hpp"
+#include "../mwworld/worldmodel.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwgui/loadingscreen.hpp"
 #include "bindings.hpp"
@@ -23,6 +25,47 @@ namespace LuaV2
 {
     namespace
     {
+        std::optional<ClientHit> castClientRay(
+            const NetworkService& network, const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter)
+        {
+            const auto& env = MWBase::Environment::get();
+            auto& world = *env.getWorld();
+            const osg::Vec3f from(query.mFrom.mX, query.mFrom.mY, query.mFrom.mZ);
+            const osg::Vec3f to(query.mTo.mX, query.mTo.mY, query.mTo.mZ);
+            const auto accepts = [&](const MWWorld::Ptr& ptr) {
+                return !filter || filter(network.objectId(ptr));
+            };
+            MWWorld::Ptr object;
+            if (!query.mVisual)
+            {
+                const int mask = ignoreActors ? MWPhysics::CollisionType_Default & ~MWPhysics::CollisionType_Actor
+                                              : MWPhysics::CollisionType_Default;
+                const auto player = world.getPlayerPtr();
+                auto hit = world.getRayCasting()->castFiltered(query, mask,
+                    [&](const MWWorld::Ptr& ptr) { return (ptr.isEmpty() || ptr != player) && accepts(ptr); }, object);
+                if (!hit)
+                    return {};
+                return ClientHit{ *hit, network.objectId(object) };
+            }
+
+            auto* renderer = world.getRenderingManager();
+            if (!renderer || from == to)
+                return {};
+            MWRender::RenderingManager::RayFilter visualFilter;
+            if (filter)
+                visualFilter = accepts;
+            const auto hit = renderer->castRay(from, to, true, ignoreActors, false, {}, visualFilter);
+            if (!hit.mHit)
+                return {};
+            object = hit.mHitObject;
+            if (object.isEmpty() && hit.mHitRefnum.isSet())
+                object = env.getWorldModel()->getPtr(hit.mHitRefnum);
+            const auto& point = hit.mHitPointWorld;
+            const auto& normal = hit.mHitNormalWorld;
+            return ClientHit{ { { point.x(), point.y(), point.z() }, { normal.x(), normal.y(), normal.z() }, hit.mRatio },
+                network.objectId(object) };
+        }
+
         std::shared_ptr<const Bundle> readApplicationScripts(
             const std::filesystem::path& resources, const std::vector<std::string>& content)
         {
@@ -46,6 +89,9 @@ namespace LuaV2
         mCast = [](const Physics::Query& query) {
             return MWBase::Environment::get().getWorld()->getRayCasting()->castWorld(query);
         };
+        mRaycast = [this](const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) {
+            return castClientRay(mNetwork, query, ignoreActors, filter);
+        };
         mRuntime.registerService(Role::Client, "SoundService", registerSpatialSound);
         mRuntime.start();
     }
@@ -63,7 +109,7 @@ namespace LuaV2
         const Files::Collections& files, const std::filesystem::path& userData, MWGui::LoadingScreen& screen,
         bool skipMenu)
     {
-        mNetwork.initialize(files, mScripts->mContentNames, userData, mRuntime, mVfs);
+        mNetwork.initialize(files, mScripts->mContentNames, userData, mRuntime, mVfs, mRaycast);
         mLoading = std::make_unique<LoadingService>(mRuntime, mUi, skipMenu);
         mLoadingScreen = &screen;
         screen.setLoadingService(mLoading.get());

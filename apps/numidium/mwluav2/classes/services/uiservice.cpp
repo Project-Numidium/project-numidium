@@ -6,12 +6,15 @@
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/world.hpp"
 #include "../../../mwgui/windowmanagerimp.hpp"
+#include "../../../mwgui/hud.hpp"
 #include "../../../mwworld/datetimemanager.hpp"
 
 #include <MyGUI_InputManager.h>
+#include <MyGUI_LayerManager.h>
 #include <MyGUI_Widget.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace LuaV2
 {
@@ -35,6 +38,7 @@ namespace LuaV2
 
         int release(lua_State* lua);
         int getPointerPosition(lua_State* lua);
+        int isPointOverUI(lua_State* lua);
         int isNativeUiActive(lua_State* lua);
         int isPaused(lua_State* lua);
     }
@@ -62,6 +66,7 @@ namespace LuaV2
         lua_pushlightuserdata(lua, this);
         setFunction<isInputCaptured>(lua, "IsInputCaptured", 1);
         setFunction<getPointerPosition>(lua, "GetPointerPosition");
+        setFunction<isPointOverUI>(lua, "IsPointOverUI");
         setFunction<isNativeUiActive>(lua, "IsNativeUIActive");
         setFunction<isPaused>(lua, "IsPaused");
         if (screen->mContext.mApplication)
@@ -130,6 +135,26 @@ namespace LuaV2
             lua_pushinteger(lua, point.left);
             lua_pushinteger(lua, point.top);
             return 2;
+        }
+
+        int isPointOverUI(lua_State* lua)
+        {
+            const auto x = std::floor(checkNumber(lua, 2));
+            const auto y = std::floor(checkNumber(lua, 3));
+            if (!(x >= 0 && x <= INT_MAX && y >= 0 && y <= INT_MAX))
+                throw std::invalid_argument("Expected non-negative UI coordinates");
+            auto* target = MyGUI::LayerManager::getInstance().getWidgetFromPoint(static_cast<int>(x), static_cast<int>(y));
+            // Input capture enables the screen root to shield underlying native windows.
+            // That transparent backdrop has no control at the pointer.
+            if (target)
+            {
+                auto* node = target->getUserData<WidgetNode*>(false);
+                if (node && !(*node)->mParent && !(*node)->picksInput())
+                    target = nullptr;
+            }
+            const auto* hud = windows().getHud();
+            lua_pushboolean(lua, target && (!hud || target != hud->mMainWidget));
+            return 1;
         }
 
         int isNativeUiActive(lua_State* lua)

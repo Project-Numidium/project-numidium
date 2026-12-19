@@ -1,5 +1,6 @@
 local Vector2 = Numidium.Vector2
 local Vector3 = Numidium.Vector3
+local Ray = Numidium.Ray
 local InputActionService = Numidium.Services.InputActionService
 local PhysicsService = Numidium.Services.PhysicsService
 local Mode = Numidium.Enum.CameraMode
@@ -214,14 +215,18 @@ end
 local function Clearance(right, forward, pitch, yaw)
     local origin = view.TrackedPosition
     local horizontal = forward * math.cos(pitch)
-    local destination = origin + Vector3.new(
+    local direction = Vector3.new(
         right * math.cos(yaw) + horizontal * math.sin(yaw),
         -right * math.sin(yaw) + horizontal * math.cos(yaw),
         -forward * math.sin(pitch)
     )
-    local hit = PhysicsService:Raycast(origin, destination)
 
-    return if hit then hit.Fraction * math.sqrt(right ^ 2 + forward ^ 2) else math.huge
+    if direction.Magnitude == 0 then
+        return math.huge
+    end
+
+    local hit = PhysicsService:Raycast(Ray.new(origin, direction))
+    return if hit then hit.Distance else math.huge
 end
 
 function Camera:UpdateObstruction(state)

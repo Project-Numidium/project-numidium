@@ -85,7 +85,11 @@ namespace Network
         std::optional<LuaV2::Movement> takeMovementRequest();
         std::uint32_t movementSequence() const { return mMovementSequence; }
         std::uint32_t submitMovement(const LuaV2::Movement& input);
-        void setCast(Physics::Cast cast) { mCast = std::move(cast); }
+        void setCast(Physics::Cast cast, LuaV2::ClientRaycast raycast)
+        {
+            mCast = std::move(cast);
+            mClientRaycast = std::move(raycast);
+        }
 
         bool isHosting() const { return mServer.has_value(); }
         bool isConnected() const { return mConnected; }
@@ -131,6 +135,7 @@ namespace Network
         Selection mSelection = Selection::Automatic;
         std::uint32_t mMovementSequence = 0;
         Physics::Cast mCast;
+        LuaV2::ClientRaycast mClientRaycast;
         std::optional<PlayRequest> mPlayRequest;
         bool mEnterWorld = false;
         bool mSinglePlayer = false;

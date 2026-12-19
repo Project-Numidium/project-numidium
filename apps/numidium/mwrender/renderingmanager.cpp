@@ -1,4 +1,5 @@
 #include "renderingmanager.hpp"
+#include "../mwworld/worldmodel.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -954,7 +955,8 @@ namespace MWRender
     }
 
     RenderingManager::RayResult getIntersectionResult(osgUtil::LineSegmentIntersector* intersector,
-        const osg::ref_ptr<osgUtil::IntersectionVisitor>& visitor, std::span<const MWWorld::Ptr> ignoreList = {})
+        const osg::ref_ptr<osgUtil::IntersectionVisitor>& visitor, std::span<const MWWorld::Ptr> ignoreList = {},
+        const RenderingManager::RayFilter& filter = {})
     {
         constexpr auto nonObjectWorldMask = Mask_Terrain | Mask_Water;
         RenderingManager::RayResult result;
@@ -1010,6 +1012,18 @@ namespace MWRender
 
             if (!result.mHitObject.isEmpty() || result.mHitRefnum.isSet() || hitNonObjectWorld)
             {
+                if (filter)
+                {
+                    auto object = result.mHitObject;
+                    if (object.isEmpty() && result.mHitRefnum.isSet())
+                        object = MWBase::Environment::get().getWorldModel()->getPtr(result.mHitRefnum);
+                    if (!filter(object))
+                    {
+                        result.mHitObject = {};
+                        result.mHitRefnum = {};
+                        return;
+                    }
+                }
                 result.mHit = true;
                 result.mHitPointWorld = intersection.getWorldIntersectPoint();
                 result.mHitNormalWorld = intersection.getWorldIntersectNormal();
@@ -1017,7 +1031,7 @@ namespace MWRender
             }
         };
 
-        if (ignoreList.empty() || intersector->getIntersectionLimit() != osgUtil::LineSegmentIntersector::NO_LIMIT)
+        if ((!filter && ignoreList.empty()) || intersector->getIntersectionLimit() != osgUtil::LineSegmentIntersector::NO_LIMIT)
         {
             test(intersector->getFirstIntersection());
         }
@@ -1111,7 +1125,8 @@ namespace MWRender
     }
 
     RenderingManager::RayResult RenderingManager::castRay(const osg::Vec3f& origin, const osg::Vec3f& dest,
-        bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList)
+        bool ignorePlayer, bool ignoreActors, bool ignoreTerrain, std::span<const MWWorld::Ptr> ignoreList,
+        const RayFilter& filter)
     {
         osg::ref_ptr<osgUtil::LineSegmentIntersector> intersector(
             new osgUtil::LineSegmentIntersector(osgUtil::LineSegmentIntersector::MODEL, origin, dest));
@@ -1119,11 +1134,13 @@ namespace MWRender
 
         osg::ref_ptr<osgUtil::IntersectionVisitor> visitor
             = getIntersectionVisitor(intersector, ignorePlayer, ignoreActors, ignoreTerrain, ignoreList);
+        if (filter)
+            intersector->setIntersectionLimit(osgUtil::LineSegmentIntersector::NO_LIMIT);
         visitor->setReferenceEyePoint(origin);
         visitor->setReferenceEyePointCoordinateFrame(osgUtil::Intersector::MODEL);
         mRootNode->accept(*visitor);
 
-        return getIntersectionResult(intersector, mIntersectionVisitor, ignoreList);
+        return getIntersectionResult(intersector, mIntersectionVisitor, ignoreList, filter);
     }
 
     RenderingManager::RayResult RenderingManager::castCameraToViewportRay(

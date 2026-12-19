@@ -11,6 +11,16 @@ namespace LuaV2::Math
     using Vector3 = glm::dvec3;
     using Quaternion = glm::dquat;
 
+    struct Ray
+    {
+        Vector3 mOrigin;
+        Vector3 mDirection;
+        double mLength;
+
+        Vector3 destination() const { return mOrigin + mDirection * mLength; }
+        bool operator==(const Ray&) const = default;
+    };
+
     struct Transform
     {
         Vector3 mPosition;
@@ -23,6 +33,7 @@ namespace LuaV2::Math
     void registerTypes(lua_State* lua);
     void pushVector3Library(lua_State* lua);
 
+    void registerRay(lua_State* lua);
     void registerVectors(lua_State* lua);
     void registerQuaternion(lua_State* lua);
     void registerTransform(lua_State* lua);
@@ -35,6 +46,7 @@ namespace LuaV2::Math
     void validate(const Vector2& value);
     void validate(const Vector3& value);
     void validate(const Quaternion& value);
+    void validate(const Ray& value);
     void validate(const Transform& value);
 
     template <class T>
@@ -54,6 +66,11 @@ namespace LuaV2::Math
     constexpr const char* name<Quaternion>()
     {
         return "Quaternion";
+    }
+    template <>
+    constexpr const char* name<Ray>()
+    {
+        return "Ray";
     }
     template <>
     constexpr const char* name<Transform>()

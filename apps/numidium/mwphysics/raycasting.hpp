@@ -23,6 +23,9 @@ namespace MWPhysics
     class RayCastingInterface
     {
     public:
+        using ObjectFilter = std::function<bool(const MWWorld::Ptr&)>;
+        virtual std::optional<Physics::Hit> castFiltered(
+            const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const = 0;
         virtual ~RayCastingInterface() = default;
         virtual std::optional<Physics::Hit> castWorld(const Physics::Query& query) const = 0;
 

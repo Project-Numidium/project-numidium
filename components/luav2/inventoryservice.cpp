@@ -131,6 +131,12 @@ namespace LuaV2
                 result.mSlot = checkString(lua, index + 4);
             if (result.mSlot.size() > 64)
                 throw std::invalid_argument("Invalid slot");
+            if (!lua_isnoneornil(lua, index + 5))
+            {
+                if (result.mAction != Action::Drop)
+                    throw std::invalid_argument("Only Drop accepts a placement point");
+                result.mFocus.mHit = Math::readPoint(lua, index + 5, 1e8);
+            }
             return result;
         }
 
@@ -187,7 +193,10 @@ namespace LuaV2
             MorrowindRecords::pushEnums(lua);
             loadText(lua, sTes3Equipment, "morrowind/equipment.lua");
             call(lua, 0, 1);
-            call(lua, 2, 3);
+            loadText(lua, sTes3Placement, "morrowind/placement.lua");
+            call(lua, 0, 1);
+            Math::pushVector3Library(lua);
+            call(lua, 4, 3);
             view.mCapacity = RegistryRef(lua, -1);
             view.mDecideInventory = RegistryRef(lua, -2);
             lua_pop(lua, 2);
@@ -220,7 +229,7 @@ namespace LuaV2
             view.world().mInventoryRule = [&view](const ObjectPtr& actor, const InventoryRequest& input,
                                               const ObjectPtr& item, const ObjectPtr& destination) {
                 WorldEvaluation guard(view.world());
-                std::optional<Action> result;
+                std::optional<World::InventoryDecision> result;
                 try
                 {
                     runProtected(view.mDecideInventory.state(), [&](lua_State* state) {
@@ -232,17 +241,23 @@ namespace LuaV2
                         pushString(state, input.mSlot);
                         lua_pushnumber(state, input.mCount);
                         lua_pushboolean(state, view.world().mNativeItemUse);
-                        call(state, 7, 1);
+                        if (input.mAction == Action::Drop && input.mFocus.mHit)
+                            Math::push(state, Math::vector3(*input.mFocus.mHit));
+                        else
+                            lua_pushnil(state);
+                        call(state, 8, 1);
                         if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Equip")
-                            result = Action::Equip;
+                            result = World::InventoryDecision{ Action::Equip };
                         else if (input.mAction == Action::Use && lua_type(state, -1) == LUA_TSTRING
                             && checkString(state, -1) == "Craft")
-                            result = Action::Craft;
+                            result = World::InventoryDecision{ Action::Craft };
                         else if ((input.mAction == Action::Pickup || input.mAction == Action::Use)
                             && lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Read")
-                            result = Action::Read;
+                            result = World::InventoryDecision{ Action::Read };
+                        else if (input.mAction == Action::Drop && lua_isuserdata(state, -1))
+                            result = World::InventoryDecision{ Action::Drop, Math::readPoint(state, -1, 1e8) };
                         else if (lua_isboolean(state, -1) && checkBoolean(state, -1))
-                            result = input.mAction;
+                            result = World::InventoryDecision{ input.mAction };
                     });
                 }
                 catch (const std::exception& error)

@@ -132,6 +132,7 @@ namespace LuaV2
         void leave(const std::string& actor);
         void checkAccess();
         std::function<bool(const ObjectState&, const ObjectState&, const InteractionFocus&)> mInReach;
+        std::function<void(ObjectState&)> mAlignPlacement;
         std::function<bool(Point, Point, std::uint32_t)> mLineOfSight;
         std::function<bool(const ObjectState&, Point, Point, std::uint32_t)> mCellLineOfSight;
         const ObjectState& prototype(const std::string& id) const { return catalog().mRecords.at(id); }

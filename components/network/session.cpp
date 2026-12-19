@@ -516,6 +516,7 @@ namespace Network
                     throw std::runtime_error("Multiplayer session requires a world assignment");
                 if (mCast)
                     mClient->world()->mCast = mCast;
+                mClient->world()->mClientRaycast = mClientRaycast;
                 mClientRuntime.emplace(std::move(mScripts), assignment->mWorld, assignment->mCharacter, mApplication,
                     mSinglePlayer ? SessionMode::Private : SessionMode::Multiplayer, mClient->world());
                 if (mSinglePlayer && !mWorldId)

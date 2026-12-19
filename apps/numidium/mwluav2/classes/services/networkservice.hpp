@@ -2,12 +2,14 @@
 #define NUMIDIUM_MWLUAV2_CLASSES_SERVICES_NETWORKSERVICE_HPP
 
 #include "../ui.hpp"
+#include <components/luav2/world.hpp>
 
 #include <filesystem>
 #include <optional>
 #include <span>
 
 namespace MWState { class StateManager; }
+namespace MWWorld { class Ptr; }
 
 namespace VFS
 {
@@ -30,8 +32,10 @@ namespace LuaV2
         NetworkService();
         ~NetworkService();
         void initialize(const Files::Collections& files, const std::vector<std::string>& content,
-            const std::filesystem::path& userData, Runtime& runtime, const VFS::Manager& vfs);
+            const std::filesystem::path& userData, Runtime& runtime, const VFS::Manager& vfs,
+            const ClientRaycast& raycast);
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
+        std::string objectId(const MWWorld::Ptr& object) const;
         bool active() const;
         struct LoadProgress
         {

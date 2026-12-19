@@ -1,7 +1,14 @@
 local Services = Numidium.Services
+local PhysicsService = Services.PhysicsService
+local RenderService = Services.RenderService
+local Ray = Numidium.Ray
+local placementOptions = table.freeze({ Visual = true, IgnoreActors = true })
 local InventoryService = Services.InventoryService
 local InventoryViewService = Services.InventoryViewService
 local UserInputService = Services.UserInputService
+local UIService = Services.UIService
+local Placement = require('scripts.numidium-v2.morrowind.placement')
+local Cursors = require('scripts.numidium-v2.morrowind.ui.components.cursors')
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Feedback = require('scripts.numidium-v2.morrowind.ui.inventory.feedback')
@@ -66,6 +73,8 @@ function InventoryController:Mount()
     UserInputService.PointerDown:Connect(function(event)
         if event.ButtonName == 'Right' and self.Capture then
             self:CancelOrClose()
+        elseif event.ButtonName == 'Left' and self.Selection then
+            self:DropInWorld(UIService:GetPointerPosition())
         end
     end)
 
@@ -179,6 +188,7 @@ function InventoryController:Hold(selection)
 end
 
 function InventoryController:CancelSelection()
+    self:SetPlacementCursor(false)
     self.Quantity:Cancel()
     self.Selection = nil
     self.Feedback:Drag(nil)
@@ -211,14 +221,62 @@ function InventoryController:DropAt(x, y)
         self:ApplySelection('Use')
     elseif Controls.Contains(windows.PlayerWindow.Root, x, y) then
         self:DropOnList(windows.Player)
-    elseif not self.Container then
-        self:ApplySelection('Drop')
     else
-        self:CancelSelection()
+        self:DropInWorld(x, y)
     end
 end
 
-function InventoryController:ApplySelection(action, destination)
+function InventoryController:GetDropTarget(x, y)
+    local windows = self.Windows
+
+    if not self.Selection or self.Pending or not windows.Root.Visible or not windows.Root.Enabled
+        or self.Selection.Inventory ~= self.Player.Actor.Inventory or Services.InteractionService:GetCurrent() then
+        return false
+    end
+
+    local width, height = Numidium.UI.GetViewportSize()
+
+    if x < 0 or y < 0 or x >= width or y >= height or UIService:IsPointOverUI(x, y)
+        or Controls.Contains(windows.PlayerWindow.Root, x, y)
+        or (self.Container and Controls.Contains(windows.ContainerWindow.Root, x, y)) then
+        return false
+    end
+
+    local u, v = x / width, y / height
+    local origin = RenderService:WorldPointFromViewport(u, v)
+    local destination = RenderService:WorldPointFromViewport(u, v, Placement.Depth)
+
+    if not origin or not destination or origin == destination then
+        return false
+    end
+
+    local hit = PhysicsService:Raycast(Ray.new(origin, destination - origin), placementOptions)
+
+    return true, if Placement.IsSurface(hit) then hit.Position else nil
+end
+
+function InventoryController:SetPlacementCursor(active)
+    if active and not self.PlacementCursor and Cursors.DropGround then
+        self.PreviousCursor = Services.CursorService.DefaultCursor
+        self.PlacementCursor = true
+        Services.CursorService.DefaultCursor = Cursors.DropGround
+    elseif not active and self.PlacementCursor then
+        Services.CursorService.DefaultCursor = self.PreviousCursor
+        self.PreviousCursor = nil
+        self.PlacementCursor = false
+    end
+end
+
+function InventoryController:DropInWorld(x, y)
+    local overWorld, point = self:GetDropTarget(x, y)
+
+    if overWorld then
+        self:SetPlacementCursor(false)
+        self:ApplySelection('Drop', nil, point)
+    end
+end
+
+function InventoryController:ApplySelection(action, destination, point)
     local selection = self.Selection
 
     if not selection or not IsCurrent(selection) or self.Pending then
@@ -250,15 +308,15 @@ function InventoryController:ApplySelection(action, destination)
         end
     end
 
-    self:Request(action, item, count, destination, slot)
+    self:Request(action, item, count, destination, slot, nil, point)
 end
 
-function InventoryController:Request(action, item, count, destination, slot, carry)
+function InventoryController:Request(action, item, count, destination, slot, carry, point)
     if self.Pending or not item or not item.IsValid or (destination and not destination.IsValid) then
         return
     end
 
-    local sequence = InventoryService:Request(action, item, count, destination, slot)
+    local sequence = InventoryService:Request(action, item, count, destination, slot, point)
 
     if sequence then
         self.Pending = {
@@ -444,6 +502,11 @@ function InventoryController:Update(dt)
     end
 
     self.WasInteractive = interactive
+
+    if self.Selection then
+        local _, point = self:GetDropTarget(UIService:GetPointerPosition())
+        self:SetPlacementCursor(point ~= nil)
+    end
 
     self.Feedback:Update(dt)
 end

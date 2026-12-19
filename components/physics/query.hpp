@@ -38,6 +38,7 @@ namespace Physics
         bool mOverlap = false;
         bool mCylinder = false;
         const BodyFilter* mFilter = nullptr;
+        bool mVisual = false;
     };
 
     struct Hit
@@ -45,7 +46,11 @@ namespace Physics
         Point mPosition;
         Point mNormal;
         float mFraction;
+        std::optional<std::uint32_t> mBodyId{};
     };
+
+    // Test the same upright, feet-anchored cylinder used for actor movement.
+    std::optional<Hit> castActor(const Query& query, const Occupant& actor);
 
     using Cast = std::function<std::optional<Hit>(const Query&)>;
 }

@@ -233,14 +233,8 @@ declare extern type LayoutVector with
 end
 
 -- src/datatypes/PhysicsHit.d.luau
---- Frozen query result.
-export type PhysicsHit = {
-    --- Contact point on the surface in world coordinates.
-    Position: Vector3,
-    Normal: Vector3,
-    --- Fraction of the requested displacement before the first contact.
-    Fraction: number,
-}
+--- Compatibility name for RaycastResult.
+export type PhysicsHit = RaycastResult
 
 -- src/datatypes/PixelVector.d.luau
 declare extern type PixelVector with
@@ -262,6 +256,46 @@ declare extern type Quaternion with
     function __mul(self, other: Quaternion): Quaternion
     function __mul(self, other: Vector3): Vector3
 end
+
+-- src/datatypes/Ray.d.luau
+--- Immutable finite world-space ray. Direction is normalized and Length is in world units.
+declare extern type Ray with
+    read Origin: Vector3
+    read Direction: Vector3
+    read Length: number
+    read Destination: Vector3
+end
+
+-- src/datatypes/RaycastOptions.d.luau
+--- Shared scene query filters. Lists and Observer require live objects from this world.
+export type RaycastOptions = {
+    --- Raycast only. Test rendered meshes on CLIENT or interaction meshes on SERVER.
+    read Visual: boolean?,
+    --- Defaults to true. Set false to include living actor bodies. CLIENT excludes the local player.
+    read IgnoreActors: boolean?,
+    --- Apply the observer's interaction permissions and use their scene for global SERVER queries.
+    --- To avoid a hit on the observer itself, also put it in Exclude.
+    read Observer: Actor?,
+    --- Restrict hits to these objects. An empty list misses everything, including terrain.
+    read Include: { WorldObject }?,
+    --- Objects to skip. Takes precedence over Include.
+    read Exclude: { WorldObject }?,
+}
+
+-- src/datatypes/RaycastResult.d.luau
+--- Frozen result for the nearest hit. Misses return nil.
+export type RaycastResult = {
+    --- Distance traveled along the cast, in world units.
+    Distance: number,
+    --- Available when the surface belongs to a world object in this script's world.
+    Object: WorldObject?,
+    --- Point of contact on the surface in world coordinates.
+    Position: Vector3,
+    --- Surface normal in world coordinates.
+    Normal: Vector3,
+    --- Fraction of the requested displacement traveled before contact.
+    Fraction: number,
+}
 
 -- src/datatypes/Resolution.d.luau
 export type Resolution = { Width: number, Height: number }
@@ -475,6 +509,9 @@ declare extern type Actor extends WorldObject with
     read CollisionHeight: number
     --- Horizontal radius of the actor's collision shape, in world units.
     read CollisionRadius: number
+    --- SERVER scene ray using this actor's collision filter and interaction meshes. Returns nil without a scene.
+    read RaycastInteraction: ((self: Actor, ray: Ray) -> RaycastResult?)
+        & ((self: Actor, origin: Vector3, destination: Vector3) -> RaycastResult?)
     --- Effective carried weight, available when the actor's load is known.
     read Encumbrance: number?
     --- Present on CLIENT while the actor is rendered.
@@ -1887,24 +1924,25 @@ export type CameraService = {
 export type CombatService = {
     --- CLIENT only. Returns the current character's known spell IDs.
     GetSpells: ((self: CombatService) -> {string})?,
-    --- CLIENT. Begin a held attack, then release at a target or cancel. The server measures strength.
+    --- CLIENT. Begin a held attack, then release or cancel. SERVER resolves aim and impact from the actor.
     RequestBeginAttack: ((self: CombatService, attackType: string?) -> number)?,
-    RequestReleaseAttack: ((self: CombatService, target: Actor?) -> number)?,
+    RequestReleaseAttack: ((self: CombatService) -> number)?,
     RequestCancelAttack: ((self: CombatService) -> number)?,
     --- Most recent local attack input for prediction. Compare its sequence to LastCombatRequest.
     GetPendingAttack: ((self: CombatService) -> (number?, string?, string?))?,
-    RequestAttack: ((self: CombatService, target: Actor) -> number)?,
-    RequestCast: ((self: CombatService, target: WorldObject, spell: string) -> number)?,
-    RequestEnchantment: ((self: CombatService, target: WorldObject, item: Item) -> number)?,
+    RequestAttack: ((self: CombatService) -> number)?,
+    RequestCast: ((self: CombatService, spell: string) -> number)?,
+    RequestEnchantment: ((self: CombatService, item: Item) -> number)?,
     --- SERVER only. Adds a castable spell to a player actor's spellbook. Returns false if already known.
     LearnSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
-    --- SERVER only. A true result means the action began. It can still miss or be resisted.
+    --- SERVER only. An optional target steers aim. Collision determines what is actually hit.
+    --- A true result means the action began. It can still miss or be resisted.
     BeginAttack: ((self: CombatService, actor: Actor, attackType: string?) -> boolean)?,
     ReleaseAttack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
     CancelAttack: ((self: CombatService, actor: Actor) -> boolean)?,
-    Attack: ((self: CombatService, actor: Actor, target: Actor) -> boolean)?,
-    Cast: ((self: CombatService, actor: Actor, target: WorldObject, spell: string) -> boolean)?,
-    UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject, item: Item) -> boolean)?,
+    Attack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
+    Cast: ((self: CombatService, actor: Actor, target: WorldObject?, spell: string) -> boolean)?,
+    UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject?, item: Item) -> boolean)?,
     SetDifficulty: ((self: CombatService, value: number) -> ())?,
     UseSkill: ((self: CombatService, actor: Actor, skill: string, scale: number?) -> boolean)?,
     ServeJail: ((self: CombatService, actor: Actor, days: number) -> boolean)?,
@@ -1988,7 +2026,8 @@ export type InventoryService = {
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
 
     --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
-    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?) -> number?)?,
+    --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
+    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,
     --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
     --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
@@ -2000,9 +2039,9 @@ export type InventoryService = {
     --- Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.
     ItemConsumed: Signal<{ Actor: Actor, Record: ItemRecord }>?,
     --- SERVER only. Create takes a record ID. Other actions take live objects.
-    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?) -> boolean)?,
+    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> boolean)?,
     --- SERVER only. Returning false or raising an error rejects the action.
-    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number) -> boolean?) -> ())?,
+    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number, Vector3?) -> boolean?) -> ())?,
 }
 
 -- src/classes/services/InventoryViewService.d.luau
@@ -2198,15 +2237,17 @@ export type NetworkService = {
 }
 
 -- src/classes/services/PhysicsService.d.luau
---- Read-only local queries against solid world geometry. Actors are excluded. A miss returns nil.
+--- Read-only scene queries. Use Cell.Physics to query a specific SERVER cell.
 export type PhysicsService = {
-    Raycast: (self: PhysicsService, origin: Vector3, destination: Vector3) -> PhysicsHit?,
+    --- Cast a finite ray or supply two world-space endpoints. Returns nil on a miss.
+    Raycast: ((self: PhysicsService, ray: Ray, options: RaycastOptions?) -> RaycastResult?)
+        & ((self: PhysicsService, origin: Vector3, destination: Vector3, options: RaycastOptions?) -> RaycastResult?),
     --- Endpoints describe the center of the sphere.
-    Spherecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number) -> PhysicsHit?,
+    Spherecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, options: RaycastOptions?) -> RaycastResult?,
     --- Tests an upright capsule at rest using the same dimensions as Capsulecast.
-    OverlapsCapsule: (self: PhysicsService, center: Vector3, radius: number, height: number) -> boolean,
+    OverlapsCapsule: (self: PhysicsService, center: Vector3, radius: number, height: number, options: RaycastOptions?) -> boolean,
     --- Sweeps an upright capsule between its centers. Total height includes both rounded ends.
-    Capsulecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, height: number) -> PhysicsHit?,
+    Capsulecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, height: number, options: RaycastOptions?) -> RaycastResult?,
 }
 
 -- src/classes/services/PlayerControlService.d.luau
@@ -2241,6 +2282,11 @@ export type RecordService = {
 
 -- src/classes/services/RenderService.d.luau
 export type RenderService = {
+    --- Normalized coordinates from the top left. Positive depth is measured along camera forward.
+    --- Omitting depth uses the near clip plane. Invalid coordinates or unavailable projections return nil.
+    WorldPointFromViewport: (self: RenderService, x: number, y: number, depth: number?) -> Vector3?,
+    --- Normalized viewport coordinates, or nil outside the camera frustum. Does not check occlusion.
+    ViewportPointFromWorld: (self: RenderService, point: Vector3) -> Vector2?,
     SupportsClusteredLighting: (self: RenderService) -> boolean,
     UsesDistantTerrain: (self: RenderService) -> boolean,
 }
@@ -2473,6 +2519,8 @@ export type UIService = {
     CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,
     --- Current pointer position in UI coordinates.
     GetPointerPosition: (self: UIService) -> (number, number),
+    --- Hit-test UI coordinates against interactive widgets, independent of pointer capture.
+    IsPointOverUI: (self: UIService, x: number, y: number) -> boolean,
     --- The keyboard or controller focus in this screen, if any.
     GetFocusedWidget: (self: UIService) -> Widget?,
     --- True while a Luau capture exists, including while temporarily covered by native UI.
@@ -3339,6 +3387,10 @@ declare Numidium: {
         new: (x: number, y: number, z: number) -> Vector3,
         Zero: Vector3,
         One: Vector3,
+    },
+    Ray: {
+        --- Supply a nonzero displacement, or a direction and explicit positive length.
+        new: (origin: Vector3, direction: Vector3, length: number?) -> Ray,
     },
     Quaternion: {
         new: (x: number, y: number, z: number, w: number) -> Quaternion,

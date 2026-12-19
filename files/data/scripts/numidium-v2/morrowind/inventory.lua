@@ -1,4 +1,4 @@
-local Enum, Equipment = ...
+local Enum, Equipment, Placement, Vector3 = ...
 local Inventory = {}
 local handlers = {}
 
@@ -56,7 +56,7 @@ function Inventory.CanInteract(actor)
     return actor:GetAttribute("InventoryMenuEnabled") ~= false
 end
 
-function Inventory.Decide(actor, action, target, destination, slot, count, nativeItemUse)
+function Inventory.Decide(actor, action, target, destination, slot, count, nativeItemUse, point)
     -- Scripted grants and removals are independent of the player's menu access.
     if action ~= "Create" and action ~= "Destroy" and not Inventory.CanInteract(actor) then
         return false
@@ -67,7 +67,7 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
     end
 
     for _, handler in handlers do
-        if handler(actor, action, target, destination, slot, count) == false then
+        if handler(actor, action, target, destination, slot, count, point) == false then
             return false
         end
     end
@@ -95,6 +95,10 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
 
     -- SERVER checks scripted pickup before committing the transfer.
     local receiving = action == "TakeAll" or (action == "Transfer" and destination == actor.Inventory)
+
+    if action == "Drop" then
+        return Placement.ResolveDrop(actor, point, Vector3)
+    end
 
     if target.Script ~= "" and not receiving and action ~= "Pickup" and action ~= "Destroy" then
         return false

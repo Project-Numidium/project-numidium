@@ -2055,51 +2055,15 @@
       "name": "PhysicsHit",
       "kind": "DataType",
       "exported": true,
-      "properties": [
-        {
-          "name": "Position",
-          "source": {
-            "file": "src/datatypes/PhysicsHit.d.luau",
-            "line": 4
-          },
-          "description": "Contact point on the surface in world coordinates.",
-          "type": {
-            "kind": "Reference",
-            "name": "Vector3"
-          }
-        },
-        {
-          "name": "Normal",
-          "source": {
-            "file": "src/datatypes/PhysicsHit.d.luau",
-            "line": 5
-          },
-          "type": {
-            "kind": "Reference",
-            "name": "Vector3"
-          }
-        },
-        {
-          "name": "Fraction",
-          "source": {
-            "file": "src/datatypes/PhysicsHit.d.luau",
-            "line": 7
-          },
-          "description": "Fraction of the requested displacement before the first contact.",
-          "type": {
-            "kind": "Primitive",
-            "name": "number"
-          }
-        }
-      ],
-      "methods": [],
-      "functions": [],
-      "events": [],
+      "type": {
+        "kind": "Reference",
+        "name": "RaycastResult"
+      },
       "source": {
         "file": "src/datatypes/PhysicsHit.d.luau",
         "line": 2
       },
-      "description": "Frozen query result."
+      "description": "Compatibility name for RaycastResult."
     },
     {
       "name": "PixelVector",
@@ -2323,6 +2287,247 @@
         "line": 2
       },
       "description": "Unit rotation. Numidium Euler angles are in radians and positive yaw turns +Y towards +X."
+    },
+    {
+      "name": "Ray",
+      "kind": "DataType",
+      "properties": [
+        {
+          "name": "Origin",
+          "source": {
+            "file": "src/datatypes/Ray.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Direction",
+          "source": {
+            "file": "src/datatypes/Ray.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Length",
+          "source": {
+            "file": "src/datatypes/Ray.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Destination",
+          "source": {
+            "file": "src/datatypes/Ray.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/datatypes/Ray.d.luau",
+        "line": 2
+      },
+      "description": "Immutable finite world-space ray. Direction is normalized and Length is in world units."
+    },
+    {
+      "name": "RaycastOptions",
+      "kind": "DataType",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Visual",
+          "source": {
+            "file": "src/datatypes/RaycastOptions.d.luau",
+            "line": 4
+          },
+          "description": "Raycast only. Test rendered meshes on CLIENT or interaction meshes on SERVER.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "IgnoreActors",
+          "source": {
+            "file": "src/datatypes/RaycastOptions.d.luau",
+            "line": 6
+          },
+          "description": "Defaults to true. Set false to include living actor bodies. CLIENT excludes the local player.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "Observer",
+          "source": {
+            "file": "src/datatypes/RaycastOptions.d.luau",
+            "line": 9
+          },
+          "description": "Apply the observer's interaction permissions and use their scene for global SERVER queries.\nTo avoid a hit on the observer itself, also put it in Exclude.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Actor"
+            }
+          }
+        },
+        {
+          "name": "Include",
+          "source": {
+            "file": "src/datatypes/RaycastOptions.d.luau",
+            "line": 11
+          },
+          "description": "Restrict hits to these objects. An empty list misses everything, including terrain.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            }
+          }
+        },
+        {
+          "name": "Exclude",
+          "source": {
+            "file": "src/datatypes/RaycastOptions.d.luau",
+            "line": 13
+          },
+          "description": "Objects to skip. Takes precedence over Include.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/datatypes/RaycastOptions.d.luau",
+        "line": 2
+      },
+      "description": "Shared scene query filters. Lists and Observer require live objects from this world."
+    },
+    {
+      "name": "RaycastResult",
+      "kind": "DataType",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Distance",
+          "source": {
+            "file": "src/datatypes/RaycastResult.d.luau",
+            "line": 4
+          },
+          "description": "Distance traveled along the cast, in world units.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Object",
+          "source": {
+            "file": "src/datatypes/RaycastResult.d.luau",
+            "line": 6
+          },
+          "description": "Available when the surface belongs to a world object in this script's world.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "WorldObject"
+            }
+          }
+        },
+        {
+          "name": "Position",
+          "source": {
+            "file": "src/datatypes/RaycastResult.d.luau",
+            "line": 8
+          },
+          "description": "Point of contact on the surface in world coordinates.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Normal",
+          "source": {
+            "file": "src/datatypes/RaycastResult.d.luau",
+            "line": 10
+          },
+          "description": "Surface normal in world coordinates.",
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "Fraction",
+          "source": {
+            "file": "src/datatypes/RaycastResult.d.luau",
+            "line": 12
+          },
+          "description": "Fraction of the requested displacement traveled before contact.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/datatypes/RaycastResult.d.luau",
+        "line": 2
+      },
+      "description": "Frozen result for the nearest hit. Misses return nil."
     },
     {
       "name": "Resolution",
@@ -4956,7 +5161,7 @@
           "name": "Encumbrance",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 8
+            "line": 11
           },
           "description": "Effective carried weight, available when the actor's load is known.",
           "readOnly": true,
@@ -4972,7 +5177,7 @@
           "name": "Animator",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 10
+            "line": 13
           },
           "description": "Present on CLIENT while the actor is rendered.",
           "readOnly": true,
@@ -4988,7 +5193,7 @@
           "name": "Morrowind",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 11
+            "line": 14
           },
           "readOnly": true,
           "type": {
@@ -5003,7 +5208,7 @@
           "name": "Inventory",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 12
+            "line": 15
           },
           "readOnly": true,
           "type": {
@@ -5018,7 +5223,7 @@
           "name": "Equipment",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 13
+            "line": 16
           },
           "readOnly": true,
           "type": {
@@ -5030,7 +5235,63 @@
           }
         }
       ],
-      "methods": [],
+      "methods": [
+        {
+          "name": "RaycastInteraction",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 8
+          },
+          "description": "SERVER scene ray using this actor's collision filter and interaction meshes. Returns nil without a scene.",
+          "parameters": [
+            {
+              "name": "ray",
+              "type": {
+                "kind": "Reference",
+                "name": "Ray"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "RaycastResult"
+              }
+            }
+          ],
+          "overloads": [
+            {
+              "parameters": [
+                {
+                  "name": "origin",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Vector3"
+                  }
+                },
+                {
+                  "name": "destination",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Vector3"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Reference",
+                    "name": "RaycastResult"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
       "functions": [],
       "events": [],
       "source": {
@@ -18032,7 +18293,7 @@
             "file": "src/classes/services/CombatService.d.luau",
             "line": 7
           },
-          "description": "CLIENT. Begin a held attack, then release at a target or cancel. The server measures strength.",
+          "description": "CLIENT. Begin a held attack, then release or cancel. SERVER resolves aim and impact from the actor.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -18081,16 +18342,6 @@
                   "type": {
                     "kind": "Reference",
                     "name": "CombatService"
-                  }
-                },
-                {
-                  "name": "target",
-                  "type": {
-                    "kind": "Optional",
-                    "value": {
-                      "kind": "Reference",
-                      "name": "Actor"
-                    }
                   }
                 }
               ],
@@ -18194,13 +18445,6 @@
                     "kind": "Reference",
                     "name": "CombatService"
                   }
-                },
-                {
-                  "name": "target",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "Actor"
-                  }
                 }
               ],
               "returns": [
@@ -18228,13 +18472,6 @@
                   "type": {
                     "kind": "Reference",
                     "name": "CombatService"
-                  }
-                },
-                {
-                  "name": "target",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "WorldObject"
                   }
                 },
                 {
@@ -18270,13 +18507,6 @@
                   "type": {
                     "kind": "Reference",
                     "name": "CombatService"
-                  }
-                },
-                {
-                  "name": "target",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "WorldObject"
                   }
                 },
                 {
@@ -18343,9 +18573,9 @@
           "name": "BeginAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 18
+            "line": 19
           },
-          "description": "SERVER only. A true result means the action began. It can still miss or be resisted.",
+          "description": "SERVER only. An optional target steers aim. Collision determines what is actually hit.\nA true result means the action began. It can still miss or be resisted.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -18389,7 +18619,7 @@
           "name": "ReleaseAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 19
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -18434,7 +18664,7 @@
           "name": "CancelAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -18469,48 +18699,6 @@
           "name": "Attack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 21
-          },
-          "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Function",
-              "parameters": [
-                {
-                  "name": "self",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "CombatService"
-                  }
-                },
-                {
-                  "name": "actor",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "Actor"
-                  }
-                },
-                {
-                  "name": "target",
-                  "type": {
-                    "kind": "Reference",
-                    "name": "Actor"
-                  }
-                }
-              ],
-              "returns": [
-                {
-                  "kind": "Primitive",
-                  "name": "boolean"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "name": "Cast",
-          "source": {
-            "file": "src/classes/services/CombatService.d.luau",
             "line": 22
           },
           "type": {
@@ -18535,15 +18723,11 @@
                 {
                   "name": "target",
                   "type": {
-                    "kind": "Reference",
-                    "name": "WorldObject"
-                  }
-                },
-                {
-                  "name": "spell",
-                  "type": {
-                    "kind": "Primitive",
-                    "name": "string"
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "Actor"
+                    }
                   }
                 }
               ],
@@ -18557,7 +18741,7 @@
           }
         },
         {
-          "name": "UseEnchantment",
+          "name": "Cast",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
             "line": 23
@@ -18584,8 +18768,63 @@
                 {
                   "name": "target",
                   "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "WorldObject"
+                    }
+                  }
+                },
+                {
+                  "name": "spell",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "UseEnchantment",
+          "source": {
+            "file": "src/classes/services/CombatService.d.luau",
+            "line": 24
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
                     "kind": "Reference",
-                    "name": "WorldObject"
+                    "name": "CombatService"
+                  }
+                },
+                {
+                  "name": "actor",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Actor"
+                  }
+                },
+                {
+                  "name": "target",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "WorldObject"
+                    }
                   }
                 },
                 {
@@ -18609,7 +18848,7 @@
           "name": "SetDifficulty",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 24
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -18639,7 +18878,7 @@
           "name": "UseSkill",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -18691,7 +18930,7 @@
           "name": "ServeJail",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -19966,9 +20205,9 @@
           "name": "Request",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 12
+            "line": 13
           },
-          "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.",
+          "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.\nDrop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -20027,6 +20266,16 @@
                       "name": "string"
                     }
                   }
+                },
+                {
+                  "name": "point",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "Vector3"
+                    }
+                  }
                 }
               ],
               "returns": [
@@ -20045,7 +20294,7 @@
           "name": "Resolved",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 13
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -20065,7 +20314,7 @@
           "name": "TransactionCommitted",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 16
+            "line": 17
           },
           "description": "CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.\nDelivered before the corresponding Resolved event. A read prompt only commits on Take.",
           "type": {
@@ -20086,7 +20335,7 @@
           "name": "ItemsAcquired",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 18
+            "line": 19
           },
           "description": "CLIENT only. The subset of transactions that added items, including scripted Create grants.",
           "type": {
@@ -20107,7 +20356,7 @@
           "name": "Opened",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 20
+            "line": 21
           },
           "description": "CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.",
           "type": {
@@ -20128,7 +20377,7 @@
           "name": "ItemConsumed",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 22
+            "line": 23
           },
           "description": "Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.",
           "type": {
@@ -20164,7 +20413,7 @@
           "name": "Execute",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 24
+            "line": 25
           },
           "description": "SERVER only. Create takes a record ID. Other actions take live objects.",
           "type": {
@@ -20254,6 +20503,16 @@
                       "name": "string"
                     }
                   }
+                },
+                {
+                  "name": "point",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "Vector3"
+                    }
+                  }
                 }
               ],
               "returns": [
@@ -20269,7 +20528,7 @@
           "name": "RegisterHandler",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 26
+            "line": 27
           },
           "description": "SERVER only. Returning false or raising an error rejects the action.",
           "type": {
@@ -20326,6 +20585,15 @@
                         "type": {
                           "kind": "Primitive",
                           "name": "number"
+                        }
+                      },
+                      {
+                        "type": {
+                          "kind": "Optional",
+                          "value": {
+                            "kind": "Reference",
+                            "name": "Vector3"
+                          }
                         }
                       }
                     ],
@@ -22428,21 +22696,25 @@
           "name": "Raycast",
           "source": {
             "file": "src/classes/services/PhysicsService.d.luau",
-            "line": 3
+            "line": 4
           },
+          "description": "Cast a finite ray or supply two world-space endpoints. Returns nil on a miss.",
           "parameters": [
             {
-              "name": "origin",
+              "name": "ray",
               "type": {
                 "kind": "Reference",
-                "name": "Vector3"
+                "name": "Ray"
               }
             },
             {
-              "name": "destination",
+              "name": "options",
               "type": {
-                "kind": "Reference",
-                "name": "Vector3"
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "RaycastOptions"
+                }
               }
             }
           ],
@@ -22451,8 +22723,47 @@
               "kind": "Optional",
               "value": {
                 "kind": "Reference",
-                "name": "PhysicsHit"
+                "name": "RaycastResult"
               }
+            }
+          ],
+          "overloads": [
+            {
+              "parameters": [
+                {
+                  "name": "origin",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Vector3"
+                  }
+                },
+                {
+                  "name": "destination",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Vector3"
+                  }
+                },
+                {
+                  "name": "options",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "RaycastOptions"
+                    }
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Reference",
+                    "name": "RaycastResult"
+                  }
+                }
+              ]
             }
           ]
         },
@@ -22460,7 +22771,7 @@
           "name": "Spherecast",
           "source": {
             "file": "src/classes/services/PhysicsService.d.luau",
-            "line": 5
+            "line": 7
           },
           "description": "Endpoints describe the center of the sphere.",
           "parameters": [
@@ -22484,6 +22795,16 @@
                 "kind": "Primitive",
                 "name": "number"
               }
+            },
+            {
+              "name": "options",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "RaycastOptions"
+                }
+              }
             }
           ],
           "returns": [
@@ -22491,7 +22812,7 @@
               "kind": "Optional",
               "value": {
                 "kind": "Reference",
-                "name": "PhysicsHit"
+                "name": "RaycastResult"
               }
             }
           ]
@@ -22500,7 +22821,7 @@
           "name": "OverlapsCapsule",
           "source": {
             "file": "src/classes/services/PhysicsService.d.luau",
-            "line": 7
+            "line": 9
           },
           "description": "Tests an upright capsule at rest using the same dimensions as Capsulecast.",
           "parameters": [
@@ -22524,6 +22845,16 @@
                 "kind": "Primitive",
                 "name": "number"
               }
+            },
+            {
+              "name": "options",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "RaycastOptions"
+                }
+              }
             }
           ],
           "returns": [
@@ -22537,7 +22868,7 @@
           "name": "Capsulecast",
           "source": {
             "file": "src/classes/services/PhysicsService.d.luau",
-            "line": 9
+            "line": 11
           },
           "description": "Sweeps an upright capsule between its centers. Total height includes both rounded ends.",
           "parameters": [
@@ -22568,6 +22899,16 @@
                 "kind": "Primitive",
                 "name": "number"
               }
+            },
+            {
+              "name": "options",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "RaycastOptions"
+                }
+              }
             }
           ],
           "returns": [
@@ -22575,7 +22916,7 @@
               "kind": "Optional",
               "value": {
                 "kind": "Reference",
-                "name": "PhysicsHit"
+                "name": "RaycastResult"
               }
             }
           ]
@@ -22587,7 +22928,7 @@
         "file": "src/classes/services/PhysicsService.d.luau",
         "line": 2
       },
-      "description": "Read-only local queries against solid world geometry. Actors are excluded. A miss returns nil."
+      "description": "Read-only scene queries. Use Cell.Physics to query a specific SERVER cell."
     },
     {
       "name": "PlayerControlService",
@@ -22876,10 +23217,79 @@
       "properties": [],
       "methods": [
         {
+          "name": "WorldPointFromViewport",
+          "source": {
+            "file": "src/classes/services/RenderService.d.luau",
+            "line": 4
+          },
+          "description": "Normalized coordinates from the top left. Positive depth is measured along camera forward.\nOmitting depth uses the near clip plane. Invalid coordinates or unavailable projections return nil.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "depth",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            }
+          ]
+        },
+        {
+          "name": "ViewportPointFromWorld",
+          "source": {
+            "file": "src/classes/services/RenderService.d.luau",
+            "line": 6
+          },
+          "description": "Normalized viewport coordinates, or nil outside the camera frustum. Does not check occlusion.",
+          "parameters": [
+            {
+              "name": "point",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Vector2"
+              }
+            }
+          ]
+        },
+        {
           "name": "SupportsClusteredLighting",
           "source": {
             "file": "src/classes/services/RenderService.d.luau",
-            "line": 2
+            "line": 7
           },
           "parameters": [],
           "returns": [
@@ -22893,7 +23303,7 @@
           "name": "UsesDistantTerrain",
           "source": {
             "file": "src/classes/services/RenderService.d.luau",
-            "line": 3
+            "line": 8
           },
           "parameters": [],
           "returns": [
@@ -25515,7 +25925,7 @@
           "name": "NativeCloseBlocked",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 14
+            "line": 16
           },
           "description": "Application CLIENT only. A native window refused a request to close.",
           "type": {
@@ -25531,7 +25941,7 @@
           "name": "Notification",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 16
+            "line": 18
           },
           "description": "World CLIENT only. A localized, non-interactive engine message for the game's UI.",
           "type": {
@@ -25603,10 +26013,40 @@
           ]
         },
         {
-          "name": "GetFocusedWidget",
+          "name": "IsPointOverUI",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
             "line": 9
+          },
+          "description": "Hit-test UI coordinates against interactive widgets, independent of pointer capture.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "GetFocusedWidget",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 11
           },
           "description": "The keyboard or controller focus in this screen, if any.",
           "parameters": [],
@@ -25624,7 +26064,7 @@
           "name": "IsInputCaptured",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 11
+            "line": 13
           },
           "description": "True while a Luau capture exists, including while temporarily covered by native UI.",
           "parameters": [],
@@ -25639,7 +26079,7 @@
           "name": "IsNativeUIActive",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -25653,7 +26093,7 @@
           "name": "IsPaused",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 18
+            "line": 20
           },
           "description": "The current simulation pause state in a running local game.",
           "parameters": [],
@@ -36055,10 +36495,60 @@
           }
         },
         {
-          "name": "Quaternion",
+          "name": "Ray",
           "source": {
             "file": "src/globals/Numidium.d.luau",
             "line": 24
+          },
+          "type": {
+            "kind": "Table",
+            "fields": [
+              {
+                "name": "new",
+                "type": {
+                  "kind": "Function",
+                  "parameters": [
+                    {
+                      "name": "origin",
+                      "type": {
+                        "kind": "Reference",
+                        "name": "Vector3"
+                      }
+                    },
+                    {
+                      "name": "direction",
+                      "type": {
+                        "kind": "Reference",
+                        "name": "Vector3"
+                      }
+                    },
+                    {
+                      "name": "length",
+                      "type": {
+                        "kind": "Optional",
+                        "value": {
+                          "kind": "Primitive",
+                          "name": "number"
+                        }
+                      }
+                    }
+                  ],
+                  "returns": [
+                    {
+                      "kind": "Reference",
+                      "name": "Ray"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "Quaternion",
+          "source": {
+            "file": "src/globals/Numidium.d.luau",
+            "line": 28
           },
           "type": {
             "kind": "Table",
@@ -36182,7 +36672,7 @@
           "name": "Transform",
           "source": {
             "file": "src/globals/Numidium.d.luau",
-            "line": 31
+            "line": 35
           },
           "type": {
             "kind": "Table",
@@ -36232,7 +36722,7 @@
           "name": "Events",
           "source": {
             "file": "src/globals/Numidium.d.luau",
-            "line": 35
+            "line": 39
           },
           "type": {
             "kind": "Reference",
@@ -36243,7 +36733,7 @@
           "name": "Services",
           "source": {
             "file": "src/globals/Numidium.d.luau",
-            "line": 36
+            "line": 40
           },
           "type": {
             "kind": "Reference",

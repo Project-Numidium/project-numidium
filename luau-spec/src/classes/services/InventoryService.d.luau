@@ -9,7 +9,8 @@ export type InventoryService = {
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
 
     --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
-    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?) -> number?)?,
+    --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
+    Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,
     --- CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.
     --- Delivered before the corresponding Resolved event. A read prompt only commits on Take.
@@ -21,7 +22,7 @@ export type InventoryService = {
     --- Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.
     ItemConsumed: Signal<{ Actor: Actor, Record: ItemRecord }>?,
     --- SERVER only. Create takes a record ID. Other actions take live objects.
-    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?) -> boolean)?,
+    Execute: ((self: InventoryService, actor: Actor, action: InventoryAction | "Create" | "Destroy", target: (Object | string)?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> boolean)?,
     --- SERVER only. Returning false or raising an error rejects the action.
-    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number) -> boolean?) -> ())?,
+    RegisterHandler: ((self: InventoryService, handler: (Actor, string, Object, Object?, string, number, Vector3?) -> boolean?) -> ())?,
 }

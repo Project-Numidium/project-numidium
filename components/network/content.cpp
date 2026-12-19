@@ -304,6 +304,7 @@ namespace Network::Content
             return EsmLoader::loadInteractionMesh(body, assets->mVfs);
         };
         interior.mLoadAnimationKeys = [assets](auto path) { return loadAnimationKeys(assets->mVfs, path); };
+        interior.mItemBase = [assets](auto path) { return EsmLoader::itemBase(path, assets->mVfs); };
         interior.mLoadCollision = [assets](auto& cell) { EsmLoader::loadCollision(cell, assets->mVfs); };
     }
 
@@ -318,6 +319,7 @@ namespace Network::Content
         if (vfs)
         {
             interior->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
+            interior->mItemBase = [vfs](auto path) { return EsmLoader::itemBase(path, *vfs); };
             interior->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };
             interior->mLoadInteractionMesh = [vfs](const auto& body) {
                 return EsmLoader::loadInteractionMesh(body, *vfs);

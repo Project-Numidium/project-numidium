@@ -29,6 +29,7 @@ namespace LuaV2
         void updatePlayerEquipment();
         void beginGameplay(Client& client);
         void update(ControlState& state, std::span<const int> presses, Client& client);
+        std::string objectId(const MWWorld::Ptr& focus) const;
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 
     private:
@@ -100,8 +101,6 @@ namespace LuaV2
         bool mUsingWeapon = false;
         void endAttack(bool cancel);
         void updateCombat(Client& client, bool enabled, std::span<const int> presses);
-        std::string objectId(const MWWorld::Ptr& focus) const;
-        std::string combatTarget() const;
         bool mSneaking = false;
     };
 }

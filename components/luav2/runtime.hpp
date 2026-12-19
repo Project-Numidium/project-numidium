@@ -33,6 +33,7 @@ namespace LuaV2
         // The callback runs immediately and only for the requested role.
         void registerService(Role role, const char* name, const std::function<void(lua_State*)>& populate);
         WorldBindings& bindWorld(std::shared_ptr<World> world, std::string_view localPlayer);
+        WorldBindings* worldBindings() const;
         void copyGameRecords(lua_State* lua) const;
         void copyWorldServices(lua_State* lua) const;
         const Interaction* localInteraction() const;

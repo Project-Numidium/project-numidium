@@ -1,10 +1,12 @@
---- Read-only local queries against solid world geometry. Actors are excluded. A miss returns nil.
+--- Read-only scene queries. Use Cell.Physics to query a specific SERVER cell.
 export type PhysicsService = {
-    Raycast: (self: PhysicsService, origin: Vector3, destination: Vector3) -> PhysicsHit?,
+    --- Cast a finite ray or supply two world-space endpoints. Returns nil on a miss.
+    Raycast: ((self: PhysicsService, ray: Ray, options: RaycastOptions?) -> RaycastResult?)
+        & ((self: PhysicsService, origin: Vector3, destination: Vector3, options: RaycastOptions?) -> RaycastResult?),
     --- Endpoints describe the center of the sphere.
-    Spherecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number) -> PhysicsHit?,
+    Spherecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, options: RaycastOptions?) -> RaycastResult?,
     --- Tests an upright capsule at rest using the same dimensions as Capsulecast.
-    OverlapsCapsule: (self: PhysicsService, center: Vector3, radius: number, height: number) -> boolean,
+    OverlapsCapsule: (self: PhysicsService, center: Vector3, radius: number, height: number, options: RaycastOptions?) -> boolean,
     --- Sweeps an upright capsule between its centers. Total height includes both rounded ends.
-    Capsulecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, height: number) -> PhysicsHit?,
+    Capsulecast: (self: PhysicsService, origin: Vector3, destination: Vector3, radius: number, height: number, options: RaycastOptions?) -> RaycastResult?,
 }

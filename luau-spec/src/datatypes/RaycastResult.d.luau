@@ -1,0 +1,13 @@
+--- Frozen result for the nearest hit. Misses return nil.
+export type RaycastResult = {
+    --- Distance traveled along the cast, in world units.
+    Distance: number,
+    --- Available when the surface belongs to a world object in this script's world.
+    Object: WorldObject?,
+    --- Point of contact on the surface in world coordinates.
+    Position: Vector3,
+    --- Surface normal in world coordinates.
+    Normal: Vector3,
+    --- Fraction of the requested displacement traveled before contact.
+    Fraction: number,
+}

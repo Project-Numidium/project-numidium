@@ -76,7 +76,7 @@ namespace LuaV2
     NetworkService::~NetworkService() = default;
 
     void NetworkService::initialize(const Files::Collections& files, const std::vector<std::string>& content,
-        const std::filesystem::path& userData, Runtime& runtime, const VFS::Manager& vfs)
+        const std::filesystem::path& userData, Runtime& runtime, const VFS::Manager& vfs, const ClientRaycast& raycast)
     {
         if (mImpl)
             throw std::logic_error("Network service is already initialized");
@@ -89,9 +89,16 @@ namespace LuaV2
             paths.push_back(files.getCollection(Misc::getFileExtension(name)).getPath(name));
         }
         mImpl = std::make_unique<Impl>(std::move(paths), userData, runtime, vfs);
-        mImpl->mSession.setCast([this](const Physics::Query& query) -> std::optional<Physics::Hit> {
-            return mImpl->mView ? mImpl->mView->cast(query) : std::nullopt;
-        });
+        mImpl->mSession.setCast(
+            [this](const Physics::Query& query) -> std::optional<Physics::Hit> {
+                return mImpl->mView ? mImpl->mView->cast(query) : std::nullopt;
+            },
+            raycast);
+    }
+
+    std::string NetworkService::objectId(const MWWorld::Ptr& object) const
+    {
+        return mImpl && mImpl->mView ? mImpl->mView->objectId(object) : std::string{};
     }
 
     void NetworkService::registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen)
@@ -701,9 +708,10 @@ namespace LuaV2
     NetworkService::NetworkService() = default;
     NetworkService::~NetworkService() = default;
     void NetworkService::initialize(const Files::Collections&, const std::vector<std::string>&,
-        const std::filesystem::path&, Runtime&, const VFS::Manager&)
+        const std::filesystem::path&, Runtime&, const VFS::Manager&, const ClientRaycast&)
     {
     }
+    std::string NetworkService::objectId(const MWWorld::Ptr&) const { return {}; }
     void NetworkService::registerService(lua_State*, const std::shared_ptr<UiRuntime::Screen>&) {}
     bool NetworkService::newGame(const std::string&, bool)
     {

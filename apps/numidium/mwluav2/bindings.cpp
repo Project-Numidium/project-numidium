@@ -94,7 +94,7 @@ namespace LuaV2
             registerSoundService(lua);
             registerRenderService(lua);
             registerRenderTextureService(lua, screen);
-            pushPhysicsService(lua, client.cast());
+            pushPhysicsService(lua, client.cast(), scope.worldBindings(), &client.raycast());
             lua_setfield(lua, -2, "PhysicsService");
             scope.copyWorldServices(lua);
             registerMorrowindCharacterService(lua, screen, scope);
@@ -126,7 +126,7 @@ namespace LuaV2
         lua_setreadonly(lua, -1, false);
         registerRenderService(lua);
         registerRenderTextureService(lua, screen);
-        pushPhysicsService(lua, client.cast());
+        pushPhysicsService(lua, client.cast(), nullptr, &client.raycast());
         lua_setfield(lua, -2, "PhysicsService");
         registerMenuService(lua);
         registerSaveService(lua);

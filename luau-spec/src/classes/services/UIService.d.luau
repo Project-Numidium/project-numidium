@@ -5,6 +5,8 @@ export type UIService = {
     CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,
     --- Current pointer position in UI coordinates.
     GetPointerPosition: (self: UIService) -> (number, number),
+    --- Hit-test UI coordinates against interactive widgets, independent of pointer capture.
+    IsPointOverUI: (self: UIService, x: number, y: number) -> boolean,
     --- The keyboard or controller focus in this screen, if any.
     GetFocusedWidget: (self: UIService) -> Widget?,
     --- True while a Luau capture exists, including while temporarily covered by native UI.

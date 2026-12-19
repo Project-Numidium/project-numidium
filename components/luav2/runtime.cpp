@@ -349,6 +349,11 @@ namespace LuaV2
         return player && player->mState.mInteraction ? &*player->mState.mInteraction : nullptr;
     }
 
+    WorldBindings* Runtime::worldBindings() const
+    {
+        return mImpl->mWorld.get();
+    }
+
     void Runtime::copyGameRecords(lua_State* lua) const
     {
         if (mImpl->mWorld)

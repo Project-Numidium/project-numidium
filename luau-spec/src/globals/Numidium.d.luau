@@ -21,6 +21,10 @@ declare Numidium: {
         Zero: Vector3,
         One: Vector3,
     },
+    Ray: {
+        --- Supply a nonzero displacement, or a direction and explicit positive length.
+        new: (origin: Vector3, direction: Vector3, length: number?) -> Ray,
+    },
     Quaternion: {
         new: (x: number, y: number, z: number, w: number) -> Quaternion,
         --- Clockwise rotations around Z, then Y, then X, in radians.

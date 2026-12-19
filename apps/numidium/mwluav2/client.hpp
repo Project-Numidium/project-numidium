@@ -36,6 +36,7 @@ namespace LuaV2
         Runtime& runtime() { return mRuntime; }
         bool networkActive() const { return mNetwork.active(); }
         Physics::Cast& cast() { return mCast; }
+        ClientRaycast& raycast() { return mRaycast; }
         CameraService& camera() { return mCamera; }
         NetworkService& network() { return mNetwork; }
         PlayerControlService& controls() { return mControls; }
@@ -61,6 +62,7 @@ namespace LuaV2
         std::shared_ptr<const Bundle> mScripts;
         Runtime mRuntime;
         Physics::Cast mCast;
+        ClientRaycast mRaycast;
         NetworkService mNetwork;
         PlayerControlService mControls;
         CameraService mCamera;

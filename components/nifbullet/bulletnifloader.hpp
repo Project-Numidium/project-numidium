@@ -46,6 +46,7 @@ namespace NifBullet
         std::shared_ptr<Resource::BulletShape> load(Nif::FileView file);
         // Only needed when a dedicated collision node replaces the visible triangles.
         std::shared_ptr<Resource::BulletShape> loadInteractionMesh(Nif::FileView file);
+        std::shared_ptr<Resource::BulletShape> loadVisualMesh(Nif::FileView file);
 
     private:
         bool findBoundingBox(const Nif::NiAVObject& node);

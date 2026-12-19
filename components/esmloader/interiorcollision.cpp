@@ -121,6 +121,31 @@ namespace EsmLoader
         }
     }
 
+    Physics::Point itemBase(std::string_view model, const VFS::Manager& vfs)
+    {
+        const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
+        if (!path.value().ends_with(".nif"))
+            return {};
+        try
+        {
+            ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
+            Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
+            NifBullet::BulletNifLoader loader;
+            if (const auto mesh = loader.loadVisualMesh(*files.get(path)))
+            {
+                btVector3 low, high;
+                mesh->mCollisionShape->getAabb(btTransform::getIdentity(), low, high);
+                const auto center = (low + high) * 0.5f;
+                return { static_cast<float>(center.x()), static_cast<float>(center.y()), static_cast<float>(low.z()) };
+            }
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Warning) << "Cannot read item bounds " << path.value() << ": " << error.what();
+        }
+        return {};
+    }
+
     void loadCollision(InteriorCell& cell, const VFS::Manager& vfs)
     {
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);

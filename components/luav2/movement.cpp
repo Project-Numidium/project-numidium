@@ -165,7 +165,7 @@ namespace LuaV2
             if (actor && cell.empty())
                 cell = actor->mState.mParent;
             std::vector<Physics::Occupant> result;
-            for (const auto& [id, other] : world.objects())
+            for (const auto& [id, other] : world.actors())
             {
                 const auto& state = other->mState;
                 if (other == actor || !isSolidActor(state) || (actor && !world.mReplication.interacts(actor, other)))

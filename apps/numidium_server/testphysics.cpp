@@ -70,6 +70,12 @@ namespace
         Physics::Scene first(makeCell("Meshes\\Shelf.NIF"), {}, {}, cached);
         Physics::Scene second(makeCell("meshes/shelf.nif"), {}, {}, cached);
         require(loads == 0, "Creating cells eagerly loaded interaction geometry");
+        require(!first.castInteraction({ 0, 22, 5 }, { 0, 22, -5 }), "Placed on an invisible collision hull");
+        const auto surface = first.castInteraction({ 0, 42, 5 }, { 0, 42, -5 });
+        require(surface && std::abs(surface->mPosition.mZ - 2.f) < 0.01f && surface->mNormal.mZ > 0.99f,
+            "Did not hit the scaled visual surface");
+        require(!first.castInteraction({ 0, 42, 5 }, { 0, 42, -5 }, [](auto id) { return id != 2; }),
+            "Hidden placement surface intercepted the ray");
         for (unsigned i = 1; i <= 100; ++i)
             require(checkRay(first, i) == (i % 2 != 0), "Interaction mesh scale leaked across placements");
         require(checkRay(second, 1) && !checkRay(second, 2) && checkRay(first, 1),
@@ -841,6 +847,11 @@ void verifyPhysics()
     auto& upper = interior->mAdditionalCells[ESM::RefId::stringRefId("Upper")];
     upper.mCellName = "Upper";
     upper.mGeometry = { box(6, { 0, 0, 196 }, { 400, 400, 4 }) };
+    interior->mDoors[3] = { .mId = "3",
+        .mKind = LuaV2::Kind::Door,
+        .mParent = "cell:Physics",
+        .mPosition = { 0, 0, 92 },
+        .mNetworkId = 3 };
     interior->mDoors[7] = { .mId = "7",
         .mKind = LuaV2::Kind::Door,
         .mParent = "cell:Physics",
@@ -883,7 +894,15 @@ void verifyPhysics()
         assert(math.abs(cells:GetCell("Physics").Physics:Raycast(from, to).Position.Z - 32) < 0.01)
         local top = Numidium.Vector3.new(64, 0, 132)
         local bottom = Numidium.Vector3.new(64, 0, -68)
-        local ray = assert(physics:Raycast(top, bottom))
+        local Ray = Numidium.Ray
+        local ray = assert(physics:Raycast(Ray.new(top, bottom - top)))
+        assert(math.abs(ray.Distance - 100) < 0.01 and ray.Object == nil)
+        assert(not physics:Raycast(Ray.new(top, bottom - top, 50)))
+        assert(not pcall(function() physics:Raycast(Ray.new(top, bottom), { Visual = 42 }) end))
+        local doorRay = Ray.new(Numidium.Vector3.new(-10, 0, 92), Numidium.Vector3.new(20, 0, 0))
+        local doorHit = assert(physics:Raycast(doorRay, { Visual = true }))
+        assert(doorHit.Object and doorHit.Object == cells:GetObjectById("3"))
+        assert(math.abs(doorHit.Distance - 9) < 0.01)
         assert(table.isfrozen(ray) and typeof(ray.Position) == 'Vector3' and typeof(ray.Normal) == 'Vector3')
         assert(not pcall(function() physics:Raycast({ X = 0, Y = 0, Z = 1 }, bottom) end))
         assert(math.abs(ray.Fraction - 0.5) < 0.001 and ray.Normal.Z > 0.99)

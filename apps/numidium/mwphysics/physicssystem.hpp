@@ -209,6 +209,8 @@ namespace MWPhysics
             const std::vector<MWWorld::ConstPtr>& ignore = {}, const std::vector<MWWorld::Ptr>& targets = {},
             int mask = CollisionType_Default, int group = 0xff) const override;
         std::optional<Physics::Hit> castWorld(const Physics::Query& query) const override;
+        std::optional<Physics::Hit> castFiltered(
+            const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const override;
         using RayCastingInterface::castRay;
 
         RayCastingResult castSphere(const osg::Vec3f& from, const osg::Vec3f& to, float radius,

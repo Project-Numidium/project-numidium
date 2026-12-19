@@ -23,18 +23,23 @@ namespace Physics
         return { static_cast<float>(vector.x()), static_cast<float>(vector.y()), static_cast<float>(vector.z()) };
     }
 
+    using CollisionFilter = std::function<bool(const btCollisionObject&)>;
+
     template <class Callback>
     class Filtered : public Callback
     {
     public:
         using Callback::Callback;
         const BodyFilter* mFilter = nullptr;
+        const CollisionFilter* mCollisionFilter = nullptr;
 
         bool needsCollision(btBroadphaseProxy* proxy) const override
         {
             if (!Callback::needsCollision(proxy))
                 return false;
             const auto* body = static_cast<const btCollisionObject*>(proxy->m_clientObject);
+            if (mCollisionFilter && !(*mCollisionFilter)(*body))
+                return false;
             return !mFilter || !*mFilter || (*mFilter)(static_cast<std::uint32_t>(body->getUserIndex()));
         }
     };
@@ -55,7 +60,8 @@ namespace Physics
 
     // Also used with Numidium's synchronized physics scheduler in a private game.
     template <class World>
-    std::optional<Hit> cast(World& world, const Query& query, int mask)
+    std::optional<Hit> cast(World& world, const Query& query, int mask,
+        const CollisionFilter* filter = nullptr, const btCollisionObject** closest = nullptr)
     {
         const auto from = toBullet(query.mFrom);
         const auto to = toBullet(query.mTo);
@@ -78,6 +84,7 @@ namespace Physics
             object.setWorldTransform(btTransform(btQuaternion::getIdentity(), from));
             Overlap overlap;
             overlap.mFilter = query.mFilter;
+            overlap.mCollisionFilter = filter;
             overlap.m_collisionFilterMask = mask;
             overlap.m_collisionFilterGroup = 0xff;
             world.contactTest(&object, overlap);
@@ -92,17 +99,22 @@ namespace Physics
         {
             Filtered<btCollisionWorld::ClosestRayResultCallback> hit(from, to);
             hit.mFilter = query.mFilter;
+            hit.mCollisionFilter = filter;
             hit.m_collisionFilterMask = mask;
             hit.m_collisionFilterGroup = 0xff;
             world.rayTest(from, to, hit);
             if (!hit.hasHit())
                 return {};
+            if (closest)
+                *closest = hit.m_collisionObject;
             return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
-                static_cast<float>(hit.m_closestHitFraction) };
+                static_cast<float>(hit.m_closestHitFraction),
+                static_cast<std::uint32_t>(hit.m_collisionObject->getUserIndex()) };
         }
 
         Filtered<btCollisionWorld::ClosestConvexResultCallback> hit(from, to);
         hit.mFilter = query.mFilter;
+        hit.mCollisionFilter = filter;
         hit.m_collisionFilterMask = mask;
         hit.m_collisionFilterGroup = 0xff;
         const auto sweep = [&](const btConvexShape& shape) {
@@ -117,8 +129,11 @@ namespace Physics
             sweep(btSphereShape(radius));
         if (!hit.hasHit())
             return {};
+        if (closest)
+            *closest = hit.m_hitCollisionObject;
         return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
-            static_cast<float>(hit.m_closestHitFraction) };
+            static_cast<float>(hit.m_closestHitFraction),
+            static_cast<std::uint32_t>(hit.m_hitCollisionObject->getUserIndex()) };
     }
 }
 #endif

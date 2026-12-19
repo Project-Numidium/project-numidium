@@ -7,6 +7,7 @@ namespace LuaV2
     constexpr char sCrime[] = R"luau(@crime_source@)luau";
     constexpr char sDetection[] = R"luau(@detection_source@)luau";
     constexpr char sAttacks[] = R"luau(@attacks_source@)luau";
+    constexpr char sTargeting[] = R"luau(@targeting_source@)luau";
     constexpr char sCombat[] = R"luau(@combat_source@)luau";
     constexpr char sMagic[] = R"luau(@magic_source@)luau";
     constexpr char sProgression[] = R"luau(@progression_source@)luau";

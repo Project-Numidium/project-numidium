@@ -1,4 +1,4 @@
-local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection = ...
+local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection, Targeting = ...
 
 local armorSlots = {
     Cuirass = 0.3, CarriedLeft = 0.1, Helmet = 0.1, Greaves = 0.1, Boots = 0.1,
@@ -18,6 +18,7 @@ function Combat.new()
     self.Detection = Detection.new(self, settings)
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
     self.Attacks = Attacks.new(self, SimulationService)
+    self.Targeting = Targeting.new(Native)
     self.Magic = Magic.new(self)
     self.Progression = Progression.new(Native, settings)
     self.Difficulty = 0
@@ -201,16 +202,9 @@ function Combat:Disengage(actor, target)
     end
 end
 
-local function GetSightHeight(object, fallback)
-    local height = object.CollisionHeight
-
-    -- Numidium places the eye 90% of the way from the collision center to the top.
-    return if height then height * 0.95 else fallback
-end
-
 function Combat.HasLineOfSight(observer, target)
     -- Lock and Open spells can also involve doors and containers without actor bounds.
-    return Native.Visible(observer, target, GetSightHeight(observer, 70), GetSightHeight(target, 64))
+    return Native.Visible(observer, target, Targeting.SightHeight(observer, 70), Targeting.SightHeight(target, 64))
 end
 
 function Combat:InRange(actor, target, reach)
@@ -233,21 +227,15 @@ function Combat:FreeSlot(target, prefix)
     return nil
 end
 
-function Combat:Launch(actor, target, effect, speed)
-    local key = self:FreeSlot(target, 'Pending')
+function Combat:Launch(actor, intended, effect, speed)
+    local key = self:FreeSlot(actor, 'Pending')
 
     if not key then
         return false
     end
 
-    local position = target.Position
-    effect.Caster = Native.Identity(actor)
-    effect.Cell = target.Parent.Id
-    effect.X, effect.Y, effect.Z = position.X, position.Y, position.Z
-    effect.Delay = if speed then math.max(0.05, Combat.Distance(actor, target) / speed) else 0.25
-    effect.Projectile = speed ~= nil
-
-    Native.Save(target, key, effect, true)
+    self.Targeting:Launch(actor, intended, effect, speed)
+    Native.Save(actor, key, effect, true)
     return true
 end
 
@@ -367,7 +355,8 @@ function Combat:KnockDown(target)
 end
 
 function Combat:ResolveHit(actor, target, hit)
-    if not hit.Projectile and (not actor or actor:GetAttribute('Dead') or not self:InRange(actor, target, hit.Reach)) then
+    if not actor or not target or not target:IsA('Actor') or target:GetAttribute('Dead')
+        or not Native.CanInteract(actor, target) or (not hit.Projectile and actor:GetAttribute('Dead')) then
         return
     end
 
@@ -558,9 +547,12 @@ function Combat:Attack(attack)
 
     local reach = self:Reach(actor, data)
 
-    if not target or not target.IsValid or actor == target or not target:IsA('Actor')
-        or target:GetAttribute('Dead') or not self:InRange(actor, target, reach) then
-        return
+    if not attack.Ranged then
+        target = self.Targeting:Melee(actor, target, reach)
+
+        if not target or not target:IsA('Actor') then
+            return
+        end
     end
 
     local hit = {
@@ -573,7 +565,6 @@ function Combat:Attack(attack)
         Weight = weight,
         Unarmed = unarmed,
         Damage = math.max(0, damage),
-        Reach = reach,
     }
 
     if weapon then
@@ -623,7 +614,7 @@ function Combat:Request(actor, target, action, source)
     end
 
     if action == 'Cast' or action == 'Enchantment' then
-        if not target or self.Attacks.Active[actor] or (action == 'Cast' and actor:GetAttribute('PlayerMagicDisabled'))
+        if self.Attacks.Active[actor] or (action == 'Cast' and actor:GetAttribute('PlayerMagicDisabled'))
             or not self.Magic:Cast(actor, target, action, source) then
             return false
         end
@@ -646,34 +637,24 @@ function Combat:Request(actor, target, action, source)
     return self.Attacks:Begin(actor, 'chop', target, 0)
 end
 
-function Combat:UpdatePending(target, key, effect, delta)
-    effect.Delay -= delta
+function Combat:UpdatePending(actor, key, effect, delta)
+    local finished, target = self.Targeting:Advance(actor, effect, delta)
 
-    if effect.Delay > 0.00001 then
-        Native.Save(target, key, effect, false)
+    if not finished then
+        Native.Save(actor, key, effect, false)
         return
     end
 
-    Native.Save(target, key, nil, true)
+    Native.Save(actor, key, nil, true)
 
-    if target.Parent.Id ~= effect.Cell or target:GetAttribute('Dead') then
-        return
-    end
-
-    local actor = self.ById[effect.Caster]
-
-    if actor and not Native.CanInteract(actor, target) then
-        return
-    end
-
-    if effect.Projectile and (target.Position - Vector3.new(effect.X, effect.Y, effect.Z)).Magnitude > 80 then
+    if not target or not Native.CanInteract(actor, target) then
         return
     end
 
     if effect.Damage then
         self:ResolveHit(actor, target, effect)
     else
-        self.Magic:Impact(actor, target, effect)
+        self.Magic:ProjectileImpact(actor, target, effect)
     end
 end
 
@@ -790,7 +771,7 @@ function Combat:Step(delta, commands)
 
     for _, command in commands do
         local actor = command.Actor
-        local accepted = self:Request(actor, command.Target, command.Action, command.Source)
+        local accepted = self:Request(actor, nil, command.Action, command.Source)
 
         if command.Sequence > 0 then
             actor:SetAttribute('LastCombatRequest', command.Sequence, true)

@@ -13,6 +13,7 @@ namespace LuaV2::Math
         registerVectors(lua);
         registerQuaternion(lua);
         registerTransform(lua);
+        registerRay(lua);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, LUA_REGISTRYINDEX, libraries);
     }
@@ -20,7 +21,7 @@ namespace LuaV2::Math
     void registerTypes(lua_State* lua)
     {
         lua_getfield(lua, LUA_REGISTRYINDEX, libraries);
-        for (const char* key : { name<Vector2>(), name<Vector3>(), name<Quaternion>(), name<Transform>() })
+        for (const char* key : { name<Vector2>(), name<Vector3>(), name<Quaternion>(), name<Transform>(), name<Ray>() })
         {
             lua_getfield(lua, -1, key);
             lua_setfield(lua, -3, key);

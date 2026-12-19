@@ -156,6 +156,7 @@ function Magic:Impact(caster, target, effect)
     if effect.Area > 0 then
         for _, bystander in self.Combat.Actors do
             if bystander ~= target and bystander.Parent == target.Parent
+                and (not caster or self.Native.CanInteract(caster, bystander))
                 and self.Combat.Distance(target, bystander) <= effect.Area * 22
                 and self.Combat.HasLineOfSight(target, bystander) then
                 self:Inflict(caster, bystander, table.clone(effect))
@@ -166,32 +167,59 @@ function Magic:Impact(caster, target, effect)
     self:Inflict(caster, target, effect)
 end
 
-function Magic:Launch(actor, target, source, action)
-    local absorbed = false
-
-    if action == 'Cast' and actor ~= target and target:IsA('Actor') and source.Effects[1].Range ~= 0 then
-        absorbed = math.random(100) <= (target:GetAttribute('SpellAbsorption') or 0)
-
-        if absorbed then
-            self.Combat:Change(target, 'Magicka', source.Cost, actor)
-        end
+local function CanReceive(target, effect)
+    if not target or not target.IsValid or target:GetAttribute('Disabled') then
+        return false
     end
 
+    if effect.Id == 'Open' or effect.Id == 'Lock' then
+        return target:IsA('Container') or target:IsA('Door')
+    end
+
+    return target:IsA('Actor') and not target:GetAttribute('Dead')
+end
+
+function Magic:Absorbed(actor, target, roll, cost)
+    if not roll or actor == target or not target:IsA('Actor') or roll > (target:GetAttribute('SpellAbsorption') or 0) then
+        return false
+    end
+
+    if cost then
+        self.Combat:Change(target, 'Magicka', cost, actor)
+    end
+
+    return true
+end
+
+function Magic:ProjectileImpact(actor, target, effect)
+    if CanReceive(target, effect) and not self:Absorbed(actor, target, effect.AbsorptionRoll, effect.AbsorptionCost) then
+        self:Impact(actor, target, effect)
+    end
+end
+
+function Magic:Launch(actor, target, source, action)
+    local roll = if action == 'Cast' then math.random(100) else nil
+    local cost = source.Cost
+
     for _, effect in source.Effects do
-        local recipient = if effect.Range == 0 or action == 'Consume' then actor else target
         local low = math.clamp(effect.Min, 0, 100000)
         local high = math.clamp(effect.Max, low, 100000)
 
         effect.Power = math.max(1, math.random(low, high))
 
-        if absorbed and recipient == target then
-            continue
-        end
-
-        if effect.Range == 2 and actor ~= recipient then
-            self.Combat:Launch(actor, recipient, effect, 1000)
+        if effect.Range == 0 or action == 'Consume' then
+            self:Impact(actor, actor, effect)
+        elseif effect.Range == 2 and action ~= 'Strike' then
+            effect.AbsorptionRoll = roll
+            effect.AbsorptionCost = cost
+            self.Combat:Launch(actor, target, effect, 1000)
+            cost = nil
         else
-            self:Impact(actor, recipient, effect)
+            if not self:Absorbed(actor, target, roll, cost) then
+                self:Impact(actor, target, effect)
+            end
+
+            cost = nil
         end
     end
 end
@@ -200,25 +228,18 @@ function Magic:Cast(actor, target, action, id)
     local combat = self.Combat
     local source = self.Native.Source(actor, action, id)
 
-    if not source or #source.Effects == 0 or not target or not target.IsValid or not target:IsA('WorldObject') then
+    if not source or #source.Effects == 0 then
         return false
     end
 
     local school = source.Effects[1].School or 'Mysticism'
+    local touched = nil
 
     for _, effect in source.Effects do
-        if effect.Range ~= 0 and action ~= 'Consume' then
-            local reach = if effect.Range == 1 then 192 else 4096
+        if effect.Range == 1 and action ~= 'Consume' then
+            touched = touched or combat.Targeting:Touch(actor, target)
 
-            if not combat:InRange(actor, target, reach) then
-                return false
-            end
-
-            local lock = effect.Id == 'Open' or effect.Id == 'Lock'
-
-            if lock and not (target:IsA('Container') or target:IsA('Door')) then
-                return false
-            elseif not lock and (not target:IsA('Actor') or target:GetAttribute('Dead')) then
+            if not CanReceive(touched, effect) then
                 return false
             end
         end
@@ -255,7 +276,7 @@ function Magic:Cast(actor, target, action, id)
         combat.Progression:Use(actor, 'Enchant', 1)
     end
 
-    self:Launch(actor, target, source, action)
+    self:Launch(actor, touched or target, source, action)
     return true
 end
 

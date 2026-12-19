@@ -1,8 +1,10 @@
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/content.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/luav2/physicsservice.hpp>
 #include <components/luav2/signal.hpp>
 #include <components/network/privatesession.hpp>
+#include <components/sceneutil/viewportprojection.hpp>
 #include <components/vfs/filesystemarchive.hpp>
 #include <components/vfs/manager.hpp>
 
@@ -59,6 +61,30 @@ namespace
         }
     };
 
+    void verifyProjection()
+    {
+        const osg::Vec3d eye(3210, -9500, 72);
+        const osg::Vec3d forward(0, 1, 0);
+        const auto view = osg::Matrixd::lookAt(eye, eye + forward, osg::Vec3d(0, 0, 1));
+        const auto projection = osg::Matrixd::perspective(90, 2, 4, 1000);
+        const auto near = SceneUtil::worldPointFromViewport(view, projection, 0.5, 0.5);
+        if (!near || (*near - eye - forward * 4).length() > 1e-7)
+            throw std::runtime_error("Expected the centre of the near plane");
+        const auto corner = SceneUtil::worldPointFromViewport(view, projection, 1, 0, 200);
+        if (!corner || (*corner - eye - osg::Vec3d(400, 200, 200)).length() > 1e-7)
+            throw std::runtime_error("Viewport depth must be measured along the camera axis");
+        const auto pixel = SceneUtil::viewportPointFromWorld(view, projection, *corner);
+        if (!pixel || (*pixel - osg::Vec2d(1, 0)).length() > 1e-7)
+            throw std::runtime_error("Viewport round trip failed");
+        if (SceneUtil::viewportPointFromWorld(view, projection, eye - forward)
+            || SceneUtil::viewportPointFromWorld(view, projection, eye + forward)
+            || SceneUtil::viewportPointFromWorld(view, projection, eye + forward * 1100)
+            || SceneUtil::viewportPointFromWorld(view, projection, *corner + osg::Vec3d(1, 0, 0))
+            || SceneUtil::worldPointFromViewport(view, projection, -0.1, 0.5)
+            || SceneUtil::worldPointFromViewport(view, projection, 0.5, 0.5, 0))
+            throw std::runtime_error("Expected offscreen and invalid coordinates to be rejected");
+    }
+
     void verifyMathTypes()
     {
         const char* checks = R"(
@@ -88,6 +114,15 @@ namespace
             assert(not pcall(Vector3.new, 0, math.huge, 1))
             assert(not pcall(Quaternion.new, 0, 0, 0, 0))
             assert(not pcall(Quaternion.FromAxisAngle, Vector3.Zero, 1))
+
+            local Ray = Numidium.Ray
+            local ray = Ray.new(x, y * 10)
+            assert(typeof(ray) == "Ray" and ray.Origin == x and ray.Direction == y and ray.Length == 10)
+            assert(ray.Destination == x + y * 10 and ray == Ray.new(x, y, 10))
+            assert(not pcall(function() ray.Length = 0 end))
+            assert(not pcall(Ray.new, x, Vector3.Zero))
+            assert(not pcall(Ray.new, x, y, -1))
+            assert(not pcall(Ray.new, x, y, math.huge))
 
             local turn = math.pi / 2
             local yaw = Quaternion.FromEulerAngles(0, 0, turn)
@@ -249,6 +284,89 @@ namespace
             });
             expectFailure([&] { menu.start(); }, "already started");
         }
+    }
+
+    void verifyActorQueries()
+    {
+        auto world = std::make_shared<World>();
+        world->mPhysicsCell = "cell:Test";
+        world->put({ .mId = "cell:Test", .mKind = Kind::Cell });
+        const auto add = [&](const char* id, float y, const char* cell = "cell:Test") {
+            return world->put({ .mId = id, .mKind = Kind::NPC, .mParent = cell, .mPosition = { 0, y, 0 } });
+        };
+        add("caster", 0);
+        add("other", 20, "cell:Another");
+        add("private", 40);
+        world->mReplication.mPolicies["private"].mInstance = "another quest";
+        world->setAttribute(add("gone", 50), "Disabled", true, true);
+        world->setAttribute(add("dead", 55), "Dead", true, true);
+        add("near", 80);
+        add("far", 150);
+        world->put({ .mId = "3", .mKind = Kind::Door, .mParent = "cell:Test" });
+        world->mCast = [](const Physics::Query& query) -> std::optional<Physics::Hit> {
+            if ((query.mFilter && !(*query.mFilter)(3)) || query.mTo.mY < 120)
+                return {};
+            return Physics::Hit{ { 0, 120, 60 }, { 0, -1, 0 }, 0.6f, 3 };
+        };
+        world->mCellCasts[world->mPhysicsCell] = world->mCast;
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mSources.push_back({ ScriptKind::Server, "queries.v2.lua", R"(
+            local world = Numidium.Services.WorldService
+            local actor = world:GetObjectById("caster")
+            local physics = actor.Parent.Physics
+            local near = world:GetObjectById("near")
+            local far = world:GetObjectById("far")
+            local door = world:GetObjectById("3")
+            local options = { Observer = actor, Exclude = { actor }, IgnoreActors = false }
+            local from = Numidium.Vector3.new(0, 0, 60)
+            local to = Numidium.Vector3.new(0, 200, 60)
+            local ray = Numidium.Ray.new(from, to - from)
+            assert(physics:Raycast(ray).Object == door)
+            local hit = physics:Raycast(ray, options)
+            assert(hit.Object == near and math.abs(hit.Distance - 64) < 0.1 and hit.Normal.Y < -0.99)
+            assert(physics:Spherecast(from, to, 5, options).Object == near)
+            local sweep = physics:Capsulecast(from, to, 5, 40, options)
+            assert(sweep.Object == near and math.abs(sweep.Distance - 59) < 0.1)
+            assert(physics:OverlapsCapsule(Numidium.Vector3.new(0, 80, 60), 5, 40, options))
+            options.Exclude = { actor, near }
+            assert(physics:Raycast(ray, options).Object == door)
+            options.Include = { far, near }
+            assert(physics:Raycast(ray, options).Object == far)
+            options.Include = {}
+            assert(not physics:Raycast(ray, options))
+        )", "test" });
+        Runtime runtime(Role::Server, scripts);
+        auto& view = runtime.bindWorld(world, {});
+        registerPhysicsService(runtime, Role::Server, view);
+        runtime.start();
+    }
+
+    void verifyClientRays()
+    {
+        auto world = std::make_shared<World>(false);
+        world->put({ .mId = "actor:42", .mKind = Kind::NPC });
+        world->mCast = [](const Physics::Query&) { return std::nullopt; };
+        world->mClientRaycast = [](const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) -> std::optional<ClientHit> {
+            if (!query.mVisual || ignoreActors || query.mTo.mX != 20 || (filter && !filter("actor:42")))
+                return {};
+            return ClientHit{ { { 5, 0, 0 }, { -1, 0, 0 }, 0.25f }, "actor:42" };
+        };
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mSources.push_back({ ScriptKind::Client, "rays.v2.lua", R"(
+            local physics = Numidium.Services.PhysicsService
+            local ray = Numidium.Ray.new(Numidium.Vector3.Zero, Numidium.Vector3.new(1, 0, 0), 20)
+            assert(not physics:Raycast(ray))
+            assert(not physics:Raycast(ray, { Visual = true }))
+            local hit = assert(physics:Raycast(ray, { Visual = true, IgnoreActors = false }))
+            assert(hit.Distance == 5 and hit.Fraction == 0.25 and hit.Position.X == 5)
+            assert(hit.Object and hit.Object == Numidium.Services.WorldService:GetObjectById("actor:42"))
+            assert(hit.Normal:Dot(ray.Direction) == -1)
+            assert(not physics:Raycast(ray, { Visual = true, IgnoreActors = false, Exclude = { hit.Object } }))
+        )", "test" });
+        Runtime runtime(Role::Client, scripts);
+        auto& view = runtime.bindWorld(world, {});
+        registerPhysicsService(runtime, Role::Client, view);
+        runtime.start();
     }
 
     void verifyObjectLifetimes()
@@ -532,9 +650,12 @@ int main(int argc, char** argv)
             verifyTravelSounds(argv[2]);
             return 0;
         }
+        verifyProjection();
         verifyMathTypes();
         verifyRoles();
         verifyApplicationScopes();
+        verifyActorQueries();
+        verifyClientRays();
         verifyObjectLifetimes();
         verifyPrivateWorlds();
         verifyContent();

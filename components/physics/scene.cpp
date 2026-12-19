@@ -62,10 +62,10 @@ namespace Physics
         InteractionMeshLoader mLoadMesh;
 
         // A movement hull may span openings such as shelves. Refine only actual blockers.
-        bool blocksInteraction(Instance& body, const btVector3& start, const btVector3& end)
+        const btCollisionShape* interactionShape(Instance& body)
         {
             if (!mLoadMesh)
-                return true;
+                return body.mObject.getCollisionShape();
             if (!body.mInteractionMesh)
             {
                 auto mesh = mLoadMesh(*body.mShape->getSource());
@@ -80,12 +80,18 @@ namespace Physics
                 body.mInteractionMesh = std::move(mesh);
             }
             const auto& mesh = *body.mInteractionMesh;
-            if (!mesh)
+            return mesh ? mesh->mCollisionShape.get() : body.mObject.getCollisionShape();
+        }
+
+        bool blocksInteraction(Instance& body, const btVector3& start, const btVector3& end)
+        {
+            const auto* shape = interactionShape(body);
+            if (shape == body.mObject.getCollisionShape())
                 return true;
 
             btCollisionWorld::ClosestRayResultCallback ray(start, end);
             btCollisionWorld::rayTestSingle(btTransform(btQuaternion::getIdentity(), start),
-                btTransform(btQuaternion::getIdentity(), end), &body.mObject, mesh->mCollisionShape.get(),
+                btTransform(btQuaternion::getIdentity(), end), &body.mObject, shape,
                 body.mObject.getWorldTransform(), ray);
             return ray.hasHit();
         }
@@ -166,8 +172,74 @@ namespace Physics
 
     Scene::~Scene() = default;
 
+    std::optional<Hit> castActor(const Query& query, const Occupant& actor)
+    {
+        const auto [radius, height] = actor.mBounds;
+        if (!(radius > 0 && height > 0))
+            return {};
+        const auto from = toBullet(query.mFrom);
+        const auto to = toBullet(query.mTo);
+        const btVector3 center = toBullet(actor.mFeet) + btVector3(0, 0, height * 0.5f);
+        const float halfSegment = std::max(0.f, query.mHeight * 0.5f - query.mRadius);
+        const btVector3 extent(radius + query.mRadius, radius + query.mRadius,
+            height * 0.5f + halfSegment + query.mRadius);
+        for (int i = 0; i < 3; ++i)
+            if (btMin(from[i], to[i]) > center[i] + extent[i] || btMax(from[i], to[i]) < center[i] - extent[i])
+                return {};
+
+        // Bullet convex sweeps can miss an initial overlap. Resolve it before tracing the segment.
+        const auto delta = from - center;
+        const btVector3 horizontal(delta.x(), delta.y(), 0);
+        const auto radial = horizontal.length();
+        const auto vertical = btFabs(delta.z()) - height * 0.5f - halfSegment;
+        const auto outside = btMax(radial - radius, btScalar(0));
+        const auto above = btMax(vertical, btScalar(0));
+        if (outside * outside + above * above <= query.mRadius * query.mRadius)
+        {
+            const auto side = radial > 0 ? horizontal / radial : btVector3(1, 0, 0);
+            const btVector3 cap(0, 0, delta.z() < 0 ? -1 : 1);
+            const auto normal = outside > 0 || above > 0 ? (side * outside + cap * above).normalized()
+                : vertical > radial - radius ? cap : side;
+            const auto point = center + side * btMin(radial, btScalar(radius))
+                + cap * btClamped(btFabs(delta.z()) - halfSegment, btScalar(0), btScalar(height * 0.5f));
+            return Hit{ fromBullet(point), fromBullet(normal), 0 };
+        }
+        if (from == to)
+            return {};
+
+        btCylinderShapeZ cylinder({ radius, radius, height * 0.5f });
+        btCollisionObject body;
+        body.setCollisionShape(&cylinder);
+        body.setWorldTransform(btTransform(btQuaternion::getIdentity(), center));
+        const btTransform start(btQuaternion::getIdentity(), from);
+        const btTransform end(btQuaternion::getIdentity(), to);
+        if (query.mRadius == 0)
+        {
+            btCollisionWorld::ClosestRayResultCallback hit(from, to);
+            btCollisionWorld::rayTestSingle(start, end, &body, &cylinder, body.getWorldTransform(), hit);
+            if (!hit.hasHit())
+                return {};
+            return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
+                static_cast<float>(hit.m_closestHitFraction) };
+        }
+        btCollisionWorld::ClosestConvexResultCallback hit(from, to);
+        const auto sweep = [&](const btConvexShape& shape) {
+            btCollisionWorld::objectQuerySingle(&shape, start, end, &body, &cylinder, body.getWorldTransform(), hit, 0);
+        };
+        if (halfSegment > 0)
+            sweep(btCapsuleShapeZ(query.mRadius, 2 * halfSegment));
+        else
+            sweep(btSphereShape(query.mRadius));
+        if (!hit.hasHit())
+            return {};
+        return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
+            static_cast<float>(hit.m_closestHitFraction) };
+    }
+
     std::optional<Hit> Scene::cast(const Query& query) const
     {
+        if (query.mVisual)
+            return castInteraction(query.mFrom, query.mTo, query.mFilter ? *query.mFilter : BodyFilter{});
         return Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
     }
 
@@ -236,6 +308,49 @@ namespace Physics
         ReachableSurface surface(*this, eyes, object, target, filter);
         mImpl->mWorld.contactPairTest(&reach, &object, surface);
         return surface.mVisible;
+    }
+
+    std::optional<Hit> Scene::castInteraction(Point from, Point to, const BodyFilter& filter) const
+    {
+        const auto start = toBullet(from);
+        const auto end = toBullet(to);
+        if (start == end)
+            return {};
+
+        // Test the visual mesh even when a shelf's simplified collision shape misses the ray.
+        struct Candidates final : btBroadphaseAabbCallback
+        {
+            Impl& mScene;
+            const BodyFilter& mFilter;
+            btCollisionWorld::ClosestRayResultCallback mRay;
+
+            Candidates(Impl& scene, const BodyFilter& filter, const btVector3& a, const btVector3& b)
+                : mScene(scene), mFilter(filter), mRay(a, b)
+            {
+            }
+
+            bool process(const btBroadphaseProxy* proxy) override
+            {
+                auto* object = static_cast<btCollisionObject*>(proxy->m_clientObject);
+                const auto id = static_cast<std::uint32_t>(object->getUserIndex());
+                if (!mFilter || mFilter(id))
+                    btCollisionWorld::rayTestSingle(btTransform(btQuaternion::getIdentity(), mRay.m_rayFromWorld),
+                        btTransform(btQuaternion::getIdentity(), mRay.m_rayToWorld), object,
+                        mScene.interactionShape(mScene.mBodies.at(id)), object->getWorldTransform(), mRay);
+                return true;
+            }
+        } candidates(*mImpl, filter, start, end);
+
+        auto low = start;
+        auto high = start;
+        low.setMin(end);
+        high.setMax(end);
+        mImpl->mWorld.getBroadphase()->aabbTest(low, high, candidates);
+        const auto& ray = candidates.mRay;
+        if (!ray.hasHit())
+            return {};
+        return Hit{ fromBullet(ray.m_hitPointWorld), fromBullet(ray.m_hitNormalWorld),
+            static_cast<float>(ray.m_closestHitFraction), static_cast<std::uint32_t>(ray.m_collisionObject->getUserIndex()) };
     }
 
     bool Scene::hasInteractionLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter) const

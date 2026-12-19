@@ -249,6 +249,24 @@ namespace MWPhysics
         return result;
     }
 
+    std::optional<Physics::Hit> PhysicsSystem::castFiltered(
+        const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const
+    {
+        const auto ptr = [](const btCollisionObject& body) {
+            const auto* holder = static_cast<const PtrHolder*>(body.getUserPointer());
+            return holder ? holder->getPtr() : MWWorld::Ptr{};
+        };
+        const Physics::CollisionFilter accepts = [&](const btCollisionObject& body) { return filter(ptr(body)); };
+        const btCollisionObject* closest = nullptr;
+        auto hit = Physics::cast(*mTaskScheduler, query, mask, &accepts, &closest);
+        if (closest)
+        {
+            object = ptr(*closest);
+            hit->mBodyId.reset(); // Native Bullet indices are not server placement IDs.
+        }
+        return hit;
+    }
+
     std::optional<Physics::Hit> PhysicsSystem::castWorld(const Physics::Query& query) const
     {
         return Physics::cast(*mTaskScheduler, query, CollisionType_World | CollisionType_Door | CollisionType_HeightMap);

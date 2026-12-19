@@ -89,7 +89,7 @@ namespace Network
         LuaV2::registerSimulation(*mRuntime, view, role, mode == SessionMode::Private);
         mRuntime->registerService(
             role, "MultiplayerService", [&](lua_State* lua) { registerMultiplayerService(lua, world, local, mode); });
-        LuaV2::registerPhysicsService(*mRuntime, role, *mObjects);
+        LuaV2::registerPhysicsService(*mRuntime, role, view);
         if (local)
         {
             mMovement.registerClient(*mRuntime);

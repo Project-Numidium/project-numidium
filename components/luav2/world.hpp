@@ -142,6 +142,16 @@ namespace LuaV2
 
     using ObjectPtr = std::shared_ptr<Node>;
 
+    // A CLIENT hit may refer to a runtime actor or a dropped item without a numeric physics body.
+    struct ClientHit
+    {
+        Physics::Hit mHit;
+        std::string mObjectId;
+    };
+    using ObjectFilter = std::function<bool(std::string_view)>;
+    using ClientRaycast
+        = std::function<std::optional<ClientHit>(const Physics::Query&, bool ignoreActors, const ObjectFilter&)>;
+
     // A world has one authoritative graph and one independent graph per client.
     // Only ObjectState crosses the boundary. A new lifetime always gets a new Node.
     enum class CombatAction : std::uint8_t
@@ -158,7 +168,6 @@ namespace LuaV2
     {
         std::uint32_t mSequence = 0;
         CombatAction mAction{};
-        std::string mTarget;
         std::string mSource;
     };
 
@@ -180,7 +189,10 @@ namespace LuaV2
         std::set<std::uint32_t> mSuppressedPlacements;
         InventorySystem* mInventorySystem = nullptr;
         float mDoorSwingSeconds = 1;
+        std::string mPhysicsCell;
         Physics::Cast mCast;
+        ClientRaycast mClientRaycast;
+        std::function<std::optional<Physics::Hit>(const ObjectPtr&, Point, Point)> mInteractionRay;
         std::function<void(const ObjectState&)> mDisabledChanged;
         std::map<std::string, Physics::Cast, std::less<>> mCellCasts;
         Physics::BodyFilter collisionFilter(const ObjectPtr& actor) const;
@@ -207,7 +219,12 @@ namespace LuaV2
         std::function<void(const ObjectPtr&, const InteractionChoice&)> mScriptResponse;
         std::uint32_t mNextInventoryRequest = 0;
         // A game rule returns the selected action (Use may resolve to Equip) or rejects it.
-        std::function<std::optional<InventoryAction>(
+        struct InventoryDecision
+        {
+            InventoryAction mAction;
+            std::optional<Point> mDropPosition;
+        };
+        std::function<std::optional<InventoryDecision>(
             const ObjectPtr&, const InventoryRequest&, const ObjectPtr&, const ObjectPtr&)>
             mInventoryRule;
         struct Load
@@ -221,6 +238,7 @@ namespace LuaV2
         using Responses = std::map<std::string, std::string>;
         std::function<Responses(const ObjectPtr&, const ObjectState&, std::optional<std::string_view>)> mResponses;
         std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptPickup;
+        std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptDrop;
         std::function<void(double)> mSimulate;
         std::function<void()> mUpdateRegions;
         // Authored actors wait for collision in their cell. An unloaded cell may still have pending actors.
@@ -269,6 +287,7 @@ namespace LuaV2
         ObjectPtr record(const RecordDefinition& definition) const;
 
         bool authority() const { return mAuthority; }
+        const auto& actors() const { return mActors; }
         const auto& objects() const { return mObjects; }
         ObjectPtr resolve(std::string_view id) const;
         ObjectPtr find(std::string_view id) const;
@@ -335,6 +354,7 @@ namespace LuaV2
         bool mAuthority;
         std::vector<std::weak_ptr<Inbox>> mObservers;
         std::map<std::string, ObjectPtr, std::less<>> mObjects;
+        std::map<std::string, ObjectPtr, std::less<>> mActors;
         std::vector<ObjectPtr> mChanges;
         std::function<void(const ObjectState&, bool)> mDoorWriter;
     };

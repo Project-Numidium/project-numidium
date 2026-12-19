@@ -90,9 +90,11 @@ namespace NifBullet
             if (root && root->findRootCollisionNode(true))
                 hasProxy = true;
         }
-        if (!hasProxy)
-            return {};
+        return hasProxy ? loadVisualMesh(nif) : nullptr;
+    }
 
+    std::shared_ptr<Resource::BulletShape> BulletNifLoader::loadVisualMesh(Nif::FileView nif)
+    {
         mShape = std::make_shared<Resource::BulletShape>();
         mShape->mFileName = nif.getFilename();
         mCompoundShape.reset();

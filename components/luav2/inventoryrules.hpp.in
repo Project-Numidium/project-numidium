@@ -3,4 +3,5 @@ namespace LuaV2
 {
     constexpr char sTes3Equipment[] = R"luau(@TES3_EQUIPMENT_SOURCE@)luau";
     constexpr char sTes3Inventory[] = R"luau(@TES3_INVENTORY_SOURCE@)luau";
+    constexpr char sTes3Placement[] = R"luau(@TES3_PLACEMENT_SOURCE@)luau";
 }

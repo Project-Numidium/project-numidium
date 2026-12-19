@@ -1312,8 +1312,7 @@ namespace
             throw std::runtime_error("Players share an actor ID");
 
         const auto attacker = "actor:" + std::to_string(firstId);
-        const auto victim = "actor:" + std::to_string(secondId);
-        first.send(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Cast, victim, "unknown-spell" }));
+        first.send(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Cast, "unknown-spell" }));
         const auto rejected = [&](Client& client) {
             const auto actor = client.world()->find(attacker);
             if (!actor)
@@ -1329,8 +1328,8 @@ namespace
         }, "Combat rejection did not reach both players");
 
         // An otherwise valid attack must not reuse a rejected cast's sequence.
-        first.send(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Attack, victim, {} }));
-        first.send(Network::makeCombatRequest({ 1, LuaV2::CombatAction::Attack, victim, {} }));
+        first.send(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Attack, {} }));
+        first.send(Network::makeCombatRequest({ 1, LuaV2::CombatAction::Attack, {} }));
         const auto firstMove = Network::makeMovement({ 1, { 0, 1, true } });
         first.send(firstMove);
         first.send(firstMove);
@@ -1368,16 +1367,16 @@ namespace
                 return matches(first) && matches(second);
             }, "Attack state did not converge on both clients");
         };
-        first.send(Network::makeCombatRequest({ 3, LuaV2::CombatAction::BeginAttack, {}, "slash" }));
+        first.send(Network::makeCombatRequest({ 3, LuaV2::CombatAction::BeginAttack, "slash" }));
         checkAttack("Hold", 3);
-        first.send(Network::makeCombatRequest({ 4, LuaV2::CombatAction::ReleaseAttack, {}, {} }));
+        first.send(Network::makeCombatRequest({ 4, LuaV2::CombatAction::ReleaseAttack, {} }));
         checkAttack("Strike", 4);
-        first.send(Network::makeCombatRequest({ 5, LuaV2::CombatAction::BeginAttack, {}, "thrust" }));
+        first.send(Network::makeCombatRequest({ 5, LuaV2::CombatAction::BeginAttack, "thrust" }));
         checkAttack("Hold", 5);
-        first.send(Network::makeCombatRequest({ 6, LuaV2::CombatAction::ReleaseAttack, {}, {} }));
+        first.send(Network::makeCombatRequest({ 6, LuaV2::CombatAction::ReleaseAttack, {} }));
         checkAttack("", 6);
-        first.send(Network::makeCombatRequest({ 7, LuaV2::CombatAction::BeginAttack, {}, "chop" }));
-        first.send(Network::makeCombatRequest({ 8, LuaV2::CombatAction::ReleaseAttack, {}, {} }));
+        first.send(Network::makeCombatRequest({ 7, LuaV2::CombatAction::BeginAttack, "chop" }));
+        first.send(Network::makeCombatRequest({ 8, LuaV2::CombatAction::ReleaseAttack, {} }));
         checkAttack("", 8);
 
         // A replay changes direction deliberately. Its sequence still makes it stale.
@@ -1469,7 +1468,27 @@ static void verifyBookshelf(Network::WorldSession& world, const LuaV2::ObjectPtr
     world.updateInteraction(viewer.mNetworkId, LuaV2::InteractionChoice{ page->mRevision, 0 });
     if (page || book.mParent != viewer.mParent)
         throw std::runtime_error("Closing the book should leave it on the shelf");
-    std::cout << "Reached the Census Office shelf contents through the front only and read The Firmament.\n";
+    // Place a carried item on the shelf, then take it again through the open front.
+    const auto surface = graph->mInteractionRay(actor, { 416, 978, 315 }, { 416, 978, 268 });
+    if (!surface || surface->mNormal.mZ < 0.87f)
+        throw std::runtime_error("No shelf surface next to the goblets");
+    auto bread = inventory.prototype("record:ingred_bread_01");
+    bread.mId = "shelf-test";
+    bread.mParent = "inventory:" + viewer.mId;
+    const auto stack = world.inventory().place(std::move(bread));
+    LuaV2::InventoryRequest drop{ LuaV2::InventoryAction::Drop, stack->mState.mId, {}, {}, 1, stack->mState.mRevision };
+    drop.mFocus.mHit = surface->mPosition;
+    if (!graph->mExecuteInventory(viewer.mId, drop, false) || stack->mState.mParent != viewer.mParent
+        || std::abs(stack->mState.mPosition.mZ - surface->mPosition.mZ) > 10)
+        throw std::runtime_error("Could not place bread on the Census Office shelf");
+    LuaV2::InventoryRequest take{ LuaV2::InventoryAction::Pickup, stack->mState.mId, {}, {}, 1, stack->mState.mRevision };
+    take.mFocus.mHit = stack->mState.mPosition;
+    if (!graph->mExecuteInventory(viewer.mId, take, false))
+        throw std::runtime_error("Could not recover the placed bread");
+    if (!graph->mExecuteInventory(viewer.mId, { LuaV2::InventoryAction::Destroy, stack->mState.mId, {}, {}, 1,
+            stack->mState.mRevision }, true))
+        throw std::runtime_error("Could not clean up shelf test item");
+    std::cout << "Read The Firmament and placed and recovered bread on the Census Office shelf.\n";
 }
 
 static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScripts& runtime,

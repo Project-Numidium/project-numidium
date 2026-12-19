@@ -524,8 +524,13 @@ namespace LuaV2
                 const MWWorld::ManualRef ref(*env.getESMStore(), record);
                 ptr = world.placeObject(ref.getPtr(), cell->second, transform);
             }
-            else if (ptr.getRefData().getPosition().asVec3() != transform.asVec3())
-                ptr = world.moveObject(ptr, cell->second, transform.asVec3());
+            else
+            {
+                if (ptr.getRefData().getPosition().asVec3() != transform.asVec3())
+                    ptr = world.moveObject(ptr, cell->second, transform.asVec3());
+                if (ptr.getRefData().getPosition().asRotationVec3() != transform.asRotationVec3())
+                    world.rotateObject(ptr, transform.asRotationVec3());
+            }
             const auto flag = item.mAttributes.find("Disabled");
             const bool disabled = flag != item.mAttributes.end() && flag->second == Value(true);
             if (disabled && ptr.getRefData().isEnabled())
@@ -805,16 +810,6 @@ namespace LuaV2
         }
     }
 
-    std::string NetworkView::combatTarget() const
-    {
-        const auto& env = MWBase::Environment::get();
-        const auto hit = env.getWorld()->getRenderingManager()->castCameraToViewportRay(0.5f, 0.5f, 4096.f, true);
-        auto focus = hit.mHitObject;
-        if (focus.isEmpty() && hit.mHitRefnum.isSet())
-            focus = env.getWorldModel()->getPtr(hit.mHitRefnum);
-        return objectId(focus);
-    }
-
     std::string NetworkView::objectId(const MWWorld::Ptr& focus) const
     {
         if (focus.isEmpty())
@@ -836,15 +831,8 @@ namespace LuaV2
         if (!mUsingWeapon)
             return;
         mUsingWeapon = false;
-        std::string target;
-        if (!cancel)
-        {
-            const auto object = mWorld->find(combatTarget());
-            if (object && isA(object->mState.mKind, "Actor"))
-                target = object->mState.mId;
-        }
         const auto action = cancel ? CombatAction::CancelAttack : CombatAction::ReleaseAttack;
-        mWorld->mCombatRequests.push_back({ ++mWorld->mNextCombatRequest, action, target, {} });
+        mWorld->mCombatRequests.push_back({ ++mWorld->mNextCombatRequest, action, {} });
         mWorld->mPredictedAttack = mWorld->mCombatRequests.back();
     }
 
@@ -876,7 +864,7 @@ namespace LuaV2
             if (!mUsingWeapon && (actions->mUse || actions->mUsePressed) && mWorld->mCombatRequests.size() < 8)
             {
                 mWorld->mCombatRequests.push_back(
-                    { ++mWorld->mNextCombatRequest, CombatAction::BeginAttack, {}, actions->mAttackType });
+                    { ++mWorld->mNextCombatRequest, CombatAction::BeginAttack, actions->mAttackType });
                 mWorld->mPredictedAttack = mWorld->mCombatRequests.back();
                 mUsingWeapon = true;
             }
@@ -887,14 +875,9 @@ namespace LuaV2
         endAttack(true);
         if (!actions->mUse || mWorld->mCombatRequests.size() >= 8)
             return;
-        auto target = combatTarget();
         if (mStance == "Spell" && !spells.empty())
-        {
-            if (target.empty() || !mWorld->find(target))
-                target = "actor:" + std::to_string(mLocal);
             mWorld->mCombatRequests.push_back(
-                { ++mWorld->mNextCombatRequest, CombatAction::Cast, target, spells[mSpellIndex] });
-        }
+                { ++mWorld->mNextCombatRequest, CombatAction::Cast, spells[mSpellIndex] });
     }
 
     void NetworkView::activateFocus()

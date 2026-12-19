@@ -6,8 +6,13 @@
 #include <components/network/inventorysave.hpp>
 #include <components/network/sessionscripts.hpp>
 
+#include <components/physics/scene.hpp>
+#include <components/resource/bulletshape.hpp>
+#include <BulletCollision/CollisionShapes/btBoxShape.h>
+
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -66,6 +71,60 @@ namespace
         return content;
     }
 
+    constexpr float east = std::numbers::pi_v<float> / 2;
+
+    Physics::Body box(unsigned id, Physics::Point center)
+    {
+        auto shape = std::make_shared<Resource::BulletShape>();
+        shape->mCollisionShape.reset(new btBoxShape({ 6, 6, 70 }));
+        return { id, std::move(shape), { center } };
+    }
+
+    void verifyInterception()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        catalog.mMagic["spell:bolt"] = { 0, 5, { { "DamageHealth", {}, 2, 0, 0, 7, 7 } } };
+        auto interceptor = catalog.mPlaced.front();
+        interceptor.mId = "503";
+        interceptor.mNetworkId = 503;
+        interceptor.mPosition = { 150, 100, 0 };
+        catalog.mPlaced.push_back(interceptor);
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        SessionScripts scripts(world);
+        const auto* player = world.createCharacter(AccountId::generate(), "Mage");
+        world.addPlayer(*player);
+        const auto caster = graph.find("actor:" + std::to_string(player->mActor.mId));
+        const auto bystander = graph.find("503");
+        const auto target = graph.find("500");
+        graph.mActiveCells.insert(caster->mState.mParent);
+        caster->mState.mRotation.mZ = east;
+        const auto advance = [&] {
+            for (int i = 0; i < 30; ++i)
+                scripts.step(0.05);
+        };
+
+        graph.mCombatInputs.emplace_back(caster, CombatRequest{ 1, CombatAction::Cast, "bolt" });
+        scripts.step(0.05);
+        require(number(caster, "Magicka") == 85, "Test bolt did not launch");
+        bystander->mState.mPosition.mY = 0;
+        advance();
+        require(number(bystander, "Health") == 93 && number(target, "Health") == 100,
+            "Actor entering the flight path did not intercept the bolt");
+
+        auto wall = std::make_shared<Physics::Scene>(Physics::Geometry{ box(999, { 100, 0, 70 }) });
+        graph.mCellCasts["cell:Arena"] = [wall](const Physics::Query& query) { return wall->cast(query); };
+        graph.mCombatInputs.emplace_back(caster, CombatRequest{ 2, CombatAction::Cast, "bolt" });
+        scripts.step(0.05);
+        require(number(caster, "Magicka") == 80, "Second bolt did not launch");
+        advance();
+        require(number(bystander, "Health") == 93 && number(target, "Health") == 100,
+            "Bolt passed through a wall");
+    }
+
     void verifySneakAttack()
     {
         auto content = arena();
@@ -87,6 +146,7 @@ namespace
         const auto actor = graph.find("actor:" + std::to_string(id));
         const auto npc = graph.find("500");
         graph.mActiveCells.insert(actor->mState.mParent);
+        actor->mState.mRotation.mZ = east;
         graph.setAttribute(actor, "Sneaking", true, true);
         graph.setAttribute(actor, "Sneak", 1000., true);
         graph.setAttribute(actor, "FortifyAttack", 200., true);
@@ -97,7 +157,7 @@ namespace
 
         advance();
         require(!npc->mState.mAttributes.contains("CombatTarget"), "Hostile NPC spotted a concealed player");
-        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, "500", {} });
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
         advance();
         const auto criticals = [&] {
             const auto& events = graph.mReplication.mOutgoing;
@@ -109,7 +169,7 @@ namespace
         require(criticals() == 1, "Critical strike notification was not sent to the attacker");
         require(std::get<double>(npc->mPrivate.at("Fatigue")) < 72,
             "First strike against an unaware opponent did not bypass evasion and apply critical damage");
-        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 2, CombatAction::Attack, "500", {} });
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 2, CombatAction::Attack, {} });
         advance();
         require(criticals() == 1 && npc->mState.mAttributes.at("CombatEvent") == Value(std::string("Miss")),
             "An opponent already in combat lost its evasion");
@@ -151,6 +211,8 @@ namespace
         auto fighter = graph->find("actor:" + std::to_string(player->mActor.mId));
         auto npc = graph->find("500");
         auto rat = graph->find("503");
+        fighter->mState.mRotation.mZ = east;
+        rat->mState.mRotation.mZ = east;
         auto blade = graph->find("stack:1");
         const auto advance = [&](int ticks) {
             for (int i = 0; i < ticks; ++i)
@@ -161,7 +223,7 @@ namespace
                 .mSlot = "CarriedRight", .mRevision = blade->mState.mRevision }, true), "Weapon change failed");
         };
         const auto begin = [&] {
-            graph->mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::BeginAttack, {}, "best" });
+            graph->mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::BeginAttack, "best" });
             advance(1);
             require(fighter->mState.mAttributes.at("AttackType") == Value(std::string("slash")),
                 "Best attack did not use the strongest damage range");
@@ -176,7 +238,7 @@ namespace
         equip(InventoryAction::Equip);
         begin();
         advance(13);
-        graph->mCombatInputs.emplace_back(fighter, CombatRequest{ 2, CombatAction::ReleaseAttack, "500", {} });
+        graph->mCombatInputs.emplace_back(fighter, CombatRequest{ 2, CombatAction::ReleaseAttack, {} });
         advance(9);
         require(number(npc, "Health") == 100, "Damage preceded the KF hit marker");
         advance(4);
@@ -198,7 +260,7 @@ namespace
             "Armed NPC did not wind up and release an attack");
         graph->setAttribute(npc, "Disabled", true, true);
         graph->setAttribute(fighter, "Sanctuary", 0., true);
-        graph->mCombatInputs.emplace_back(rat, CombatRequest{ 1, CombatAction::Attack, fighter->mState.mId, {} });
+        graph->mCombatInputs.emplace_back(rat, CombatRequest{ 1, CombatAction::Attack, {} });
         advance(1);
         require(rat->mState.mAttributes.at("Animation") == Value(std::string("attack3")),
             "Creature used a missing animation");
@@ -295,8 +357,9 @@ namespace
         store->saveRoster(world, account);
         world.addPlayer(*player);
         const auto actor = world.graph()->find("actor:" + std::to_string(player->mActor.mId));
+        actor->mState.mRotation.mZ = east;
         const auto cast = [&](std::string id) {
-            world.graph()->mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Cast, "500", id });
+            world.graph()->mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Cast, id });
             session.step(0.05);
         };
         world.graph()->setAttribute(world.graph()->find("502"), "Locked", true, true);
@@ -342,18 +405,24 @@ namespace
             "Jail penalty or saved level progress was incorrect");
         require(number(mage, "Magicka") == 85, "Lost caster's saved magicka");
         require(std::abs(number(npc, "Health") - 90) < 0.001, "Lost or repeated resisted damage on restore");
-        const auto invoke = [&](CombatAction action, std::string id, std::string source) {
-            graph->mCombatInputs.emplace_back(mage, CombatRequest{ 2, action, std::move(id), std::move(source) });
+        // Supply the two lockable shapes without introducing a movement floor into this fixture.
+        auto locks = std::make_shared<Physics::Scene>(Physics::Geometry{ box(501, { 0, 50, 70 }),
+            box(502, { 0, -50, 70 }) });
+        graph->mCellCasts["cell:Arena"] = [locks](const Physics::Query& query) { return locks->cast(query); };
+        graph->find("501")->mState.mPosition = { 0, 50, 0 };
+        graph->find("502")->mState.mPosition = { 0, -50, 0 };
+        const auto invoke = [&](CombatAction action, std::string source) {
+            graph->mCombatInputs.emplace_back(mage, CombatRequest{ 2, action, std::move(source) });
             advance(1);
         };
-        invoke(CombatAction::Attack, {}, {});
+        invoke(CombatAction::Attack, {});
         require(mage->mState.mAttributes.at("Animation") == LuaV2::Value(std::string("handtohand"))
                 && !mage->mPrivate.contains("Marker"),
             "An untargeted swing should animate without generating a hit");
         advance(14);
         require(!mage->mState.mAttributes.contains("Animation") && std::abs(number(npc, "Health") - 90) < 0.001,
             "An untargeted swing did not expire cleanly");
-        invoke(CombatAction::BeginAttack, {}, "thrust");
+        invoke(CombatAction::BeginAttack, "thrust");
         advance(2);
         require(number(mage, "AttackSpeed") == 1 && mage->mState.mAttributes.at("AttackPhase") == Value(std::string("Windup")),
             "Actor Speed changed the unarmed animation rate");
@@ -361,24 +430,24 @@ namespace
         require(mage->mState.mAttributes.at("AttackPhase") == Value(std::string("Hold"))
             && mage->mState.mAttributes.at("AttackType") == Value(std::string("thrust")),
             "Held attack repeated or lost its direction");
-        invoke(CombatAction::CancelAttack, {}, {});
+        invoke(CombatAction::CancelAttack, {});
         require(!mage->mState.mAttributes.contains("AttackPhase"), "Cancel left a held attack");
-        invoke(CombatAction::BeginAttack, {}, "slash");
+        invoke(CombatAction::BeginAttack, "slash");
         graph->setAttribute(mage, "Stagger", 0.2, true);
         advance(6);
         require(!mage->mState.mAttributes.contains("AttackPhase"), "Stagger did not interrupt attack");
-        graph->mCombatInputs.emplace_back(mage, CombatRequest{ 3, CombatAction::BeginAttack, {}, "chop" });
-        graph->mCombatInputs.emplace_back(mage, CombatRequest{ 4, CombatAction::ReleaseAttack, {}, {} });
+        graph->mCombatInputs.emplace_back(mage, CombatRequest{ 3, CombatAction::BeginAttack, "chop" });
+        graph->mCombatInputs.emplace_back(mage, CombatRequest{ 4, CombatAction::ReleaseAttack, {} });
         advance(4);
         require(number(mage, "AttackStrength") == 0, "Same-tick release was lost or charged");
         advance(12);
         require(!mage->mState.mAttributes.contains("AttackPhase"), "Tap did not finish recovery");
 
-        invoke(CombatAction::BeginAttack, {}, "slash");
+        invoke(CombatAction::BeginAttack, "slash");
         advance(10);
-        invoke(CombatAction::ReleaseAttack, {}, {});
+        invoke(CombatAction::ReleaseAttack, {});
         advance(1);
-        invoke(CombatAction::BeginAttack, {}, "thrust");
+        invoke(CombatAction::BeginAttack, "thrust");
         const auto& attributes = mage->mState.mAttributes;
         require(attributes.at("AttackPhase") == Value(std::string("Strike"))
                 && attributes.at("AttackType") == Value(std::string("slash")),
@@ -391,39 +460,42 @@ namespace
             "Holding through recovery did not start a fresh wind-up");
         advance(15);
         require(attributes.at("AttackPhase") == Value(std::string("Hold")), "Follow-up did not wait for release");
-        invoke(CombatAction::ReleaseAttack, {}, {});
+        invoke(CombatAction::ReleaseAttack, {});
         advance(6);
         require(attributes.at("AttackPhase") == Value(std::string("Recovery")), "Follow-up did not strike");
-        invoke(CombatAction::BeginAttack, {}, "chop");
-        invoke(CombatAction::CancelAttack, {}, {});
+        invoke(CombatAction::BeginAttack, "chop");
+        invoke(CombatAction::CancelAttack, {});
         require(attributes.at("AttackPhase") == Value(std::string("Recovery")), "Cancel interrupted recovery");
-        invoke(CombatAction::BeginAttack, {}, "slash");
-        invoke(CombatAction::ReleaseAttack, {}, {});
+        invoke(CombatAction::BeginAttack, "slash");
+        invoke(CombatAction::ReleaseAttack, {});
         advance(12);
         require(!attributes.contains("AttackPhase"), "Releasing before recovery ended left a queued swing");
 
-        invoke(CombatAction::Cast, mage->mState.mId, mode == SessionMode::Multiplayer ? "test:veil" : "veil");
+        invoke(CombatAction::Cast, mode == SessionMode::Multiplayer ? "test:veil" : "veil");
         require(number(mage, "Chameleon") == 40, "Missing active Chameleon");
         advance(21);
         require(number(mage, "Chameleon") == 0, "Timed effect did not expire");
-        invoke(CombatAction::Cast, "501", "open");
+        mage->mState.mRotation.mZ = 0;
+        invoke(CombatAction::Cast, "open");
         require(graph->find("501")->mState.mAttributes.at("Locked") == LuaV2::Value(false), "Open failed");
         advance(21);
         const auto activate = [&] {
             return resumed.activate(selected->mActor.mId, { 502, 0, 1 }, runtime.activation());
         };
         require(activate() == ActivationDecision::Reject, "Restored locked door allowed activation");
-        invoke(CombatAction::Cast, "502", "open");
+        mage->mState.mRotation.mZ = east * 2;
+        invoke(CombatAction::Cast, "open");
         require(activate() == ActivationDecision::Standard && resumed.door().mOpen, "Open did not unblock door");
         advance(21);
+        mage->mState.mRotation.mZ = east;
         npc->mState.mPosition.mX = 60;
         graph->setAttribute(npc, "Reflect", 100.0, true);
-        invoke(CombatAction::Cast, "500", "touch");
+        invoke(CombatAction::Cast, "touch");
         require(number(mage, "Health") == 98, "Reflected damage did not return to caster");
         advance(21);
         graph->setAttribute(npc, "SpellAbsorption", 100.0, true);
         graph->setAttribute(npc, "Magicka", 10.0, true);
-        invoke(CombatAction::Cast, "500", "touch");
+        invoke(CombatAction::Cast, "touch");
         require(number(npc, "Magicka") == 15 && number(mage, "Health") == 98, "Spell was not absorbed exactly once");
         advance(21);
         const auto medicine = graph->find("stack:1");
@@ -434,28 +506,28 @@ namespace
         require(number(mage, "Health") == 100 && !medicine->mValid, "Consumed medicine did not heal");
         graph->setAttribute(npc, "Reflect", 0.0, true);
         graph->setAttribute(npc, "SpellAbsorption", 0.0, true);
-        invoke(CombatAction::Enchantment, "500", "stack:2");
+        invoke(CombatAction::Enchantment, "stack:2");
         require(number(mage, "Health") == 97 && std::abs(number(npc, "Health") - 87) < 0.001,
             "Enchanted area effect missed its target or bystander");
         advance(21);
-        invoke(CombatAction::Enchantment, "500", "stack:2");
+        invoke(CombatAction::Enchantment, "stack:2");
         require(number(mage, "Health") == 97 && graph->find("stack:2")->mState.mStack->mCharge == 0,
             "Depleted item was used twice");
 
         graph->setAttribute(mage, "FortifyAttack", 100.0, true);
         graph->setAttribute(npc, "Health", 0.1, true);
         graph->setAttribute(npc, "Fatigue", 1.0, false);
-        invoke(CombatAction::BeginAttack, {}, "chop");
+        invoke(CombatAction::BeginAttack, "chop");
         advance(20);
         require(number(npc, "Health") > 0 && !npc->mState.mAttributes.contains("KnockedDown"),
             "Held punch hit before release");
-        invoke(CombatAction::ReleaseAttack, "500", {});
+        invoke(CombatAction::ReleaseAttack, {});
         advance(1);
         require(number(mage, "AttackStrength") == 1 && number(npc, "Health") > 0, "Full charge was lost");
         advance(11);
         require(number(npc, "Health") > 0 && npc->mState.mAttributes.contains("KnockedDown"),
             "First punch should exhaust a standing target");
-        invoke(CombatAction::Attack, "500", {});
+        invoke(CombatAction::Attack, {});
         require(number(npc, "Health") > 0, "Melee damage ignored windup");
         advance(7);
         require(number(npc, "Health") == 0 && npc->mState.mAttributes.at("Dead") == LuaV2::Value(true),
@@ -465,17 +537,19 @@ namespace
 
 void verifyCombatRules()
 {
-    const auto packet = Network::makeCombatRequest({ 1, LuaV2::CombatAction::Cast, "actor:2", "test" });
+    const auto packet = Network::makeCombatRequest({ 1, LuaV2::CombatAction::Cast, "test" });
     require(Network::readCombatRequest(packet).has_value(), "Combat request failed to round trip");
     require(!Network::readCombatRequest(std::span(packet).first(packet.size() - 1)), "Truncated combat request accepted");
-    require(Network::readCombatRequest(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Attack, {}, {} })).has_value(),
+    require(Network::readCombatRequest(Network::makeCombatRequest({ 2, LuaV2::CombatAction::Attack, {} })).has_value(),
         "Missing untargeted swing");
-    require(!Network::readCombatRequest(Network::makeCombatRequest({ 3, LuaV2::CombatAction::Cast, {}, "test" })),
-        "Accepted a targeted spell without a target");
-    require(!Network::readCombatRequest(Network::makeCombatRequest({ 4, LuaV2::CombatAction::BeginAttack, "500", {} })),
-        "Begin accepted a target");
-    require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, {}, "1" })),
+    require(!Network::readCombatRequest(Network::makeCombatRequest({ 3, LuaV2::CombatAction::Cast, {} })),
+        "Accepted a cast without a spell");
+    auto forged = packet;
+    forged.push_back(1);
+    require(!Network::readCombatRequest(forged), "A client appended a target to a spell request");
+    require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, "1" })),
         "Accepted client-supplied strength");
+    verifyInterception();
     verifySneakAttack();
     verifyAttackTiming();
     verifyCombat(Network::SessionMode::Private);

@@ -307,6 +307,8 @@ namespace LuaV2
         {
             object = std::make_shared<Node>();
             object->mState = std::move(state);
+            if (isA(object->mState.mKind, "Actor"))
+                mActors.emplace(object->mState.mId, object);
             notify(Event::Type::Added, object);
             itemEvent(object, object->mState.mParent, true);
         }
@@ -420,6 +422,7 @@ namespace LuaV2
         if (it == mObjects.end())
             return;
         const auto object = it->second;
+        mActors.erase(object->mState.mId);
         mObjects.erase(it);
         if (object->mState.mKind == Kind::Record)
             mDynamicRecords.erase(object->mState.mId);

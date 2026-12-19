@@ -90,6 +90,7 @@ namespace LuaV2
             simulation.push(lua);
             native.push(lua);
             pushActorOperations(lua, view);
+            Math::registerTypes(lua);
             pushReplicationScopes(lua);
             view.playerAdded().push(lua);
             lua_setfield(lua, -2, "PlayerAdded");
@@ -130,7 +131,9 @@ namespace LuaV2
             call(lua, 0, 1);
             loadText(lua, sDetection, "morrowind/detection.lua");
             call(lua, 0, 1);
-            call(lua, 10, 2);
+            loadText(lua, sTargeting, "morrowind/targeting.lua");
+            call(lua, 0, 1);
+            call(lua, 11, 2);
             view.mChangeStat = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.mStepCombat = RegistryRef(lua, -1);
@@ -150,15 +153,13 @@ namespace LuaV2
                 lua_pushnumber(lua, seconds);
                 lua_newtable(lua);
                 int index = 0;
-                const auto append = [&](const ObjectPtr& actor, const ObjectPtr& target, const char* action,
+                const auto append = [&](const ObjectPtr& actor, const char* action,
                                         const std::string& id, std::uint32_t sequence) {
                     if (!actor->mValid)
                         return;
                     lua_newtable(lua);
                     view.push(lua, actor);
                     lua_setfield(lua, -2, "Actor");
-                    view.push(lua, target);
-                    lua_setfield(lua, -2, "Target");
                     lua_pushstring(lua, action);
                     lua_setfield(lua, -2, "Action");
                     pushString(lua, id);
@@ -168,7 +169,7 @@ namespace LuaV2
                     lua_rawseti(lua, -2, ++index);
                 };
                 for (const auto& [actor, id] : consumables)
-                    append(actor, actor, "Consume", id, 0);
+                    append(actor, "Consume", id, 0);
                 for (const auto& [actor, request] : commands)
                 {
                     const char* action;
@@ -182,7 +183,7 @@ namespace LuaV2
                         action = "Attack";
                     else
                         action = request.mAction == CombatAction::Cast ? "Cast" : "Enchantment";
-                    append(actor, world.find(request.mTarget), action, request.mSource, request.mSequence);
+                    append(actor, action, request.mSource, request.mSequence);
                 }
                 call(lua, 2, 0);
             });
@@ -207,25 +208,18 @@ namespace LuaV2
         {
             auto& view = bindings(lua);
             auto& world = view.world();
-            std::string target;
             std::string id;
-            if (action == CombatAction::BeginAttack)
-            {
-                if (!lua_isnoneornil(lua, 2))
-                    id = checkString(lua, 2);
-            }
-            else if (action != CombatAction::CancelAttack
-                && !(action == CombatAction::ReleaseAttack && lua_isnoneornil(lua, 2)))
-                target = checkObject(lua, 2, view)->mState.mId;
+            if (action == CombatAction::BeginAttack && !lua_isnoneornil(lua, 2))
+                id = checkString(lua, 2);
             if (action == CombatAction::Cast)
-                id = checkString(lua, 3);
+                id = checkString(lua, 2);
             if (action == CombatAction::Enchantment)
-                id = checkObject(lua, 3, view)->mState.mId;
-            if (id.size() > 384 || target.size() > 128 || world.mCombatRequests.size() >= 8
+                id = checkObject(lua, 2, view)->mState.mId;
+            if (id.size() > 384 || world.mCombatRequests.size() >= 8
                 || (action == CombatAction::BeginAttack && id.size() > 32)
                 || ((action == CombatAction::Cast || action == CombatAction::Enchantment) && id.empty()))
                 throw std::invalid_argument("Invalid combat request or full queue");
-            world.mCombatRequests.push_back({ ++world.mNextCombatRequest, action, target, id });
+            world.mCombatRequests.push_back({ ++world.mNextCombatRequest, action, id });
             if (action == CombatAction::BeginAttack || action == CombatAction::ReleaseAttack
                 || action == CombatAction::CancelAttack)
                 world.mPredictedAttack = world.mCombatRequests.back();

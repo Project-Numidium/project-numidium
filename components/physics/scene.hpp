@@ -53,6 +53,7 @@ namespace Physics
             std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {});
         ~Scene();
         std::optional<Hit> cast(const Query& query) const;
+        std::optional<Hit> castInteraction(Point from, Point to, const BodyFilter& filter = {}) const;
         // No result for references without a solid body, such as loose items.
         std::optional<bool> canReachBody(Point eyes, std::uint32_t target, float distance,
             const BodyFilter& filter = {}, std::optional<Point> hit = {}, float margin = 0) const;

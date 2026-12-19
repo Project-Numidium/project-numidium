@@ -1,6 +1,21 @@
 --!strict
 
 local function _actorStats(actor: Actor)
+    local physics = Numidium.Services.PhysicsService
+    local combat = Numidium.Services.CombatService
+
+    if physics then
+        local options: RaycastOptions = { Observer = actor, IgnoreActors = false, Exclude = { actor } }
+        local origin = actor.Position
+        local destination = origin + actor.Transform.ForwardVector * 128
+        local hit = physics:Spherecast(origin, destination, 5, options)
+        print(hit, physics:Capsulecast(origin, destination, 4, 16, options))
+    end
+
+    if combat and combat.RequestCast then
+        combat:RequestCast("bolt")
+    end
+
     local stats = assert(actor.Morrowind).Stats
     local sneak = assert(stats.Skills.Sneak)
     local strength = assert(stats.Attributes.Strength)
@@ -125,6 +140,19 @@ local function _sampleControls(services: Services)
         local to = Numidium.Vector3.Zero
         local overlap: boolean = physics:OverlapsCapsule(from, 10, 80)
         local ray = physics:Raycast(from, to)
+        local segment: Ray = Numidium.Ray.new(from, to - from)
+        local visual: RaycastOptions = { Visual = true, IgnoreActors = true }
+        local hit: RaycastResult? = physics:Raycast(segment, visual)
+        if hit then
+            local object: WorldObject? = hit.Object
+            print(object, hit.Distance, hit.Normal:Dot(segment.Direction), segment.Destination)
+        end
+        local render = services.RenderService
+        if render then
+            local point = render:WorldPointFromViewport(0.5, 0.5, 200)
+            local viewport: Vector2? = if point then render:ViewportPointFromWorld(point) else nil
+            print(viewport)
+        end
         local sphere = physics:Spherecast(from, to, 10)
         local capsule = physics:Capsulecast(from, to, 10, 80)
         if ray and sphere and capsule then
