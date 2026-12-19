@@ -4,6 +4,7 @@
 #include "combat.hpp"
 #include "inventory.hpp"
 
+#include <components/misc/strings/algorithm.hpp>
 #include <cmath>
 #include <luav2/timerules.hpp>
 
@@ -13,6 +14,7 @@ namespace LuaV2
 
     namespace
     {
+        void projectViewerData(World& world, ObjectState& object, const ObjectPtr& viewer);
         int globalValue(lua_State* lua);
         int requestConversation(lua_State* lua);
         int findContainer(lua_State* lua);
@@ -42,10 +44,15 @@ namespace LuaV2
         setFunction<findContainer>(lua, "FindContainer", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<voice>(lua, "Voice", 1);
-        call(lua, 2, 1);
+        loadText(lua, sOwnership, "morrowind/ownership.lua");
+        call(lua, 0, 1);
+        call(lua, 3, 1);
         view.mCrime = RegistryRef(lua, -1);
         lua_pop(lua, 1);
 
+        view.world().mProjectViewerData = [&world = view.world()](ObjectState& object, const ObjectPtr& viewer) {
+            projectViewerData(world, object, viewer);
+        };
         view.world().mItemTaken = [&view](const ObjectPtr& actor, const ObjectPtr& item,
                                      const ObjectPtr& holder, const ObjectState& original, unsigned count) {
             if (!item || !item->mValid)
@@ -104,6 +111,33 @@ namespace LuaV2
                 return 0;
             pushString(lua, path);
             return 1;
+        }
+
+        // Only project inputs for this viewer. The shared Luau rule decides what they mean.
+        void projectViewerData(World& world, ObjectState& object, const ObjectPtr& viewer)
+        {
+            const bool local = object.mId == viewer->mState.mId;
+            const auto global = object.mAttributes.find("OwnerGlobal");
+            if (!local && !object.mStack && global == object.mAttributes.end())
+                return;
+            const auto actor = world.find(viewer->mState.mActor);
+            if (!actor)
+                return;
+
+            const auto copy = [&](const std::string& group, const char* name) {
+                if (const auto it = actor->mMechanics.find(group); it != actor->mMechanics.end())
+                    object.mViewerData.emplace(name, it->second);
+            };
+            if (local)
+            {
+                copy("FactionRanks", "FactionRanks");
+                copy("Expelled", "Expelled");
+            }
+            if (object.mStack && object.mRecord.starts_with("record:"))
+                copy("Stolen/" + Misc::StringUtils::lowerCase(object.mRecord.substr(7)), "Stolen");
+            if (world.mReadGlobal && global != object.mAttributes.end())
+                if (const auto* name = std::get_if<std::string>(&global->second); name && !name->empty())
+                    object.mViewerData["Globals"][*name] = world.mReadGlobal(viewer, *name);
         }
 
         int globalValue(lua_State* lua)

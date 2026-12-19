@@ -10,6 +10,7 @@ local LayoutVector = UI.LayoutVector
 local LocalizeEngine = Services.L10NService.GetContext('NumidiumEngine')
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
 local LocalizeInterface = Services.L10NService.GetContext('Interface')
+local Gameplay = require('scripts.numidium-v2.morrowind.ui.options.gameplay_settings')
 local Audio = require('scripts.numidium-v2.morrowind.ui.options.audio_settings')
 local Preferences = require('scripts.numidium-v2.morrowind.ui.options.preferences_settings')
 local Language = require('scripts.numidium-v2.morrowind.ui.options.language_settings')
@@ -18,7 +19,7 @@ local Controls = require('scripts.numidium-v2.morrowind.ui.options.controls_sett
 local Scripts = require('scripts.numidium-v2.morrowind.ui.options.scripts_settings')
 local Layout = require('scripts.numidium-v2.ui.layout')
 local GridTrack = UI.GridTrack
-local names = {'Preferences', 'Audio', 'Controls', 'Video', 'Scripts', 'Language'}
+local names = {'Preferences', 'Gameplay', 'Audio', 'Controls', 'Video', 'Scripts', 'Language'}
 
 local SettingsShell = {}
 SettingsShell.__index = SettingsShell
@@ -71,6 +72,7 @@ function SettingsShell.new()
 
     self.Pages = {
         Preferences = Preferences.new(),
+        Gameplay = Gameplay.new(),
         Audio = Audio.new(),
         Controls = Controls.new(),
         Video = Video.new(),

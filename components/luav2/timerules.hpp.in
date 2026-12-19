@@ -4,6 +4,7 @@ namespace LuaV2
 {
     constexpr char sCalendar[] = R"luau(@calendar_source@)luau";
     constexpr char sSimulation[] = R"luau(@simulation_source@)luau";
+    constexpr char sOwnership[] = R"luau(@ownership_source@)luau";
     constexpr char sCrime[] = R"luau(@crime_source@)luau";
     constexpr char sDetection[] = R"luau(@detection_source@)luau";
     constexpr char sAttacks[] = R"luau(@attacks_source@)luau";

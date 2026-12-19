@@ -10,6 +10,8 @@
 
 namespace LuaV2
 {
+    class WorldBindings;
+
     struct CameraPreferences
     {
         float mMaxDistance = 800;
@@ -83,6 +85,7 @@ namespace LuaV2
     {
     public:
         void registerService(lua_State* lua);
+        static void registerWorldService(lua_State* lua, WorldBindings& view);
         std::optional<Movement> sample(const ControlState& state, std::span<const int> presses);
         bool wasPressed(int id) const;
         bool alternateHeld(std::string_view name) const;

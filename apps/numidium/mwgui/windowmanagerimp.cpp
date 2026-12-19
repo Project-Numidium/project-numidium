@@ -1239,23 +1239,6 @@ namespace MWGui
         return mHud->toggleFogOfWar();
     }
 
-    void WindowManager::setFocusObject(const MWWorld::Ptr& focus)
-    {
-        mToolTips->setFocusObject(focus);
-
-        const int showOwned = Settings::game().mShowOwned;
-        if (mHud && (showOwned == 2 || showOwned == 3))
-        {
-            bool owned = mToolTips->checkOwned();
-            mHud->setCrosshairOwned(owned);
-        }
-    }
-
-    void WindowManager::setFocusObjectScreenCoords(float x, float y)
-    {
-        mToolTips->setFocusObjectScreenCoords(x, y);
-    }
-
     bool WindowManager::toggleFullHelp()
     {
         return mToolTips->toggleFullHelp();

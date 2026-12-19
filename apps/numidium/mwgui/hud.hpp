@@ -47,7 +47,7 @@ namespace MWGui
         void unsetSelectedWeapon();
 
         void setCrosshairVisible(bool visible);
-        void setCrosshairOwned(bool owned);
+        void setCrosshairHighlighted(bool highlighted);
 
         void setMouseEmulationCursorVisible(bool visible);
         void setMouseEmulationCursorPosition(int left, int top);

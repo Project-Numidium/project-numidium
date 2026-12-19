@@ -72,6 +72,11 @@ function Startup.StartWorldUI()
         animations:Mount()
     end
 
+    local WorldTooltip = require('scripts.numidium-v2.morrowind.ui.tooltips.world')
+    local tooltip = WorldTooltip.new()
+
+    tooltip:Mount()
+
     local InventoryController = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
     local inventory = InventoryController.new()
 

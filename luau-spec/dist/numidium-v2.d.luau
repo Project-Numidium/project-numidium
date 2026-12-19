@@ -385,6 +385,8 @@ declare extern type Object with
     read IsValid: boolean
     read Name: string
     read Parent: Object?
+    --- Fires with the name of a changed property or attribute. ViewerData indicates private replica fields.
+    read Changed: Signal<string>
     function IsA(self, className: string): boolean
     function GetChildren(self): { Object }
     function GetPropertyChangedSignal(self, name: string): Signal<>
@@ -477,6 +479,8 @@ end
 -- src/classes/WorldObject.d.luau
 declare extern type WorldObject extends Object with
     read Record: WorldObjectRecord?
+    --- CLIENT world-space minimum and maximum. Both are absent for objects without loaded bounds.
+    function GetBoundingBox(self): (Vector3?, Vector3?)
     read Position: Vector3
     read Rotation: Quaternion
     read Transform: Transform
@@ -523,6 +527,7 @@ end
 
 -- src/classes/Item.d.luau
 declare extern type Item extends WorldObject with
+    read Morrowind: MorrowindReference
     read Record: ItemRecord?
     read Count: number
     read Weight: number
@@ -566,6 +571,9 @@ export type ActivationResult = {
 
 -- src/classes/Activator.d.luau
 declare extern type Activator extends WorldObject with
+    read Morrowind: MorrowindReference
+    read Owner: string
+    read Faction: string
     read Record: ActivatorRecord?
 end
 
@@ -808,6 +816,12 @@ type Constructor<T> = { new: () -> T }
 
 -- src/classes/Container.d.luau
 declare extern type Container extends WorldObject with
+    read Morrowind: MorrowindReference
+    read Owner: string
+    read Faction: string
+    read Locked: boolean
+    read LockLevel: number
+    read Trapped: boolean
     read Record: ContainerRecord?
     read Inventory: Inventory?
 end
@@ -910,6 +924,14 @@ end
 
 -- src/classes/Door.d.luau
 declare extern type Door extends WorldObject with
+    read Morrowind: MorrowindReference
+    read Owner: string
+    read Faction: string
+    read Locked: boolean
+    read LockLevel: number
+    read Trapped: boolean
+    read Teleport: boolean
+    read DestinationCellId: string?
     read Record: DoorRecord?
     --- Writable on SERVER for eligible swinging doors.
     IsOpen: boolean
@@ -1242,6 +1264,7 @@ export type MWScriptContext = {
 declare extern type MagicEffectRecord extends Record with
     read Description: string
     read Icon: string
+    read MagnitudeUnit: "None" | "Feet" | "Level" | "Percentage" | "Points" | "TimesInt"
     read NameSetting: string
     read SchoolId: string
     read BaseCost: number
@@ -1263,6 +1286,9 @@ end
 -- src/classes/MorrowindActor.d.luau
 declare extern type MorrowindActor with
     read Stats: MorrowindActorStats
+    --- Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.
+    read FactionRanks: { [string]: number }?
+    read Expelled: { [string]: boolean }?
     read FactionId: string?
     read FactionRank: number?
     read RaceId: string?
@@ -1363,6 +1389,17 @@ export type MorrowindRace = {
     Female: { Heads: { string }, Hairs: { string } },
     SkillBonuses: { { Name: string, Description: string, Bonus: number } },
     Specials: { string },
+}
+
+-- src/classes/MorrowindReference.d.luau
+--- Ownership information on a placed reference or item stack.
+export type MorrowindReference = {
+    OwnerRank: number?,
+    OwnerGlobal: string?,
+    --- The local player's value of the controlling global, when present.
+    OwnerGlobalValue: number?,
+    --- CLIENT theft counts for this record, keyed by Owner:id or Faction:id.
+    StolenFrom: { [string]: number },
 }
 
 -- src/classes/MorrowindSkills.d.luau
@@ -2252,6 +2289,10 @@ export type PhysicsService = {
 
 -- src/classes/services/PlayerControlService.d.luau
 export type PlayerControlService = {
+    --- World CLIENT. The live world reference under the activation ray, independent of UI mode.
+    GetFocusObject: (self: PlayerControlService) -> WorldObject?,
+    --- Fires when the reference changes, including nil when focus clears.
+    FocusChanged: Signal<WorldObject?>,
     --- Runs after device input and before camera adjustment and simulation.
     InputStep: Signal<ControlState>,
     --- Native single-player actions. A held spell uses a single press.
@@ -2390,6 +2431,12 @@ export type SettingsService = {
         MouseEmulationCursor: boolean,
     },
     Gameplay: SettingsWatch & {
+        HighlightOwnedItems: boolean,
+        AllowStealingFromKnockedOutActors: boolean,
+        ShowOwned: number,
+        ShowEffectDuration: boolean,
+        ShowMeleeInfo: boolean,
+        ShowProjectileDamage: boolean,
         Difficulty: number,
         ActorsProcessingRange: number,
         Autosave: boolean,
@@ -2514,6 +2561,9 @@ export type TimeService = {
 -- src/classes/services/UIService.d.luau
 --- Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree.
 export type UIService = {
+    IsHUDVisible: (self: UIService) -> boolean,
+    IsFullHelpEnabled: (self: UIService) -> boolean,
+    SetCrosshairHighlighted: (self: UIService, highlighted: boolean) -> (),
     --- Suspend gameplay input and restrict interaction to this widget and its children.
     --- Captures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.
     CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,
@@ -2644,7 +2694,7 @@ export type MorrowindUI = {
     Panel: Constructor<Frame>,
     TitledWindow: { new: (title: string?, options: TitledWindowOptions?) -> TitledWindow },
     Tooltip: { new: (parent: Widget?) -> Tooltip },
-    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame } },
+    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame, Background: ImageLabel } },
     MessageModal: { new: (parent: Widget, options: MessageModalOptions?) -> MessageModal },
     Dropdown: { new: (parent: Widget, onOpenChanged: ((open: boolean) -> ())?) -> Dropdown },
     ScrollPanel: { new: (options: ScrollPanelOptions?) -> ScrollPanel },
@@ -2699,6 +2749,9 @@ export type TitledWindow = {
 export type Tooltip = {
     Root: Frame,
     Content: Frame,
+    Background: ImageLabel,
+    --- Show immediately above a world target's projected top edge, in viewport fractions.
+    PlaceAbove: (self: Tooltip, top: number) -> (),
     Bind: (self: Tooltip, widget: Widget, populate: (content: Frame) -> ()) -> (),
     Show: (self: Tooltip, anchor: Widget?, immediate: boolean?) -> (),
     Hide: (self: Tooltip) -> (),

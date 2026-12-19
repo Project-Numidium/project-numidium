@@ -326,6 +326,7 @@ namespace LuaV2
                 if (different)
                     notify(Event::Type::Property, object, key);
             };
+            property("ViewerData", old.mViewerData != state.mViewerData);
             property("Revision", old.mRevision != state.mRevision);
             property("Capacity", old.mCapacity != state.mCapacity);
             if (state.mKind == Kind::Inventory && old.mEncumbrance != state.mEncumbrance)
@@ -337,6 +338,8 @@ namespace LuaV2
                 property("Morrowind.Stats", old.mMorrowind->mStats != state.mMorrowind->mStats);
             if (old.mStack && state.mStack)
             {
+                property("Owner", old.mStack->mOwner != state.mStack->mOwner);
+                property("Faction", old.mStack->mFaction != state.mStack->mFaction);
                 property("Count", old.mStack->mCount != state.mStack->mCount);
                 property("EquippedSlot", old.mStack->mSlot != state.mStack->mSlot);
                 property("Condition", old.mStack->mCondition != state.mStack->mCondition);

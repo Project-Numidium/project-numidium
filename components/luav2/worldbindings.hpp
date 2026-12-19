@@ -21,6 +21,10 @@ namespace LuaV2
         void pushMorrowindActor(lua_State* lua, const ObjectPtr& actor);
         // The renderer supplies this capability only to a live CLIENT world.
         std::function<void(lua_State*, const ObjectPtr&)> mPushAnimator;
+        std::function<int(lua_State*, const ObjectState&)> mPushBounds;
+        ObjectPtr mFocus;
+        RuntimeSignal mFocusChanged;
+        void setFocus(const ObjectPtr& target);
         std::map<std::string, RuntimeSignal> mRemoteSignals;
         void dispatchRemote(const RemoteMessage& message);
         RuntimeSignal mActivated;

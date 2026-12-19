@@ -31,7 +31,7 @@ namespace MWMechanics
     {
         // If it's unlocked or can not be unlocked back out immediately. Note that we're not strictly speaking checking
         // if the ref is locked, lock levels <= 0 can exist but they cannot be picked
-        if (lock.getCellRef().getLockLevel() <= 0 || !lock.getClass().hasToolTip(lock))
+        if (lock.getCellRef().getLockLevel() <= 0 || !lock.getClass().canLock(lock))
             return;
 
         int uses = lockpick.getClass().getItemHealth(lockpick);

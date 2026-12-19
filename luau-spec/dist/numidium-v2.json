@@ -3643,7 +3643,7 @@
           "name": "IsA",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 9
+            "line": 11
           },
           "parameters": [
             {
@@ -3665,7 +3665,7 @@
           "name": "GetChildren",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 10
+            "line": 12
           },
           "parameters": [],
           "returns": [
@@ -3682,7 +3682,7 @@
           "name": "GetPropertyChangedSignal",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 11
+            "line": 13
           },
           "parameters": [
             {
@@ -3705,7 +3705,7 @@
           "name": "GetAttributeChangedSignal",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [
             {
@@ -3728,7 +3728,7 @@
           "name": "GetAttribute",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [
             {
@@ -3753,7 +3753,7 @@
           "name": "SetAttribute",
           "source": {
             "file": "src/classes/Object.d.luau",
-            "line": 16
+            "line": 18
           },
           "description": "SERVER only. Attributes last for this object lifetime. Pass nil to clear one.",
           "parameters": [
@@ -3799,7 +3799,27 @@
         }
       ],
       "functions": [],
-      "events": [],
+      "events": [
+        {
+          "name": "Changed",
+          "source": {
+            "file": "src/classes/Object.d.luau",
+            "line": 10
+          },
+          "description": "Fires with the name of a changed property or attribute. ViewerData indicates private replica fields.",
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            ]
+          }
+        }
+      ],
       "source": {
         "file": "src/classes/Object.d.luau",
         "line": 1
@@ -4923,7 +4943,7 @@
           "name": "Position",
           "source": {
             "file": "src/classes/WorldObject.d.luau",
-            "line": 3
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -4935,7 +4955,7 @@
           "name": "Rotation",
           "source": {
             "file": "src/classes/WorldObject.d.luau",
-            "line": 4
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -4947,7 +4967,7 @@
           "name": "Transform",
           "source": {
             "file": "src/classes/WorldObject.d.luau",
-            "line": 5
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -4956,7 +4976,33 @@
           }
         }
       ],
-      "methods": [],
+      "methods": [
+        {
+          "name": "GetBoundingBox",
+          "source": {
+            "file": "src/classes/WorldObject.d.luau",
+            "line": 4
+          },
+          "description": "CLIENT world-space minimum and maximum. Both are absent for objects without loaded bounds.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            }
+          ]
+        }
+      ],
       "functions": [],
       "events": [],
       "source": {
@@ -5305,10 +5351,22 @@
       "extends": "WorldObject",
       "properties": [
         {
-          "name": "Record",
+          "name": "Morrowind",
           "source": {
             "file": "src/classes/Item.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        },
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/Item.d.luau",
+            "line": 3
           },
           "readOnly": true,
           "type": {
@@ -5323,7 +5381,7 @@
           "name": "Count",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 3
+            "line": 4
           },
           "readOnly": true,
           "type": {
@@ -5335,7 +5393,7 @@
           "name": "Weight",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 4
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -5347,7 +5405,7 @@
           "name": "Condition",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 5
+            "line": 6
           },
           "readOnly": true,
           "type": {
@@ -5359,7 +5417,7 @@
           "name": "Charge",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 6
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -5371,7 +5429,7 @@
           "name": "Soul",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 7
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -5383,7 +5441,7 @@
           "name": "Owner",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 8
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -5395,7 +5453,7 @@
           "name": "Faction",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 9
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -5407,7 +5465,7 @@
           "name": "Script",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 10
+            "line": 11
           },
           "readOnly": true,
           "type": {
@@ -5419,7 +5477,7 @@
           "name": "EquippedSlot",
           "source": {
             "file": "src/classes/Item.d.luau",
-            "line": 11
+            "line": 12
           },
           "readOnly": true,
           "type": {
@@ -5757,10 +5815,46 @@
       "extends": "WorldObject",
       "properties": [
         {
-          "name": "Record",
+          "name": "Morrowind",
           "source": {
             "file": "src/classes/Activator.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        },
+        {
+          "name": "Owner",
+          "source": {
+            "file": "src/classes/Activator.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Faction",
+          "source": {
+            "file": "src/classes/Activator.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/Activator.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -7908,10 +8002,82 @@
       "extends": "WorldObject",
       "properties": [
         {
-          "name": "Record",
+          "name": "Morrowind",
           "source": {
             "file": "src/classes/Container.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        },
+        {
+          "name": "Owner",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Faction",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Locked",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "LockLevel",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Trapped",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/Container.d.luau",
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -7926,7 +8092,7 @@
           "name": "Inventory",
           "source": {
             "file": "src/classes/Container.d.luau",
-            "line": 3
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -8876,10 +9042,109 @@
       "extends": "WorldObject",
       "properties": [
         {
-          "name": "Record",
+          "name": "Morrowind",
           "source": {
             "file": "src/classes/Door.d.luau",
             "line": 2
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Reference",
+            "name": "MorrowindReference"
+          }
+        },
+        {
+          "name": "Owner",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 3
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Faction",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Locked",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "LockLevel",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Trapped",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Teleport",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "DestinationCellId",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Record",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -8894,7 +9159,7 @@
           "name": "IsOpen",
           "source": {
             "file": "src/classes/Door.d.luau",
-            "line": 4
+            "line": 12
           },
           "description": "Writable on SERVER for eligible swinging doors.",
           "type": {
@@ -11902,19 +12167,44 @@
           }
         },
         {
-          "name": "NameSetting",
+          "name": "MagnitudeUnit",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 4
           },
           "readOnly": true,
           "type": {
-            "kind": "Primitive",
-            "name": "string"
+            "kind": "Union",
+            "types": [
+              {
+                "kind": "Literal",
+                "value": "None"
+              },
+              {
+                "kind": "Literal",
+                "value": "Feet"
+              },
+              {
+                "kind": "Literal",
+                "value": "Level"
+              },
+              {
+                "kind": "Literal",
+                "value": "Percentage"
+              },
+              {
+                "kind": "Literal",
+                "value": "Points"
+              },
+              {
+                "kind": "Literal",
+                "value": "TimesInt"
+              }
+            ]
           }
         },
         {
-          "name": "SchoolId",
+          "name": "NameSetting",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 5
@@ -11926,7 +12216,7 @@
           }
         },
         {
-          "name": "BaseCost",
+          "name": "SchoolId",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 6
@@ -11934,11 +12224,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "number"
+            "name": "string"
           }
         },
         {
-          "name": "Speed",
+          "name": "BaseCost",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 7
@@ -11950,10 +12240,22 @@
           }
         },
         {
-          "name": "Flags",
+          "name": "Speed",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Flags",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 9
           },
           "readOnly": true,
           "type": {
@@ -12054,37 +12356,33 @@
           }
         },
         {
-          "name": "FactionId",
-          "source": {
-            "file": "src/classes/MorrowindActor.d.luau",
-            "line": 3
-          },
-          "readOnly": true,
-          "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Primitive",
-              "name": "string"
-            }
-          }
-        },
-        {
-          "name": "FactionRank",
+          "name": "FactionRanks",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 4
           },
+          "description": "Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.",
           "readOnly": true,
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Primitive",
-              "name": "number"
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
             }
           }
         },
         {
-          "name": "RaceId",
+          "name": "Expelled",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 5
@@ -12093,13 +12391,23 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Primitive",
-              "name": "string"
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              }
             }
           }
         },
         {
-          "name": "ClassId",
+          "name": "FactionId",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 6
@@ -12114,10 +12422,55 @@
           }
         },
         {
-          "name": "BaseDisposition",
+          "name": "FactionRank",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ClassId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "BaseDisposition",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 10
           },
           "readOnly": true,
           "type": {
@@ -12129,7 +12482,7 @@
           "name": "ServiceFlags",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
-            "line": 8
+            "line": 11
           },
           "readOnly": true,
           "type": {
@@ -12141,7 +12494,7 @@
           "name": "OffersTravel",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
-            "line": 9
+            "line": 12
           },
           "readOnly": true,
           "type": {
@@ -13190,6 +13543,86 @@
         "file": "src/classes/MorrowindRace.d.luau",
         "line": 1
       }
+    },
+    {
+      "name": "MorrowindReference",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "OwnerRank",
+          "source": {
+            "file": "src/classes/MorrowindReference.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "OwnerGlobal",
+          "source": {
+            "file": "src/classes/MorrowindReference.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "OwnerGlobalValue",
+          "source": {
+            "file": "src/classes/MorrowindReference.d.luau",
+            "line": 6
+          },
+          "description": "The local player's value of the controlling global, when present.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "StolenFrom",
+          "source": {
+            "file": "src/classes/MorrowindReference.d.luau",
+            "line": 8
+          },
+          "description": "CLIENT theft counts for this record, keyed by Owner:id or Faction:id.",
+          "type": {
+            "kind": "Table",
+            "fields": [],
+            "indexer": {
+              "key": {
+                "kind": "Primitive",
+                "name": "string"
+              },
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/MorrowindReference.d.luau",
+        "line": 2
+      },
+      "description": "Ownership information on a placed reference or item stack."
     },
     {
       "name": "MorrowindSkills",
@@ -22934,10 +23367,28 @@
       "properties": [],
       "methods": [
         {
+          "name": "GetFocusObject",
+          "source": {
+            "file": "src/classes/services/PlayerControlService.d.luau",
+            "line": 3
+          },
+          "description": "World CLIENT. The live world reference under the activation ray, independent of UI mode.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            }
+          ]
+        },
+        {
           "name": "RequestActions",
           "source": {
             "file": "src/classes/services/PlayerControlService.d.luau",
-            "line": 5
+            "line": 9
           },
           "description": "Native single-player actions. A held spell uses a single press.",
           "parameters": [
@@ -22955,7 +23406,7 @@
           "name": "RequestMovement",
           "source": {
             "file": "src/classes/services/PlayerControlService.d.luau",
-            "line": 7
+            "line": 11
           },
           "description": "Submit at most one request during InputStep.",
           "parameters": [
@@ -22973,10 +23424,31 @@
       "functions": [],
       "events": [
         {
+          "name": "FocusChanged",
+          "source": {
+            "file": "src/classes/services/PlayerControlService.d.luau",
+            "line": 5
+          },
+          "description": "Fires when the reference changes, including nil when focus clears.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "WorldObject"
+                }
+              }
+            ]
+          }
+        },
+        {
           "name": "InputStep",
           "source": {
             "file": "src/classes/services/PlayerControlService.d.luau",
-            "line": 3
+            "line": 7
           },
           "description": "Runs after device input and before camera adjustment and simulation.",
           "type": {
@@ -24517,6 +24989,48 @@
                 "kind": "Table",
                 "fields": [
                   {
+                    "name": "HighlightOwnedItems",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "AllowStealingFromKnockedOutActors",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ShowOwned",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "ShowEffectDuration",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ShowMeleeInfo",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ShowProjectileDamage",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
                     "name": "Difficulty",
                     "type": {
                       "kind": "Primitive",
@@ -24553,7 +25067,7 @@
           "name": "Input",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 22
+            "line": 28
           },
           "type": {
             "kind": "Intersection",
@@ -24609,7 +25123,7 @@
           "name": "Language",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 29
+            "line": 35
           },
           "type": {
             "kind": "Intersection",
@@ -24654,7 +25168,7 @@
           "name": "Video",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 34
+            "line": 40
           },
           "type": {
             "kind": "Intersection",
@@ -24710,7 +25224,7 @@
           "name": "Camera",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 41
+            "line": 47
           },
           "type": {
             "kind": "Intersection",
@@ -24745,7 +25259,7 @@
           "name": "Graphics",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 45
+            "line": 51
           },
           "type": {
             "kind": "Intersection",
@@ -24787,7 +25301,7 @@
           "name": "Water",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 50
+            "line": 56
           },
           "type": {
             "kind": "Intersection",
@@ -24857,7 +25371,7 @@
           "name": "Lighting",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 59
+            "line": 65
           },
           "type": {
             "kind": "Intersection",
@@ -24971,7 +25485,7 @@
           "name": "Shadows",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 73
+            "line": 79
           },
           "type": {
             "kind": "Intersection",
@@ -25051,7 +25565,7 @@
           "name": "Save",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 83
+            "line": 89
           },
           "parameters": [],
           "returns": []
@@ -25922,7 +26436,7 @@
           "name": "NativeCloseBlocked",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 16
+            "line": 19
           },
           "description": "Application CLIENT only. A native window refused a request to close.",
           "type": {
@@ -25938,7 +26452,7 @@
           "name": "Notification",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 18
+            "line": 21
           },
           "description": "World CLIENT only. A localized, non-interactive engine message for the game's UI.",
           "type": {
@@ -25958,10 +26472,55 @@
       ],
       "methods": [
         {
-          "name": "CaptureInput",
+          "name": "IsHUDVisible",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 3
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "IsFullHelpEnabled",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 4
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetCrosshairHighlighted",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
             "line": 5
+          },
+          "parameters": [
+            {
+              "name": "highlighted",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "CaptureInput",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 8
           },
           "description": "Suspend gameplay input and restrict interaction to this widget and its children.\nCaptures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.",
           "parameters": [
@@ -25994,7 +26553,7 @@
           "name": "GetPointerPosition",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 7
+            "line": 10
           },
           "description": "Current pointer position in UI coordinates.",
           "parameters": [],
@@ -26013,7 +26572,7 @@
           "name": "IsPointOverUI",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 9
+            "line": 12
           },
           "description": "Hit-test UI coordinates against interactive widgets, independent of pointer capture.",
           "parameters": [
@@ -26043,7 +26602,7 @@
           "name": "GetFocusedWidget",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 11
+            "line": 14
           },
           "description": "The keyboard or controller focus in this screen, if any.",
           "parameters": [],
@@ -26061,7 +26620,7 @@
           "name": "IsInputCaptured",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 13
+            "line": 16
           },
           "description": "True while a Luau capture exists, including while temporarily covered by native UI.",
           "parameters": [],
@@ -26076,7 +26635,7 @@
           "name": "IsNativeUIActive",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 14
+            "line": 17
           },
           "parameters": [],
           "returns": [
@@ -26090,7 +26649,7 @@
           "name": "IsPaused",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 20
+            "line": 23
           },
           "description": "The current simulation pause state in a running local game.",
           "parameters": [],
@@ -27976,6 +28535,13 @@
                             "kind": "Reference",
                             "name": "Frame"
                           }
+                        },
+                        {
+                          "name": "Background",
+                          "type": {
+                            "kind": "Reference",
+                            "name": "ImageLabel"
+                          }
                         }
                       ]
                     }
@@ -28761,14 +29327,43 @@
             "kind": "Reference",
             "name": "Frame"
           }
+        },
+        {
+          "name": "Background",
+          "source": {
+            "file": "src/interfaces/morrowind/Tooltip.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "ImageLabel"
+          }
         }
       ],
       "methods": [
         {
+          "name": "PlaceAbove",
+          "source": {
+            "file": "src/interfaces/morrowind/Tooltip.d.luau",
+            "line": 6
+          },
+          "description": "Show immediately above a world target's projected top edge, in viewport fractions.",
+          "parameters": [
+            {
+              "name": "top",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "Bind",
           "source": {
             "file": "src/interfaces/morrowind/Tooltip.d.luau",
-            "line": 4
+            "line": 7
           },
           "parameters": [
             {
@@ -28801,7 +29396,7 @@
           "name": "Show",
           "source": {
             "file": "src/interfaces/morrowind/Tooltip.d.luau",
-            "line": 5
+            "line": 8
           },
           "parameters": [
             {
@@ -28831,7 +29426,7 @@
           "name": "Hide",
           "source": {
             "file": "src/interfaces/morrowind/Tooltip.d.luau",
-            "line": 6
+            "line": 9
           },
           "parameters": [],
           "returns": []

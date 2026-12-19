@@ -225,9 +225,6 @@ namespace MWGui
 
         void changeCell(const MWWorld::CellStore* cell) override; ///< change the active cell
 
-        void setFocusObject(const MWWorld::Ptr& focus) override;
-        void setFocusObjectScreenCoords(float x, float y) override;
-
         void getMousePosition(int& x, int& y) override;
         void getMousePosition(float& x, float& y) override;
         void setDragDrop(bool dragDrop) override;

@@ -55,7 +55,7 @@ namespace MWMechanics
                 continue; // Don't play explosion for projectiles with 0-area effects
 
             if (!mFromProjectile && effectInfo.mData.mRange == ESM::RT_Touch && !ignore.isEmpty()
-                && !ignore.getClass().isActor() && !ignore.getClass().hasToolTip(ignore)
+                && !ignore.getClass().isInteractive(ignore)
                 && (mCaster.isEmpty() || mCaster.getClass().isActor()))
                 continue; // Don't play explosion for touch spells on non-activatable objects except when spell is from
                           // a projectile enchantment or ExplodeSpell

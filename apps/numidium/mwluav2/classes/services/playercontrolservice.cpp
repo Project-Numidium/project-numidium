@@ -1,6 +1,7 @@
 #include "playercontrolservice.hpp"
 
 #include <components/luav2/movement.hpp>
+#include <components/luav2/worldbindings.hpp>
 
 #include <algorithm>
 
@@ -20,6 +21,27 @@
 namespace LuaV2
 {
     using namespace LuaUtil::Binding;
+
+    namespace
+    {
+        int getFocusObject(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            view.push(lua, view.mFocus);
+            return 1;
+        }
+    }
+
+    void PlayerControlService::registerWorldService(lua_State* lua, WorldBindings& view)
+    {
+        lua_newtable(lua);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<getFocusObject>(lua, "GetFocusObject", 1);
+        view.mFocusChanged.push(lua);
+        lua_setfield(lua, -2, "FocusChanged");
+        lua_setreadonly(lua, -1, true);
+        lua_setfield(lua, -2, "PlayerControlService");
+    }
 
     void PlayerControlService::registerService(lua_State* lua)
     {

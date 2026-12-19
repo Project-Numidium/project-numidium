@@ -1,4 +1,5 @@
-local InventoryService, Native = ...
+local InventoryService, Native, Ownership = ...
+local ownership = Ownership.new(Native)
 
 local Crime = {}
 Crime.__index = Crime
@@ -9,21 +10,6 @@ end
 
 local function IsGuard(npc)
     return npc.Morrowind and string.lower(npc.Morrowind.ClassId or '') == 'guard'
-end
-
-local function Rank(actor, faction)
-    local ranks = Native.Load(actor, 'FactionRanks')
-
-    if ranks[faction] then
-        return ranks[faction]
-    end
-
-    local data = actor.Morrowind
-    if data and string.lower(data.FactionId or '') == faction then
-        return data.FactionRank
-    end
-
-    return nil
 end
 
 local function LedgerKey(recordId)
@@ -57,56 +43,13 @@ function Crime:GetDisposition(actor, npc)
     return Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
 end
 
-function Crime:Ownership(actor, item, source, event)
-    local owner = if event then event.Owner else item.Owner
-    local faction = if event then event.Faction else item.Faction
-    local rank = if event then event.OwnerRank else item:GetAttribute('OwnerRank')
-    local global = if event then event.OwnerGlobal else item:GetAttribute('OwnerGlobal')
-
-    if source then
-        if source:IsA('Actor') then
-            return nil
-        end
-
-        owner = source:GetAttribute('Owner') or ''
-        faction = source:GetAttribute('Faction') or ''
-        rank = source:GetAttribute('OwnerRank')
-        global = source:GetAttribute('OwnerGlobal')
-
-        if RecordId(source) == 'stolen_goods' then
-            return 'Owner:stolen_goods'
-        end
-    end
-
-    if global and Native.Global(actor, global) ~= 0 then
-        return nil
-    end
-
-    owner = string.lower(owner)
-    faction = string.lower(faction)
-
-    if owner ~= '' and owner ~= 'player' then
-        return 'Owner:' .. owner
-    end
-
-    if faction ~= '' then
-        local membership = Rank(actor, faction)
-
-        if not membership or membership < (rank or 0) or Native.Load(actor, 'Expelled')[faction] then
-            return 'Faction:' .. faction
-        end
-    end
-
-    return nil
-end
-
 function Crime:OnTaken(event)
     local actor = event.Actor
     if actor.ClassName ~= 'Actor' then
         return
     end
 
-    local owner = self:Ownership(actor, event.Item, event.Source, event)
+    local owner = ownership:GetOwner(actor, event.Item, event.Source, event)
     if not owner then
         return
     end
@@ -242,7 +185,7 @@ function Crime:ReportTheft(actor, victim, owner, value)
     self:SetBounty(actor, (actor:GetAttribute('Bounty') or 0) + fine)
 
     local faction = if victim and victim.Morrowind then victim.Morrowind.FactionId else owner:match('^Faction:(.+)')
-    if faction and Rank(actor, string.lower(faction)) then
+    if faction and ownership:GetFactionRank(actor, faction) then
         self:SetExpelled(actor, faction, true)
     end
 end
@@ -521,15 +464,15 @@ function Public.GetStolenCount(actor, recordId, owner, faction)
 end
 
 function Public.IsTheft(actor, item, holder)
-    return crime:Ownership(actor, item, holder) ~= nil
+    return ownership:WouldSteal(actor, item, holder)
 end
 
 function Public.IsExpelled(actor, faction)
-    return Native.Load(actor, 'Expelled')[string.lower(faction)] == true
+    return ownership:IsExpelled(actor, faction)
 end
 
 function Public.GetFactionRank(actor, faction)
-    return Rank(actor, string.lower(faction))
+    return ownership:GetFactionRank(actor, faction)
 end
 
 function Public.SetFactionRank(actor, faction, rank)

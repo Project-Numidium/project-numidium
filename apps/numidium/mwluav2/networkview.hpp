@@ -29,6 +29,7 @@ namespace LuaV2
         void updatePlayerEquipment();
         void beginGameplay(Client& client);
         void update(ControlState& state, std::span<const int> presses, Client& client);
+        MWWorld::Ptr resolve(const ObjectState& object) const;
         std::string objectId(const MWWorld::Ptr& focus) const;
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 

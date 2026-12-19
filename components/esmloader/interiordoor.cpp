@@ -816,11 +816,19 @@ namespace EsmLoader
                 .mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
                 .mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] },
                 .mNetworkId = id.toUint32() };
-            if (ref.mIsLocked)
+            if (!ref.mOwner.empty())
+                object.mAttributes["Owner"] = ref.mOwner.serializeText();
+            if (!ref.mFaction.empty())
             {
-                object.mAttributes["Locked"] = true;
-                object.mAttributes["LockLevel"] = double(ref.mLockLevel);
+                object.mAttributes["Faction"] = ref.mFaction.serializeText();
+                object.mAttributes["OwnerRank"] = double(ref.mFactionRank);
             }
+            if (!ref.mGlobalVariable.empty())
+                object.mAttributes["OwnerGlobal"] = ref.mGlobalVariable;
+            if (ref.mLockLevel != 0)
+                object.mAttributes["LockLevel"] = double(ref.mLockLevel);
+            if (ref.mIsLocked)
+                object.mAttributes["Locked"] = true;
             if (!ref.mTrap.empty())
                 object.mAttributes["Trapped"] = true;
             if (!door.mScript.empty())
@@ -838,6 +846,7 @@ namespace EsmLoader
                 const auto dest = resolveCell(destination.serializeText());
                 if (!dest)
                     continue;
+                object.mAttributes["DestinationCellId"] = *dest;
                 const auto& pos = ref.mDoorDest;
                 region.mPortals[id.toUint32()]
                     = { *dest, { pos.pos[0], pos.pos[1], pos.pos[2] }, pos.rot[2] };

@@ -47,6 +47,7 @@ namespace MWScriptServer
             const auto it = mCatalog.mGlobals.find(key);
             if (it == mCatalog.mGlobals.end())
                 return 0.;
+            mObservedGlobals.insert(key);
             const auto& values = storage(player, key, true);
             const auto saved = values.find("var/" + key);
             return saved == values.end() ? double(it->second.mValue) : std::get<double>(saved->second);
@@ -59,6 +60,20 @@ namespace MWScriptServer
                 storage(player, script, false)["object/" + item->mState.mId + "/" + script + "/onpcdrop"] = 1.;
         };
         mWorld.mScriptResponse = [this](const auto& player, const auto& response) { respond(player, response); };
+    }
+
+    void Runtime::globalChanged(const std::string& name)
+    {
+        mWorld.mSimulationDirty = true;
+        if (!mObservedGlobals.contains(name))
+            return;
+        for (const auto& [id, node] : mWorld.objects())
+        {
+            const auto it = node->mState.mAttributes.find("OwnerGlobal");
+            if (it != node->mState.mAttributes.end())
+                if (const auto* key = std::get_if<std::string>(&it->second); key && lower(*key) == name)
+                    mWorld.refresh(id);
+        }
     }
 
     Runtime::~Runtime()

@@ -48,6 +48,7 @@ namespace LuaV2
             mWorld->mInteract = {};
             mWorld->mInventoryRule = {};
             mWorld->mItemTaken = {};
+            mWorld->mProjectViewerData = {};
             mWorld->mCalculateLoad = {};
         }
     }
@@ -208,6 +209,14 @@ namespace LuaV2
         return result;
     }
 
+    void WorldBindings::setFocus(const ObjectPtr& target)
+    {
+        if (mFocus == target)
+            return;
+        mFocus = target;
+        mFocusChanged.emit([&](lua_State* lua) { push(lua, target); });
+    }
+
     void WorldBindings::dispatch()
     {
         for (const auto& activation : std::exchange(mInbox->mActivations, {}))
@@ -278,6 +287,11 @@ namespace LuaV2
                 && (event.mType == Type::Attribute || event.mKey == "Morrowind.Stats"))
                 changedStats.insert(object);
             const auto& signals = handle->second.mSignals;
+            // A single subscription can follow a changing selection without allocating
+            // one signal for every possible field on every object it passes over.
+            if (!signals.empty() && (event.mType == Type::Attribute || event.mType == Type::Property))
+                if (const auto changed = signals.find({ false, "Changed" }); changed != signals.end())
+                    changed->second->emit(std::string_view(event.mKey));
             const auto it = signals.find({ event.mType == Type::Attribute, event.mKey });
             if (it == signals.end())
                 continue;

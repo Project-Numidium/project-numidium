@@ -1,5 +1,8 @@
 --- Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree.
 export type UIService = {
+    IsHUDVisible: (self: UIService) -> boolean,
+    IsFullHelpEnabled: (self: UIService) -> boolean,
+    SetCrosshairHighlighted: (self: UIService, highlighted: boolean) -> (),
     --- Suspend gameplay input and restrict interaction to this widget and its children.
     --- Captures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.
     CaptureInput: (self: UIService, root: Widget, options: InputCaptureOptions?) -> InputCapture,

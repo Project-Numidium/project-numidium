@@ -130,6 +130,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/combat_feedback.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
+    scripts/numidium-v2/morrowind/item_properties.lua
+    scripts/numidium-v2/morrowind/ownership.lua
     scripts/numidium-v2/morrowind/equipment.lua
     scripts/numidium-v2/morrowind/placement.lua
     scripts/numidium-v2/morrowind/animation_controller.lua
@@ -143,6 +145,12 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/components/stat_bar.lua
     scripts/numidium-v2/morrowind/ui/record_picker.lua
     scripts/numidium-v2/morrowind/ui/spell_effect.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/debug.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/description.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/item.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/magic.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/view.lua
+    scripts/numidium-v2/morrowind/ui/tooltips/world.lua
     scripts/numidium-v2/morrowind/ui/class/dialog.lua
     scripts/numidium-v2/morrowind/ui/class/form.lua
     scripts/numidium-v2/morrowind/ui/class/generation.lua
@@ -190,6 +198,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/options/controls_settings.lua
     scripts/numidium-v2/morrowind/ui/options/language_settings.lua
     scripts/numidium-v2/morrowind/ui/options/preferences_settings.lua
+    scripts/numidium-v2/morrowind/ui/options/gameplay_settings.lua
+    scripts/numidium-v2/morrowind/ui/options/setting_toggle.lua
     scripts/numidium-v2/morrowind/ui/options/scripts_settings.lua
     scripts/numidium-v2/morrowind/ui/options/settings_shell.lua
     scripts/numidium-v2/morrowind/ui/options/video_settings.lua

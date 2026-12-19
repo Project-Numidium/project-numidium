@@ -106,7 +106,7 @@ configure_file(luav2/inventoryrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/in
 set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/time.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_TIME}")
 file(READ "${TES3_TIME}" TES3_TIME_SOURCE)
-foreach(module IN ITEMS calendar simulation combat attacks targeting magic progression crime detection)
+foreach(module IN ITEMS calendar simulation combat attacks targeting magic progression ownership crime detection)
     set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" ${module}_source)

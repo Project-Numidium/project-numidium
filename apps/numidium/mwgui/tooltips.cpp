@@ -20,6 +20,7 @@
 #include "../mwbase/environment.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
+#include "../mwbase/world.hpp"
 
 #include "../mwmechanics/actorutil.hpp"
 #include "../mwmechanics/spellutil.hpp"
@@ -35,15 +36,12 @@ namespace MWGui
 {
     ToolTips::ToolTips()
         : Layout("numidium_tooltips.layout")
-        , mFocusToolTipX(0.0)
-        , mFocusToolTipY(0.0)
         , mHorizontalScrollIndex(0)
         , mRemainingDelay(Settings::gui().mTooltipDelay)
         , mLastMouseX(0)
         , mLastMouseY(0)
         , mEnabled(true)
         , mFullHelp(false)
-        , mFrameDuration(0.f)
     {
         getWidget(mDynamicToolTipBox, "DynamicToolTipBox");
 
@@ -67,12 +65,6 @@ namespace MWGui
 
     void ToolTips::onFrame(float frameDuration)
     {
-        mFrameDuration = frameDuration;
-    }
-
-    void ToolTips::update(float frameDuration)
-    {
-
         while (mDynamicToolTipBox->getChildCount())
         {
             MyGUI::Gui::getInstance().destroyWidget(mDynamicToolTipBox->getChildAt(0));
@@ -100,17 +92,16 @@ namespace MWGui
                 return;
             const MyGUI::IntPoint& mousePos = MyGUI::InputManager::getInstance().getMousePosition();
 
-            if (winMgr->getWorldMouseOver()
-                && (winMgr->isConsoleMode() || (winMgr->getMode() == GM_Container)
-                    || (winMgr->getMode() == GM_Inventory)))
+            if (winMgr->isConsoleMode() && winMgr->getWorldMouseOver())
             {
+                mFocusObject = MWBase::Environment::get().getWorld()->getFocusObject();
                 if (mFocusObject.isEmpty())
                     return;
 
                 const MWWorld::Class& objectclass = mFocusObject.getClass();
 
                 MyGUI::IntSize tooltipSize;
-                if (!objectclass.hasToolTip(mFocusObject) && winMgr->isConsoleMode())
+                if (!objectclass.hasToolTip(mFocusObject))
                 {
                     setCoord(0, 0, 300, 300);
                     mDynamicToolTipBox->setVisible(true);
@@ -304,19 +295,6 @@ namespace MWGui
                 setCoord(tooltipPosition.left, tooltipPosition.top, tooltipSize.width, tooltipSize.height);
             }
         }
-        else
-        {
-            if (!mFocusObject.isEmpty())
-            {
-                MyGUI::IntSize tooltipSize = getToolTipViaPtr(mFocusObject.getCellRef().getCount(), true, checkOwned());
-
-                const int left = viewSize.width / 2 - tooltipSize.width / 2;
-                const int top = std::max(0, int(mFocusToolTipY * viewSize.height - tooltipSize.height - 20));
-                setCoord(left, top, tooltipSize.width, tooltipSize.height);
-
-                mDynamicToolTipBox->setVisible(true);
-            }
-        }
     }
 
     void ToolTips::position(MyGUI::IntPoint& position, MyGUI::IntSize size, MyGUI::IntSize viewportSize)
@@ -349,13 +327,6 @@ namespace MWGui
         {
             mMainWidget->getChildAt(i)->setVisible(false);
         }
-    }
-
-    void ToolTips::setFocusObject(const MWWorld::Ptr& focus)
-    {
-        mFocusObject = focus;
-
-        update(mFrameDuration);
     }
 
     MyGUI::IntSize ToolTips::getToolTipViaPtr(int count, bool image, bool isOwned)
@@ -400,13 +371,8 @@ namespace MWGui
         mDynamicToolTipBox->setVisible(true);
 
         const int showOwned = Settings::game().mShowOwned;
-        if ((showOwned == 1 || showOwned == 3) && isOwned)
-            mDynamicToolTipBox->changeWidgetSkin(MWBase::Environment::get().getWindowManager()->isGuiMode()
-                    ? "HUD_Box_NoTransp_Owned"
-                    : "HUD_Box_Owned");
-        else
-            mDynamicToolTipBox->changeWidgetSkin(
-                MWBase::Environment::get().getWindowManager()->isGuiMode() ? "HUD_Box_NoTransp" : "HUD_Box");
+        const bool highlight = (showOwned == 1 || showOwned == 3) && isOwned;
+        mDynamicToolTipBox->changeWidgetSkin(highlight ? "HUD_Box_NoTransp_Owned" : "HUD_Box_NoTransp");
 
         const std::string& caption = info.caption;
         const std::string& image = info.icon;
@@ -812,12 +778,6 @@ namespace MWGui
     bool ToolTips::getFullHelp() const
     {
         return mFullHelp;
-    }
-
-    void ToolTips::setFocusObjectScreenCoords(float x, float y)
-    {
-        mFocusToolTipX = x;
-        mFocusToolTipY = y;
     }
 
     void ToolTips::createSkillToolTip(MyGUI::Widget* widget, ESM::RefId skillId)

@@ -465,9 +465,9 @@ namespace MWGui
         mCrosshair->setVisible(visible);
     }
 
-    void HUD::setCrosshairOwned(bool owned)
+    void HUD::setCrosshairHighlighted(bool highlighted)
     {
-        if (owned)
+        if (highlighted)
         {
             mCrosshair->changeWidgetSkin("HUD_Crosshair_Owned");
         }

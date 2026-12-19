@@ -3,6 +3,7 @@
 #include <components/luav2/runtime.hpp>
 #include <components/luav2/physicsservice.hpp>
 #include <components/luav2/signal.hpp>
+#include <components/luav2/worldbindings.hpp>
 #include <components/network/privatesession.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
 #include <components/vfs/filesystemarchive.hpp>
@@ -604,6 +605,61 @@ namespace
             throw std::runtime_error("Expected one spatial MWScript sound at the door");
     }
 
+    void verifyTooltips(const std::filesystem::path& scripts, const std::filesystem::path& tests)
+    {
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mContentNames = { "Morrowind.esm" };
+        bundle->mSources = {
+            { ScriptKind::ClientModule, "tooltip_services.lua", readSource(tests / "tooltip_services.lua"), "test" },
+            { ScriptKind::Client, "tooltips.v2.lua", readSource(tests / "tooltips.v2.lua"), "test" },
+        };
+        const std::string services = "local Numidium = require('tooltip_services')\n";
+        for (const std::string path : { "item_properties.lua", "ownership.lua", "ui/spell_effect.lua",
+                 "ui/tooltips/debug.lua", "ui/tooltips/description.lua", "ui/inventory/feedback.lua",
+                 "ui/tooltips/item.lua", "ui/tooltips/magic.lua", "ui/tooltips/view.lua", "ui/tooltips/world.lua",
+                 "ui/components/image.lua", "ui/components/stat_bar.lua", "ui/components/label.lua" })
+        {
+            bundle->mSources.push_back({ ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/" + path,
+                services + readSource(scripts / path), "test" });
+        }
+        bundle->mSources.push_back({ ScriptKind::ClientModule, "scripts/numidium-v2/ui/layout.lua",
+            services + readSource(scripts.parent_path() / "ui/layout.lua"), "test" });
+        for (const std::string name : { "box", "textures" })
+            bundle->mSources.push_back({ ScriptKind::ClientModule,
+                "scripts/numidium-v2/morrowind/ui/components/" + name + ".lua", services + "return Numidium.UI", "test" });
+
+        auto replica = std::make_shared<World>(false);
+        auto actor = replica->put({ .mId = "actor:1", .mKind = Kind::Actor, .mMorrowind = MorrowindActor{} });
+        replica->addPlayer("player:1", "character", actor->mState.mId, "Reader");
+        auto player = replica->find("player:1");
+        player->mState.mViewerData["FactionRanks"]["guild"] = 2.;
+        player->mState.mViewerData["Expelled"]["outcast"] = true;
+        const auto door = replica->put({ .mId = "door", .mKind = Kind::Door,
+            .mAttributes = { { "Locked", true }, { "LockLevel", 100. }, { "Faction", std::string("guild") },
+                { "OwnerRank", 2. }, { "OwnerGlobal", std::string("released") } } });
+        door->mState.mViewerData["Globals"]["released"] = 1.;
+
+        int changes = 0;
+        Runtime runtime(Role::Client, bundle);
+        auto& view = runtime.bindWorld(replica, player->mState.mId);
+        runtime.registerService(Role::Client, "FocusTest", [&](lua_State* lua) {
+            view.mFocusChanged.push(lua);
+            lua_setfield(lua, -2, "FocusChanged");
+            lua_pushlightuserdata(lua, &changes);
+            LuaUtil::Binding::setFunction<Counts::increment>(lua, "Changed", 1);
+        });
+        runtime.start();
+        view.setFocus(door);
+        view.setFocus(door);
+        auto unlocked = door->mState;
+        unlocked.mAttributes["Locked"] = false;
+        replica->apply(unlocked, false);
+        runtime.dispatchWorldEvents();
+        view.setFocus(nullptr);
+        if (changes != 3)
+            throw std::runtime_error("Expected focus, lock change and focus loss exactly once each");
+    }
+
     void verifyControls(const std::filesystem::path& scripts, const std::filesystem::path& tests)
     {
         auto bundle = std::make_shared<Bundle>();
@@ -644,6 +700,11 @@ int main(int argc, char** argv)
 {
     try
     {
+        if (argc == 4 && std::string_view(argv[1]) == "--tooltips")
+        {
+            verifyTooltips(argv[2], argv[3]);
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--controls")
         {
             verifyControls(argv[2], argv[3]);

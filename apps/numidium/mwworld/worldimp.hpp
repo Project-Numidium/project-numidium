@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include <osg/BoundingBox>
 #include <osg/ref_ptr>
 
 #include <components/debug/debuglog.hpp>
@@ -424,7 +425,8 @@ namespace MWWorld
         void updatePhysics(float duration, bool paused, Misc::FrameClock::time_point statsEpoch,
             unsigned int frameNumber, Misc::FrameStats& stats);
 
-        void updateFocusObject();
+        MWWorld::Ptr updateFocusObject();
+        osg::BoundingBox getObjectBounds(const MWWorld::Ptr& object) const;
 
         MWWorld::Ptr placeObject(
             const MWWorld::Ptr& object, float cursorX, float cursorY, int amount, bool copy = true) override;

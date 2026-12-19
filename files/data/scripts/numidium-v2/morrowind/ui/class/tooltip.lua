@@ -2,7 +2,7 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Services = Numidium.Services
 local Layout = require('scripts.numidium-v2.ui.layout')
-local SpellEffect = require('scripts.numidium-v2.morrowind.ui.spell_effect')
+local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 
 local ClassTooltip = {}
@@ -45,11 +45,16 @@ function ClassTooltip:Render(entry)
         self.Body:Destroy()
     end
 
+    if entry.Effects then
+        local view = View.new(self.Tooltip)
+        view:RenderSpell(entry)
+        self.Body = view.Body
+        return
+    end
+
     self.Body = Layout.Column(self.Tooltip.Content, 6, UI.Insets.new(6, 6, 6, 6))
 
-    if entry.Effects then
-        self:ShowSpell(entry)
-    elseif entry.Profile then
+    if entry.Profile then
         self:ShowProfile(entry)
     elseif entry.Help then
         self:ShowText(entry.Help, 0)
@@ -58,29 +63,6 @@ function ClassTooltip:Render(entry)
     else
         self:ShowStat(entry)
     end
-end
-
-function ClassTooltip:ShowSpell(spell)
-    local constant = spell.Type == 'Ability'
-    local width = Services.FontService:MeasureText(spell.Name).X
-
-    for _, effect in ipairs(spell.Effects) do
-        local text = SpellEffect.Describe(effect, constant)
-        width = math.max(width, 24 + Services.FontService:MeasureText(text).X)
-    end
-
-    self.Body.FlexGap = 0
-    self.Body.Size = LayoutVector.new(0, math.min(width + 12, UI.Root.AbsoluteSize.X - 4), 0, 0)
-    self.Body.FitHeightToContent = true
-    CreateLabel(self.Body, spell.Name, true)
-
-    for _, effect in ipairs(spell.Effects) do
-        local row = SpellEffect.new(effect, constant)
-        row.Parent = self.Body
-    end
-
-    local size = self.Body.AbsoluteSize
-    self.Root.Size = LayoutVector.new(0, size.X + 4, 0, size.Y + 4)
 end
 
 function ClassTooltip:ShowProfile(entry)

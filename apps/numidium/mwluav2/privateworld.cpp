@@ -7,12 +7,16 @@
 #include <components/esm3/loadarmo.hpp>
 #include <components/esm3/loadbook.hpp>
 #include <components/esm3/loadclot.hpp>
+#include <components/esm3/loadcrea.hpp>
+#include <components/esm3/loadench.hpp>
 #include <components/esm3/loadingr.hpp>
 #include <components/esm3/loadligh.hpp>
 #include <components/esm3/loadlock.hpp>
+#include <components/esm3/loadmgef.hpp>
 #include <components/esm3/loadmisc.hpp>
 #include <components/esm3/loadprob.hpp>
 #include <components/esm3/loadrepa.hpp>
+#include <components/esm3/loadspel.hpp>
 #include <components/esm3/loadweap.hpp>
 #include <components/esmloader/recordloader.hpp>
 #include <components/files/collections.hpp>
@@ -60,6 +64,10 @@ namespace LuaV2
             add(store.get<ESM::Probe>(), MorrowindRecords::Probe);
             add(store.get<ESM::Repair>(), MorrowindRecords::Repair);
             add(store.get<ESM::Weapon>(), MorrowindRecords::Weapon);
+            add(store.get<ESM::Creature>(), MorrowindRecords::Creature);
+            add(store.get<ESM::Enchantment>(), MorrowindRecords::Enchantment);
+            add(store.get<ESM::MagicEffect>(), MorrowindRecords::MagicEffect);
+            add(store.get<ESM::Spell>(), MorrowindRecords::Spell);
             add(store.get<ESM::GameSetting>(), MorrowindRecords::GameSetting);
             return catalog;
         }
@@ -160,7 +168,8 @@ namespace LuaV2
     {
         mAdapter.update(mSession->world(), mSession->identity().mCharacter.toString());
         mSession->worldReady();
-        mClient.startWorldUi(mSession->replica(), mSession->identity().mCharacter.toString());
+        mClient.startWorldUi(mSession->replica(), mSession->identity().mCharacter.toString(),
+            [this](const ObjectState& object) { return mAdapter.resolve(object); });
         mClient.ui().mOpenContainer = [this](const std::string& id) {
             return mAdapter.openContainer(mSession->world(), id);
         };

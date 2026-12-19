@@ -9,7 +9,7 @@ export type MorrowindUI = {
     Panel: Constructor<Frame>,
     TitledWindow: { new: (title: string?, options: TitledWindowOptions?) -> TitledWindow },
     Tooltip: { new: (parent: Widget?) -> Tooltip },
-    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame } },
+    MessageBox: { new: (thick: boolean?, opaque: boolean?) -> { Root: Frame, Content: Frame, Background: ImageLabel } },
     MessageModal: { new: (parent: Widget, options: MessageModalOptions?) -> MessageModal },
     Dropdown: { new: (parent: Widget, onOpenChanged: ((open: boolean) -> ())?) -> Dropdown },
     ScrollPanel: { new: (options: ScrollPanelOptions?) -> ScrollPanel },

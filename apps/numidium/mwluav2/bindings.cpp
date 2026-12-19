@@ -100,6 +100,7 @@ namespace LuaV2
             registerMorrowindCharacterService(lua, screen, scope);
             registerInventoryViewService(lua, runtime);
             registerInteractionViewService(lua, runtime);
+            PlayerControlService::registerWorldService(lua, *scope.worldBindings());
         }
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "Services");

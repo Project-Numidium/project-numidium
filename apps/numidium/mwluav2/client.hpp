@@ -51,10 +51,11 @@ namespace LuaV2
         void endWorldUi();
         void finishWorldLoading();
         void startWorldUi(std::shared_ptr<World> replica, const std::string& character,
+            std::function<MWWorld::Ptr(const ObjectState&)> resolve,
             const std::shared_ptr<ActorPresentation>& presentation = {});
         void dispatchInput();
         void updateNetwork(float dt);
-        void preRender(float dt);
+        void preRender(float dt, const MWWorld::Ptr& focus);
 
     private:
         const VFS::Manager& mVfs;

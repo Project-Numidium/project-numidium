@@ -895,7 +895,7 @@ namespace MWMechanics
             return true;
         }
 
-        if (!target.getClass().hasToolTip(target))
+        if (!target.getClass().isInteractive(target))
             return true;
 
         // TODO: implement a better check to check if target is owned bed

@@ -1071,6 +1071,8 @@ namespace
             if (readRemoteEvent(std::span(packet).first(i)))
                 throw std::runtime_error("Accepted truncated remote event");
 
+        state.mViewerData["FactionRanks"]["guild"] = 2.;
+        state.mViewerData["Expelled"]["outcast"] = true;
         auto bytes = makeObjectUpdate(state, false, {});
         const auto update = readObjectUpdate(bytes);
         if (!update || update->mRemoved || update->mState != state)
@@ -1589,6 +1591,15 @@ static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScr
         || !actor->mMechanics.contains("Stolen/misc_lw_platter")
         || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(650.) || !guard->mPrivate.contains("Pursuing"))
         throw std::runtime_error("The Census Office guard did not pursue the player for stealing the Limeware Platter");
+
+    const auto projected = graph->mReplication.project(platter->mState, player);
+    const auto other = std::make_shared<LuaV2::Node>();
+    other->mState.mId = "player:observer";
+    other->mState.mActor = guard->mState.mId;
+    const auto observer = graph->mReplication.project(platter->mState, other);
+    if (!projected.mViewerData.contains("Stolen") || observer.mViewerData.contains("Stolen")
+        || !platter->mState.mViewerData.empty())
+        throw std::runtime_error("Stolen item history was missing or leaked between viewers");
 
     const auto& events = graph->mReplication.mOutgoing;
     if (std::none_of(events.begin() + firstEvent, events.end(),

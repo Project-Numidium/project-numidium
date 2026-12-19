@@ -377,6 +377,9 @@ namespace LuaV2
                     result.mAttributes.erase(name);
             }
         }
+        result.mViewerData.clear();
+        if (mWorld.mProjectViewerData)
+            mWorld.mProjectViewerData(result, viewer);
         return result;
     }
 

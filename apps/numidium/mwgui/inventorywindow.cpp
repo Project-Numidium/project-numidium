@@ -826,8 +826,7 @@ namespace MWGui
             && (type != ESM::Weapon::sRecordId) && (type != ESM::Potion::sRecordId))
             return;
 
-        // An object that can be picked up must have a tooltip.
-        if (!object.getClass().hasToolTip(object))
+        if (!object.getClass().isItem(object))
             return;
 
         int count = object.getCellRef().getCount();

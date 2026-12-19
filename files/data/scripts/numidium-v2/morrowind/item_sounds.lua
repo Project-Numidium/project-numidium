@@ -1,9 +1,8 @@
 local Services = Numidium.Services
 local SoundService = Services.SoundService
 local Enum = Numidium.Morrowind.Enum
-local ArmorType = Enum.ArmorType
+local ItemProperties = require('scripts.numidium-v2.morrowind.item_properties')
 local WeaponType = Enum.WeaponType
-local GameSettings = Numidium.Morrowind.Records.GameSettings
 
 local itemSounds = {
     ApparatusRecord = 'Item Apparatus',
@@ -16,14 +15,6 @@ local itemSounds = {
     PotionRecord = 'Item Potion',
     ProbeRecord = 'Item Probe',
     RepairRecord = 'Item Repair',
-}
-
-local gold = {
-    gold_001 = true,
-    gold_005 = true,
-    gold_010 = true,
-    gold_025 = true,
-    gold_100 = true,
 }
 
 local weaponSounds = {
@@ -43,41 +34,7 @@ local weaponSounds = {
     [WeaponType.Bolt] = 'Item Ammo',
 }
 
-local armorWeights = {
-    [ArmorType.Helmet] = 'iHelmWeight',
-    [ArmorType.Cuirass] = 'iCuirassWeight',
-    [ArmorType.LeftPauldron] = 'iPauldronWeight',
-    [ArmorType.RightPauldron] = 'iPauldronWeight',
-    [ArmorType.Greaves] = 'iGreavesWeight',
-    [ArmorType.Boots] = 'iBootsWeight',
-    [ArmorType.LeftGauntlet] = 'iGauntletWeight',
-    [ArmorType.RightGauntlet] = 'iGauntletWeight',
-    [ArmorType.Shield] = 'iShieldWeight',
-    [ArmorType.LeftBracer] = 'iGauntletWeight',
-    [ArmorType.RightBracer] = 'iGauntletWeight',
-}
-
 local ItemSounds = {}
-
-local function GetArmorSound(record)
-    local setting = armorWeights[record.Type]
-    local base = setting and GameSettings:Get(setting)
-    local light = GameSettings:Get('fLightMaxMod')
-    local medium = GameSettings:Get('fMedMaxMod')
-
-    if base and light and medium then
-        local weight = math.floor(base.Value)
-        local epsilon = 0.0005
-
-        if record.Weight <= weight * light.Value + epsilon then
-            return 'Item Armor Light'
-        elseif record.Weight <= weight * medium.Value + epsilon then
-            return 'Item Armor Medium'
-        end
-    end
-
-    return 'Item Armor Heavy'
-end
 
 local function GetSoundFamily(record)
     if not record then
@@ -89,10 +46,10 @@ local function GetSoundFamily(record)
     if class == 'WeaponRecord' then
         return weaponSounds[record.Type]
     elseif class == 'ArmorRecord' then
-        return GetArmorSound(record)
+        return 'Item Armor ' .. ItemProperties.GetArmorClass(record)
     elseif class == 'ClothingRecord' and record.Type == Enum.ClothingType.Ring then
         return 'Item Ring'
-    elseif class == 'MiscellaneousRecord' and gold[string.lower(record.RecordId)] then
+    elseif class == 'MiscellaneousRecord' and ItemProperties.IsGold(record) then
         return 'Item Gold'
     end
 

@@ -54,7 +54,6 @@ namespace MWGui
         ToolTips();
 
         void onFrame(float frameDuration);
-        void update(float frameDuration);
 
         void setEnabled(bool enabled);
 
@@ -62,10 +61,6 @@ namespace MWGui
         bool getFullHelp() const;
 
         void clear();
-
-        void setFocusObject(const MWWorld::Ptr& focus);
-        void setFocusObjectScreenCoords(float x, float y);
-        ///< set the screen-space position of the tooltip for focused object
 
         static std::string getWeightString(const float weight, std::string_view prefix);
         static std::string getPercentString(const float value, std::string_view prefix);
@@ -100,10 +95,9 @@ namespace MWGui
         static void createClassToolTip(MyGUI::Widget* widget, const ESM::Class& playerClass);
         static void createMagicEffectToolTip(MyGUI::Widget* widget, ESM::RefId effectId);
 
-        bool checkOwned();
-        /// Returns True if taking mFocusObject would be crime
 
     private:
+        bool checkOwned();
         MyGUI::Widget* mDynamicToolTipBox;
 
         MWWorld::Ptr mFocusObject;
@@ -113,10 +107,7 @@ namespace MWGui
 
         MyGUI::IntSize createToolTip(const ToolTipInfo& info, bool isOwned = false);
         ///< @return requested tooltip size
-        /// @param isFocusObject Is the object this tooltips originates from mFocusObject?
 
-        float mFocusToolTipX;
-        float mFocusToolTipY;
 
         /// Adjust position for a tooltip so that it doesn't leave the screen and does not obscure the mouse cursor
         void position(MyGUI::IntPoint& position, MyGUI::IntSize size, MyGUI::IntSize viewportSize);
@@ -132,7 +123,6 @@ namespace MWGui
 
         bool mFullHelp;
 
-        float mFrameDuration;
     };
 }
 #endif

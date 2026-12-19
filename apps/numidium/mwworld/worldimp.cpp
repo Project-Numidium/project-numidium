@@ -1695,29 +1695,26 @@ namespace MWWorld
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(listenerPos, forward, up, underwater);
     }
 
-    void World::updateFocusObject()
+    MWWorld::Ptr World::updateFocusObject()
     {
+        MWWorld::Ptr object;
         try
         {
-            // inform the GUI about focused object
-            MWWorld::Ptr object = getFocusObject();
-
-            // retrieve the object's top point's screen position so we know where to place the floating label
-            if (!object.isEmpty())
-            {
-                osg::BoundingBox bb = mPhysics->getBoundingBox(object);
-                if (!bb.valid())
-                    bb = mRendering->getObjectBounds(object, MWRender::Mask_ParticleSystem | MWRender::Mask_Effect);
-                const osg::Vec2f pos = mRendering->getScreenCoords(bb);
-                MWBase::Environment::get().getWindowManager()->setFocusObjectScreenCoords(pos.x(), pos.y());
-            }
-
-            MWBase::Environment::get().getWindowManager()->setFocusObject(object);
+            object = getFocusObject();
         }
-        catch (std::exception& e)
+        catch (const std::exception& e)
         {
             Log(Debug::Error) << "Error updating focus object: " << e.what();
         }
+        return object;
+    }
+
+    osg::BoundingBox World::getObjectBounds(const MWWorld::Ptr& object) const
+    {
+        const auto bounds = mPhysics->getBoundingBox(object);
+        if (bounds.valid())
+            return bounds;
+        return mRendering->getObjectBounds(object, MWRender::Mask_ParticleSystem | MWRender::Mask_Effect);
     }
 
     MWWorld::Ptr World::getFocusObject(float maxDistance, bool ignorePlayer)
@@ -2925,7 +2922,7 @@ namespace MWWorld
             if (casterIsPlayer)
                 target = getFocusObject();
 
-            if (target.isEmpty() || !target.getClass().hasToolTip(target))
+            if (target.isEmpty() || !target.getClass().isInteractive(target))
             {
                 // For actor targets, we want to use melee hit contact.
                 // This is to give a slight tolerance for errors, especially with creatures like the Skeleton that would

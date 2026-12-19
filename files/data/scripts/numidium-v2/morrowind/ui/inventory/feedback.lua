@@ -1,20 +1,14 @@
 local UI = Numidium.UI
+local Services = Numidium.Services
+local gameplay = Services.SettingsService.Gameplay
+local Ownership = require('scripts.numidium-v2.morrowind.ownership')
 local Translate = Numidium.Services.L10NService.GetContext('Interface')
 local LayoutVector = UI.LayoutVector
-local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
-local Layout = require('scripts.numidium-v2.ui.layout')
+local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 
 local Feedback = {}
 Feedback.__index = Feedback
-
-local function CreateLine(parent)
-    local line = Controls.CreateLabel(parent, '')
-    line.Size = LayoutVector.new(0, 0, 0, 18)
-    line.FitWidthToContent = true
-
-    return line
-end
 
 function Feedback.new(parent)
     local self = setmetatable({}, Feedback)
@@ -28,67 +22,74 @@ function Feedback.new(parent)
     self.Tooltip.Root.Name = 'ItemTooltip'
     self.Tooltip.Root.ZIndex = 40
 
-    self.Rows = Layout.Column(self.Tooltip.Content, 0, UI.Insets.new(6, 4, 6, 4))
-    self.Rows.Size = LayoutVector.new(0, 0, 0, 0)
-    self.Rows.FlexAlignItems = Numidium.Enum.Alignment.Center
-    self.Rows.FitWidthToContent = true
-    self.Rows.FitHeightToContent = true
+    self.View = View.new(self.Tooltip)
+    self.Ownership = Ownership.new()
+    self.Player = Services.PlayerService.LocalPlayer
 
-    self.Title = CreateLine(self.Rows)
-    self.Title.TextColor = Numidium.Colors:FromHex('#efdbb7')
-    self.Weight = CreateLine(self.Rows)
-    self.Value = CreateLine(self.Rows)
-    self.Status = CreateLine(self.Rows)
+    self.Player:GetPropertyChangedSignal('ViewerData'):Connect(function() self.Dirty = true end)
+    gameplay:GetChangedSignal('HighlightOwnedItems'):Connect(function() self.Dirty = true end, self.Tooltip.Root)
 
     return self
 end
 
-function Feedback:FitTooltip()
-    local size = self.Rows.AbsoluteSize
-    self.Tooltip.Root.Size = LayoutVector.new(0, size.X + 4, 0, size.Y + 4)
+function Feedback:WatchItem(item)
+    if self.ItemConnection then
+        self.ItemConnection:Disconnect()
+        self.ItemConnection = nil
+    end
+
+    if self.SourceConnection then
+        self.SourceConnection:Disconnect()
+        self.SourceConnection = nil
+    end
+
+    self.Item = item
+    self.Source = nil
+
+    if not item then
+        self.Dirty = false
+        return
+    end
+
+    self.ItemConnection = item.Changed:Connect(function() self.Dirty = true end)
+
+    local inventory = item.Parent
+    local holder = inventory and inventory.Parent
+
+    if holder and holder:IsA('Container') then
+        self.Source = holder
+        self.SourceConnection = holder.Changed:Connect(function() self.Dirty = true end)
+    end
 end
 
-function Feedback:ShowItem(item, info, anchor)
+function Feedback:ShowItem(item, anchor)
     local changed = item ~= self.Item or anchor ~= self.Anchor or self.ErrorTime ~= nil
 
     self.Anchor = anchor
     self.ErrorTime = nil
-    self.Item = item
+
+    if changed or self.Dirty then
+        self:WatchItem(item)
+    end
 
     if not item or self.Icon.Visible then
         self.Tooltip:Hide()
         return
     end
 
-    if not changed and self.Revision == item.Revision then
+    local fullHelp = Services.UIService:IsFullHelpEnabled()
+
+    if not changed and not self.Dirty and self.FullHelp == fullHelp then
         return
     end
 
-    self.Revision = item.Revision
+    self.Dirty = false
+    self.FullHelp = fullHelp
 
-    self.Title.Text = item.Name .. (if item.Count > 1 then ' (' .. item.Count .. ')' else '')
-    self.Weight.Visible = true
-    self.Weight.Text = string.format('%s: %g', Translate('Weight'), item.Weight)
-    self.Value.Visible = true
-    self.Value.Text = Translate('Value') .. ': ' .. info.Value
+    local highlight = gameplay.HighlightOwnedItems and self.Source ~= nil
+        and self.Ownership:WouldSteal(self.Player.Actor, item, self.Source)
 
-    local status = {}
-
-    if item.Condition >= 0 then
-        table.insert(status, Translate('Condition') .. ': ' .. item.Condition)
-    end
-
-    if item.Charge >= 0 then
-        table.insert(status, Translate('Charge') .. ': ' .. math.floor(item.Charge))
-    end
-
-    if item.Soul ~= '' then
-        table.insert(status, item.Soul)
-    end
-
-    self.Status.Visible = #status > 0
-    self.Status.Text = table.concat(status, '   ')
-    self:FitTooltip()
+    self.View:RenderItem(item, false, highlight)
 
     if changed then
         self.Tooltip:Show(anchor)
@@ -97,13 +98,9 @@ end
 
 function Feedback:ShowError()
     self.Anchor = nil
-    self.Item = nil
+    self:WatchItem(nil)
     self.ErrorTime = 2
-    self.Title.Text = Translate('InventoryActionRejected')
-    self.Weight.Visible = false
-    self.Value.Visible = false
-    self.Status.Visible = false
-    self:FitTooltip()
+    self.View:RenderMessage(Translate('InventoryActionRejected'))
     self.Tooltip:Show(nil, true)
 end
 
@@ -117,8 +114,12 @@ function Feedback:Update(dt)
         end
     end
 
-    if self.Item and not self.Item.IsValid then
-        self:ShowItem(nil)
+    if self.Item then
+        if not self.Item.IsValid then
+            self:ShowItem(nil)
+        elseif self.Dirty or self.FullHelp ~= Services.UIService:IsFullHelpEnabled() then
+            self:ShowItem(self.Item, self.Anchor)
+        end
     end
 
     if self.Icon.Visible then

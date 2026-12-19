@@ -60,7 +60,7 @@ namespace MWScriptServer
         if (global(key) != value)
         {
             mEngine.storage(mPlayer, key, true)["var/" + key] = value;
-            mEngine.mWorld.mSimulationDirty = true;
+            mEngine.globalChanged(key);
         }
     }
 

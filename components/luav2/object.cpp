@@ -25,6 +25,7 @@ namespace LuaV2
         int assign(lua_State* lua);
         int checkClass(lua_State* lua);
         int getChildren(lua_State* lua);
+        int getBoundingBox(lua_State* lua);
         int getAttribute(lua_State* lua);
         int setAttribute(lua_State* lua);
         int propertyChanged(lua_State* lua);
@@ -100,6 +101,66 @@ namespace LuaV2
 
     namespace
     {
+        const Value* findAttribute(const Node& node, std::string_view key)
+        {
+            for (const auto* fields : { &node.mPrivate, &node.mState.mAttributes })
+                if (const auto it = fields->find(key); it != fields->end())
+                    return &it->second;
+            return nullptr;
+        }
+
+        void pushAttribute(lua_State* lua, const Value& value)
+        {
+            if (const auto* number = std::get_if<double>(&value))
+                lua_pushnumber(lua, *number);
+            else if (const auto* flag = std::get_if<bool>(&value))
+                lua_pushboolean(lua, *flag);
+            else
+                pushString(lua, std::get<std::string>(value));
+        }
+
+        void pushFields(lua_State* lua, const std::map<std::string, Attributes>& groups, const char* name)
+        {
+            lua_newtable(lua);
+            if (const auto group = groups.find(name); group != groups.end())
+            {
+                for (const auto& [key, field] : group->second)
+                {
+                    pushAttribute(lua, field);
+                    lua_setfield(lua, -2, key.c_str());
+                }
+            }
+            lua_setreadonly(lua, -1, true);
+        }
+
+        void pushReference(lua_State* lua, const Node& node)
+        {
+            lua_newtable(lua);
+            const auto& data = node.mState.mViewerData;
+            const auto* rank = findAttribute(node, "OwnerRank");
+            if (rank && std::holds_alternative<double>(*rank))
+            {
+                pushAttribute(lua, *rank);
+                lua_setfield(lua, -2, "OwnerRank");
+            }
+            const auto* global = findAttribute(node, "OwnerGlobal");
+            if (global && std::holds_alternative<std::string>(*global))
+            {
+                pushAttribute(lua, *global);
+                lua_setfield(lua, -2, "OwnerGlobal");
+                const auto group = data.find("Globals");
+                const auto& name = std::get<std::string>(*global);
+                if (group != data.end() && group->second.contains(name))
+                {
+                    pushAttribute(lua, group->second.at(name));
+                    lua_setfield(lua, -2, "OwnerGlobalValue");
+                }
+            }
+            pushFields(lua, data, "Stolen");
+            lua_setfield(lua, -2, "StolenFrom");
+            lua_setreadonly(lua, -1, true);
+        }
+
         int actorProperty(lua_State* lua)
         {
             const auto& [view, actor] = *static_cast<Object*>(luaL_checkudata(lua, 1, actorType));
@@ -109,6 +170,17 @@ namespace LuaV2
             const auto key = checkString(lua, 2);
             if (key == "Stats")
                 view->pushStat(lua, actor, "Stats");
+            else if (key == "FactionRanks" || key == "Expelled")
+            {
+                const auto* group = key == "FactionRanks" ? "FactionRanks" : "Expelled";
+                const auto player = view->world().find(view->mLocalPlayer);
+                if (view->world().authority())
+                    pushFields(lua, actor->mMechanics, group);
+                else if (player && player->mState.mActor == actor->mState.mId)
+                    pushFields(lua, player->mState.mViewerData, group);
+                else
+                    lua_pushnil(lua);
+            }
             else if (key == "FactionId" && !data.mFaction.empty())
                 pushString(lua, data.mFaction);
             else if (key == "FactionRank" && !data.mFaction.empty())
@@ -211,6 +283,8 @@ namespace LuaV2
                 pushFunction<getAttribute>(lua);
             else if (key == "SetAttribute")
                 pushFunction<setAttribute>(lua);
+            else if (key == "Changed")
+                view->signal(node, false, "Changed").push(lua);
             else if (key == "GetPropertyChangedSignal")
                 pushFunction<propertyChanged>(lua);
             else if (key == "GetAttributeChangedSignal")
@@ -309,6 +383,8 @@ namespace LuaV2
             }
             else if (key == "Record" && isA(state.mKind, "WorldObject"))
                 view->push(lua, view->world().record(state.mRecord));
+            else if (key == "GetBoundingBox" && isA(state.mKind, "WorldObject"))
+                pushFunction<getBoundingBox>(lua);
             else if (key == "Position" && isA(state.mKind, "WorldObject"))
                 Math::push(lua, Math::vector3(state.mPosition));
             else if (key == "Rotation" && isA(state.mKind, "WorldObject"))
@@ -316,6 +392,24 @@ namespace LuaV2
             else if (key == "Transform" && isA(state.mKind, "WorldObject"))
                 Math::push(lua, Math::Transform{ Math::vector3(state.mPosition),
                                     Math::fromEulerAngles(Math::vector3(state.mRotation)) });
+            else if (key == "Morrowind" && (state.mStack || state.mKind == Kind::Container || state.mKind == Kind::Door || state.mKind == Kind::Activator))
+                pushReference(lua, *node);
+            else if ((state.mKind == Kind::Container || state.mKind == Kind::Door || state.mKind == Kind::Activator)
+                && (key == "Owner" || key == "Faction" || key == "DestinationCellId" || key == "Locked"
+                    || key == "LockLevel" || key == "Trapped" || key == "Teleport"))
+            {
+                const auto* value = findAttribute(*node, key);
+                if (key == "LockLevel")
+                    lua_pushnumber(lua, value && std::holds_alternative<double>(*value) ? std::get<double>(*value) : 0.);
+                else if (key == "Locked" || key == "Trapped" || key == "Teleport")
+                    lua_pushboolean(lua, value && *value == Value(true));
+                else if (value && std::holds_alternative<std::string>(*value))
+                    pushString(lua, std::get<std::string>(*value));
+                else if (key == "DestinationCellId")
+                    lua_pushnil(lua);
+                else
+                    lua_pushstring(lua, "");
+            }
             else if (key == "IsOpen" && state.mKind == Kind::Door)
                 lua_pushboolean(lua, state.mOpen);
             else if (state.mStack)
@@ -342,6 +436,14 @@ namespace LuaV2
             return 1;
         }
 
+        int getBoundingBox(lua_State* lua)
+        {
+            const auto& [view, node] = self(lua);
+            if (view->mPushBounds)
+                return view->mPushBounds(lua, node->mState);
+            return 0;
+        }
+
         int getChildren(lua_State* lua)
         {
             const auto& [view, node] = self(lua);
@@ -351,22 +453,10 @@ namespace LuaV2
 
         int getAttribute(lua_State* lua)
         {
-            const auto& node = *self(lua).mNode;
-            const auto key = checkString(lua, 2);
-            for (const auto* attributes : { &node.mPrivate, &node.mState.mAttributes })
-            {
-                const auto it = attributes->find(key);
-                if (it == attributes->end())
-                    continue;
-                if (const auto* text = std::get_if<std::string>(&it->second))
-                    pushString(lua, *text);
-                else if (const auto* number = std::get_if<double>(&it->second))
-                    lua_pushnumber(lua, *number);
-                else
-                    lua_pushboolean(lua, std::get<bool>(it->second));
-                return 1;
-            }
-            lua_pushnil(lua);
+            if (const auto* value = findAttribute(*self(lua).mNode, checkString(lua, 2)))
+                pushAttribute(lua, *value);
+            else
+                lua_pushnil(lua);
             return 1;
         }
 

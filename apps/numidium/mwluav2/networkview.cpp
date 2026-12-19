@@ -208,7 +208,8 @@ namespace LuaV2
     void NetworkView::beginGameplay(Client& client)
     {
         client.ui().mMultiplayer = !mSession.isSinglePlayer();
-        client.startWorldUi(mWorld, mSession.assignment()->mCharacter.toString(), mPresentation);
+        client.startWorldUi(mWorld, mSession.assignment()->mCharacter.toString(),
+            [this](const ObjectState& object) { return resolve(object); }, mPresentation);
     }
 
     std::optional<Physics::Hit> NetworkView::cast(const Physics::Query& query) const
@@ -815,6 +816,27 @@ namespace LuaV2
             world.rotateObject(remote.mPtr, remote.mRotation);
             mPresentation->observe(node, remote.mPtr);
         }
+    }
+
+    MWWorld::Ptr NetworkView::resolve(const ObjectState& object) const
+    {
+        const auto& id = object.mId;
+        if (const auto it = mResidents.find(id); it != mResidents.end())
+            return it->second.mPtr;
+        if (const auto it = mDroppedItems.find(id); it != mDroppedItems.end())
+            return it->second;
+        if (const auto it = mPlacedItems.find(id); it != mPlacedItems.end())
+            return it->second;
+        if (object.mKind == Kind::Actor)
+        {
+            if (id == "actor:" + std::to_string(mLocal))
+                return MWBase::Environment::get().getWorld()->getPlayerPtr();
+            for (const auto& [key, remote] : mRemotes)
+                if (id == "actor:" + std::to_string(key))
+                    return remote.mPtr;
+            return {};
+        }
+        return object.mNetworkId ? findPlacedObject(object.mNetworkId) : MWWorld::Ptr{};
     }
 
     std::string NetworkView::objectId(const MWWorld::Ptr& focus) const

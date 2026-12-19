@@ -1,0 +1,218 @@
+-- Exercise real replica userdata as well as the deterministic UI below.
+local test = Numidium.Services.FocusTest
+local player = Numidium.Services.PlayerService.LocalPlayer
+assert(player.Actor.Morrowind.FactionRanks.guild == 2)
+assert(player.Actor.Morrowind.Expelled.outcast)
+
+test.FocusChanged:Connect(function(target)
+    if target then
+        assert(target == Numidium.Services.WorldService:GetObjectById('door'))
+        assert(target.Locked and target.LockLevel == 100 and target.Faction == 'guild')
+        assert(target.Morrowind.OwnerRank == 2 and target.Morrowind.OwnerGlobalValue == 1)
+        assert(not target:GetBoundingBox())
+
+        target.Changed:Connect(function(name)
+            assert(name == 'Locked' and not target.Locked)
+            test.Changed()
+        end)
+    end
+
+    test.Changed()
+end)
+
+local fixture = require('tooltip_services')
+local services = fixture.Services
+local records = fixture.Morrowind.Records
+local enum = fixture.Morrowind.Enum
+local Item = require('scripts.numidium-v2.morrowind.ui.tooltips.item')
+local Magic = require('scripts.numidium-v2.morrowind.ui.tooltips.magic')
+local SpellEffect = require('scripts.numidium-v2.morrowind.ui.spell_effect')
+local WorldTooltip = require('scripts.numidium-v2.morrowind.ui.tooltips.world')
+
+local dagger = {
+    Name = 'Iron Dagger', Count = 1, Weight = 3, Condition = 400, Soul = '', Revision = 1,
+    IsA = function(_, kind) return kind == 'Item' end,
+    Record = {
+        ClassName = 'WeaponRecord', Type = enum.WeaponType.ShortBladeOneHand, Value = 1, Icon = 'dagger.dds',
+        Chop = {4, 5}, Slash = {4, 5}, Thrust = {5, 5}, Reach = 1, Speed = 2.5, Health = 400,
+    },
+}
+
+local details = Item.Describe(dagger)
+assert(not details.Icon and details.Title == 'Iron Dagger')
+assert(table.concat(details.Lines, '|') == 'Type: Short Blade, One Handed|Chop: 4 - 5|Slash: 4 - 5|Thrust: 5 - 5|Condition: 400/400|Range: 6 ft|Speed: 250%|Weight: 3|Value: 1')
+assert(Item.Describe(dagger, nil, true).Icon == 'dagger.dds')
+
+local arrow = table.clone(dagger)
+arrow.Record = table.clone(dagger.Record)
+arrow.Record.Type = enum.WeaponType.Arrow
+
+assert(Item.Describe(arrow).Lines[1] == 'Weight: 3')
+services.SettingsService.Gameplay.ShowProjectileDamage = true
+assert(Item.Describe(arrow).Lines[2] == 'Attack: 4 - 5')
+arrow.Record.Type = enum.WeaponType.MarksmanThrown
+assert(Item.Describe(arrow).Lines[2] == 'Attack: 8 - 10')
+
+local armor = {
+    Name = 'Iron Boots', Count = 1, Weight = 10, Condition = 35, Soul = '',
+    Record = {ClassName = 'ArmorRecord', Type = enum.ArmorType.Boots, Armor = 10, Health = 40, Value = 12},
+}
+records.GameSettings.iBaseArmorSkill = {Value = 30}
+
+local worn = Item.Describe(armor, {HeavyArmor = {Modified = 60}})
+assert(worn.Lines[1] == 'Armor Rating: 20' and worn.Lines[2] == 'Condition: 35/40')
+
+records.MagicEffects.Heal = {
+    NameSetting = 'sEffectRestoreHealth', Icon = 'heal.dds', MagnitudeUnit = 'Points',
+    SchoolId = 'restoration', Flags = 0, BaseCost = 5,
+}
+
+local effects = {{EffectId = 'Heal', Min = 1, Max = 5, Duration = 1, Range = enum.EffectRange.Self, Area = 0}}
+local ring = {
+    Name = 'Healing Ring', Count = 1, Weight = 0.1, Charge = 12, Soul = '',
+    Record = {
+        ClassName = 'ClothingRecord', Value = 30,
+        Enchantment = {Type = enum.EnchantmentType.WhenUsed, Charge = 20, Flags = 0, Effects = effects},
+    },
+}
+
+local enchanted = Item.Describe(ring)
+assert(enchanted.Lines[3] == 'Cast When Used' and enchanted.MaxCharge == 20 and enchanted.Charge == 12)
+assert(enchanted.Effects[1].Icon == 'heal.dds')
+assert(SpellEffect.Describe(enchanted.Effects[1]) == 'Heal 1 to 5 pts for 1 secs on Self')
+ring.Charge = -1
+assert(Item.Describe(ring).Charge == 20)
+ring.Record.Enchantment.Type = enum.EnchantmentType.ConstantEffect
+assert(not Item.Describe(ring).Charge)
+
+local spell = {Name = 'Heal', Flags = 0, Type = enum.SpellType.Spell, Effects = effects}
+assert(Magic.DescribeSpell(spell).Lines[1] == 'School: Restoration')
+spell.Type = enum.SpellType.Power
+assert(#Magic.DescribeSpell(spell).Lines == 0)
+local potion = {ClassName = 'PotionRecord', Effects = effects, Value = 10}
+local description = {Effects = {}}
+Magic.AddAlchemy(description, potion, {Alchemy = {Modified = 0}})
+assert(description.Effects[1].Unknown)
+Magic.AddAlchemy(description, potion, {Alchemy = {Modified = 100}})
+assert(SpellEffect.Describe(description.Effects[2]) == 'Heal 1 to 5 pts for 1 secs')
+records.Spells.heal = {Name = 'Heal', Flags = 0, Type = enum.SpellType.Spell, Effects = effects}
+
+local preview = {Id = 'heal', Type = 'Spell', Name = 'Heal', Effects = enchanted.Effects}
+assert(Magic.DescribeSpell(preview).Lines[1] == 'School: Restoration')
+
+local Ownership = require('scripts.numidium-v2.morrowind.ownership')
+local Debug = require('scripts.numidium-v2.morrowind.ui.tooltips.debug')
+local ownership = Ownership.new()
+local actor = {Morrowind = {FactionRanks = {guild = 1}, Expelled = {}}}
+local controls = services.PlayerControlService
+local gameplay = services.SettingsService.Gameplay
+local ui = services.UIService
+
+local function Prepare(target)
+    target.IsValid = true
+    target.Changed = fixture.Watch(target, 'Changed')
+    target.GetAttribute = function(self, name) return self[name] end
+    target.GetBoundingBox = function(self)
+        return {X = 1, Y = 1}, {X = 3, Y = 3, Z = self.Top}
+    end
+
+    return target
+end
+
+Prepare(dagger)
+dagger.Top = 0.4
+dagger.Owner = 'someone'
+dagger.Faction = ''
+dagger.Morrowind = {StolenFrom = {['Owner:merchant'] = 2}}
+controls.Focus = dagger
+
+local world = WorldTooltip.new()
+world:Mount()
+world:Update()
+local body = world.View.Body
+assert(world.Tooltip.Background.ColorTint == '#260000' and ui.Highlight)
+dagger.Top = 0.5
+dagger.Changed.Handler('Position')
+world:Update()
+assert(world.View.Body == body and world.Tooltip.Top == 0.5)
+gameplay.HighlightOwnedItems = false
+gameplay.Signals.HighlightOwnedItems.Handler()
+world:Update()
+assert(body.Destroyed and world.Tooltip.Background.ColorTint == '#000000' and ui.Highlight)
+gameplay.HighlightOwnedItems = true
+dagger.Owner = 'Player'
+dagger.Changed.Handler('Owner')
+world:Update()
+assert(world.Tooltip.Background.ColorTint == '#000000' and not ui.Highlight)
+ui.Debug = true
+world:Update()
+local debugInfo = Item.Describe(dagger)
+Debug.Append(debugInfo, dagger)
+assert(table.find(debugInfo.Lines, 'Stolen 2 from merchant'))
+
+local Description = require('scripts.numidium-v2.morrowind.ui.tooltips.description')
+local destination = Description.new('Door')
+records.Cells.exterior = {Name = '', RegionId = 'coast'}
+records.Regions.coast = {Name = 'Bitter Coast'}
+destination:Location({Teleport = true, DestinationCellId = 'exterior', LockLevel = 0})
+assert(destination.Lines[2] == 'Bitter Coast')
+
+local door = Prepare({
+    Name = 'Door', Locked = true, LockLevel = 100, Top = 0.3, Owner = 'guard', Morrowind = {StolenFrom = {}},
+    IsA = function(_, kind) return kind == 'Door' end,
+})
+controls.FocusChanged.Handler(door)
+world:Update()
+local locked = world.View.Body
+assert(ui.Highlight and not dagger.Changed.Handler)
+door.Locked = false
+door.Changed.Handler('Locked')
+world:Update()
+assert(locked.Destroyed and not ui.Highlight)
+door.Trapped = true
+door.Changed.Handler('Trapped')
+world:Update()
+assert(ui.Highlight)
+ui.Captured = true
+world:Update()
+assert(not world.Tooltip.Top and not ui.Highlight)
+ui.Captured = false
+world:Update()
+assert(world.Tooltip.Top == 0.3)
+controls.FocusChanged.Handler(nil)
+world:Update()
+assert(not world.Tooltip.Top and not ui.Highlight)
+world.View:Render(enchanted)
+world.View:RenderSpell(spell)
+
+dagger.Owner = ''
+dagger.Faction = 'Guild'
+dagger.Morrowind.OwnerRank = 2
+assert(ownership:WouldSteal(actor, dagger))
+actor.Morrowind.FactionRanks.guild = 2
+assert(ownership:CanUse(actor, dagger))
+actor.Morrowind.Expelled.guild = true
+assert(ownership:WouldSteal(actor, dagger))
+dagger.Morrowind.OwnerGlobal = 'released'
+dagger.Morrowind.OwnerGlobalValue = 1
+assert(ownership:CanUse(actor, dagger))
+local chest = {
+    IsA = function(_, kind) return kind == 'Container' end,
+    Record = {RecordId = 'stolen_goods'},
+}
+assert(ownership:WouldSteal(actor, dagger, chest))
+assert(ownership:GetOwner(actor, dagger, nil, {Owner = 'Guard'}) == 'Owner:guard')
+
+local Feedback = require('scripts.numidium-v2.morrowind.ui.inventory.feedback')
+local feedback = Feedback.new(fixture.UI.Root)
+ui.Debug = false
+Prepare(chest)
+dagger.Parent = {Parent = chest}
+feedback:ShowItem(dagger)
+assert(feedback.Tooltip.Shown and feedback.Tooltip.Background.ColorTint == '#260000')
+chest.Record.RecordId = 'public_chest'
+chest.Changed.Handler('Record')
+feedback:Update(0.1)
+assert(feedback.Tooltip.Background.ColorTint == '#000000')
+feedback:ShowItem(nil)
+assert(not chest.Changed.Handler and not dagger.Changed.Handler)

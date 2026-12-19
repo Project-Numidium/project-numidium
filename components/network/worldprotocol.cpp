@@ -213,6 +213,17 @@ namespace Network
             out.text(key);
             out.attribute(value);
         }
+        out.integer(static_cast<std::uint8_t>(state.mViewerData.size()));
+        for (const auto& [group, fields] : state.mViewerData)
+        {
+            out.text(group);
+            out.integer(static_cast<std::uint32_t>(fields.size()));
+            for (const auto& [key, value] : fields)
+            {
+                out.text(key);
+                out.attribute(value);
+            }
+        }
         if (state.mKind == Kind::Record)
         {
             const auto& data = state.mRecordData;
@@ -352,7 +363,7 @@ namespace Network
             || before.mCapacity != state.mCapacity || before.mEncumbrance != state.mEncumbrance
             || before.mResolved != state.mResolved || before.mSlots != state.mSlots || before.mMorrowind != state.mMorrowind
             || before.mTravelSequence != state.mTravelSequence || before.mInteraction != state.mInteraction
-            || before.mSpeech != state.mSpeech
+            || before.mSpeech != state.mSpeech || before.mViewerData != state.mViewerData
             || before.mMotion != state.mMotion)
             return makeObjectUpdate(state, false, viewer, false, motionTime);
 
@@ -579,6 +590,21 @@ namespace Network
                     const auto key = in.text(64);
                     if (key.empty() || !state.mAttributes.emplace(key, in.attribute()).second)
                         return {};
+                }
+                const auto groups = in.integer<std::uint8_t>();
+                for (unsigned i = 0; i < groups; ++i)
+                {
+                    const auto name = in.text(64);
+                    const auto size = in.integer<std::uint32_t>();
+                    if (name.empty() || size > 65536 || state.mViewerData.contains(name))
+                        return {};
+                    auto& fields = state.mViewerData[name];
+                    for (unsigned j = 0; j < size; ++j)
+                    {
+                        const auto key = in.text(512);
+                        if (key.empty() || !fields.emplace(key, in.attribute()).second)
+                            return {};
+                    }
                 }
                 if (state.mKind == Kind::Record)
                 {

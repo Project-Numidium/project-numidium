@@ -6,6 +6,8 @@ declare extern type Object with
     read IsValid: boolean
     read Name: string
     read Parent: Object?
+    --- Fires with the name of a changed property or attribute. ViewerData indicates private replica fields.
+    read Changed: Signal<string>
     function IsA(self, className: string): boolean
     function GetChildren(self): { Object }
     function GetPropertyChangedSignal(self, name: string): Signal<>

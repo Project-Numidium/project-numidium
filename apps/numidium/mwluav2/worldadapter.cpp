@@ -157,6 +157,14 @@ namespace LuaV2
         updateTransform(world, ptr, state);
     }
 
+    MWWorld::Ptr WorldAdapter::resolve(const ObjectState& object) const
+    {
+        const auto reference = mReferences.find(object.mId);
+        if (reference == mReferences.end())
+            return {};
+        return MWBase::Environment::get().getWorldModel()->getPtr(reference->second);
+    }
+
     void WorldAdapter::update(World& world, const std::string& character)
     {
         auto& env = MWBase::Environment::get();
@@ -214,21 +222,33 @@ namespace LuaV2
                 .mId = id, .mKind = kind, .mName = name, .mParent = std::move(parent), .mRecord = record
             };
             if (kind == Kind::Door && ptr.getCellRef().getTeleport())
+            {
                 state.mAttributes["Teleport"] = true;
+                state.mAttributes["DestinationCellId"] = ptr.getCellRef().getDestCell().serializeText();
+            }
             if (kind == Kind::NPC || kind == Kind::Creature)
                 state.mMorrowind = actorData(ptr);
             if (isA(kind, "Item"))
                 state.mStack = readNativeStack(ptr);
-            if (kind == Kind::Container)
+            if (state.mStack || kind == Kind::Container || kind == Kind::Door)
             {
+                if (!ptr.getCellRef().getFaction().empty())
+                    state.mAttributes["OwnerRank"] = double(ptr.getCellRef().getFactionRank());
+                if (!ptr.getCellRef().getGlobalVariable().empty())
+                    state.mAttributes["OwnerGlobal"] = ptr.getCellRef().getGlobalVariable();
+            }
+            if (kind == Kind::Container || kind == Kind::Door)
+            {
+                state.mAttributes["Locked"] = ptr.getCellRef().isLocked();
+                state.mAttributes["LockLevel"] = double(ptr.getCellRef().getLockLevel());
+                state.mAttributes["Trapped"] = !ptr.getCellRef().getTrap().empty();
                 state.mAttributes["Owner"]
                     = ptr.getCellRef().getOwner().empty() ? std::string{} : ptr.getCellRef().getOwner().serializeText();
                 state.mAttributes["Faction"] = ptr.getCellRef().getFaction().empty()
                     ? std::string{}
                     : ptr.getCellRef().getFaction().serializeText();
             }
-            if (kind == Kind::Container || isA(kind, "Actor") || state.mStack)
-                mReferences[id] = ref;
+            mReferences[id] = ref;
             if (kind == Kind::Container || isA(kind, "Actor"))
             {
                 const auto bag = "inventory:" + id;

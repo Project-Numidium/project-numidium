@@ -11,6 +11,7 @@ function Tooltip.new(parent)
     local self = setmetatable({}, Tooltip)
     local box = MessageBox.new(false, true)
 
+    self.Background = box.Background
     self.Content = box.Content
     self.Root = box.Root
     self.Root.Name = 'Tooltip'
@@ -93,6 +94,23 @@ function Tooltip:FollowPointer()
         self:Move(position.X + size.X / 2, position.Y + size.Y)
     else
         self:Move(Services.UIService:GetPointerPosition())
+    end
+end
+
+-- The world target is projected by the same camera used for activation.
+function Tooltip:PlaceAbove(top)
+    local width, height = UI.GetViewportSize()
+    local size = self.Root.AbsoluteSize
+    local x = math.max(0, math.round((width - size.X) / 2))
+    local y = math.clamp(math.round(top * height - size.Y - 20), 0, math.max(0, height - size.Y))
+
+    if x ~= self.OffsetX or y ~= self.OffsetY then
+        self.Root.Position = LayoutVector.new(0, x, 0, y)
+        self.OffsetX, self.OffsetY = x, y
+    end
+
+    if not self.Root.Visible then
+        self.Root.Visible = true
     end
 end
 

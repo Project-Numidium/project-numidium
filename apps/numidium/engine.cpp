@@ -626,15 +626,15 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
     mClient->updateNetwork(frametime);
     mViewer->updateTraversal();
 
-    // update focus object for GUI
+    MWWorld::Ptr focus;
     {
         ScopedProfile<UserStatsType::Focus> profile(statsEpoch, frameNumber, frameStats);
-        mWorld->updateFocusObject();
+        focus = mWorld->updateFocusObject();
     }
 
     // Run CLIENT on the main thread before rendering and the legacy gameplay update.
     mPrivateWorld->preRender(frametime);
-    mClient->preRender(frametime);
+    mClient->preRender(frametime, focus);
 
     // if there is a separate Lua thread, it starts the update now
     if (!mStateManager->inNetworkWorld())

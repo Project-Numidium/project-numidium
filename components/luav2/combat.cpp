@@ -346,6 +346,15 @@ namespace LuaV2
             }
             if (name == "Progress")
                 view.world().invalidateStats(node);
+            if (name == "FactionRanks" || name == "Expelled")
+                view.world().refresh("player:" + std::to_string(node->mState.mNetworkId));
+            if (name.starts_with("Stolen/"))
+            {
+                const auto record = "record:" + name.substr(7);
+                for (const auto& [id, object] : view.world().objects())
+                    if (object->mState.mRecord == record)
+                        view.world().refresh(id);
+            }
             if (lua_toboolean(lua, 4))
                 view.world().mSimulationDirty = true;
             return 0;

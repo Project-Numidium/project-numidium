@@ -13,6 +13,9 @@
 #include "../mwphysics/raycasting.hpp"
 #include "../mwrender/renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
+#include "../mwworld/worldimp.hpp"
+#include <components/luav2/worldbindings.hpp>
+#include <components/luav2/datatypes/math.hpp>
 #include "../mwbase/windowmanager.hpp"
 #include "../mwgui/loadingscreen.hpp"
 #include "bindings.hpp"
@@ -180,6 +183,7 @@ namespace LuaV2
     }
 
     void Client::startWorldUi(std::shared_ptr<World> replica, const std::string& character,
+        std::function<MWWorld::Ptr(const ObjectState&)> resolve,
         const std::shared_ptr<ActorPresentation>& presentation)
     {
         finishWorldLoading();
@@ -196,6 +200,18 @@ namespace LuaV2
             return;
         auto scope = std::make_unique<Runtime>(mRuntime, scripts);
         auto& view = scope->bindWorld(replica, player->mState.mId);
+        view.mPushBounds = [resolve = std::move(resolve)](lua_State* lua, const ObjectState& object) {
+            const auto ptr = resolve(object);
+            if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled())
+                return 0;
+            const auto& world = static_cast<MWWorld::World&>(*MWBase::Environment::get().getWorld());
+            const auto box = world.getObjectBounds(ptr);
+            if (!box.valid())
+                return 0;
+            Math::push(lua, Math::Vector3(box.xMin(), box.yMin(), box.zMin()));
+            Math::push(lua, Math::Vector3(box.xMax(), box.yMax(), box.zMax()));
+            return 2;
+        };
         scope->registerService(Role::Client, "ActivationService", [&](lua_State* lua) {
             view.mTravelStarting.push(lua);
             lua_setfield(lua, -2, "TravelStarting");
@@ -247,7 +263,7 @@ namespace LuaV2
         }
     }
 
-    void Client::preRender(float dt)
+    void Client::preRender(float dt, const MWWorld::Ptr& focus)
     {
         try
         {
@@ -255,7 +271,17 @@ namespace LuaV2
                 if (auto presentation = mPresentation.lock(); presentation && mUi.mWorldScope)
                     presentation->prepareRender();
                 if (mUi.mWorldScope)
+                {
                     mUi.mWorldScope->dispatchWorldEvents();
+                    auto& view = *mUi.mWorldScope->worldBindings();
+                    ObjectPtr target;
+                    if (!focus.isEmpty())
+                    {
+                        const auto id = mNetwork.active() ? mNetwork.objectId(focus) : focus.getCellRef().getRefNum().toString();
+                        target = view.world().find(id);
+                    }
+                    view.setFocus(target);
+                }
                 mUi.preRender(lua, dt);
                 if (auto presentation = mPresentation.lock(); presentation && mUi.mWorldScope)
                     presentation->render();

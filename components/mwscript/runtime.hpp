@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include "catalog.hpp"
 #include <components/esm/refid.hpp>
 
@@ -63,6 +64,7 @@ namespace MWScriptServer
         void pushContext(lua_State* lua, Invocation& frame);
         ObjectPtr find(const ObjectPtr& player, std::string_view ref) const;
         std::string attachment(const ObjectPtr& object) const;
+        void globalChanged(const std::string& name);
         Attributes& storage(const ObjectPtr& player, std::string_view name, bool global) const;
         void prompt(const ObjectPtr& player, std::string type, std::string text, std::vector<std::string> options,
             std::string speaker = {});
@@ -79,6 +81,7 @@ namespace MWScriptServer
         std::map<std::string, std::string> mAliases;
         std::map<std::string, char> mReturns;
         std::map<std::string, std::string> mScriptScopes;
+        std::set<std::string> mObservedGlobals;
         std::map<std::string, std::string> mGlobalScopes;
         mutable std::map<std::string, Attributes> mTemporary;
         std::uint32_t mRevision = 0;

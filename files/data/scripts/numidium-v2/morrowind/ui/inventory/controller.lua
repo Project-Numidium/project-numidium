@@ -136,7 +136,7 @@ end
 
 function InventoryController:ShowTooltip(item, anchor)
     if item and item.IsValid and not self.Selection and not self.Quantity.Selection then
-        self.Feedback:ShowItem(item, self.Windows.Player:GetInfo(item), anchor)
+        self.Feedback:ShowItem(item, anchor)
     else
         self.Feedback:ShowItem(nil)
     end

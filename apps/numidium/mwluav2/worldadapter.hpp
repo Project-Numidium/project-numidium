@@ -9,6 +9,7 @@
 namespace MWWorld
 {
     class CellStore;
+    class Ptr;
 }
 
 namespace LuaV2
@@ -18,6 +19,7 @@ namespace LuaV2
     {
     public:
         std::shared_ptr<World> createWorld();
+        MWWorld::Ptr resolve(const ObjectState& object) const;
         bool openContainer(World& world, const std::string& id);
         void update(World& world, const std::string& character);
 

@@ -221,6 +221,8 @@ namespace EsmLoader
                 fields["Charge"] = double(record.mData.mCharge);
             else if constexpr (std::is_same_v<T, ESM::MagicEffect>)
             {
+                constexpr const char* units[] = { "None", "Feet", "Level", "Percentage", "Points", "TimesInt" };
+                fields["MagnitudeUnit"] = std::string(units[record.getMagnitudeDisplayType()]);
                 fields["NameSetting"] = std::string(ESM::MagicEffect::refIdToGmstString(record.mId));
                 fields["SchoolId"] = gameplayKey(record.mData.mSchool);
                 fields["BaseCost"] = double(record.mData.mBaseCost);
@@ -486,7 +488,8 @@ namespace EsmLoader
     template <class T>
     void addInventoryRecord(LuaV2::RecordCatalog& catalog, const T& record, const LuaV2::RecordType& type)
     {
-        LuaV2::RecordDefinition out{ &type, id(record.mId) };
+        const auto key = std::is_same_v<T, ESM::MagicEffect> ? gameplayKey(record.mId) : id(record.mId);
+        LuaV2::RecordDefinition out{ &type, key };
         describe(out, record);
         catalog.insert(std::move(out));
     }
@@ -503,6 +506,10 @@ namespace EsmLoader
     template void addInventoryRecord(RecordCatalog&, const ESM::Probe&, const RecordType&);
     template void addInventoryRecord(RecordCatalog&, const ESM::Repair&, const RecordType&);
     template void addInventoryRecord(RecordCatalog&, const ESM::Weapon&, const RecordType&);
+    template void addInventoryRecord(RecordCatalog&, const ESM::Creature&, const RecordType&);
+    template void addInventoryRecord(RecordCatalog&, const ESM::Enchantment&, const RecordType&);
+    template void addInventoryRecord(RecordCatalog&, const ESM::MagicEffect&, const RecordType&);
+    template void addInventoryRecord(RecordCatalog&, const ESM::Spell&, const RecordType&);
     template void addInventoryRecord(RecordCatalog&, const ESM::GameSetting&, const RecordType&);
 
     std::shared_ptr<const LuaV2::RecordCatalog> loadRecords(std::span<const std::filesystem::path> files,

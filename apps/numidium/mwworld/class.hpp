@@ -330,6 +330,11 @@ namespace MWWorld
 
         Ptr copyToCell(const ConstPtr& ptr, CellStore& cell, const ESM::Position& pos, int count) const;
 
+        bool isInteractive(const MWWorld::ConstPtr& ptr) const
+        {
+            return isActor() || isItem(ptr) || canLock(ptr) || isDoor() || (isActivator() && !getName(ptr).empty());
+        }
+
         virtual bool isActivator() const { return false; }
 
         virtual bool isActor() const { return false; }

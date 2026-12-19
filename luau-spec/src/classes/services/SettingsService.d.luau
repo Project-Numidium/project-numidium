@@ -14,6 +14,12 @@ export type SettingsService = {
         MouseEmulationCursor: boolean,
     },
     Gameplay: SettingsWatch & {
+        HighlightOwnedItems: boolean,
+        AllowStealingFromKnockedOutActors: boolean,
+        ShowOwned: number,
+        ShowEffectDuration: boolean,
+        ShowMeleeInfo: boolean,
+        ShowProjectileDamage: boolean,
         Difficulty: number,
         ActorsProcessingRange: number,
         Autosave: boolean,

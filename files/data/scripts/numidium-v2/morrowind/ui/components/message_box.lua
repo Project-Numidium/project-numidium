@@ -35,7 +35,7 @@ function MessageBox.new(thick, opaque)
     content.Size = fill
     content.Parent = interior
 
-    return table.freeze({Root = root, Content = content})
+    return table.freeze({Root = root, Content = content, Background = background})
 end
 
 return table.freeze(MessageBox)

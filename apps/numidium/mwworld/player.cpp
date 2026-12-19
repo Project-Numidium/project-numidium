@@ -200,7 +200,7 @@ namespace MWWorld
         if (toActivate.isEmpty())
             return;
 
-        if (!toActivate.getClass().hasToolTip(toActivate))
+        if (!toActivate.getClass().isInteractive(toActivate))
             return;
 
         MWBase::Environment::get().getLuaManager()->objectActivated(toActivate, player, MWBase::LuaManager::ActivationSource::Player);

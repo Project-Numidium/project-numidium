@@ -40,6 +40,9 @@ namespace LuaV2
         int getPointerPosition(lua_State* lua);
         int isPointOverUI(lua_State* lua);
         int isNativeUiActive(lua_State* lua);
+        int isHudVisible(lua_State* lua);
+        int isFullHelpEnabled(lua_State* lua);
+        int setCrosshairHighlighted(lua_State* lua);
         int isPaused(lua_State* lua);
     }
 
@@ -68,6 +71,9 @@ namespace LuaV2
         setFunction<getPointerPosition>(lua, "GetPointerPosition");
         setFunction<isPointOverUI>(lua, "IsPointOverUI");
         setFunction<isNativeUiActive>(lua, "IsNativeUIActive");
+        setFunction<isHudVisible>(lua, "IsHUDVisible");
+        setFunction<isFullHelpEnabled>(lua, "IsFullHelpEnabled");
+        setFunction<setCrosshairHighlighted>(lua, "SetCrosshairHighlighted");
         setFunction<isPaused>(lua, "IsPaused");
         if (screen->mContext.mApplication)
         {
@@ -161,6 +167,26 @@ namespace LuaV2
         {
             lua_pushboolean(lua, windows().isNativeGuiMode());
             return 1;
+        }
+
+        int isHudVisible(lua_State* lua)
+        {
+            lua_pushboolean(lua, windows().isHudVisible());
+            return 1;
+        }
+
+        int isFullHelpEnabled(lua_State* lua)
+        {
+            lua_pushboolean(lua, windows().getFullHelp());
+            return 1;
+        }
+
+        int setCrosshairHighlighted(lua_State* lua)
+        {
+            const bool highlighted = checkBoolean(lua, 2);
+            if (auto* hud = windows().getHud())
+                hud->setCrosshairHighlighted(highlighted);
+            return 0;
         }
 
         int isPaused(lua_State* lua)

@@ -412,7 +412,7 @@ namespace EsmLoader
         else
         {
             state.mAttributes["Locked"] = ref.mIsLocked;
-            if (ref.mIsLocked)
+            if (ref.mLockLevel != 0)
                 state.mAttributes["LockLevel"] = double(ref.mLockLevel);
             state.mAttributes["Trapped"] = !ref.mTrap.empty();
             state.mAttributes["Owner"] = id(ref.mOwner);

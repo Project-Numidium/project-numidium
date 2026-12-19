@@ -63,6 +63,10 @@ function SpellEffect.Describe(effect, constant)
             .. ' ' .. L10NService:GetGameString('sfootarea', 'ft area')
     end
 
+    if effect.NoTarget then
+        return text
+    end
+
     local range = L10NService:GetGameString('sRange' .. effect.Range, effect.Range)
     return text .. ' ' .. L10NService:GetGameString('sonword', 'on') .. ' ' .. range
 end

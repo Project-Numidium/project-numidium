@@ -5,6 +5,7 @@
 - Preserve the functions, methods, and data in `files/lua_api` except where Luau requires a change. API cleanup, expansion, and multiplayer come later.
 - Configure Visual Studio 2026 x64 with `cmake --preset msvc2026-x64`. Use `RelWithDebInfo|x64` in `build/msvc2026-x64/Numidium.slnx`, or run `cmake --build --preset relwithdebinfo` and `ctest --preset relwithdebinfo`. Keep build outputs disposable. Put dependency recipes in `extern` and local SDKs in `deps`.
 - Follow `CODESTYLE.md`. Lua tests are in `apps/components_tests/lua` and `apps/numidium_tests/mwlua`.
+- Always put AI test builds, temporary builds, scratch scripts, logs, profiles, and generated fixtures under `ai-tests/` at the repository root. Run standalone test executables from a subdirectory there so relative output stays contained. Keep permanent test sources in their normal test suites and use the existing CMake preset directory for the shared build.
 - Read `files/data/scripts/numidium-v2/CODESTYLE.md` before working on Luau code.
 - Use Lua API v2 in new dehardcoded Luau scripts. Ask for direction if a missing capability has no clear design for Lua API v2.
 - Put AI-generated plans, notes, and documentation in `ai-notes/` unless the user specifies another location.

@@ -120,6 +120,8 @@ namespace LuaV2
         std::optional<Speech> mSpeech;
         std::optional<Physics::KinematicMotion> mMotion;
         std::shared_ptr<const RecordData> mRecordData;
+        // Per-recipient data, populated only on a projected copy. Never persisted.
+        std::map<std::string, Attributes> mViewerData;
         bool operator==(const ObjectState&) const = default;
     };
 
@@ -208,6 +210,7 @@ namespace LuaV2
         // Called after all stacks in a pickup or transfer have committed.
         std::function<void(const ObjectPtr&, const ObjectPtr&, const ObjectPtr&, const ObjectState&, unsigned)> mItemTaken;
         std::function<double(const ObjectPtr&, const std::string&)> mReadGlobal;
+        std::function<void(ObjectState&, const ObjectPtr&)> mProjectViewerData;
         std::function<ObjectPtr(const ObjectPtr&, std::string_view, std::string_view, bool)> mMarkerContainer;
         std::function<std::string(const ObjectPtr&, const ObjectPtr&, std::string_view)> mVoice;
         std::map<std::string, std::string> mRequestedConversations;

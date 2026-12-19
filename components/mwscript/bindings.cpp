@@ -49,7 +49,7 @@ namespace MWScriptServer
             if (engine.mCatalog.mGlobals.contains(key) && engine.mWorld.mReadGlobal(player, key) != value)
             {
                 engine.storage(player, key, true)["var/" + key] = value;
-                engine.mWorld.mSimulationDirty = true;
+                engine.globalChanged(key);
             }
             return 0;
         }

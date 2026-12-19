@@ -19,6 +19,7 @@ namespace Settings
     {
         using WithIndex::WithIndex;
 
+        SettingValue<bool> mHighlightOwnedItems{ mIndex, "Game", "highlight owned items" };
         SettingValue<int> mShowOwned{ mIndex, "Game", "show owned", makeEnumSanitizerInt({ 0, 1, 2, 3 }) };
         SettingValue<bool> mShowProjectileDamage{ mIndex, "Game", "show projectile damage" };
         SettingValue<bool> mShowMeleeInfo{ mIndex, "Game", "show melee info" };
