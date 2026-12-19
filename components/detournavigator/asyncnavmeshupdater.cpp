@@ -401,7 +401,7 @@ namespace DetourNavigator
         const Loading::ScopedLoad load(listener);
         if (listener != nullptr)
         {
-            listener->setLabel("#{OMWEngine:BuildingNavigationMesh}");
+            listener->setLabel("#{NumidiumEngine:BuildingNavigationMesh}");
             listener->setProgressRange(maxProgress);
         }
         while (!mDone.wait_for(lock, std::chrono::milliseconds(20), isDone))
@@ -952,7 +952,7 @@ namespace DetourNavigator
                     else if (message.find("UNIQUE constraint failed: tiles.tile_id") != std::string_view::npos)
                     {
                         Log(Debug::Warning) << "Found duplicate navmeshdb tile_id, please report the "
-                                               "issue to https://gitlab.com/OpenMW/openmw/-/issues, attach openmw.log: "
+                                               "issue to https://gitlab.com/house-aeternus/project-numidium/-/issues, attach numidium.log: "
                                             << mNextTileId;
                         try
                         {

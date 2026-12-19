@@ -2,23 +2,23 @@
 <MyGUI>
     <MyGUI type="List">
         <List file="core.skin"/>
-        <List file="openmw_resources.xml"/>
-        <List file="openmw_text.skin.xml"/>
-        <List file="openmw_windows.skin.xml"/>
-        <List file="openmw_button.skin.xml"/>
-        <List file="openmw_list.skin.xml"/>
-        <List file="openmw_edit.skin.xml"/>
-        <List file="openmw_box.skin.xml"/>
-        <List file="openmw_progress.skin.xml"/>
-        <List file="openmw_hud_energybar.skin.xml"/>
-        <List file="openmw_hud_box.skin.xml"/>
-        <List file="openmw_console.skin.xml"/>
-        <List file="openmw_journal.skin.xml"/>
-        <List file="openmw_map_window.skin.xml"/>
-        <List file="openmw_dialogue_window.skin.xml"/>
-        <List file="openmw_scroll.skin.xml"/>
-        <List file="openmw_debug_window.skin.xml" />
-        <List file="openmw_postprocessor_hud.skin.xml" />
+        <List file="numidium_resources.xml"/>
+        <List file="numidium_text.skin.xml"/>
+        <List file="numidium_windows.skin.xml"/>
+        <List file="numidium_button.skin.xml"/>
+        <List file="numidium_list.skin.xml"/>
+        <List file="numidium_edit.skin.xml"/>
+        <List file="numidium_box.skin.xml"/>
+        <List file="numidium_progress.skin.xml"/>
+        <List file="numidium_hud_energybar.skin.xml"/>
+        <List file="numidium_hud_box.skin.xml"/>
+        <List file="numidium_console.skin.xml"/>
+        <List file="numidium_journal.skin.xml"/>
+        <List file="numidium_map_window.skin.xml"/>
+        <List file="numidium_dialogue_window.skin.xml"/>
+        <List file="numidium_scroll.skin.xml"/>
+        <List file="numidium_debug_window.skin.xml" />
+        <List file="numidium_postprocessor_hud.skin.xml" />
     </MyGUI>
 </MyGUI>
 

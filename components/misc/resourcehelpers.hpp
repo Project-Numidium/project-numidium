@@ -22,7 +22,7 @@ namespace Misc
 {
     // Workarounds for messy resource handling in vanilla morrowind
     // The below functions are provided on a opt-in basis, instead of built into the VFS,
-    // so we have the opportunity to use proper resource handling for content created in OpenMW-CS.
+    // so we have the opportunity to use proper resource handling for content created in Numidium-CS.
     namespace ResourceHelpers
     {
         bool changeExtensionToDds(std::string& path);

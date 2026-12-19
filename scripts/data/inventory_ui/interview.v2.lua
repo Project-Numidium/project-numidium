@@ -1,6 +1,6 @@
-local Services = OpenMW.Services
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
-local Generation = require('scripts.omw-v2.morrowind.ui.class.generation')
+local Services = Numidium.Services
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
+local Generation = require('scripts.numidium-v2.morrowind.ui.class.generation')
 local dialogue = Dialogue.new()
 dialogue:Mount()
 

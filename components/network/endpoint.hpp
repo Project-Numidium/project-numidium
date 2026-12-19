@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_ENDPOINT_H
-#define OPENMW_NETWORK_ENDPOINT_H
+#ifndef NUMIDIUM_NETWORK_ENDPOINT_H
+#define NUMIDIUM_NETWORK_ENDPOINT_H
 
 #include <cstdint>
 #include <stdexcept>

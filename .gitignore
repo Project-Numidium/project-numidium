@@ -50,7 +50,7 @@ CMakeLists.txt.user*
 /.vscode/*
 !/.vscode/settings.json
 !/.vscode/extensions.json
-!/.vscode/omw-v2-require.luau
+!/.vscode/numidium-v2-require.luau
 
 ## resources
 resources
@@ -60,18 +60,18 @@ resources
 
 ## binaries
 /esmtool
-/openmw
+/numidium
 /opencs
 /niftest
 /bsatool
-/openmw-cs
-/openmw-essimporter
-/openmw-iniimporter
-/openmw-launcher
-/openmw-wizard
+/numidium-cs
+/numidium-essimporter
+/numidium-iniimporter
+/numidium-launcher
+/numidium-wizard
 
 ## generated objects
-apps/openmw/config.hpp
+apps/numidium/config.hpp
 apps/launcher/ui_contentselector.h
 apps/launcher/ui_settingspage.h
 apps/opencs/ui_contentselector.h

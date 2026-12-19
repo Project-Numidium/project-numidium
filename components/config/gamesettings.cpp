@@ -151,8 +151,7 @@ bool Config::GameSettings::readFile(
                 settings.remove(key);
 
             if (key == QLatin1String("config") || key == QLatin1String("user-data") || key == QLatin1String("resources")
-                || key == QLatin1String("data") || key == QLatin1String("data-local")
-                || key == QLatin1String("load-savegame"))
+                || key == QLatin1String("data") || key == QLatin1String("data-local"))
             {
                 // Path line (e.g. 'data=...'), so needs processing to deal with ampersands and quotes
                 // The following is based on boost::io::detail::quoted_manip.hpp, but we don't actually use
@@ -230,7 +229,7 @@ bool Config::GameSettings::writeFile(QTextStream& stream)
         // rely on that.
         if (i.key() == QLatin1String("config") || i.key() == QLatin1String("user-data")
             || i.key() == QLatin1String("resources") || i.key() == QLatin1String("data")
-            || i.key() == QLatin1String("data-local") || i.key() == QLatin1String("load-savegame"))
+            || i.key() == QLatin1String("data-local"))
         {
             stream << i.key() << "=";
 
@@ -473,7 +472,7 @@ bool Config::GameSettings::writeFileWithComments(QFile& file)
         // rely on that.
         if (it.key() == QLatin1String("config") || it.key() == QLatin1String("user-data")
             || it.key() == QLatin1String("resources") || it.key() == QLatin1String("data")
-            || it.key() == QLatin1String("data-local") || it.key() == QLatin1String("load-savegame"))
+            || it.key() == QLatin1String("data-local"))
         {
             settingLine = it.key() + "=";
 
@@ -554,7 +553,7 @@ bool Config::GameSettings::hasMaster()
     QList<SettingValue> content = mSettings.values(QString(Config::GameSettings::sContentKey));
     for (int i = 0; i < content.count(); ++i)
     {
-        if (content.at(i).value.endsWith(QLatin1String(".omwgame"), Qt::CaseInsensitive)
+        if (content.at(i).value.endsWith(QLatin1String(".ngame"), Qt::CaseInsensitive)
             || content.at(i).value.endsWith(QLatin1String(".esm"), Qt::CaseInsensitive))
         {
             result = true;

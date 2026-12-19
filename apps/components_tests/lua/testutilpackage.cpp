@@ -17,7 +17,7 @@ namespace
         LuaUtilPackageTest()
         {
             mLuaState.addInternalLibSearchPath(
-                std::filesystem::path{ OPENMW_PROJECT_SOURCE_DIR } / "components" / "lua");
+                std::filesystem::path{ NUMIDIUM_PROJECT_SOURCE_DIR } / "components" / "lua");
             mLuaState.protectedStackCall([](lua_State* lua) {
                 LuaUtil::pushUtilPackage(lua);
                 lua_setglobal(lua, "util");
@@ -28,18 +28,18 @@ namespace
     template <typename T>
     T get(lua_State* lua, const std::string& luaCode)
     {
-        return TestingOpenMW::evalLua<T>(lua, luaCode);
+        return TestingNumidium::evalLua<T>(lua, luaCode);
     }
 
     std::string getAsString(lua_State* lua, std::string luaCode)
     {
-        return TestingOpenMW::evalLua<std::string>(lua, "tostring(" + luaCode + ")");
+        return TestingNumidium::evalLua<std::string>(lua, "tostring(" + luaCode + ")");
     }
 
     TEST_F(LuaUtilPackageTest, Vector2)
     {
         lua_State* lua = mLuaState.unsafeState();
-        TestingOpenMW::runLua(lua, "v = util.vector2(3, 4)");
+        TestingNumidium::runLua(lua, "v = util.vector2(3, 4)");
         EXPECT_FLOAT_EQ(get<float>(lua, "v.x"), 3);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.y"), 4);
         EXPECT_EQ(get<std::string>(lua, "tostring(v)"), "(3, 4)");
@@ -52,18 +52,18 @@ namespace
         EXPECT_TRUE(get<bool>(lua, "util.vector2(1, 2) * 2 == util.vector2(2, 4)"));
         EXPECT_FLOAT_EQ(get<float>(lua, "util.vector2(3, 2) * v"), 17);
         EXPECT_FLOAT_EQ(get<float>(lua, "util.vector2(3, 2):dot(v)"), 17);
-        EXPECT_ERROR(TestingOpenMW::runLua(lua, "v2, len = v.normalize()"),
+        EXPECT_ERROR(TestingNumidium::runLua(lua, "v2, len = v.normalize()"),
             "value is not a valid userdata"); // checks that it doesn't segfault
-        TestingOpenMW::runLua(lua, "v2, len = v:normalize()");
+        TestingNumidium::runLua(lua, "v2, len = v:normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 5);
         EXPECT_TRUE(get<bool>(lua, "v2 == util.vector2(3/5, 4/5)"));
-        TestingOpenMW::runLua(lua, "_, len = util.vector2(0, 0):normalize()");
+        TestingNumidium::runLua(lua, "_, len = util.vector2(0, 0):normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 0);
-        TestingOpenMW::runLua(lua, "ediv0 = util.vector2(1, 0):ediv(util.vector2(0, 0))");
+        TestingNumidium::runLua(lua, "ediv0 = util.vector2(1, 0):ediv(util.vector2(0, 0))");
         EXPECT_TRUE(get<bool>(lua, "ediv0.x == math.huge and ediv0.y ~= ediv0.y"));
         EXPECT_TRUE(get<bool>(lua, "util.vector2(1, 2):emul(util.vector2(3, 4)) == util.vector2(3, 8)"));
         EXPECT_TRUE(get<bool>(lua, "util.vector2(4, 6):ediv(util.vector2(2, 3)) == util.vector2(2, 2)"));
-        TestingOpenMW::runLua(lua, "swizzle = util.vector2(1, 2)");
+        TestingNumidium::runLua(lua, "swizzle = util.vector2(1, 2)");
         EXPECT_TRUE(get<bool>(lua, "swizzle.xx == util.vector2(1, 1) and swizzle.yy == util.vector2(2, 2)"));
         EXPECT_TRUE(get<bool>(lua, "swizzle.y0 == util.vector2(2, 0) and swizzle.x1 == util.vector2(1, 1)"));
         EXPECT_TRUE(get<bool>(lua, "swizzle['01'] == util.vector2(0, 1) and swizzle['0y'] == util.vector2(0, 2)"));
@@ -72,7 +72,7 @@ namespace
     TEST_F(LuaUtilPackageTest, Vector3)
     {
         lua_State* lua = mLuaState.unsafeState();
-        TestingOpenMW::runLua(lua, "v = util.vector3(5, 12, 13)");
+        TestingNumidium::runLua(lua, "v = util.vector3(5, 12, 13)");
         EXPECT_FLOAT_EQ(get<float>(lua, "v.x"), 5);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.y"), 12);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.z"), 13);
@@ -89,17 +89,17 @@ namespace
         EXPECT_FLOAT_EQ(get<float>(lua, "util.vector3(3, 2, 1):dot(v)"), 5 * 3 + 12 * 2 + 13 * 1);
         EXPECT_TRUE(get<bool>(lua, "util.vector3(1, 0, 0) ^ util.vector3(0, 1, 0) == util.vector3(0, 0, 1)"));
         EXPECT_ERROR(
-            TestingOpenMW::runLua(lua, "v2, len = util.vector3(3, 4, 0).normalize()"), "value is not a valid userdata");
-        TestingOpenMW::runLua(lua, "v2, len = util.vector3(3, 4, 0):normalize()");
+            TestingNumidium::runLua(lua, "v2, len = util.vector3(3, 4, 0).normalize()"), "value is not a valid userdata");
+        TestingNumidium::runLua(lua, "v2, len = util.vector3(3, 4, 0):normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 5);
         EXPECT_TRUE(get<bool>(lua, "v2 == util.vector3(3/5, 4/5, 0)"));
-        TestingOpenMW::runLua(lua, "_, len = util.vector3(0, 0, 0):normalize()");
+        TestingNumidium::runLua(lua, "_, len = util.vector3(0, 0, 0):normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 0);
-        TestingOpenMW::runLua(lua, "ediv0 = util.vector3(1, 1, 1):ediv(util.vector3(0, 0, 0))");
+        TestingNumidium::runLua(lua, "ediv0 = util.vector3(1, 1, 1):ediv(util.vector3(0, 0, 0))");
         EXPECT_TRUE(get<bool>(lua, "ediv0.z == math.huge"));
         EXPECT_TRUE(get<bool>(lua, "util.vector3(1, 2, 3):emul(util.vector3(3, 4, 5)) == util.vector3(3, 8, 15)"));
         EXPECT_TRUE(get<bool>(lua, "util.vector3(4, 6, 8):ediv(util.vector3(2, 3, 4)) == util.vector3(2, 2, 2)"));
-        TestingOpenMW::runLua(lua, "swizzle = util.vector3(1, 2, 3)");
+        TestingNumidium::runLua(lua, "swizzle = util.vector3(1, 2, 3)");
         EXPECT_TRUE(get<bool>(lua, "swizzle.xxx == util.vector3(1, 1, 1)"));
         EXPECT_TRUE(get<bool>(lua, "swizzle.xyz == swizzle.zyx.zyx"));
         EXPECT_TRUE(get<bool>(lua, "swizzle.xy0 == util.vector3(1, 2, 0) and swizzle.x11 == util.vector3(1, 1, 1)"));
@@ -110,7 +110,7 @@ namespace
     TEST_F(LuaUtilPackageTest, Vector4)
     {
         lua_State* lua = mLuaState.unsafeState();
-        TestingOpenMW::runLua(lua, "v = util.vector4(5, 12, 13, 15)");
+        TestingNumidium::runLua(lua, "v = util.vector4(5, 12, 13, 15)");
         EXPECT_FLOAT_EQ(get<float>(lua, "v.x"), 5);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.y"), 12);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.z"), 13);
@@ -126,18 +126,18 @@ namespace
         EXPECT_TRUE(get<bool>(lua, "util.vector4(1, 2, 3, 4) * 2 == util.vector4(2, 4, 6, 8)"));
         EXPECT_FLOAT_EQ(get<float>(lua, "util.vector4(3, 2, 1, 4) * v"), 5 * 3 + 12 * 2 + 13 * 1 + 15 * 4);
         EXPECT_FLOAT_EQ(get<float>(lua, "util.vector4(3, 2, 1, 4):dot(v)"), 5 * 3 + 12 * 2 + 13 * 1 + 15 * 4);
-        TestingOpenMW::runLua(lua, "v2, len = util.vector4(3, 0, 0, 4):normalize()");
+        TestingNumidium::runLua(lua, "v2, len = util.vector4(3, 0, 0, 4):normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 5);
         EXPECT_TRUE(get<bool>(lua, "v2 == util.vector4(3/5, 0, 0, 4/5)"));
-        TestingOpenMW::runLua(lua, "_, len = util.vector4(0, 0, 0, 0):normalize()");
+        TestingNumidium::runLua(lua, "_, len = util.vector4(0, 0, 0, 0):normalize()");
         EXPECT_FLOAT_EQ(get<float>(lua, "len"), 0);
-        TestingOpenMW::runLua(lua, "ediv0 = util.vector4(1, 1, 1, -1):ediv(util.vector4(0, 0, 0, 0))");
+        TestingNumidium::runLua(lua, "ediv0 = util.vector4(1, 1, 1, -1):ediv(util.vector4(0, 0, 0, 0))");
         EXPECT_TRUE(get<bool>(lua, "ediv0.w == -math.huge"));
         EXPECT_TRUE(
             get<bool>(lua, "util.vector4(1, 2, 3, 4):emul(util.vector4(3, 4, 5, 6)) == util.vector4(3, 8, 15, 24)"));
         EXPECT_TRUE(
             get<bool>(lua, "util.vector4(4, 6, 8, 9):ediv(util.vector4(2, 3, 4, 3)) == util.vector4(2, 2, 2, 3)"));
-        TestingOpenMW::runLua(lua, "swizzle = util.vector4(1, 2, 3, 4)");
+        TestingNumidium::runLua(lua, "swizzle = util.vector4(1, 2, 3, 4)");
         EXPECT_TRUE(get<bool>(lua, "swizzle.wwww == util.vector4(4, 4, 4, 4)"));
         EXPECT_TRUE(get<bool>(lua, "swizzle.xyzw == util.vector4(1, 2, 3, 4)"));
         EXPECT_TRUE(get<bool>(lua, "swizzle.xyzw == swizzle.wzyx.wzyx"));
@@ -150,38 +150,38 @@ namespace
     TEST_F(LuaUtilPackageTest, Color)
     {
         lua_State* lua = mLuaState.unsafeState();
-        TestingOpenMW::runLua(lua, "brown = util.color.rgba(0.75, 0.25, 0, 1)");
+        TestingNumidium::runLua(lua, "brown = util.color.rgba(0.75, 0.25, 0, 1)");
         EXPECT_EQ(get<std::string>(lua, "tostring(brown)"), "(0.75, 0.25, 0, 1)");
-        TestingOpenMW::runLua(lua, "blue = util.color.rgb(0, 1, 0, 1)");
+        TestingNumidium::runLua(lua, "blue = util.color.rgb(0, 1, 0, 1)");
         EXPECT_EQ(get<std::string>(lua, "tostring(blue)"), "(0, 1, 0, 1)");
-        TestingOpenMW::runLua(lua, "red = util.color.hex('ff0000')");
+        TestingNumidium::runLua(lua, "red = util.color.hex('ff0000')");
         EXPECT_EQ(get<std::string>(lua, "tostring(red)"), "(1, 0, 0, 1)");
-        TestingOpenMW::runLua(lua, "green = util.color.hex('00FF00')");
+        TestingNumidium::runLua(lua, "green = util.color.hex('00FF00')");
         EXPECT_EQ(get<std::string>(lua, "tostring(green)"), "(0, 1, 0, 1)");
-        TestingOpenMW::runLua(lua, "darkRed = util.color.hex('a01112')");
+        TestingNumidium::runLua(lua, "darkRed = util.color.hex('a01112')");
         EXPECT_EQ(get<std::string>(lua, "darkRed:asHex()"), "a01112");
         EXPECT_TRUE(get<bool>(lua, "green:asRgba() == util.vector4(0, 1, 0, 1)"));
         EXPECT_TRUE(get<bool>(lua, "red:asRgb() == util.vector3(1, 0, 0)"));
-        TestingOpenMW::runLua(lua, "green = util.color.commaString('0,255,0')");
+        TestingNumidium::runLua(lua, "green = util.color.commaString('0,255,0')");
         EXPECT_EQ(get<std::string>(lua, "tostring(green)"), "(0, 1, 0, 1)");
-        TestingOpenMW::runLua(lua, "red = util.color.commaString('255, 0, 0, 255')");
+        TestingNumidium::runLua(lua, "red = util.color.commaString('255, 0, 0, 255')");
         EXPECT_EQ(get<std::string>(lua, "tostring(red)"), "(1, 0, 0, 1)");
-        TestingOpenMW::runLua(lua, "blue = util.color.commaString('0, 0, 1000, 255')");
+        TestingNumidium::runLua(lua, "blue = util.color.commaString('0, 0, 1000, 255')");
         EXPECT_EQ(get<std::string>(lua, "tostring(blue)"), "(0, 0, 1, 1)");
         EXPECT_ERROR(
-            TestingOpenMW::runLua(lua, "white = util.color.commaString('aaa')"), "Invalid comma-separated color");
+            TestingNumidium::runLua(lua, "white = util.color.commaString('aaa')"), "Invalid comma-separated color");
     }
 
     TEST_F(LuaUtilPackageTest, Transform)
     {
         lua_State* lua = mLuaState.unsafeState();
-        TestingOpenMW::runLua(lua, "T = util.transform; v = util.vector3");
-        EXPECT_ERROR(TestingOpenMW::runLua(lua, "T.identity = nil"), "attempt to index");
+        TestingNumidium::runLua(lua, "T = util.transform; v = util.vector3");
+        EXPECT_ERROR(TestingNumidium::runLua(lua, "T.identity = nil"), "attempt to index");
         EXPECT_EQ(getAsString(lua, "T.identity * v(3, 4, 5)"), "(3, 4, 5)");
         EXPECT_EQ(getAsString(lua, "T.move(1, 2, 3) * v(3, 4, 5)"), "(4, 6, 8)");
         EXPECT_EQ(getAsString(lua, "T.scale(1, -2, 3) * v(3, 4, 5)"), "(3, -8, 15)");
         EXPECT_EQ(getAsString(lua, "T.scale(v(1, 2, 3)) * v(3, 4, 5)"), "(3, 8, 15)");
-        TestingOpenMW::runLua(lua, "moveAndScale = T.move(v(1, 2, 3)) * T.scale(0.5, 1, 0.5) * T.move(10, 20, 30)");
+        TestingNumidium::runLua(lua, "moveAndScale = T.move(v(1, 2, 3)) * T.scale(0.5, 1, 0.5) * T.move(10, 20, 30)");
         EXPECT_EQ(getAsString(lua, "moveAndScale * v(0, 0, 0)"), "(6, 22, 18)");
         EXPECT_EQ(getAsString(lua, "moveAndScale * v(300, 200, 100)"), "(156, 222, 68)");
         EXPECT_EQ(getAsString(lua, "moveAndScale:apply(v(0, 0, 0))"), "(6, 22, 18)");
@@ -189,19 +189,19 @@ namespace
         EXPECT_THAT(getAsString(lua, "moveAndScale"),
             AllOf(StartsWith("TransformM{ move(6, 22, 18) scale(0.5, 1, 0.5) "), EndsWith(" }")));
         EXPECT_EQ(getAsString(lua, "T.identity"), "TransformQ{ rotation(angle=0, axis=(0, 0, 1)) }");
-        TestingOpenMW::runLua(lua, "rx = T.rotateX(-math.pi / 2)");
-        TestingOpenMW::runLua(lua, "ry = T.rotateY(-math.pi / 2)");
-        TestingOpenMW::runLua(lua, "rz = T.rotateZ(-math.pi / 2)");
+        TestingNumidium::runLua(lua, "rx = T.rotateX(-math.pi / 2)");
+        TestingNumidium::runLua(lua, "ry = T.rotateY(-math.pi / 2)");
+        TestingNumidium::runLua(lua, "rz = T.rotateZ(-math.pi / 2)");
         EXPECT_LT(get<float>(lua, "(rx * v(1, 2, 3) - v(1, -3, 2)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(ry * v(1, 2, 3) - v(3, 2, -1)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(rz * v(1, 2, 3) - v(-2, 1, 3)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(rz:apply(v(1, 2, 3)) - v(-2, 1, 3)):length()"), 1e-6);
-        TestingOpenMW::runLua(lua, "rot = T.rotate(math.pi / 2, v(-1, -1, 0)) * T.rotateZ(math.pi / 4)");
+        TestingNumidium::runLua(lua, "rot = T.rotate(math.pi / 2, v(-1, -1, 0)) * T.rotateZ(math.pi / 4)");
         EXPECT_THAT(getAsString(lua, "rot"), HasSubstr("TransformQ"));
         EXPECT_LT(get<float>(lua, "(rot * v(1, 0, 0) - v(0, 0, 1)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(rot * rot:inverse() * v(1, 0, 0) - v(1, 0, 0)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(T.rotate(math.pi / 2, v(0, 0, 0)) * v(1, 2, 3) - v(1, 2, 3)):length()"), 1e-6);
-        TestingOpenMW::runLua(lua, "rz_move_rx = rz * T.move(0, 3, 0) * rx");
+        TestingNumidium::runLua(lua, "rz_move_rx = rz * T.move(0, 3, 0) * rx");
         EXPECT_LT(get<float>(lua, "(rz_move_rx * v(1, 2, 3) - v(0, 1, 2)):length()"), 1e-6);
         EXPECT_LT(get<float>(lua, "(rz_move_rx:inverse() * v(0, 1, 2) - v(1, 2, 3)):length()"), 1e-6);
     }
@@ -210,7 +210,7 @@ namespace
     {
         lua_State* lua = mLuaState.unsafeState();
         EXPECT_EQ(get<int>(lua, "util.loadCode('local n: number = 1; n += 2; return n', {})()"), 3);
-        TestingOpenMW::runLua(lua, "v = util.vector2(1, 0):rotate(math.rad(120))");
+        TestingNumidium::runLua(lua, "v = util.vector2(1, 0):rotate(math.rad(120))");
         EXPECT_FLOAT_EQ(get<float>(lua, "v.x"), -0.5f);
         EXPECT_FLOAT_EQ(get<float>(lua, "v.y"), 0.86602539f);
         EXPECT_FLOAT_EQ(get<float>(lua, "util.normalizeAngle(math.pi * 10 + 0.1)"), 0.1f);
@@ -221,9 +221,9 @@ namespace
         EXPECT_FLOAT_EQ(get<float>(lua, "util.round(-2.1)"), -2.0f);
         EXPECT_FLOAT_EQ(get<float>(lua, "util.remap(5, 0, 10, 0, 100)"), 50.0f);
         EXPECT_FLOAT_EQ(get<float>(lua, "util.remap(-5, 0, 10, 0, 100)"), -50.0f);
-        TestingOpenMW::runLua(lua, "t = util.makeReadOnly({x = 1})");
+        TestingNumidium::runLua(lua, "t = util.makeReadOnly({x = 1})");
         EXPECT_FLOAT_EQ(get<float>(lua, "t.x"), 1);
-        EXPECT_ERROR(TestingOpenMW::runLua(lua, "t.y = 2"), "attempt to index");
+        EXPECT_ERROR(TestingNumidium::runLua(lua, "t.y = 2"), "attempt to index");
     }
 
 }

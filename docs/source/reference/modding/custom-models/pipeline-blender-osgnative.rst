@@ -1,14 +1,14 @@
-#################################
-Blender to OpenMW with OSG native
-#################################
+###########################################
+Blender to Project Numidium with OSG native
+###########################################
 
-This article explains how to export a model from Blender to OpenMW using the OSG model format. It supports only basic, static models.
+This article explains how to export a model from Blender to Project Numidium using the OSG model format. It supports only basic, static models.
 For more details on the format, refer to `this forum post <https://forum.openmw.org/viewtopic.php?f=20&t=2949&p=35514#p35514>`_.
 
 Prerequisites
 #############
 
-- OpenMW 0.38 or later
+- Project Numidium 0.38 or later
 - Blender 2.60 or later
 - OSG exporter add-on for Blender
 - A Blender model you would like to export
@@ -37,16 +37,16 @@ it will be offset from its origin in the exported file as well.
 Model's rotation
 ################
 
-- Blender's Z axis is up axis in OpenMW
-- Blender's Y axis is front axis in OpenMW
-- Blender's X axis is left-right axis in OpenMW
+- Blender's Z axis is up axis in Project Numidium
+- Blender's Y axis is front axis in Project Numidium
+- Blender's X axis is left-right axis in Project Numidium
 - Visual rotation is taken into account when exporting
 
 Model's scale
 #############
 
-Blender:OpenMW model scale is 70:1,
-which means 70 Blender units (BU) translate into 1m in OpenMW.
+Blender:Project Numidium model scale is 70:1,
+which means 70 Blender units (BU) translate into 1m in Numidium.
 Using this scale, any models you make will fit with the existing ones.
 The scale does not need to be applied,
 the exporter will always use the visual scale of the model.
@@ -64,7 +64,7 @@ Putting the model in-game
 Place the exported model in the Meshes sub-folder of a data folder recognized by the game,
 e.g. the Morrowind Data Files folder, or the local data folder.
 Place all required textures in the Textures sub-folder.
-Now start OpenMW-CS, create a new addon file
+Now start Numidium-CS, create a new addon file
 and you should see your mesh in the Assets -> Meshes table.
 Go ahead and make some object use your mesh.
 You can now preview by right clicking on the object -> Preview to see what the mesh will look like.

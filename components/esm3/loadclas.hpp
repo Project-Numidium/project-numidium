@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_CLAS_H
-#define OPENMW_ESM_CLAS_H
+#ifndef NUMIDIUM_ESM_CLAS_H
+#define NUMIDIUM_ESM_CLAS_H
 
 #include <array>
 #include <cstdint>

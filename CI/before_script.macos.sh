@@ -4,7 +4,7 @@ VERBOSE=""
 USE_CCACHE=""
 KEEP=""
 USE_WERROR=""
-DEPENDENCIES_ROOT_PATH="/tmp/openmw-deps"
+DEPENDENCIES_ROOT_PATH="/tmp/numidium-deps"
 
 source ./CI/macos/deps_versions.sh
 
@@ -34,7 +34,7 @@ Options:
 	-C
 		Use ccache.
         -d <dir>
-                This folder points to the openmw-deps (e.g. /tmp/openmw-deps).
+                This folder points to the numidium-deps (e.g. /tmp/numidium-deps).
 	-k
 		Keep the old build directory, default is to delete it.
 	-V
@@ -60,12 +60,12 @@ cd build
 declare -a CMAKE_CONF_OPTS=(
 -D CMAKE_C_COMPILER="clang"
 -D CMAKE_CXX_COMPILER="clang++"
--DOPENMW_USE_SYSTEM_YAML_CPP=OFF
+-DNUMIDIUM_USE_SYSTEM_YAML_CPP=OFF
 -D CMAKE_OSX_DEPLOYMENT_TARGET="14.8"
 )
 
 declare -a BUILD_OPTS=(
--D BUILD_OPENMW=TRUE
+-D BUILD_NUMIDIUM=TRUE
 -D BUILD_OPENCS=TRUE
 -D BUILD_ESMTOOL=TRUE
 -D BUILD_BSATOOL=TRUE

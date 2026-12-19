@@ -14,8 +14,8 @@
 
 #include <gtest/gtest.h>
 
-#ifndef OPENMW_DATA_DIR
-#error "OPENMW_DATA_DIR is not defined"
+#ifndef NUMIDIUM_DATA_DIR
+#error "NUMIDIUM_DATA_DIR is not defined"
 #endif
 
 namespace
@@ -25,12 +25,12 @@ namespace
 
     struct EsmLoaderTest : Test
     {
-        const Files::PathContainer mDataDirs{ { std::filesystem::path{ OPENMW_DATA_DIR } } };
+        const Files::PathContainer mDataDirs{ { std::filesystem::path{ NUMIDIUM_DATA_DIR } } };
         const Files::Collections mFileCollections{ mDataDirs };
-        const std::vector<std::string> mContentFiles{ { "template.omwgame" } };
+        const std::vector<std::string> mContentFiles{ { "template.ngame" } };
     };
 
-    TEST_F(EsmLoaderTest, loadEsmDataShouldSupportOmwgame)
+    TEST_F(EsmLoaderTest, loadEsmDataShouldSupportNgame)
     {
         Query query;
         query.mLoadActivators = true;
@@ -121,7 +121,7 @@ namespace
         query.mLoadGameSettings = true;
         query.mLoadLands = true;
         query.mLoadStatics = true;
-        const std::vector<std::string> contentFiles{ { "script.omwscripts" } };
+        const std::vector<std::string> contentFiles{ { "script.nscripts" } };
         ESM::ReadersCache readers;
         ToUTF8::Utf8Encoder* const encoder = nullptr;
         const EsmData esmData = loadEsmData(query, contentFiles, mFileCollections, readers, encoder);

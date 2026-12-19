@@ -16,7 +16,7 @@ but the settings will be overwritten if a window is moved.
 	To scale the windows, making the widgets proportionally larger, 
 	see the scaling factor setting in the GUI section instead.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stats window x
    :type: float32
    :range: [0, 1]
@@ -27,7 +27,7 @@ but the settings will be overwritten if a window is moved.
    Displays level, race, class, skills, and stats.
    Activated by clicking any of the three bars in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stats window y
    :type: float32
    :range: [0, 1]
@@ -38,7 +38,7 @@ but the settings will be overwritten if a window is moved.
    Displays level, race, class, skills, and stats.
    Activated by clicking any of the three bars in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stats window w
    :type: float32
    :range: [0, 1]
@@ -49,7 +49,7 @@ but the settings will be overwritten if a window is moved.
    Displays level, race, class, skills, and stats.
    Activated by clicking any of the three bars in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stats window h
    :type: float32
    :range: [0, 1]
@@ -60,7 +60,7 @@ but the settings will be overwritten if a window is moved.
    Displays level, race, class, skills, and stats.
    Activated by clicking any of the three bars in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stats window pin
    :type: boolean
    :range: true, false
@@ -70,7 +70,7 @@ but the settings will be overwritten if a window is moved.
    Whether the stats window is pinned.
    Activated by clicking any of the three bars in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: spells window x
    :type: float32
    :range: [0, 1]
@@ -81,7 +81,7 @@ but the settings will be overwritten if a window is moved.
    Displays powers, spells, and magical items.
    Activated by clicking the spells widget (third from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: spells window y
    :type: float32
    :range: [0, 1]
@@ -92,7 +92,7 @@ but the settings will be overwritten if a window is moved.
    Displays powers, spells, and magical items.
    Activated by clicking the spells widget (third from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: spells window w
    :type: float32
    :range: [0, 1]
@@ -103,7 +103,7 @@ but the settings will be overwritten if a window is moved.
    Displays powers, spells, and magical items.
    Activated by clicking the spells widget (third from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: spells window h
    :type: float32
    :range: [0, 1]
@@ -114,7 +114,7 @@ but the settings will be overwritten if a window is moved.
    Displays powers, spells, and magical items.
    Activated by clicking the spells widget (third from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: spells window pin
    :type: boolean
    :range: true, false
@@ -124,7 +124,7 @@ but the settings will be overwritten if a window is moved.
    Whether the spells window is pinned.
    Activated by clicking the spells widget (third from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: map window x
    :type: float32
    :range: [0, 1]
@@ -135,7 +135,7 @@ but the settings will be overwritten if a window is moved.
    Displays local and world map.
    Activated by clicking the map widget in the lower right HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: map window y
    :type: float32
    :range: [0, 1]
@@ -146,7 +146,7 @@ but the settings will be overwritten if a window is moved.
    Displays local and world map.
    Activated by clicking the map widget in the lower right HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: map window w
    :type: float32
    :range: [0, 1]
@@ -157,7 +157,7 @@ but the settings will be overwritten if a window is moved.
    Displays local and world map.
    Activated by clicking the map widget in the lower right HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: map window h
    :type: float32
    :range: [0, 1]
@@ -168,7 +168,7 @@ but the settings will be overwritten if a window is moved.
    Displays local and world map.
    Activated by clicking the map widget in the lower right HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: map window pin
    :type: boolean
    :range: true, false
@@ -178,7 +178,7 @@ but the settings will be overwritten if a window is moved.
    Whether the map window is pinned.
    Activated by clicking the map widget in the lower right HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory window x
    :type: float32
    :range: [0, 1]
@@ -189,7 +189,7 @@ but the settings will be overwritten if a window is moved.
    Displays paper doll and possessions.
    Activated by clicking the inventory widget (second from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory window y
    :type: float32
    :range: [0, 1]
@@ -200,7 +200,7 @@ but the settings will be overwritten if a window is moved.
    Displays paper doll and possessions.
    Activated by clicking the inventory widget (second from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory window w
    :type: float32
    :range: [0, 1]
@@ -211,7 +211,7 @@ but the settings will be overwritten if a window is moved.
    Displays paper doll and possessions.
    Activated by clicking the inventory widget (second from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory window h
    :type: float32
    :range: [0, 1]
@@ -222,7 +222,7 @@ but the settings will be overwritten if a window is moved.
    Displays paper doll and possessions.
    Activated by clicking the inventory widget (second from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory window pin
    :type: boolean
    :range: true, false
@@ -233,7 +233,7 @@ but the settings will be overwritten if a window is moved.
    Displays paper doll and possessions.
    Activated by clicking the inventory widget (second from left) in the lower left HUD corner.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory container window x
    :type: float32
    :range: [0, 1]
@@ -244,7 +244,7 @@ but the settings will be overwritten if a window is moved.
    Displays player inventory when searching a container.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory container window y
    :type: float32
    :range: [0, 1]
@@ -255,7 +255,7 @@ but the settings will be overwritten if a window is moved.
    Displays player inventory when searching a container.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory container window w
    :type: float32
    :range: [0, 1]
@@ -266,7 +266,7 @@ but the settings will be overwritten if a window is moved.
    Displays player inventory when searching a container.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory container window h
    :type: float32
    :range: [0, 1]
@@ -277,7 +277,7 @@ but the settings will be overwritten if a window is moved.
    Displays player inventory when searching a container.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory barter window x
    :type: float32
    :range: [0, 1]
@@ -288,7 +288,7 @@ but the settings will be overwritten if a window is moved.
    Displays character goods while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory barter window y
    :type: float32
    :range: [0, 1]
@@ -299,7 +299,7 @@ but the settings will be overwritten if a window is moved.
    Displays character goods while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory barter window w
    :type: float32
    :range: [0, 1]
@@ -310,7 +310,7 @@ but the settings will be overwritten if a window is moved.
    Displays character goods while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory barter window h
    :type: float32
    :range: [0, 1]
@@ -321,7 +321,7 @@ but the settings will be overwritten if a window is moved.
    Displays character goods while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory companion window x
    :type: float32
    :range: [0, 1]
@@ -330,9 +330,9 @@ but the settings will be overwritten if a window is moved.
 
    X coordinate of the inventory companion window.
    Displays companion inventory while interacting.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory companion window y
    :type: float32
    :range: [0, 1]
@@ -341,9 +341,9 @@ but the settings will be overwritten if a window is moved.
 
    Y coordinate of the inventory companion window.
    Displays companion inventory while interacting.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory companion window w
    :type: float32
    :range: [0, 1]
@@ -352,9 +352,9 @@ but the settings will be overwritten if a window is moved.
 
    Width of the inventory companion window.
    Displays companion inventory while interacting.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: inventory companion window h
    :type: float32
    :range: [0, 1]
@@ -363,9 +363,9 @@ but the settings will be overwritten if a window is moved.
 
    Height of the inventory companion window.
    Displays companion inventory while interacting.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: container window x
    :type: float32
    :range: [0, 1]
@@ -376,7 +376,7 @@ but the settings will be overwritten if a window is moved.
    Shows contents of containers.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: container window y
    :type: float32
    :range: [0, 1]
@@ -387,7 +387,7 @@ but the settings will be overwritten if a window is moved.
    Shows contents of containers.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: container window w
    :type: float32
    :range: [0, 1]
@@ -398,7 +398,7 @@ but the settings will be overwritten if a window is moved.
    Shows contents of containers.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: container window h
    :type: float32
    :range: [0, 1]
@@ -409,7 +409,7 @@ but the settings will be overwritten if a window is moved.
    Shows contents of containers.
    Activated by clicking a container, dead body, or during pickpocketing.
 
-.. omw-setting::
+.. numidium-setting::
    :title: barter window x
    :type: float32
    :range: [0, 1]
@@ -420,7 +420,7 @@ but the settings will be overwritten if a window is moved.
    Displays goods owned by shopkeeper while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: barter window y
    :type: float32
    :range: [0, 1]
@@ -431,7 +431,7 @@ but the settings will be overwritten if a window is moved.
    Displays goods owned by shopkeeper while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: barter window w
    :type: float32
    :range: [0, 1]
@@ -442,7 +442,7 @@ but the settings will be overwritten if a window is moved.
    Displays goods owned by shopkeeper while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: barter window h
    :type: float32
    :range: [0, 1]
@@ -453,7 +453,7 @@ but the settings will be overwritten if a window is moved.
    Displays goods owned by shopkeeper while bartering.
    Activated by clicking Barter in NPC dialog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: companion window x
    :type: float32
    :range: [0, 1]
@@ -462,9 +462,9 @@ but the settings will be overwritten if a window is moved.
 
    X coordinate of the companion window.
    Displays NPC's inventory while interacting with companion.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: companion window y
    :type: float32
    :range: [0, 1]
@@ -473,9 +473,9 @@ but the settings will be overwritten if a window is moved.
 
    Y coordinate of the companion window.
    Displays NPC's inventory while interacting with companion.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: companion window w
    :type: float32
    :range: [0, 1]
@@ -484,9 +484,9 @@ but the settings will be overwritten if a window is moved.
 
    Width of the companion window.
    Displays NPC's inventory while interacting with companion.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: companion window h
    :type: float32
    :range: [0, 1]
@@ -495,9 +495,9 @@ but the settings will be overwritten if a window is moved.
 
    Height of the companion window.
    Displays NPC's inventory while interacting with companion.
-   Added in Tribunal expansion, available in OpenMW.
+   Added in Tribunal expansion, available in Numidium.
 
-.. omw-setting::
+.. numidium-setting::
    :title: dialogue window x
    :type: float32
    :range: [0, 1]
@@ -508,7 +508,7 @@ but the settings will be overwritten if a window is moved.
    Used for talking with NPCs.
    Activated by clicking an NPC.
 
-.. omw-setting::
+.. numidium-setting::
    :title: dialogue window y
    :type: float32
    :range: [0, 1]
@@ -519,7 +519,7 @@ but the settings will be overwritten if a window is moved.
    Used for talking with NPCs.
    Activated by clicking an NPC.
 
-.. omw-setting::
+.. numidium-setting::
    :title: dialogue window w
    :type: float32
    :range: [0, 1]
@@ -530,7 +530,7 @@ but the settings will be overwritten if a window is moved.
    Used for talking with NPCs.
    Activated by clicking an NPC.
 
-.. omw-setting::
+.. numidium-setting::
    :title: dialogue window h
    :type: float32
    :range: [0, 1]
@@ -541,7 +541,7 @@ but the settings will be overwritten if a window is moved.
    Used for talking with NPCs.
    Activated by clicking an NPC.
 
-.. omw-setting::
+.. numidium-setting::
    :title: alchemy window x
    :type: float32
    :range: [0, 1]
@@ -552,7 +552,7 @@ but the settings will be overwritten if a window is moved.
    Used for crafting potions.
    Activated by dragging an alchemy tool onto the rag doll.
 
-.. omw-setting::
+.. numidium-setting::
    :title: alchemy window y
    :type: float32
    :range: [0, 1]
@@ -562,7 +562,7 @@ but the settings will be overwritten if a window is moved.
    Used for crafting potions.
    Activated by dragging an alchemy tool onto the rag doll.
 
-.. omw-setting::
+.. numidium-setting::
    :title: alchemy window w
    :type: float32
    :range: [0, 1]
@@ -572,7 +572,7 @@ but the settings will be overwritten if a window is moved.
    Used for crafting potions.
    Activated by dragging an alchemy tool onto the rag doll.
 
-.. omw-setting::
+.. numidium-setting::
    :title: alchemy window h
    :type: float32
    :range: [0, 1]

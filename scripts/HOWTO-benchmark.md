@@ -1,15 +1,15 @@
-OpenMW ships with its own benchmarking tool. This document describes how to collect performance data and vizualise it.
+Project Numidium ships with its own benchmarking tool. This document describes how to collect performance data and vizualise it.
 
 Collecting data
 ===============
 
 The data collected is the same as displayed by repeatedly pressing F3 and/or F4 while in the game (correspondance is shown below).
-We can select what should be collected by setting the `OPENMW_OSG_STATS_LIST` environment variables to a semi-colon separated list of metrics to collect. There can be any combination and order doesn't matter. Note that data collection can **significantly reduce** performance
+We can select what should be collected by setting the `NUMIDIUM_OSG_STATS_LIST` environment variables to a semi-colon separated list of metrics to collect. There can be any combination and order doesn't matter. Note that data collection can **significantly reduce** performance
 
 | Metric to collect | Equivalent in-game profiler                                       |
 |-------------------|-------------------------------------------------------------------|
 | `frame_rate`      | Frame rate                                                        |
-| `engine`          | OpenMW specifics metric (white bars)                              |
+| `engine`          | Project Numidium specifics metric (white bars)                              |
 | `event`           | Event traversal bar                                               |
 | `update`          | Update traversal bar                                              |
 | `rendering`       | Draw bar                                                          |
@@ -19,21 +19,21 @@ We can select what should be collected by setting the `OPENMW_OSG_STATS_LIST` en
 | `viewerobjects`   | Table shown when pressing F3 4 times                              |
 | `resource`        | Table shown when pressing F4                                      |
 
-It is necessary to write the collected metrics to a file which needs to be defined by the `OPENMW_OSG_STATS_FILE` environment variable.
+It is necessary to write the collected metrics to a file which needs to be defined by the `NUMIDIUM_OSG_STATS_FILE` environment variable.
 
 Example
 -------
 
 Posix shell
 ```sh
-OPENMW_OSG_STATS_FILE=/tmp/stats OPENMW_OSG_STATS_LIST="resource;engine" /usr/local/bin/openmw
+NUMIDIUM_OSG_STATS_FILE=/tmp/stats NUMIDIUM_OSG_STATS_LIST="resource;engine" /usr/local/bin/numidium
 ```
 
 Windows PowerShell
 ```powershell
-$env:OPENMW_OSG_STATS_FILE="c:\stats"
-$env:OPENMW_OSG_STATS_LIST="resource;engine"
-openmw
+$env:NUMIDIUM_OSG_STATS_FILE="c:\stats"
+$env:NUMIDIUM_OSG_STATS_LIST="resource;engine"
+numidium
 ```
 
 

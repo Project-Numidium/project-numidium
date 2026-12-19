@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_CRASHCATCHER_WINDOWSCRASHCATCHER_HPP
-#define OPENMW_COMPONENTS_CRASHCATCHER_WINDOWSCRASHCATCHER_HPP
+#ifndef NUMIDIUM_COMPONENTS_CRASHCATCHER_WINDOWSCRASHCATCHER_HPP
+#define NUMIDIUM_COMPONENTS_CRASHCATCHER_WINDOWSCRASHCATCHER_HPP
 
 #include <filesystem>
 
@@ -19,7 +19,7 @@ namespace Crash
     // To detect unexpected shutdowns of the application which are not handled by the
     // crash handler, the monitor periodically checks the exit code of the parent
     // process and exits if it does not return STILL_ACTIVE. You can test this by closing
-    // the main openmw process in task manager.
+    // the main numidium process in task manager.
 
     static constexpr const int CrashCatcherTimeout = 2500;
     static constexpr const int CrashCatcherThawTimeout = 250;

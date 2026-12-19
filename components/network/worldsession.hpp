@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_WORLDSESSION_H
-#define OPENMW_NETWORK_WORLDSESSION_H
+#ifndef NUMIDIUM_NETWORK_WORLDSESSION_H
+#define NUMIDIUM_NETWORK_WORLDSESSION_H
 
 #include "activationprotocol.hpp"
 #include "door.hpp"

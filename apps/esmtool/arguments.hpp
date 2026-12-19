@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESMTOOL_ARGUMENTS_H
-#define OPENMW_ESMTOOL_ARGUMENTS_H
+#ifndef NUMIDIUM_ESMTOOL_ARGUMENTS_H
+#define NUMIDIUM_ESMTOOL_ARGUMENTS_H
 
 #include <filesystem>
 #include <optional>

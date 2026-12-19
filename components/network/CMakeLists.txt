@@ -1,4 +1,4 @@
-add_library(openmw-network STATIC
+add_library(numidium-network STATIC
     activationprotocol.hpp
     addresses.cpp
     actor.hpp
@@ -42,7 +42,7 @@ add_library(openmw-network STATIC
     worldstore.cpp
     worldstore.hpp
 )
-target_link_libraries(openmw-network PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${OPENMW_NETWORK_BACKEND})
+target_link_libraries(numidium-network PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${NUMIDIUM_NETWORK_BACKEND})
 if(WIN32)
-    target_link_libraries(openmw-network PRIVATE iphlpapi ws2_32)
+    target_link_libraries(numidium-network PRIVATE iphlpapi ws2_32)
 endif()

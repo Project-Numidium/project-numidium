@@ -1,6 +1,6 @@
 local testing = require('testing_util')
-local core = require('openmw.core')
-local util = require('openmw.util')
+local core = require('numidium.core')
+local util = require('numidium.util')
 
 testing.registerGlobalTest('[regions] Should expose Bitter Coast', function()
     local record = core.regions.records['bitter coast region']

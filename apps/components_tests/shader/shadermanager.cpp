@@ -16,7 +16,7 @@ namespace
         ShaderManager mManager;
         ShaderManager::DefineMap mDefines;
 
-        ShaderManagerTest() { mManager.setShaderPath(TestingOpenMW::outputDir()); }
+        ShaderManagerTest() { mManager.setShaderPath(TestingNumidium::outputDir()); }
 
         template <class F>
         void withShaderFile(const std::string& content, F&& f)
@@ -30,7 +30,7 @@ namespace
             auto subdir = std::filesystem::path("lib")
                 / std::filesystem::path(
                     std::string(UnitTest::GetInstance()->current_test_info()->name()) + suffix + ".vert");
-            auto path = TestingOpenMW::outputFilePathWithSubDir(subdir);
+            auto path = TestingNumidium::outputFilePathWithSubDir(subdir);
             {
                 std::ofstream stream(path);
                 stream << content;

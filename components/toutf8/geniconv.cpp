@@ -88,7 +88,7 @@ int write_table(const std::string& charset, const std::string& tableName)
 int main()
 {
     // Write header guard
-    std::cout << "#ifndef OPENMW_COMPONENTS_TOUTF8_TABLESGEN_HPP\n#define OPENMW_COMPONENTS_TOUTF8_TABLESGEN_HPP\n\n";
+    std::cout << "#ifndef NUMIDIUM_COMPONENTS_TOUTF8_TABLESGEN_HPP\n#define NUMIDIUM_COMPONENTS_TOUTF8_TABLESGEN_HPP\n\n";
 
     // Write namespace
     std::cout << "namespace ToUTF8\n{\n\n";

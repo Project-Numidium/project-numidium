@@ -1,7 +1,7 @@
 Stereo Settings
 ###############
 
-.. omw-setting::
+.. numidium-setting::
    :title: stereo enabled
    :type: boolean
    :range: true, false
@@ -9,15 +9,15 @@ Stereo Settings
 
    Enable/disable stereo view. This setting is ignored in VR.
 
-.. omw-setting::
+.. numidium-setting::
    :title: multiview
    :type: boolean
    :range: true, false
    :default: false
 
-   If enabled, OpenMW will use the :code:`GL_OVR_MultiView` and :code:`GL_OVR_MultiView2` extensions where possible.
+   If enabled, Project Numidium will use the :code:`GL_OVR_MultiView` and :code:`GL_OVR_MultiView2` extensions where possible.
 
-.. omw-setting::
+.. numidium-setting::
    :title: shared shadow maps
    :type: boolean
    :range: true, false
@@ -26,15 +26,15 @@ Stereo Settings
    Use one set of shadow maps for both eyes.
    Will likely be significantly faster than the brute-force approach of rendering a separate copy for each eye with no or imperceptible quality loss.
 
-.. omw-setting::
+.. numidium-setting::
    :title: allow display lists for multiview
    :type: boolean
    :range: true, false
    :default: true
 
-   If false, OpenMW-VR will disable display lists when using multiview. Necessary on some buggy drivers, but may incur a slight performance penalty.
+   If false, Numidium-VR will disable display lists when using multiview. Necessary on some buggy drivers, but may incur a slight performance penalty.
 
-.. omw-setting::
+.. numidium-setting::
    :title: use custom view
    :type: boolean
    :range: true, false
@@ -46,7 +46,7 @@ Stereo Settings
    .. note::
       This option is ignored in VR, and exists primarily for debugging purposes
 
-.. omw-setting::
+.. numidium-setting::
    :title: use custom eye resolution
    :type: boolean
    :range: true, false

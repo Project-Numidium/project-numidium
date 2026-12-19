@@ -241,12 +241,12 @@ namespace ICS
 				loadJoystickButtonBinders(xmlControl);
 
 				/* ----------------------------------------------------------------------------------------
-				 * OPENMW CODE STARTS HERE
+				 * NUMIDIUM CODE STARTS HERE
 				 * Mouse Wheel support added by Michael Stopa (Stomy) */
 
 				loadMouseWheelBinders(xmlControl);
 
-				/* OPENMW CODE ENDS HERE
+				/* NUMIDIUM CODE ENDS HERE
 				 * ------------------------------------------------------------------------------------- */
 
 				// Attach controls to channels
@@ -340,12 +340,12 @@ namespace ICS
 		mControlsJoystickButtonBinderMap.clear();
 
 		/* ----------------------------------------------------------------------------------------
-		 * OPENMW CODE STARTS HERE
+		 * NUMIDIUM CODE STARTS HERE
 		 * Mouse Wheel support added by Michael Stopa (Stomy) */
 
 		mControlsMouseWheelBinderMap.clear();
 
-		/* OPENMW CODE ENDS HERE
+		/* NUMIDIUM CODE ENDS HERE
 		 * ------------------------------------------------------------------------------------- */
 
 		ICS_LOG(" - InputControlSystem deleted - ");
@@ -528,7 +528,7 @@ namespace ICS
 			}
 
 			/* ----------------------------------------------------------------------------------------
-			 * OPENMW CODE STARTS HERE
+			 * NUMIDIUM CODE STARTS HERE
 			 * Mouse Wheel support added by Stomy */
 
 			if(getMouseWheelBinding(*o, Control::INCREASE) != MouseWheelClick::UNASSIGNED)
@@ -585,7 +585,7 @@ namespace ICS
 					control.InsertEndChild(binder);
 			}
 
-			/* OPENMW CODE ENDS HERE
+			/* NUMIDIUM CODE ENDS HERE
 			 * ------------------------------------------------------------------------------------- */
 
 			if(getMouseButtonBinding(*o, Control/*::ControlChangingDirection*/::INCREASE)

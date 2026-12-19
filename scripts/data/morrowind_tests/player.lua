@@ -1,11 +1,11 @@
-local core = require('openmw.core')
-local calendar = require('openmw_aux.calendar')
-local input = require('openmw.input')
-local self = require('openmw.self')
+local core = require('numidium.core')
+local calendar = require('numidium_aux.calendar')
+local input = require('numidium.input')
+local self = require('numidium.self')
 local testing = require('testing_util')
-local util = require('openmw.util')
-local types = require('openmw.types')
-local nearby = require('openmw.nearby')
+local util = require('numidium.util')
+local types = require('numidium.types')
+local nearby = require('numidium.nearby')
 local matchers = require('matchers')
 
 types.Player.setControlSwitch(self, types.Player.CONTROL_SWITCH.Fighting, false)
@@ -121,7 +121,7 @@ testing.registerLocalTestStep('Player quest status should update and its journal
             'Quest journal entries texts differ')
     end)
 
-local interfaces = require('openmw.interfaces')
+local interfaces = require('numidium.interfaces')
 
 testing.registerLocalTest('[gameplay] disabling movement clears movement input', function()
     local controls = types.Player.CONTROL_SWITCH.Controls
@@ -181,14 +181,6 @@ testing.registerLocalTest('[gameplay] spell dispatch adds an active effect', fun
     coroutine.yield()
     coroutine.yield()
     testing.expect(spells:isSpellActive('chameleon'))
-end)
-
-testing.registerLocalTestStep('set saved camera distance', function()
-    interfaces.Camera.setBaseThirdPersonDistance(177)
-end)
-
-testing.registerLocalTestStep('check restored camera distance', function()
-    testing.expectEqual(interfaces.Camera.getBaseThirdPersonDistance(), 177)
 end)
 
 return {

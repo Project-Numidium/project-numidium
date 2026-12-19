@@ -24,8 +24,8 @@
   trial & error.  See http://en.uesp.net/wiki for details.
 
 */
-#ifndef OPENMW_COMPONENTS_ESM4_MAGICEFFECTID_H
-#define OPENMW_COMPONENTS_ESM4_MAGICEFFECTID_H
+#ifndef NUMIDIUM_COMPONENTS_ESM4_MAGICEFFECTID_H
+#define NUMIDIUM_COMPONENTS_ESM4_MAGICEFFECTID_H
 
 #include "components/esm/fourcc.hpp"
 
@@ -176,4 +176,4 @@ namespace ESM4
     };
 }
 
-#endif // OPENMW_COMPONENTS_ESM4_MAGICEFFECTID_H
+#endif // NUMIDIUM_COMPONENTS_ESM4_MAGICEFFECTID_H

@@ -6,7 +6,7 @@ Overview
 Language and sandboxing
 =======================
 
-OpenMW supports scripts written in Lua 5.1 with some extensions (see below) from Lua 5.2 and Lua 5.3.
+Project Numidium supports scripts written in Lua 5.1 with some extensions (see below) from Lua 5.2 and Lua 5.3.
 There are no plans to switch to any newer version of the language, because newer versions are not supported by LuaJIT.
 
 .. note::
@@ -68,7 +68,7 @@ Cell
     An area of the game world. A position in the world is a link to a cell and X, Y, Z coordinates in the cell. At a specific moment in time each cell can be active or inactive. Inactive cells don't perform physics updates.
 
 Global scripts
-    Lua scripts that are not attached to any game object and are always active. Global scripts can not be started or stopped during a game session. Lists of global scripts are defined by `omwscripts` files, which should be :ref:`registered <Lua scripting>` in `openmw.cfg`.
+    Lua scripts that are not attached to any game object and are always active. Global scripts can not be started or stopped during a game session. Lists of global scripts are defined by `nscripts` files, which should be :ref:`registered <Lua scripting>` in `numidium.cfg`.
 
 Menu scripts
     Lua scripts that are ran regardless of a game being loaded. They can be used to add features to the main menu and manage save files.
@@ -99,7 +99,7 @@ Let's write a simple example of a `Player script`:
 
     -- Save to my_lua_mod/scripts/example/player.lua
 
-    local ui = require('openmw.ui')
+    local ui = require('numidium.ui')
 
     return {
         engineHandlers = {
@@ -112,26 +112,26 @@ Let's write a simple example of a `Player script`:
     }
 
 The script will be used only if it is specified in one of content files.
-OpenMW Lua is an inclusive OpenMW feature, so it can not be controlled by ESP/ESM.
+Project Numidium Lua is an inclusive Project Numidium feature, so it can not be controlled by ESP/ESM.
 The options are:
 
 
-1. Create text file "my_lua_mod.omwscripts" with the following line:
+1. Create text file "my_lua_mod.nscripts" with the following line:
 ::
 
     PLAYER: scripts/example/player.lua
 
-2. (not implemented yet) Add the script in OpenMW CS on "Lua scripts" view and save as "my_lua_mod.omwaddon".
+2. (not implemented yet) Add the script in Project Numidium CS on "Lua scripts" view and save as "my_lua_mod.naddon".
 
 
-Enable it in ``openmw.cfg`` the same way as any other mod:
+Enable it in ``numidium.cfg`` the same way as any other mod:
 
-.. code-block:: openmwcfg
-    :caption: openmw.cfg
+.. code-block:: numidiumcfg
+    :caption: numidium.cfg
 
     data=path/to/my_lua_mod
-    # or content=my_lua_mod.omwaddon
-    content=my_lua_mod.omwscripts
+    # or content=my_lua_mod.naddon
+    content=my_lua_mod.nscripts
 
 Now every time the player presses "X" on a keyboard, a message is shown.
 
@@ -145,11 +145,11 @@ Technically scripts can be placed anywhere in the virtual file system, but we re
 - ``scripts/<AuthorName>/<ModName>/<ScriptName>.lua``: if "ModName" is short and can potentially collide with other mods.
 - ``scripts/<ModName>.lua``: if it is a simple mod that consists of a single script, the script can be placed in ``scripts/`` without subdirs.
 
-``scripts/omw/`` is reserved for built-in scripts, don't use it in mods. Overriding built-in scripts is not recommended, prefer to adjust their behaviour via :ref:`Interfaces of built-in scripts` instead.
+``scripts/numidium/`` is reserved for built-in scripts, don't use it in mods. Overriding built-in scripts is not recommended, prefer to adjust their behaviour via :ref:`Interfaces of built-in scripts` instead.
 
 See also naming policy of :ref:`Localisation Files`.
 
-Format of ``.omwscripts``
+Format of ``.nscripts``
 =========================
 
 ::
@@ -205,9 +205,9 @@ Several flags (except ``GLOBAL``) can be used with a single script. Use space or
 Hot reloading
 =============
 
-It is possible to modify a script without restarting OpenMW. To apply changes, open the in-game console and run the command: ``reloadlua``.
+It is possible to modify a script without restarting Numidium. To apply changes, open the in-game console and run the command: ``reloadlua``.
 This will restart all Lua scripts using the `onSave and onLoad`_ handlers the same way as if the game was saved or loaded.
-It reloads all ``.omwscripts`` files and ``.lua`` files that are not packed to any archives. ``.omwaddon`` files and scripts packed to BSA can not be changed without restarting the game.
+It reloads all ``.nscripts`` files and ``.lua`` files that are not packed to any archives. ``.naddon`` files and scripts packed to BSA can not be changed without restarting the game.
 Load scripts will not run again until the game is restarted.
 
 Lua console
@@ -232,7 +232,7 @@ Here is an example of a basic script structure:
 
 .. code-block:: Lua
 
-    local util = require('openmw.util')
+    local util = require('numidium.util')
 
     local function onUpdate(dt)
         ...
@@ -294,7 +294,7 @@ Engine handlers
 
 An engine handler is a function defined by a script, that can be called by the engine. I.e. it is an engine-to-script interaction.
 Not visible to other scripts. If several scripts register an engine handler with the same name,
-the engine calls all of them according to the load order (i.e. the order of ``content=`` entries in ``openmw.cfg``) and the order of scripts in ``omwaddon/omwscripts``.
+the engine calls all of them according to the load order (i.e. the order of ``content=`` entries in ``numidium.cfg``) and the order of scripts in ``naddon/nscripts``.
 
 Some engine handlers are allowed only for global, or only for local/player scripts. Some are universal.
 See :ref:`Engine handlers reference`.
@@ -311,7 +311,7 @@ The saved state must be :ref:`serializable <Serializable data>`.
 Note that `onLoad` means loading a script rather than loading a game.
 If a script did not exist when a game was saved then `onLoad` will not be called, but `onInit` will.
 
-`onSave` and `onLoad` can be called even for objects in inactive state, so it shouldn't use `openmw.nearby`.
+`onSave` and `onLoad` can be called even for objects in inactive state, so it shouldn't use `numidium.nearby`.
 
 An example:
 
@@ -359,7 +359,7 @@ An example:
 Serializable data
 -----------------
 
-`Serializable` value means that OpenMW is able to convert it to a sequence of bytes and then (probably on a different computer and with different OpenMW version) restore it back to the same form.
+`Serializable` value means that Project Numidium is able to convert it to a sequence of bytes and then (probably on a different computer and with different Project Numidium version) restore it back to the same form.
 
 Serializable value is one of:
 
@@ -367,7 +367,7 @@ Serializable value is one of:
 - a number
 - a string
 - a game object
-- a value of a type, defined by :ref:`openmw.util <Package openmw.util>`
+- a value of a type, defined by :ref:`numidium.util <Package numidium.util>`
 - a table whith serializable keys and values
 
 Serializable data can not contain:
@@ -391,8 +391,8 @@ Player scripts are local scripts that are attached to a player.
 Auxiliary packages
 ------------------
 
-``openmw_aux.*`` are built-in libraries that are themselves implemented in Lua. They can not do anything that is not possible with the basic API, they only make it more convenient.
-Sources can be found in ``resources/vfs/openmw_aux``. In theory mods can override them, but it is not recommended.
+``numidium_aux.*`` are built-in libraries that are themselves implemented in Lua. They can not do anything that is not possible with the basic API, they only make it more convenient.
+Sources can be found in ``resources/vfs/numidium_aux``. In theory mods can override them, but it is not recommended.
 
 .. include:: tables/aux_packages.rst
 
@@ -400,7 +400,7 @@ They can be loaded with ``require`` the same as API packages. For example:
 
 .. code-block:: Lua
 
-    local time = require('openmw_aux.time')
+    local time = require('numidium_aux.time')
     time.runRepeatedly(doSomething, 15 * time.second)  -- run `doSomething()` every 15 seconds
 
 
@@ -437,7 +437,7 @@ Overriding the interface and adding a debug output:
             baseInterface.doSomething(x, y)  -- calls the original `doSomething`
 
             -- WRONG! Would lead to an infinite recursion.
-            -- local interfaces = require('openmw.interfaces')
+            -- local interfaces = require('numidium.interfaces')
             -- interfaces.SomeUtils.doSomething(x, y)
         end,
     }
@@ -458,7 +458,7 @@ Using the interface:
 
 .. code-block:: Lua
 
-    local interfaces = require('openmw.interfaces')
+    local interfaces = require('numidium.interfaces')
 
     local function onUpdate()
         interfaces.SomeUtils.doSomething(2, 3)
@@ -466,7 +466,7 @@ Using the interface:
 
     return { engineHandlers = {onUpdate = onUpdate} }
 
-The order in which the scripts are started is important. So if one mod should override an interface provided by another mod, make sure that load order (i.e. the sequence of `content=*.omwscripts` in `openmw.cfg`) is correct.
+The order in which the scripts are started is important. So if one mod should override an interface provided by another mod, make sure that load order (i.e. the sequence of `content=*.nscripts` in `numidium.cfg`) is correct.
 
 Interfaces of built-in scripts
 ------------------------------
@@ -485,9 +485,9 @@ This is another kind of script-to-script interactions. The differences:
 
 There are a few methods for sending events:
 
-- `core.sendGlobalEvent <openmw_core.html##(sendGlobalEvent)>`_ to send events to global scripts
-- `GameObject:sendEvent <openmw_core.html##(GameObject).sendEvent>`_ to send events to local scripts attached to a game object
-- `types.Player.sendMenuEvent <openmw_types.html##(Player).sendMenuEvent>`_ to send events to menu scripts of the given player
+- `core.sendGlobalEvent <numidium_core.html##(sendGlobalEvent)>`_ to send events to global scripts
+- `GameObject:sendEvent <numidium_core.html##(GameObject).sendEvent>`_ to send events to local scripts attached to a game object
+- `types.Player.sendMenuEvent <numidium_types.html##(Player).sendMenuEvent>`_ to send events to menu scripts of the given player
 
 Events are the main way of interacting between local and global scripts.
 They are not recommended for interactions between two global scripts, because in this case interfaces are more convenient.
@@ -503,8 +503,8 @@ At some moment it will send the 'DamagedByDarkPower' event to all nearby actors:
 
 .. code-block:: Lua
 
-    local self = require('openmw.self')
-    local nearby = require('openmw.nearby')
+    local self = require('numidium.self')
+    local nearby = require('numidium.nearby')
 
     local function onActivated()
         for i, actor in ipairs(nearby.actors) do
@@ -554,7 +554,7 @@ See :ref:`the list of events <Events>` that are used by built-in scripts.
 Timers
 ======
 
-Timers are in the :ref:`openmw.async <Package openmw.async>` package.
+Timers are in the :ref:`numidium.async <Package numidium.async>` package.
 They can be set either in simulation time or in game time.
 
 - `Simulation time`: the number of seconds in the game world (i.e. seconds when the game is not paused), passed from starting a new game.
@@ -579,7 +579,7 @@ An example:
 
 .. code-block:: Lua
 
-    local async = require('openmw.async')
+    local async = require('numidium.async')
 
     local teleportWithDelayCallback = async:registerTimerCallback('teleport',
     function(data)
@@ -605,8 +605,8 @@ An example:
 
 .. code-block:: Lua
 
-    local async = require('openmw.async')
-    local ui = require('openmw.ui')
+    local async = require('numidium.async')
+    local ui = require('numidium.ui')
 
     return {
         engineHandlers = {
@@ -626,8 +626,8 @@ Also in `Auxiliary packages`_ is the helper function ``runRepeatedly``, it is im
 
 .. code-block:: Lua
 
-    local core = require('openmw.core')
-    local time = require('openmw_aux.time')
+    local core = require('numidium.core')
+    local time = require('numidium_aux.time')
 
     -- call `doSomething()` at the end of every game day.
     -- the second argument (`time.day`) is the interval.
@@ -642,26 +642,26 @@ Also in `Auxiliary packages`_ is the helper function ``runRepeatedly``, it is im
 Using IDE for Lua scripting
 ===========================
 
-Find the directory ``resources/lua_api`` in your installation of OpenMW.
-It describes OpenMW LuaAPI in
+Find the directory ``resources/lua_api`` in your installation of Numidium.
+It describes Project Numidium LuaAPI in
 `LDT Documentation Language <https://wiki.eclipse.org/LDT/User_Area/Documentation_Language>`__.
 It is the source from which the :ref:`API reference <API Reference>` is generated.
 
 If you write scripts using `Lua Development Tools <https://www.eclipse.org/ldt/>`__ (eclipse-based IDE),
-you can import these files to get code autocompletion and integrated OpenMW API reference. Here are the steps:
+you can import these files to get code autocompletion and integrated Project Numidium API reference. Here are the steps:
 
 - Install and run `LDT <https://www.eclipse.org/ldt/#installation>`__.
 - Press `File` / `New` / `Lua Project` in menu.
 
 .. image:: https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/reference/lua-scripting/_static/lua-ide-create-project.png
 
-- Specify project name (for example the title of your omwaddon)
+- Specify project name (for example the title of your naddon)
 - Set `Targeted Execution Environment` to `No Execution Environment`, and `Target Grammar` to `lua-5.1`.
 
 .. image:: https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/reference/lua-scripting/_static/lua-ide-project-settings.png
 
 - Press `Next`, choose the `Libraries` tab, and click `Add External Source Folder`.
-- Specify there paths to ``resources/lua_api`` and ``resources/vfs`` in your OpenMW installation.
+- Specify there paths to ``resources/lua_api`` and ``resources/vfs`` in your Project Numidium installation.
 
 .. image:: https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/reference/lua-scripting/_static/lua-ide-import-api.png
 
@@ -678,12 +678,12 @@ You can add special hints to give LDT more information:
 
 .. code-block:: Lua
 
-    --- @param openmw.core#GameObject obj
+    --- @param numidium.core#GameObject obj
     local function doSomething(obj)
         -- autocompletion now works with `obj`
     end
 
-    --- @field openmw.util#Vector3 c
+    --- @field numidium.util#Vector3 c
     local c
 
     -- autocompletion now works with `c`
@@ -691,15 +691,15 @@ You can add special hints to give LDT more information:
 .. image:: https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/reference/lua-scripting/_static/lua-ide-code-completion2.png
 
 In order to have autocompletion for script interfaces the information where to find these interfaces should be provided.
-For example for the camera interface (defined in ``resources/vfs/scripts/omw/camera.lua``):
+For example for the camera interface (defined in ``resources/vfs/scripts/numidium/camera.lua``):
 
 .. code-block:: Lua
 
     --- @type Interfaces
-    -- @field scripts.omw.camera#Interface Camera
+    -- @field scripts.numidium.camera#Interface Camera
     -- ... other interfaces here
     --- @field #Interfaces I
-    local I = require('openmw.interfaces')
+    local I = require('numidium.interfaces')
 
     I.Camera.disableZoom()
 

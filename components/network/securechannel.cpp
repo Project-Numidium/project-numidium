@@ -27,7 +27,7 @@ namespace Network
         void check(bool ok)
         {
             if (!ok)
-                throw SecurityError("Could not establish a secure OpenMW connection");
+                throw SecurityError("Could not establish a secure Project Numidium connection");
         }
 
         template <std::size_t N>
@@ -117,7 +117,7 @@ namespace Network
             check(cert && X509_set_version(cert.get(), 2) == 1 && ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1));
             auto* subject = X509_get_subject_name(cert.get());
             check(X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC,
-                      reinterpret_cast<const unsigned char*>("OpenMW"), -1, -1, 0) == 1);
+                      reinterpret_cast<const unsigned char*>("Numidium"), -1, -1, 0) == 1);
             check(X509_set_issuer_name(cert.get(), subject) == 1 && X509_set_pubkey(cert.get(), key.get()) == 1);
             check(X509_gmtime_adj(X509_getm_notBefore(cert.get()), 0)
                 && X509_gmtime_adj(X509_getm_notAfter(cert.get()), 365 * 24 * 3600));

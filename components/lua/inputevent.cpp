@@ -9,8 +9,8 @@ namespace LuaUtil
 {
     namespace
     {
-        constexpr char keyEventType[] = "OpenMW.Input.KeyEvent";
-        constexpr char touchEventType[] = "OpenMW.Input.TouchpadEvent";
+        constexpr char keyEventType[] = "Numidium.Input.KeyEvent";
+        constexpr char touchEventType[] = "Numidium.Input.TouchpadEvent";
     }
 
     void pushKeyEvent(lua_State* lua, const SDL_KeyboardEvent& event)

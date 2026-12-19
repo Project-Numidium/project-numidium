@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_MISC_GUARDED_H
-#define OPENMW_COMPONENTS_MISC_GUARDED_H
+#ifndef NUMIDIUM_COMPONENTS_MISC_GUARDED_H
+#define NUMIDIUM_COMPONENTS_MISC_GUARDED_H
 
 #include <condition_variable>
 #include <memory>

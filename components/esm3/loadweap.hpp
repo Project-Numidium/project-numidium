@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_WEAP_H
-#define OPENMW_ESM_WEAP_H
+#ifndef NUMIDIUM_ESM_WEAP_H
+#define NUMIDIUM_ESM_WEAP_H
 
 #include <array>
 #include <string>

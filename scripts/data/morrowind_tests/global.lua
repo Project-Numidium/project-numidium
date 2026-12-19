@@ -1,8 +1,8 @@
 local testing = require('testing_util')
-local util = require('openmw.util')
-local world = require('openmw.world')
-local core = require('openmw.core')
-local types = require('openmw.types')
+local util = require('numidium.util')
+local world = require('numidium.world')
+local core = require('numidium.core')
+local types = require('numidium.types')
 
 if not core.contentFiles.has('Morrowind.esm') then
     error('This test requires Morrowind.esm')
@@ -46,7 +46,7 @@ testing.registerGlobalTest('[gameplay] pause tags suspend the simulation until r
 end)
 
 testing.registerGlobalTest('[gameplay] activation can be intercepted or pick up an item for use', function()
-    local activation = require('openmw.interfaces').Activation
+    local activation = require('numidium.interfaces').Activation
     local player = world.players[1]
     local inventory = types.Actor.inventory(player)
     local ring = world.createObject('ring_keley')

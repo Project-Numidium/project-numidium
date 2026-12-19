@@ -3,26 +3,26 @@ set(BULLETMESHTOOL
 )
 source_group(apps\\bulletobjecttool FILES ${BULLETMESHTOOL})
 
-openmw_add_executable(openmw-bulletobjecttool ${BULLETMESHTOOL})
+numidium_add_executable(numidium-bulletobjecttool ${BULLETMESHTOOL})
 
-target_link_libraries(openmw-bulletobjecttool
+target_link_libraries(numidium-bulletobjecttool
     Boost::program_options
     components
 )
 
 if (WIN32)
-    target_sources(openmw-bulletobjecttool PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+    target_sources(numidium-bulletobjecttool PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()
 
 if (BUILD_WITH_CODE_COVERAGE)
-    target_compile_options(openmw-bulletobjecttool PRIVATE --coverage)
-    target_link_libraries(openmw-bulletobjecttool gcov)
+    target_compile_options(numidium-bulletobjecttool PRIVATE --coverage)
+    target_link_libraries(numidium-bulletobjecttool gcov)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS openmw-bulletobjecttool RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS numidium-bulletobjecttool RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(openmw-bulletobjecttool REUSE_FROM components)
+    target_precompile_headers(numidium-bulletobjecttool REUSE_FROM components)
 endif()

@@ -281,12 +281,12 @@ namespace Gui
             return;
         }
 
-        constexpr VFS::Path::ExtensionView omwfont("omwfont");
-        const VFS::Path::Normalized omwfontPath = VFS::Path::join(fonts, fileName, omwfont);
+        constexpr VFS::Path::ExtensionView nfont("nfont");
+        const VFS::Path::Normalized nfontPath = VFS::Path::join(fonts, fileName, nfont);
 
-        if (const Files::IStreamPtr stream = mVFS->find(omwfontPath))
+        if (const Files::IStreamPtr stream = mVFS->find(nfontPath))
         {
-            loadTrueTypeFont(fontId, omwfontPath, *stream);
+            loadTrueTypeFont(fontId, nfontPath, *stream);
             return;
         }
 
@@ -307,7 +307,7 @@ namespace Gui
         }
 
         // TODO: it may be worth to take in account resolution change, but it is not safe to replace used assets
-        std::unique_ptr<MyGUI::IDataStream> layersStream(dataManager->getData("openmw_layers.xml"));
+        std::unique_ptr<MyGUI::IDataStream> layersStream(dataManager->getData("numidium_layers.xml"));
         MyGUI::IntSize bookSize = getBookSize(layersStream.get());
         float bookScale = MyGUIPlatform::ScalingLayer::getScaleFactor(bookSize);
         const VFS::Path::Normalized oldDataPath(dataManager->getResourcePath());

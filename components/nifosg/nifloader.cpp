@@ -731,7 +731,7 @@ namespace NifOsg
                 {
                     const Nif::NiStringExtraData* sd = static_cast<const Nif::NiStringExtraData*>(e.getPtr());
 
-                    constexpr std::string_view extraDataIdentifer = "omw:data";
+                    constexpr std::string_view extraDataIdentifer = "numidium:data";
 
                     // String markers may contain important information
                     // affecting the entire subtree of this obj

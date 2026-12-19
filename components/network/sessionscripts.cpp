@@ -32,7 +32,7 @@ namespace Network
                     LuaV2::addGameSetting(*mObjects, setting);
                 }
                 LuaV2::prepareTes3Content(lua);
-                lua_setfield(lua, LUA_REGISTRYINDEX, "OpenMW.Tes3Defaults");
+                lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Defaults");
             });
         }
         start(world.identity().mId, {}, mode, world.interior() ? &world.interior()->mScripts : nullptr);

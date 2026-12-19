@@ -1,6 +1,6 @@
-local Controller = require('scripts.omw-v2.morrowind.ui.inventory.controller')
-local ItemSounds = require('scripts.omw-v2.morrowind.item_sounds')
-local Services = OpenMW.Services
+local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
+local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
+local Services = Numidium.Services
 local actor = Services.PlayerService.LocalPlayer.Actor
 local controller = Controller.new()
 
@@ -18,7 +18,7 @@ Services.InventoryService.ItemsAcquired:Connect(function(event)
     table.insert(acquired, event)
 end)
 
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
 local dialogue = Dialogue.new()
 
 dialogue:Mount()
@@ -53,12 +53,12 @@ local function FindCrate()
 end
 
 local viewport = Services.RenderTextureService:CreateViewport(200, 300)
-local image = OpenMW.UI.ImageLabel.new()
+local image = Numidium.UI.ImageLabel.new()
 local texture = viewport.Texture
 
 image.Source = texture
-image.Size = OpenMW.UI.LayoutVector.new(0, 200, 0, 300)
-image.Parent = OpenMW.UI.Root
+image.Size = Numidium.UI.LayoutVector.new(0, 200, 0, 300)
+image.Parent = Numidium.UI.Root
 
 local group = viewport.Root:AddGroup('Items')
 local node = group:AddGroup('Nested')
@@ -69,19 +69,19 @@ assert(not pcall(function() group.Parent = group end))
 
 local mesh = group:AddModel('meshes/n/ingred_bread_01.nif')
 
-mesh.Position = OpenMW.Vector3.new(0, 0, 70)
-group.Rotation = OpenMW.Quaternion.FromEulerAngles(0, 0, -0.3)
-group.Scale = OpenMW.Vector3.new(2, 2, 2)
+mesh.Position = Numidium.Vector3.new(0, 0, 70)
+group.Rotation = Numidium.Quaternion.FromEulerAngles(0, 0, -0.3)
+group.Scale = Numidium.Vector3.new(2, 2, 2)
 local transform = group.Transform
 assert(transform.Rotation == group.Rotation and transform.Position == group.Position)
-group.Transform = OpenMW.Transform.new(OpenMW.Vector3.One, OpenMW.Quaternion.Identity)
-assert(group.Position == OpenMW.Vector3.One and group.Rotation == OpenMW.Quaternion.Identity)
-assert(group.Scale == OpenMW.Vector3.One * 2)
+group.Transform = Numidium.Transform.new(Numidium.Vector3.One, Numidium.Quaternion.Identity)
+assert(group.Position == Numidium.Vector3.One and group.Rotation == Numidium.Quaternion.Identity)
+assert(group.Scale == Numidium.Vector3.One * 2)
 group.Transform = transform
 assert(group.Transform == transform)
-viewport.AmbientColor = OpenMW.Colors:FromRGB(140, 140, 140)
-viewport.Camera.Position = OpenMW.Vector3.new(0, 700, 71)
-viewport.Camera.Target = OpenMW.Vector3.new(0, 0, 71)
+viewport.AmbientColor = Numidium.Colors:FromRGB(140, 140, 140)
+viewport.Camera.Position = Numidium.Vector3.new(0, 700, 71)
+viewport.Camera.Target = Numidium.Vector3.new(0, 0, 71)
 viewport.Camera.Orthographic = true
 viewport.Camera.OrthographicHeight = 180
 viewport.Animated = true

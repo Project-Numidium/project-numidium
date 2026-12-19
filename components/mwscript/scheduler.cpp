@@ -317,7 +317,7 @@ namespace MWScriptServer
         if (notification)
         {
             // Remote event strings are limited to 512 bytes. Deliver the entire message in one event.
-            LuaV2::RemoteMessage event{ "OpenMW.Notification", {}, player->mState.mId };
+            LuaV2::RemoteMessage event{ "Numidium.Notification", {}, player->mState.mId };
             for (std::size_t offset = 0; offset < text.size(); offset += 512)
                 event.mArguments.emplace_back(text.substr(offset, 512));
             mWorld.mReplication.mOutgoing.push_back(std::move(event));

@@ -1,4 +1,4 @@
---- Unit rotation. OpenMW Euler angles are in radians and positive yaw turns +Y towards +X.
+--- Unit rotation. Numidium Euler angles are in radians and positive yaw turns +Y towards +X.
 declare extern type Quaternion with
     read X: number
     read Y: number

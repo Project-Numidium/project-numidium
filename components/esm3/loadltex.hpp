@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_LTEX_H
-#define OPENMW_ESM_LTEX_H
+#ifndef NUMIDIUM_ESM_LTEX_H
+#define NUMIDIUM_ESM_LTEX_H
 
 #include <components/esm/defs.hpp>
 #include <components/esm/path.hpp>
@@ -15,7 +15,7 @@ namespace ESM
      * Texture used for texturing landscape.
      * They are indexed by 'num', but still use 'id' to override base records.
      * Original editor even does not allow to create new records with existing ID's.
-     * TODO: currently OpenMW-CS does not allow to override LTEX records at all.
+     * TODO: currently Numidium-CS does not allow to override LTEX records at all.
      */
 
     struct LandTexture

@@ -44,7 +44,7 @@ describe('Reference routes', () => {
     const image = await visit('/reference/classes/ImageLabel');
     expect(image.querySelector('details a[href="/reference/classes/Widget#Name"]')).toBeTruthy();
     const alignment = await visit('/reference/enums/Alignment');
-    expect(alignment.querySelector('#Center code')?.textContent).toContain('OpenMW.Enum.Alignment.Center');
+    expect(alignment.querySelector('#Center code')?.textContent).toContain('Numidium.Enum.Alignment.Center');
     const math = await visit('/reference/libraries/math');
     expect(math.querySelectorAll('#random .signature').length).toBe(3);
     const missing = await visit('/reference/enums/Colors');

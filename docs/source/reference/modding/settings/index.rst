@@ -2,18 +2,18 @@
 Advanced Settings Configuration
 ###############################
 
-This part of the guide will cover how to make modifications to the more arcane settings in OpenMW,
-most of which are not available from in-game menus, to optimize or customize your OpenMW experience.
+This part of the guide will cover how to make modifications to the more arcane settings in Project Numidium,
+most of which are not available from in-game menus, to optimize or customize your Project Numidium experience.
 If you are familiar with ``.ini`` tweaks in Morrowind or the other games, this will be quite similar.
-All settings described in this section are changed in ``settings.cfg``, located in your OpenMW user directory.
+All settings described in this section are changed in ``settings.cfg``, located in your Project Numidium user directory.
 See :doc:`../paths` for this location.
 
-When creating a new game based on the OpenMW engine, it may be desirable to change the default settings - the defaults are chosen for compatibility with Morrowind.
-This can be done by editing ``defaults.bin`` in the OpenMW installation directory without rebuilding OpenMW itself.
-If you're using a custom fork of OpenMW, ``files/settings-default.cfg`` in the source repository should be edited instead.
+When creating a new game based on the Project Numidium engine, it may be desirable to change the default settings - the defaults are chosen for compatibility with Morrowind.
+This can be done by editing ``defaults.bin`` in the Project Numidium installation directory without rebuilding Project Numidium itself.
+If you're using a custom fork of Project Numidium, ``files/settings-default.cfg`` in the source repository should be edited instead.
 To edit ``defaults.bin``, base64 decode it, make any changes, and then base64 encode it again.
 
-If you feel a need to edit the default settings for any other reason than when creating a new OpenMW-based game, you should not.
+If you feel a need to edit the default settings for any other reason than when creating a new Numidium-based game, you should not.
 We may be able to accommodate your desired workflow some other way if you make a feature request.
 
 Changing Settings
@@ -34,8 +34,8 @@ Changing Settings
 
 Although this guide attempts to be comprehensive and up to date,
 you will always be able to find the full list of settings available and their default values in ``settings-default.cfg``,
-available in the ``files`` directory of our source repo, or by base64 decoding ``defaults.bin`` in your main OpenMW installation directory.
-This has changed compared to previous versions of OpenMW as more users were confused by the existence of a file they weren't supposed to edit
+available in the ``files`` directory of our source repo, or by base64 decoding ``defaults.bin`` in your main Project Numidium installation directory.
+This has changed compared to previous versions of Project Numidium as more users were confused by the existence of a file they weren't supposed to edit
 than were helped by the existence of a file listing settings they could edit in a different file.
 The ranges included with each setting are the physically possible ranges, not recommendations.
 

@@ -14,9 +14,13 @@ namespace Wizard
         ConclusionPage(QWidget* parent);
 
         int nextId() const override;
+        bool isComplete() const override;
 
     private:
+        void showResult(bool success);
+
         MainWizard* mWizard;
+        bool mImporting = false;
 
     protected:
         void initializePage() override;

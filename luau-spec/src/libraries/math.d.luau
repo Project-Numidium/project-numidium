@@ -110,7 +110,7 @@ declare math: {
         & ((maximum: number) -> number)
         & ((minimum: number, maximum: number) -> number),
 
-    --- OpenMW seeds the generator at startup. Calls from scripts have no effect.
+    --- Numidium seeds the generator at startup. Calls from scripts have no effect.
     randomseed: (seed: number) -> (),
 
     --- Rounds to the nearest integer, breaking ties away from zero.

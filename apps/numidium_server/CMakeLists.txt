@@ -1,0 +1,17 @@
+numidium_add_executable(numidium-server main.cpp)
+target_link_libraries(numidium-server PRIVATE numidium-network)
+
+if (BUILD_TESTING)
+    numidium_add_executable(numidium-persistence-test testpersistence.cpp)
+    target_link_libraries(numidium-persistence-test PRIVATE components)
+    add_test(NAME numidium-server-persistence COMMAND numidium-persistence-test)
+
+    numidium_add_executable(numidium-server-test testconnection.cpp testscripting.cpp testphysics.cpp testinventory.cpp testcombat.cpp)
+    target_include_directories(numidium-server-test PRIVATE ${BULLET_INCLUDE_DIRS})
+    add_test(NAME numidium-server-combat COMMAND numidium-server-test --combat)
+    add_test(NAME numidium-server-physics COMMAND numidium-server-test --physics)
+    target_link_libraries(numidium-server-test PRIVATE components numidium-network)
+    add_test(NAME numidium-server-connection COMMAND numidium-server-test)
+    add_test(NAME numidium-server-world COMMAND numidium-server-test --world)
+    set_tests_properties(numidium-server-connection numidium-server-world PROPERTIES TIMEOUT 30)
+endif()

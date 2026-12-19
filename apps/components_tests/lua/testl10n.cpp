@@ -11,12 +11,12 @@
 namespace
 {
     using namespace testing;
-    using namespace TestingOpenMW;
+    using namespace TestingNumidium;
 
     template <typename T>
     T get(lua_State* lua, const std::string& luaCode)
     {
-        return TestingOpenMW::evalLua<T>(lua, luaCode);
+        return TestingNumidium::evalLua<T>(lua, luaCode);
     }
 
     constexpr VFS::Path::NormalizedView test1EnPath("l10n/test1/en.yaml");
@@ -142,13 +142,13 @@ unnamed_string:
             lua_setglobal(l, "l10n");
 
             internal::CaptureStdout();
-            TestingOpenMW::runLua(l, "t1 = l10n('Test1')");
+            TestingNumidium::runLua(l, "t1 = l10n('Test1')");
             EXPECT_THAT(internal::GetCapturedStdout(),
                 "Language file \"l10n/Test1/de.yaml\" is enabled\n"
                 "Language file \"l10n/Test1/en.yaml\" is enabled\n");
 
             internal::CaptureStdout();
-            TestingOpenMW::runLua(l, "t2 = l10n('Test2')");
+            TestingNumidium::runLua(l, "t2 = l10n('Test2')");
             {
                 std::string output = internal::GetCapturedStdout();
                 EXPECT_THAT(output, HasSubstr("Language file \"l10n/Test2/en.yaml\" is enabled"));
@@ -190,7 +190,7 @@ unnamed_string:
             EXPECT_EQ(get<std::string>(l, "t1('{mismatched_braces')"), "{mismatched_braces");
             EXPECT_EQ(get<std::string>(l, "t1('{unknown_arg}')"), "{unknown_arg}");
             EXPECT_EQ(get<std::string>(l, "t1('{num, integer}', {num=1})"), "{num, integer}");
-            // Doesn't give a valid currency symbol with `en`. Not that openmw is designed for real world currency.
+            // Doesn't give a valid currency symbol with `en`. Not that numidium is designed for real world currency.
             l10nManager.setPreferredLocales({ "en-US", "de" });
             EXPECT_EQ(get<std::string>(l, "t1('currency', {money=10000.10})"), "You have $10,000.10");
             // Note: Not defined in English localisation file, so we fall back to the German before falling back to the
@@ -210,12 +210,12 @@ unnamed_string:
             EXPECT_EQ(get<std::string>(l, "t2('you_have_arrows', {count=3})"), "Arrows count: 3");
 
             // Test setting fallback language
-            TestingOpenMW::runLua(l, "t3 = l10n('Test3', 'de')");
+            TestingNumidium::runLua(l, "t3 = l10n('Test3', 'de')");
             l10nManager.setPreferredLocales({ "en" });
             EXPECT_EQ(get<std::string>(l, "t3('Hello {name}!', {name='World'})"), "Hallo World!");
 
             // Test that formatting arguments use a correct encoding
-            TestingOpenMW::runLua(l, "t4 = l10n('Test4', 'ru')");
+            TestingNumidium::runLua(l, "t4 = l10n('Test4', 'ru')");
             l10nManager.setPreferredLocales({ "ru", "en" });
             EXPECT_EQ(get<std::string>(l, "t4('skill_increase', {['навык']='Акробатика', value=100})"),
                 "Ваш навык Акробатика увеличился до 100");
@@ -251,7 +251,7 @@ unnamed_string:
 
             LuaUtil::pushL10nLoader(l, &l10nManager);
             lua_setglobal(l, "l10n");
-            TestingOpenMW::runLua(l, "t5 = l10n('Test5')");
+            TestingNumidium::runLua(l, "t5 = l10n('Test5')");
 
             EXPECT_EQ(get<std::string>(l, "t5('string')"), "Hello it's the world");
             EXPECT_EQ(get<std::string>(l, "t5('format_string')"), "You have %i %s");

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Project Numidium Launcher
+GenericName=Role Playing Game
+Comment=An engine replacement for The Elder Scrolls III: Morrowind
+Keywords=Morrowind;Reimplementation Mods;esm;bsa;
+TryExec=numidium-launcher
+Exec=numidium-launcher
+Icon=numidium
+Categories=Game;RolePlaying;
+StartupWMClass=numidium-launcher

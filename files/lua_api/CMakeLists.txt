@@ -1,4 +1,4 @@
-if (NOT DEFINED OPENMW_RESOURCES_ROOT)
+if (NOT DEFINED NUMIDIUM_RESOURCES_ROOT)
     return()
 endif()
 
@@ -9,28 +9,28 @@ set(LUA_API_FILES
     math.doclua
     string.doclua
     table.doclua
-    openmw/ambient.lua
-    openmw/animation.lua
-    openmw/async.lua
-    openmw/camera.lua
-    openmw/content.lua
-    openmw/core.lua
-    openmw/debug.lua
-    openmw/input.lua
-    openmw/interfaces.lua
-    openmw/markup.lua
-    openmw/menu.lua
-    openmw/nearby.lua
-    openmw/postprocessing.lua
-    openmw/self.lua
-    openmw/storage.lua
-    openmw/types.lua
-    openmw/ui.lua
-    openmw/util.lua
-    openmw/vfs.lua
-    openmw/world.lua
+    numidium/ambient.lua
+    numidium/animation.lua
+    numidium/async.lua
+    numidium/camera.lua
+    numidium/content.lua
+    numidium/core.lua
+    numidium/debug.lua
+    numidium/input.lua
+    numidium/interfaces.lua
+    numidium/markup.lua
+    numidium/menu.lua
+    numidium/nearby.lua
+    numidium/postprocessing.lua
+    numidium/self.lua
+    numidium/storage.lua
+    numidium/types.lua
+    numidium/ui.lua
+    numidium/util.lua
+    numidium/vfs.lua
+    numidium/world.lua
 )
 
 foreach (f ${LUA_API_FILES})
-    copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${OPENMW_RESOURCES_ROOT}" "resources/lua_api/${f}")
+    copy_resource_file("${CMAKE_CURRENT_SOURCE_DIR}/${f}" "${NUMIDIUM_RESOURCES_ROOT}" "resources/lua_api/${f}")
 endforeach (f)

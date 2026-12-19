@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_WRITER_H
-#define OPENMW_ESM_WRITER_H
+#ifndef NUMIDIUM_ESM_WRITER_H
+#define NUMIDIUM_ESM_WRITER_H
 
 #include <iosfwd>
 #include <type_traits>

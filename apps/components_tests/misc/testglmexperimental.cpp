@@ -1,4 +1,4 @@
-// Behavioural tests for the glm experimental (gtx) functions OpenMW relies on. gtx APIs carry no stability
+// Behavioural tests for the glm experimental (gtx) functions Project Numidium relies on. gtx APIs carry no stability
 // guarantee between glm releases, so these pin down what our callers expect. They compare against matrices
 // assembled by hand rather than bit-exact outputs, so a change in glm's numerics is fine but a change in
 // semantics (conjugated rotation, different sign convention for mirroring, ...) fails here.

@@ -92,7 +92,7 @@ jobs:
 
     - uses: seanmiddleditch/gha-setup-ninja@master
 
-    - name: Configure OpenMW
+    - name: Configure Numidium
       run: >
         cmake
         -S .
@@ -105,15 +105,15 @@ jobs:
         ${{ inputs.package && '-D "CMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"' || '' }}
         -D BUILD_BENCHMARKS=${{ ! inputs.package }}
         -D BUILD_COMPONENTS_TESTS=${{ ! inputs.package }}
-        -D BUILD_OPENMW_TESTS=${{ ! inputs.package }}
+        -D BUILD_NUMIDIUM_TESTS=${{ ! inputs.package }}
         -D BUILD_OPENCS_TESTS=${{ ! inputs.package }}
-        -D OPENMW_USE_SYSTEM_SQLITE3=OFF
-        -D OPENMW_USE_SYSTEM_YAML_CPP=OFF
-        -D OPENMW_LTO_BUILD=ON
+        -D NUMIDIUM_USE_SYSTEM_SQLITE3=OFF
+        -D NUMIDIUM_USE_SYSTEM_YAML_CPP=OFF
+        -D NUMIDIUM_LTO_BUILD=ON
         ${{ inputs.package && '-D "VCREDIST64=$env:VCToolsRedistDir/vc_redist.x64.exe"' || '' }}
         -D CMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-    - name: Build OpenMW
+    - name: Build Numidium
       run: cmake --build ${{ github.workspace }}/build
 
     - name: Copy missing DLLs
@@ -153,11 +153,11 @@ jobs:
           $global:LASTEXITCODE = $null
         }
 
-    - name: Install OpenMW
+    - name: Install Numidium
       if: ${{ ! inputs.package }}
       run: cmake --install ${{ github.workspace }}/build --prefix ${{ github.workspace }}/install
 
-    - name: Package OpenMW
+    - name: Package Numidium
       if: ${{ inputs.package }}
       run: |
         cpack --config "${{ github.workspace }}/build/CPackConfig.cmake" -B "${{ github.workspace }}/install"
@@ -180,28 +180,28 @@ jobs:
         cp install/CI-ID.txt pdb/CI-ID.txt
         cp install/CI-ID.txt SymStore/CI-ID.txt
 
-    - name: Store OpenMW archived pdb files
+    - name: Store Numidium archived pdb files
       uses: actions/upload-artifact@v6
       with:
-        name: openmw-windows-${{ inputs.msvc }}-pdb-${{ github.sha }}
+        name: numidium-windows-${{ inputs.msvc }}-pdb-${{ github.sha }}
         path: ${{ github.workspace }}/pdb/*
 
-    - name: Store OpenMW build artifacts
+    - name: Store Numidium build artifacts
       uses: actions/upload-artifact@v6
       with:
-        name: openmw-windows-${{ inputs.msvc }}-${{ github.sha }}
+        name: numidium-windows-${{ inputs.msvc }}-${{ github.sha }}
         path: ${{ github.workspace }}/install/*
 
     - name: Store symbol server artifacts
       uses: actions/upload-artifact@v6
       with:
-        name: openmw-windows-${{ inputs.msvc }}-sym-store-${{ github.sha }}
+        name: numidium-windows-${{ inputs.msvc }}-sym-store-${{ github.sha }}
         path: ${{ github.workspace }}/SymStore/*
 
     - name: Store log etc. artifacts
       uses: actions/upload-artifact@v6
       with:
-        name: openmw-windows-${{ inputs.msvc }}-logs-and-stuff-${{ github.sha }}
+        name: numidium-windows-${{ inputs.msvc }}-logs-and-stuff-${{ github.sha }}
         path: |
           ${{ github.workspace }}/build/compile_commands.json
           ${{ github.workspace }}/build/**/*.log
@@ -213,13 +213,14 @@ jobs:
         AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
         AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         AWS_DEFAULT_REGION: eu-west-3
-      if: ${{ env.AWS_ACCESS_KEY_ID != '' && env.AWS_SECRET_ACCESS_KEY != '' && inputs.package }}
+        NUMIDIUM_SYMBOL_BUCKET: ${{ vars.NUMIDIUM_SYMBOL_BUCKET }}
+      if: ${{ env.AWS_ACCESS_KEY_ID != '' && env.AWS_SECRET_ACCESS_KEY != '' && env.NUMIDIUM_SYMBOL_BUCKET != '' && inputs.package }}
       working-directory: ${{ github.workspace }}/SymStore
       run: |
         choco uninstall awscli -y
         choco install awscli -y --version=2.22.35
         aws --version
-        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 sync --size-only --exclude * --include *.ex_ --include *.dl_ --include *.pd_ . s3://openmw-sym
+        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 sync --size-only --exclude * --include *.ex_ --include *.dl_ --include *.pd_ . "s3://$env:NUMIDIUM_SYMBOL_BUCKET"
 
     - name: Add install directory to PATH
       shell: bash
@@ -229,25 +230,25 @@ jobs:
       if: ${{ ! inputs.package }}
       run: build/components-tests.exe
 
-    - name: Run OpenMW tests
+    - name: Run Numidium tests
       if: ${{ ! inputs.package }}
-      run: build/openmw-tests.exe
+      run: build/numidium-tests.exe
 
-    - name: Run OpenMW-CS tests
+    - name: Run Numidium-CS tests
       if: ${{ ! inputs.package }}
-      run: build/openmw-cs-tests.exe
+      run: build/numidium-cs-tests.exe
 
     - name: Run detournavigator navmeshtilescache benchmark
       if: ${{ ! inputs.package }}
-      run: build/openmw_detournavigator_navmeshtilescache_benchmark.exe
+      run: build/numidium_detournavigator_navmeshtilescache_benchmark.exe
 
     - name: Run settings access benchmark
       if: ${{ ! inputs.package }}
-      run: build/openmw_settings_access_benchmark.exe
+      run: build/numidium_settings_access_benchmark.exe
 
     - name: Run esm refid benchmark
       if: ${{ ! inputs.package }}
-      run: build/openmw_esm_refid_benchmark.exe
+      run: build/numidium_esm_refid_benchmark.exe
 
     - name: Create prerelease
       if: ${{ inputs.release }}

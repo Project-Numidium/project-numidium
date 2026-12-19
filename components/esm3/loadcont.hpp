@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_CONT_H
-#define OPENMW_ESM_CONT_H
+#ifndef NUMIDIUM_ESM_CONT_H
+#define NUMIDIUM_ESM_CONT_H
 
 #include <string>
 #include <vector>

@@ -49,13 +49,16 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
     mGameInvoker = new ProcessInvoker();
     mWizardInvoker = new ProcessInvoker();
 
-    connect(mWizardInvoker->getProcess(), &QProcess::started, this, &MainDialog::wizardStarted);
+    connect(mWizardInvoker->getProcess(), &QProcess::errorOccurred, this, [](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            qApp->quit();
+    });
 
     connect(mWizardInvoker->getProcess(), qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
         &MainDialog::wizardFinished);
 
     buttonBox->button(QDialogButtonBox::Close)->setText(tr("Close"));
-    buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Launch OpenMW"));
+    buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Launch Project Numidium"));
     buttonBox->button(QDialogButtonBox::Help)->setText(tr("Help"));
 
     buttonBox->button(QDialogButtonBox::Ok)->setMinimumWidth(160);
@@ -78,7 +81,9 @@ Launcher::MainDialog::MainDialog(const Files::ConfigurationManager& configuratio
     toolBar->addWidget(spacer);
 
     QLabel* logo = new QLabel(this);
-    logo->setPixmap(QIcon(":/images/openmw-header.png").pixmap(QSize(294, 64)));
+    logo->setText(QStringLiteral("Project Numidium"));
+    logo->setAlignment(Qt::AlignCenter);
+    logo->setStyleSheet(QStringLiteral("color: #e7c883; font-family: Georgia, serif; font-size: 24px; padding: 0 12px;"));
     toolBar->addWidget(logo);
     toolBar->setStyleSheet(toolBarStyle);
 }
@@ -149,7 +154,7 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
         std::error_code ec;
         if (!create_directories(userConfigDir, ec))
         {
-            cfgError(tr("Error creating OpenMW configuration directory: code %0").arg(ec.value()),
+            cfgError(tr("Error creating Project Numidium configuration directory: code %0").arg(ec.value()),
                 tr("<br><b>Could not create directory %0</b><br><br>"
                    "%1<br>")
                     .arg(Files::pathToQString(userConfigDir).toHtmlEscaped())
@@ -158,6 +163,9 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
         }
     }
 
+    if (!setupGameSettings())
+        return FirstRunDialogResultFailure;
+
     if (mLauncherSettings.isFirstRun())
     {
         QMessageBox msgBox;
@@ -165,10 +173,10 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
         msgBox.setIcon(QMessageBox::Question);
         msgBox.setStandardButtons(QMessageBox::NoButton);
         msgBox.setText(
-            tr("<html><head/><body><p><b>Welcome to OpenMW!</b></p>"
+            tr("<html><head/><body><p><b>Welcome to Project Numidium!</b></p>"
                "<p>It is recommended to run the Installation Wizard.</p>"
                "<p>The Wizard will let you select an existing Morrowind installation, "
-               "or install Morrowind for OpenMW to use.</p></body></html>"));
+               "or install Morrowind for Project Numidium to use.</p></body></html>"));
 
         QAbstractButton* wizardButton
             = msgBox.addButton(tr("Run &Installation Wizard"), QMessageBox::AcceptRole); // ActionRole doesn't work?!
@@ -177,24 +185,14 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
         msgBox.exec();
 
         if (msgBox.clickedButton() == wizardButton)
-        {
-            if (mWizardInvoker->startProcess(QLatin1String("openmw-wizard"), false))
-                return FirstRunDialogResultWizard;
-        }
-        else if (msgBox.clickedButton() == skipButton)
-        {
-            // Don't bother setting up absent game data.
-            if (setup())
-                return FirstRunDialogResultContinue;
-        }
-        return FirstRunDialogResultFailure;
+            return startWizard();
+        if (msgBox.clickedButton() != skipButton)
+            return FirstRunDialogResultFailure;
     }
+    else if (promptForMissingGameData())
+        return startWizard();
 
-    if (!setup() || !setupGameData())
-    {
-        return FirstRunDialogResultFailure;
-    }
-    return FirstRunDialogResultContinue;
+    return setup() ? FirstRunDialogResultContinue : FirstRunDialogResultFailure;
 }
 
 void Launcher::MainDialog::setVersionLabel()
@@ -206,9 +204,9 @@ void Launcher::MainDialog::setVersionLabel()
     versionLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     if (!Version::getVersion().empty() && (revision.isEmpty() || revision == tag))
         versionLabel->setText(
-            tr("OpenMW %1 release").arg(QString::fromUtf8(Version::getVersion().data(), Version::getVersion().size())));
+            tr("Project Numidium %1 release").arg(QString::fromUtf8(Version::getVersion().data(), Version::getVersion().size())));
     else
-        versionLabel->setText(tr("OpenMW development (%1)").arg(revision.left(10)));
+        versionLabel->setText(tr("Project Numidium development (%1)").arg(revision.left(10)));
 
     // Add the compile date and time
     auto compileDate = QLocale(QLocale::C).toDate(QString(__DATE__).simplified(), QLatin1String("MMM d yyyy"));
@@ -220,9 +218,6 @@ void Launcher::MainDialog::setVersionLabel()
 
 bool Launcher::MainDialog::setup()
 {
-    if (!setupGameSettings())
-        return false;
-
     setVersionLabel();
 
     mLauncherSettings.setContentList(mGameSettings);
@@ -385,7 +380,7 @@ bool Launcher::MainDialog::setupGameSettings()
         {
             if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             {
-                cfgError(tr("Error opening OpenMW configuration file"),
+                cfgError(tr("Error opening Project Numidium configuration file"),
                     tr("<br><b>Could not open %0 for reading</b><br><br>"
                        "Please make sure you have the right permissions "
                        "and try again.<br>")
@@ -417,10 +412,8 @@ bool Launcher::MainDialog::setupGameSettings()
     return true;
 }
 
-bool Launcher::MainDialog::setupGameData()
+bool Launcher::MainDialog::promptForMissingGameData()
 {
-    bool foundData = false;
-
     // Check if the paths actually contain data files
     for (const auto& path3 : mGameSettings.getDataDirs())
     {
@@ -428,41 +421,22 @@ bool Launcher::MainDialog::setupGameData()
         QStringList filters;
         filters << "*.esp"
                 << "*.esm"
-                << "*.omwgame"
-                << "*.omwaddon";
+                << "*.ngame"
+                << "*.naddon";
 
         if (!dir.entryList(filters).isEmpty())
-        {
-            foundData = true;
-            break;
-        }
+            return false;
     }
 
-    if (!foundData)
-    {
-        QMessageBox msgBox;
-        msgBox.setWindowTitle(tr("Error detecting Morrowind installation"));
-        msgBox.setIcon(QMessageBox::Warning);
-        msgBox.setStandardButtons(QMessageBox::NoButton);
-        msgBox.setText(
-            tr("<br><b>Could not find the Data Files location</b><br><br>"
-               "The directory containing the data files was not found."));
-
-        QAbstractButton* wizardButton = msgBox.addButton(tr("Run &Installation Wizard..."), QMessageBox::ActionRole);
-        QAbstractButton* skipButton = msgBox.addButton(tr("Skip"), QMessageBox::RejectRole);
-
-        Q_UNUSED(skipButton); // Suppress compiler unused warning
-
-        msgBox.exec();
-
-        if (msgBox.clickedButton() == wizardButton)
-        {
-            if (!mWizardInvoker->startProcess(QLatin1String("openmw-wizard"), false))
-                return false;
-        }
-    }
-
-    return true;
+    QMessageBox msgBox;
+    msgBox.setWindowTitle(tr("Error detecting Morrowind installation"));
+    msgBox.setIcon(QMessageBox::Warning);
+    msgBox.setText(tr("<br><b>Could not find the Data Files location</b><br><br>"
+                      "The directory containing the data files was not found."));
+    QAbstractButton* wizardButton = msgBox.addButton(tr("Run &Installation Wizard..."), QMessageBox::ActionRole);
+    msgBox.addButton(tr("Skip"), QMessageBox::RejectRole);
+    msgBox.exec();
+    return msgBox.clickedButton() == wizardButton;
 }
 
 bool Launcher::MainDialog::setupGraphicsSettings()
@@ -475,9 +449,9 @@ bool Launcher::MainDialog::setupGraphicsSettings()
     }
     catch (std::exception& e)
     {
-        cfgError(tr("Error reading OpenMW configuration files"),
-            tr("<br>The problem may be due to an incomplete installation of OpenMW.<br>"
-               "Reinstalling OpenMW may resolve the problem.<br>")
+        cfgError(tr("Error reading Project Numidium configuration files"),
+            tr("<br>The problem may be due to an incomplete installation of Numidium.<br>"
+               "Reinstalling Project Numidium may resolve the problem.<br>")
                 + QString::fromUtf8(e.what()).toHtmlEscaped());
         return false;
     }
@@ -517,7 +491,7 @@ bool Launcher::MainDialog::writeSettings()
         std::error_code ec;
         if (!create_directories(userPath, ec))
         {
-            cfgError(tr("Error creating OpenMW configuration directory: code %0").arg(ec.value()),
+            cfgError(tr("Error creating Project Numidium configuration directory: code %0").arg(ec.value()),
                 tr("<br><b>Could not create directory %0</b><br><br>"
                    "%1<br>")
                     .arg(Files::pathToQString(userPath).toHtmlEscaped())
@@ -527,12 +501,12 @@ bool Launcher::MainDialog::writeSettings()
     }
 
     // Game settings
-    QFile file(userPath / Files::openmwCfgFile);
+    QFile file(userPath / Files::numidiumCfgFile);
 
     if (!file.open(QIODevice::ReadWrite | QIODevice::Text))
     {
         // File cannot be opened or created
-        cfgError(tr("Error writing OpenMW configuration file"),
+        cfgError(tr("Error writing Project Numidium configuration file"),
             tr("<br><b>Could not open or create %0 for writing</b><br><br>"
                "Please make sure you have the right permissions "
                "and try again.<br>")
@@ -595,7 +569,7 @@ bool Launcher::MainDialog::writeSettings()
     QTextStream backupStream(&file);
     Misc::ensureUtf8Encoding(backupStream);
 
-    backupStream << "# Backup file written automatically by the OpenMW launcher. Do not edit or rename.\n"
+    backupStream << "# Backup file written automatically by the Project Numidium launcher. Do not edit or rename.\n"
                     "# Your settings are located in launcher.cfg\n";
 
     mLauncherSettings.writeFile(backupStream);
@@ -610,9 +584,11 @@ void Launcher::MainDialog::closeEvent(QCloseEvent* event)
     event->accept();
 }
 
-void Launcher::MainDialog::wizardStarted()
+Launcher::FirstRunDialogResult Launcher::MainDialog::startWizard()
 {
-    hide();
+    if (!mWizardInvoker->startProcess(QLatin1String("numidium-wizard"), false))
+        return FirstRunDialogResultFailure;
+    return FirstRunDialogResultWizard;
 }
 
 void Launcher::MainDialog::wizardFinished(int exitCode, QProcess::ExitStatus exitStatus)
@@ -620,11 +596,10 @@ void Launcher::MainDialog::wizardFinished(int exitCode, QProcess::ExitStatus exi
     if (exitCode != 0 || exitStatus == QProcess::CrashExit)
         return qApp->quit();
 
-    // HACK: Ensure the pages are created, else segfault
-    setup();
-
-    if (setupGameData() && reloadSettings())
-        show();
+    // Build the pages only once, from the files the wizard just finished writing.
+    if (!setupLauncherSettings() || !setupGameSettings() || !setup())
+        return qApp->quit();
+    show();
 }
 
 void Launcher::MainDialog::play()
@@ -640,18 +615,18 @@ void Launcher::MainDialog::play()
         msgBox.setStandardButtons(QMessageBox::Ok);
         msgBox.setText(
             tr("<br><b>You do not have a game file selected.</b><br><br>"
-               "OpenMW will not start without a game file selected.<br>"));
+               "Project Numidium will not start without a game file selected.<br>"));
         msgBox.exec();
         return;
     }
 
     // Launch the game detached
 
-    if (mGameInvoker->startProcess(QLatin1String("openmw"), true))
+    if (mGameInvoker->startProcess(QLatin1String("numidium"), true))
         return qApp->quit();
 }
 
 void Launcher::MainDialog::help()
 {
-    Misc::HelpViewer::openHelp({});
+    Misc::HelpViewer::openHelp("README.md");
 }

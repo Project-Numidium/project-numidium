@@ -2,7 +2,7 @@
 Animated Creature via COLLADA
 #############################
 
-This tutorial shows how to get an animated creature from Blender to OpenMW using 
+This tutorial shows how to get an animated creature from Blender to Project Numidium using
 the COLLADA format. It does not cover using Blender itself, as there are many 
 better resources for that. The focus is solely on the animation pipeline and its 
 specific requirements. Most of them are related to how the model, rig, and 
@@ -14,11 +14,11 @@ animations are set up in Blender.
 Requirements
 ************
 
-To use the Blender to OpenMW pipeline via COLLADA, you will need the following.
+To use the Blender to Project Numidium pipeline via COLLADA, you will need the following.
 
-* `OpenMW 0.48 <https://openmw.org/downloads/>`_ or later
+* `Numidium 0.48 <https://openmw.org/downloads/>`_ or later
 * `Blender 2.83 <https://www.blender.org/download/>`_ or later. Latest confirmed, working version is Blender 3.0
-* `OpenMW COLLADA Exporter <https://github.com/openmw/collada-exporter>`_
+* `Numidium COLLADA Exporter <https://github.com/openmw/collada-exporter>`_
 * An animated model you would like to export. In our case the flamboyant Land Racer!
 
 The Land Racer
@@ -49,7 +49,7 @@ Collision Shape
 ***************
 
 Collision is set up with an empty named ``Collision`` or ``collision`` with a 
-single child mesh. OpenMW will use the bounding box of this mesh for physics 
+single child mesh. Project Numidium will use the bounding box of this mesh for physics
 collision shape so a simple, cuboid mesh is enough. If no collision shape is 
 defined, the bounding box of the animated model will be used instead.
 
@@ -68,7 +68,7 @@ Root
 
 The rig needs to be structured in a specific way. There should be a single top 
 bone in the rig’s hierarchy, the root bone named ``Bip01``. The name is 
-required so OpenMW recognizes and uses it for root movement. For this same 
+required so Project Numidium recognizes and uses it for root movement. For this same
 reason, the bone should be by default aligned with the world. The root bone 
 needs to have its ``Deform`` flag **enabled**.
 
@@ -102,7 +102,7 @@ but you can study the provided source file.
 Animations
 **********
 
-A creature in OpenMW is expected to have a set of animations to display its 
+A creature in Project Numidium is expected to have a set of animations to display its
 various actions. These animations are recognized and used by their name. 
 
 .. list-table:: 
@@ -143,7 +143,7 @@ various actions. These animations are recognized and used by their name.
      - /
      - Moving forward at regular speed
 
-Animating in Blender is done at 30 fps. Specific to how OpenMW works, each 
+Animating in Blender is done at 30 fps. Specific to how Project Numidium works, each
 exported animation needs to take a unique range on the timeline. To achieve 
 this, actions are placed as strips in the NLA editor with an obligatory one 
 frame gap between them.
@@ -162,7 +162,7 @@ Root movement works only when the root bone is named ``Bip01``.
 Textkeys
 ********
 
-The exported COLLADA file requires a corresponding textkeys file for OpenMW to 
+The exported COLLADA file requires a corresponding textkeys file for Project Numidium to
 properly read the animations. Textkeys is a ``.txt`` file containing animation 
 definitions and events. At a minimum it needs to include at least animation 
 ``start`` and ``stop`` values in a format as shown in this example.
@@ -183,7 +183,7 @@ The textkeys file is placed in the same folder as the model and matches the mode
 * ``meshes/land_racer.dae``
 * ``meshes/land_racer.txt``
 
-While it's possible to write textkeys by hand, OpenMW's COLLADA Exporter offers 
+While it's possible to write textkeys by hand, Project Numidium's COLLADA Exporter offers
 a convenient option to export them based on Blender's pose markers. **Pose markers 
 are stored per action** and shouldn't be be confused with timeline markers which 
 are global to the Blender file. When actions are present in the NLA Editor as 
@@ -215,8 +215,8 @@ Getting the Model In-game
 *************************
 
 Once the Land Racer is exported, both of its ``.dae`` and ``.txt`` files need to 
-be placed in the correct folder where OpenMW will read it. Afterwards in 
-OpenMW-CS, it should be visible in the Assets->Meshes table and can be assigned 
+be placed in the correct folder where Project Numidium will read it. Afterwards in
+Numidium-CS, it should be visible in the Assets->Meshes table and can be assigned
 to the ``Model/Animation`` field of a creature.
 
 .. image:: https://gitlab.com/OpenMW/openmw-docs/-/raw/master/docs/source/reference/modding/custom-models/_static/landracer-in-openmwcs.jpg

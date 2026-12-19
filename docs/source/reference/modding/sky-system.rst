@@ -21,7 +21,7 @@ The sky system is made from multiple components that contribute to the final res
 1. Background Colour and Fog
 ****************************
 
-Even when nothing else is being rendered, OpenMW will always show the basic 
+Even when nothing else is being rendered, Project Numidium will always show the basic
 background colour. The distant fog effect is based off this colour as well. 
 Other elements of the sky are rendered on top of the background to compose the 
 sky. The colour of the background changes depending on the time of day and 
@@ -36,7 +36,7 @@ day, it is light blue and transitions to a very dark blue, almost black, during
 the night. 
 
 Towards the bottom edge the mesh gradually becomes transparent and blends with 
-the background colour. Transparency is done per vertex and OpenMW decides which 
+the background colour. Transparency is done per vertex and Project Numidium decides which
 vertices are transparent based on their index. This adds a requirement for a 
 very strict vertex and face order on this mesh to blend properly.
 
@@ -103,7 +103,7 @@ image shows all the separate textures needed for one moon.
 
 These are particle emitters used to display weather phenomena such as rain, 
 snow, or dust clouds. Originally, Morrowind used .nif files with a number of 
-planes and baked animations. In OpenMW, these effects are done through code and 
+planes and baked animations. In Project Numidium, these effects are done through code and
 are currently hardcoded. The particle emmitters emit particles around the player 
 in a big enough area so it looks like the whole world is affected by the 
 weather.
@@ -111,6 +111,6 @@ weather.
 Settings
 ********
 
-Colour and other settings for each weather type can be edited in ``openmw.cfg``
+Colour and other settings for each weather type can be edited in ``numidium.cfg``
 configuration file.
 

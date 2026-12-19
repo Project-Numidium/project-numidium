@@ -2,7 +2,7 @@
 Static Model via COLLADA
 ########################
 
-This tutorial shows how to get a static model from Blender to OpenMW 
+This tutorial shows how to get a static model from Blender to Project Numidium
 using the COLLADA format. It does not cover using Blender itself, as there are 
 many better resources for that. The focus is solely on the pipeline and its 
 specific requirements. Static models are those that don’t have any animations 
@@ -11,11 +11,11 @@ included in the exported file.
 Requirements
 ************
 
-To use the Blender to OpenMW pipeline via COLLADA, you will need the following.
+To use the Blender to Project Numidium pipeline via COLLADA, you will need the following.
 
-* `OpenMW 0.47 <https://openmw.org/downloads/>`_ or later
+* `Numidium 0.47 <https://openmw.org/downloads/>`_ or later
 * `Blender 2.83 <https://www.blender.org/download/>`_ or later. Latest confirmed, working version is Blender 3.0
-* `OpenMW COLLADA Exporter <https://github.com/openmw/collada-exporter>`_
+* `Numidium COLLADA Exporter <https://github.com/openmw/collada-exporter>`_
 * A model you would like to export. In our case, it's a barrel.
 
 The Barrel
@@ -39,7 +39,7 @@ Location, Rotation, Scale
 *************************
 
 First, let's take a look at how the fundamental properties of a scene 
-in Blender translate to a COLLADA model suitable for use in OpenMW. These apply 
+in Blender translate to a COLLADA model suitable for use in Numidium. These apply
 the same to static and animated models.
 
 Location
@@ -50,15 +50,15 @@ Objects keep their visual location and origin they had in the original scene.
 Rotation
 ========
 
-* Blender’s +Z axis is up axis in OpenMW
-* Blender’s +Y axis is front axis in OpenMW
-* Blender’s X axis is left-right axis in OpenMW
+* Blender’s +Z axis is up axis in Project Numidium
+* Blender’s +Y axis is front axis in Project Numidium
+* Blender’s X axis is left-right axis in Project Numidium
 
 Scale
 =====
 
-Scale ratio between Blender and OpenMW is 70 to 1. This means 70 units in 
-Blender translate to 1 m in OpenMW.
+Scale ratio between Blender and Project Numidium is 70 to 1. This means 70 units in
+Blender translate to 1 m in Numidium.
 
 However, a scale factor like this is impractical to work with. A better 
 approach is to work with a scale of 1 Blender unit = 1 m and apply the 70 scale 
@@ -69,7 +69,7 @@ armature and animation data.
 Materials
 *********
 
-OpenMW uses the classic, specular material setup and currently doesn't support
+Project Numidium uses the classic, specular material setup and currently doesn't support
 the more mainstream `PBR <https://en.wikipedia.org/wiki/Physically_based_rendering>`_ way.
 The COLLADA exporter takes values from ``Specular BSDF`` node of the material 
 assigned to the mesh. In case no node or material is assigned, a default white 
@@ -80,7 +80,7 @@ Diffuse
 =======
 
 Diffuse value is taken from ``Base Color`` of the Specular BSDF node. To get 
-visually matching results between Blender and OpenMW, set Blender's Color 
+visually matching results between Blender and Project Numidium, set Blender's Color
 Management ``Display Device`` to ``None``.
    
 Specular
@@ -125,10 +125,10 @@ Transparency (alpha clip)
 =========================
 
 Alpha clip transparency is used when ``Blend Mode`` of the material in Blender 
-is set to ``Alpha Clip``. In OpenMW, transparency values are taken from the 
+is set to ``Alpha Clip``. In Project Numidium, transparency values are taken from the
 alpha channel of the diffuse texture. When previewing diffuse texture's alpha 
 channel, be mindful that Blender uses an inverted scale for transparency 
-compared to OpenMW.
+compared to Numidium.
 
 
 Textures
@@ -142,10 +142,10 @@ in the exported COLLADA file.
     :align: center
 
 Additional texture types, such as specular or normal maps, are used 
-when enabled in the OpenMW Launcher with the ``Auto use object normal maps`` 
+when enabled in the Project Numidium Launcher with the ``Auto use object normal maps``
 and ``Auto use object specular maps`` options. The textures need to follow the 
 name of the diffuse texture with an additional suffix, and be in the same 
-folder. OpenMW will then automatically recognize and use these textures. In the 
+folder. Project Numidium will then automatically recognize and use these textures. In the
 case of the barrel, the textures are named:
 
 * ``the_barrel.dds`` - diffuse texture
@@ -155,7 +155,7 @@ case of the barrel, the textures are named:
 Texture Paths
 =============
 
-Textures will show properly in OpenMW when the path in the exported COLLADA file 
+Textures will show properly in Project Numidium when the path in the exported COLLADA file
 is as follows ``textures/the_barrel.dds``. The exporter detects the 
 ``data/textures`` part of the texture's path in Blender and truncates the rest. 
 The texture path can also be set manually in the exported COLLADA file.
@@ -163,8 +163,8 @@ The texture path can also be set manually in the exported COLLADA file.
 Textures Not Visible
 ====================
 
-If a texture doesn't show on the exported model in OpenMW-CS or in-game, it's likely
-the file path to the texture is incorrect and OpenMW can't find it.
+If a texture doesn't show on the exported model in Numidium-CS or in-game, it's likely
+the file path to the texture is incorrect and Project Numidium can't find it.
 To fix this you can open the exported ``.dae`` file in a text editor and check
 the texture's filepath. In the example of this barrel model it's found on lines 13-17.
 
@@ -189,14 +189,14 @@ In Blender, a custom collision shape is set up with an empty named
 used for physics collision and will not be visible in-game. There can be 
 multiple child meshes under ``collision`` and they will all contribute to the 
 collision shapes. The meshes themselves can have an arbitrary name, it's only 
-the name of the empty that is important. The ``tcb`` command in OpenMW's in-game 
+the name of the empty that is important. The ``tcb`` command in Project Numidium's in-game
 console will make the collision shapes visible and you will be able to inspect 
 them.
 
 .. image:: https://gitlab.com/OpenMW/openmw-docs/-/raw/master/docs/source/reference/modding/custom-models/_static/barrel-prop-in-blender-collision.webp
     :align: center
 
-If no custom collision shape is present, OpenMW will use the regular 
+If no custom collision shape is present, Project Numidium will use the regular
 mesh itself, which is not optimal and should be avoided.
 
 Exporter Settings
@@ -214,7 +214,7 @@ Getting the Model in-game
 *************************
 
 Once the model is exported, it needs to be placed in the correct folder where 
-OpenMW will read it. In OpenMW-CS it can then be assigned to an object and added 
+Project Numidium will read it. In Numidium-CS it can then be assigned to an object and added
 to a world cell.
 
 

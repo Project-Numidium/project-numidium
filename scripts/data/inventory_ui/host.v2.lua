@@ -1,4 +1,4 @@
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local NetworkService = Services.NetworkService
 local frames = 0
 local connectedAt

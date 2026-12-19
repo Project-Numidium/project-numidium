@@ -1,7 +1,7 @@
 Post-Processing Settings
 ########################
 
-.. omw-setting::
+.. numidium-setting::
    :title: enabled
    :type: boolean
    :range: true, false
@@ -11,7 +11,7 @@ Post-Processing Settings
    Enable or disable post-processing effects.
    Requires post-processing shaders to be installed.
 
-.. omw-setting::
+.. numidium-setting::
    :title: chain
    :type: string
    :location: :bdg-info:`In Game > F2 Menu`
@@ -21,7 +21,7 @@ Post-Processing Settings
    Note: an empty chain does not disable post-processing.
    Has no effect if :ref:`enabled` is false.
 
-.. omw-setting::
+.. numidium-setting::
    :title: auto exposure speed
    :type: float32
    :range: > 0.0001
@@ -33,7 +33,7 @@ Post-Processing Settings
    Most noticeable when moving between drastically different lighting (e.g., dark cave to bright sun).
    Has no effect if HDR or :ref:`enabled` is false.
 
-.. omw-setting::
+.. numidium-setting::
    :title: transparent postpass
    :type: boolean
    :range: true, false

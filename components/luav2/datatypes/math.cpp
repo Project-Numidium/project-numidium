@@ -4,7 +4,7 @@ namespace LuaV2::Math
 {
     namespace
     {
-        constexpr char libraries[] = "OpenMW.MathLibraries";
+        constexpr char libraries[] = "Numidium.MathLibraries";
     }
 
     void initialize(lua_State* lua)

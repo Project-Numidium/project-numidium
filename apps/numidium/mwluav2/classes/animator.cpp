@@ -1,0 +1,411 @@
+#include "animator.hpp"
+#include "../actorpresentation.hpp"
+#include "../../mwmechanics/weapontype.hpp"
+#include "../../mwrender/animation.hpp"
+#include "../../mwworld/class.hpp"
+#include "../../mwworld/inventorystore.hpp"
+
+#include <components/esm3/loadweap.hpp>
+#include <components/misc/strings/lower.hpp>
+
+#include <cmath>
+
+namespace LuaV2
+{
+    using namespace LuaUtil::Binding;
+
+    namespace
+    {
+        constexpr char animatorType[] = "Numidium.Animator";
+        constexpr char trackType[] = "Numidium.AnimationTrack";
+
+        struct Animator
+        {
+            ActorPresentation* mPresentation;
+            std::weak_ptr<PresentedActor> mActor;
+        };
+
+        struct Track
+        {
+            ActorPresentation* mPresentation;
+            std::shared_ptr<AnimationTrack> mTrack;
+        };
+
+        int getAnimators(lua_State* lua);
+        int readAnimator(lua_State* lua);
+        int writeAnimator(lua_State* lua);
+        int hasAnimation(lua_State* lua);
+        int loadAnimation(lua_State* lua);
+        int lookAt(lua_State* lua);
+        int readTrack(lua_State* lua);
+        int writeTrack(lua_State* lua);
+        int play(lua_State* lua);
+        int stop(lua_State* lua);
+    }
+
+    void registerAnimationService(Runtime& runtime, ActorPresentation& presentation)
+    {
+        runtime.registerService(Role::Client, "AnimationService", [&](lua_State* lua) {
+            if (luaL_newmetatable(lua, animatorType))
+            {
+                setFunction<readAnimator>(lua, "__index");
+                setFunction<writeAnimator>(lua, "__newindex");
+                lua_pushboolean(lua, false);
+                lua_setfield(lua, -2, "__metatable");
+                lua_setreadonly(lua, -1, true);
+            }
+            lua_pop(lua, 1);
+            if (luaL_newmetatable(lua, trackType))
+            {
+                setFunction<readTrack>(lua, "__index");
+                setFunction<writeTrack>(lua, "__newindex");
+                lua_pushboolean(lua, false);
+                lua_setfield(lua, -2, "__metatable");
+                lua_setreadonly(lua, -1, true);
+            }
+            lua_pop(lua, 1);
+            lua_newtable(lua);
+            lua_pushinteger(lua, MWRender::BlendMask_LowerBody);
+            lua_setfield(lua, -2, "LowerBody");
+            lua_pushinteger(lua, MWRender::BlendMask_UpperBody);
+            lua_setfield(lua, -2, "UpperBody");
+            lua_pushinteger(lua, MWRender::BlendMask_All);
+            lua_setfield(lua, -2, "All");
+            lua_setreadonly(lua, -1, true);
+            lua_setfield(lua, -2, "BlendMask");
+
+            lua_pushlightuserdata(lua, &presentation);
+            setFunction<getAnimators>(lua, "GetAnimators", 1);
+        });
+    }
+
+    void ActorPresentation::pushAnimator(lua_State* lua, const ObjectPtr& actor)
+    {
+        const auto it = mActors.find(actor->mState.mId);
+        if (it == mActors.end() || it->second->mNode != actor)
+        {
+            lua_pushnil(lua);
+            return;
+        }
+        auto& ref = it->second->mHandle;
+        if (ref)
+            ref.push(lua);
+        else
+        {
+            pushUserdata(lua, animatorType, Animator{ this, it->second });
+            ref = RegistryRef(lua, -1);
+        }
+    }
+
+    void ActorPresentation::pushAnimators(lua_State* lua)
+    {
+        lua_createtable(lua, static_cast<int>(mActors.size()), 0);
+        int index = 0;
+        for (const auto& [id, actor] : mActors)
+        {
+            if (!actor->mNode->mValid)
+                continue;
+            pushAnimator(lua, actor->mNode);
+            lua_rawseti(lua, -2, ++index);
+        }
+    }
+
+    MWWorld::Ptr voiceActor(lua_State* lua, int index)
+    {
+        if (lua_isnoneornil(lua, index))
+            return {};
+        // Speech can outlive its speaker. An invalid object rejects access to Animator.
+        lua_getfield(lua, index, "IsValid");
+        const bool valid = lua_toboolean(lua, -1);
+        lua_pop(lua, 1);
+        if (!valid)
+            return {};
+
+        lua_getfield(lua, index, "Animator");
+        const auto* handle = static_cast<Animator*>(testUserdata(lua, -1, animatorType));
+        const auto actor = handle ? handle->mActor.lock() : nullptr;
+        lua_pop(lua, 1);
+        return actor && actor->mNode->mValid ? actor->mPtr : MWWorld::Ptr();
+    }
+
+    namespace
+    {
+        int getAnimators(lua_State* lua)
+        {
+            static_cast<ActorPresentation*>(lua_touserdata(lua, lua_upvalueindex(1)))->pushAnimators(lua);
+            return 1;
+        }
+
+        Animator& animator(lua_State* lua)
+        {
+            return *static_cast<Animator*>(luaL_checkudata(lua, 1, animatorType));
+        }
+
+        PresentedActor& requireActor(const std::weak_ptr<PresentedActor>& owner)
+        {
+            auto actor = owner.lock();
+            if (!actor || !actor->mNode->mValid)
+                throw std::runtime_error("Actor is no longer presented");
+            return *actor;
+        }
+
+        const ESM::WeaponType* equipment(const PresentedActor& actor)
+        {
+            if (actor.mStance == "Spell")
+                return MWMechanics::getWeaponType(ESM::WeaponType::Spell);
+            if (!actor.mPtr.getClass().hasInventoryStore(actor.mPtr))
+                return nullptr;
+            auto& store = actor.mPtr.getClass().getInventoryStore(actor.mPtr);
+            const auto right = store.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
+            if (right == store.end())
+                return MWMechanics::getWeaponType(ESM::WeaponType::HandToHand);
+            if (right->getType() == ESM::Weapon::sRecordId)
+                return MWMechanics::getWeaponType(right->get<ESM::Weapon>()->mBase->mData.mType);
+            return MWMechanics::getWeaponType(ESM::WeaponType::PickProbe);
+        }
+
+        int readAnimator(lua_State* lua)
+        {
+            const auto& handle = animator(lua);
+            const auto key = checkString(lua, 2);
+            if (key == "IsValid")
+            {
+                const auto actor = handle.mActor.lock();
+                lua_pushboolean(lua, actor && actor->mNode->mValid);
+                return 1;
+            }
+            auto& actor = requireActor(handle.mActor);
+            if (key == "Actor")
+                handle.mPresentation->bindings().push(lua, actor.mNode);
+            else if (key == "LoadAnimation")
+                pushFunction<loadAnimation>(lua);
+            else if (key == "HasAnimation")
+                pushFunction<hasAnimation>(lua);
+            else if (key == "LookAt")
+                pushFunction<lookAt>(lua);
+            else if (key == "LookTarget")
+                handle.mPresentation->bindings().push(lua, handle.mPresentation->bindings().world().find(actor.mGaze));
+            else if (key == "AutoLook")
+                lua_pushboolean(lua, actor.mAutomatic);
+            else if (key == "ShowEquipment")
+                lua_pushboolean(lua, actor.mShowEquipment);
+            else if (key == "IsLocal")
+                lua_pushboolean(lua, actor.mLocal);
+            else if (key == "FirstPerson")
+                lua_pushboolean(lua, actor.mFirstPerson);
+            else if (key == "Grounded")
+                lua_pushboolean(lua, actor.mGrounded);
+            else if (key == "Swimming")
+                lua_pushboolean(lua, actor.mSwimming);
+            else if (key == "Running")
+                lua_pushboolean(lua, actor.mRunning);
+            else if (key == "Sneaking")
+                lua_pushboolean(lua, actor.mSneaking);
+            else if (key == "Stance")
+                pushString(lua, actor.mStance);
+            else if (key == "EquipmentSuffix" || key == "EquipmentGroup")
+            {
+                const auto* type = equipment(actor);
+                if (type)
+                    pushString(lua, Misc::StringUtils::lowerCase(
+                        key == "EquipmentSuffix" ? type->mShortGroup : type->mLongGroup));
+                else
+                    lua_pushliteral(lua, "");
+            }
+            else if (key == "BaseAnimation")
+                pushString(lua, actor.mAnimation->getActiveGroup(MWRender::BoneGroup_LowerBody));
+            else if (key == "UpperAnimation")
+                pushString(lua, actor.mAnimation->getActiveGroup(MWRender::BoneGroup_Torso));
+            else if (key == "HeadYaw")
+                lua_pushnumber(lua, actor.mAnimation->getHeadYaw());
+            else if (key == "HeadPitch")
+                lua_pushnumber(lua, actor.mAnimation->getHeadPitch());
+            else if (key == "Speed")
+                lua_pushnumber(lua, actor.mSpeed);
+            else if (key == "Forward")
+                lua_pushnumber(lua, actor.mForward);
+            else if (key == "Right")
+                lua_pushnumber(lua, actor.mRight);
+            else if (key == "TurnSpeed")
+                lua_pushnumber(lua, actor.mTurn);
+            else if (key == "SimulationTime")
+                lua_pushnumber(lua, handle.mPresentation->clock());
+            else
+                lua_pushnil(lua);
+            return 1;
+        }
+
+        int writeAnimator(lua_State* lua)
+        {
+            auto& actor = requireActor(animator(lua).mActor);
+            const auto key = checkString(lua, 2);
+            if (key == "AutoLook")
+            {
+                actor.mAutomatic = checkBoolean(lua, 3);
+                actor.mScanDelay = 0;
+            }
+            else if (key == "ShowEquipment")
+                actor.mShowEquipment = checkBoolean(lua, 3);
+            else
+                throw std::runtime_error("Unknown or read-only Animator property");
+            return 0;
+        }
+
+        int lookAt(lua_State* lua)
+        {
+            const auto& handle = animator(lua);
+            auto& actor = requireActor(handle.mActor);
+            if (lua_isnoneornil(lua, 2))
+                actor.mLookTarget.clear();
+            else
+            {
+                const auto target = checkObject(lua, 2, handle.mPresentation->bindings());
+                if (!isA(target->mState.mKind, "Actor") || target == actor.mNode)
+                    throw std::runtime_error("Expected another actor");
+                actor.mLookTarget = target->mState.mId;
+            }
+            actor.mScanDelay = 0;
+            return 0;
+        }
+
+        int hasAnimation(lua_State* lua)
+        {
+            auto& actor = requireActor(animator(lua).mActor);
+            lua_pushboolean(lua, actor.mAnimation->hasAnimation(checkString(lua, 2)));
+            return 1;
+        }
+
+        int loadAnimation(lua_State* lua)
+        {
+            const auto& handle = animator(lua);
+            auto& actor = requireActor(handle.mActor);
+            const auto name = checkString(lua, 2);
+            if (name.empty() || !actor.mAnimation->hasAnimation(name))
+                throw std::runtime_error("Unknown animation group");
+            auto track = std::make_shared<AnimationTrack>();
+            track->mOwner = handle.mActor;
+            track->mName = name;
+            pushUserdata(lua, trackType, Track{ handle.mPresentation, std::move(track) });
+            return 1;
+        }
+
+        Track& playback(lua_State* lua)
+        {
+            return *static_cast<Track*>(luaL_checkudata(lua, 1, trackType));
+        }
+
+        int readTrack(lua_State* lua)
+        {
+            const auto& handle = playback(lua);
+            auto& track = *handle.mTrack;
+            const auto key = checkString(lua, 2);
+            if (key == "IsPlaying")
+            {
+                lua_pushboolean(lua, !track.mOwner.expired() && track.mPlaying);
+                return 1;
+            }
+            const auto& actor = requireActor(track.mOwner);
+            if (key == "Play")
+                pushFunction<play>(lua);
+            else if (key == "Stop")
+                pushFunction<stop>(lua);
+            else if (key == "Name")
+                pushString(lua, track.mName);
+            else if (key == "Speed")
+                lua_pushnumber(lua, track.mSpeed);
+            else if (key == "Progress")
+                lua_pushnumber(lua, track.mProgress);
+            else if (key == "Velocity")
+                lua_pushnumber(lua, actor.mAnimation->getVelocity(track.mName));
+            else if (key == "Looped")
+                lua_pushboolean(lua, track.mLooped);
+            else if (key == "HoldLastFrame")
+                lua_pushboolean(lua, track.mHold);
+            else if (key == "Priority")
+                lua_pushinteger(lua, track.mPriority);
+            else if (key == "BlendMask")
+                lua_pushinteger(lua, track.mMask);
+            else if (key == "StartKey" || key == "StopKey")
+                pushString(lua, key == "StartKey" ? track.mStart : track.mStop);
+            else if (key == "Length")
+            {
+                auto& animation = *actor.mAnimation;
+                const float start = animation.getTextKeyTime(track.mName + ": " + track.mStart);
+                const float end = animation.getTextKeyTime(track.mName + ": " + track.mStop);
+                lua_pushnumber(lua, start >= 0 ? std::max(0.f, end - start) : 0);
+            }
+            else if (key == "KeyReached" || key == "Stopped")
+            {
+                auto& signal = key == "KeyReached" ? track.mKeyReached : track.mStopped;
+                if (!signal)
+                {
+                    signal = &handle.mPresentation->signal();
+                    requireActor(track.mOwner).mSignals.push_back(signal);
+                }
+                signal->push(lua);
+            }
+            else
+                lua_pushnil(lua);
+            return 1;
+        }
+
+        int writeTrack(lua_State* lua)
+        {
+            auto& track = *playback(lua).mTrack;
+            requireActor(track.mOwner);
+            const auto key = checkString(lua, 2);
+            if (key == "Speed")
+            {
+                const auto value = checkNumber(lua, 3);
+                if (!(value >= 0 && value <= 100))
+                    throw std::runtime_error("Expected animation speed between 0 and 100");
+                track.mSpeed = static_cast<float>(value);
+            }
+            else if (key == "Looped")
+            {
+                const bool loop = checkBoolean(lua, 3);
+                if (track.mLooped != loop && track.mPlaying)
+                    track.mRestart = true;
+                track.mLooped = loop;
+            }
+            else if (track.mPlaying)
+                throw std::runtime_error("Stop the track before changing its playback settings");
+            else if (key == "HoldLastFrame")
+                track.mHold = checkBoolean(lua, 3);
+            else if (key == "Priority")
+                track.mPriority = checkInteger<unsigned char>(lua, 3);
+            else if (key == "BlendMask")
+            {
+                const int mask = checkInteger(lua, 3);
+                if (mask < 1 || mask > MWRender::BlendMask_All)
+                    throw std::runtime_error("Invalid animation blend mask");
+                track.mMask = mask;
+            }
+            else if (key == "StartKey" || key == "StopKey")
+                (key == "StartKey" ? track.mStart : track.mStop) = checkString(lua, 3);
+            else
+                throw std::runtime_error("Unknown or read-only AnimationTrack property");
+            return 0;
+        }
+
+        int play(lua_State* lua)
+        {
+            const auto& handle = playback(lua);
+            requireActor(handle.mTrack->mOwner);
+            const auto start = lua_isnoneornil(lua, 2) ? 0.0 : checkNumber(lua, 2);
+            if (!(start >= 0 && start <= 1))
+                throw std::runtime_error("Expected animation progress between 0 and 1");
+            handle.mTrack->mProgress = static_cast<float>(start);
+            handle.mPresentation->play(handle.mTrack);
+            return 0;
+        }
+
+        int stop(lua_State* lua)
+        {
+            const auto& handle = playback(lua);
+            if (!handle.mTrack->mOwner.expired())
+                handle.mPresentation->stop(*handle.mTrack);
+            return 0;
+        }
+    }
+}

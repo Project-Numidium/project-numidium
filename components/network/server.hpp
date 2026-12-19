@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_SERVER_H
-#define OPENMW_NETWORK_SERVER_H
+#ifndef NUMIDIUM_NETWORK_SERVER_H
+#define NUMIDIUM_NETWORK_SERVER_H
 
 #include "worldstore.hpp"
 #include "charactersave.hpp"

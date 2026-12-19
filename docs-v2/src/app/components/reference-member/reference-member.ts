@@ -22,7 +22,7 @@ export class ReferenceMember {
   protected readonly Prefix = computed(() => {
     const owner = this.Owner();
     if (owner.name === 'lua') return '';
-    if (this.Group().title === 'Items') return 'OpenMW.Enum.' + owner.name + '.';
+    if (this.Group().title === 'Items') return 'Numidium.Enum.' + owner.name + '.';
     return owner.name + (this.Group().title === 'Methods' ? ':' : '.');
   });
 

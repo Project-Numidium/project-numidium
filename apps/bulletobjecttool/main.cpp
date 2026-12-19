@@ -78,10 +78,10 @@ namespace
             "set fallback BSA archives (later archives have higher priority)");
 
         addOption("content", bpo::value<StringsVector>()->default_value(StringsVector(), "")->multitoken()->composing(),
-            "content file(s): esm/esp, or omwgame/omwaddon/omwscripts");
+            "content file(s): esm/esp, or ngame/naddon/nscripts");
 
         addOption("encoding", bpo::value<std::string>()->default_value("win1252"),
-            "Character encoding used in OpenMW game messages:\n"
+            "Character encoding used in Project Numidium game messages:\n"
             "\n\twin1250 - Central and Eastern European such as Polish, Czech, Slovak, Hungarian, Slovene, Bosnian, "
             "Croatian, Serbian (Latin script), Romanian and Albanian languages\n"
             "\n\twin1251 - Cyrillic alphabet such as Russian, Bulgarian, Serbian Cyrillic and other languages\n"
@@ -145,11 +145,11 @@ namespace
         config.filterOutNonExistingPaths(dataDirs);
 
         const auto& resDir = variables["resources"].as<Files::MaybeQuotedPath>();
-        Log(Debug::Info) << Version::getOpenmwVersionDescription();
+        Log(Debug::Info) << Version::getNumidiumVersionDescription();
         dataDirs.insert(dataDirs.begin(), resDir / "vfs");
         const Files::Collections fileCollections(dataDirs);
         const auto& archives = variables["fallback-archive"].as<StringsVector>();
-        StringsVector contentFiles{ "builtin.omwscripts" };
+        StringsVector contentFiles{ "builtin.nscripts" };
         const auto& configContentFiles = variables["content"].as<StringsVector>();
         contentFiles.insert(contentFiles.end(), configContentFiles.begin(), configContentFiles.end());
 

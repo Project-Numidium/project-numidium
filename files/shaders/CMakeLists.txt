@@ -1,4 +1,4 @@
-if (NOT DEFINED OPENMW_RESOURCES_ROOT)
+if (NOT DEFINED NUMIDIUM_RESOURCES_ROOT)
     return()
 endif()
 
@@ -90,4 +90,4 @@ set(SHADER_FILES
     core/lighting/cull.comp
 )
 
-copy_all_resource_files(${CMAKE_CURRENT_SOURCE_DIR} ${OPENMW_RESOURCES_ROOT} ${DDIRRELATIVE} "${SHADER_FILES}")
+copy_all_resource_files(${CMAKE_CURRENT_SOURCE_DIR} ${NUMIDIUM_RESOURCES_ROOT} ${DDIRRELATIVE} "${SHADER_FILES}")

@@ -14,11 +14,11 @@ jobs:
     steps:
     - uses: actions/checkout@v6
 
-    - name: Add OpenMW PPA Dependencies
+    - name: Add Numidium PPA Dependencies
       run: sudo add-apt-repository ppa:openmw/openmw; sudo apt-get update
 
     - name: Install Building Dependencies
-      run: sudo CI/install_debian_deps.sh gcc openmw-deps openmw-deps-dynamic
+      run: sudo CI/install_debian_deps.sh gcc numidium-deps numidium-deps-dynamic
 
     - name: Prime ccache
       uses: hendrikmuhs/ccache-action@v1
@@ -30,10 +30,10 @@ jobs:
       run: >
         cmake .
         -D CMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
-        -D OPENMW_USE_SYSTEM_RECASTNAVIGATION=ON
+        -D NUMIDIUM_USE_SYSTEM_RECASTNAVIGATION=ON
         -D USE_SYSTEM_TINYXML=ON
         -D BUILD_COMPONENTS_TESTS=ON
-        -D BUILD_OPENMW_TESTS=ON
+        -D BUILD_NUMIDIUM_TESTS=ON
         -D BUILD_OPENCS_TESTS=ON
         -D CMAKE_INSTALL_PREFIX=install
 
@@ -43,11 +43,11 @@ jobs:
     - name: Run components tests
       run: ./components-tests
 
-    - name: Run OpenMW tests
-      run: ./openmw-tests
+    - name: Run Numidium tests
+      run: ./numidium-tests
 
-    - name: Run OpenMW-CS tests
-      run: ./openmw-cs-tests
+    - name: Run Numidium-CS tests
+      run: ./numidium-cs-tests
 
     # - name: Install
     #   shell: bash

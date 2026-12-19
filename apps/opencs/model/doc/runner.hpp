@@ -36,7 +36,7 @@ namespace CSMDoc
 
         ~Runner();
 
-        /// \param delayed Flag as running but do not start the OpenMW process yet (the
+        /// \param delayed Flag as running but do not start the Project Numidium process yet (the
         /// process must be started by another call of start with delayed==false)
         void start(bool delayed = false);
 

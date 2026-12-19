@@ -4,7 +4,7 @@ set(NIFTEST
 source_group(components\\nif\\tests FILES ${NIFTEST})
 
 # Main executable
-openmw_add_executable(niftest
+numidium_add_executable(niftest
     ${NIFTEST}
 )
 
@@ -22,7 +22,7 @@ if (BUILD_WITH_CODE_COVERAGE)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS niftest RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS niftest RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)

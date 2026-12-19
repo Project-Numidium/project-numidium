@@ -11,6 +11,6 @@ int main(int argc, char* argv[])
 
     const int result = RUN_ALL_TESTS();
     if (result == 0)
-        std::filesystem::remove_all(TestingOpenMW::outputDir());
+        std::filesystem::remove_all(TestingNumidium::outputDir());
     return result;
 }

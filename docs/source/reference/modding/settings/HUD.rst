@@ -1,7 +1,7 @@
 HUD Settings
 ############
 
-.. omw-setting::
+.. numidium-setting::
    :title: crosshair
    :type: boolean
    :range: true, false
@@ -14,7 +14,7 @@ HUD Settings
 
    The complete GUI, including crosshair, can be toggled at runtime with F11.
 
-.. omw-setting::
+.. numidium-setting::
    :title: mouse emulation cursor
    :type: boolean
    :range: true, false

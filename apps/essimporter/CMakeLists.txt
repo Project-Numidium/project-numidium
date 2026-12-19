@@ -1,57 +1,25 @@
-set(ESSIMPORTER_FILES
-    main.cpp
-    importer.cpp
-    importplayer.cpp
-    importnpcc.cpp
-    importcrec.cpp
-    importcellref.cpp
-    importinventory.cpp
-    importklst.cpp
-    importcntc.cpp
-    importgame.cpp
-    importinfo.cpp
-    importdial.cpp
-    importques.cpp
-    importjour.cpp
-    importscri.cpp
-    importscpt.cpp
-    importproj.cpp
-    importsplm.cpp
-    converter.cpp
-    convertacdt.cpp
-    convertnpcc.cpp
-    convertinventory.cpp
-    convertcrec.cpp
-    convertcntc.cpp
-    convertscri.cpp
-    convertscpt.cpp
-    convertplayer.cpp
-)
+numidium_add_executable(numidium-essimporter main.cpp importer.cpp)
 
-openmw_add_executable(openmw-essimporter
-    ${ESSIMPORTER_FILES}
-)
-
-target_link_libraries(openmw-essimporter
+target_link_libraries(numidium-essimporter
     Boost::program_options
     components
 )
 
 if (WIN32)
-    target_sources(openmw-essimporter PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+    target_sources(numidium-essimporter PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()
 
 if (BUILD_WITH_CODE_COVERAGE)
-    target_compile_options(openmw-essimporter PRIVATE --coverage)
-    target_link_libraries(openmw-essimporter gcov)
+    target_compile_options(numidium-essimporter PRIVATE --coverage)
+    target_link_libraries(numidium-essimporter gcov)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS openmw-essimporter RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS numidium-essimporter RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(openmw-essimporter PRIVATE
+    target_precompile_headers(numidium-essimporter PRIVATE
         <algorithm>
         <filesystem>
         <fstream>

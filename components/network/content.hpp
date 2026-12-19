@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_CONTENT_H
-#define OPENMW_NETWORK_CONTENT_H
+#ifndef NUMIDIUM_NETWORK_CONTENT_H
+#define NUMIDIUM_NETWORK_CONTENT_H
 
 #include <components/network/worldsession.hpp>
 

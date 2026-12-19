@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_CLIENT_H
-#define OPENMW_NETWORK_CLIENT_H
+#ifndef NUMIDIUM_NETWORK_CLIENT_H
+#define NUMIDIUM_NETWORK_CLIENT_H
 
 #include "activationprotocol.hpp"
 #include "actor.hpp"

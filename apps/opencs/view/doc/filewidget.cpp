@@ -6,7 +6,7 @@
 
 QString CSVDoc::FileWidget::getExtension() const
 {
-    return mAddon ? ".omwaddon" : ".omwgame";
+    return mAddon ? ".naddon" : ".ngame";
 }
 
 CSVDoc::FileWidget::FileWidget(QWidget* parent)

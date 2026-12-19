@@ -28,7 +28,7 @@ CSVDoc::FileDialog::FileDialog(QWidget* parent)
     resize(400, 400);
 
     setObjectName("FileDialog");
-    mSelector = new ContentSelectorView::ContentSelector(ui->contentSelectorWidget, /*showOMWScripts=*/false);
+    mSelector = new ContentSelectorView::ContentSelector(ui->contentSelectorWidget, /*showNumidiumScripts=*/false);
     mAdjusterWidget = new AdjusterWidget(this);
 }
 

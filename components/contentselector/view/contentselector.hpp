@@ -30,7 +30,7 @@ namespace ContentSelectorView
         QSortFilterProxyModel* mAddonProxyModel;
 
     public:
-        explicit ContentSelector(QWidget* parent = nullptr, bool showOMWScripts = false);
+        explicit ContentSelector(QWidget* parent = nullptr, bool showNumidiumScripts = false);
 
         ~ContentSelector() override;
 
@@ -65,7 +65,7 @@ namespace ContentSelectorView
     private:
         std::unique_ptr<Ui::ContentSelector> ui;
 
-        void buildContentModel(bool showOMWScripts);
+        void buildContentModel(bool showNumidiumScripts);
         void buildGameFileView();
         void buildAddonView();
         void buildContextMenu();

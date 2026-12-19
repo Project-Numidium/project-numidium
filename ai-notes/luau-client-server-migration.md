@@ -1,4 +1,4 @@
-# Moving OpenMW scripting to CLIENT and SERVER
+# Moving Project Numidium scripting to CLIENT and SERVER
 
 Use Lua API v2 for all new work. Retire the legacy OpenMW Lua API in both single-player and multiplayer once its required behavior has replacements. This updates the compatibility direction in [the earlier plan](scripting-api-and-multiplayer-plan.md). Keep the [network prototype](headless-multiplayer.md) and [persistence work](multiplayer-persistence.md). Resume general persistence bindings after the new runtime can identify the calling package, world and character.
 
@@ -8,23 +8,23 @@ Use Lua API v2 for all new work. Retire the legacy OpenMW Lua API in both single
 
 Batch 7A covers the minimum UI support for gameplay windows. Action sampling, camera and actor controls remain to be migrated. Most gameplay and the Scripts settings bridge still run through legacy code. No compatibility layer is required for previous unreleased multiplayer or v2 designs. Preserve original OpenMW saves and the gameplay outcomes below.
 
-- [Client](../apps/openmw/mwluav2/client.cpp) starts one application CLIENT VM. It loads the trusted [manifest](../files/data/client.omwscripts.in) from installed resources. CMake lists the bundled private modules there. An ordinary content manifest cannot opt into privileged UI or network services.
-- [LoadingView](../apps/openmw/mwluav2/loadingview.cpp) runs the standalone loading script in that VM with its own UI layer and a small set of services. The main thread pumps progress while the worker reads plugins. Nested draws skip entry while Luau is busy.
-- [Content preparation](../apps/openmw/mwluav2/contentpreparation.cpp) takes the store between file loading and validation. The [TES3 recipe](../files/data/scripts/omw-v2/morrowind/content_defaults.lua) receives read-only inputs and produces frozen drafts. CMake embeds the same source in the client and server. The client applies the drafts before remaining mod LOAD handlers and store setup. The server builds a private snapshot from its own ordered GMSTs before starting world scripts. The headless loader still models only an interior door and player movement. It has no full simulation store or client graphics configuration.
+- [Client](../apps/numidium/mwluav2/client.cpp) starts one application CLIENT VM. It loads the trusted [manifest](../files/data/client.nscripts.in) from installed resources. CMake lists the bundled private modules there. An ordinary content manifest cannot opt into privileged UI or network services.
+- [LoadingView](../apps/numidium/mwluav2/loadingview.cpp) runs the standalone loading script in that VM with its own UI layer and a small set of services. The main thread pumps progress while the worker reads plugins. Nested draws skip entry while Luau is busy.
+- [Content preparation](../apps/numidium/mwluav2/contentpreparation.cpp) takes the store between file loading and validation. The [TES3 recipe](../files/data/scripts/numidium-v2/morrowind/content_defaults.lua) receives read-only inputs and produces frozen drafts. CMake embeds the same source in the client and server. The client applies the drafts before remaining mod LOAD handlers and store setup. The server builds a private snapshot from its own ordered GMSTs before starting world scripts. The headless loader still models only an interior door and player movement. It has no full simulation store or client graphics configuration.
 - [Runtime](../components/luav2/runtime.hpp) scopes share a VM but isolate services, package imports, module caches and subscriptions. Each trusted menu entry starts once after UI initialization. [SessionScripts](../components/network/sessionscripts.cpp) attaches a separate CLIENT scope after character admission and releases it on disconnect. The embedded and standalone server each have their own SERVER VM. Stopping fires once per successfully started scope.
-- [PrivateWorld](../apps/openmw/mwluav2/privateworld.cpp) starts a fresh SERVER before new game callbacks or the first gameplay save record. It reads v2 entries from the ordered content manifests and resolves source through the VFS. The native world remains the simulation. SERVER receives an unpaused heartbeat after its update. The application CLIENT keeps rendering during pause.
+- [PrivateWorld](../apps/numidium/mwluav2/privateworld.cpp) starts a fresh SERVER before new game callbacks or the first gameplay save record. It reads v2 entries from the ordered content manifests and resolves source through the VFS. The native world remains the simulation. SERVER receives an unpaused heartbeat after its update. The application CLIENT keeps rendering during pause.
 - [PrivateSession](../components/network/privatesession.cpp) uses [PlayerRoster](../components/network/playerroster.cpp) for the same character checks as multiplayer. Its in-process selection and assignment are scoped to one world. Admission waits for the native player. Session scripts can read `MultiplayerService.IsPrivate`. The local account is temporary. New saves carry world and character UUIDs in an optional `V2ID` record following `SAVE`. Older saves receive IDs on load that persist on resave. No script heap or multiplayer account is stored.
 - `MenuService.ReturnToTitle()` requests cleanup on the next state update without autosaving. The session CLIENT stops before SERVER receives PlayerLeft and Stopping. The application UI survives. Hosting and joining require leaving private play first. No menu button was added.
 - Tested a private save, return to title, reload and second return with matching IDs. Also tested an older save, interrupted startup, repeated world replacement and pause with CLIENT frames but no SERVER ticks.
-- [ActivationService](../components/luav2/activation.cpp) uses [ordered handlers](../files/data/scripts/omw-v2/activation.lua) and a [TES3 default rule](../files/data/scripts/omw-v2/morrowind/activation.lua). A nil return passes to the next handler. Reject and Handled skip the native action. Standard requests it. Errors and invalid decisions reject the action. No Lua state is rolled back.
-- [Private activation](../apps/openmw/mwluav2/activation.cpp) migrates unscripted, unlocked, untrapped TES3 swinging doors. The player focus ray checks reach. AI uses simulation calls and MWScript stays synchronous. Requests from private CLIENT scripts must match the current focus. The first-party legacy activation handler still receives other objects.
+- [ActivationService](../components/luav2/activation.cpp) uses [ordered handlers](../files/data/scripts/numidium-v2/activation.lua) and a [TES3 default rule](../files/data/scripts/numidium-v2/morrowind/activation.lua). A nil return passes to the next handler. Reject and Handled skip the native action. Standard requests it. Errors and invalid decisions reject the action. No Lua state is rolled back.
+- [Private activation](../apps/numidium/mwluav2/activation.cpp) migrates unscripted, unlocked, untrapped TES3 swinging doors. The player focus ray checks reach. AI uses simulation calls and MWScript stays synchronous. Requests from private CLIENT scripts must match the current focus. The first-party legacy activation handler still receives other objects.
 - [Activation requests](../components/network/activationprotocol.hpp) send target, observed revision and sequence. The connection supplies the actor. The server validates before calling handlers, sends the outcome privately and publishes committed changes separately. Headless play still uses one door and a 2D movement plane relative to it. Target IDs are opaque within each session. Other target types and rendering remote changes in a graphical world remain future work.
 - Verified Balmora reference 56722 through the Space key and CLIENT requests. Rejected and handled decisions skipped the native action. The standard action produced an opening door in the save. Two network clients and a late joiner observed the committed revision. The fixture covers errors, competing requests, replay, range and private feedback.
 - Verified the RelWithDebInfo client, server, four runtime/network tests, 22 Morrowind integration tests and eight spec tests. Isolated client checks exercised the splash, title, Options twice, Load, pause and resume, and two host/disconnect cycles with matching world and character IDs. A standalone Morrowind server replicated the Balmora door and movement to two clients. The game profile still logs missing snow and blizzard meshes and an empty texture path.
 
 ### Gameplay UI
 
-- [UIService](../apps/openmw/mwluav2/classes/services/uiservice.cpp) is available to application CLIENT scripts. The Morrowind scripts decide which dialogs to open, when to dismiss them and how to respond to input. Keep game window names and rules in Luau.
+- [UIService](../apps/numidium/mwluav2/classes/services/uiservice.cpp) is available to application CLIENT scripts. The Morrowind scripts decide which dialogs to open, when to dismiss them and how to respond to input. Keep game window names and rules in Luau.
 - Attach a visible root and call `UIService:CaptureInput(root, options)`. The top capture receives widget input. Closing a nested modal restores focus. Release the handle explicitly when closing. Hiding, detaching, disabling or destroying the subtree also ends the capture. Native windows can temporarily take over.
 - `Pause = true` only pauses the private simulation. Hosted and remote servers continue to tick. Cursor mode during gameplay defaults to the player's UI preference. Locked hides the pointer and keeps gameplay controls suppressed.
 - Tested Tab, Escape, nested focus, cleanup, private pause, the native pause menu and Save, title Options and Load, and two embedded host sessions. Inventory remains native. Consider a render-to-texture source for the character preview when migrating it.
@@ -32,18 +32,18 @@ Batch 7A covers the minimum UI support for gameplay windows. Action sampling, ca
 ### World objects and replication
 
 - [Object](../components/luav2/object.cpp) is the base of the session hierarchy. Within one lifetime, repeated lookups return the same userdata. Removal leaves only Id, ClassName, IsValid and IsA available. A later object with the same ID gets a fresh handle.
-- [WorldService, RecordService and PlayerService](../components/luav2/worldbindings.cpp) exist on both sides of a world session. Query the initial snapshot on CLIENT startup. Events describe subsequent changes. On private SERVER startup, wait for player admission before querying active cells. Use Player.Character for identity and Player.Actor for the controlled world object. Parent and GetChildren describe containment. RecordId identifies the shared base record. SERVER scripts with Morrowind.esm can use OpenMW.Morrowind.GetGameSetting.
-- [The native adapter](../apps/openmw/mwluav2/worldadapter.cpp) indexes active cells, placed references and registered inventory references. It leaves unresolved containers alone. Actors and doors refresh after simulation. Other references refresh on active cell or pointer registry changes. Loaded record summaries stay available for the rest of the session.
+- [WorldService, RecordService and PlayerService](../components/luav2/worldbindings.cpp) exist on both sides of a world session. Query the initial snapshot on CLIENT startup. Events describe subsequent changes. On private SERVER startup, wait for player admission before querying active cells. Use Player.Character for identity and Player.Actor for the controlled world object. Parent and GetChildren describe containment. RecordId identifies the shared base record. SERVER scripts with Morrowind.esm can use Numidium.Morrowind.GetGameSetting.
+- [The native adapter](../apps/numidium/mwluav2/worldadapter.cpp) indexes active cells, placed references and registered inventory references. It leaves unresolved containers alone. Actors and doors refresh after simulation. Other references refresh on active cell or pointer registry changes. Loaded record summaries stay available for the rest of the session.
 - SERVER can assign Door.IsOpen for eligible swinging doors. During activation decisions, writes are blocked so rejected commands cannot modify this state. SetAttribute accepts boolean, finite number, string or nil to remove. The default is private. Pass true as the third argument to replicate. Attributes last until the object's lifetime ends. Persistence is a separate decision.
 - [Protocol 8](../components/network/worldprotocol.cpp) sends a full snapshot at admission, then changed objects and removals over reliable messages. CLIENT starts after SnapshotEnd. Remote characters use session IDs. Private play copies the same public state in process. Movement intent and activation requests stay distinct from state replication. No changes to the existing private or multiplayer save schemas.
 
 ## What ships today
 
-[The base manifest](../files/data/builtin.omwscripts) has 33 legacy entries. [The Morrowind build](../files/data-mw/CMakeLists.txt) appends [11 entries](../files/data-mw/builtin.omwscripts.in). Count the combined 44 entries in `vfs-mw/builtin.omwscripts` once. The four application entries live in `vfs/client.omwscripts`. A single entry may run for many actors.
+[The base manifest](../files/data/builtin.nscripts) has 33 legacy entries. [The Morrowind build](../files/data-mw/CMakeLists.txt) appends [11 entries](../files/data-mw/builtin.nscripts.in). Count the combined 44 entries in `vfs-mw/builtin.nscripts` once. The four application entries live in `vfs/client.nscripts`. A single entry may run for many actors.
 
 ### Base game scripts
 
-Paths are relative to [files/data/scripts/omw](../files/data/scripts/omw). The last column describes where the behavior should go. A split row requires tracing the messages across both sides.
+Paths are relative to [files/data/scripts/numidium](../files/data/scripts/numidium). The last column describes where the behavior should go. A split row requires tracing the messages across both sides.
 
 | Current scope | Entry scripts | Behavior to preserve or review |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Paths are relative to [files/data/scripts/omw](../files/data/scripts/omw). The l
 
 ### Additional Morrowind scripts
 
-Paths are relative to [files/data-mw/scripts/omw](../files/data-mw/scripts/omw). Port each rule together with the corresponding base handler. Testing the base manifest alone would miss these implementations.
+Paths are relative to [files/data-mw/scripts/numidium](../files/data-mw/scripts/numidium). Port each rule together with the corresponding base handler. Testing the base manifest alone would miss these implementations.
 
 | Current scope | Entry scripts | Behavior to preserve or review |
 | --- | --- | --- |
@@ -79,8 +79,8 @@ Paths are relative to [files/data-mw/scripts/omw](../files/data-mw/scripts/omw).
 
 ### Other dependencies
 
-- The 13 base helper modules cover camera, input, MWUI and settings. Morrowind adds `combat/common.lua`, `music/helpers.lua` and `spellcasting/common.lua`. Include [openmw_aux](../files/data/openmw_aux) and the Morrowind calendar configuration override in the dependency trace. Preserve useful algorithms. Retire unused helpers.
-- Check [the Lua manager interface](../apps/openmw/mwbase/luamanager.hpp) in both directions. Include entry points with no bundled subscriber, native actions queued from scripts, calls from MWScript, timers, storage and object-local state. Trace additional manifests and scripts embedded in content separately from the bundled game.
+- The 13 base helper modules cover camera, input, MWUI and settings. Morrowind adds `combat/common.lua`, `music/helpers.lua` and `spellcasting/common.lua`. Include [numidium_aux](../files/data/numidium_aux) and the Morrowind calendar configuration override in the dependency trace. Preserve useful algorithms. Retire unused helpers.
+- Check [the Lua manager interface](../apps/numidium/mwbase/luamanager.hpp) in both directions. Include entry points with no bundled subscriber, native actions queued from scripts, calls from MWScript, timers, storage and object-local state. Trace additional manifests and scripts embedded in content separately from the bundled game.
 
 ## Gameplay baseline
 
@@ -103,7 +103,7 @@ The combat, skill and magic tests enter through the script interfaces to avoid r
 
 - `LuaManager::write/readRecord` handle global data. `LiveCellRef` calls `saveLocalScripts/loadLocalScripts` for object state. Preserve content remapping, local script attachments and pending saved timers during import.
 - `camera/camera.lua` writes version 0 and `distance`. `input/playercontrols.lua` writes `sneaking`. `settings/common.lua` serializes non-permanent groups for player and global scripts. `console/local.lua` has a cleanup hook on load.
-- Capture permanent settings separately, including `OMWInputBindings`, camera/controls groups, `SettingsOMWCombat`, `SettingsOMWMusic` and `OMWMusicPlaylistsTrackOrder`. Do not copy all of these to a character. Keep device preferences local.
+- Capture permanent settings separately, including `NumidiumInputBindings`, camera/controls groups, `SettingsNumidiumCombat`, `SettingsNumidiumMusic` and `NumidiumMusicPlaylistsTrackOrder`. Do not copy all of these to a character. Keep device preferences local.
 - Account for `EnableObject` on ESM4 doors and `PlayOnHitEffects` for delayed magic effects. A restore should neither lose a pending game action nor replay an already committed effect.
 
 ## Two roles and their lifetimes
@@ -134,7 +134,7 @@ These are proposed additions. Settle the public names alongside the first script
 | Existing UI, input and menu services | Register them directly on CLIENT when available. Deliver loading progress and completion independently of the legacy menu manager. | Loading screen, title and pause dialogs |
 | No general v2 world binding yet | Start with scoped object IDs, read-only activation data, a validated request, a server decision and a committed outcome. | One door |
 
-Keep service access consistent through `OpenMW.Services` and use disconnectable signals for notifications. Describe role-specific availability accurately in the declarations. For example, the current `RunService` type requires `PreRender` even though the server lacks it. Defer a general replication API, arbitrary remote events and full record bindings until the ports show which operations need to be public.
+Keep service access consistent through `Numidium.Services` and use disconnectable signals for notifications. Describe role-specific availability accurately in the declarations. For example, the current `RunService` type requires `PreRender` even though the server lacks it. Defer a general replication API, arbitrary remote events and full record bindings until the ports show which operations need to be public.
 
 ## Implementation order
 
@@ -146,7 +146,7 @@ Prioritize content initialization, title to new game, input, camera, pause, acti
 
 ### 2. Make the runtime reusable
 
-Use [the shared runtime](../components/luav2) independently of [network admission](../components/network/sessionscripts.cpp). Reuse [components/lua](../components/lua) and [the v2 bindings](../apps/openmw/mwluav2). Keep the existing Luau VM, watchdog, memory limits, protected calls, userdata, registry and serialization utilities. The legacy OpenMW scripting API already runs on Luau.
+Use [the shared runtime](../components/luav2) independently of [network admission](../components/network/sessionscripts.cpp). Reuse [components/lua](../components/lua) and [the v2 bindings](../apps/numidium/mwluav2). Keep the existing Luau VM, watchdog, memory limits, protected calls, userdata, registry and serialization utilities. The legacy OpenMW scripting API already runs on Luau.
 
 Unify service registration, signals, package identity, module loading and cleanup. Use the VFS and resolved content order for built-ins and mods. The current network loader skips the built-in manifest, accepts only SHARED imports and starts CLIENT after character assignment. Simply relabeling MENU will leave startup broken. Separate application entries from session entries within CLIENT. Keep content matching for peers, distinguish private server changes from required client resources, and handle saved fingerprints explicitly.
 
@@ -154,11 +154,11 @@ Pass when a client can boot without a connection, a server can run with no clien
 
 ### 3. Move startup, content preparation and presentation
 
-Boot CLIENT early in [engine.cpp](../apps/openmw/engine.cpp). Start trusted bootstrap code first. Expose content selection when the ordered list is known, BSA assets when the VFS is mounted, and drawing when the renderer and UI are ready. Start the loading view at the earliest point those prerequisites permit.
+Boot CLIENT early in [engine.cpp](../apps/numidium/engine.cpp). Start trusted bootstrap code first. Expose content selection when the ordered list is known, BSA assets when the VFS is mounted, and drawing when the renderer and UI are ready. Start the loading view at the earliest point those prerequisites permit.
 
-Preserve the [World::loadData ordering](../apps/openmw/mwworld/worldimp.cpp). Run deterministic first-party content preparation after file loading and before global initialization, store setup and validation. Give the preparation code narrow, temporary record builders. Freeze the result. Prepare once per content store, even when hosting. A dedicated server prepares its own store independently. A remote client cannot supply the server's records.
+Preserve the [World::loadData ordering](../apps/numidium/mwworld/worldimp.cpp). Run deterministic first-party content preparation after file loading and before global initialization, store setup and validation. Give the preparation code narrow, temporary record builders. Freeze the result. Prepare once per content store, even when hosting. A dedicated server prepares its own store independently. A remote client cannot supply the server's records.
 
-Move the four v2 entries, menus and loading UI off the legacy manager. Schedule progress updates on the client thread. Check for blocking loads, nested event pumps and VM re-entry before removing the separate [LoadingView](../apps/openmw/mwluav2/loadingview.cpp) VM. Keep the existing Scripts settings bridge until its dependents migrate.
+Move the four v2 entries, menus and loading UI off the legacy manager. Schedule progress updates on the client thread. Check for blocking loads, nested event pumps and VM re-entry before removing the separate [LoadingView](../apps/numidium/mwluav2/loadingview.cpp) VM. Keep the existing Scripts settings bridge until its dependents migrate.
 
 Pass when cold startup, loading a save, title, options, pause, returning to title and reconnecting work without duplicate callbacks. Compare generated Morrowind records with the baseline. A dedicated server must prepare content without MyGUI.
 
@@ -172,7 +172,7 @@ Pass when a private game can start, save, reload and return to title without a n
 
 ### 5. Prove one complete gameplay path
 
-Start with one ordinary unlocked TES3 door. Trace [player activation](../apps/openmw/mwworld/player.cpp), AI and MWScript through [the legacy handler](../files/data/scripts/omw/activationhandlers.lua) to [the native action](../apps/openmw/mwlua/worldbindings.cpp). Use the existing multiplayer door test as a second test case.
+Start with one ordinary unlocked TES3 door. Trace [player activation](../apps/numidium/mwworld/player.cpp), AI and MWScript through [the legacy handler](../files/data/scripts/numidium/activationhandlers.lua) to [the native action](../apps/numidium/mwlua/worldbindings.cpp). Use the existing multiplayer door test as a second test case.
 
 1. CLIENT sends an activation request with a target ID. SERVER resolves the actor, target, distance, availability and pause state. AI and MWScript enter through trusted simulation calls.
 2. A server Luau rule can reject, handle or request standard activation. Specify ordering and error behavior. Reject failed decisions without partial changes. Preserve existing effects such as breaking invisibility on standard activation.
@@ -195,15 +195,15 @@ See the checkpoint above. Use the new world services as the basis for the remain
 | D | Stats, skill progression, armor, hits, magic, projectiles, locks and presentation events | Compare controlled rolls, damage, wear, XP, spell impact and delayed effects. One server outcome regardless of client count. |
 | E | Remaining settings, diagnostics and optional mod extension points with demonstrated consumers | First-party pages work without legacy script settings. No client can evaluate arbitrary server code. |
 
-For each increment add tests, minimal native operations, corresponding declarations in [luau-spec/src](../luau-spec/src), and first-party v2 Luau rules. Keep game-specific rules under `omw-v2/morrowind` and reusable engine operations game-neutral. Document role, readiness, mutability and replication for each addition. Port both sides of a dependency together. Remove the old route only after comparing results. Pull dependencies forward when necessary.
+For each increment add tests, minimal native operations, corresponding declarations in [luau-spec/src](../luau-spec/src), and first-party v2 Luau rules. Keep game-specific rules under `numidium-v2/morrowind` and reusable engine operations game-neutral. Document role, readiness, mutability and replication for each addition. Port both sides of a dependency together. Remove the old route only after comparing results. Pull dependencies forward when necessary.
 
 ### 8. Handle saves throughout, then remove the legacy runtime paths
 
-Begin save coverage in batch 1. Preserve native `.omwsave` data, content remapping and the distinction between world, account, character and local preferences. Check [state manager](../apps/openmw/mwstate/statemanagerimp.cpp) records, [cell references](../apps/openmw/mwworld/livecellref.cpp), script timers and permanent storage. Examples include saved sneak state, camera distance, non-permanent settings, custom bindings, music order and delayed callbacks.
+Begin save coverage in batch 1. Preserve SQLite snapshot data, content remapping and the distinction between world, account, character and local preferences. Check [state manager](../apps/numidium/mwstate/statemanagerimp.cpp) records, [cell references](../apps/numidium/mwworld/livecellref.cpp), script timers and permanent storage. Examples include saved sneak state, camera distance, non-permanent settings, custom bindings, music order and delayed callbacks.
 
 Use [scoped persistence](../components/persistence) for new server state where appropriate. Require package and subject checks before exposing writes. Provide versioned import for required first-party data. Keep original saves intact. Detect unsupported legacy mod state before modifying a world and give an actionable error. Do not silently discard it or make single-player depend on a multiplayer save conversion.
 
-Retiring the API breaks third-party scripts using legacy `openmw.*` packages and old context declarations. Report those scripts at content selection. Keep MWScript and data-only mod support distinct. Decide separately whether to provide an offline converter for particular legacy mods.
+Retiring the API breaks third-party scripts using legacy `numidium.*` packages and old context declarations. Report those scripts at content selection. Keep MWScript and data-only mod support distinct. Decide separately whether to provide an offline converter for particular legacy mods.
 
 Delete obsolete registrations, containers, adapters, scripts, build entries and dependencies only after the combined manifest, native call sites, save readers and tests have replacements or explicit retirement decisions. Retain any readers needed for import. Verify there is no runtime dependency on legacy contexts, `engineHandlers`, legacy script settings or legacy Lua packages. Update repository guidance and legacy API documentation at cutover.
 
@@ -212,9 +212,9 @@ Delete obsolete registrations, containers, adapters, scripts, build entries and 
 Use the existing Visual Studio build. Run relevant gameplay and integration tests in addition to the network tests. Regenerate declarations and JSON for API changes.
 
 ```powershell
-cmake --build MSVC2026_64 --config RelWithDebInfo --target openmw openmw-server openmw-server-test openmw-persistence-test openmw-luav2-test
-ctest --test-dir MSVC2026_64 -C RelWithDebInfo -R "^openmw-(server-|luav2-)" --output-on-failure
-python scripts/integration_tests.py --omw MSVC2026_64/RelWithDebInfo/openmw.exe --workdir MSVC2026_64/luav2-gameplay --data "$env:MORROWIND_DATA_DIR" scripts/data/morrowind_tests
+cmake --build --preset relwithdebinfo --target numidium numidium-server numidium-server-test numidium-persistence-test numidium-luav2-test
+ctest --preset relwithdebinfo -R "^numidium-(server-|luav2-)" --output-on-failure
+python scripts/integration_tests.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --workdir build/msvc2026-x64/luav2-gameplay --data "$env:MORROWIND_DATA_DIR" scripts/data/morrowind_tests
 npm --prefix luau-spec run build
 npm --prefix luau-spec run check
 ```

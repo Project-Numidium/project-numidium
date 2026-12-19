@@ -53,46 +53,46 @@ if(NOT WIN32)
 endif(NOT WIN32)
 
 # Main executable
-openmw_add_qt_executable(openmw-launcher
+numidium_add_qt_executable(numidium-launcher
     ${GUI_TYPE}
     ${LAUNCHER}
     ${LAUNCHER_HEADER}
     ${RCC_SRCS}
 )
 
-add_dependencies(openmw-launcher qm-files)
+add_dependencies(numidium-launcher qm-files)
 
 if (NOT APPLE)
-    install(TARGETS openmw-launcher RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS numidium-launcher RUNTIME_DEPENDENCY_SET numidium-dependencies)
 
-    generate_deploy_script_for_qt_app(openmw-launcher)
+    generate_deploy_script_for_qt_app(numidium-launcher)
 endif ()
 
-target_link_libraries(openmw-launcher PUBLIC
+target_link_libraries(numidium-launcher PUBLIC
     SDL3::SDL3
     OpenAL::OpenAL
     components_qt
 )
 
-target_link_libraries(openmw-launcher PUBLIC Qt::Widgets Qt::Core Qt::Svg)
+target_link_libraries(numidium-launcher PUBLIC Qt::Widgets Qt::Core Qt::Svg)
 
 if (WIN32)
-    target_sources(openmw-launcher PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+    target_sources(numidium-launcher PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()
 
 if (BUILD_WITH_CODE_COVERAGE)
-    target_compile_options(openmw-launcher PRIVATE --coverage)
-    target_link_libraries(openmw-launcher PRIVATE gcov)
+    target_compile_options(numidium-launcher PRIVATE --coverage)
+    target_link_libraries(numidium-launcher PRIVATE gcov)
 endif()
 
 if(USE_QT)
-    set_property(TARGET openmw-launcher PROPERTY AUTOMOC ON)
-    set_property(TARGET openmw-launcher PROPERTY AUTOUIC ON)
-    set_property(TARGET openmw-launcher PROPERTY AUTOUIC_SEARCH_PATHS ui)
+    set_property(TARGET numidium-launcher PROPERTY AUTOMOC ON)
+    set_property(TARGET numidium-launcher PROPERTY AUTOUIC ON)
+    set_property(TARGET numidium-launcher PROPERTY AUTOUIC_SEARCH_PATHS ui)
 endif(USE_QT)
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(openmw-launcher PRIVATE
+    target_precompile_headers(numidium-launcher PRIVATE
         <boost/program_options/options_description.hpp>
 
         <algorithm>

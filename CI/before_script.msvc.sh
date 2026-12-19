@@ -529,24 +529,24 @@ if [ -n "$SINGLE_CONFIG" ]; then
 fi
 
 if [[ -n "$UNITY_BUILD" ]]; then
-	add_cmake_opts "-DOPENMW_UNITY_BUILD=True"
+	add_cmake_opts "-DNUMIDIUM_UNITY_BUILD=True"
 fi
 
 if [ -n "$USE_CCACHE" ]; then
 	if [ -n "$NMAKE" ] || [ -n "$NINJA" ]; then
 		add_cmake_opts "-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
 	else
-		add_cmake_opts "-DOPENMW_MSBUILD_COMPILER_OVERRIDE=ccache"
+		add_cmake_opts "-DNUMIDIUM_MSBUILD_COMPILER_OVERRIDE=ccache"
 	fi
 fi
 
 if [ -n "$CI" ] && [ -n "$NINJA" ]; then
-	# linking openmw and openmw-tests in parallel takes ~45 minutes each on CI runners, one at a time takes a few minutes
+	# linking numidium and numidium-tests in parallel takes ~45 minutes each on CI runners, one at a time takes a few minutes
 	add_cmake_opts "-DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link"
 fi
 
 # turn on LTO by default
-add_cmake_opts "-DOPENMW_LTO_BUILD=True"
+add_cmake_opts "-DNUMIDIUM_LTO_BUILD=True"
 
 if [[ -n "$USE_WERROR" ]]; then
   add_cmake_opts "-DCMAKE_COMPILE_WARNING_AS_ERROR=ON"
@@ -617,11 +617,8 @@ if [ -z $KEEP ]; then
 	rm -rf "$BUILD_DIR"
 fi
 
-mkdir -p "${BUILD_DIR}/deps"
-cd "${BUILD_DIR}/deps"
-
-DEPS_INSTALL="$(pwd)"
-cd $DEPS
+mkdir -p "$BUILD_DIR"
+BUILD_PATH="$(pwd)/$BUILD_DIR"
 
 echo
 echo "Extracting dependencies, this might take a while..."
@@ -673,12 +670,9 @@ printf "Qt ${QT_VER}... "
 		SUFFIX=""
 	fi
 
-	cd $DEPS_INSTALL
-
-
 	QT_SDK="$(real_pwd)/Qt/${QT_VER}/msvc${QT_MSVC_YEAR}${SUFFIX}"
 
-	if [ -d "Qt/${QT_VER}" ]; then
+	if [ -d "$QT_SDK" ]; then
 		printf "Exists. "
 	elif [ -z $SKIP_EXTRACT ]; then
 		pushd "$DEPS" > /dev/null
@@ -689,15 +683,10 @@ printf "Qt ${QT_VER}... "
 		fi
 		popd > /dev/null
 
-		rm -rf Qt
-
-		mkdir Qt
+		mkdir -p Qt
 		cd Qt
 
 		run_cmd "${DEPS}/aqt_x64-${AQT_VERSION}.exe" install-qt windows desktop ${QT_VER} "win${BITS}_msvc${QT_MSVC_YEAR}${SUFFIX}"
-
-		printf "  Cleaning up extraneous data... "
-		rm -rf Qt/{aqtinstall.log,Tools}
 
 		echo Done.
 	fi
@@ -732,12 +721,12 @@ printf "Qt ${QT_VER}... "
 add_cmake_opts -DCMAKE_PREFIX_PATH="\"${QT_SDK}\""
 
 echo
-cd $DEPS_INSTALL/..
+cd "$BUILD_PATH"
 echo
-echo "Setting up OpenMW build..."
+echo "Setting up Numidium build..."
 add_cmake_opts -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
-add_cmake_opts -DOPENMW_USE_SYSTEM_SQLITE3=OFF
-add_cmake_opts -DOPENMW_USE_SYSTEM_YAML_CPP=OFF
+add_cmake_opts -DNUMIDIUM_USE_SYSTEM_SQLITE3=OFF
+add_cmake_opts -DNUMIDIUM_USE_SYSTEM_YAML_CPP=OFF
 if [ ! -z $CI ]; then
 	case $STEP in
 		components )
@@ -746,11 +735,11 @@ if [ ! -z $CI ]; then
 				-DBUILD_LAUNCHER=no \
 				-DBUILD_MWINIIMPORTER=no \
 				-DBUILD_OPENCS=no \
-				-DBUILD_OPENMW=no \
+				-DBUILD_NUMIDIUM=no \
 				-DBUILD_WIZARD=no
 			;;
-		openmw )
-			echo "  Building subproject: OpenMW."
+		numidium )
+			echo "  Building subproject: Numidium."
 			add_cmake_opts -DBUILD_ESSIMPORTER=no \
 				-DBUILD_LAUNCHER=no \
 				-DBUILD_MWINIIMPORTER=no \
@@ -762,13 +751,13 @@ if [ ! -z $CI ]; then
 			add_cmake_opts -DBUILD_ESSIMPORTER=no \
 				-DBUILD_LAUNCHER=no \
 				-DBUILD_MWINIIMPORTER=no \
-				-DBUILD_OPENMW=no \
+				-DBUILD_NUMIDIUM=no \
 				-DBUILD_WIZARD=no
 			;;
 		misc )
 			echo "  Building subprojects: Misc."
 			add_cmake_opts -DBUILD_OPENCS=no \
-				-DBUILD_OPENMW=no
+				-DBUILD_NUMIDIUM=no
 			;;
 	esac
 fi
@@ -838,7 +827,7 @@ fi
 if [ -n "${TEST_FRAMEWORK}" ]; then
 	add_cmake_opts -DBUILD_COMPONENTS_TESTS=ON
 	add_cmake_opts -DBUILD_OPENCS_TESTS=ON
-	add_cmake_opts -DBUILD_OPENMW_TESTS=ON
+	add_cmake_opts -DBUILD_NUMIDIUM_TESTS=ON
 fi
 
 if [ -n "$ACTIVATE_MSVC" ]; then
@@ -889,7 +878,7 @@ if [ $RET -ne 0 ]; then
 fi
 
 echo "Script completed successfully."
-echo "You now have an OpenMW build system at $(unixPathAsWindows "$(pwd)")"
+echo "You now have a Numidium build system at $(unixPathAsWindows "$(pwd)")"
 
 if [ -n "$ACTIVATE_MSVC" ]; then
 	echo

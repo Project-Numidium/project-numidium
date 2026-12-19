@@ -1,2 +1,2 @@
---- Numeric constants exposed through OpenMW.Morrowind.Enum.ApparatusType.
+--- Numeric constants exposed through Numidium.Morrowind.Enum.ApparatusType.
 export type ApparatusType = number

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Match the Windows SDK layout used by CI. Plugins loaded at runtime and
+# their dependencies aren't all in the executables' import tables.
+set(sdk "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+set(bin "${sdk}/$<$<CONFIG:Debug>:debug/>bin")
+set(plugins "osgPlugins-${OPENSCENEGRAPH_VERSION}")
+set(output "${RUNTIME_OUTPUT_DIRECTORY}")
+
+add_custom_target(numidium-windows-runtime
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
+    COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}" "-DOUTPUT=${output}" -P "${CMAKE_CURRENT_LIST_DIR}/CopyWindowsLibraries.cmake"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${bin}/${plugins}" "${output}/${plugins}"
+    VERBATIM
+)
+add_dependencies(components numidium-windows-runtime)
+
+if(TARGET Qt6::Widgets)
+    foreach(module IN ITEMS Core Gui Network OpenGL OpenGLWidgets Widgets Svg)
+        add_custom_command(TARGET numidium-windows-runtime POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:Qt6::${module}>" "${output}"
+            VERBATIM)
+    endforeach()
+
+    function(stage_qt_plugin folder plugin)
+        add_custom_command(TARGET numidium-windows-runtime POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}/${folder}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:Qt6::${plugin}>" "${output}/${folder}"
+            VERBATIM)
+    endfunction()
+    stage_qt_plugin(platforms QWindowsIntegrationPlugin)
+    stage_qt_plugin(styles QWindowsVistaStylePlugin)
+    stage_qt_plugin(imageformats QSvgPlugin)
+    stage_qt_plugin(iconengines QSvgIconPlugin)
+endif()

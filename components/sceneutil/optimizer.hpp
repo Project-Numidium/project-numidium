@@ -12,10 +12,10 @@
  * OpenSceneGraph Public License for more details.
 */
 
-/* Modified for OpenMW */
+/* Modified for Project Numidium */
 
-#ifndef OPENMW_OSGUTIL_OPTIMIZER
-#define OPENMW_OSGUTIL_OPTIMIZER
+#ifndef NUMIDIUM_OSGUTIL_OPTIMIZER
+#define NUMIDIUM_OSGUTIL_OPTIMIZER
 
 #include <osg/NodeVisitor>
 #include <osg/Matrix>

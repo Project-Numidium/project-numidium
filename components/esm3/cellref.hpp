@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_CELLREF_H
-#define OPENMW_ESM_CELLREF_H
+#ifndef NUMIDIUM_ESM_CELLREF_H
+#define NUMIDIUM_ESM_CELLREF_H
 
 #include <cstdint>
 #include <string>

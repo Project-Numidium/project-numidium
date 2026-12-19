@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_FOGSTATE_H
-#define OPENMW_ESM_FOGSTATE_H
+#ifndef NUMIDIUM_ESM_FOGSTATE_H
+#define NUMIDIUM_ESM_FOGSTATE_H
 
 #include <cstdint>
 #include <vector>

@@ -2,9 +2,9 @@ Camera Settings
 ###############
 
 .. note::
-    Some camera settings are available only in the in-game settings menu. See the tab "Scripts/OpenMW Camera".
+    Some camera settings are available only in the in-game settings menu. See the tab "Scripts/Numidium Camera".
 
-.. omw-setting::
+.. numidium-setting::
    :title: near clip
    :type: float32
    :range: ≥ 0.005
@@ -16,7 +16,7 @@ Camera Settings
    Values greater than approximately 8.0 will clip the character's hands in first person view
    and/or the back of their head in third person view.
 
-.. omw-setting::
+.. numidium-setting::
    :title: small feature culling
    :type: boolean
    :range: true, false
@@ -29,7 +29,7 @@ Camera Settings
    The size in pixels for an object to be considered 'small' is controlled by a separate setting.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: small feature culling pixel size
    :type: float32
    :range: > 0
@@ -39,7 +39,7 @@ Camera Settings
    Controls the cutoff in pixels for the 'small feature culling' setting,
    which will have no effect if 'small feature culling' is disabled.
 
-.. omw-setting::
+.. numidium-setting::
    :title: viewing distance
    :type: float32
    :range: ≥ 0
@@ -74,7 +74,7 @@ Camera Settings
    using the View Distance slider in the Detail tab of the Video panel of the Options menu, unless distant terrain is enabled,
    in which case the maximum is increased to 81920 units.
 
-.. omw-setting::
+.. numidium-setting::
    :title: field of view
    :type: float32
    :range: [1,179]
@@ -87,7 +87,7 @@ Camera Settings
    The "field of view" setting interacts with aspect ratio of your video resolution in that more square aspect ratios
    (e.g. 4:3) need a wider field of view to more resemble the same field of view on a widescreen (e.g. 16:9) monitor.
 
-.. omw-setting::
+.. numidium-setting::
    :title: first person field of view
    :type: float32
    :range: [1,179]
@@ -99,7 +99,7 @@ Camera Settings
    because the Bethesda provided Morrowind assets do not adapt well to large values,
    while small values can result in the hands not being visible.
 
-.. omw-setting::
+.. numidium-setting::
    :title: reverse z
    :type: boolean
    :range: true, false

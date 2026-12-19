@@ -144,7 +144,7 @@ namespace LuaV2
             lua_State* lua = mLua.get();
             StackGuard guard(lua);
             pushDefaultBindings(lua);
-            mOpenMW = RegistryRef(lua, -1);
+            mNumidium = RegistryRef(lua, -1);
             for (const auto& source : mScripts->mSources)
             {
                 if (!isEntry(source.mKind, mRole))
@@ -171,9 +171,9 @@ namespace LuaV2
                 const int require = lua_gettop(lua);
                 bindings(lua, require);
                 if (lua_gettop(lua) != require + 1 || !lua_istable(lua, -1))
-                    throw std::logic_error("Expected a single OpenMW table for " + entry.mPath);
+                    throw std::logic_error("Expected a single Numidium table for " + entry.mPath);
                 lua_setreadonly(lua, -1, true);
-                mOpenMW = RegistryRef(lua, -1);
+                mNumidium = RegistryRef(lua, -1);
                 execute(lua, entry, 0);
             });
             mState = State::Running;
@@ -193,8 +193,8 @@ namespace LuaV2
             lua_newtable(lua);
             pushRequire(lua, source);
             lua_setfield(lua, -2, "require");
-            mOpenMW.push(lua);
-            lua_setfield(lua, -2, "OpenMW");
+            mNumidium.push(lua);
+            lua_setfield(lua, -2, "Numidium");
             lua_newtable(lua);
             lua_pushvalue(lua, LUA_GLOBALSINDEX);
             lua_setfield(lua, -2, "__index");
@@ -288,7 +288,7 @@ namespace LuaV2
         std::shared_ptr<lua_State> mLua;
         std::unique_ptr<WorldBindings> mWorld;
         RegistryRef mServices;
-        RegistryRef mOpenMW;
+        RegistryRef mNumidium;
         std::map<std::string, RegistryRef> mModules;
         RuntimeSignal mStep;
         RuntimeSignal mStopping;

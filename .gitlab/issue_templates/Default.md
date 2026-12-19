@@ -1,6 +1,6 @@
 <!--
 PLEASE READ THIS BEFORE POSTING:
-If you're reporting an issue specific to an OpenMW fork:
+If you're reporting an issue specific to a different OpenMW fork:
 - TES3MP (Multiplayer): Report at https://github.com/TES3MP/openmw-tes3mp/issues
 - OpenMW-VR: Report at https://gitlab.com/madsbuvi/openmw/-/issues
 
@@ -22,7 +22,7 @@ If reporting an issue with a specific open Merge Request, comment on the MR itse
 
 ## System Information
 
-* **OpenMW Version:** <!-- e.g. 0.50.0 or Revision 945c3a... -->
+* **Project Numidium Version:** <!-- e.g. 0.50.0 or Revision 945c3a... -->
 * **Operating System & Version:**
 * **GPU:**
 * **Morrowind Version:** <!-- Retail CD, Steam, GOG? -->
@@ -38,7 +38,7 @@ If reporting an issue with a specific open Merge Request, comment on the MR itse
 ## Logs and Settings
 
 <!--
-Please attach your openmw.log and settings.cfg files.
+Please attach your numidium.log and settings.cfg files.
 If the issue is graphical or location-based, please paste the output of the 'bc' command below.
 (Open console with ` -> Click object -> type 'bc')
 -->

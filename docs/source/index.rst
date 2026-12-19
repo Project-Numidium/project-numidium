@@ -1,7 +1,7 @@
-Welcome to OpenMW's Documentation!
-==================================
+Welcome to Project Numidium's Documentation!
+============================================
 
-This documentation covers all aspects of OpenMW development, scripting, and content creation.
+This documentation covers all aspects of Project Numidium development, scripting, and content creation.
 Use the categorized sections below to quickly access technical references, modding tools, and installation guides.
 
 .. dropdown:: Table of Contents
@@ -30,5 +30,5 @@ Use the categorized sections below to quickly access technical references, moddi
         :maxdepth: 4
 
         manuals/installation/index
-        manuals/openmw-cs/index
+        manuals/numidium-cs/index
         manuals/documentationHowTo

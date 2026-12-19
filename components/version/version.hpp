@@ -15,7 +15,7 @@ namespace Version
     int getPostprocessingApiRevision();
 
     // Prepares string that contains version and commit hash.
-    std::string getOpenmwVersionDescription();
+    std::string getNumidiumVersionDescription();
 
     bool checkResourcesVersion(const std::filesystem::path& resourcePath);
 

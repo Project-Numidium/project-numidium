@@ -65,7 +65,7 @@
         <file alias="multitype">multitype.svg</file>
         <file alias="npc">npc.svg</file>
         <file alias="object">object.svg</file>
-        <file alias="openmw-cs">openmw-cs.png</file>
+        <file alias="numidium-cs">numidium-cs.png</file>
         <file alias="pathgrid">pathgrid.svg</file>
         <file alias="placeholder">placeholder.png</file>
         <file alias="potion">potion.svg</file>
@@ -86,7 +86,7 @@
         <file alias="resources-texture">resources-texture.svg</file>
         <file alias="resources-video">resources-video.svg</file>
         <file alias="run-log">run-log.svg</file>
-        <file alias="run-openmw">run-openmw.svg</file>
+        <file alias="run-numidium">run-numidium.svg</file>
         <file alias="scene">scene.svg</file>
         <file alias="script">script.svg</file>
         <file alias="skill">skill.svg</file>
@@ -95,7 +95,7 @@
         <file alias="spell">spell.svg</file>
         <file alias="start-script">start-script.svg</file>
         <file alias="static">static.svg</file>
-        <file alias="stop-openmw">stop-openmw.svg</file>
+        <file alias="stop-numidium">stop-numidium.svg</file>
         <file alias="weapon">weapon.svg</file>
     </qresource>
     <qresource prefix="/startup">

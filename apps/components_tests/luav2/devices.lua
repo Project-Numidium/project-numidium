@@ -3,7 +3,7 @@ local controls = {}
 local view = {
     BaseDistance = 192, TargetDistance = 192, Distance = 192, Mode = 1, Pitch = 0, Yaw = 0,
     ModeEnabled = true, ZoomEnabled = true, PreviewEnabled = true, OffsetEnabled = true, BobbingEnabled = true,
-    FocalOffset = OpenMW.Vector2.Zero, TrackedPosition = OpenMW.Vector3.new(0, 0, 100),
+    FocalOffset = Numidium.Vector2.Zero, TrackedPosition = Numidium.Vector3.new(0, 0, 100),
 }
 local camera = { CurrentCamera = view }
 local physics = {}
@@ -55,8 +55,8 @@ function camera:Rotate(yaw, pitch)
 end
 
 return {
-    Vector2 = OpenMW.Vector2,
-    Vector3 = OpenMW.Vector3,
+    Vector2 = Numidium.Vector2,
+    Vector3 = Numidium.Vector3,
     Enum = { CameraMode = { Static = 0, FirstPerson = 1, ThirdPerson = 2, Vanity = 3, Preview = 4 } },
     Services = {
         InputActionService = actions,

@@ -7,8 +7,8 @@ namespace LuaUtil
 {
     namespace
     {
-        constexpr char timerTypeName[] = "OpenMW.TimerCallback";
-        constexpr char clocksTypeName[] = "OpenMW.AsyncClocks";
+        constexpr char timerTypeName[] = "Numidium.TimerCallback";
+        constexpr char clocksTypeName[] = "Numidium.AsyncClocks";
         char asyncMarker;
 
         struct Clocks

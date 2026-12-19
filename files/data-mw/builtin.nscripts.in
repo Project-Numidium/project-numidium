@@ -1,0 +1,14 @@
+@BUILTIN_SCRIPTS@
+
+# Game specific scripts to append to builtin.nscripts
+GLOBAL: scripts/numidium/cellhandlers.lua
+GLOBAL: scripts/numidium/combat/global.lua
+PLAYER: scripts/numidium/combat/settingspage.lua
+NPC,CREATURE,PLAYER: scripts/numidium/combat/local.lua
+PLAYER: scripts/numidium/music/music.lua
+MENU: scripts/numidium/music/settings.lua
+PLAYER: scripts/numidium/playerskillhandlers.lua
+CREATURE, NPC, PLAYER: scripts/numidium/spellcasting/local.lua
+DOOR, CONTAINER: scripts/numidium/spellcasting/lockable.lua
+GLOBAL: scripts/numidium/spellcasting/global.lua
+PLAYER: scripts/numidium/weather.lua

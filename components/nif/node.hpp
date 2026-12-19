@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_NIF_NODE_HPP
-#define OPENMW_COMPONENTS_NIF_NODE_HPP
+#ifndef NUMIDIUM_COMPONENTS_NIF_NODE_HPP
+#define NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 
 #include <array>
 #include <unordered_map>

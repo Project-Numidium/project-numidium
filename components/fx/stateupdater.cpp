@@ -7,7 +7,7 @@
 
 namespace Fx
 {
-    std::string StateUpdater::sDefinition = UniformData::getDefinition("_omw_data");
+    std::string StateUpdater::sDefinition = UniformData::getDefinition("_numidium_data");
 
     StateUpdater::StateUpdater(bool useUBO)
         : mUseUBO(useUBO)

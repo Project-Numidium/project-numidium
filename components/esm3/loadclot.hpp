@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_CLOT_H
-#define OPENMW_ESM_CLOT_H
+#ifndef NUMIDIUM_ESM_CLOT_H
+#define NUMIDIUM_ESM_CLOT_H
 
 #include <cstdint>
 #include <string>

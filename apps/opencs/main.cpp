@@ -63,8 +63,8 @@ int runApplication(int argc, char* argv[])
 
     Platform::Application application(argc, argv);
 
-    application.setDesktopFileName("org.openmw.cs");
-    application.setWindowIcon(QIcon(":openmw-cs"));
+    application.setDesktopFileName("org.numidium.cs");
+    application.setWindowIcon(QIcon(":numidium-cs"));
 
     CS::Editor editor(argc, argv);
 #ifdef __linux__
@@ -82,5 +82,5 @@ int runApplication(int argc, char* argv[])
 
 int main(int argc, char* argv[])
 {
-    return Debug::wrapApplication(&runApplication, argc, argv, "OpenMW-CS");
+    return Debug::wrapApplication(&runApplication, argc, argv, "Numidium-CS");
 }

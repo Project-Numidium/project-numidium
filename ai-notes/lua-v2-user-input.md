@@ -1,9 +1,9 @@
 # Lua API v2 UserInputService
 
-`OpenMW.Services.UserInputService` is available to v2 menu and player scripts. Use `signal:Connect(fn)` and `connection:Disconnect()` as with UI signals. Events arrive in SDL order before `RunService.PreRender`. With the main menu open, input callbacks go to menu scripts. During gameplay, menu and player listeners can observe input. These listeners cannot consume engine input.
+`Numidium.Services.UserInputService` is available to v2 menu and player scripts. Use `signal:Connect(fn)` and `connection:Disconnect()` as with UI signals. Events arrive in SDL order before `RunService.PreRender`. With the main menu open, input callbacks go to menu scripts. During gameplay, menu and player listeners can observe input. These listeners cannot consume engine input.
 
 ```lua
-local input = OpenMW.Services.UserInputService
+local input = Numidium.Services.UserInputService
 local connection = input.PointerDown:Connect(function(event)
     if event.ButtonName == "Left" and not event.Emulated then
         print(event.X, event.Y)
@@ -24,8 +24,8 @@ end)
 
 `InputBegan`, `InputChanged`, and `InputEnded` combine input from the device families. For example, `PointerDown` also emits `InputBegan`. Window, device lifecycle, key repeat, and text events have their own signals. Event records are read-only and include `Kind` (the specific signal name), `Timestamp` (SDL seconds), and, for device events, `Device` and `DeviceId`. Device IDs are strings, scoped to their device type, and valid for the current connection. Touch finger IDs are strings too.
 
-`GetConnectedDevices()` returns read-only records with `Id`, `Name`, and `Type` from `OpenMW.Enum.InputDevice`. SDL3 provides logical keyboard and pointer entries, individually identified mapped gamepads, and touch devices and sensors where SDL reports them. Gamepads use the `Controller` enum entry. Their optional `GamepadType` field identifies the SDL gamepad family. `ButtonName` keeps the positional button name. `ButtonLabel` provides the printed face-button label when SDL knows it.
+`GetConnectedDevices()` returns read-only records with `Id`, `Name`, and `Type` from `Numidium.Enum.InputDevice`. SDL3 provides logical keyboard and pointer entries, individually identified mapped gamepads, and touch devices and sensors where SDL reports them. Gamepads use the `Controller` enum entry. Their optional `GamepadType` field identifies the SDL gamepad family. `ButtonName` keeps the positional button name. `ButtonLabel` provides the printed face-button label when SDL knows it.
 
-`GamepadEnabled` reports whether a mapped controller is connected. `PreferredInput` and `PreferredInputChanged` use `OpenMW.Enum.PreferredInput` to distinguish `KeyboardAndMouse`, `Gamepad` and `Touch`. Connecting a controller alone leaves the preference unchanged. `GetLastInputDevice()` returns the most recently used device type and ID, initially `nil, nil`. `LastInputDeviceChanged` passes the same two values. Pointer emulation, key repeats, sensors, and gamepad axis values below 0.2 do not change the last device. `GetPointerPosition()` returns the latest SDL window position as two numbers. `IsWindowFocused()` reports the focus state.
+`GamepadEnabled` reports whether a mapped controller is connected. `PreferredInput` and `PreferredInputChanged` use `Numidium.Enum.PreferredInput` to distinguish `KeyboardAndMouse`, `Gamepad` and `Touch`. Connecting a controller alone leaves the preference unchanged. `GetLastInputDevice()` returns the most recently used device type and ID, initially `nil, nil`. `LastInputDeviceChanged` passes the same two values. Pointer emulation, key repeats, sensors, and gamepad axis values below 0.2 do not change the last device. `GetPointerPosition()` returns the latest SDL window position as two numbers. `IsWindowFocused()` reports the focus state.
 
 SDL text input and IME events depend on the active text input session. Sensor signals are available when SDL delivers samples for enabled hardware. VR will need a separate input provider.

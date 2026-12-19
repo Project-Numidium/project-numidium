@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_SESSION_H
-#define OPENMW_NETWORK_SESSION_H
+#ifndef NUMIDIUM_NETWORK_SESSION_H
+#define NUMIDIUM_NETWORK_SESSION_H
 
 #include "client.hpp"
 #include "content.hpp"

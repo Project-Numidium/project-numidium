@@ -18,14 +18,14 @@ fi
 pip install aqtinstall
 aqt install-qt -O /tmp/Qt mac desktop $QT_VER && rm aqtinstall.log
 
-curl "https://gitlab.com/OpenMW/openmw-deps/-/raw/main/macos/${VCPKG_FILE}-${VCPKG_TAG}-manifest.txt" -o $DEPS_DIR/openmw-manifest.txt
+curl "https://gitlab.com/OpenMW/openmw-deps/-/raw/main/macos/${VCPKG_FILE}-${VCPKG_TAG}-manifest.txt" -o $DEPS_DIR/numidium-manifest.txt
 
-{ read -r URL && read -r HASH FILE; } < $DEPS_DIR/openmw-manifest.txt
+{ read -r URL && read -r HASH FILE; } < $DEPS_DIR/numidium-manifest.txt
 
 curl -fSL -R -J $URL -o $DEPS_DIR/$FILE
 echo "${HASH:?}  ${FILE:?}" | sha512sum
-7z x -y -o$DEPS_DIR/openmw-deps-pre $DEPS_DIR/$FILE && \
-    mv $DEPS_DIR/openmw-deps-pre/*/ $DEPS_DIR/openmw-deps/ && \
-    rmdir $DEPS_DIR/openmw-deps-pre
+7z x -y -o$DEPS_DIR/numidium-deps-pre $DEPS_DIR/$FILE && \
+    mv $DEPS_DIR/numidium-deps-pre/*/ $DEPS_DIR/numidium-deps/ && \
+    rmdir $DEPS_DIR/numidium-deps-pre
 
 command -v cmake >/dev/null 2>&1 || brew install cmake

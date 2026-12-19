@@ -25,8 +25,8 @@ declare -rA GROUPED_DEPS=(
     unzip
   "
 
-  # Common dependencies for building OpenMW.
-  [openmw-deps]="
+  # Common dependencies for building Numidium.
+  [numidium-deps]="
     libboost-program-options-dev
     libboost-system-dev libboost-iostreams-dev
 
@@ -40,7 +40,7 @@ declare -rA GROUPED_DEPS=(
   "
 
   # These dependencies can alternatively be built and linked statically.
-  [openmw-deps-dynamic]="libopenscenegraph-dev libsqlite3-dev libcollada-dom-dev"
+  [numidium-deps-dynamic]="libopenscenegraph-dev libsqlite3-dev libcollada-dom-dev"
   [clang-tidy]="clang-tidy-19"
 
   # Pre-requisites for building MyGUI and OSG for static linking.
@@ -52,14 +52,14 @@ declare -rA GROUPED_DEPS=(
   #   * DAE: libcollada-dom-dev libboost-system-dev libboost-filesystem-dev
   #   * JPEG: libjpeg-dev
   #   * PNG: libpng-dev
-  [openmw-deps-static]="
+  [numidium-deps-static]="
     libcollada-dom-dev libfreetype6-dev libjpeg-dev libpng-dev
     libboost-system-dev libboost-filesystem-dev libgl-dev
   "
 
-  [openmw-coverage]="pipx"
+  [numidium-coverage]="pipx"
 
-  [openmw-integration-tests]="
+  [numidium-integration-tests]="
     ca-certificates
     curl
     gdb
@@ -98,12 +98,12 @@ declare -rA GROUPED_DEPS=(
 
   [android]="binutils build-essential cmake ccache curl unzip git pkg-config"
 
-  [openmw-clang-format]="
+  [numidium-clang-format]="
     clang-format-14
     git-core
   "
 
-  [openmw-qt-translations]="
+  [numidium-qt-translations]="
     qt6-tools-dev
     qt6-tools-dev-tools
     git-core
@@ -158,9 +158,9 @@ deb http://ddebs.ubuntu.com ${codename}-updates main universe
 EOF
 
   for file in \
-      "/etc/apt/sources.list.d/openmw-ubuntu-openmw-${codename}.sources" \
-      "/etc/apt/sources.list.d/openmw-ubuntu-openmw-daily-${codename}.sources" \
-      "/etc/apt/sources.list.d/openmw-ubuntu-staging-${codename}.sources"; do
+      "/etc/apt/sources.list.d/numidium-ubuntu-numidium-${codename}.sources" \
+      "/etc/apt/sources.list.d/numidium-ubuntu-numidium-daily-${codename}.sources" \
+      "/etc/apt/sources.list.d/numidium-ubuntu-staging-${codename}.sources"; do
     sed -i 's,^Components: main$,Components: main main/debug,' "${file}"
   done
 

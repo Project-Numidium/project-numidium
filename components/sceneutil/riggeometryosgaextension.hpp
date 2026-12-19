@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_OSGAEXTENSION_RIGGEOMETRY_H
-#define OPENMW_COMPONENTS_OSGAEXTENSION_RIGGEOMETRY_H
+#ifndef NUMIDIUM_COMPONENTS_OSGAEXTENSION_RIGGEOMETRY_H
+#define NUMIDIUM_COMPONENTS_OSGAEXTENSION_RIGGEOMETRY_H
 
 #include <array>
 
@@ -25,7 +25,7 @@ namespace SceneUtil
         void computeMatrixFromRootSkeleton(osg::MatrixList mtxList);
     };
 
-    /// @brief OpenMW-compatible double buffered static datavariance version of osgAnimation::RigGeometry
+    /// @brief Numidium-compatible double buffered static datavariance version of osgAnimation::RigGeometry
     /// This class is based on osgAnimation::RigGeometry and SceneUtil::RigGeometry
     class RigGeometryHolder : public osg::Drawable
     {

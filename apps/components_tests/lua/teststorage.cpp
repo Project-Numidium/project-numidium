@@ -37,32 +37,32 @@ namespace
             setSection(lua, storage, "mutable", "test");
             setSection(lua, storage, "ro", "test", true);
 
-            TestingOpenMW::runLua(lua, R"(
+            TestingNumidium::runLua(lua, R"(
                 callbackCalls = {}
                 ro:subscribe(async:callback(function(section, key)
                     table.insert(callbackCalls, section .. '_' .. (key or '*'))
                 end))
             )");
 
-            TestingOpenMW::runLua(lua, "mutable:set('x', 5)");
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "mutable:get('x')"), 5);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "ro:get('x')"), 5);
+            TestingNumidium::runLua(lua, "mutable:set('x', 5)");
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "mutable:get('x')"), 5);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "ro:get('x')"), 5);
 
-            EXPECT_THROW(TestingOpenMW::runLua(lua, "ro:set('y', 3)"), std::exception);
+            EXPECT_THROW(TestingNumidium::runLua(lua, "ro:set('y', 3)"), std::exception);
 
-            TestingOpenMW::runLua(lua, "t1 = mutable:asTable()");
-            TestingOpenMW::runLua(lua, "t2 = ro:asTable()");
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "t1.x"), 5);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "t2.x"), 5);
+            TestingNumidium::runLua(lua, "t1 = mutable:asTable()");
+            TestingNumidium::runLua(lua, "t2 = ro:asTable()");
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "t1.x"), 5);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "t2.x"), 5);
 
-            TestingOpenMW::runLua(lua, "mutable:reset()");
-            EXPECT_TRUE(TestingOpenMW::evalLua<bool>(lua, "ro:get('x') == nil"));
+            TestingNumidium::runLua(lua, "mutable:reset()");
+            EXPECT_TRUE(TestingNumidium::evalLua<bool>(lua, "ro:get('x') == nil"));
 
-            TestingOpenMW::runLua(lua, "mutable:reset({x=4, y=7})");
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "ro:get('x')"), 4);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "ro:get('y')"), 7);
+            TestingNumidium::runLua(lua, "mutable:reset({x=4, y=7})");
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "ro:get('x')"), 4);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "ro:get('y')"), 7);
 
-            EXPECT_THAT(TestingOpenMW::evalLua<std::string>(lua, "table.concat(callbackCalls, ', ')"),
+            EXPECT_THAT(TestingNumidium::evalLua<std::string>(lua, "table.concat(callbackCalls, ', ')"),
                 "test_x, test_*, test_*");
         });
     }
@@ -76,13 +76,13 @@ namespace
             setSection(lua, storage, "mutable", "test");
             setSection(lua, storage, "ro", "test", true);
 
-            TestingOpenMW::runLua(lua, "mutable:set('x', { y = 'abc', z = 7 })");
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "mutable:get('x').z"), 7);
-            EXPECT_THROW(TestingOpenMW::runLua(lua, "mutable:get('x').z = 3"), std::exception);
-            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, "mutable:getCopy('x').z = 3"));
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "mutable:get('x').z"), 7);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "ro:get('x').z"), 7);
-            EXPECT_EQ(TestingOpenMW::evalLua<std::string>(lua, "ro:get('x').y"), "abc");
+            TestingNumidium::runLua(lua, "mutable:set('x', { y = 'abc', z = 7 })");
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "mutable:get('x').z"), 7);
+            EXPECT_THROW(TestingNumidium::runLua(lua, "mutable:get('x').z = 3"), std::exception);
+            EXPECT_NO_THROW(TestingNumidium::runLua(lua, "mutable:getCopy('x').z = 3"));
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "mutable:get('x').z"), 7);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "ro:get('x').z"), 7);
+            EXPECT_EQ(TestingNumidium::evalLua<std::string>(lua, "ro:get('x').y"), "abc");
         });
     }
 
@@ -95,23 +95,23 @@ namespace
 
             setSection(lua, storage, "permanent", "permanent");
             setSection(lua, storage, "temporary", "temporary");
-            TestingOpenMW::runLua(lua, "temporary:removeOnExit()");
-            TestingOpenMW::runLua(lua, "permanent:set('x', 1)");
-            TestingOpenMW::runLua(lua, "temporary:set('y', 2)");
+            TestingNumidium::runLua(lua, "temporary:removeOnExit()");
+            TestingNumidium::runLua(lua, "permanent:set('x', 1)");
+            TestingNumidium::runLua(lua, "temporary:set('y', 2)");
 
             const auto tmpFile = std::filesystem::temp_directory_path() / "test_storage.bin";
             storage.save(lua, tmpFile);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "permanent:get('x')"), 1);
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "temporary:get('y')"), 2);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "permanent:get('x')"), 1);
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "temporary:get('y')"), 2);
 
             storage.clearTemporaryAndRemoveCallbacks();
             setSection(lua, storage, "permanent", "permanent");
             setSection(lua, storage, "temporary", "temporary");
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "permanent:get('x')"), 1);
-            EXPECT_TRUE(TestingOpenMW::evalLua<bool>(lua, "temporary:get('y') == nil"));
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "permanent:get('x')"), 1);
+            EXPECT_TRUE(TestingNumidium::evalLua<bool>(lua, "temporary:get('y') == nil"));
 
-            TestingOpenMW::runLua(lua, "permanent:set('x', 3)");
-            TestingOpenMW::runLua(lua, "permanent:set('z', 4)");
+            TestingNumidium::runLua(lua, "permanent:set('x', 3)");
+            TestingNumidium::runLua(lua, "permanent:set('z', 4)");
 
             LuaUtil::LuaStorage storage2;
             storage2.setActive(true);
@@ -119,9 +119,9 @@ namespace
             setSection(lua, storage2, "permanent", "permanent");
             setSection(lua, storage2, "temporary", "temporary");
 
-            EXPECT_EQ(TestingOpenMW::evalLua<int>(lua, "permanent:get('x')"), 1);
-            EXPECT_TRUE(TestingOpenMW::evalLua<bool>(lua, "permanent:get('z') == nil"));
-            EXPECT_TRUE(TestingOpenMW::evalLua<bool>(lua, "temporary:get('y') == nil"));
+            EXPECT_EQ(TestingNumidium::evalLua<int>(lua, "permanent:get('x')"), 1);
+            EXPECT_TRUE(TestingNumidium::evalLua<bool>(lua, "permanent:get('z') == nil"));
+            EXPECT_TRUE(TestingNumidium::evalLua<bool>(lua, "temporary:get('y') == nil"));
         });
     }
 

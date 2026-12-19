@@ -50,9 +50,9 @@ namespace
             "*.esp",
             "*.bsa",
             "*.ba2",
-            "*.omwgame",
-            "*.omwaddon",
-            "*.omwscripts",
+            "*.ngame",
+            "*.naddon",
+            "*.nscripts",
         };
 
         static const QStringList dirFilter{
@@ -167,7 +167,7 @@ Launcher::DataFilesPage::DataFilesPage(const Files::ConfigurationManager& cfg, C
 
     ui.directoryListWidget->installEventFilter(this);
 
-    mSelector = new ContentSelectorView::ContentSelector(ui.contentSelectorWidget, /*showOMWScripts=*/true);
+    mSelector = new ContentSelectorView::ContentSelector(ui.contentSelectorWidget, /*showNumidiumScripts=*/true);
     const QString encoding = mGameSettings.value("encoding", { "win1252" }).value;
     mSelector->setEncoding(encoding);
 
@@ -344,9 +344,12 @@ bool Launcher::DataFilesPage::loadSettings()
     for (const QString& item : profiles)
         addProfile(item, false);
 
-    // Hack: also add the current profile
-    if (!currentProfile.isEmpty())
-        addProfile(currentProfile, true);
+    // A first install may only have data directories. Reload them even if the
+    // wizard updated the current profile without changing its name.
+    if (currentProfile.isEmpty())
+        currentProfile = QString::fromLatin1(mDefaultContentListName);
+    mPreviousProfile.clear();
+    addProfile(currentProfile, true);
 
     auto language = mLauncherSettings.getLanguage();
 
@@ -388,7 +391,7 @@ void Launcher::DataFilesPage::populateFileViews(const QString& contentModelName)
     if (!resourcesVfs.isEmpty())
         directories.insert(0, { resourcesVfs });
 
-    QIcon containsDataIcon(":/images/openmw-plugin.png");
+    QIcon containsDataIcon(":/images/numidium-plugin.png");
 
     QProgressDialog progressBar("Adding data directories", {}, 0, static_cast<int>(directories.size()), this);
     progressBar.setWindowModality(Qt::WindowModal);
@@ -439,9 +442,9 @@ void Launcher::DataFilesPage::populateFileViews(const QString& contentModelName)
             if (currentDir.value == mDataLocal)
                 tooltip << tr("This is the data-local directory and cannot be disabled");
             else if (currentDir.value == resourcesVfs)
-                tooltip << tr("This directory is part of OpenMW and cannot be disabled");
+                tooltip << tr("This directory is part of Project Numidium and cannot be disabled");
             else
-                tooltip << tr("This directory is enabled in an openmw.cfg other than the user one");
+                tooltip << tr("This directory is enabled in an numidium.cfg other than the user one");
         }
 
         // Add a "data file" icon if the directory contains a content file
@@ -497,7 +500,7 @@ void Launcher::DataFilesPage::populateFileViews(const QString& contentModelName)
             ui.archiveListWidget->item(row)->setFlags(
                 flags & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEnabled));
             ui.archiveListWidget->item(row)->setToolTip(
-                tr("This archive is enabled in an openmw.cfg other than the user one"));
+                tr("This archive is enabled in an numidium.cfg other than the user one"));
         }
         row++;
     }
@@ -1097,7 +1100,7 @@ void Launcher::DataFilesPage::startNavMeshTool()
     if (ui.navMeshRemoveUnusedTilesCheckBox->checkState() == Qt::Checked)
         arguments.append("--remove-unused-tiles");
 
-    if (!mNavMeshToolInvoker->startProcess(QLatin1String("openmw-navmeshtool"), arguments))
+    if (!mNavMeshToolInvoker->startProcess(QLatin1String("numidium-navmeshtool"), arguments))
         return;
 
     ui.cancelNavMeshButton->setEnabled(true);

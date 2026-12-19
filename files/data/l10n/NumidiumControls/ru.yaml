@@ -1,0 +1,152 @@
+ControlsPage: "Управление Project Numidium"
+ControlsPageDescription: "Дополнительные настройки, связанные с управлением игроком."
+
+MovementSettings: "Движение"
+
+alwaysRun: "Постоянный бег"
+alwaysRunDescription: |
+    Когда эта настройка включена, по умолчанию персонаж бегает, в противном случае по умолчанию он ходит.
+    Клавиша бега (по умолчанию Shift) инвертирует режим временно, а клавиша постоянного бега (Caps Lock) переключает эту настройку.
+
+toggleSneak: "Переключение движения крадучись"
+toggleSneakDescription: |
+    Эта настройка меняет поведение клавиши движения крадучись (по умолчанию Ctrl):
+    чтобы красться, её достаточно нажать единожды для переключения положения, а не зажимать.
+    Игрокам, которые много времени крадутся, может быть проще управлять персонажем, когда опция включена.
+
+smoothControllerMovement: "Плавное движение на геймпаде"
+smoothControllerMovementDescription: |
+    Эта настройка сглаживает движение при использовании стика. Это делает переход от ходьбы к бегу не таким резким.
+
+TogglePOV_name: "Изменить вид"
+TogglePOV_description: "Переключиться между видами от первого и третьего лица. При зажатии будет включен режим предпросмотра."
+
+Zoom3rdPerson_name: "Приблизить/отдалить камеру"
+Zoom3rdPerson_description: "Приблизить или отдалить от персонажа камеру в виде от третьего лица."
+
+MoveForward_name: "Двигаться вперед"
+MoveForward_description: "Одновременное зажатие кнопки движения назад отменит движение."
+
+MoveBackward_name: "Двигаться назад"
+MoveBackward_description: "Одновременное зажатие кнопки движения вперед отменит движение."
+
+MoveLeft_name: "Двигаться влево"
+MoveLeft_description: "Одновременное зажатие кнопки движения вправо отменит движение."
+
+MoveRight_name: "Двигаться вправо"
+MoveRight_description: "Одновременное зажатие кнопки движения влево отменит движение."
+
+Use_name: "Использовать"
+Use_description: "Совершить атаку оружием или использовать заклинание в зависимости от текущей стойки."
+
+Run_name: "Бежать"
+Run_description: "Бежать или идти при зажатии (в зависимости от значения настройки постоянного бега)."
+
+AlwaysRun_name: "Постоянный бег"
+AlwaysRun_description: "Переключить настройку постоянного бега."
+
+Jump_name: "Прыгать"
+Jump_description: "Прыгнуть, если вы находитесь на земле."
+
+AutoMove_name: "Автоматический бег"
+AutoMove_description: "Переключить непрерывное движение вперед."
+
+Sneak_name: "Красться"
+Sneak_description: "Красться при зажатии, если настройка переключения движения крадучись выключена."
+
+ToggleSneak_name: "Переключить движение крадучись"
+ToggleSneak_description: "Переключить движение крадучись, если соответствующая настройка включена."
+
+ToggleWeapon_name: "Приготовить оружие"
+ToggleWeapon_description: "Принять стойку оружия или покинуть её."
+
+ToggleSpell_name: "Приготовить магию"
+ToggleSpell_description: "Принять стойку магии или покинуть её."
+
+Inventory_name: "Инвентарь"
+Inventory_description: "Открыть инвентарь."
+
+Journal_name: "Дневник"
+Journal_description: "Открыть дневник."
+
+QuickKeysMenu_name: "Меню быстрых клавиш"
+QuickKeysMenu_description: "Открыть меню быстрых клавиш."
+
+SmoothMoveForward_name: "Плавно двигаться вперед"
+SmoothMoveForward_description: "Движение вперед с плавными переходами от ходьбы к бегу."
+
+SmoothMoveBackward_name: "Плавно двигаться назад"
+SmoothMoveBackward_description: "Движение назад с плавными переходами от ходьбы к бегу."
+
+SmoothMoveLeft_name: "Плавно двигаться влево"
+SmoothMoveLeft_description: "Движение влево с плавными переходами от ходьбы к бегу."
+
+SmoothMoveRight_name: "Плавно двигаться вправо"
+SmoothMoveRight_description: "Движение вправо с плавными переходами от ходьбы к бегу."
+
+# Действия, которые пока не перенесены в Lua
+Activate_name: "Активировать"
+Activate_description: "Запасная привязка для input.ACTIONS.Activate, пока ни на что не влияет."
+
+Console_name: "Консоль"
+Console_description: "Запасная привязка для input.ACTIONS.Console, пока ни на что не влияет."
+
+CycleSpellLeft_name: "Предыдущее заклинание"
+CycleSpellLeft_description: "Запасная привязка для input.ACTIONS.CycleSpellLeft, пока ни на что не влияет."
+
+CycleSpellRight_name: "Следующее заклинание"
+CycleSpellRight_description: "Запасная привязка для input.ACTIONS.CycleSpellRight, пока ни на что не влияет."
+
+CycleWeaponLeft_name: "Предыдущее оружие"
+CycleWeaponLeft_description: "Запасная привязка для input.ACTIONS.CycleWeaponLeft, пока ни на что не влияет."
+
+CycleWeaponRight_name: "Следующее оружие"
+CycleWeaponRight_description: "Запасная привязка для input.ACTIONS.CycleWeaponRight, пока ни на что не влияет."
+
+GameMenu_name: "Игровое меню"
+GameMenu_description: "Запасная привязка для input.ACTIONS.GameMenu, пока ни на что не влияет."
+
+QuickLoad_name: "Быстрая загрузка"
+QuickLoad_description: "Запасная привязка для input.ACTIONS.QuickLoad, пока ни на что не влияет."
+
+QuickSave_name: "Быстрое сохранение"
+QuickSave_description: "Запасная привязка для input.ACTIONS.QuickSave, пока ни на что не влияет."
+
+Screenshot_name: "Снимок экрана"
+Screenshot_description: "Запасная привязка для input.ACTIONS.Screenshot, пока ни на что не влияет."
+
+ToggleDebug_name: "Меню отладки"
+ToggleDebug_description: "Запасная привязка для input.ACTIONS.ToggleDebug, пока ни на что не влияет."
+
+ToggleHUD_name: "Переключить HUD"
+ToggleHUD_description: "Запасная привязка для input.ACTIONS.ToggleHUD, пока ни на что не влияет."
+
+TogglePostProcessorHUD_name: "Меню настроек постобработки"
+TogglePostProcessorHUD_description: "Запасная привязка для input.ACTIONS.TogglePostProcessorHUD, пока ни на что не влияет."
+
+QuickKey1_name: "Быстрая клавиша 1"
+QuickKey1_description: "Запасная привязка для input.ACTIONS.QuickKey1, пока ни на что не влияет."
+
+QuickKey2_name: "Быстрая клавиша 2"
+QuickKey2_description: "Запасная привязка для input.ACTIONS.QuickKey2, пока ни на что не влияет."
+
+QuickKey3_name: "Быстрая клавиша 3"
+QuickKey3_description: "Запасная привязка для input.ACTIONS.QuickKey3, пока ни на что не влияет."
+
+QuickKey4_name: "Быстрая клавиша 4"
+QuickKey4_description: "Запасная привязка для input.ACTIONS.QuickKey4, пока ни на что не влияет."
+
+QuickKey5_name: "Быстрая клавиша 5"
+QuickKey5_description: "Запасная привязка для input.ACTIONS.QuickKey5, пока ни на что не влияет."
+
+QuickKey6_name: "Быстрая клавиша 6"
+QuickKey6_description: "Запасная привязка для input.ACTIONS.QuickKey6, пока ни на что не влияет."
+
+QuickKey7_name: "Быстрая клавиша 7"
+QuickKey7_description: "Запасная привязка для input.ACTIONS.QuickKey7, пока ни на что не влияет."
+
+QuickKey8_name: "Быстрая клавиша 8"
+QuickKey8_description: "Запасная привязка для input.ACTIONS.QuickKey8, пока ни на что не влияет."
+
+QuickKey9_name: "Быстрая клавиша 9"
+QuickKey9_description: "Запасная привязка для input.ACTIONS.QuickKey9, пока ни на что не влияет."

@@ -2,48 +2,48 @@ project (Components)
 
 if(APPLE)
     set(BUNDLE_RESOURCES_DIR "${APP_BUNDLE_DIR}/Contents/Resources")
-    set(OPENMW_RESOURCES_ROOT ${BUNDLE_RESOURCES_DIR})
+    set(NUMIDIUM_RESOURCES_ROOT ${BUNDLE_RESOURCES_DIR})
 endif(APPLE)
 
 # Version file
-set (VERSION_RESOURCE_FILE_IN "${OpenMW_SOURCE_DIR}/files/version.in")
+set (VERSION_RESOURCE_FILE_IN "${Numidium_SOURCE_DIR}/files/version.in")
 set (VERSION_RESOURCE_FILE_RELATIVE "resources/version")
 set (VERSION_CPP_FILE "components/version/version.cpp")
 
 if (GIT_CHECKOUT)
     get_generator_is_multi_config(multi_config)
     add_custom_target (get-version
-       BYPRODUCTS "${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}"
-       DEPENDS "${OpenMW_SOURCE_DIR}/${VERSION_CPP_FILE}.in"
+       BYPRODUCTS "${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}"
+       DEPENDS "${Numidium_SOURCE_DIR}/${VERSION_CPP_FILE}.in"
        COMMAND ${CMAKE_COMMAND}
             -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-            -DOpenMW_SOURCE_DIR=${OpenMW_SOURCE_DIR}
-            -DOpenMW_BINARY_DIR=${OpenMW_BINARY_DIR}
+            -DNumidium_SOURCE_DIR=${Numidium_SOURCE_DIR}
+            -DNumidium_BINARY_DIR=${Numidium_BINARY_DIR}
             -DVERSION_RESOURCE_FILE_IN=${VERSION_RESOURCE_FILE_IN}
             -DVERSION_RESOURCE_FILE_RELATIVE=${VERSION_RESOURCE_FILE_RELATIVE}
-            -DVERSION_CPP_FILE_IN=${OpenMW_SOURCE_DIR}/${VERSION_CPP_FILE}.in
-            -DVERSION_CPP_FILE_OUT=${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}.out
-            -DOPENMW_VERSION_MAJOR=${OPENMW_VERSION_MAJOR}
-            -DOPENMW_VERSION_MINOR=${OPENMW_VERSION_MINOR}
-            -DOPENMW_VERSION_RELEASE=${OPENMW_VERSION_RELEASE}
-            -DOPENMW_LUA_API_REVISION=${OPENMW_LUA_API_REVISION}
-            -DOPENMW_POSTPROCESSING_API_REVISION=${OPENMW_POSTPROCESSING_API_REVISION}
-            -DOPENMW_VERSION=${OPENMW_VERSION}
-            -DOPENMW_COPYRIGHT_YEAR=${OPENMW_COPYRIGHT_YEAR}
-            -DOPENMW_DOC_BASEURL=${OPENMW_DOC_BASEURL}
-            -DMACROSFILE=${CMAKE_SOURCE_DIR}/cmake/OpenMWMacros.cmake
+            -DVERSION_CPP_FILE_IN=${Numidium_SOURCE_DIR}/${VERSION_CPP_FILE}.in
+            -DVERSION_CPP_FILE_OUT=${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}.out
+            -DNUMIDIUM_VERSION_MAJOR=${NUMIDIUM_VERSION_MAJOR}
+            -DNUMIDIUM_VERSION_MINOR=${NUMIDIUM_VERSION_MINOR}
+            -DNUMIDIUM_VERSION_RELEASE=${NUMIDIUM_VERSION_RELEASE}
+            -DNUMIDIUM_LUA_API_REVISION=${NUMIDIUM_LUA_API_REVISION}
+            -DNUMIDIUM_POSTPROCESSING_API_REVISION=${NUMIDIUM_POSTPROCESSING_API_REVISION}
+            -DNUMIDIUM_VERSION=${NUMIDIUM_VERSION}
+            -DNUMIDIUM_COPYRIGHT_YEAR=${NUMIDIUM_COPYRIGHT_YEAR}
+            -DNUMIDIUM_DOC_BASEURL=${NUMIDIUM_DOC_BASEURL}
+            -DMACROSFILE=${CMAKE_SOURCE_DIR}/cmake/NumidiumMacros.cmake
             "-DCMAKE_CONFIGURATION_TYPES=${CMAKE_CONFIGURATION_TYPES}"
             -Dgenerator_is_multi_config_var=${multi_config}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/../cmake/GitVersion.cmake
         COMMAND ${CMAKE_COMMAND}
-            -E copy_if_different ${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}.out ${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}
+            -E copy_if_different ${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}.out ${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}
         VERBATIM)
 else (GIT_CHECKOUT)
-    configure_resource_file(${VERSION_RESOURCE_FILE_IN} ${OpenMW_BINARY_DIR} ${VERSION_RESOURCE_FILE_RELATIVE})
-    configure_file("${OpenMW_SOURCE_DIR}/${VERSION_CPP_FILE}.in" "${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}")
+    configure_resource_file(${VERSION_RESOURCE_FILE_IN} ${Numidium_BINARY_DIR} ${VERSION_RESOURCE_FILE_RELATIVE})
+    configure_file("${Numidium_SOURCE_DIR}/${VERSION_CPP_FILE}.in" "${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}")
 endif (GIT_CHECKOUT)
 
-list (APPEND COMPONENT_FILES "${OpenMW_BINARY_DIR}/${VERSION_CPP_FILE}")
+list (APPEND COMPONENT_FILES "${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}")
 
 # OSG plugin checker
 # Helpfully, OSG doesn't export this to its CMake config as it doesn't have one
@@ -53,8 +53,8 @@ list(TRANSFORM USED_OSG_PLUGIN_NAMES_FORMATTED APPEND "\"")
 list(JOIN USED_OSG_PLUGIN_NAMES_FORMATTED ", " USED_OSG_PLUGIN_NAMES_FORMATTED)
 
 set(OSG_PLUGIN_CHECKER_CPP_FILE "components/misc/osgpluginchecker.cpp")
-configure_file("${OpenMW_SOURCE_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}.in" "${OpenMW_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
-list(APPEND COMPONENT_FILES "${OpenMW_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
+configure_file("${Numidium_SOURCE_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}.in" "${Numidium_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
+list(APPEND COMPONENT_FILES "${Numidium_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
 
 # source files
 
@@ -63,7 +63,7 @@ add_component_dir (lua
     shapes/box inputactions inputevent yamlloader scripttracker luastateptr binding readonly sharedvalues
     callback mathbindings
     )
-copy_resource_file("lua/util.lua" "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/util.lua")
+copy_resource_file("lua/util.lua" "${NUMIDIUM_RESOURCES_ROOT}" "resources/lua_libs/util.lua")
 
 # Local worlds use the same player admission and scripts without a socket backend.
 add_component_dir (network
@@ -85,41 +85,41 @@ add_component_dir (luav2
     )
 
 # The client and the standalone server use the same trusted preparation code.
-set(TES3_DEFAULTS "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/content_defaults.lua")
+set(TES3_DEFAULTS "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/content_defaults.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DEFAULTS}")
 file(READ "${TES3_DEFAULTS}" TES3_DEFAULTS_SOURCE)
-set(MOVEMENT_RULES "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/movement.lua")
-set(MORROWIND_MOVEMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/locomotion.lua")
+set(MOVEMENT_RULES "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/movement.lua")
+set(MORROWIND_MOVEMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/locomotion.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MOVEMENT_RULES}" "${MORROWIND_MOVEMENT}")
 file(READ "${MORROWIND_MOVEMENT}" MORROWIND_MOVEMENT_SOURCE)
 file(READ "${MOVEMENT_RULES}" MOVEMENT_SOURCE)
 configure_file(luav2/movementrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/movementrules.hpp" @ONLY)
-set(ACTIVATION_SERVICE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/activation.lua")
-set(TES3_INVENTORY "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/inventory.lua")
-set(TES3_EQUIPMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/equipment.lua")
+set(ACTIVATION_SERVICE "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/activation.lua")
+set(TES3_INVENTORY "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/inventory.lua")
+set(TES3_EQUIPMENT "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/equipment.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_INVENTORY}" "${TES3_EQUIPMENT}")
 file(READ "${TES3_EQUIPMENT}" TES3_EQUIPMENT_SOURCE)
 file(READ "${TES3_INVENTORY}" TES3_INVENTORY_SOURCE)
 configure_file(luav2/inventoryrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/inventoryrules.hpp" @ONLY)
-set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/time.lua")
+set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/time.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_TIME}")
 file(READ "${TES3_TIME}" TES3_TIME_SOURCE)
 foreach(module IN ITEMS calendar simulation combat attacks magic progression crime detection)
-    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/${module}.lua")
+    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" ${module}_source)
 endforeach()
 configure_file(luav2/timerules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/timerules.hpp" @ONLY)
-set(TES3_CRAFTING "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/crafting.lua")
+set(TES3_CRAFTING "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/crafting.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_CRAFTING}")
 file(READ "${TES3_CRAFTING}" TES3_CRAFTING_SOURCE)
-set(TES3_COMMERCE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/commerce.lua")
+set(TES3_COMMERCE "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/commerce.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_COMMERCE}")
 file(READ "${TES3_COMMERCE}" TES3_COMMERCE_SOURCE)
-set(TES3_DIALOGUE "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/dialogue.lua")
+set(TES3_DIALOGUE "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/dialogue.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DIALOGUE}")
 file(READ "${TES3_DIALOGUE}" TES3_DIALOGUE_SOURCE)
-set(TES3_ACTIVATION "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/activation.lua")
+set(TES3_ACTIVATION "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/activation.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ACTIVATION_SERVICE}" "${TES3_ACTIVATION}")
 file(READ "${ACTIVATION_SERVICE}" ACTIVATION_SERVICE_SOURCE)
 file(READ "${TES3_ACTIVATION}" TES3_ACTIVATION_SOURCE)
@@ -131,7 +131,7 @@ add_component_dir (mwscript
     )
 
 foreach(module IN ITEMS init commands/character commands/world commands/crime functions/queries)
-    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/omw-v2/morrowind/mwscript/${module}.lua")
+    set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/mwscript/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     get_filename_component(name "${module}" NAME)
     file(READ "${source}" mwscript_${name})
@@ -473,7 +473,7 @@ add_component_dir (lua_ui
     properties widget input element util layers content alignment resources
     adapter text textedit window image container flex padding
     )
-copy_resource_file("lua_ui/content.lua" "${OPENMW_RESOURCES_ROOT}" "resources/lua_libs/content.lua")
+copy_resource_file("lua_ui/content.lua" "${NUMIDIUM_RESOURCES_ROOT}" "resources/lua_libs/content.lua")
 
 
 if(WIN32)
@@ -673,7 +673,7 @@ endif()
 
 include_directories(${BULLET_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
 
-if (OPENMW_USE_SYSTEM_SQLITE3)
+if (NUMIDIUM_USE_SYSTEM_SQLITE3)
     find_package(SQLite3 REQUIRED)
     if(NOT TARGET SQLite3::SQLite3) # CMake < 4.3
         add_library(SQLite3::SQLite3 ALIAS SQLite::SQLite3)
@@ -681,8 +681,8 @@ if (OPENMW_USE_SYSTEM_SQLITE3)
 endif()
 
 add_library(components STATIC ${COMPONENT_FILES})
-if(TARGET openmw-sdl-runtime)
-    add_dependencies(components openmw-sdl-runtime)
+if(TARGET numidium-sdl-runtime)
+    add_dependencies(components numidium-sdl-runtime)
 endif()
 
 if (ANDROID)
@@ -699,7 +699,7 @@ target_link_libraries(components
 
     # CMake's built-in OSG finder does not use pkgconfig, so we have to
     # manually ensure the order is correct for inter-library dependencies.
-    # This only makes a difference with `-DOPENMW_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
+    # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
     # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
     ${OSGPARTICLE_LIBRARIES}
     ${OSGVIEWER_LIBRARIES}
@@ -780,14 +780,14 @@ set(COMPONENT_FILES ${COMPONENT_FILES} PARENT_SCOPE)
 
 target_compile_definitions(components PUBLIC
     BT_USE_DOUBLE_PRECISION
-    $<$<NOT:$<BOOL:${OPENMW_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
+    $<$<NOT:$<BOOL:${NUMIDIUM_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
 )
 
 if(OSG_STATIC)
     target_link_libraries(components "$<LINK_LIBRARY:WHOLE_ARCHIVE,${USED_OSG_PLUGINS}>")
     target_link_libraries(components ${COLLADA_DOM_LIBRARIES})
 
-    if(OPENMW_USE_SYSTEM_OSG)
+    if(NUMIDIUM_USE_SYSTEM_OSG)
         # OSG plugin pkgconfig files are missing these dependencies.
         # https://github.com/openscenegraph/OpenSceneGraph/issues/1052
         find_package(Freetype REQUIRED)

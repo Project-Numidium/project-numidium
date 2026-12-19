@@ -11,7 +11,7 @@ set(ESMTOOL
 source_group(apps\\esmtool FILES ${ESMTOOL})
 
 # Main executable
-openmw_add_executable(esmtool
+numidium_add_executable(esmtool
     ${ESMTOOL}
 )
 
@@ -30,7 +30,7 @@ if (BUILD_WITH_CODE_COVERAGE)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS esmtool RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS esmtool RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)

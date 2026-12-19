@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_ALCH_H
-#define OPENMW_ESM_ALCH_H
+#ifndef NUMIDIUM_ESM_ALCH_H
+#define NUMIDIUM_ESM_ALCH_H
 
 #include <cstdint>
 #include <string>

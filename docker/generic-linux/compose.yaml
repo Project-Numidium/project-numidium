@@ -6,18 +6,18 @@ services:
         RUN dnf install -y epel-release
         RUN dnf install -y git binutils gcc-toolset-13 ccache cmake unzip pkg-config pipx mesa-libGL-devel libxkbcommon-devel mesa-libEGL-devel fontconfig
         RUN echo "source /opt/rh/gcc-toolset-13/enable" > /etc/profile.d/activate-gcc.sh
-        RUN git config --global --add safe.directory /build/openmw
+        RUN git config --global --add safe.directory /build/numidium
     pull_policy: build
     environment:
-      OPENMW_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
+      NUMIDIUM_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
       CC: gcc
       CXX: g++
-      CI_OPENMW_USE_VCPKG: 1
-      OPENMW_LOCAL_INSTALL: 1
-      CCACHE_DIR: /build/openmw/ccache
+      CI_NUMIDIUM_USE_VCPKG: 1
+      NUMIDIUM_LOCAL_INSTALL: 1
+      CCACHE_DIR: /build/numidium/ccache
     volumes:
-      - ../..:/build/openmw
+      - ../..:/build/numidium
     command: /bin/bash
     stdin_open: true
     tty: true
-    working_dir: /build/openmw
+    working_dir: /build/numidium

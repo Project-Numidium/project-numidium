@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_KEYFRAMEMANAGER_H
-#define OPENMW_COMPONENTS_KEYFRAMEMANAGER_H
+#ifndef NUMIDIUM_COMPONENTS_KEYFRAMEMANAGER_H
+#define NUMIDIUM_COMPONENTS_KEYFRAMEMANAGER_H
 
 #include <memory>
 #include <string>
@@ -18,7 +18,7 @@ namespace ToUTF8
 
 namespace Resource
 {
-    /// @brief extract animations from OSG formats to OpenMW's animation system
+    /// @brief extract animations from OSG formats to Numidium's animation system
     class RetrieveAnimationsVisitor : public osg::NodeVisitor
     {
     public:

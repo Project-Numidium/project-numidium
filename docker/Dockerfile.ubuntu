@@ -16,7 +16,7 @@ RUN apt-get update \
 
 COPY build.sh /build.sh
 
-RUN mkdir /openmw
-WORKDIR /openmw
+RUN mkdir /numidium
+WORKDIR /numidium
 
 ENTRYPOINT ["/build.sh"]

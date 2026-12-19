@@ -24,8 +24,8 @@
   trial & error.  See http://en.uesp.net/wiki for details.
 
 */
-#ifndef OPENMW_COMPONENTS_ESM4_GROUPTYPE_H
-#define OPENMW_COMPONENTS_ESM4_GROUPTYPE_H
+#ifndef NUMIDIUM_COMPONENTS_ESM4_GROUPTYPE_H
+#define NUMIDIUM_COMPONENTS_ESM4_GROUPTYPE_H
 
 namespace ESM4
 {
@@ -46,4 +46,4 @@ namespace ESM4
     };
 }
 
-#endif // OPENMW_COMPONENTS_ESM4_GROUPTYPE_H
+#endif // NUMIDIUM_COMPONENTS_ESM4_GROUPTYPE_H

@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SETTINGS_CATEGORIES_LUA_H
-#define OPENMW_COMPONENTS_SETTINGS_CATEGORIES_LUA_H
+#ifndef NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_LUA_H
+#define NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_LUA_H
 
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settingvalue.hpp>

@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_FX_TECHNIQUE_HPP
-#define OPENMW_COMPONENTS_FX_TECHNIQUE_HPP
+#ifndef NUMIDIUM_COMPONENTS_FX_TECHNIQUE_HPP
+#define NUMIDIUM_COMPONENTS_FX_TECHNIQUE_HPP
 
 #include <filesystem>
 #include <memory>
@@ -113,7 +113,7 @@ namespace Fx
         using UniformMap = std::vector<std::shared_ptr<Types::UniformBase>>;
         using RenderTargetMap = std::unordered_map<std::string_view, Types::RenderTarget>;
 
-        static constexpr std::string_view sExt = "omwfx";
+        static constexpr std::string_view sExt = "nfx";
         static constexpr VFS::Path::NormalizedView sSubdir{ "shaders" };
 
         enum class Status

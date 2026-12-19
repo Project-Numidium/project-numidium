@@ -219,7 +219,7 @@ namespace
     {
         LuaUtil::LuaState vm(nullptr, nullptr);
         auto* lua = vm.unsafeState();
-        TestingOpenMW::runLua(
+        TestingNumidium::runLua(
             lua, "return {aa = 1, ab = true, nested = {aa = 2, bb = 'something', [5] = -0.5}, nested_empty = {}}", 1);
         LuaUtil::pushMathValue(lua, glm::vec2(1, 2));
         lua_rawseti(lua, -2, 1);
@@ -234,21 +234,21 @@ namespace
 
         for (const std::string name : { "t", "ro_t" })
         {
-            using TestingOpenMW::evalLua;
+            using TestingNumidium::evalLua;
             EXPECT_EQ(evalLua<int>(lua, name + ".aa"), 1);
             EXPECT_TRUE(evalLua<bool>(lua, name + ".ab"));
             EXPECT_EQ(evalLua<int>(lua, name + ".nested.aa"), 2);
             EXPECT_EQ(evalLua<std::string>(lua, name + ".nested.bb"), "something");
             EXPECT_DOUBLE_EQ(evalLua<double>(lua, name + ".nested[5]"), -0.5);
-            TestingOpenMW::runLua(lua, "return " + name + "[1], " + name + "[2]", 2);
+            TestingNumidium::runLua(lua, "return " + name + "[1], " + name + "[2]", 2);
             EXPECT_EQ(LuaUtil::readMathValue<glm::vec2>(lua, -2), glm::vec2(1, 2));
             EXPECT_EQ(LuaUtil::readMathValue<glm::vec2>(lua, -1), glm::vec2(2, 1));
             lua_pop(lua, 2);
         }
-        EXPECT_NO_THROW(TestingOpenMW::runLua(lua, "t.x = 5"));
-        EXPECT_NO_THROW(TestingOpenMW::runLua(lua, "t.nested.x = 5"));
-        EXPECT_ERROR(TestingOpenMW::runLua(lua, "ro_t.x = 5"), "attempt to index");
-        EXPECT_ERROR(TestingOpenMW::runLua(lua, "ro_t.nested.x = 5"), "attempt to index");
+        EXPECT_NO_THROW(TestingNumidium::runLua(lua, "t.x = 5"));
+        EXPECT_NO_THROW(TestingNumidium::runLua(lua, "t.nested.x = 5"));
+        EXPECT_ERROR(TestingNumidium::runLua(lua, "ro_t.x = 5"), "attempt to index");
+        EXPECT_ERROR(TestingNumidium::runLua(lua, "ro_t.nested.x = 5"), "attempt to index");
     }
 
     TEST(LuaSerializationTest, RemapVersionZeroRefNum)

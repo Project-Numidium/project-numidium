@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_SCRIPTSETTINGS
-#define OPENMW_LUAUI_SCRIPTSETTINGS
+#ifndef NUMIDIUM_LUAUI_SCRIPTSETTINGS
+#define NUMIDIUM_LUAUI_SCRIPTSETTINGS
 
 #include <memory>
 #include <optional>
@@ -24,4 +24,4 @@ namespace LuaUi
     void attachPageAt(size_t index, LuaAdapter* adapter);
 }
 
-#endif // !OPENMW_LUAUI_SCRIPTSETTINGS
+#endif // !NUMIDIUM_LUAUI_SCRIPTSETTINGS

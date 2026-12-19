@@ -8,7 +8,7 @@ Or a beginner's guide to writing docs without having to deal with more techie st
 Intro
 =====
 
-The premise of this guide is that you would like to help out the OpenMW project beyond play-testing for bugs and such, 
+The premise of this guide is that you would like to help out the Project Numidium project beyond play-testing for bugs and such,
 *buuuuut* you're like me and don't really know how to code. 
 This has the rather pesky side effect of you not really knowing about all the tools like GitHub and such. 
 While many of these tools are super handy and great to know how to use, 
@@ -28,7 +28,7 @@ Baby Steps
 Create an account on GitLab (https://gitlab.com), and sign in.
 (Github probably works too, though some details will differ. More details later – maybe.)
 
-Go to the OpenMW project on GitLab (https://gitlab.com/OpenMW/openmw)
+Go to the Project Numidium project on GitLab (https://gitlab.com/OpenMW/openmw)
 Navigate to whatever documentation you want to tackle.
 Choose Repository and Files in the menu on the left, then docs and source in the tree in the centre.
 
@@ -42,7 +42,7 @@ Click on "Edit" towards top right which will reveal the underlying version,
 rather than the version displayed to normal readers. Use "Write" and "Preview" to switch between the two views.
 
 When you have made the appropriate changes, and checked them in Preview mode, click the Green "Commit changes" button at the bottom.
-This should add a branch, with a default name such as patch-1, to your own repository, and add a Merge Request to the main OpenMW Project.
+This should add a branch, with a default name such as patch-1, to your own repository, and add a Merge Request to the main Project Numidium Project.
 
 [More details on the commit and review process]
 
@@ -60,19 +60,19 @@ So here's what you're gonna be learning how to set up:
 GitHub
 ======
 
-GitHub is the website the OpenMW project is hosted on. It utilizes Git, which is a version control system, 
+GitHub is the website the Project Numidium project is hosted on. It utilizes Git, which is a version control system,
 meaning it helps us all collaborate on the project without interfering with each others' work. 
 The commands are a little annoying because there is a certain amount of undescriptive jargon, 
 but for the most part, what you need to know is very simple and I'll walk you through it. 
 There are three main parts that you should know:
 
-1.	The OpenMW repository
+1.	The Project Numidium repository
 2.	Your online repository
 3.	Your local repository
 
-The master OpenMW repository is where all of our work comes together and where the most current version of the source code resides. 
+The master Project Numidium repository is where all of our work comes together and where the most current version of the source code resides.
 A repository, also called repo, is a directory or the main folder that holds a project. 
-You will need to create your own account on GitHub so you can *fork* the OpenMW repository. 
+You will need to create your own account on GitHub so you can *fork* the Project Numidium repository.
 Forking is just when you clone a project into a repository on your own account so you can make changes however you like 
 without accidentally messing up the original project. 
 Now, you could add and edit files on GitHub.com directly through your online repository, 
@@ -80,10 +80,10 @@ however it's much easier to work on them on your own computer in your local repo
 Local just refers to the fact that it's physically stored on your computer's hard drive. Here are the easy steps for doing all this:
 
 1.	Go to GitHub.com and sign up for a free account.
-2.	Navigate to the master OpenMW repo at: https://github.com/OpenMW/openmw
-3.	In the upper right corner, click on the button that says "Fork". This should take you to the newly created fork in your own account ``<username>/openmw``.
+2.	Navigate to the master Project Numidium repo at: https://github.com/OpenMW/openmw
+3.	In the upper right corner, click on the button that says "Fork". This should take you to the newly created fork in your own account ``<username>/numidium``.
 
-Now you have an online repository that is the exact copy of the OpenMW master. To set up your local repository, we're going to use PyCharm.
+Now you have an online repository that is the exact copy of the Project Numidium master. To set up your local repository, we're going to use PyCharm.
 
 If you want more info I recommend reading this guide: https://readwrite.com/2013/09/30/understanding-github-a-journey-for-beginners-part-1/
 
@@ -113,9 +113,9 @@ Let's start setting it up:
 			open Terminal and type: ``sudo xcodebuild -license`` Read through the license and agree. 
 			This should fix the error and allow you to log in.
 
-11.	In Git Repository URL, select your OpenMW repository and click Clone
+11.	In Git Repository URL, select your Project Numidium repository and click Clone
 
-Congrats! You now have the OpenMW source code on your computer and you can begin making changes and contributing. 
+Congrats! You now have the Project Numidium source code on your computer and you can begin making changes and contributing.
 If you're reading this guide though, you probably won't have any idea how to do that, 
 so let's go through setting up Sphinx, then I'll go through it.
 
@@ -146,7 +146,7 @@ Let's go through a few more brief GitHub basics. There are really only 4 things 
 Rebasing means you're taking all changes in one branch and applying them directly on top of another branch. 
 This is slightly different than a merge which compares the two branches and makes another state combining the two. 
 The difference is slight, but we use the rebase because it keeps the history cleaner. 
-You will always rebase your local repository from the OpenMW master repository. 
+You will always rebase your local repository from the Project Numidium master repository.
 This ensures you have all the most up to date changes before working on stuff so there is less chance of conflicts that 
 need to be resolved when your branch is merged back into the master. 
 A commit is basically just stating which files you want to mark as ready to be "pushed" to your online repository. 
@@ -164,7 +164,7 @@ You commit and push from your local repo to your online repo.
 Then you submit a pull request and people can review your changes before they get merged into the project master! 
 Or in list form:
 
-1.	Rebase local repo from OpenMW master
+1.	Rebase local repo from Project Numidium master
 2.	Make your edits
 3.	Commit and push your local edits to your online repo
 4.	Go online and submit a pull request
@@ -182,7 +182,7 @@ Luckily, PyCharm has a handy built-in feature that allows you to easily generate
 3.	Under the Configuration tab, make sure the following are filled out:
 		:Name:		<whatever will help you remember what this is, just make sure you name it or it won't save>
 		:Command:	html
-		:Input:		<path-to-your-PyCharm-openmw-directory/docs/source>
+		:Input:		<path-to-your-PyCharm-numidium-directory/docs/source>
 		:Output:	<wherever you want the build files to be>
 4.	Click `Apply`, then `OK`.
 
@@ -195,7 +195,7 @@ which should help you find typos and missing/incorrect syntax.
 GitLab integration in PyCharm
 =============================
 
-As most of the hosting of OpenMW has moved to Gitlab, we should encourage the use of GitLab, 
+As most of the hosting of Project Numidium has moved to Gitlab, we should encourage the use of GitLab,
 though GitHub will continue to be supported.
 
 Add a couple of plugins to PyCharm - see general instructions at https://www.jetbrains.com/help/pycharm/installing-updating-and-uninstalling-repository-plugins.html
@@ -211,7 +211,7 @@ For Linux/Windows - (MacOS is a little different)
 
 Within your account on GitLab
 
-1. Fork OpenMW if you haven’t already done so
+1. Fork Project Numidium if you haven’t already done so
 2. Select Settings from the dropdown box in your Avatar (top right)
 3. Select Access Tokens from the list on the left 
 4. Enter a name for application that will use it – say “PyCharm”

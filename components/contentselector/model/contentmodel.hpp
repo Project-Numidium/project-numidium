@@ -25,7 +25,7 @@ namespace ContentSelectorModel
     {
         Q_OBJECT
     public:
-        explicit ContentModel(QObject* parent, QIcon& warningIcon, QIcon& errorIcon, bool showOMWScripts);
+        explicit ContentModel(QObject* parent, QIcon& warningIcon, QIcon& errorIcon, bool showNumidiumScripts);
         ~ContentModel();
 
         void setEncoding(const QString& encoding);
@@ -92,7 +92,7 @@ namespace ContentSelectorModel
         QString mEncoding;
         QIcon mWarningIcon;
         QIcon mErrorIcon;
-        bool mShowOMWScripts;
+        bool mShowNumidiumScripts;
 
         QString mErrorToolTips[ContentSelectorModel::LoadOrderError::ErrorCode_LoadOrder]
             = { tr("Unable to find dependent file: %1"), tr("Dependent file needs to be active: %1"),

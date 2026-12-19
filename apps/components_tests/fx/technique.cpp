@@ -9,9 +9,9 @@
 
 namespace
 {
-    constexpr VFS::Path::NormalizedView techniquePropertiesPath("shaders/technique_properties.omwfx");
+    constexpr VFS::Path::NormalizedView techniquePropertiesPath("shaders/technique_properties.nfx");
 
-    TestingOpenMW::VFSTestFile techniqueProperties(R"(
+    TestingNumidium::VFSTestFile techniqueProperties(R"(
     fragment main {}
     vertex main {}
     technique {
@@ -27,9 +27,9 @@ namespace
     }
 )");
 
-    constexpr VFS::Path::NormalizedView rendertargetPropertiesPath("shaders/rendertarget_properties.omwfx");
+    constexpr VFS::Path::NormalizedView rendertargetPropertiesPath("shaders/rendertarget_properties.nfx");
 
-    TestingOpenMW::VFSTestFile rendertargetProperties{ R"(
+    TestingNumidium::VFSTestFile rendertargetProperties{ R"(
     render_target rendertarget {
         width_ratio = 0.5;
         height_ratio = 0.5;
@@ -55,9 +55,9 @@ namespace
     technique { passes = downsample2x, main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView uniformPropertiesPath("shaders/uniform_properties.omwfx");
+    constexpr VFS::Path::NormalizedView uniformPropertiesPath("shaders/uniform_properties.nfx");
 
-    TestingOpenMW::VFSTestFile uniformProperties{ R"(
+    TestingNumidium::VFSTestFile uniformProperties{ R"(
     uniform_vec4 uVec4 {
         default = vec4(0,0,0,0);
         min = vec4(0,1,0,0);
@@ -71,17 +71,17 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView missingSamplerSourcePath("shaders/missing_sampler_source.omwfx");
+    constexpr VFS::Path::NormalizedView missingSamplerSourcePath("shaders/missing_sampler_source.nfx");
 
-    TestingOpenMW::VFSTestFile missingSamplerSource{ R"(
+    TestingNumidium::VFSTestFile missingSamplerSource{ R"(
     sampler_1d mysampler1d { }
     fragment main { }
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView repeatedSharedBlockPath("shaders/repeated_shared_block.omwfx");
+    constexpr VFS::Path::NormalizedView repeatedSharedBlockPath("shaders/repeated_shared_block.nfx");
 
-    TestingOpenMW::VFSTestFile repeatedSharedBlock{ R"(
+    TestingNumidium::VFSTestFile repeatedSharedBlock{ R"(
     shared {
         float myfloat = 1.0;
     }
@@ -90,9 +90,9 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView invalidNumberInfPath("shaders/invalid_number_inf.omwfx");
+    constexpr VFS::Path::NormalizedView invalidNumberInfPath("shaders/invalid_number_inf.nfx");
 
-    TestingOpenMW::VFSTestFile invalidNumberInf{ R"(
+    TestingNumidium::VFSTestFile invalidNumberInf{ R"(
     uniform_vec4 uVec4 {
         step = inf;
     }
@@ -100,9 +100,9 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView invalidNumberNegativeInfPath("shaders/invalid_number_negative_inf.omwfx");
+    constexpr VFS::Path::NormalizedView invalidNumberNegativeInfPath("shaders/invalid_number_negative_inf.nfx");
 
-    TestingOpenMW::VFSTestFile invalidNumberNegativeInf{ R"(
+    TestingNumidium::VFSTestFile invalidNumberNegativeInf{ R"(
     uniform_vec4 uVec4 {
         step = -inf;
     }
@@ -110,9 +110,9 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView invalidNumberUnsignedLongPath("shaders/invalid_number_ulong.omwfx");
+    constexpr VFS::Path::NormalizedView invalidNumberUnsignedLongPath("shaders/invalid_number_ulong.nfx");
 
-    TestingOpenMW::VFSTestFile invalidNumberUnsignedLong{ R"(
+    TestingNumidium::VFSTestFile invalidNumberUnsignedLong{ R"(
     uniform_vec4 uVec4 {
         step = 18446744073709551615;
     }
@@ -120,9 +120,9 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView invalidNumberHexFloatPath("shaders/invalid_number_hex.omwfx");
+    constexpr VFS::Path::NormalizedView invalidNumberHexFloatPath("shaders/invalid_number_hex.nfx");
 
-    TestingOpenMW::VFSTestFile invalidNumberHexFloat{ R"(
+    TestingNumidium::VFSTestFile invalidNumberHexFloat{ R"(
     uniform_vec4 uVec4 {
         step = 0x1.fffffep+12;
     }
@@ -130,9 +130,9 @@ namespace
     technique { passes = main; }
 )" };
 
-    constexpr VFS::Path::NormalizedView invalidNumberDoublePath("shaders/invalid_number_double.omwfx");
+    constexpr VFS::Path::NormalizedView invalidNumberDoublePath("shaders/invalid_number_double.nfx");
 
-    TestingOpenMW::VFSTestFile invalidNumberDouble{ R"(
+    TestingNumidium::VFSTestFile invalidNumberDouble{ R"(
     uniform_vec4 uVec4 {
         step = 1.79769e+50;
     }
@@ -150,7 +150,7 @@ namespace
         std::unique_ptr<Technique> mTechnique;
 
         TechniqueTest()
-            : mVFS(TestingOpenMW::createTestVFS({
+            : mVFS(TestingNumidium::createTestVFS({
                 { techniquePropertiesPath, &techniqueProperties },
                 { rendertargetPropertiesPath, &rendertargetProperties },
                 { uniformPropertiesPath, &uniformProperties },

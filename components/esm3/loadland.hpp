@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_LAND_H
-#define OPENMW_ESM_LAND_H
+#ifndef NUMIDIUM_ESM_LAND_H
+#define NUMIDIUM_ESM_LAND_H
 
 #include <array>
 #include <cstdint>

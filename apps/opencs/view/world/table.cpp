@@ -666,7 +666,7 @@ void CSVWorld::Table::editCell()
 
 void CSVWorld::Table::openHelp()
 {
-    Misc::HelpViewer::openHelp("manuals/openmw-cs/tables.html");
+    Misc::HelpViewer::openHelp("docs/source/manuals/numidium-cs/tables.rst");
 }
 
 void CSVWorld::Table::viewRecord()

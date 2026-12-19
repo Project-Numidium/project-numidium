@@ -227,7 +227,7 @@ namespace LuaUtil
         return it->second;
     }
 
-    void parseOMWScripts(ESM::LuaScriptsCfg& cfg, std::string_view data)
+    void parseNumidiumScripts(ESM::LuaScriptsCfg& cfg, std::string_view data)
     {
         while (!data.empty())
         {

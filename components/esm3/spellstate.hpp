@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_SPELLSTATE_H
-#define OPENMW_ESM_SPELLSTATE_H
+#ifndef NUMIDIUM_ESM_SPELLSTATE_H
+#define NUMIDIUM_ESM_SPELLSTATE_H
 
 #include <map>
 #include <set>

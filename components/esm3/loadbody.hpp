@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_BODY_H
-#define OPENMW_ESM_BODY_H
+#ifndef NUMIDIUM_ESM_BODY_H
+#define NUMIDIUM_ESM_BODY_H
 
 #include <components/esm/defs.hpp>
 #include <components/esm/path.hpp>

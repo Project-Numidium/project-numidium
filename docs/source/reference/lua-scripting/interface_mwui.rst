@@ -4,7 +4,7 @@ Interface MWUI
 .. include:: version.rst
 
 .. raw:: html
-   :file: generated_html/scripts_omw_mwui_init.html
+   :file: generated_html/scripts_numidium_mwui_init.html
 
 Examples
 --------
@@ -22,9 +22,9 @@ The transparency of the black background will match the transparency setting tha
 
       .. code-block:: lua
 
-         local ui = require('openmw.ui')
-         local util = require('openmw.util')
-         local mwui = require('openmw.interfaces').MWUI
+         local ui = require('numidium.ui')
+         local util = require('numidium.util')
+         local mwui = require('numidium.interfaces').MWUI
 
          ui.create({
             layer = "Windows",
@@ -42,7 +42,7 @@ The transparency of the black background will match the transparency setting tha
          })
 
 
-   .. tab-item:: example-box.omwscripts
+   .. tab-item:: example-box.nscripts
 
       .. code-block::
 
@@ -63,9 +63,9 @@ Similar to the above example, a box will be rendered with text all styled in Mor
 
       .. code-block:: lua
 
-         local ui = require('openmw.ui')
-         local util = require('openmw.util')
-         local mwui = require('openmw.interfaces').MWUI
+         local ui = require('numidium.ui')
+         local util = require('numidium.util')
+         local mwui = require('numidium.interfaces').MWUI
 
          ui.create({
             layer = "Windows",
@@ -93,7 +93,7 @@ Similar to the above example, a box will be rendered with text all styled in Mor
          })
 
 
-   .. tab-item:: example-box.omwscripts
+   .. tab-item:: example-box.nscripts
 
       .. code-block::
 

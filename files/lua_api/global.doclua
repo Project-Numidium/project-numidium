@@ -118,7 +118,7 @@
 -- @return #boolean,#string  false plus the error message in case of any error.
 
 -------------------------------------------------------------------------------
--- Receives any number of arguments, and prints their values to OpenMW log,
+-- Receives any number of arguments, and prints their values to Numidium log,
 -- using the `tostring` function to convert them to strings. `print` is not
 -- intended for formatted output, but only as a quick way to show a value,
 -- typically for debugging. For formatted output, use `string.format`.
@@ -248,8 +248,8 @@
 -- Loads the given module. 
 -- If the requested module is one of the allowed standard libraries
 -- (`coroutine`, `math`, `string`, `table`), then returns the library.
--- If it is one of the built-in OpenMW API packages, then returns the package.
--- Otherwise it searches for a Lua source file with such name in OpenMW data folders.
+-- If it is one of the built-in Numidium API packages, then returns the package.
+-- Otherwise it searches for a Lua source file with such name in Numidium data folders.
 -- For example `require('my_lua_library.something')` will try to open the file
 -- `my_lua_library/something.lua`.
 --

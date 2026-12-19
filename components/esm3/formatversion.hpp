@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_ESM3_FORMATVERSION_H
-#define OPENMW_COMPONENTS_ESM3_FORMATVERSION_H
+#ifndef NUMIDIUM_COMPONENTS_ESM3_FORMATVERSION_H
+#define NUMIDIUM_COMPONENTS_ESM3_FORMATVERSION_H
 
 #include <cstdint>
 
@@ -37,7 +37,7 @@ namespace ESM
     inline constexpr FormatVersion CurrentSaveGameFormatVersion = 41;
 
     inline constexpr FormatVersion MinSupportedSaveGameFormatVersion = 5;
-    inline constexpr FormatVersion OpenMW0_49MinSaveGameFormatVersion = 5;
+    inline constexpr FormatVersion Numidium0_49MinSaveGameFormatVersion = 5;
 }
 
 #endif

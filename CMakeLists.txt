@@ -1,15 +1,15 @@
 cmake_minimum_required(VERSION 3.28.0)
 
-project(OpenMW)
+project(Numidium)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-option(OPENMW_GL4ES_MANUAL_INIT "Manually initialize gl4es. This is more reliable on platforms without a windowing system. Requires gl4es to be configured with -DNOEGL=ON -DNO_LOADER=ON -DNO_INIT_CONSTRUCTOR=ON." OFF)
-if(OPENMW_GL4ES_MANUAL_INIT)
-    add_compile_definitions(OPENMW_GL4ES_MANUAL_INIT)
+option(NUMIDIUM_GL4ES_MANUAL_INIT "Manually initialize gl4es. This is more reliable on platforms without a windowing system. Requires gl4es to be configured with -DNOEGL=ON -DNO_LOADER=ON -DNO_INIT_CONSTRUCTOR=ON." OFF)
+if(NUMIDIUM_GL4ES_MANUAL_INIT)
+    add_compile_definitions(NUMIDIUM_GL4ES_MANUAL_INIT)
 endif()
 
 if (APPLE OR WIN32)
@@ -20,17 +20,17 @@ else ()
     set(deploy_runtime_dependencies_default OFF)
 endif ()
 
-option(DEPLOY_QT_TRANSLATIONS "Deploy standard Qt translations to resources folder. Needed when OpenMW applications are deployed with Qt libraries" ${DEPLOY_QT_TRANSLATIONS_DEFAULT})
-option(OPENMW_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries. Needed when not relying on a system-wide insallation of these libraries existing" ${deploy_runtime_dependencies_default})
+option(DEPLOY_QT_TRANSLATIONS "Deploy standard Qt translations to resources folder. Needed when Numidium applications are deployed with Qt libraries" ${DEPLOY_QT_TRANSLATIONS_DEFAULT})
+option(NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries. Needed when not relying on a system-wide insallation of these libraries existing" ${deploy_runtime_dependencies_default})
 
 # Apps and tools
-option(BUILD_OPENMW             "Build OpenMW" ON)
-option(BUILD_OPENMW_SERVER      "Build the headless server and enable shared world simulation in OpenMW" ${BUILD_OPENMW})
+option(BUILD_NUMIDIUM             "Build Numidium" ON)
+option(BUILD_NUMIDIUM_SERVER      "Build the headless server and enable shared world simulation in Numidium" ${BUILD_NUMIDIUM})
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
 option(BUILD_MWINIIMPORTER      "Build MWiniImporter" ON)
-option(BUILD_OPENCS             "Build OpenMW Construction Set" ON)
-option(BUILD_ESSIMPORTER        "Build ESS (Morrowind save game) importer" ON)
+option(BUILD_OPENCS             "Build Numidium Construction Set" ON)
+option(BUILD_ESSIMPORTER        "Build Morrowind ESS comparison tool" ON)
 option(BUILD_BSATOOL            "Build BSA extractor" ON)
 option(BUILD_ESMTOOL            "Build ESM inspector" ON)
 option(BUILD_NIFTEST            "Build nif file tester" ON)
@@ -40,8 +40,8 @@ option(BUILD_COMPONENTS_TESTS   "Build components library tests" OFF)
 option(BUILD_BENCHMARKS         "Build benchmarks with Google Benchmark" OFF)
 option(BUILD_NAVMESHTOOL        "Build navmesh tool" ON)
 option(BUILD_BULLETOBJECTTOOL   "Build Bullet object tool" ON)
-option(BUILD_OPENCS_TESTS       "Build OpenMW Construction Set tests" OFF)
-option(BUILD_OPENMW_TESTS       "Build OpenMW tests" OFF)
+option(BUILD_OPENCS_TESTS       "Build Numidium Construction Set tests" OFF)
+option(BUILD_NUMIDIUM_TESTS       "Build Numidium tests" OFF)
 option(PRECOMPILE_HEADERS_WITH_MSVC "Precompile most common used headers with MSVC (alternative to ccache)" ON)
 
 set(OpenGL_GL_PREFERENCE LEGACY)  # Use LEGACY as we use GL2; GLNVD is for GL3 and up.
@@ -64,32 +64,32 @@ if (APPLE)
     set(CMAKE_FIND_FRAMEWORK LAST) # prefer dylibs over frameworks
     set(APP_BUNDLE_NAME "${CMAKE_PROJECT_NAME}.app")
 
-    set(APP_BUNDLE_DIR "${OpenMW_BINARY_DIR}/${APP_BUNDLE_NAME}")
+    set(APP_BUNDLE_DIR "${Numidium_BINARY_DIR}/${APP_BUNDLE_NAME}")
 endif (APPLE)
 
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/)
 
 if (ANDROID)
-    set(CMAKE_FIND_ROOT_PATH ${OPENMW_DEPENDENCIES_DIR} "${CMAKE_FIND_ROOT_PATH}")
+    set(CMAKE_FIND_ROOT_PATH ${NUMIDIUM_DEPENDENCIES_DIR} "${CMAKE_FIND_ROOT_PATH}")
 endif()
 
 # Version
-message(STATUS "Configuring OpenMW...")
+message(STATUS "Configuring Numidium...")
 
-set(OPENMW_VERSION_MAJOR 1)
-set(OPENMW_VERSION_MINOR 0)
-set(OPENMW_VERSION_RELEASE 0)
-set(OPENMW_COPYRIGHT_YEAR "2026")
-set(OPENMW_LUA_API_REVISION 166)
-set(OPENMW_POSTPROCESSING_API_REVISION 5)
+set(NUMIDIUM_VERSION_MAJOR 1)
+set(NUMIDIUM_VERSION_MINOR 0)
+set(NUMIDIUM_VERSION_RELEASE 0)
+set(NUMIDIUM_COPYRIGHT_YEAR "2026")
+set(NUMIDIUM_LUA_API_REVISION 166)
+set(NUMIDIUM_POSTPROCESSING_API_REVISION 5)
 
-set(OPENMW_VERSION_COMMITHASH "")
-set(OPENMW_VERSION_TAGHASH "")
-set(OPENMW_VERSION_COMMITDATE "")
+set(NUMIDIUM_VERSION_COMMITHASH "")
+set(NUMIDIUM_VERSION_TAGHASH "")
+set(NUMIDIUM_VERSION_COMMITDATE "")
 
-set(OPENMW_VERSION "${OPENMW_VERSION_MAJOR}.${OPENMW_VERSION_MINOR}.${OPENMW_VERSION_RELEASE}")
+set(NUMIDIUM_VERSION "${NUMIDIUM_VERSION_MAJOR}.${NUMIDIUM_VERSION_MINOR}.${NUMIDIUM_VERSION_RELEASE}")
 
-set(OPENMW_DOC_BASEURL "https://openmw.readthedocs.io/en/")
+set(NUMIDIUM_DOC_BASEURL "https://gitlab.com/house-aeternus/project-numidium/-/blob/main/")
 
 set(GIT_CHECKOUT FALSE)
 if(EXISTS ${PROJECT_SOURCE_DIR}/.git)
@@ -106,45 +106,45 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/.git)
                 COMMAND ${GIT_EXECUTABLE} log -1 --format='%aI'
                 WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
                 RESULT_VARIABLE EXITCODE3
-                OUTPUT_VARIABLE OPENMW_VERSION_COMMITDATE
+                OUTPUT_VARIABLE NUMIDIUM_VERSION_COMMITDATE
                 OUTPUT_STRIP_TRAILING_WHITESPACE)
         if(NOT EXITCODE3)
-            string(SUBSTRING ${OPENMW_VERSION_COMMITDATE} 1 10 OPENMW_VERSION_COMMITDATE)
+            string(SUBSTRING ${NUMIDIUM_VERSION_COMMITDATE} 1 10 NUMIDIUM_VERSION_COMMITDATE)
         endif(NOT EXITCODE3)
     endif(GIT_FOUND)
 endif(EXISTS ${PROJECT_SOURCE_DIR}/.git)
 
 # Macros
-include(OpenMWMacros)
+include(NumidiumMacros)
 include(escape_regex_control_characters)
 
 # doxygen main page
 
-configure_file ("${OpenMW_SOURCE_DIR}/docs/mainpage.hpp.cmake" "${OpenMW_BINARY_DIR}/docs/mainpage.hpp")
+configure_file ("${Numidium_SOURCE_DIR}/docs/mainpage.hpp.cmake" "${Numidium_BINARY_DIR}/docs/mainpage.hpp")
 
 option(QT_STATIC "Link static build of Qt into the binaries" FALSE)
 
-option(OPENMW_USE_SYSTEM_BULLET "Use system provided bullet physics library" ON)
-if(OPENMW_USE_SYSTEM_BULLET)
+option(NUMIDIUM_USE_SYSTEM_BULLET "Use system provided bullet physics library" ON)
+if(NUMIDIUM_USE_SYSTEM_BULLET)
     set(_bullet_static_default OFF)
 else()
     set(_bullet_static_default ON)
 endif()
 option(BULLET_STATIC "Link static build of Bullet into the binaries" ${_bullet_static_default})
 
-option(OPENMW_USE_SYSTEM_OSG "Use system provided OpenSceneGraph libraries" ON)
-if(OPENMW_USE_SYSTEM_OSG)
+option(NUMIDIUM_USE_SYSTEM_OSG "Use system provided OpenSceneGraph libraries" ON)
+if(NUMIDIUM_USE_SYSTEM_OSG)
     set(_osg_static_default OFF)
 else()
     set(_osg_static_default ON)
 endif()
 option(OSG_STATIC "Link static build of OpenSceneGraph into the binaries" ${_osg_static_default})
 
-option(OPENMW_USE_SYSTEM_MYGUI "Use system provided MyGUI library" OFF)
+option(NUMIDIUM_USE_SYSTEM_MYGUI "Use system provided MyGUI library" OFF)
 option(MYGUI_STATIC "Link the bundled MyGUI library statically" ON)
 
-option(OPENMW_USE_SYSTEM_RECASTNAVIGATION "Use system provided recastnavigation library" OFF)
-if(OPENMW_USE_SYSTEM_RECASTNAVIGATION)
+option(NUMIDIUM_USE_SYSTEM_RECASTNAVIGATION "Use system provided recastnavigation library" OFF)
+if(NUMIDIUM_USE_SYSTEM_RECASTNAVIGATION)
     set(_recastnavigation_static_default OFF)
     find_package(RecastNavigation REQUIRED CONFIG)
 else()
@@ -152,35 +152,35 @@ else()
 endif()
 option(RECASTNAVIGATION_STATIC "Build recastnavigation static libraries" ${_recastnavigation_static_default})
 
-option(OPENMW_USE_SYSTEM_SQLITE3 "Use system provided SQLite3 library" ON)
+option(NUMIDIUM_USE_SYSTEM_SQLITE3 "Use system provided SQLite3 library" ON)
 
-option(OPENMW_USE_SYSTEM_GLM "Use system provided OpenGL Mathematics (glm) library" OFF)
-if(OPENMW_USE_SYSTEM_GLM)
+option(NUMIDIUM_USE_SYSTEM_GLM "Use system provided OpenGL Mathematics (glm) library" OFF)
+if(NUMIDIUM_USE_SYSTEM_GLM)
     find_package(glm 1.0 CONFIG REQUIRED)
 endif()
 # Default-constructed glm types start as zero/identity, like the osg types they
 # replace. Global so every translation unit sees the same glm (ODR).
 add_compile_definitions(GLM_FORCE_CTOR_INIT)
 
-option(OPENMW_USE_SYSTEM_BENCHMARK "Use system Google Benchmark library." OFF)
-option(OPENMW_USE_SYSTEM_GOOGLETEST "Use system Google Test library." OFF)
+option(NUMIDIUM_USE_SYSTEM_BENCHMARK "Use system Google Benchmark library." OFF)
+option(NUMIDIUM_USE_SYSTEM_GOOGLETEST "Use system Google Test library." OFF)
 
-option(OPENMW_UNITY_BUILD "Use fewer compilation units to speed up compile time" FALSE)
-option(OPENMW_LTO_BUILD "Build OpenMW with Link-Time Optimization (Needs ~2GB of RAM)" OFF)
+option(NUMIDIUM_UNITY_BUILD "Use fewer compilation units to speed up compile time" FALSE)
+option(NUMIDIUM_LTO_BUILD "Build Numidium with Link-Time Optimization (Needs ~2GB of RAM)" OFF)
 
 if (CMAKE_GENERATOR MATCHES "Visual Studio")
-    if (OPENMW_MSBUILD_COMPILER_OVERRIDE)
-        if (NOT IS_ABSOLUTE OPENMW_MSBUILD_COMPILER_OVERRIDE)
-            find_program(OPENMW_MSBUILD_COMPILER_OVERRIDE_PATH "${OPENMW_MSBUILD_COMPILER_OVERRIDE}")
+    if (NUMIDIUM_MSBUILD_COMPILER_OVERRIDE)
+        if (NOT IS_ABSOLUTE NUMIDIUM_MSBUILD_COMPILER_OVERRIDE)
+            find_program(NUMIDIUM_MSBUILD_COMPILER_OVERRIDE_PATH "${NUMIDIUM_MSBUILD_COMPILER_OVERRIDE}")
         else()
-            set(OPENMW_MSBUILD_COMPILER_OVERRIDE_PATH "${OPENMW_MSBUILD_COMPILER_OVERRIDE}")
+            set(NUMIDIUM_MSBUILD_COMPILER_OVERRIDE_PATH "${NUMIDIUM_MSBUILD_COMPILER_OVERRIDE}")
         endif()
         if (DEFINED ENV{ChocolateyInstall})
             # if Chocolatey's installed, it's relatively likely that the command's a shim and won't work if copied
             # it's safer to shim it
-            execute_process(COMMAND "$ENV{ChocolateyInstall}/tools/shimgen.exe" -p "${OPENMW_MSBUILD_COMPILER_OVERRIDE_PATH}" -o "${CMAKE_BINARY_DIR}/cl.exe" -c cl.exe)
+            execute_process(COMMAND "$ENV{ChocolateyInstall}/tools/shimgen.exe" -p "${NUMIDIUM_MSBUILD_COMPILER_OVERRIDE_PATH}" -o "${CMAKE_BINARY_DIR}/cl.exe" -c cl.exe)
         else()
-            file(COPY_FILE "${OPENMW_MSBUILD_COMPILER_OVERRIDE_PATH}" "${CMAKE_BINARY_DIR}/cl.exe" ONLY_IF_DIFFERENT)
+            file(COPY_FILE "${NUMIDIUM_MSBUILD_COMPILER_OVERRIDE_PATH}" "${CMAKE_BINARY_DIR}/cl.exe" ONLY_IF_DIFFERENT)
         endif()
 
         list(APPEND CMAKE_VS_GLOBALS
@@ -199,7 +199,7 @@ if ((NOT CMAKE_GENERATOR MATCHES "Visual Studio") OR ("UseMultiToolTask=true" IN
 endif()
 
 if (MSVC)
-    # /bigobj is required for OPENMW_UNITY_BUILD.
+    # /bigobj is required for NUMIDIUM_UNITY_BUILD.
     # there should be no relevant downsides to having it on:
     # https://docs.microsoft.com/en-us/cpp/build/reference/bigobj-increase-number-of-sections-in-dot-obj-file
     add_compile_options(/bigobj)
@@ -208,13 +208,13 @@ if (MSVC)
 
     add_compile_options("/utf-8")
 
-    if (CMAKE_CXX_COMPILER_LAUNCHER OR CMAKE_C_COMPILER_LAUNCHER OR OPENMW_MSBUILD_COMPILER_OVERRIDE)
+    if (CMAKE_CXX_COMPILER_LAUNCHER OR CMAKE_C_COMPILER_LAUNCHER OR NUMIDIUM_MSBUILD_COMPILER_OVERRIDE)
         if ((CMAKE_CXX_COMPILER_LAUNCHER OR CMAKE_C_COMPILER_LAUNCHER) AND CMAKE_GENERATOR MATCHES "Visual Studio")
             message(STATUS "A compiler launcher was specified, but will be unused by the current generator (${CMAKE_GENERATOR})")
         else()
             if (CMAKE_C_COMPILER_LAUNCHER STREQUAL "ccache" OR
                 CMAKE_CXX_COMPILER_LAUNCHER STREQUAL "ccache" OR
-                OPENMW_MSBUILD_COMPILER_OVERRIDE STREQUAL "ccache"
+                NUMIDIUM_MSBUILD_COMPILER_OVERRIDE STREQUAL "ccache"
                 )
                 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
                 set(CMAKE_VS_NO_COMPILE_BATCHING ON)
@@ -224,19 +224,19 @@ if (MSVC)
 endif()
 
 include(GNUInstallDirs)
-set(SYSCONFDIR_SUFFIX "openmw" CACHE PATH "Suffix for CMAKE_INSTALL_SYSCONFDIR")
-set(DATADIR_SUFFIX "openmw" CACHE PATH "Suffix for CMAKE_INSTALL_DATADIR")
+set(SYSCONFDIR_SUFFIX "numidium" CACHE PATH "Suffix for CMAKE_INSTALL_SYSCONFDIR")
+set(DATADIR_SUFFIX "numidium" CACHE PATH "Suffix for CMAKE_INSTALL_DATADIR")
 set(CMAKE_INSTALL_SYSCONFDIR "${CMAKE_INSTALL_SYSCONFDIR}/${SYSCONFDIR_SUFFIX}")
 set(CMAKE_INSTALL_DATADIR "${CMAKE_INSTALL_DATADIR}/${DATADIR_SUFFIX}")
 
 # Set up common paths
 if (LINUX)
-    set(OPENMW_LOCAL_INSTALL_DEFAULT OFF)
+    set(NUMIDIUM_LOCAL_INSTALL_DEFAULT OFF)
 else()
-    set(OPENMW_LOCAL_INSTALL_DEFAULT ON)
+    set(NUMIDIUM_LOCAL_INSTALL_DEFAULT ON)
 endif()
-option(OPENMW_LOCAL_INSTALL "Local install of OpenMW instead of Global. Other files will be installed to the same location as the binaries, and accessed via relative paths." ${OPENMW_LOCAL_INSTALL_DEFAULT})
-if (OPENMW_LOCAL_INSTALL)
+option(NUMIDIUM_LOCAL_INSTALL "Local install of Numidium instead of Global. Other files will be installed to the same location as the binaries, and accessed via relative paths." ${NUMIDIUM_LOCAL_INSTALL_DEFAULT})
+if (NUMIDIUM_LOCAL_INSTALL)
     set(CMAKE_INSTALL_BINDIR ".")
     set(CMAKE_INSTALL_LIBDIR "lib")
     set(CMAKE_INSTALL_DATADIR ".")
@@ -249,21 +249,21 @@ foreach(dir BINDIR SYSCONFDIR LIBDIR DATADIR)
 endforeach()
 
 if (APPLE)
-    set(OPENMW_RESOURCE_FILES "../Resources/resources")
+    set(NUMIDIUM_RESOURCE_FILES "../Resources/resources")
 elseif(LINUX)
     # Paths
     SET(ICONDIR "${CMAKE_INSTALL_DATAROOTDIR}/pixmaps" CACHE PATH "Set icon dir")
-    SET(LICDIR "${CMAKE_INSTALL_DATAROOTDIR}/licenses/openmw" CACHE PATH "Sets the openmw license directory to a non-default location.")
+    SET(LICDIR "${CMAKE_INSTALL_DATAROOTDIR}/licenses/numidium" CACHE PATH "Sets the numidium license directory to a non-default location.")
 
-    if (NOT OPENMW_LOCAL_INSTALL)
+    if (NOT NUMIDIUM_LOCAL_INSTALL)
         set(GLOBAL_DATA_PATH "${CMAKE_INSTALL_FULL_DATADIR}" CACHE PATH "Set absolute data path prefix for Global installs. This is baked into the binaries, so MUST be set to the final install path at build time.")
         set(GLOBAL_CONFIG_PATH "${CMAKE_INSTALL_FULL_SYSCONFDIR}" CACHE PATH "Set absolute config dir path for Global installs. This is baked into the binaries, so MUST be set to the final install path at build time.")
-        set(OPENMW_RESOURCE_FILES "${CMAKE_INSTALL_FULL_DATADIR}/resources" CACHE PATH "Set absolute resources dir path for Global installs. This is baked into openmw.cfg, so MUST be set to the final install path at build time.")
+        set(NUMIDIUM_RESOURCE_FILES "${CMAKE_INSTALL_FULL_DATADIR}/resources" CACHE PATH "Set absolute resources dir path for Global installs. This is baked into numidium.cfg, so MUST be set to the final install path at build time.")
     endif ()
 endif()
 
 if (WIN32)
-    option(USE_DEBUG_CONSOLE "Whether a console should be displayed if OpenMW isn't launched from the command line. Does not affect the Release configuration." ON)
+    option(USE_DEBUG_CONSOLE "Whether a console should be displayed if Numidium isn't launched from the command line. Does not affect the Release configuration." ON)
 endif()
 
 # Dependencies
@@ -309,23 +309,23 @@ set(USED_OSG_PLUGINS
     osgdb_serializers_osg
     osgdb_tga)
 
-option(OPENMW_USE_SYSTEM_ICU "Use system ICU library instead of internal. If disabled, requires autotools" ON)
-if(OPENMW_USE_SYSTEM_ICU)
+option(NUMIDIUM_USE_SYSTEM_ICU "Use system ICU library instead of internal. If disabled, requires autotools" ON)
+if(NUMIDIUM_USE_SYSTEM_ICU)
     find_package(ICU REQUIRED COMPONENTS uc i18n data)
 endif()
 
-option(OPENMW_USE_SYSTEM_YAML_CPP "Use system yaml-cpp library instead of internal." ON)
-if(OPENMW_USE_SYSTEM_YAML_CPP)
+option(NUMIDIUM_USE_SYSTEM_YAML_CPP "Use system yaml-cpp library instead of internal." ON)
+if(NUMIDIUM_USE_SYSTEM_YAML_CPP)
     set(_yaml_cpp_static_default OFF)
 else()
     set(_yaml_cpp_static_default ON)
 endif()
 option(YAML_CPP_STATIC "Link static build of yaml-cpp into the binaries" ${_yaml_cpp_static_default})
-if (OPENMW_USE_SYSTEM_YAML_CPP)
+if (NUMIDIUM_USE_SYSTEM_YAML_CPP)
     find_package(yaml-cpp REQUIRED)
 endif()
 
-if ((BUILD_COMPONENTS_TESTS OR BUILD_OPENCS_TESTS OR BUILD_OPENMW_TESTS) AND OPENMW_USE_SYSTEM_GOOGLETEST)
+if ((BUILD_COMPONENTS_TESTS OR BUILD_OPENCS_TESTS OR BUILD_NUMIDIUM_TESTS) AND NUMIDIUM_USE_SYSTEM_GOOGLETEST)
     find_package(GTest 1.10 REQUIRED)
     find_package(GMock 1.10 REQUIRED)
 endif()
@@ -404,7 +404,7 @@ if (WIN32)
     )
 endif()
 
-if(OPENMW_USE_SYSTEM_BULLET)
+if(NUMIDIUM_USE_SYSTEM_BULLET)
     set(REQUIRED_BULLET_VERSION 287) # 287 for btIDebugDraw::clearLines (286 already needed for btCapsuleShape fixes)
 
     # First, try BulletConfig-float64.cmake which comes with Debian derivatives.
@@ -413,7 +413,7 @@ if(OPENMW_USE_SYSTEM_BULLET)
     if (BULLET_FOUND)
         string(REPLACE "." "" _bullet_version_num ${BULLET_VERSION_STRING})
         if (_bullet_version_num VERSION_LESS REQUIRED_BULLET_VERSION)
-            message(FATAL_ERROR "System bullet version too old, OpenMW requires at least ${REQUIRED_BULLET_VERSION}, got ${_bullet_version_num}")
+            message(FATAL_ERROR "System bullet version too old, Numidium requires at least ${REQUIRED_BULLET_VERSION}, got ${_bullet_version_num}")
         endif()
         # Fix the relative include:
         set(BULLET_INCLUDE_DIRS "${BULLET_ROOT_DIR}/${BULLET_INCLUDE_DIRS}")
@@ -435,8 +435,8 @@ if(OPENMW_USE_SYSTEM_BULLET)
 endif()
 
 if (NOT WIN32 AND BUILD_WIZARD) # windows users can just run the morrowind installer
-    find_package(LIBUNSHIELD REQUIRED) # required only for non win32 when building openmw-wizard
-    set(OPENMW_USE_UNSHIELD TRUE)
+    find_package(LIBUNSHIELD REQUIRED) # required only for non win32 when building numidium-wizard
+    set(NUMIDIUM_USE_UNSHIELD TRUE)
 endif()
 
 find_package(Threads)
@@ -449,10 +449,10 @@ if(NOT HAVE_STDINT_H)
     message(FATAL_ERROR "stdint.h was not found" )
 endif()
 
-if(OPENMW_USE_SYSTEM_OSG)
+if(NUMIDIUM_USE_SYSTEM_OSG)
     find_package(OpenSceneGraph 3.6.5 REQUIRED ${USED_OSG_COMPONENTS})  # Bump to 3.6.6 when released
 
-    if(OSG_STATIC OR OPENMW_DEPLOY_RUNTIME_DEPENDENCIES)
+    if(OSG_STATIC OR NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES)
         if(WIN32 OR APPLE)
             set(OSGPlugins_DONT_FIND_DEPENDENCIES 1)
         endif()
@@ -493,7 +493,7 @@ if(OPENMW_USE_SYSTEM_OSG)
             else()
                 set(osg_plugin_destination "${CMAKE_INSTALL_LIBDIR}")
             endif()
-            install(IMPORTED_RUNTIME_ARTIFACTS ${USED_OSG_PLUGINS} DESTINATION "${osg_plugin_destination}/osgPlugins-${OPENSCENEGRAPH_VERSION}" RUNTIME_DEPENDENCY_SET openmw-dependencies)
+            install(IMPORTED_RUNTIME_ARTIFACTS ${USED_OSG_PLUGINS} DESTINATION "${osg_plugin_destination}/osgPlugins-${OPENSCENEGRAPH_VERSION}" RUNTIME_DEPENDENCY_SET numidium-dependencies)
         endif()
     endif()
 endif()
@@ -525,15 +525,15 @@ set(BOOST_COMPONENTS iostreams program_options)
 
 find_package(Boost 1.70.0 CONFIG REQUIRED COMPONENTS ${BOOST_COMPONENTS} OPTIONAL_COMPONENTS ${BOOST_OPTIONAL_COMPONENTS})
 
-if(OPENMW_USE_SYSTEM_MYGUI)
+if(NUMIDIUM_USE_SYSTEM_MYGUI)
     find_package(MyGUI 3.5.4 CONFIG REQUIRED HINTS ENV MYGUI_HOME)
     set(MyGUI_LIBRARIES MyGUI::MyGUI)
 endif()
-include(OpenMWSDL)
+include(NumidiumSDL)
 find_package(OpenAL REQUIRED)
 find_package(ZLIB REQUIRED)
 
-include(cmake/OpenMWLuau.cmake)
+include(cmake/NumidiumLuau.cmake)
 
 include_directories(
     BEFORE SYSTEM
@@ -544,15 +544,15 @@ include_directories(
 include_directories(".")
 
 if (APPLE)
-    configure_file(${OpenMW_SOURCE_DIR}/files/mac/openmw-Info.plist.in
+    configure_file(${Numidium_SOURCE_DIR}/files/mac/numidium-Info.plist.in
         "${APP_BUNDLE_DIR}/Contents/Info.plist")
 
-    configure_file(${OpenMW_SOURCE_DIR}/files/mac/openmw.icns
-        "${APP_BUNDLE_DIR}/Contents/Resources/OpenMW.icns" COPYONLY)
+    configure_file(${Numidium_SOURCE_DIR}/files/mac/numidium.icns
+        "${APP_BUNDLE_DIR}/Contents/Resources/Numidium.icns" COPYONLY)
 endif (APPLE)
 
 if (NOT APPLE)  # this is modified for macOS use later in "apps/open[mw|cs]/CMakeLists.txt"
-    set(OPENMW_RESOURCES_ROOT ${OpenMW_BINARY_DIR})
+    set(NUMIDIUM_RESOURCES_ROOT ${Numidium_BINARY_DIR})
 endif ()
 
 add_subdirectory(files/)
@@ -569,9 +569,9 @@ else (APPLE)
     # It's better to set it definitively in one canonical place and reference that value elsewhere.
     get_generator_is_multi_config(multi_config)
     if (multi_config)
-        SET(RUNTIME_OUTPUT_DIRECTORY "${OpenMW_BINARY_DIR}/$<CONFIG>")
+        SET(RUNTIME_OUTPUT_DIRECTORY "${Numidium_BINARY_DIR}/$<CONFIG>")
     else ()
-        SET(RUNTIME_OUTPUT_DIRECTORY "${OpenMW_BINARY_DIR}")
+        SET(RUNTIME_OUTPUT_DIRECTORY "${Numidium_BINARY_DIR}")
     endif ()
 
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
@@ -579,14 +579,14 @@ else (APPLE)
 endif (APPLE)
 
 if(WIN32 AND TARGET SDL3::SDL3-shared)
-    add_custom_target(openmw-sdl-runtime
+    add_custom_target(numidium-sdl-runtime
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_OUTPUT_DIRECTORY}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "${RUNTIME_OUTPUT_DIRECTORY}"
         VERBATIM
     )
 endif()
 
-if(WIN32 AND NOT OPENMW_USE_SYSTEM_MYGUI AND NOT MYGUI_STATIC)
+if(WIN32 AND NOT NUMIDIUM_USE_SYSTEM_MYGUI AND NOT MYGUI_STATIC)
     set_target_properties(MyGUIEngine PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
     if(TARGET pugixml-shared)
         set_target_properties(pugixml-shared PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
@@ -595,47 +595,47 @@ endif()
 
 # Other files
 
-pack_resource_file(${OpenMW_SOURCE_DIR}/files/settings-default.cfg
-    "${OpenMW_BINARY_DIR}" "defaults.bin")
+pack_resource_file(${Numidium_SOURCE_DIR}/files/settings-default.cfg
+    "${Numidium_BINARY_DIR}" "defaults.bin")
 
-configure_resource_file(${OpenMW_SOURCE_DIR}/files/openmw.appdata.xml
-    "${OpenMW_BINARY_DIR}" "openmw.appdata.xml")
+configure_resource_file(${Numidium_SOURCE_DIR}/files/numidium.appdata.xml
+    "${Numidium_BINARY_DIR}" "numidium.appdata.xml")
 
 if (APPLE)
-    configure_file(${OpenMW_SOURCE_DIR}/files/openmw.cfg
-        "${OpenMW_BINARY_DIR}/openmw.cfg")
+    configure_file(${Numidium_SOURCE_DIR}/files/numidium.cfg
+        "${Numidium_BINARY_DIR}/numidium.cfg")
 else ()
-    configure_resource_file(${OpenMW_SOURCE_DIR}/files/openmw.cfg.local
-        "${OpenMW_BINARY_DIR}" "openmw.cfg")
+    configure_resource_file(${Numidium_SOURCE_DIR}/files/numidium.cfg.local
+        "${Numidium_BINARY_DIR}" "numidium.cfg")
 endif ()
 
-pack_resource_file(${OpenMW_SOURCE_DIR}/files/openmw-cs.cfg
-    "${OpenMW_BINARY_DIR}" "defaults-cs.bin")
+pack_resource_file(${Numidium_SOURCE_DIR}/files/numidium-cs.cfg
+    "${Numidium_BINARY_DIR}" "defaults-cs.bin")
 
 # Needs the copy version because the configure version assumes the end of the file has been reached when a null character is reached and there are no CMake expressions to evaluate.
-copy_resource_file(${OpenMW_SOURCE_DIR}/files/opencs/defaultfilters
-    "${OpenMW_BINARY_DIR}" "resources/defaultfilters")
+copy_resource_file(${Numidium_SOURCE_DIR}/files/opencs/defaultfilters
+    "${Numidium_BINARY_DIR}" "resources/defaultfilters")
 
-configure_resource_file(${OpenMW_SOURCE_DIR}/files/gamecontrollerdb.txt
-    "${OpenMW_BINARY_DIR}" "gamecontrollerdb.txt")
+configure_resource_file(${Numidium_SOURCE_DIR}/files/gamecontrollerdb.txt
+    "${Numidium_BINARY_DIR}" "gamecontrollerdb.txt")
 
 if (NOT WIN32 AND NOT APPLE)
-    configure_file(${OpenMW_SOURCE_DIR}/files/org.openmw.launcher.desktop
-        "${OpenMW_BINARY_DIR}/org.openmw.launcher.desktop")
-    configure_file(${OpenMW_SOURCE_DIR}/files/openmw.appdata.xml
-        "${OpenMW_BINARY_DIR}/openmw.appdata.xml")
-    configure_file(${OpenMW_SOURCE_DIR}/files/org.openmw.cs.desktop
-        "${OpenMW_BINARY_DIR}/org.openmw.cs.desktop")
+    configure_file(${Numidium_SOURCE_DIR}/files/org.numidium.launcher.desktop
+        "${Numidium_BINARY_DIR}/org.numidium.launcher.desktop")
+    configure_file(${Numidium_SOURCE_DIR}/files/numidium.appdata.xml
+        "${Numidium_BINARY_DIR}/numidium.appdata.xml")
+    configure_file(${Numidium_SOURCE_DIR}/files/org.numidium.cs.desktop
+        "${Numidium_BINARY_DIR}/org.numidium.cs.desktop")
 endif()
 
-if(OPENMW_LTO_BUILD)
+if(NUMIDIUM_LTO_BUILD)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT HAVE_IPO OUTPUT HAVE_IPO_OUTPUT)
     if(HAVE_IPO)
         message(STATUS "LTO enabled for Release configuration.")
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
     else()
-        message(WARNING "Requested option OPENMW_LTO_BUILD not supported by this compiler: ${HAVE_IPO_OUTPUT}")
+        message(WARNING "Requested option NUMIDIUM_LTO_BUILD not supported by this compiler: ${HAVE_IPO_OUTPUT}")
     endif()
 endif()
 
@@ -644,7 +644,7 @@ if (APPLE)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -stdlib=libc++")
 endif()
 
-if (OPENMW_LOCAL_INSTALL AND LINUX)
+if (NUMIDIUM_LOCAL_INSTALL AND LINUX)
     cmake_path(RELATIVE_PATH CMAKE_INSTALL_LIBDIR BASE_DIRECTORY "${CMAKE_INSTALL_BINDIR}" OUTPUT_VARIABLE origin_relative_libdir)
     set(CMAKE_INSTALL_RPATH "$ORIGIN/${origin_relative_libdir}")
 endif()
@@ -695,25 +695,28 @@ else ()
     endif()
 endif ()
 
-if (OPENMW_CXX_FLAGS)
-    separate_arguments(OPENMW_CXX_FLAGS NATIVE_COMMAND "${OPENMW_CXX_FLAGS}")
-    add_compile_options(${OPENMW_CXX_FLAGS})
+if (NUMIDIUM_CXX_FLAGS)
+    separate_arguments(NUMIDIUM_CXX_FLAGS NATIVE_COMMAND "${NUMIDIUM_CXX_FLAGS}")
+    add_compile_options(${NUMIDIUM_CXX_FLAGS})
 endif()
 
 # Components
 add_subdirectory (components)
+if(NUMIDIUM_STAGE_WINDOWS_RUNTIME)
+    include(cmake/NumidiumWindowsRuntime.cmake)
+endif()
 
 # Apps and tools
 add_subdirectory(apps/luau-spec-export)
 
-if (BUILD_OPENMW_SERVER OR BUILD_TESTING)
+if (BUILD_NUMIDIUM_SERVER OR BUILD_TESTING)
     include(CTest)
 endif()
 if (BUILD_TESTING)
     add_subdirectory(apps/components_tests/luav2)
 endif()
 
-if (BUILD_OPENMW_SERVER)
+if (BUILD_NUMIDIUM_SERVER)
     block(SCOPE_FOR VARIABLES)
         set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
         find_package(GameNetworkingSockets CONFIG REQUIRED)
@@ -722,16 +725,16 @@ if (BUILD_OPENMW_SERVER)
         endif()
     endblock()
     if (TARGET GameNetworkingSockets::static)
-        set(OPENMW_NETWORK_BACKEND GameNetworkingSockets::static)
+        set(NUMIDIUM_NETWORK_BACKEND GameNetworkingSockets::static)
     else()
-        set(OPENMW_NETWORK_BACKEND GameNetworkingSockets::shared)
+        set(NUMIDIUM_NETWORK_BACKEND GameNetworkingSockets::shared)
     endif()
     add_subdirectory(components/network)
-    add_subdirectory(apps/openmw_server)
+    add_subdirectory(apps/numidium_server)
 endif()
 
-if (BUILD_OPENMW OR BUILD_OPENMW_TESTS)
-    add_subdirectory( apps/openmw )
+if (BUILD_NUMIDIUM OR BUILD_NUMIDIUM_TESTS)
+    add_subdirectory( apps/numidium )
 endif()
 
 if (BUILD_BSATOOL)
@@ -762,6 +765,18 @@ if (BUILD_WIZARD)
     add_subdirectory(apps/wizard)
 endif()
 
+# The launcher and installation wizard start these helpers as sibling processes.
+if (TARGET numidium-launcher AND TARGET numidium-wizard)
+    add_dependencies(numidium-launcher numidium-wizard)
+endif()
+if (TARGET numidium-iniimporter)
+    foreach(app IN ITEMS numidium-launcher numidium-wizard)
+        if (TARGET ${app})
+            add_dependencies(${app} numidium-iniimporter)
+        endif()
+    endforeach()
+endif()
+
 if (BUILD_NIFTEST)
     add_subdirectory(apps/niftest)
 endif()
@@ -786,26 +801,26 @@ if (BUILD_OPENCS_TESTS)
     add_subdirectory(apps/opencs_tests)
 endif()
 
-if (BUILD_OPENMW_TESTS)
-    add_subdirectory(apps/openmw_tests)
+if (BUILD_NUMIDIUM_TESTS)
+    add_subdirectory(apps/numidium_tests)
 endif()
 
 if (WIN32)
     if (MSVC)
 
-        if (USE_DEBUG_CONSOLE AND BUILD_OPENMW)
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE")
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:CONSOLE")
-        elseif (BUILD_OPENMW)
-            # Turn off implicit console, you won't see stdout unless launching OpenMW from a command line shell or look at openmw.log
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS")
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:WINDOWS")
+        if (USE_DEBUG_CONSOLE AND BUILD_NUMIDIUM)
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE")
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:CONSOLE")
+        elseif (BUILD_NUMIDIUM)
+            # Turn off implicit console, you won't see stdout unless launching Numidium from a command line shell or look at numidium.log
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_DEBUG "/SUBSYSTEM:WINDOWS")
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:WINDOWS")
         endif()
 
-        if (BUILD_OPENMW)
+        if (BUILD_NUMIDIUM)
             # Release builds don't use the debug console
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS")
-            set_target_properties(openmw PROPERTIES LINK_FLAGS_MINSIZEREL "/SUBSYSTEM:WINDOWS")
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS")
+            set_target_properties(numidium PROPERTIES LINK_FLAGS_MINSIZEREL "/SUBSYSTEM:WINDOWS")
         endif()
 
         if (MSVC_VERSION GREATER_EQUAL 1915 AND MSVC_VERSION LESS 1920)
@@ -816,12 +831,12 @@ endif()
 
 
 # Core CPACK Setup
-set(CPACK_PACKAGE_VERSION ${OPENMW_VERSION})
-set(CPACK_PACKAGE_VERSION_MAJOR ${OPENMW_VERSION_MAJOR})
-set(CPACK_PACKAGE_VERSION_MINOR ${OPENMW_VERSION_MINOR})
-set(CPACK_PACKAGE_VERSION_PATCH ${OPENMW_VERSION_RELEASE})
-set(CPACK_PACKAGE_NAME "OpenMW")
-set(CPACK_PACKAGE_VENDOR "OpenMW.org")
+set(CPACK_PACKAGE_VERSION ${NUMIDIUM_VERSION})
+set(CPACK_PACKAGE_VERSION_MAJOR ${NUMIDIUM_VERSION_MAJOR})
+set(CPACK_PACKAGE_VERSION_MINOR ${NUMIDIUM_VERSION_MINOR})
+set(CPACK_PACKAGE_VERSION_PATCH ${NUMIDIUM_VERSION_RELEASE})
+set(CPACK_PACKAGE_NAME "Numidium")
+set(CPACK_PACKAGE_VENDOR "Project Numidium")
 set(CUSTOM_CPACK_OS_NAME "")
 set(CUSTOM_CPACK_ARCHITECTURE "")
 
@@ -852,7 +867,7 @@ endif()
 
 set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${_custom_cpack_label}-${CUSTOM_CPACK_OS_NAME}-${CUSTOM_CPACK_ARCHITECTURE}")
 
-if (NOT APPLE AND OPENMW_DEPLOY_RUNTIME_DEPENDENCIES)
+if (NOT APPLE AND NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES)
     if (LINUX)
         set(pre_exclude_regexes
             ^libopenal.so.*
@@ -883,7 +898,7 @@ if (NOT APPLE AND OPENMW_DEPLOY_RUNTIME_DEPENDENCIES)
         string(REPLACE "/" "(/|\\\\)" post_exclude_regexes "${post_exclude_regexes}")
         set(directories "${RUNTIME_OUTPUT_DIRECTORY}")
     endif ()
-    install(RUNTIME_DEPENDENCY_SET openmw-dependencies
+    install(RUNTIME_DEPENDENCY_SET numidium-dependencies
         PRE_EXCLUDE_REGEXES ${pre_exclude_regexes}
         POST_EXCLUDE_REGEXES ${post_exclude_regexes}
         DIRECTORIES ${directories}
@@ -920,23 +935,23 @@ if (APPLE)
     get_filename_component(QT_QSVG_ICON_PLUGIN_NAME "${QT_QSVG_ICON_PLUGIN_PATH}" NAME)
     configure_file("${QT_QSVG_ICON_PLUGIN_PATH}" "${APP_BUNDLE_DIR}/Contents/PlugIns/${QT_QSVG_ICON_PLUGIN_GROUP}/${QT_QSVG_ICON_PLUGIN_NAME}" COPYONLY)
 
-    configure_file("${OpenMW_SOURCE_DIR}/files/mac/qt.conf" "${APP_BUNDLE_DIR}/Contents/Resources/qt.conf" COPYONLY)
+    configure_file("${Numidium_SOURCE_DIR}/files/mac/qt.conf" "${APP_BUNDLE_DIR}/Contents/Resources/qt.conf" COPYONLY)
 
     if (BUILD_OPENCS)
-        get_property(OPENCS_BUNDLE_NAME_TMP TARGET openmw-cs PROPERTY OUTPUT_NAME)
+        get_property(OPENCS_BUNDLE_NAME_TMP TARGET numidium-cs PROPERTY OUTPUT_NAME)
         set(OPENCS_BUNDLE_NAME "${OPENCS_BUNDLE_NAME_TMP}.app")
         configure_file("${QT_COCOA_PLUGIN_PATH}" "${OPENCS_BUNDLE_NAME}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}" COPYONLY)
         configure_file("${QT_QMACSTYLE_PLUGIN_PATH}" "${OPENCS_BUNDLE_NAME}/Contents/PlugIns/${QT_QMACSTYLE_PLUGIN_GROUP}/${QT_QMACSTYLE_PLUGIN_NAME}" COPYONLY)
         configure_file("${QT_QSVG_PLUGIN_PATH}" "${OPENCS_BUNDLE_NAME}/Contents/PlugIns/${QT_QSVG_PLUGIN_GROUP}/${QT_QSVG_PLUGIN_NAME}" COPYONLY)
         configure_file("${QT_QSVG_ICON_PLUGIN_PATH}" "${OPENCS_BUNDLE_NAME}/Contents/PlugIns/${QT_QSVG_ICON_PLUGIN_GROUP}/${QT_QSVG_ICON_PLUGIN_NAME}" COPYONLY)
-        configure_file("${OpenMW_SOURCE_DIR}/files/mac/qt.conf" "${OPENCS_BUNDLE_NAME}/Contents/Resources/qt.conf" COPYONLY)
+        configure_file("${Numidium_SOURCE_DIR}/files/mac/qt.conf" "${OPENCS_BUNDLE_NAME}/Contents/Resources/qt.conf" COPYONLY)
     endif ()
 
     install(DIRECTORY "${APP_BUNDLE_DIR}" USE_SOURCE_PERMISSIONS DESTINATION "." COMPONENT Runtime)
 
     set(CPACK_GENERATOR "DragNDrop")
 
-    set(INSTALLED_OPENMW_APP "\${CMAKE_INSTALL_PREFIX}/${APP_BUNDLE_NAME}")
+    set(INSTALLED_NUMIDIUM_APP "\${CMAKE_INSTALL_PREFIX}/${APP_BUNDLE_NAME}")
     set(INSTALLED_OPENCS_APP "\${CMAKE_INSTALL_PREFIX}/${OPENCS_BUNDLE_NAME}")
 
     install(CODE "
@@ -989,18 +1004,18 @@ if (APPLE)
     install_plugins_for_bundle("${APP_BUNDLE_NAME}" PLUGINS)
     install_plugins_for_bundle("${OPENCS_BUNDLE_NAME}" OPENCS_PLUGINS)
 
-    INSTALL(FILES "${OpenMW_SOURCE_DIR}/CHANGELOG.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
-    INSTALL(FILES "${OpenMW_SOURCE_DIR}/README.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
-    INSTALL(FILES "${OpenMW_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
-    install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Luau.txt")
-    install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_OPENMW_APP}/.." RENAME "LICENSE.Lua.txt")
-    if(OPENMW_MYGUI_NOTICES)
-        install(FILES "${OPENMW_MYGUI_NOTICES}" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
+    INSTALL(FILES "${Numidium_SOURCE_DIR}/CHANGELOG.md" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
+    INSTALL(FILES "${Numidium_SOURCE_DIR}/README.md" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
+    INSTALL(FILES "${Numidium_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
+    install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Luau.txt")
+    install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Lua.txt")
+    if(NUMIDIUM_MYGUI_NOTICES)
+        install(FILES "${NUMIDIUM_MYGUI_NOTICES}" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     endif()
-    INSTALL(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" DESTINATION "/${INSTALLED_OPENMW_APP}/..")
+    INSTALL(FILES "${Numidium_SOURCE_DIR}/AUTHORS.md" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
 
-    set(PLUGINS ${PLUGINS} "${INSTALLED_OPENMW_APP}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}")
-    set(PLUGINS ${PLUGINS} "${INSTALLED_OPENMW_APP}/Contents/PlugIns/${QT_QMACSTYLE_PLUGIN_GROUP}/${QT_QMACSTYLE_PLUGIN_NAME}")
+    set(PLUGINS ${PLUGINS} "${INSTALLED_NUMIDIUM_APP}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}")
+    set(PLUGINS ${PLUGINS} "${INSTALLED_NUMIDIUM_APP}/Contents/PlugIns/${QT_QMACSTYLE_PLUGIN_GROUP}/${QT_QMACSTYLE_PLUGIN_NAME}")
     set(OPENCS_PLUGINS ${OPENCS_PLUGINS} "${INSTALLED_OPENCS_APP}/Contents/PlugIns/${QT_COCOA_PLUGIN_GROUP}/${QT_COCOA_PLUGIN_NAME}")
     set(OPENCS_PLUGINS ${OPENCS_PLUGINS} "${INSTALLED_OPENCS_APP}/Contents/PlugIns/${QT_QMACSTYLE_PLUGIN_GROUP}/${QT_QMACSTYLE_PLUGIN_NAME}")
 
@@ -1012,7 +1027,7 @@ if (APPLE)
             endif()
         endfunction()
 
-        fixup_bundle(\"${INSTALLED_OPENMW_APP}\" \"${PLUGINS}\" \"\")
+        fixup_bundle(\"${INSTALLED_NUMIDIUM_APP}\" \"${PLUGINS}\" \"\")
         fixup_bundle(\"${INSTALLED_OPENCS_APP}\" \"${OPENCS_PLUGINS}\" \"\")
         " COMPONENT Runtime)
 
@@ -1048,34 +1063,34 @@ elseif(NOT APPLE)
                                                                                                                             PATTERN "try-compile" EXCLUDE)
 
         SET(CPACK_GENERATOR "NSIS")
-        SET(CPACK_PACKAGE_EXECUTABLES "openmw;OpenMW")
+        SET(CPACK_PACKAGE_EXECUTABLES "numidium;Numidium")
         IF(BUILD_LAUNCHER)
-            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};openmw-launcher;OpenMW Launcher")
+            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};numidium-launcher;Numidium Launcher")
         ENDIF(BUILD_LAUNCHER)
         IF(BUILD_OPENCS)
-            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};openmw-cs;OpenMW Construction Set")
+            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};numidium-cs;Numidium Construction Set")
         ENDIF(BUILD_OPENCS)
         IF(BUILD_WIZARD)
-            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};openmw-wizard;OpenMW Wizard")
+            SET(CPACK_PACKAGE_EXECUTABLES "${CPACK_PACKAGE_EXECUTABLES};numidium-wizard;Numidium Wizard")
         ENDIF(BUILD_WIZARD)
         SET(CPACK_NSIS_CREATE_ICONS_EXTRA "CreateShortCut '\$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Readme.lnk' '\$INSTDIR\\\\README.txt'")
         SET(CPACK_NSIS_DELETE_ICONS_EXTRA "
             !insertmacro MUI_STARTMENU_GETFOLDER Application $MUI_TEMP
             Delete \\\"$SMPROGRAMS\\\\$MUI_TEMP\\\\Readme.lnk\\\"
             ")
-        SET(CPACK_RESOURCE_FILE_README "${OpenMW_SOURCE_DIR}/README.md")
-        SET(CPACK_PACKAGE_DESCRIPTION_FILE "${OpenMW_SOURCE_DIR}/README.md")
+        SET(CPACK_RESOURCE_FILE_README "${Numidium_SOURCE_DIR}/README.md")
+        SET(CPACK_PACKAGE_DESCRIPTION_FILE "${Numidium_SOURCE_DIR}/README.md")
         SET(CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
-        SET(CPACK_NSIS_DISPLAY_NAME "OpenMW ${OPENMW_VERSION}")
-        SET(CPACK_NSIS_HELP_LINK "https:\\\\\\\\www.openmw.org")
-        SET(CPACK_NSIS_URL_INFO_ABOUT "https:\\\\\\\\www.openmw.org")
-        SET(CPACK_NSIS_INSTALLED_ICON_NAME "openmw-launcher.exe")
-        SET(CPACK_NSIS_MUI_FINISHPAGE_RUN "openmw-launcher.exe")
-        SET(CPACK_NSIS_MUI_ICON "${OpenMW_SOURCE_DIR}/files/windows/openmw.ico")
-        SET(CPACK_NSIS_MUI_UNIICON "${OpenMW_SOURCE_DIR}/files/windows/openmw.ico")
-        SET(CPACK_PACKAGE_ICON "${OpenMW_SOURCE_DIR}\\\\files\\\\openmw.bmp")
+        SET(CPACK_NSIS_DISPLAY_NAME "Numidium ${NUMIDIUM_VERSION}")
+        SET(CPACK_NSIS_HELP_LINK "https:\\\\\\\\gitlab.com/house-aeternus/project-numidium")
+        SET(CPACK_NSIS_URL_INFO_ABOUT "https:\\\\\\\\gitlab.com/house-aeternus/project-numidium")
+        SET(CPACK_NSIS_INSTALLED_ICON_NAME "numidium-launcher.exe")
+        SET(CPACK_NSIS_MUI_FINISHPAGE_RUN "numidium-launcher.exe")
+        SET(CPACK_NSIS_MUI_ICON "${Numidium_SOURCE_DIR}/files/windows/numidium.ico")
+        SET(CPACK_NSIS_MUI_UNIICON "${Numidium_SOURCE_DIR}/files/windows/numidium.ico")
+        SET(CPACK_PACKAGE_ICON "${Numidium_SOURCE_DIR}\\\\files\\\\numidium.bmp")
 
-        SET(VCREDIST64 "${OpenMW_BINARY_DIR}/vcredist_x64.exe" CACHE FILEPATH "Path to vcredist_x64.exe")
+        SET(VCREDIST64 "${Numidium_BINARY_DIR}/vcredist_x64.exe" CACHE FILEPATH "Path to vcredist_x64.exe")
         if(EXISTS ${VCREDIST64})
             INSTALL(FILES ${VCREDIST64} DESTINATION "redist")
             get_filename_component(REDIST_FILENAME "${VCREDIST64}" NAME)
@@ -1093,25 +1108,25 @@ elseif(NOT APPLE)
         # Linux installation
 
         # Install icon and desktop file
-        INSTALL(FILES "${OpenMW_BINARY_DIR}/org.openmw.launcher.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications" COMPONENT "openmw")
-        INSTALL(FILES "${OpenMW_SOURCE_DIR}/files/launcher/images/openmw.png" DESTINATION "${ICONDIR}" COMPONENT "openmw")
-        INSTALL(FILES "${OpenMW_BINARY_DIR}/openmw.appdata.xml" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo" COMPONENT "openmw")
+        INSTALL(FILES "${Numidium_BINARY_DIR}/org.numidium.launcher.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications" COMPONENT "numidium")
+        INSTALL(FILES "${Numidium_SOURCE_DIR}/files/launcher/images/numidium.png" DESTINATION "${ICONDIR}" COMPONENT "numidium")
+        INSTALL(FILES "${Numidium_BINARY_DIR}/numidium.appdata.xml" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/metainfo" COMPONENT "numidium")
         IF(BUILD_OPENCS)
-            INSTALL(FILES "${OpenMW_BINARY_DIR}/org.openmw.cs.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications" COMPONENT "opencs")
-            INSTALL(FILES "${OpenMW_SOURCE_DIR}/files/opencs/openmw-cs.png" DESTINATION "${ICONDIR}" COMPONENT "opencs")
+            INSTALL(FILES "${Numidium_BINARY_DIR}/org.numidium.cs.desktop" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/applications" COMPONENT "opencs")
+            INSTALL(FILES "${Numidium_SOURCE_DIR}/files/opencs/numidium-cs.png" DESTINATION "${ICONDIR}" COMPONENT "opencs")
         ENDIF(BUILD_OPENCS)
 
     endif(WIN32)
     
-    install(FILES "${OpenMW_SOURCE_DIR}/CHANGELOG.md" TYPE DOC)
-    install(FILES "${OpenMW_SOURCE_DIR}/README.md" TYPE DOC)
-    install(FILES "${OpenMW_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
+    install(FILES "${Numidium_SOURCE_DIR}/CHANGELOG.md" TYPE DOC)
+    install(FILES "${Numidium_SOURCE_DIR}/README.md" TYPE DOC)
+    install(FILES "${Numidium_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" TYPE DOC RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" TYPE DOC RENAME "LICENSE.Lua.txt")
-    if(OPENMW_MYGUI_NOTICES)
-        install(FILES "${OPENMW_MYGUI_NOTICES}" TYPE DOC)
+    if(NUMIDIUM_MYGUI_NOTICES)
+        install(FILES "${NUMIDIUM_MYGUI_NOTICES}" TYPE DOC)
     endif()
-    install(FILES "${OpenMW_SOURCE_DIR}/AUTHORS.md" TYPE DOC)
+    install(FILES "${Numidium_SOURCE_DIR}/AUTHORS.md" TYPE DOC)
 
     install(FILES "${RUNTIME_OUTPUT_DIRECTORY}/CI-ID.txt" TYPE DOC OPTIONAL)
 
@@ -1119,11 +1134,11 @@ elseif(NOT APPLE)
                   "${RUNTIME_OUTPUT_DIRECTORY}/gamecontrollerdb.txt"
                   TYPE SYSCONF)
     
-    if (OPENMW_LOCAL_INSTALL)
-        install(FILES "${OpenMW_SOURCE_DIR}/files/openmw.cfg.local" TYPE SYSCONF RENAME "openmw.cfg")
+    if (NUMIDIUM_LOCAL_INSTALL)
+        install(FILES "${Numidium_SOURCE_DIR}/files/numidium.cfg.local" TYPE SYSCONF RENAME "numidium.cfg")
     else ()
-        configure_file("${OpenMW_SOURCE_DIR}/files/openmw.cfg" "openmw.cfg.install")
-        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openmw.cfg.install" TYPE SYSCONF RENAME "openmw.cfg")
+        configure_file("${Numidium_SOURCE_DIR}/files/numidium.cfg" "numidium.cfg.install")
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/numidium.cfg.install" TYPE SYSCONF RENAME "numidium.cfg")
     endif ()
 
     install(DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}/resources" TYPE DATA)
@@ -1138,24 +1153,24 @@ if ( BUILD_DOCS )
     FIND_PACKAGE( Doxygen REQUIRED )
 
     # Doxygen Target -- simply run 'make doc' or 'make doc_pages'
-    # output directory for 'make doc'       is "${OpenMW_BINARY_DIR}/docs/Doxygen"
+    # output directory for 'make doc'       is "${Numidium_BINARY_DIR}/docs/Doxygen"
     # output directory for 'make doc_pages' is "${DOXYGEN_PAGES_OUTPUT_DIR}" if defined
-    #                                       or "${OpenMW_BINARY_DIR}/docs/Pages" otherwise
+    #                                       or "${Numidium_BINARY_DIR}/docs/Pages" otherwise
 
     # determine output directory for doc_pages
     if (NOT DEFINED DOXYGEN_PAGES_OUTPUT_DIR)
-        set(DOXYGEN_PAGES_OUTPUT_DIR "${OpenMW_BINARY_DIR}/docs/Pages")
+        set(DOXYGEN_PAGES_OUTPUT_DIR "${Numidium_BINARY_DIR}/docs/Pages")
     endif ()
-    configure_file(${OpenMW_SOURCE_DIR}/docs/Doxyfile.cmake ${OpenMW_BINARY_DIR}/docs/Doxyfile @ONLY)
-    configure_file(${OpenMW_SOURCE_DIR}/docs/DoxyfilePages.cmake ${OpenMW_BINARY_DIR}/docs/DoxyfilePages @ONLY)
+    configure_file(${Numidium_SOURCE_DIR}/docs/Doxyfile.cmake ${Numidium_BINARY_DIR}/docs/Doxyfile @ONLY)
+    configure_file(${Numidium_SOURCE_DIR}/docs/DoxyfilePages.cmake ${Numidium_BINARY_DIR}/docs/DoxyfilePages @ONLY)
     add_custom_target(doc
-        ${DOXYGEN_EXECUTABLE} ${OpenMW_BINARY_DIR}/docs/Doxyfile
-        WORKING_DIRECTORY ${OpenMW_BINARY_DIR}
-        COMMENT "Generating Doxygen documentation at ${OpenMW_BINARY_DIR}/docs/Doxygen"
+        ${DOXYGEN_EXECUTABLE} ${Numidium_BINARY_DIR}/docs/Doxyfile
+        WORKING_DIRECTORY ${Numidium_BINARY_DIR}
+        COMMENT "Generating Doxygen documentation at ${Numidium_BINARY_DIR}/docs/Doxygen"
         VERBATIM)
     add_custom_target(doc_pages
-        ${DOXYGEN_EXECUTABLE} ${OpenMW_BINARY_DIR}/docs/DoxyfilePages
-        WORKING_DIRECTORY ${OpenMW_BINARY_DIR}
+        ${DOXYGEN_EXECUTABLE} ${Numidium_BINARY_DIR}/docs/DoxyfilePages
+        WORKING_DIRECTORY ${Numidium_BINARY_DIR}
         COMMENT "Generating documentation for the github-pages at ${DOXYGEN_PAGES_OUTPUT_DIR}" VERBATIM)
 endif ()
 
@@ -1204,13 +1219,13 @@ if (USE_QT)
 
     if (BUILD_LAUNCHER OR BUILD_WIZARD)
         if (APPLE)
-            set(QT_OPENMW_TRANSLATIONS_PATH "${APP_BUNDLE_DIR}/Contents/Resources/resources/translations")
+            set(QT_NUMIDIUM_TRANSLATIONS_PATH "${APP_BUNDLE_DIR}/Contents/Resources/resources/translations")
         else ()
             get_generator_is_multi_config(multi_config)
             if (multi_config)
-                set(QT_OPENMW_TRANSLATIONS_PATH "${OpenMW_BINARY_DIR}/$<CONFIG>/resources/translations")
+                set(QT_NUMIDIUM_TRANSLATIONS_PATH "${Numidium_BINARY_DIR}/$<CONFIG>/resources/translations")
             else ()
-                set(QT_OPENMW_TRANSLATIONS_PATH "${OpenMW_BINARY_DIR}/resources/translations")
+                set(QT_NUMIDIUM_TRANSLATIONS_PATH "${Numidium_BINARY_DIR}/resources/translations")
             endif ()
         endif ()
 
@@ -1248,8 +1263,8 @@ if (USE_QT)
         endif ()
 
         add_custom_target(qm-files
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${QT_OPENMW_TRANSLATIONS_PATH}
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${QM_FILES} ${QT_OPENMW_TRANSLATIONS_PATH}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${QT_NUMIDIUM_TRANSLATIONS_PATH}
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${QM_FILES} ${QT_NUMIDIUM_TRANSLATIONS_PATH}
             DEPENDS ${QM_FILES}
             COMMENT "Copy *.qm files to resources folder")
     endif ()

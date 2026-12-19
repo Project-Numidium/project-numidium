@@ -84,7 +84,7 @@ void CSVDoc::AdjusterWidget::setName(const QString& name, bool addon)
         bool isFilePathChanged = (path.parent_path() != mLocalData);
 
         if (isLegacyPath)
-            path.replace_extension(addon ? ".omwaddon" : ".omwgame");
+            path.replace_extension(addon ? ".naddon" : ".ngame");
 
         // if the file came from data-local and is not a legacy file to be converted,
         // don't worry about doing a file check.

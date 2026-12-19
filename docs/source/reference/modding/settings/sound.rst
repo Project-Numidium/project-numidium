@@ -1,7 +1,7 @@
 Sound Settings
 ##############
 
-.. omw-setting::
+.. numidium-setting::
    :title: device
    :type: string
    :range:
@@ -11,9 +11,9 @@ Sound Settings
    This setting determines which audio device to use. A blank or missing setting means to use the default device,
    which should usually be sufficient, but if you need to explicitly specify a device use this setting.
 
-   The names of detected devices can be found in the openmw.log file in your configuration directory.
+   The names of detected devices can be found in the numidium.log file in your configuration directory.
 
-.. omw-setting::
+.. numidium-setting::
    :title: master volume
    :type: float32
    :range: 0.0 (silent) to 1.0 (maximum volume)
@@ -23,7 +23,7 @@ Sound Settings
    This setting controls the overall volume.
    The master volume is multiplied with specific volume settings to determine the final volume.
 
-.. omw-setting::
+.. numidium-setting::
    :title: footsteps volume
    :type: float32
    :range: 0.0 (silent) to 1.0 (maximum volume)
@@ -32,7 +32,7 @@ Sound Settings
 
    This setting controls the volume of footsteps from the character and other actors.
 
-.. omw-setting::
+.. numidium-setting::
    :title: music volume
    :type: float32
    :range: 0.0 (silent) to 1.0 (maximum volume)
@@ -41,7 +41,7 @@ Sound Settings
 
    This setting controls the volume for music tracks.
 
-.. omw-setting::
+.. numidium-setting::
    :title: sfx volume
    :type: float32
    :range: 0.0 (silent) to 1.0 (maximum volume)
@@ -50,7 +50,7 @@ Sound Settings
 
    This setting controls the volume for special sound effects such as combat noises.
 
-.. omw-setting::
+.. numidium-setting::
    :title: voice volume
    :type: float32
    :range: 0.0 (silent) to 1.0 (maximum volume)
@@ -60,7 +60,7 @@ Sound Settings
    This setting controls the volume for spoken dialogue from NPCs.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: buffer cache min
    :type: int
    :range: > 0
@@ -72,7 +72,7 @@ Sound Settings
    This setting must be less than or equal to the buffer cache max setting.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: buffer cache max
    :type: int
    :range: > 0
@@ -83,7 +83,7 @@ Sound Settings
    This setting must be greater than or equal to the buffer cache min setting.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: head cache size
    :type: int
    :range: 0 to 4095
@@ -94,7 +94,7 @@ Sound Settings
    playing them does not wait for storage. Set to 0 to disable.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: warm sounds
    :type: boolean
    :range: true, false
@@ -110,7 +110,7 @@ Sound Settings
    main menu or game starts.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: hrtf enable
    :type: int
    :range: -1, 0, 1
@@ -125,7 +125,7 @@ Sound Settings
    The default value is -1, which should enable the feature automatically for most users when possible.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: hrtf
    :type: string
    :range:
@@ -134,11 +134,11 @@ Sound Settings
 
    This setting specifies which HRTF profile to use when HRTF is enabled. Blank means use the default.
    This setting has no effect if HRTF is not enabled based on the hrtf enable setting.
-   Allowed values for this field are enumerated in openmw.log file is an HRTF enabled audio system is installed.
+   Allowed values for this field are enumerated in numidium.log file is an HRTF enabled audio system is installed.
    The default value is empty, which uses the default profile.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: camera listener
    :type: boolean
    :range: true, false
@@ -149,7 +149,7 @@ Sound Settings
    This makes audio in third person sound relative to camera instead of the player.
    False is vanilla Morrowind behaviour.
 
-.. omw-setting::
+.. numidium-setting::
    :title: doppler factor
    :type: float32
    :range: 0.0 (disabled), 1.0 (maximum strength)

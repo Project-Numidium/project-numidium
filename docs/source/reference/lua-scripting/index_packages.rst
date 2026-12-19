@@ -7,25 +7,25 @@ Packages
 .. toctree::
     :hidden:
 
-    ambient <openmw_ambient>
-    animation <openmw_animation>
-    async <openmw_async>
-    camera <openmw_camera>
-    content <openmw_content>
-    core <openmw_core>
-    debug <openmw_debug>
-    input <openmw_input>
-    markup <openmw_markup>
-    menu <openmw_menu>
-    nearby <openmw_nearby>
-    postprocessing <openmw_postprocessing>
-    self <openmw_self>
-    storage <openmw_storage>
-    types <openmw_types>
-    ui <openmw_ui>
-    util <openmw_util>
-    vfs <openmw_vfs>
-    world <openmw_world>
+    ambient <numidium_ambient>
+    animation <numidium_animation>
+    async <numidium_async>
+    camera <numidium_camera>
+    content <numidium_content>
+    core <numidium_core>
+    debug <numidium_debug>
+    input <numidium_input>
+    markup <numidium_markup>
+    menu <numidium_menu>
+    nearby <numidium_nearby>
+    postprocessing <numidium_postprocessing>
+    self <numidium_self>
+    storage <numidium_storage>
+    types <numidium_types>
+    ui <numidium_ui>
+    util <numidium_util>
+    vfs <numidium_vfs>
+    world <numidium_world>
 
 **API packages**
 

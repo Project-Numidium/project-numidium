@@ -1,12 +1,12 @@
 Custom Shader Effects
 #####################
 
-OpenMW leverages the `NiStringExtraData` node to inject special shader flags and effects.
-This node must have the prefix `omw:data` and have a valid JSON object that follows.
+Project Numidium leverages the `NiStringExtraData` node to inject special shader flags and effects.
+This node must have the prefix `numidium:data` and have a valid JSON object that follows.
 
 .. note::
 
-    This is a new feature to inject OpenMW-specific shader effects. By default,
+    This is a new feature to inject Numidium-specific shader effects. By default,
     the shader effects will propagate to all of a node's children.
     Other propagation modes and effects will come with future releases.
 
@@ -21,7 +21,7 @@ planes for various effects like steam over a hotspring or low hanging fog for
 dungeons.
 
 To use this feature the :ref:`soft particles` setting must be enabled.
-This setting can either be activated in the OpenMW launcher or changed in `settings.cfg`:
+This setting can either be activated in the Project Numidium launcher or changed in `settings.cfg`:
 
 .. code-block:: ini
     :caption: settings.cfg
@@ -45,7 +45,7 @@ Example usage.
 
 ::
 
-    omw:data {
+    numidium:data {
         "shader" : {
             "soft_effect" : {
                 "size": 250,
@@ -63,7 +63,7 @@ diffuse slot to a material and add uv scrolling. The red and green channels of t
 Blue and alpha channels are ignored.
 
 To use this feature the :ref:`post processing <Post Processing>` setting must be enabled.
-This setting can either be activated in the OpenMW launcher, in-game, or changed in `settings.cfg`:
+This setting can either be activated in the Project Numidium launcher, in-game, or changed in `settings.cfg`:
 
 .. code-block:: ini
     :caption: settings.cfg
@@ -83,7 +83,7 @@ Example usage.
 
 ::
 
-    omw:data {
+    numidium:data {
         "shader" : {
             "distortion" : {
                 "strength": 0.12,

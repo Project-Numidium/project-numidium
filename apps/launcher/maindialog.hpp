@@ -64,7 +64,6 @@ namespace Launcher
         bool event(QEvent* event) override;
 
     private slots:
-        void wizardStarted();
         void wizardFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
     private:
@@ -76,7 +75,8 @@ namespace Launcher
         bool setupLauncherSettings();
         bool setupGameSettings();
         bool setupGraphicsSettings();
-        bool setupGameData();
+        bool promptForMissingGameData();
+        FirstRunDialogResult startWizard();
 
         void setVersionLabel();
 

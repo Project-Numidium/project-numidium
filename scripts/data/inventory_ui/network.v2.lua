@@ -1,5 +1,5 @@
-local game = require('scripts.omw-v2.game')
-local Services = OpenMW.Services
+local game = require('scripts.numidium-v2.game')
+local Services = Numidium.Services
 local TimeService = assert(Services.TimeService)
 local actor = Services.PlayerService.LocalPlayer.Actor
 local initial = TimeService:GetTime()
@@ -41,7 +41,7 @@ if string.lower(actor.Parent.Name) == 'imperial prison ship' then
     assert(hatch:IsA('Door') and table.isfrozen(sounds) and #sounds.OpenSoundId > 0)
     assert(Services.ActivationService.Activated)
     assert(not pcall(function()
-        Services.SoundService:PlaySoundAt(sounds.OpenSoundId, OpenMW.Vector3.new(0/0, 0, 0))
+        Services.SoundService:PlaySoundAt(sounds.OpenSoundId, Numidium.Vector3.new(0/0, 0, 0))
     end))
     assert(type(Services.SoundService:PlaySoundAt(sounds.OpenSoundId, hatch.Position)) == 'boolean')
 
@@ -50,26 +50,26 @@ if string.lower(actor.Parent.Name) == 'imperial prison ship' then
         assert(actor:GetAttribute(menu .. 'MenuEnabled') == false)
     end
 
-    local UI = OpenMW.UI
+    local UI = Numidium.UI
     local label = UI.TextLabel.new()
     assert(not label.TextWrapped and label.MinWidth == nil and label.MaxHeight == nil)
-    label.Text = 'OpenMW OpenMW'
+    label.Text = 'Numidium Numidium'
     label.TextWrapped = true
     label.FitHeightToContent = true
     label.FitWidthToContent = true
     label.Padding = UI.Insets.new(4, 3, 4, 3)
 
-    local word = Services.FontService:MeasureText('OpenMW', {Font = label.Font, TextSize = label.TextSize})
+    local word = Services.FontService:MeasureText('Numidium', {Font = label.Font, TextSize = label.TextSize})
     label.MaxWidth = word.X + 8
     assert(label.AbsoluteSize.X == word.X + 8 and label.AbsoluteSize.Y == word.Y * 2 + 6)
-    assert(label.Text == 'OpenMW OpenMW')
+    assert(label.Text == 'Numidium Numidium')
     label.MaxHeight = word.Y
     assert(label.AbsoluteSize.Y == word.Y)
     assert(not pcall(function() label.MinHeight = word.Y + 1 end) and label.MinHeight == nil)
     label.MaxHeight = nil
     label.MaxWidth = nil
     assert(label.AbsoluteSize.Y == word.Y + 6)
-    label.Text = 'OpenMW\nOpenMW'
+    label.Text = 'Numidium\nNumidium'
     assert(label.AbsoluteSize.Y == word.Y * 2 + 6)
     label.Text = 'WWWW'
     label.MaxWidth = Services.FontService:MeasureText('W', {Font = label.Font, TextSize = label.TextSize}).X + 8
@@ -78,8 +78,8 @@ if string.lower(actor.Parent.Name) == 'imperial prison ship' then
     assert(label.AbsoluteSize.Y == word.Y + 6)
     label:Destroy()
 
-    local MessageStack = require('scripts.omw-v2.morrowind.ui.message_stack')
-    local MessagePrompt = require('scripts.omw-v2.morrowind.ui.message_prompt')
+    local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
+    local MessagePrompt = require('scripts.numidium-v2.morrowind.ui.message_prompt')
     local nameSent = false
     local messages
     local prompt
@@ -216,7 +216,7 @@ if not exterior then
     local swings = 0
     local heldAgain = false
 
-    Services.ReplicationService:GetEvent('OpenMW.Sound3D').OnClientEvent:Connect(function(source, sound, volume, pitch)
+    Services.ReplicationService:GetEvent('Numidium.Sound3D').OnClientEvent:Connect(function(source, sound, volume, pitch)
         if source == actor and sound == 'Weapon Swish' then
             assert(math.abs(pitch - 1.15) < 0.001 and math.abs(volume - 1) < 0.001)
             swings += 1

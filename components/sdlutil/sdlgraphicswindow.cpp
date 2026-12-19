@@ -2,7 +2,7 @@
 
 #include <SDL3/SDL_video.h>
 
-#ifdef OPENMW_GL4ES_MANUAL_INIT
+#ifdef NUMIDIUM_GL4ES_MANUAL_INIT
 #include "gl4esinit.h"
 #endif
 
@@ -103,11 +103,11 @@ namespace SDLUtil
         SDL_Window* oldWin = SDL_GL_GetCurrentWindow();
         SDL_GLContext oldCtx = SDL_GL_GetCurrentContext();
 
-#if defined(ANDROID) || defined(OPENMW_GL4ES_MANUAL_INIT)
+#if defined(ANDROID) || defined(NUMIDIUM_GL4ES_MANUAL_INIT)
         int major = 2;
         int minor = 0;
 
-        if (const char* const version_env = getenv("OPENMW_GLES_VERSION"))
+        if (const char* const version_env = getenv("NUMIDIUM_GLES_VERSION"))
         {
             const std::string_view version(version_env);
 
@@ -145,8 +145,8 @@ namespace SDLUtil
             return;
         }
 
-#ifdef OPENMW_GL4ES_MANUAL_INIT
-        openmw_gl4es_init(mWindow);
+#ifdef NUMIDIUM_GL4ES_MANUAL_INIT
+        numidium_gl4es_init(mWindow);
 #endif
 
         setSwapInterval(mVSyncMode);

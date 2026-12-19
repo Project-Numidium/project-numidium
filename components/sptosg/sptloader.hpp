@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SPTOSG_LOADER
-#define OPENMW_COMPONENTS_SPTOSG_LOADER
+#ifndef NUMIDIUM_COMPONENTS_SPTOSG_LOADER
+#define NUMIDIUM_COMPONENTS_SPTOSG_LOADER
 
 #include <components/spt/file.hpp>
 #include <components/vfs/pathutil.hpp>

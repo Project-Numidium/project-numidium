@@ -1,5 +1,5 @@
-local Services = OpenMW.Services
-local Controller = require('scripts.omw-v2.morrowind.ui.inventory.controller')
+local Services = Numidium.Services
+local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
 local controller = Controller.new()
 local windows = controller.Windows
 local doll = windows.Doll
@@ -11,8 +11,8 @@ local placeholder
 
 controller:Mount()
 
-local ItemSounds = require('scripts.omw-v2.morrowind.item_sounds')
-local records = OpenMW.Morrowind.Records
+local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
+local records = Numidium.Morrowind.Records
 local changes = {}
 
 local function CheckSounds(record, family)
@@ -142,7 +142,7 @@ Services.RunService.PreRender:Connect(function()
     elseif frame == 226 then
         assert(not actor.Equipment:GetItem('Helmet'))
         assert(not controller.Selection and not controller.Feedback.Icon.Visible, 'Unequip revived a cancelled drag')
-        windows.PlayerWindow.Root.Size = OpenMW.UI.LayoutVector.new(0, 370, 0, 460)
+        windows.PlayerWindow.Root.Size = Numidium.UI.LayoutVector.new(0, 370, 0, 460)
     elseif frame == 240 then
         CheckPortrait()
 

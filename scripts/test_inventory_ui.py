@@ -58,14 +58,14 @@ def write_chargen_prompt(profile, scenario):
 
     folder = profile / "data"
     folder.mkdir()
-    (folder / "chargen-test.esp").write_bytes(plugin)
+    (folder / "chargen-test.naddon").write_bytes(plugin)
 
 
 def run_game(binary, data, profile, scenario, *, full_intro=False):
     # Never install a test script in the player's trusted resource directory.
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
-    entry = resources / "vfs/scripts/omw-v2"
+    entry = resources / "vfs/scripts/numidium-v2"
     fixture = Path(__file__).parent / "data/inventory_ui"
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
@@ -74,7 +74,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
     if chargen or private or scenario in ("reader", "death"):
         write_chargen_prompt(profile, scenario)
     if scenario == "death":
-        # Leave server world selection unset to exercise the native save and death paths.
+        # Leave server world selection unset to check that death without a session has no save prompt.
         shutil.copyfile(fixture / "death.v2.lua", entry / "startup.v2.lua")
         (entry / "pause.v2.lua").write_text("", encoding="utf-8")
     elif private:
@@ -105,13 +105,13 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
             if full_intro:
                 host = host.replace("local skipIntro = true", "local skipIntro = false")
         if scenario == "skipmenu":
-            host = (binary.parent / "resources/vfs/scripts/omw-v2/startup.v2.lua").read_text(encoding="utf-8")
+            host = (binary.parent / "resources/vfs/scripts/numidium-v2/startup.v2.lua").read_text(encoding="utf-8")
             host += """
 local frames = 0
-OpenMW.Services.RunService.PreRender:Connect(function()
+Numidium.Services.RunService.PreRender:Connect(function()
     frames += 1
     if frames == 300 then
-        OpenMW.Services.MenuService.Quit()
+        Numidium.Services.MenuService.Quit()
     end
 end)
 """
@@ -128,7 +128,7 @@ end)
     # Test entries use menu and control services that become available at EngineReady.
     def on_ready(path, prefix=""):
         source = path.read_text(encoding="utf-8")
-        path.write_text(prefix + "\nOpenMW.Services.RunService.EngineReady:Connect(function()\n"
+        path.write_text(prefix + "\nNumidium.Services.RunService.EngineReady:Connect(function()\n"
                         + source + "\nend)\n", encoding="utf-8")
 
     if scenario != "skipmenu":
@@ -153,10 +153,10 @@ end)
     if network:
         start = ""
         commands.write_text("", encoding="utf-8")
-    plugin = "content=chargen-test.esp\n" if chargen or private or scenario in ("reader", "death") else ""
+    plugin = "content=chargen-test.naddon\n" if chargen or private or scenario in ("reader", "death") else ""
     questions = ""
     if scenario == "interview":
-        config = (binary.parent / "openmw.cfg").read_text(encoding="utf-8")
+        config = (binary.parent / "numidium.cfg").read_text(encoding="utf-8")
         questions = "".join(line for line in config.splitlines(keepends=True) if line.startswith("fallback=Question_"))
 
     company_movie = ""
@@ -166,7 +166,7 @@ end)
         company_movie = "missing-test-movie.bik"
     movie_setting = f"fallback=Movies_Company_Logo,{company_movie}\n" if company_movie else ""
 
-    (profile / "openmw.cfg").write_text(
+    (profile / "numidium.cfg").write_text(
         f'skip-menu={int(not network or scenario == "skipmenu")}\nno-grab=1\n'
         f'{start}'
         f'user-data="{profile.as_posix()}/userdata"\n'
@@ -186,14 +186,14 @@ end)
     )
     game = subprocess.run(
         [binary, "--replace=config", "--config", profile],
-        env={**os.environ, "OPENMW_DEBUG_LEVEL": "VERBOSE"} if scenario in ("singleplayer", "skipmenu") else None,
+        env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"} if scenario in ("singleplayer", "skipmenu") else None,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         encoding="utf-8",
         errors="replace",
         timeout=150 if full_intro else 90,
     )
-    errors = ("CLIENT scripts/omw-v2/", "Luau loading screen:", "Combat simulation failed:", "Lua API v2 UI callback:", "CLIENT world UI:", "Luau callback disconnected:", "World simulation step failed:", "RigGeometry rendering with no skeleton")
+    errors = ("CLIENT scripts/numidium-v2/", "Luau loading screen:", "Combat simulation failed:", "Lua API v2 UI callback:", "CLIENT world UI:", "Luau callback disconnected:", "World simulation step failed:", "RigGeometry rendering with no skeleton")
     marker = {"inventory": "INVENTORY_UI_PASSED", "private_review": "REVIEW_PASSED"}.get(
         scenario, f"{scenario.upper()}_PASSED"
     )
@@ -261,7 +261,7 @@ end)
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--omw", type=Path, required=True, help="Built OpenMW executable")
+    parser.add_argument("--numidium", type=Path, required=True, help="Built Project Numidium executable")
     parser.add_argument("--data", type=Path, required=True, help="Morrowind Data Files directory")
     parser.add_argument("--network", action="store_true", help="Test embedded multiplayer instead of private worlds")
     parser.add_argument("--full-intro", action="store_true", help="Wait for the Morrowind intro to end without skipping")
@@ -293,5 +293,5 @@ if __name__ == "__main__":
     if args.reader:
         scenarios = ("reader",)
     for scenario in scenarios:
-        with tempfile.TemporaryDirectory(prefix=f"openmw-{scenario}-") as tmp:
-            run_game(args.omw.resolve(), args.data.resolve(), Path(tmp), scenario, full_intro=args.full_intro)
+        with tempfile.TemporaryDirectory(prefix=f"numidium-{scenario}-") as tmp:
+            run_game(args.numidium.resolve(), args.data.resolve(), Path(tmp), scenario, full_intro=args.full_intro)

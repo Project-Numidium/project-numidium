@@ -4,8 +4,8 @@
 <context>
     <name>ContentSelector</name>
     <message>
-        <source>Select language used by ESM/ESP content files to allow OpenMW to detect their encoding. </source>
-        <translation>Wybierz język używany w plikach zawartości ESM/ESP, aby umożliwić OpenMW wykrycie ich kodowania. </translation>
+        <source>Select language used by ESM/ESP content files to allow Project Numidium to detect their encoding. </source>
+        <translation>Wybierz język używany w plikach zawartości ESM/ESP, aby umożliwić Project Numidium wykrycie ich kodowania. </translation>
     </message>
 </context>
 <context>
@@ -26,8 +26,8 @@
 <context>
     <name>ContentSelectorModel::EsmFile</name>
     <message>
-        <source>&lt;br/&gt;&lt;b&gt;This content file cannot be disabled because it is part of OpenMW.&lt;/b&gt;&lt;br/&gt;</source>
-        <translation>&lt;br/&gt;&lt;b&gt;Ten plik zawartości nie może zostać wyłączony, ponieważ jest częścią OpenMW&lt;/b&gt;&lt;br/&gt;</translation>
+        <source>&lt;br/&gt;&lt;b&gt;This content file cannot be disabled because it is part of Numidium.&lt;/b&gt;&lt;br/&gt;</source>
+        <translation>&lt;br/&gt;&lt;b&gt;Ten plik zawartości nie może zostać wyłączony, ponieważ jest częścią Project Numidium&lt;/b&gt;&lt;br/&gt;</translation>
     </message>
     <message>
         <source>&lt;br/&gt;&lt;b&gt;This content file cannot be disabled because it is enabled in a config file other than the user one.&lt;/b&gt;&lt;br/&gt;</source>
@@ -68,8 +68,8 @@
         <translation>Błąd podczas uruchamiania pliku wykonywalnego</translation>
     </message>
     <message>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Could not find %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;The application is not found.&lt;/p&gt;&lt;p&gt;Please make sure OpenMW is installed correctly and try again.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Nie można znaleźć %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Nie znaleziono aplikacji.&lt;/p&gt;&lt;p&gt;Upewnij się, że OpenMW jest poprawnie zainstalowane i spróbuj ponownie.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Could not find %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;The application is not found.&lt;/p&gt;&lt;p&gt;Please make sure Project Numidium is installed correctly and try again.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Nie można znaleźć %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Nie znaleziono aplikacji.&lt;/p&gt;&lt;p&gt;Upewnij się, że Project Numidium jest poprawnie zainstalowane i spróbuj ponownie.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Could not start %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;The application is not executable.&lt;/p&gt;&lt;p&gt;Please make sure you have the right permissions and try again.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>

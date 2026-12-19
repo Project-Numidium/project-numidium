@@ -1,8 +1,8 @@
-local Document = require('scripts.omw-v2.morrowind.ui.reader.document')
-local Reader = require('scripts.omw-v2.morrowind.ui.reader.reader')
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
-local books = OpenMW.Morrowind.Records.Books
-local services = OpenMW.Services
+local Document = require('scripts.numidium-v2.morrowind.ui.reader.document')
+local Reader = require('scripts.numidium-v2.morrowind.ui.reader.reader')
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
+local books = Numidium.Morrowind.Records.Books
+local services = Numidium.Services
 local library = books:GetAll()
 local frames = 0
 local choice
@@ -35,7 +35,7 @@ local function Open(record, canTake)
 end
 
 local function CheckPaper(width, height)
-    local x, y = OpenMW.UI.GetViewportSize()
+    local x, y = Numidium.UI.GetViewportSize()
     local ratio = math.min(x / 600, y / 520)
     local size = reader.Paper.AbsoluteSize
 

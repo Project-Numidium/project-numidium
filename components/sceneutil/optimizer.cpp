@@ -12,7 +12,7 @@
  * OpenSceneGraph Public License for more details.
 */
 
-/* Modified for OpenMW */
+/* Modified for Project Numidium */
 
 #include "optimizer.hpp"
 

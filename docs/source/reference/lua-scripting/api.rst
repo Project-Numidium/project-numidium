@@ -29,8 +29,8 @@ Player scripts are local scripts that are attached to a player.
 
 **Auxiliary packages**
 
-``openmw_aux.*`` are built-in libraries that are itself implemented in Lua. They can not do anything that is not possible with the basic API, they only make it more convenient.
-Sources can be found in ``resources/vfs/openmw_aux``. In theory mods can override them, but it is not recommended.
+``numidium_aux.*`` are built-in libraries that are itself implemented in Lua. They can not do anything that is not possible with the basic API, they only make it more convenient.
+Sources can be found in ``resources/vfs/numidium_aux``. In theory mods can override them, but it is not recommended.
 
 .. include:: tables/aux_packages.rst
 

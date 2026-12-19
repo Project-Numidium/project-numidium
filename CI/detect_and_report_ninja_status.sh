@@ -3,7 +3,7 @@
 set -eou pipefail
 shopt -s globstar extglob
 
-project="$(printf '%s' "${CI_PROJECT_PATH:-OpenMW/openmw}" | jq -sRr '@uri')"
+project="$(printf '%s' "${CI_PROJECT_PATH:-Numidium/numidium}" | jq -sRr '@uri')"
 
 if [[ -z ${GITLAB_ACCESS_TOKEN+xxxxxxx} ]]; then
     echo "This script requires GitLab API access beyond that which CI_JOB_TOKEN grants."

@@ -4,7 +4,6 @@ export type MenuService = {
     --- Leave a private game on the next state update without automatically saving it.
     ReturnToTitle: () -> (),
     IsGameRunning: () -> boolean,
-    HasSaves: () -> boolean,
     GetVersion: () -> string,
     Quit: () -> (),
     PlayMusic: (path: string) -> (),

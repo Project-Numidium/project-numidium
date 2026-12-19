@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_ESMLOADER_INVENTORY_H
-#define OPENMW_COMPONENTS_ESMLOADER_INVENTORY_H
+#ifndef NUMIDIUM_COMPONENTS_ESMLOADER_INVENTORY_H
+#define NUMIDIUM_COMPONENTS_ESMLOADER_INVENTORY_H
 
 #include <components/esm3/cellref.hpp>
 #include <components/esm3/esmreader.hpp>

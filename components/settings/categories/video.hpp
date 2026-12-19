@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SETTINGS_CATEGORIES_VIDEO_H
-#define OPENMW_COMPONENTS_SETTINGS_CATEGORIES_VIDEO_H
+#ifndef NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_VIDEO_H
+#define NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_VIDEO_H
 
 #include <components/sdlutil/vsyncmode.hpp>
 #include <components/settings/sanitizerimpl.hpp>

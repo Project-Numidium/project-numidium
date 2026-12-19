@@ -13,7 +13,7 @@ cmake \
     -D CMAKE_C_COMPILER=gcc \
     -D CMAKE_CXX_COMPILER=g++ \
     -D USE_SYSTEM_TINYXML=ON \
-    -D OPENMW_USE_SYSTEM_RECASTNAVIGATION=ON \
+    -D NUMIDIUM_USE_SYSTEM_RECASTNAVIGATION=ON \
     -D CMAKE_BUILD_TYPE=Release \
     -D CMAKE_C_FLAGS_RELEASE='-DNDEBUG -E -w' \
     -D CMAKE_CXX_FLAGS_RELEASE='-DNDEBUG -E -w' \
@@ -30,8 +30,8 @@ cmake \
     -D BUILD_NIFTEST=ON \
     -D BUILD_OPENCS=ON \
     -D BUILD_OPENCS_TESTS=ON \
-    -D BUILD_OPENMW=ON \
-    -D BUILD_OPENMW_TESTS=ON \
+    -D BUILD_NUMIDIUM=ON \
+    -D BUILD_NUMIDIUM_TESTS=ON \
     -D BUILD_COMPONENTS_TESTS=ON \
     -D BUILD_WIZARD=ON \
     "${SRC}"
@@ -46,7 +46,7 @@ if [[ "${GENERATE_ONLY}" ]]; then
     exit 0
 fi
 
-git remote add target "${CI_MERGE_REQUEST_PROJECT_URL:-https://gitlab.com/OpenMW/openmw.git}"
+git remote add target "${CI_MERGE_REQUEST_PROJECT_URL:-https://gitlab.com/house-aeternus/project-numidium.git}"
 
 TARGET_BRANCH="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-master}"
 

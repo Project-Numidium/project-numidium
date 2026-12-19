@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_INVENTORYPROTOCOL_H
-#define OPENMW_NETWORK_INVENTORYPROTOCOL_H
+#ifndef NUMIDIUM_NETWORK_INVENTORYPROTOCOL_H
+#define NUMIDIUM_NETWORK_INVENTORYPROTOCOL_H
 
 #include <components/luav2/inventorytypes.hpp>
 #include <optional>

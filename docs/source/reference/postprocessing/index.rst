@@ -2,9 +2,9 @@
 Post-Processing
 ###############
 
-OpenMW supports a moddable post process framework for creating and
-controlling screenspace effects. This is integrated into OpenMW's Lua API, see
-`reference <../lua-scripting/openmw_postprocessing.html>`_ for details.
+Project Numidium supports a moddable post process framework for creating and
+controlling screenspace effects. This is integrated into Project Numidium's Lua API, see
+`reference <../lua-scripting/numidium_postprocessing.html>`_ for details.
 
 Basic concepts
 ==============
@@ -35,13 +35,13 @@ Localization
 ============
 
 Output text (e.g. shader description) can use the ``#{ContextName:Key}`` tags.
-In this case OpenMW replaces it for value of ``Key`` key from the
+In this case Project Numidium replaces it for value of ``Key`` key from the
 ``Data Files\L10n\ContextName\used_language.yaml`` file.
 
 Hot Reloading
 =============
 
-It is possible to modify a shader without restarting OpenMW, hot reloading
+It is possible to modify a shader without restarting Project Numidium, hot reloading
 can be enabled by using the lua command `debug.setShaderHotReloadEnabled(true)`.
 Whenever a file is modified and saved, the shader will automatically reload in game.
 This allows shaders to be written in a text editor you are comfortable with. 
@@ -55,5 +55,5 @@ so new shaders and localization strings can not be used.
     :hidden:
     :maxdepth: 2
 
-    omwfx
+    nfx
     lua

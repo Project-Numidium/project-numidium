@@ -65,7 +65,7 @@ export class ReferencePage {
       const fragment = this.Fragment();
       if (!article) return;
 
-      this.Title.setTitle((page?.name ?? 'Reference not found') + ' · OpenMW Lua API');
+      this.Title.setTitle((page?.name ?? 'Reference not found') + ' · Project Numidium Luau API');
       const target = fragment && article.ownerDocument.getElementById(fragment);
       if (target && article.contains(target)) target.scrollIntoView?.();
       else article.scrollTop = 0;

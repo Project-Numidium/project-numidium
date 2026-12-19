@@ -1,2 +1,2 @@
---- Numeric constants exposed through OpenMW.Enum.ReplicationScope.
+--- Numeric constants exposed through Numidium.Enum.ReplicationScope.
 export type ReplicationScope = number

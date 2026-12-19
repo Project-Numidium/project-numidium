@@ -9,11 +9,11 @@ with these concepts.
 \subsection{Basics}
 
 \paragraph{Directories}
-OpenMW and \OCS{} store their files in multiple directories. Firstly, there is the \textbf{user directory} that holds configuration
+Numidium and \OCS{} store their files in multiple directories. Firstly, there is the \textbf{user directory} that holds configuration
 files and several other folders. The location of the user directory is hard coded for each supported operating system.
 
 %TODO list paths.
-In addition to the user directory, both \OMW{} and \OCS{} need a place to store the game’s actual data files: for example, the
+In addition to the user directory, both \NUMIDIUM{} and \OCS{} need a place to store the game’s actual data files: for example, the
 textures, models, sounds and records of in-game objects. We support multiple paths to these files (termed \textbf{data paths}),
 as specified in the configuration. Usually, one data path points to the directory where \MW{} is installed; however, you are
 free to specify as many data paths as you would like. In addition, one particular data path, as described below, is used to store
@@ -24,23 +24,23 @@ newly created content files.
 You would expect that the ESM (master) file is used to specify a single master which is modified by the ESP files (plugins), and indeed:
 this is the basic idea. However, the original expansions are also ESM files, even though they can be described as very large plugins.
 There were technical reasons behind this decision -- somewhat valid in the case of the original engine -- but a more logical file system is
-much preferable. \OMW{} achieves this through the creation of our own types of content file.
+much preferable. \NUMIDIUM{} achieves this through the creation of our own types of content file.
 
-We support both ESM and ESP files, but, in order to make use of \OMW{}'s new features, one should consider using new file types designed
+We support both ESM and ESP files, but, in order to make use of \NUMIDIUM{}'s new features, one should consider using new file types designed
 with our engine in mind: game files and addon files, collectively termed \textbf{content files}.
 
-\subparagraph{OpenMW content files}
+\subparagraph{Numidium content files}
 The distinction between game and addon files is similar to that between ESM and ESP, however their relationship to each other is
-strictly defined -– the former are always master files, and the latter are always plugins. If you want to make a new game using the \OMW{}
+strictly defined -– the former are always master files, and the latter are always plugins. If you want to make a new game using the \NUMIDIUM{}
 engine (i.e. a ``total conversion''), you should create a game file. If you want to create an addon for an existing game file, simply
 create an addon file. Nothing else matters: the only distinction you should consider is whether your project involves changing another game, 
 or creating a new one. Simple as that.
 
-Furthermore, our content files’ extensions are .omwaddon for addon files and .omwgame for game files.
+Furthermore, our content files’ extensions are .naddon for addon files and .ngame for game files.
 
 %TODO describe what content files contains. and what not.
 \subparagraph{\MW{} content files}
-Using our content files is the recommended solution for projects that employ the \OMW{} engine. However, some players will wish to use 
+Using our content files is the recommended solution for projects that employ the \NUMIDIUM{} engine. However, some players will wish to use
 the original \MW{} engine, despite its large flaws and lacking features\footnote{If this is wrong, we are a very successful project. Yay!}. 
 In addition, since 2002, thousands of ESP/ESM files have been created, some with truly outstanding content. Because of this, \OCS{} 
 will support ESP/ESM files, although this will impose limitations on the user. If you do decide to use ESP/ESM files rather than our own content 
@@ -63,7 +63,7 @@ Game files do not depend on any other content files, as they act as master files
 
 %\subparagraph{Loading order} %TODO
 \paragraph{Project files}
-Project files contain data not used by the \OMW{} game engine but which are still needed by OpenCS. Good examples of this data type
+Project files contain data not used by the \NUMIDIUM{} game engine but which are still needed by OpenCS. Good examples of this data type
 are the record filters (described below). As a mod author, you probably do not need and/or want to distribute project files at all, 
 as they are meant to be used only by you.
 
@@ -71,7 +71,7 @@ Since project files govern how content files are used in OpenCS, they are always
 In fact, each time work commences on a content file that does not have a corresponding project file, a new project file will be created. 
 
 The project file extension is ``.project''. The name of the project file is the whole name of the content file with appended extensions. 
-For instance, a content file named swords.omwaddon is associated with the project file swords.omwaddon.project.
+For instance, a content file named swords.naddon is associated with the project file swords.naddon.project.
 
 %TODO where are they stored.
 Project files are stored inside the user directory, in the \textbf{projects} subfolder. This is both the location of newly created 
@@ -80,13 +80,13 @@ project files, and the place where \OCS{} looks for already existing files.
 \paragraph{Resource files}
 %textures, sounds, whatever
 The vast majority of modern video games use what we shall term \textbf{resource files}: models, textures, icons, sounds and so on.
-ESPs, ESMs and \OMW{} content files do not contain these files, merely instructions on how they are used. It follows that the \OMW{}
+ESPs, ESMs and \NUMIDIUM{} content files do not contain these files, merely instructions on how they are used. It follows that the \NUMIDIUM{}
 engine must be capable of supporting these resource files in order for them to function. Therefore this section covers ways to add 
 resource files to your content file, and outlines which formats are supported. Later, you will learn how to make use of these files 
 in your content.
 
 \subparagraph{Audio}
-OpenMW utilises {FFmpeg} for audio playback, so we support every audio type supported by this library. This is a huge list.
+Numidium utilises {FFmpeg} for audio playback, so we support every audio type supported by this library. This is a huge list.
 Below is only a small sample of supported file types.
 
 \begin{description}
@@ -105,7 +105,7 @@ significant will be covered.
  but which require more {CPU} intensive decoding -- this probably makes it less suited for storing sounds in computer games, but
  good for videos.
  \item webm A new, shiny and open source video format with excellent compression. It needs quite a lot of processing power to be decoded,
- but since game logic is not running during cut scenes we can recommend it for use with \OMW.
+ but since game logic is not running during cut scenes we can recommend it for use with \NUMIDIUM.
  \item ogv An alternative, open source container using theora codec for video and vorbis for audio.
 \end{description}
 

@@ -34,7 +34,7 @@ namespace VFS
 
         struct VFSFileSystemArchiveTest : Test
         {
-            const std::filesystem::path mDir = TestingOpenMW::currentTestDirPath();
+            const std::filesystem::path mDir = TestingNumidium::currentTestDirPath();
 
             VFSFileSystemArchiveTest()
             {

@@ -1,7 +1,7 @@
 Lua Settings
 ############
 
-.. omw-setting::
+.. numidium-setting::
    :title: lua debug
    :type: boolean
    :range: true, false
@@ -10,7 +10,7 @@ Lua Settings
    Enables debug tracebacks for Lua actions.
    Causes significant performance overhead.
 
-.. omw-setting::
+.. numidium-setting::
    :title: lua num threads
    :type: int
    :range: 0, 1
@@ -20,7 +20,7 @@ Lua Settings
    0 = main thread only, 1 = separate thread.
    Values >1 not supported.
 
-.. omw-setting::
+.. numidium-setting::
    :title: lua profiler
    :type: boolean
    :range: true, false
@@ -28,7 +28,7 @@ Lua Settings
 
    Enables Lua profiler.
 
-.. omw-setting::
+.. numidium-setting::
    :title: small alloc max size
    :type: int
    :range: ≥ 0
@@ -38,7 +38,7 @@ Lua Settings
    Used only if lua profiler is true.
    Lower values increase memory tracking detail at cost of overhead.
 
-.. omw-setting::
+.. numidium-setting::
    :title: memory limit
    :type: int
    :range: > 0
@@ -47,7 +47,7 @@ Lua Settings
    Memory limit for Lua runtime (if lua profiler is true).
    If exceeded, only small allocations are allowed.
 
-.. omw-setting::
+.. numidium-setting::
    :title: log memory usage
    :type: boolean
    :range: true, false
@@ -55,7 +55,7 @@ Lua Settings
 
    Prints debug info about memory usage (if lua profiler is true).
 
-.. omw-setting::
+.. numidium-setting::
    :title: instruction limit per call
    :type: int
    :range: > 1000
@@ -64,7 +64,7 @@ Lua Settings
    Max number of Lua instructions per function call (if lua profiler is true).
    Functions exceeding this limit will be terminated.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gc steps per frame
    :type: int
    :range: ≥ 0

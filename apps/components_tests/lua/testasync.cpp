@@ -38,7 +38,7 @@ namespace
     {
         internal::CaptureStdout();
         mLua.protectedStackCall([&](lua_State* lua) {
-            TestingOpenMW::runLua(lua, R"X(
+            TestingNumidium::runLua(lua, R"X(
                 local s = 'test'
                 coroutine.wrap(function()
                     pass(async:callback(function(v) print(s) end))
@@ -54,7 +54,7 @@ namespace
     TEST_F(LuaCoroutineCallbackTest, ErrorInCoroutineCallbacks)
     {
         mLua.protectedStackCall([&](lua_State* lua) {
-            TestingOpenMW::runLua(lua, R"X(
+            TestingNumidium::runLua(lua, R"X(
                 coroutine.wrap(function()
                     pass(async:callback(function() error('COROUTINE CALLBACK') end))
                 end)()

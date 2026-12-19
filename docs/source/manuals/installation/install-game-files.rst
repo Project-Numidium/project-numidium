@@ -2,8 +2,8 @@
 Install Game Files
 ##################
 
-OpenMW is a complete game engine that can either run `Morrowind`_
-or original projects created with OpenMW-CS, such as `Example Suite`_.
+Project Numidium is a complete game engine that can either run `Morrowind`_
+or original projects created with Numidium-CS, such as `Example Suite`_.
 
 Morrowind
 #########
@@ -11,7 +11,7 @@ Morrowind
 Running the Morrowind Installation Wizard
 =========================================
 
-#.	Launch the OpenMW Launcher
+#.	Launch the Project Numidium Launcher
 #.	Launch the Installation Wizard
 
 	.. note::
@@ -47,9 +47,9 @@ Running the Morrowind Installation Wizard
 		#.	Navigate to the directory containing the file ``Morrowind.esm`` and select that file.
 
 #.	You will be asked if you wish to import settings from ``Morrowind.ini``.
-	Select "Import", otherwise OpenMW will not work.
+	Select "Import", otherwise Project Numidium will not work.
 	(You do not need to check the box "Include selected masters and plugins").
-#.	The OpenMW launcher window should now open.
+#.	The Project Numidium launcher window should now open.
 	Switch to the "Data Files" tab and check the box to the left of ``Morrowind.esm``.
 #.	You are now ready to play!
 
@@ -99,14 +99,14 @@ Once innoextract is installed, download the game from GOG. The downloaded file s
 
 Assuming you used the filepath above, your ``.esm`` files will be located in ``~/Documents/Games/Morrowind/app/Data Files/``.
 
-You can now run the OpenMW launcher, and from there run the installation wizard. Point it to your ``Morrowind.esm`` in the folder you extracted it to, and follow the instructions.
+You can now run the Project Numidium launcher, and from there run the installation wizard. Point it to your ``Morrowind.esm`` in the folder you extracted it to, and follow the instructions.
 
 ---------------------
 XBox Game Pass for PC
 ---------------------
 
 Default Morrowind Game Pass files are in a restricted WindowsApps folder 
-that OpenMW cannot scan for content files in the usual way.
+that Project Numidium cannot scan for content files in the usual way.
 However, in the Xbox App for PC, inside the Manage game settings
 (three-dots menu-> Manage), there is an option to enable advanced
 management options (or similar phrasing) for Morrowind. Choose this
@@ -122,7 +122,7 @@ Windows
 ^^^^^^^
 
 Windows users can download Morrowind through Steam.
-Afterwards, you can point OpenMW to the Steam install location at
+Afterwards, you can point Project Numidium to the Steam install location at
 ``C:\Program Files\Steam\SteamApps\common\Morrowind\Data Files\``
 and find ``Morrowind.esm`` there.
 
@@ -154,18 +154,18 @@ If you are running macOS, you can also download Morrowind through Steam:
 
 Linux
 ^^^^^
-Debian/Ubuntu - using "Steam Proton" & "OpenMW launcher".
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Debian/Ubuntu - using "Steam Proton" & "Project Numidium launcher".
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #. Install Steam from "Ubuntu Software" Center  
 #. Enable Proton (basically WINE under the hood). This is done in the Steam client menu drop down. Select, "Steam | Settings" then in the "SteamPlay" section check the box next to "enable steam play for all other titles"  
 #. Now Morrowind should be selectable in your game list (as long as you own it). You can install it like any other game, choose to install it and remember the directory path of the location you pick.
-#. Once the game files are installed, we can now install the open OpenMW Engine. I used "OpenMW launcher" from "Ubuntu Software" Center this has a wizard to help with the basic setup of OpenMW.  
-#. Launch "OpenMW launcher" and follow the setup wizard, when asked, point it at the location you installed Morrowind to, we will be looking for the directory that contains the Morrowing.esm file, for example '/steam library/steamapps/common/Morrowind/Data Files/'.
-#. Everything should now be in place, click that big "PLAY" button and fire up OpenMW.
+#. Once the game files are installed, we can now install the open Project Numidium Engine. I used "Project Numidium launcher" from "Ubuntu Software" Center this has a wizard to help with the basic setup of Numidium.
+#. Launch "Project Numidium launcher" and follow the setup wizard, when asked, point it at the location you installed Morrowind to, we will be looking for the directory that contains the Morrowing.esm file, for example '/steam library/steamapps/common/Morrowind/Data Files/'.
+#. Everything should now be in place, click that big "PLAY" button and fire up Numidium.
 
 .. note::
 	`Bloodmoon.esm` needs to be below `Tribunal.esm` in your data files list.
-	If you don't have the right order a red `!` will apear next to the filename in the data files section of the OpenMW launcher.
+	If you don't have the right order a red `!` will apear next to the filename in the data files section of the Project Numidium launcher.
 	To fix, drag `Bloodmoon.esm` below `Tribunal.esm`.
 
 Wine
@@ -178,7 +178,7 @@ and find ``Morrowind.esm`` at
 Example Suite
 #############
 
-Example Suite is a demo showing the capabilities of the OpenMW engine.
+Example Suite is a demo showing the capabilities of the Project Numidium engine.
 At this time, it requires Morrowind to be installed to run,
 but does not use any assets from it.
 In the future, it will be possible to run without installing Morrowind first.

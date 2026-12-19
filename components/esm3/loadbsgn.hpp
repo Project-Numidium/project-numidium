@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_BSGN_H
-#define OPENMW_ESM_BSGN_H
+#ifndef NUMIDIUM_ESM_BSGN_H
+#define NUMIDIUM_ESM_BSGN_H
 
 #include <cstdint>
 #include <string>

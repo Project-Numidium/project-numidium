@@ -15,7 +15,7 @@
 namespace
 {
     using namespace testing;
-    using namespace TestingOpenMW;
+    using namespace TestingNumidium;
     using namespace Files;
 
     struct Params

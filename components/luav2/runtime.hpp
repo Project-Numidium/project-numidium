@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_LUAV2_RUNTIME_H
-#define OPENMW_COMPONENTS_LUAV2_RUNTIME_H
+#ifndef NUMIDIUM_COMPONENTS_LUAV2_RUNTIME_H
+#define NUMIDIUM_COMPONENTS_LUAV2_RUNTIME_H
 
 #include "script.hpp"
 
@@ -41,7 +41,7 @@ namespace LuaV2
 
         using Bindings = std::function<void(lua_State*, int require)>;
         void start();
-        // Start one trusted application entry with its own OpenMW table. The factory pushes that table.
+        // Start one trusted application entry with its own Numidium table. The factory pushes that table.
         void startEntry(const Source& entry, const Bindings& bindings);
         void withState(const std::function<void(lua_State*)>& function);
         bool busy() const;

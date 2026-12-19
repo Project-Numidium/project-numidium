@@ -155,7 +155,7 @@ namespace Resource
 
         void setupStatCollection()
         {
-            const char* envList = getenv("OPENMW_OSG_STATS_LIST");
+            const char* envList = getenv("NUMIDIUM_OSG_STATS_LIST");
             if (envList == nullptr)
                 return;
 
@@ -305,7 +305,7 @@ namespace Resource
 
         if (viewer != nullptr)
         {
-            // Add/remove openmw stats to the osd as necessary
+            // Add/remove numidium stats to the osd as necessary
             viewer->getViewerStats()->collectStats("engine", _statsType >= StatsHandler::StatsType::VIEWER_STATS);
 
             if (mOfflineCollect)

@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_DOOR_H
-#define OPENMW_NETWORK_DOOR_H
+#ifndef NUMIDIUM_NETWORK_DOOR_H
+#define NUMIDIUM_NETWORK_DOOR_H
 
 #include <cstdint>
 

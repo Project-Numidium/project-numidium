@@ -1,39 +1,39 @@
 Input Settings
 ##############
 
-.. omw-setting::
+.. numidium-setting::
    :title: grab cursor
    :type: boolean
    :range: true, false
    :default: true
    :location: :bdg-success:`Launcher > Settings > Testing`
 
-   If true, OpenMW captures the mouse cursor.
+   If true, Project Numidium captures the mouse cursor.
    In GUI mode, prevents cursor from leaving the window.
    In look mode, cursor is always centered.
    Useful to disable when debugging or using multi-monitor setups.
 
-.. omw-setting::
+.. numidium-setting::
    :title: toggle sneak
    :type: boolean
    :range: true, false
    :default: false
-   :location: :bdg-info:`Lua` :bdg-info:`In Game > Options > Scripts > OpenMW Camera`
+   :location: :bdg-info:`Lua` :bdg-info:`In Game > Options > Scripts > Project Numidium Camera`
 
    Sneak key toggles sneaking on/off instead of needing to be held.
    Useful for extended sneaking sessions.
 
-.. omw-setting::
+.. numidium-setting::
    :title: always run
    :type: boolean
    :range: true, false
    :default: false
-   :location: :bdg-info:`Lua` :bdg-info:`In Game > Options > Scripts > OpenMW Controls`
+   :location: :bdg-info:`Lua` :bdg-info:`In Game > Options > Scripts > Project Numidium Controls`
 
    If true, character runs by default.
    Shift inverts behavior temporarily; CapsLock toggles it persistently.
 
-.. omw-setting::
+.. numidium-setting::
    :title: camera sensitivity
    :type: float32
    :range: > 0
@@ -43,7 +43,7 @@ Input Settings
    Controls mouse sensitivity outside of GUI mode.
    Does not affect GUI cursor speed.
 
-.. omw-setting::
+.. numidium-setting::
    :title: camera y multiplier
    :type: float32
    :range: > 0
@@ -53,7 +53,7 @@ Input Settings
    Adjusts vertical camera sensitivity relative to horizontal.
    Multiplied with the camera sensitivity value.
 
-.. omw-setting::
+.. numidium-setting::
    :title: invert x axis
    :type: boolean
    :range: true, false
@@ -62,7 +62,7 @@ Input Settings
 
    Inverts horizontal camera movement outside of GUI mode.
 
-.. omw-setting::
+.. numidium-setting::
    :title: invert y axis
    :type: boolean
    :range: true, false
@@ -71,7 +71,7 @@ Input Settings
 
    Inverts vertical camera movement outside of GUI mode.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable controller
    :type: boolean
    :range: true, false
@@ -81,7 +81,7 @@ Input Settings
    Enables controller input (if present).
    Disable to avoid controller interference or for split-screen setups.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gamepad cursor speed
    :type: float32
    :range: >0
@@ -90,7 +90,7 @@ Input Settings
    Controls joystick-based cursor speed in GUI mode.
    Does not affect camera movement.
 
-.. omw-setting::
+.. numidium-setting::
    :title: joystick dead zone
    :type: float32
    :range: 0.0 to 0.5
@@ -100,7 +100,7 @@ Input Settings
    Values inside the zone are ignored.
    Can be set to 0.0 when using third-party dead zone tools.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable gyroscope
    :type: boolean
    :range: true, false
@@ -109,7 +109,7 @@ Input Settings
    Enables camera control via gyroscope (built-in or controller-based).
    Controller gyroscopes require SDL 2.0.14+ (tested on Windows).
 
-.. omw-setting::
+.. numidium-setting::
    :title: gyro horizontal axis
    :type: string
    :range: x, y, z, -x, -y, -z
@@ -119,7 +119,7 @@ Input Settings
    Minus sign reverses direction.
    Axis is landscape-aligned and auto-corrects for portrait.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gyro vertical axis
    :type: string
    :range: x, y, z, -x, -y, -z
@@ -129,7 +129,7 @@ Input Settings
    Minus sign reverses direction.
    Axis is landscape-aligned and auto-corrects for portrait.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gyro input threshold
    :type: float32
    :range: ≥0
@@ -137,7 +137,7 @@ Input Settings
 
    Sets minimum gyroscope movement value to avoid noise-based crosshair jitter.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gyro horizontal sensitivity
    :type: float32
    :range: >0
@@ -146,7 +146,7 @@ Input Settings
    Controls horizontal sensitivity for gyroscope input.
    A value of X means 1° of real-world rotation causes X° of in-game rotation.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gyro vertical sensitivity
    :type: float32
    :range: >0

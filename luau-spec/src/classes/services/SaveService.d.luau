@@ -10,16 +10,5 @@ export type SaveService = {
     CanSnapshot: (self: SaveService) -> boolean,
     SaveSnapshot: (self: SaveService, name: string, kind: "Manual" | "Quick" | "Auto", overwrite: string?) -> (SaveRequest | false, string?),
     DeleteSnapshot: (self: SaveService, world: string, character: string, snapshot: string) -> (boolean, string?),
-    --- Last saved or loaded slot for the current character, if available.
-    GetLastSave: (self: SaveService) -> SaveEntry?,
-    GetCurrentCharacter: (self: SaveService) -> SaveCharacter?,
     GetSuggestedName: (self: SaveService) -> string?,
-    CanSave: (self: SaveService) -> boolean,
-    GetCharacters: (self: SaveService) -> ({ SaveCharacterEntry }, SaveCharacter?),
-    GetSaves: (self: SaveService, character: SaveCharacter) -> { SaveEntry },
-    GetScreenshot: (self: SaveService, slot: SaveSlot) -> ImageResource?,
-    CreateSave: (self: SaveService, description: string) -> (SaveRequest | false, string?),
-    OverwriteSave: (self: SaveService, slot: SaveSlot, description: string) -> (SaveRequest | false, string?),
-    Load: (self: SaveService, slot: SaveSlot) -> (boolean, string?),
-    Delete: (self: SaveService, slot: SaveSlot) -> (boolean, string?),
 }

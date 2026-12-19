@@ -214,7 +214,7 @@ namespace EsmLoader
         for (std::size_t index = 0; index < content.size(); ++index)
         {
             const auto& path = content[index];
-            if (Misc::StringUtils::ciEqual(Files::pathToUnicodeString(path.extension()), ".omwscripts"))
+            if (Misc::StringUtils::ciEqual(Files::pathToUnicodeString(path.extension()), ".nscripts"))
                 continue;
             auto stream = Files::openBinaryInputFileStream(path);
             if (ESM::readFormat(*stream) != ESM::Format::Tes3)
@@ -778,7 +778,7 @@ namespace EsmLoader
 
             const auto count = region.mObjects.size();
             placeInventoryObject(mInventory, region.mObjects, ref, region.mCellName);
-            // Native OpenMW shares one exterior mesh and uses model bounds indoors.
+            // Native Project Numidium shares one exterior mesh and uses model bounds indoors.
             if (!region.mLand && region.mObjects.size() > count)
             {
                 const auto& object = region.mObjects.back();

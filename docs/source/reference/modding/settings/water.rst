@@ -10,7 +10,7 @@ Water Settings
    underwater plants in shallow water near by to test refraction textures,
    and some deep water visible from your location to test deep water visibility.
 
-.. omw-setting::
+.. numidium-setting::
    :title: shader
    :type: boolean
    :range: true, false
@@ -20,7 +20,7 @@ Water Settings
    This setting enables or disables the water shader, which results in much more realistic looking water surfaces,
    including reflected objects and a more detailed wavy surface.
 
-.. omw-setting::
+.. numidium-setting::
    :title: rtt size
    :type: int
    :range: > 0
@@ -38,7 +38,7 @@ Water Settings
    In the Water tab of the Video panel of the Options menu, the choices are Low (512), Medium (1024) and High (2048).
    It is recommended to use values that are a power of two because this results in more efficient use of video hardware.
 
-.. omw-setting::
+.. numidium-setting::
    :title: refraction
    :type: boolean
    :range: true, false
@@ -52,7 +52,7 @@ Water Settings
 
    This setting has no effect if the shader setting is false.
 
-.. omw-setting::
+.. numidium-setting::
    :title: sunlight scattering
    :type: boolean
    :range: true, false
@@ -64,7 +64,7 @@ Water Settings
 
    This setting has no effect if refraction is turned off.
 
-.. omw-setting::
+.. numidium-setting::
    :title: wobbly shores
    :type: boolean
    :range: true, false
@@ -76,7 +76,7 @@ Water Settings
 
    This setting has no effect if refraction is turned off.
 
-.. omw-setting::
+.. numidium-setting::
    :title: reflection detail
    :type: int
    :range: 0, 1, 2, 3, 4, 5
@@ -105,7 +105,7 @@ Water Settings
 
    In interiors the lowest level is 2.
 
-.. omw-setting::
+.. numidium-setting::
    :title: rain ripple detail
    :type: int
    :range: 0, 1, 2
@@ -126,7 +126,7 @@ Water Settings
       * - 2
         - same as 1, but with a greater number of raindrops
 
-.. omw-setting::
+.. numidium-setting::
    :title: small feature culling pixel size
    :type: float32
    :range: > 0

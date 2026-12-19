@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SETTINGS_VALUES_H
-#define OPENMW_COMPONENTS_SETTINGS_VALUES_H
+#ifndef NUMIDIUM_COMPONENTS_SETTINGS_VALUES_H
+#define NUMIDIUM_COMPONENTS_SETTINGS_VALUES_H
 
 #include "categories/camera.hpp"
 #include "categories/cells.hpp"

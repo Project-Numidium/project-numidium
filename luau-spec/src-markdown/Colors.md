@@ -1,12 +1,12 @@
-`OpenMW.Colors` creates colors for UI properties such as `TextLabel.TextColor` and
+`Numidium.Colors` creates colors for UI properties such as `TextLabel.TextColor` and
 `ImageLabel.ColorTint`. Each method returns a fully opaque `Color`.
 
 ### Example
 
 ```luau
-local label = OpenMW.UI.TextLabel.new()
+local label = Numidium.UI.TextLabel.new()
 label.Text = "Quest updated"
-label.TextColor = OpenMW.Colors:FromHex("#E6C882")
+label.TextColor = Numidium.Colors:FromHex("#E6C882")
 ```
 
 ## Member::FromRGB
@@ -17,7 +17,7 @@ Each channel must be between 0 and 255, inclusive. An out-of-range value raises 
 ### Example
 
 ```luau
-local gold = OpenMW.Colors:FromRGB(230, 200, 130)
+local gold = Numidium.Colors:FromRGB(230, 200, 130)
 ```
 
 ## Member::FromHSL
@@ -47,8 +47,8 @@ An opaque color with the requested hue, saturation, and lightness.
 ### Example
 
 ```luau
-local normal = OpenMW.Colors:FromHSL(42, 0.65, 0.55)
-local hovered = OpenMW.Colors:FromHSL(42, 0.65, 0.75)
+local normal = Numidium.Colors:FromHSL(42, 0.65, 0.55)
+local hovered = Numidium.Colors:FromHSL(42, 0.65, 0.75)
 ```
 
 ## Member::FromHex
@@ -62,5 +62,5 @@ an alpha channel such as `#FFCC0080` raise an error.
 ### Example
 
 ```luau
-local gold = OpenMW.Colors:FromHex("#E6C882")
+local gold = Numidium.Colors:FromHex("#E6C882")
 ```

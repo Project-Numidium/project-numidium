@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESMTOOL_LABELS_H
-#define OPENMW_ESMTOOL_LABELS_H
+#ifndef NUMIDIUM_ESMTOOL_LABELS_H
+#define NUMIDIUM_ESMTOOL_LABELS_H
 
 #include <cstdint>
 #include <string>

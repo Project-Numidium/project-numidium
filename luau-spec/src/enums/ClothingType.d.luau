@@ -1,2 +1,2 @@
---- Numeric constants exposed through OpenMW.Morrowind.Enum.ClothingType.
+--- Numeric constants exposed through Numidium.Morrowind.Enum.ClothingType.
 export type ClothingType = number

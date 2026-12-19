@@ -4,25 +4,25 @@ Sound Effects
 
 Every game needs sound effects to create the best possible player experience.
 Audio files are played during a variety of in-game situations and this is how
-they are set up in OpenMW. Some are user-definable, while a lot of them are
+they are set up in Numidium. Some are user-definable, while a lot of them are
 hardcoded to specific names.
 
 
 Supported Formats
 *****************
 
-OpenMW uses `FFmpeg <https://ffmpeg.org/>`_ and thus supports many formats. 
+Project Numidium uses `FFmpeg <https://ffmpeg.org/>`_ and thus supports many formats.
 For sound effects we suggest using 16-bit ``.wav`` files.
 
 
 Sound File, Sound, Sound Gen
 ****************************
 
-* `Sound File` record in OpenMW-CS is the audio file on the disk. When files are placed in ``data/sound`` and its subfolders, OpenMW-CS will list them in a table. `Sound File` records aren't used directly in OpenMW-CS but must first be assigned to a `Sound` record. 
-* `Sound` is the record that can be assigned to other records in OpenMW-CS. It needs a `Sound File` assigned, has volume, min range, and max range properties.
+* `Sound File` record in Numidium-CS is the audio file on the disk. When files are placed in ``data/sound`` and its subfolders, Numidium-CS will list them in a table. `Sound File` records aren't used directly in Numidium-CS but must first be assigned to a `Sound` record.
+* `Sound` is the record that can be assigned to other records in Numidium-CS. It needs a `Sound File` assigned, has volume, min range, and max range properties.
 * `Sound Generator` record is used for creature animation events (groan, get hit, die, footsteps). It takes the `Sound` record and defines what creature uses this effect and when.
 
-.. note:: Newly created `Sound` records in OpenMW-CS have their `Max Range` value set to 255.
+.. note:: Newly created `Sound` records in Numidium-CS have their `Max Range` value set to 255.
     This can cause the sound to not be audible in-game. To fix this, set the mentioned value to 0.
 
 
@@ -63,7 +63,7 @@ Ambient
    * - ``water layer``
      - When the player is near the water level
 
-.. note:: Names for these sounds can be changed in ``openmw.cfg`` but we strongly suggest they stay the same.
+.. note:: Names for these sounds can be changed in ``numidium.cfg`` but we strongly suggest they stay the same.
     Another issue is with ``ashstorm``, ``blight``, ``blizzard`` which have missing or erroneous fallback lines,
     unless they were imported from Morrowind.
     These will be fixed with the planned dehardcoding of weather types and using Lua.

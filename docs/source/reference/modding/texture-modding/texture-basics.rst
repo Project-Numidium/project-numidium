@@ -2,7 +2,7 @@
 Texture Modding Basics
 ######################
 
-OpenMW supports new texture mapping techniques
+Project Numidium supports new texture mapping techniques
 that were not available in the vanilla Morrowind engine.
 
 `Normal mapping`_ is a technique used to fake lighting of bumps,
@@ -13,9 +13,9 @@ cracks and other small details.
 Normal Mapping
 ##############
 
-To plug in a normal map, you name the normal map as the diffuse texture but with a specified suffix after. OpenMW will then recognise the file and load it as a normal map, provided you have set up your settings file correctly. 
+To plug in a normal map, you name the normal map as the diffuse texture but with a specified suffix after. Project Numidium will then recognise the file and load it as a normal map, provided you have set up your settings file correctly.
 
-Content creators need to know that OpenMW uses the DX format for normal maps, and not the OpenGL format as one otherwise might expect. See an example of the difference between the two formats `here <https://i.stack.imgur.com/kf9jo.png>`_. Make sure your normal maps are created according to the DX style.
+Content creators need to know that Project Numidium uses the DX format for normal maps, and not the OpenGL format as one otherwise might expect. See an example of the difference between the two formats `here <https://i.stack.imgur.com/kf9jo.png>`_. Make sure your normal maps are created according to the DX style.
 
 See the section `Automatic use`_ further down below for detailed information.
 
@@ -25,7 +25,7 @@ This is different from the setup used in Bethesda games that use the traditional
 
 Special pixel formats that only store two color channels exist and are used by Bethesda games that employ a PBR-based pipeline. Compressed red-green formats are optimized for use with normal maps and suffer from far less quality degradation than S3TC-compressed normal maps of equivalent size.
 
-OpenMW supports the use of such pixel formats. When a red-green normal map is provided, the Z component of the normal will be reconstructed based on XY components it stores.
+Project Numidium supports the use of such pixel formats. When a red-green normal map is provided, the Z component of the normal will be reconstructed based on XY components it stores.
 Naturally, since these formats cannot provide an alpha channel, they do not support parallax.
 
 Keep in mind, however, that while the necessary hardware support is widespread for compressed red-green formats, it is less ubiquitous than the support for S3TC family of compressed formats.
@@ -110,7 +110,7 @@ The relevant settings are
 OSG native files
 ################
 
-OpenMW supports all the above shader features for meshes in the Native Mesh Format.
+Project Numidium supports all the above shader features for meshes in the Native Mesh Format.
 To have the shader generator recognize specific textures,
 the `osg::Texture2D` must be named appropriately.
 

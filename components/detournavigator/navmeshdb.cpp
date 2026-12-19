@@ -215,9 +215,9 @@ namespace DetourNavigator
             case SQLITE_CORRUPT:
             case SQLITE_NOTADB:
                 return std::format(
-                    "The navmesh database file \"{0}\" is damaged or is not a navmesh database. Please close OpenMW "
+                    "The navmesh database file \"{0}\" is damaged or is not a navmesh database. Please close Project Numidium "
                     "and delete it, along with \"{0}-wal\" and \"{0}-shm\" if they exist. The file will be recreated "
-                    "automatically the next time OpenMW starts or if you rerun openmw-navmeshtool.",
+                    "automatically the next time Project Numidium starts or if you rerun numidium-navmeshtool.",
                     path);
             case SQLITE_CANTOPEN:
             case SQLITE_PERM:
@@ -235,8 +235,8 @@ namespace DetourNavigator
             case SQLITE_BUSY:
             case SQLITE_LOCKED:
                 return std::format(
-                    "The navmesh database file \"{}\" is in use by another process, such as another running OpenMW or "
-                    "openmw-navmeshtool. Close it and start OpenMW again.",
+                    "The navmesh database file \"{}\" is in use by another process, such as another running Project Numidium or "
+                    "numidium-navmeshtool. Close it and start Project Numidium again.",
                     path);
             default:
                 break;

@@ -346,7 +346,7 @@ namespace ESMTerrain
                 for (unsigned short i = 0; i < 3; ++i)
                     color[i] = colourData->getColors()[srcArrayIndex + i];
 
-            // Does nothing by default, override in OpenMW-CS
+            // Does nothing by default, override in Numidium-CS
             if (alteration)
                 adjustColor(static_cast<int>(col), static_cast<int>(row), heightData, color);
 

@@ -123,7 +123,7 @@ namespace CSVRender
         /// Reset everything in the current edit
         void clearTransientEdits();
 
-        /// Move pending alteredHeights changes to omwgame/omwaddon -data
+        /// Move pending alteredHeights changes to ngame/naddon -data
         void applyTerrainEditChanges();
 
         /// Handle brush mechanics for shape editing

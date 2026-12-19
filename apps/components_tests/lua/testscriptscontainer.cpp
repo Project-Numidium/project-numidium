@@ -14,7 +14,7 @@
 namespace
 {
     using namespace testing;
-    using namespace TestingOpenMW;
+    using namespace TestingNumidium;
     using LuaUtil::Binding::RegistryRef;
     using LuaUtil::Binding::StackGuard;
 
@@ -80,7 +80,7 @@ return {
 
     constexpr VFS::Path::NormalizedView nativeTimerPath("nativetimer.lua");
     VFSTestFile nativeTimerScript(R"lua(
-local async = require('openmw.async')
+local async = require('numidium.async')
 local count = 0
 local named = async:registerTimerCallback('timer', function(arg) count = count + arg.amount end)
 return { engineHandlers = {
@@ -174,7 +174,7 @@ return {
     constexpr VFS::Path::NormalizedView useInterfacePath("useinterface.lua");
 
     VFSTestFile useInterfaceScript(R"X(
-local interfaces = require('openmw.interfaces')
+local interfaces = require('numidium.interfaces')
 return {
     engineHandlers = {
         onUpdate = function()
@@ -257,7 +257,7 @@ return {
         LuaScriptsContainerTest()
         {
             ESM::LuaScriptsCfg cfg;
-            LuaUtil::parseOMWScripts(cfg, R"X(
+            LuaUtil::parseNumidiumScripts(cfg, R"X(
 CUSTOM: invalid.lua
 CUSTOM: incorrect.lua
 CUSTOM: empty.lua
@@ -666,7 +666,7 @@ CUSTOM: customdata.lua
     {
         mLua.protectedStackCall([&](lua_State* lua) {
             LuaUtil::pushAsyncInitializer(lua, [] { return 0.; }, [] { return 0.; });
-            mLua.addCommonPackage("openmw.async", lua, -1);
+            mLua.addCommonPackage("numidium.async", lua, -1);
         });
         LuaUtil::ScriptsContainer scripts(&mLua, "Test");
         ASSERT_TRUE(scripts.addCustomScript(getId(nativeTimerPath)));
@@ -781,7 +781,7 @@ CUSTOM: customdata.lua
         scripts1.save(data);
 
         ESM::LuaScriptsCfg cfg;
-        LuaUtil::parseOMWScripts(cfg, R"X(
+        LuaUtil::parseNumidiumScripts(cfg, R"X(
 CUSTOM, NPC: loadSave2.lua
 NPC: loadSave1.lua
 CUSTOM: test1.lua

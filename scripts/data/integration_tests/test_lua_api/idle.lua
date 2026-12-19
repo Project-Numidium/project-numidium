@@ -1,3 +1,3 @@
-local self = require('openmw.self')
+local self = require('numidium.self')
 self:enableAI(false)
 return {}

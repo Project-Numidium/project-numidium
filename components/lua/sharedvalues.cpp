@@ -53,7 +53,7 @@ namespace LuaUtil
         template <>
         constexpr const char* metatableName<ESM::RefNum>()
         {
-            return "OpenMW.RefNum";
+            return "Numidium.RefNum";
         }
 
         template <class T>
@@ -135,17 +135,17 @@ namespace LuaUtil
         luaL_newmetatable(lua, metatableName<T>());
     }
 
-#define OPENMW_INSTANTIATE_MATH_VALUE(T)                                                                               \
+#define NUMIDIUM_INSTANTIATE_MATH_VALUE(T)                                                                               \
     template std::optional<T> readMathValue<T>(lua_State*, int);                                                       \
     template void pushMathValue<T>(lua_State*, const T&);                                                              \
     template void pushMathMetatable<T>(lua_State*);
 
-    OPENMW_INSTANTIATE_MATH_VALUE(Vec2)
-    OPENMW_INSTANTIATE_MATH_VALUE(Vec3)
-    OPENMW_INSTANTIATE_MATH_VALUE(Vec4)
-    OPENMW_INSTANTIATE_MATH_VALUE(Box)
-    OPENMW_INSTANTIATE_MATH_VALUE(Misc::Color)
-    OPENMW_INSTANTIATE_MATH_VALUE(TransformM)
-    OPENMW_INSTANTIATE_MATH_VALUE(TransformQ)
-#undef OPENMW_INSTANTIATE_MATH_VALUE
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(Vec2)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(Vec3)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(Vec4)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(Box)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(Misc::Color)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(TransformM)
+    NUMIDIUM_INSTANTIATE_MATH_VALUE(TransformQ)
+#undef NUMIDIUM_INSTANTIATE_MATH_VALUE
 }

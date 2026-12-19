@@ -16,7 +16,7 @@ namespace LuaV2
 
     void pushMathValues(lua_State* lua)
     {
-        constexpr const char* key = "OpenMW.MathValues";
+        constexpr const char* key = "Numidium.MathValues";
         if (lua_getfield(lua, LUA_REGISTRYINDEX, key) != LUA_TNIL)
             return;
         lua_pop(lua, 1);

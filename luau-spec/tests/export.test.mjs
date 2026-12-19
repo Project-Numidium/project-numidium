@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const spec = JSON.parse(readFileSync(new URL('../dist/openmw-v2.json', import.meta.url), 'utf8'));
+const spec = JSON.parse(readFileSync(new URL('../dist/numidium-v2.json', import.meta.url), 'utf8'));
 const types = new Map(spec.declarations.map(entry => [entry.name, entry]));
 
 function member(type, group, name) {
@@ -19,7 +19,7 @@ test('every declaration has a unique name and points to its original fragment', 
         const lines = readFileSync(file, 'utf8').split('\n');
         assert.ok(lines[source.line - 1].includes(name), name);
     }
-    assert.equal(types.get('OpenMW').kind, 'Global');
+    assert.equal(types.get('Numidium').kind, 'Global');
     assert.equal(types.get('Alignment').kind, 'Enum');
     assert.deepEqual(types.get('Alignment').items, ['Start', 'Center', 'End', 'Stretch']);
     assert.equal(types.get('Frame').extends, 'Widget');
@@ -110,7 +110,7 @@ test('nested tables, generic packs and multiple returns remain structured', () =
     const callback = connect.parameters[0].type;
     assert.equal(callback.kind, 'Function');
     assert.equal(callback.parameters[0].type.kind, 'GenericPack');
-    assert.equal(member('SaveService', 'methods', 'CreateSave').returns.length, 2);
+    assert.equal(member('SaveService', 'methods', 'SaveSnapshot').returns.length, 2);
     assert.equal(member('SettingsService', 'properties', 'Video').type.kind, 'Intersection');
 });
 
@@ -130,5 +130,5 @@ test('Morrowind creation methods carry their draft and record types', () => {
 test('signal owner type expressions survive export', () => {
     const connect = member('Signal', 'methods', 'Connect');
     const owner = connect.parameters.find(param => param.name === 'owner');
-    assert.equal(owner.type.value.name, 'typeof(OpenMW.UI.Root)');
+    assert.equal(owner.type.value.name, 'typeof(Numidium.UI.Root)');
 });

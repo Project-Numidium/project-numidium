@@ -8,9 +8,9 @@ namespace
 {
     TEST(LuaVfsPackage, FileHandlesAndIterators)
     {
-        TestingOpenMW::VFSTestFile content("first\n34.5\nlast");
-        TestingOpenMW::VFSTestFile script(R"lua(
-            local vfs = require('openmw.vfs')
+        TestingNumidium::VFSTestFile content("first\n34.5\nlast");
+        TestingNumidium::VFSTestFile script(R"lua(
+            local vfs = require('numidium.vfs')
             local path = 'Test\\Lines.txt'
             assert(vfs.fileExists(path))
             assert(not vfs.fileExists('absent'))
@@ -47,12 +47,12 @@ namespace
             assert(paths() == 'test/lines.txt' and paths() == nil)
             return true
         )lua");
-        const auto vfs = TestingOpenMW::createTestVFS({ { VFS::Path::NormalizedView("test/lines.txt"), &content },
+        const auto vfs = TestingNumidium::createTestVFS({ { VFS::Path::NormalizedView("test/lines.txt"), &content },
             { VFS::Path::NormalizedView("test.lua"), &script } });
         LuaUtil::LuaState state(vfs.get(), nullptr);
         state.protectedStackCall([&](lua_State* lua) {
             LuaUtil::pushVfsPackage(lua, *vfs);
-            state.addCommonPackage("openmw.vfs", lua, -1);
+            state.addCommonPackage("numidium.vfs", lua, -1);
             lua_pop(lua, 1);
         });
         state.protectedStackCall([&](lua_State* lua) {

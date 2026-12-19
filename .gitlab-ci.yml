@@ -30,7 +30,7 @@ variables:
   ARTIFACT_COMPRESSION_LEVEL: "fast"
   CACHE_COMPRESSION_LEVEL: "fast"
   FF_TIMESTAMPS: "true"
-  OPENMW_DEBUGINFOD: OFF
+  NUMIDIUM_DEBUGINFOD: OFF
   UV_PYTHON: "3.14"
   UV_PYTHON_PREFERENCE: only-managed
 
@@ -49,7 +49,7 @@ Ubuntu_GCC_preprocess:
       - apt-cache/
   stage: build
   before_script:
-    - CI/install_debian_deps.sh openmw-deps openmw-deps-dynamic gcc_preprocess
+    - CI/install_debian_deps.sh numidium-deps numidium-deps-dynamic gcc_preprocess
     - CI/install_uv.sh
   script:
     - CI/ubuntu_gcc_preprocess.sh
@@ -66,7 +66,7 @@ Ubuntu_GCC_preprocess:
   stage: build
   variables:
     CMAKE_EXE_LINKER_FLAGS: -fuse-ld=mold
-    OPENMW_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
+    NUMIDIUM_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
   script:
     - df -h
     - export CCACHE_BASEDIR="`pwd`"
@@ -82,16 +82,16 @@ Ubuntu_GCC_preprocess:
     - du -sh .
     - cmake --install .
     - if [[ "${BUILD_TESTS_ONLY}" ]]; then ./components-tests --gtest_output="xml:components-tests.xml"; fi
-    - if [[ "${BUILD_TESTS_ONLY}" ]]; then ./openmw-tests --gtest_output="xml:openmw-tests.xml"; fi
-    - if [[ "${BUILD_TESTS_ONLY}" ]]; then ./openmw-cs-tests --gtest_output="xml:openmw-cs-tests.xml"; fi
-    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./openmw_detournavigator_navmeshtilescache_benchmark; fi
-    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./openmw_esm_refid_benchmark; fi
-    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./openmw_settings_access_benchmark; fi
+    - if [[ "${BUILD_TESTS_ONLY}" ]]; then ./numidium-tests --gtest_output="xml:numidium-tests.xml"; fi
+    - if [[ "${BUILD_TESTS_ONLY}" ]]; then ./numidium-cs-tests --gtest_output="xml:numidium-cs-tests.xml"; fi
+    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./numidium_detournavigator_navmeshtilescache_benchmark; fi
+    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./numidium_esm_refid_benchmark; fi
+    - if [[ "${BUILD_TESTS_ONLY}" && ! "${BUILD_WITH_CODE_COVERAGE}" ]]; then ./numidium_settings_access_benchmark; fi
     - ccache -svv
     - df -h
     - if [[ "${BUILD_WITH_CODE_COVERAGE}" ]]; then ~/.local/bin/gcovr --merge-mode-functions merge-use-line-max --xml-pretty --exclude-unreachable-branches --gcov-ignore-parse-errors=negative_hits.warn_once_per_file --print-summary --root "${CI_PROJECT_DIR}" -j $(nproc) -o ../coverage.xml; fi
     # this line must be updated when artifacts are added or they'll be deleted, but if we get rid of it, we run out of disk space while archiving
-    - find * -type f | grep -v -e '^extern/' -e '^install/' -e 'CMakeCache\.txt$' -e '^components-tests.xml$' -e '^openmw-tests.xml$' -e '^openmw-cs-tests.xml$' | xargs rm -f
+    - find * -type f | grep -v -e '^extern/' -e '^install/' -e 'CMakeCache\.txt$' -e '^components-tests.xml$' -e '^numidium-tests.xml$' -e '^numidium-cs-tests.xml$' | xargs rm -f
     - cd ..
     - df -h
     - du -sh build/
@@ -118,11 +118,11 @@ Almalinux_Generic:
         - ccache
   stage: build
   variables:
-    OPENMW_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
+    NUMIDIUM_CXX_FLAGS: "-Werror -Werror=implicit-fallthrough"
     CC: gcc
     CXX: g++
-    OPENMW_LOCAL_INSTALL: 1
-    CI_OPENMW_USE_VCPKG: true
+    NUMIDIUM_LOCAL_INSTALL: 1
+    CI_NUMIDIUM_USE_VCPKG: true
     CUSTOM_CPACK_LABEL: $CI_COMMIT_REF_SLUG
     CCACHE_SIZE: 1G
   before_script:
@@ -140,22 +140,22 @@ Almalinux_Generic:
     - cmake --build . -- -j $(nproc)
     - ccache -svv
     - |
-      if [[ -v AWS_ACCESS_KEY_ID ]]; then
+      if [[ -v AWS_ACCESS_KEY_ID && -n "$NUMIDIUM_SYMBOL_BUCKET" ]]; then
           dnf install -y awscli2 jq
           ../CI/store-symbols.sh
-          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 sync --size-only SymStore s3://openmw-sym
+          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 sync --size-only SymStore "s3://$NUMIDIUM_SYMBOL_BUCKET"
       fi
     - printf "CI_COMMIT_REF_NAME ${CI_COMMIT_REF_NAME}\nCI_JOB_ID ${CI_JOB_ID}\nCI_COMMIT_SHA ${CI_COMMIT_SHA}\n" > CI-ID.txt
     - cpack -G TXZ -D CPACK_STRIP_FILES=ON -D CPACK_THREADS=0 -D CPACK_INCLUDE_TOPLEVEL_DIRECTORY=0
     - |
-      if [[ -v AWS_ACCESS_KEY_ID ]]; then
+      if [[ -v AWS_ACCESS_KEY_ID && -n "$NUMIDIUM_ARTIFACT_BUCKET" ]]; then
           artifactDirectory="${CI_PROJECT_NAMESPACE//[\"<>|$'\t'\/\\?*]/_}/${CI_COMMIT_REF_NAME//[\"<>|$'\t'\/\\?*]/_}/${CI_COMMIT_SHORT_SHA//[\"<>|$'\t'\/\\?*]/_}-${CI_JOB_ID//[\"<>|$'\t'\/\\?*]/_}/"
-          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp OpenMW*.tar.xz s3://openmw-artifacts/$artifactDirectory
+          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp Numidium*.tar.xz "s3://$NUMIDIUM_ARTIFACT_BUCKET/$artifactDirectory"
       fi
   artifacts:
     paths:
       - "**/CMakeCache.txt"
-      - build/OpenMW*.tar.xz
+      - build/Numidium*.tar.xz
 
 .base_Generic_Integration_Tests:
   stage: test
@@ -167,30 +167,30 @@ Almalinux_Generic:
   script:
     - mkdir -p install
     - |
-      for package in build/OpenMW*.tar.xz; do
+      for package in build/Numidium*.tar.xz; do
           echo "Extracting '$package'..."
           tar -xf "$package" -C install
       done
-    - export OPENMW_DEBUGINFOD=ON
+    - export NUMIDIUM_DEBUGINFOD=ON
     - CI/run_integration_tests.sh
   after_script:
     - |
-      if [[ -f /tmp/openmw-crash.log ]]; then
-        cat /tmp/openmw-crash.log
-        cp /tmp/openmw-crash.log openmw-crash.log
+      if [[ -f /tmp/numidium-crash.log ]]; then
+        cat /tmp/numidium-crash.log
+        cp /tmp/numidium-crash.log numidium-crash.log
       fi
   variables:
     EXAMPLE_SUITE_REVISION: a1ba6fc9d7315c2158ef4c60349fc4e71b7ca343
-    OPENMW_BINARY: install/openmw
+    NUMIDIUM_BINARY: install/numidium
   artifacts:
     paths:
-      - openmw-crash.log
+      - numidium-crash.log
 
 Almalinux_Generic_Integration_Tests:
   extends: .base_Generic_Integration_Tests
   image: almalinux:9
   variables:
-    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 1
+    NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED: 1
   before_script:
     - dnf install -y xorg-x11-server-Xvfb alsa-utils git-lfs openal-soft
     - CI/install_uv.sh
@@ -199,7 +199,7 @@ Arch_Linux_Generic_Integration_Tests:
   extends: .base_Generic_Integration_Tests
   image: archlinux
   variables:
-    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 2
+    NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED: 2
   before_script:
     - pacman --noconfirm -Syu xorg-server-xvfb alsa-utils git-lfs openal
     - CI/install_uv.sh
@@ -240,7 +240,7 @@ Coverity:
     CMAKE_BUILD_TYPE: Debug
     CMAKE_CXX_FLAGS_DEBUG: -O0
   before_script:
-    - CI/install_debian_deps.sh coverity openmw-deps openmw-deps-dynamic
+    - CI/install_debian_deps.sh coverity numidium-deps numidium-deps-dynamic
     - curl -o /tmp/cov-analysis-linux64.tgz https://scan.coverity.com/download/linux64
       --form project=$COVERITY_SCAN_PROJECT_NAME --form token=$COVERITY_SCAN_TOKEN
     - tar xfz /tmp/cov-analysis-linux64.tgz
@@ -255,12 +255,12 @@ Coverity:
     - cov-analysis-linux64-*/bin/cov-build --dir cov-int cmake --build build -- -j $(nproc)
     - ccache -svv
     - tar cfz cov-int.tar.gz cov-int
-    - echo "OPENMW_JOB_ID=$CI_JOB_ID" >> build.env
+    - echo "NUMIDIUM_JOB_ID=$CI_JOB_ID" >> build.env
   artifacts:
     expire_in: 1 day
     paths:
-      - /builds/OpenMW/openmw/cov-int/build-log.txt
-      - /builds/OpenMW/openmw/cov-int.tar.gz
+      - /builds/Numidium/numidium/cov-int/build-log.txt
+      - /builds/Numidium/numidium/cov-int.tar.gz
     reports:
       dotenv: build.env
 
@@ -273,12 +273,12 @@ Coverity_Upload:
   before_script:
     - CI/install_debian_deps.sh coverity_upload
   script:
-    - echo "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/$OPENMW_JOB_ID/artifacts/cov-int.tar.gz"
+    - echo "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/$NUMIDIUM_JOB_ID/artifacts/cov-int.tar.gz"
     - curl https://scan.coverity.com/builds?project=$COVERITY_SCAN_PROJECT_NAME
       --form token=$COVERITY_SCAN_TOKEN --form email=$GITLAB_USER_EMAIL
       --form version="$CI_COMMIT_REF_NAME:$CI_COMMIT_SHORT_SHA"
       --form description="CI_COMMIT_SHORT_SHA / $CI_COMMIT_TITLE / $CI_COMMIT_REF_NAME:$CI_PIPELINE_ID"
-      --form url="$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/$OPENMW_JOB_ID/artifacts/cov-int.tar.gz"
+      --form url="$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/$NUMIDIUM_JOB_ID/artifacts/cov-int.tar.gz"
   needs:
     - Coverity
 
@@ -287,7 +287,7 @@ Ubuntu_GCC:
   cache:
     key: Ubuntu_GCC.ubuntu_24.04.v3.$CI_COMMIT_REF_PROTECTED
   before_script:
-    - CI/install_debian_deps.sh gcc openmw-deps openmw-deps-dynamic
+    - CI/install_debian_deps.sh gcc numidium-deps numidium-deps-dynamic
   variables:
     CC: gcc
     CXX: g++
@@ -304,9 +304,9 @@ Ubuntu_GCC_asan:
     CMAKE_BUILD_TYPE: Debug
     CMAKE_CXX_FLAGS_DEBUG: -g -O1 -fno-omit-frame-pointer -fsanitize=address -fsanitize=pointer-subtract -fsanitize=leak
     CMAKE_EXE_LINKER_FLAGS: -fsanitize=address -fsanitize=pointer-subtract -fsanitize=leak -fuse-ld=mold
-    BUILD_OPENMW_ONLY: 1
+    BUILD_NUMIDIUM_ONLY: 1
     # Disable -Werror due to https://gcc.gnu.org/bugzilla/show_bug.cgi?id=105562
-    OPENMW_CXX_FLAGS: ""
+    NUMIDIUM_CXX_FLAGS: ""
 
 Clang_Format:
   extends: .Ubuntu_Image
@@ -318,7 +318,7 @@ Clang_Format:
   variables:
     CLANG_FORMAT: clang-format-14
   before_script:
-    - CI/install_debian_deps.sh openmw-clang-format
+    - CI/install_debian_deps.sh numidium-clang-format
   script:
     - CI/check_cmake_format.sh
     - CI/check_file_names.sh
@@ -336,7 +336,7 @@ Lupdate:
   variables:
     LUPDATE: /usr/lib/qt6/bin/lupdate
   before_script:
-    - CI/install_debian_deps.sh openmw-qt-translations
+    - CI/install_debian_deps.sh numidium-qt-translations
   script:
     - CI/check_qt_translations.sh
   timeout: 15m
@@ -360,7 +360,7 @@ Ubuntu_GCC_Debug:
   cache:
     key: Ubuntu_GCC_Debug.ubuntu_24.04.v4.$CI_COMMIT_REF_PROTECTED
   before_script:
-    - CI/install_debian_deps.sh gcc openmw-deps openmw-deps-dynamic
+    - CI/install_debian_deps.sh gcc numidium-deps numidium-deps-dynamic
   variables:
     CC: gcc
     CXX: g++
@@ -413,7 +413,7 @@ Ubuntu_GCC_tests_asan:
     CMAKE_EXE_LINKER_FLAGS: -fsanitize=address -fsanitize=pointer-subtract -fsanitize=leak -fuse-ld=mold
     ASAN_OPTIONS: halt_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1
     # Disable -Werror due to https://gcc.gnu.org/bugzilla/show_bug.cgi?id=105562
-    OPENMW_CXX_FLAGS: ""
+    NUMIDIUM_CXX_FLAGS: ""
   artifacts:
     paths: []
     name: ${CI_JOB_NAME}-${CI_COMMIT_REF_NAME}-${CI_COMMIT_SHA}
@@ -472,7 +472,7 @@ Ubuntu_GCC_tests_coverage:
     BUILD_WITH_CODE_COVERAGE: 1
     PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   before_script:
-    - CI/install_debian_deps.sh gcc openmw-deps openmw-deps-dynamic openmw-coverage
+    - CI/install_debian_deps.sh gcc numidium-deps numidium-deps-dynamic numidium-coverage
     - pipx install gcovr==8.3
   coverage: /^\s*lines:\s*\d+.\d+\%/
   artifacts:
@@ -526,7 +526,7 @@ Fedora_GCC_Ninja:
     CXX: g++
     CCACHE_SIZE: 3G
     CMAKE_POLICY_VERSION_MINIMUM: 3.5
-    OPENMW_CXX_FLAGS: "-Werror -Wno-error=sfinae-incomplete -Wno-error=uninitialized -Wno-error=maybe-uninitialized"
+    NUMIDIUM_CXX_FLAGS: "-Werror -Wno-error=sfinae-incomplete -Wno-error=uninitialized -Wno-error=maybe-uninitialized"
   timeout: 3h
   artifacts:
     paths:
@@ -536,7 +536,7 @@ Fedora_GCC_Ninja:
 Ubuntu_Clang:
   extends: .Ubuntu
   before_script:
-    - CI/install_debian_deps.sh clang openmw-deps openmw-deps-dynamic
+    - CI/install_debian_deps.sh clang numidium-deps numidium-deps-dynamic
   cache:
     key: Ubuntu_Clang.ubuntu_24.04.v4.$CI_COMMIT_REF_PROTECTED
   variables:
@@ -549,7 +549,7 @@ Ubuntu_Clang:
 .Ubuntu_Clang_Tidy_Base:
   extends: Ubuntu_Clang
   before_script:
-    - CI/install_debian_deps.sh clang clang-tidy openmw-deps openmw-deps-dynamic
+    - CI/install_debian_deps.sh clang clang-tidy numidium-deps numidium-deps-dynamic
     # Download 1.2.0 tag of clang_tidy_cache.py
     - curl https://raw.githubusercontent.com/matus-chochlik/ctcache/e33c063ca6e52b48bcefbc45d46d8c150ffa81ca/src/ctcache/clang_tidy_cache.py -o /usr/local/bin/clang_tidy_cache.py
     - chmod 0775 /usr/local/bin/clang_tidy_cache.py
@@ -599,20 +599,20 @@ Ubuntu_Clang_Tidy_components:
     BUILD_TARGETS: components components_qt oics osg-ffmpeg-videoplayer osgQt
   timeout: 3h
 
-Ubuntu_Clang_Tidy_openmw:
+Ubuntu_Clang_Tidy_numidium:
   extends: .Ubuntu_Clang_Tidy_Base
   needs:
     - Ubuntu_Clang_Tidy_components
   variables:
-    BUILD_TARGETS: openmw openmw-tests
+    BUILD_TARGETS: numidium numidium-tests
   timeout: 3h
 
-Ubuntu_Clang_Tidy_openmw-cs:
+Ubuntu_Clang_Tidy_numidium-cs:
   extends: .Ubuntu_Clang_Tidy_Base
   needs:
     - Ubuntu_Clang_Tidy_components
   variables:
-    BUILD_TARGETS: openmw-cs openmw-cs-tests
+    BUILD_TARGETS: numidium-cs numidium-cs-tests
   timeout: 3h
 
 Ubuntu_Clang_Tidy_other:
@@ -620,7 +620,7 @@ Ubuntu_Clang_Tidy_other:
   needs:
     - Ubuntu_Clang_Tidy_components
   variables:
-    BUILD_TARGETS: components-tests bsatool esmtool openmw-launcher openmw-iniimporter openmw-essimporter openmw-wizard niftest openmw-navmeshtool openmw-bulletobjecttool
+    BUILD_TARGETS: components-tests bsatool esmtool numidium-launcher numidium-iniimporter numidium-essimporter numidium-wizard niftest numidium-navmeshtool numidium-bulletobjecttool
   timeout: 3h
 
 Ubuntu_Clang_tests_Debug:
@@ -648,14 +648,14 @@ Ubuntu_Clang_tests_Debug:
     paths:
       - apt-cache/
   before_script:
-    - CI/install_debian_deps.sh $OPENMW_DEPS
+    - CI/install_debian_deps.sh $NUMIDIUM_DEPS
     - CI/install_uv.sh
   script:
     - CI/run_integration_tests.sh
   after_script:
-    - if [[ -f /tmp/openmw-crash.log ]]; then cat /tmp/openmw-crash.log; fi
+    - if [[ -f /tmp/numidium-crash.log ]]; then cat /tmp/numidium-crash.log; fi
     - mkdir -p integration_tests_output
-    - if [[ -f /tmp/openmw-crash.log ]]; then cp -v /tmp/openmw-crash.log integration_tests_output/; fi
+    - if [[ -f /tmp/numidium-crash.log ]]; then cp -v /tmp/numidium-crash.log integration_tests_output/; fi
   artifacts:
     name: ${CI_JOB_NAME}-${CI_COMMIT_REF_NAME}-${CI_COMMIT_SHA}
     when: always
@@ -674,8 +674,8 @@ Ubuntu_Clang_integration_tests:
   cache:
     key: Ubuntu_Clang_integration_tests.ubuntu_24.04.v5.$CI_COMMIT_REF_PROTECTED
   variables:
-    OPENMW_DEPS: openmw-integration-tests
-    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 3
+    NUMIDIUM_DEPS: numidium-integration-tests
+    NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED: 3
 
 Ubuntu_GCC_integration_tests_asan:
   extends: .Ubuntu_integration_tests_base
@@ -684,8 +684,8 @@ Ubuntu_GCC_integration_tests_asan:
   cache:
     key: Ubuntu_GCC_integration_tests_asan.ubuntu_24.04.v4.$CI_COMMIT_REF_PROTECTED
   variables:
-    OPENMW_DEPS: openmw-integration-tests libasan
-    OPENMW_INTEGRATION_TESTS_RANDOM_SEED: 4
+    NUMIDIUM_DEPS: numidium-integration-tests libasan
+    NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED: 4
     ASAN_OPTIONS: halt_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:detect_leaks=0
 
 .MacOS:
@@ -712,7 +712,7 @@ Ubuntu_GCC_integration_tests_asan:
     - for dmg in *.dmg; do mv "$dmg" "${dmg%.dmg}_${CI_COMMIT_REF_NAME##*/}.dmg"; done
     - brew install s3cmd
     - |
-      if [[ -n "${AWS_ACCESS_KEY_ID}" ]]; then
+      if [[ -n "${AWS_ACCESS_KEY_ID}" && -n "$NUMIDIUM_ARTIFACT_BUCKET" ]]; then
         echo "[default]" > ~/.s3cfg
         echo "access_key = ${AWS_ACCESS_KEY_ID}" >> ~/.s3cfg
         echo "secret_key = ${AWS_SECRET_ACCESS_KEY}" >> ~/.s3cfg
@@ -722,13 +722,13 @@ Ubuntu_GCC_integration_tests_asan:
 
         artifactDirectory="${CI_PROJECT_NAMESPACE//[\"<>|$'\t'\/\\?*]/_}/${CI_COMMIT_REF_NAME//[\"<>|$'\t'\/\\?*]/_}/${CI_COMMIT_SHORT_SHA//[\"<>|$'\t'\/\\?*]/_}-${CI_JOB_ID//[\"<>|$'\t'\/\\?*]/_}/"
         for dmg in *.dmg; do
-          s3cmd put "${dmg}" s3://openmw-artifacts/${artifactDirectory}
+          s3cmd put "${dmg}" "s3://$NUMIDIUM_ARTIFACT_BUCKET/${artifactDirectory}"
         done
       fi
     - ccache -svv
   artifacts:
     paths:
-      - build/OpenMW-*.dmg
+      - build/Numidium-*.dmg
       - "**/CMakeCache.txt"
 
 macOS26_Xcode26_amd64:
@@ -805,8 +805,8 @@ macOS26_Xcode26_arm64:
         fi
       done
     - |
-      if [[ -v AWS_ACCESS_KEY_ID ]]; then
-          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp --recursive --exclude '*' --include '*.ex_' --include '*.dl_' --include '*.pd_' sym_store s3://openmw-sym
+      if [[ -v AWS_ACCESS_KEY_ID && -n "$NUMIDIUM_SYMBOL_BUCKET" ]]; then
+          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp --recursive --exclude '*' --include '*.ex_' --include '*.dl_' --include '*.pd_' sym_store "s3://$NUMIDIUM_SYMBOL_BUCKET"
       fi
 
 .Merge_Artifacts_Base:
@@ -846,9 +846,9 @@ macOS26_Xcode26_arm64:
         popd
       done
     - |
-      if [[ -v AWS_ACCESS_KEY_ID ]]; then
+      if [[ -v AWS_ACCESS_KEY_ID && -n "$NUMIDIUM_ARTIFACT_BUCKET" ]]; then
           artifactDirectory="$CI_PROJECT_NAMESPACE/$CI_COMMIT_REF_NAME/$CI_COMMIT_SHORT_SHA-$CI_JOB_ID/"
-          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp *.zip s3://openmw-artifacts/$artifactDirectory
+          aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp *.zip "s3://$NUMIDIUM_ARTIFACT_BUCKET/$artifactDirectory"
       fi
   artifacts:
     when: always
@@ -856,11 +856,11 @@ macOS26_Xcode26_arm64:
     - "*.zip"
 
 .variables-for-split-jobs: &target-group-one
-  targets: "openmw openmw-tests"
+  targets: "numidium numidium-tests"
   group_name: "group-one"
 
 .variables-for-split-jobs: &target-group-two
-  targets: "bsatool components-tests esmtool niftest openmw-cs openmw-cs-tests openmw_detournavigator_navmeshtilescache_benchmark openmw_esm_refid_benchmark openmw_settings_access_benchmark openmw-bulletobjecttool openmw-essimporter openmw-iniimporter openmw-launcher openmw-navmeshtool openmw-wizard"
+  targets: "bsatool components-tests esmtool niftest numidium-cs numidium-cs-tests numidium_detournavigator_navmeshtilescache_benchmark numidium_esm_refid_benchmark numidium_settings_access_benchmark numidium-bulletobjecttool numidium-essimporter numidium-iniimporter numidium-launcher numidium-navmeshtool numidium-wizard"
   group_name: "group-two"
 
 .Windows_Ninja_Base:
@@ -875,7 +875,7 @@ macOS26_Xcode26_arm64:
   - cmd /c rd /s /q "C:\ProgramData\Application Data\docker"
   - Get-Volume
   - Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
-  - choco source add -n=openmw-proxy -s="https://repo.openmw.org/repository/Chocolatey/" --priority=1
+  - choco source add -n=numidium-proxy -s="https://repo.openmw.org/repository/Chocolatey/" --priority=1
   - choco source disable -n=chocolatey
   - choco install git --force --params "/GitAndUnixToolsOnPath" -y
   - choco install 7zip -y
@@ -933,19 +933,19 @@ macOS26_Xcode26_arm64:
         Push-Location ..
         ..\CI\Store-Symbols.ps1 -SkipCompress
         if(!$?) { Exit $LASTEXITCODE }
-        7z a -tzip "..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}_${CI_JOB_ID}_sym_store.zip"))" '.\SymStore\*' $config\CI-ID.txt
+        7z a -tzip "..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}_${CI_JOB_ID}_sym_store.zip"))" '.\SymStore\*' $config\CI-ID.txt
         if(!$?) { Exit $LASTEXITCODE }
         Pop-Location
         Get-ChildItem -Recurse *.pdb | Remove-Item
       }
     - Rename-Item CI-ID.txt CI-ID_${group_name}.txt
-    - 7z a -tzip "..\..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" '*'
+    - 7z a -tzip "..\..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" '*'
     - |
-      if (Test-Path env:AWS_ACCESS_KEY_ID) {
-        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp "..\..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" s3://openmw-artifacts/${artifactDirectory}
+      if ($env:AWS_ACCESS_KEY_ID -and $env:NUMIDIUM_ARTIFACT_BUCKET) {
+        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp "..\..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" "s3://$env:NUMIDIUM_ARTIFACT_BUCKET/$artifactDirectory"
         if(!$?) { Exit $LASTEXITCODE }
       }
-    - echo "$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip")):$(Make-SafeFileName("OpenMW_MSVC2022_64_${config}_${CI_COMMIT_REF_NAME}"))" | Out-File -Encoding UTF8 "..\..\${group_name}_to-be-merged.txt"
+    - echo "$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip")):$(Make-SafeFileName("Numidium_MSVC2022_64_${config}_${CI_COMMIT_REF_NAME}"))" | Out-File -Encoding UTF8 "..\..\${group_name}_to-be-merged.txt"
     - |
       if ($executables) {
         foreach ($exe in $executables.Split(',')) {
@@ -963,7 +963,6 @@ macOS26_Xcode26_arm64:
         - CI/deps_versions.msvc.sh
     paths:
     - deps
-    - MSVC2022_64_Ninja/deps/Qt
   artifacts:
     when: always
     paths:
@@ -988,7 +987,7 @@ macOS26_Xcode26_arm64:
   variables:
     config: "RelWithDebInfo"
     # Gitlab can't successfully execute following binaries due to unknown reason
-    # executables: "components-tests.exe,openmw-tests.exe,openmw-cs-tests.exe,openmw_detournavigator_navmeshtilescache_benchmark.exe"
+    # executables: "components-tests.exe,numidium-tests.exe,numidium-cs-tests.exe,numidium_detournavigator_navmeshtilescache_benchmark.exe"
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
       # triggered by TriggerNinja - globbing expressions and job names live in its script
@@ -1009,7 +1008,6 @@ Windows_Ninja_RelWithDebInfo_GroupOne:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64_Ninja/deps/Qt
     - key:
         prefix: ninja-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
@@ -1031,7 +1029,6 @@ Windows_Ninja_RelWithDebInfo_GroupTwo:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64_Ninja/deps/Qt
     - key:
         prefix: ninja-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
@@ -1114,7 +1111,6 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64_Ninja/deps/Qt
       policy: push
     - key:
         prefix: ninja-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
@@ -1144,7 +1140,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
   - cmd /c rd /s /q "C:\ProgramData\Application Data\docker"
   - Get-Volume
   - Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
-  - choco source add -n=openmw-proxy -s="https://repo.openmw.org/repository/Chocolatey/" --priority=1
+  - choco source add -n=numidium-proxy -s="https://repo.openmw.org/repository/Chocolatey/" --priority=1
   - choco source disable -n=chocolatey
   - choco install git --force --params "/GitAndUnixToolsOnPath" -y
   - choco install 7zip -y
@@ -1202,19 +1198,19 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
         Push-Location ..
         ..\CI\Store-Symbols.ps1 -SkipCompress
         if(!$?) { Exit $LASTEXITCODE }
-        7z a -tzip "..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}_${CI_JOB_ID}_sym_store.zip"))" '.\SymStore\*' $config\CI-ID.txt
+        7z a -tzip "..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}_${CI_JOB_ID}_sym_store.zip"))" '.\SymStore\*' $config\CI-ID.txt
         if(!$?) { Exit $LASTEXITCODE }
         Pop-Location
         Get-ChildItem -Recurse *.pdb | Remove-Item
       }
     - Rename-Item CI-ID.txt CI-ID_${group_name}.txt
-    - 7z a -tzip "..\..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" '*'
+    - 7z a -tzip "..\..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" '*'
     - |
-      if (Test-Path env:AWS_ACCESS_KEY_ID) {
-        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp "..\..\$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" s3://openmw-artifacts/${artifactDirectory}
+      if ($env:AWS_ACCESS_KEY_ID -and $env:NUMIDIUM_ARTIFACT_BUCKET) {
+        aws --endpoint-url https://rgw.ctrl-c.liu.se s3 cp "..\..\$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip"))" "s3://$env:NUMIDIUM_ARTIFACT_BUCKET/$artifactDirectory"
         if(!$?) { Exit $LASTEXITCODE }
       }
-    - echo "$(Make-SafeFileName("OpenMW_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip")):$(Make-SafeFileName("OpenMW_MSVC2022_64_${config}_${CI_COMMIT_REF_NAME}"))" | Out-File -Encoding UTF8 "..\..\${group_name}_to-be-merged.txt"
+    - echo "$(Make-SafeFileName("Numidium_MSVC2022_64_${group_name}_${config}_${CI_COMMIT_REF_NAME}.zip")):$(Make-SafeFileName("Numidium_MSVC2022_64_${config}_${CI_COMMIT_REF_NAME}"))" | Out-File -Encoding UTF8 "..\..\${group_name}_to-be-merged.txt"
     - |
       if ($executables) {
         foreach ($exe in $executables.Split(',')) {
@@ -1233,7 +1229,6 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
           - CI/deps_versions.msvc.sh
     paths:
     - deps
-    - MSVC2022_64/deps/Qt
   artifacts:
     when: always
     paths:
@@ -1257,7 +1252,7 @@ Windows_Ninja_CacheInit_RelWithDebInfo:
   variables:
     config: "RelWithDebInfo"
     # Gitlab can't successfully execute following binaries due to unknown reason
-    # executables: "components-tests.exe,openmw-tests.exe,openmw-cs-tests.exe,openmw_detournavigator_navmeshtilescache_benchmark.exe"
+    # executables: "components-tests.exe,numidium-tests.exe,numidium-cs-tests.exe,numidium_detournavigator_navmeshtilescache_benchmark.exe"
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"
 
@@ -1275,7 +1270,6 @@ Windows_MSBuild_RelWithDebInfo_GroupOne:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64/deps/Qt
     - key:
         prefix: msbuild-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED
         files:
@@ -1297,7 +1291,6 @@ Windows_MSBuild_RelWithDebInfo_GroupTwo:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64/deps/Qt
     - key:
         prefix: msbuild-2022-RelWithDebInfo-GroupTwo-v4-$CI_COMMIT_REF_PROTECTED
         files:
@@ -1342,7 +1335,6 @@ Windows_MSBuild_CacheInit_RelWithDebInfo:
           - CI/deps_versions.msvc.sh
       paths:
       - deps
-      - MSVC2022_64/deps/Qt
       policy: push
     - key:
         prefix: msbuild-2022-RelWithDebInfo-GroupOne-v4-$CI_COMMIT_REF_PROTECTED

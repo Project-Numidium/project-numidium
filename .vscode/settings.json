@@ -1,20 +1,20 @@
 {
     "files.associations": {
         "*.lua": "lua",
-        "**/files/data/scripts/omw-v2/**/*.lua": "luau",
+        "**/files/data/scripts/numidium-v2/**/*.lua": "luau",
         "*.v2.lua": "luau"
     },
     "luau-lsp.platform.type": "standard",
     "luau-lsp.analyzeLuaFiles": true,
     "luau-lsp.sourcemap.enabled": false,
     "luau-lsp.fflags.sync": false,
-    "luau-lsp.ignoreGlobs": ["**/_Index/**", "**/MSVC2026_64/**", "**/docs-v2/dist/**", "**/docs-v2/node_modules/**"],
+    "luau-lsp.ignoreGlobs": ["**/_Index/**", "**/build/**", "**/deps/**", "**/docs-v2/dist/**", "**/docs-v2/node_modules/**"],
     "luau-lsp.completion.imports.suggestRequires": false,
     "luau-lsp.types.definitionFiles": {
-        "@openmw-v2": "luau-spec/dist/openmw-v2.d.luau",
+        "@numidium-v2": "luau-spec/dist/numidium-v2.d.luau",
     },
     "luau-lsp.plugins.enabled": true,
     "luau-lsp.plugins.paths": [
-        ".vscode/omw-v2-require.luau"
+        ".vscode/numidium-v2-require.luau"
     ]
 }

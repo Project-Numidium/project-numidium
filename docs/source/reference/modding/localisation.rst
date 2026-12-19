@@ -1,9 +1,9 @@
 Localisation
 ============
 
-OpenMW supports localisation of mods using ICU MessageFormat wrapped in YAML.
+Project Numidium supports localisation of mods using ICU MessageFormat wrapped in YAML.
 Currently this is only possible using the
-`openmw.core.l10n <../lua-scripting/openmw_core.html##(core).l10n>`_ lua function.
+`numidium.core.l10n <../lua-scripting/numidium_core.html##(core).l10n>`_ lua function.
 
 Locales
 -------
@@ -22,7 +22,7 @@ See `The Locale chapter of the ICU Guide <https://unicode-org.github.io/icu/user
 Fallbacks
 ---------
 
-When OpenMW looks up messages at runtime, it starts with the first requested locale, and then looks at that locale's more generic ancestors before looking at the next requested locale. E.g. ``en_GB_OED`` will fall back to ``en_GB``, which will fall back to ``en``.
+When Project Numidium looks up messages at runtime, it starts with the first requested locale, and then looks at that locale's more generic ancestors before looking at the next requested locale. E.g. ``en_GB_OED`` will fall back to ``en_GB``, which will fall back to ``en``.
 
 When including localisations with specific country variants (or more specific variants/keywords), you should always include the more generic version as well.
 
@@ -45,9 +45,9 @@ VFS as files of the form ``l10n/<ContextName>/<Locale>.yaml``.
 
 In most cases one mod should have only one l10n context. Don't create a new context for each single message. Really big mods with hundreds and thousands of messages can have several l10n contexts. In this case all context names should start with the name of the mod. I.e. ``<ContextName> = <ModName><Subcontext>`` (or ``<AuthorName><ModName><Subcontext>``).
 
-L10n contexts with prefix "OMW" are reserved for the OpenMW itself (in particular for built-in scripts ``scripts/omw/``) and shouldn't be used in mods.
+L10n contexts with prefix "NUMIDIUM" are reserved for the Project Numidium itself (in particular for built-in scripts ``scripts/numidium/``) and shouldn't be used in mods.
 
-Built-in l10n contexts "Interface" and "Calendar" don't have the "OMW" prefix because these messages are more generic and can be reused in mods.
+Built-in l10n contexts "Interface" and "Calendar" don't have the "NUMIDIUM" prefix because these messages are more generic and can be reused in mods.
 
 **Format**
 

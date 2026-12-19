@@ -1,0 +1,45 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "msvc2026-x64",
+            "displayName": "Project Numidium (Visual Studio 2026, x64)",
+            "generator": "Visual Studio 18 2026",
+            "architecture": "x64",
+            "binaryDir": "${sourceDir}/build/msvc2026-x64",
+            "installDir": "${sourceDir}/build/msvc2026-x64/install",
+            "cacheVariables": {
+                "CMAKE_PROJECT_Numidium_INCLUDE_BEFORE": "${sourceDir}/extern/windows/Dependencies.cmake",
+                "VCPKG_TARGET_TRIPLET": "x64-windows",
+                "VCPKG_APPLOCAL_DEPS": "OFF",
+                "NUMIDIUM_STAGE_WINDOWS_RUNTIME": "ON",
+                "NUMIDIUM_USE_SYSTEM_YAML_CPP": "OFF",
+                "NUMIDIUM_USE_SYSTEM_SQLITE3": "OFF",
+                "NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES": "ON",
+                "NUMIDIUM_LOCAL_INSTALL": "ON",
+                "NUMIDIUM_LTO_BUILD": "ON",
+                "BUILD_NUMIDIUM_SERVER": "ON",
+                "BUILD_TESTING": "ON",
+                "MYGUI_STATIC": "ON",
+                "USE_DEBUG_CONSOLE": "ON"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "relwithdebinfo",
+            "configurePreset": "msvc2026-x64",
+            "targets": ["ALL_BUILD", "luau-spec-export"],
+            "configuration": "RelWithDebInfo"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "relwithdebinfo",
+            "configurePreset": "msvc2026-x64",
+            "configuration": "RelWithDebInfo",
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error" }
+        }
+    ]
+}

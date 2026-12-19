@@ -78,9 +78,9 @@ namespace
         Role_IsMainUserConfigDirectory,
         Role_ConfigDirectory,
         Role_LauncherLog,
-        Role_OpenMWCfg,
-        Role_OpenMWLog,
-        Role_OpenMWCSLog,
+        Role_NumidiumCfg,
+        Role_NumidiumLog,
+        Role_NumidiumCSLog,
         Role_SettingsCfg,
     };
 
@@ -93,9 +93,9 @@ namespace
 
     const std::array configDirectoryFiles{
         FileType{ Role_LauncherLog, "launcher.log", false },
-        FileType{ Role_OpenMWCfg, "openmw.cfg", true },
-        FileType{ Role_OpenMWLog, "openmw.log", false },
-        FileType{ Role_OpenMWCSLog, "openmw-cs.log", false },
+        FileType{ Role_NumidiumCfg, "numidium.cfg", true },
+        FileType{ Role_NumidiumLog, "numidium.log", false },
+        FileType{ Role_NumidiumCSLog, "numidium-cs.log", false },
         FileType{ Role_SettingsCfg, "settings.cfg", true },
     };
 }
@@ -392,20 +392,20 @@ void Launcher::SettingsPage::populateLoadedConfigs()
         {
             if (isMainUserConfig)
                 toolTipText = tr(
-                    "Local config directory used because it contains an openmw.cfg.\n"
+                    "Local config directory used because it contains an numidium.cfg.\n"
                     "Logs and settings changed through the launcher and in-game will be saved here.");
             else
-                toolTipText = tr("Local config directory used because it contains an openmw.cfg.");
+                toolTipText = tr("Local config directory used because it contains an numidium.cfg.");
         }
         else if (path == mCfgMgr.getGlobalPath())
         {
             if (isMainUserConfig)
                 toolTipText = tr(
-                    "Global config directory used because local directory did not contain an openmw.cfg.\n"
+                    "Global config directory used because local directory did not contain an numidium.cfg.\n"
                     "Logs and settings changed through the launcher and in-game will be saved here.\n"
-                    "This is typically a symptom of a broken OpenMW installation or bad package.");
+                    "This is typically a symptom of a broken Project Numidium installation or bad package.");
             else
-                toolTipText = tr("Global config directory used because local directory did not contain an openmw.cfg.");
+                toolTipText = tr("Global config directory used because local directory did not contain an numidium.cfg.");
         }
         else
         {
@@ -421,7 +421,7 @@ void Launcher::SettingsPage::populateLoadedConfigs()
 
             if (!configSetting.value.isEmpty())
             {
-                const QFileInfo configPathInfo = QFileInfo(configSetting.context + "/openmw.cfg");
+                const QFileInfo configPathInfo = QFileInfo(configSetting.context + "/numidium.cfg");
                 if (isMainUserConfig)
                     toolTipText = tr(
                         "User config directory used because %1 contains the line config=%2.\n"

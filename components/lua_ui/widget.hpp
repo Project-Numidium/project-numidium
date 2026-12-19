@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_WIDGET
-#define OPENMW_LUAUI_WIDGET
+#ifndef NUMIDIUM_LUAUI_WIDGET
+#define NUMIDIUM_LUAUI_WIDGET
 
 #include <functional>
 #include <map>
@@ -243,4 +243,4 @@ namespace LuaUi
     };
 }
 
-#endif // !OPENMW_LUAUI_WIDGET
+#endif // !NUMIDIUM_LUAUI_WIDGET

@@ -1,12 +1,12 @@
 /*
-  OpenMW - The completely unofficial reimplementation of Morrowind
+  Project Numidium - The completely unofficial reimplementation of Morrowind
   Copyright (C) 2008-2010  Nicolay Korslund
   Email: < korslund@gmail.com >
   WWW: https://openmw.org/
 
-  This file (effect.h) is part of the OpenMW package.
+  This file (effect.h) is part of the Project Numidium package.
 
-  OpenMW is distributed as free software: you can redistribute it
+  Project Numidium is distributed as free software: you can redistribute it
   and/or modify it under the terms of the GNU General Public License
   version 3, as published by the Free Software Foundation.
 
@@ -21,8 +21,8 @@
 
  */
 
-#ifndef OPENMW_COMPONENTS_NIF_EFFECT_HPP
-#define OPENMW_COMPONENTS_NIF_EFFECT_HPP
+#ifndef NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
+#define NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
 
 #include "node.hpp"
 

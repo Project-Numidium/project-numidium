@@ -222,7 +222,7 @@ namespace ICS
 		Uint16 mClientHeight;
 
 		/* ----------------------------------------------------------------------------------------
-		 * OPENMW CODE STARTS HERE
+		 * NUMIDIUM CODE STARTS HERE
 		 * Mouse Wheel support added by Michael Stopa (Stomy) */
 
 	public:
@@ -238,7 +238,7 @@ namespace ICS
 		void loadMouseWheelBinders(TiXmlElement* xmlControlNode);
 		ControlsButtonBinderMapType mControlsMouseWheelBinderMap;
 
-		/* OPENMW CODE ENDS HERE
+		/* NUMIDIUM CODE ENDS HERE
 		 * ------------------------------------------------------------------------------------- */
 	};
 
@@ -261,7 +261,7 @@ namespace ICS
 			, unsigned int button, Control::ControlChangingDirection direction);
 
 		/* ----------------------------------------------------------------------------------------
-		 * OPENMW CODE STARTS HERE
+		 * NUMIDIUM CODE STARTS HERE
 		 * Mouse Wheel support added by Michael Stopa (Stomy) */
 
 		virtual void mouseWheelBindingDetected(InputControlSystem* ICS, Control* control,
@@ -270,7 +270,7 @@ namespace ICS
 
         virtual ~DetectingBindingListener() = default;
 
-		/* OPENMW CODE ENDS HERE
+		/* NUMIDIUM CODE ENDS HERE
 		 * ------------------------------------------------------------------------------------- */
 	};
 

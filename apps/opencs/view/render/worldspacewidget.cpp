@@ -260,7 +260,7 @@ CSVWidget::SceneToolRun* CSVRender::WorldspaceWidget::makeRunTool(CSVWidget::Sce
         *mDocument.getData().getTableModel(CSMWorld::UniversalId::Type_DebugProfiles));
 
     mRun = new CSVWidget::SceneToolRun(
-        parent, "Run OpenMW from the current camera position", ":scenetoolbar/play", debugProfiles);
+        parent, "Run Project Numidium from the current camera position", ":scenetoolbar/play", debugProfiles);
 
     connect(mRun, &CSVWidget::SceneToolRun::runRequest, this, &WorldspaceWidget::runRequest);
 

@@ -12,14 +12,14 @@ namespace LuaV2
     using namespace LuaUtil::Binding;
     namespace
     {
-        constexpr char type[] = "OpenMW.Object";
+        constexpr char type[] = "Numidium.Object";
         struct Object
         {
             WorldBindings* mView;
             ObjectPtr mNode;
         };
 
-        constexpr char actorType[] = "OpenMW.MorrowindActor";
+        constexpr char actorType[] = "Numidium.MorrowindActor";
         int actorProperty(lua_State* lua);
         int index(lua_State* lua);
         int assign(lua_State* lua);

@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_ESMLOADER_ESMDATA_H
-#define OPENMW_COMPONENTS_ESMLOADER_ESMDATA_H
+#ifndef NUMIDIUM_COMPONENTS_ESMLOADER_ESMDATA_H
+#define NUMIDIUM_COMPONENTS_ESMLOADER_ESMDATA_H
 
 #include <components/esm/defs.hpp>
 #include <components/esm/refid.hpp>

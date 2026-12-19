@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_LIGH_H
-#define OPENMW_ESM_LIGH_H
+#ifndef NUMIDIUM_ESM_LIGH_H
+#define NUMIDIUM_ESM_LIGH_H
 
 #include <string>
 

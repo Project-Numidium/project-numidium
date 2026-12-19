@@ -1,4 +1,4 @@
-local services = OpenMW.Services
+local services = Numidium.Services
 assert(not services.RenderTextureService and not services.InventoryViewService, 'TEST_ERROR SERVER can control presentation')
 local session = services.MultiplayerService
 local run = services.RunService
@@ -6,7 +6,7 @@ local characterId
 local stepped = false
 
 assert(not services.UIService, 'TEST_ERROR Application input capture exposed to world script')
-assert(session.IsPrivate and run.Role == 'Server' and OpenMW.UI == nil, 'TEST_ERROR Invalid private SERVER')
+assert(session.IsPrivate and run.Role == 'Server' and Numidium.UI == nil, 'TEST_ERROR Invalid private SERVER')
 assert(session.CharacterId == nil and run.PreRender == nil, 'TEST_ERROR CLIENT services available on SERVER')
 
 assert(not services.PlayerControlService and not services.MovementService.Request, 'TEST_ERROR CLIENT controls on SERVER')
@@ -55,12 +55,12 @@ session.PlayerJoined:Connect(function(id)
     print('PRIVATE_INVENTORY', actor.Inventory.Id)
 
     assert(actor.Parent:IsA('Cell'), 'TEST_ERROR Actor parent')
-    assert(type(OpenMW.Morrowind.GetGameSetting('iMaxActivateDist')) == 'number', 'TEST_ERROR Game setting')
+    assert(type(Numidium.Morrowind.GetGameSetting('iMaxActivateDist')) == 'number', 'TEST_ERROR Game setting')
 
     local physics = assert(services.PhysicsService, 'TEST_ERROR Missing SERVER physics')
     local position = actor.Position
-    local from = OpenMW.Vector3.new(position.X, position.Y, position.Z + 64)
-    local to = OpenMW.Vector3.new(position.X, position.Y, position.Z - 512)
+    local from = Numidium.Vector3.new(position.X, position.Y, position.Z + 64)
+    local to = Numidium.Vector3.new(position.X, position.Y, position.Z - 512)
     local hit = physics:Raycast(from, to)
     assert(type(physics:OverlapsCapsule(from, 16, 120)) == 'boolean', 'TEST_ERROR Invalid overlap result')
 

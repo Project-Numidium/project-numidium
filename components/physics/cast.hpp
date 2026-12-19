@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_PHYSICS_CAST_HPP
-#define OPENMW_COMPONENTS_PHYSICS_CAST_HPP
+#ifndef NUMIDIUM_COMPONENTS_PHYSICS_CAST_HPP
+#define NUMIDIUM_COMPONENTS_PHYSICS_CAST_HPP
 
 #include "query.hpp"
 
@@ -53,7 +53,7 @@ namespace Physics
         }
     };
 
-    // Also used with OpenMW's synchronized physics scheduler in a private game.
+    // Also used with Numidium's synchronized physics scheduler in a private game.
     template <class World>
     std::optional<Hit> cast(World& world, const Query& query, int mask)
     {

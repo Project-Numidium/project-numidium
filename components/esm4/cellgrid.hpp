@@ -24,8 +24,8 @@
   trial & error.  See http://en.uesp.net/wiki for details.
 
 */
-#ifndef OPENMW_COMPONENTS_ESM4_CELLGRID_H
-#define OPENMW_COMPONENTS_ESM4_CELLGRID_H
+#ifndef NUMIDIUM_COMPONENTS_ESM4_CELLGRID_H
+#define NUMIDIUM_COMPONENTS_ESM4_CELLGRID_H
 
 #include <variant>
 
@@ -42,4 +42,4 @@ namespace ESM4
     void readPathingCell(Reader& reader, ESM::FormId& worldSpaceId, CellGrid& cellGrid);
 }
 
-#endif // OPENMW_COMPONENTS_ESM4_CELLGRID_H
+#endif // NUMIDIUM_COMPONENTS_ESM4_CELLGRID_H

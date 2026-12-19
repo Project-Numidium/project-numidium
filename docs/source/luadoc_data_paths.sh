@@ -1,19 +1,19 @@
 paths=(
-  openmw_aux/*lua
-  scripts/omw/activationhandlers.lua
-  scripts/omw/ai.lua
-  scripts/omw/combat/interface_local.lua
-  scripts/omw/input/playercontrols.lua
-  scripts/omw/mechanics/animationcontroller.lua
-  scripts/omw/mechanics/projectiles.lua
-  scripts/omw/input/gamepadcontrols.lua
-  scripts/omw/spellcasting/interface_local.lua
-  scripts/omw/camera/camera.lua
-  scripts/omw/mwui/init.lua
-  scripts/omw/settings/player.lua
-  scripts/omw/ui.lua
-  scripts/omw/usehandlers.lua
-  scripts/omw/skillhandlers.lua
-  scripts/omw/crimes.lua
+  numidium_aux/*lua
+  scripts/numidium/activationhandlers.lua
+  scripts/numidium/ai.lua
+  scripts/numidium/combat/interface_local.lua
+  scripts/numidium/input/playercontrols.lua
+  scripts/numidium/mechanics/animationcontroller.lua
+  scripts/numidium/mechanics/projectiles.lua
+  scripts/numidium/input/gamepadcontrols.lua
+  scripts/numidium/spellcasting/interface_local.lua
+  scripts/numidium/camera/camera.lua
+  scripts/numidium/mwui/init.lua
+  scripts/numidium/settings/player.lua
+  scripts/numidium/ui.lua
+  scripts/numidium/usehandlers.lua
+  scripts/numidium/skillhandlers.lua
+  scripts/numidium/crimes.lua
 )
 printf '%s\n' "${paths[@]}"

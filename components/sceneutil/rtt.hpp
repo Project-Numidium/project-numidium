@@ -1,5 +1,5 @@
-#ifndef OPENMW_RTT_H
-#define OPENMW_RTT_H
+#ifndef NUMIDIUM_RTT_H
+#define NUMIDIUM_RTT_H
 
 #include <osg/Node>
 

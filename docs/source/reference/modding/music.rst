@@ -3,7 +3,7 @@ Music
 #####
 
 
-The music system in OpenMW is hard-coded and audio files are used automatically 
+The music system in Project Numidium is hard-coded and audio files are used automatically
 when placed into correct folders.
 
 * ``data/music/explore`` - Folder contents are played outside combat, shuffling between available files.
@@ -21,6 +21,6 @@ correct.
 Supported Formats
 *****************
 
-OpenMW uses `FFmpeg framework <https://ffmpeg.org/>`_ and thus supports a great 
+Project Numidium uses `FFmpeg framework <https://ffmpeg.org/>`_ and thus supports a great
 variety of formats. Using either ``.mp3`` or ``.ogg`` for music files is a 
 common choice.

@@ -1,8 +1,8 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="images">
-    <file alias="openmw.png">images/openmw.png</file>
-    <file alias="openmw-header.png">images/openmw-header.png</file>
-    <file alias="openmw-plugin.png">images/openmw-plugin.png</file>
+    <file alias="numidium.png">images/numidium.png</file>
+
+    <file alias="numidium-plugin.png">images/numidium-plugin.png</file>
     <file alias="preferences.png">images/preferences.png</file>
     <file alias="preferences-advanced.png">images/preferences-advanced.png</file>
     <file alias="preferences-video.png">images/preferences-video.png</file>

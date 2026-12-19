@@ -1,5 +1,5 @@
 -- Drive the hosted test character through the regular control and prediction path.
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local controls = Services.PlayerControlService
 local frame = 0
 
@@ -12,7 +12,7 @@ controls.InputStep:Connect(function(state)
 
     if frame == 5 or frame == 333 then
         local camera = Services.CameraService.CurrentCamera
-        local mode = if frame == 5 then OpenMW.Enum.CameraMode.ThirdPerson else OpenMW.Enum.CameraMode.FirstPerson
+        local mode = if frame == 5 then Numidium.Enum.CameraMode.ThirdPerson else Numidium.Enum.CameraMode.FirstPerson
 
         camera.PrimaryMode = mode
         camera.Mode = mode

@@ -12,7 +12,7 @@ set(WIZARD
 )
 
 if(WIN32)
-    list(APPEND WIZARD ${CMAKE_SOURCE_DIR}/files/windows/openmw-wizard.rc)
+    list(APPEND WIZARD ${CMAKE_SOURCE_DIR}/files/windows/numidium-wizard.rc)
 endif()
 
 set(WIZARD_HEADER
@@ -27,7 +27,7 @@ set(WIZARD_HEADER
     methodselectionpage.hpp
 )
 
-if (OPENMW_USE_UNSHIELD)
+if (NUMIDIUM_USE_UNSHIELD)
     set (WIZARD
          ${WIZARD}
          installationpage.cpp
@@ -40,8 +40,8 @@ if (OPENMW_USE_UNSHIELD)
          unshield/inisettings.hpp
          unshield/unshieldworker.hpp
     )
-    add_compile_definitions(OPENMW_USE_UNSHIELD)
-endif (OPENMW_USE_UNSHIELD)
+    add_compile_definitions(NUMIDIUM_USE_UNSHIELD)
+endif (NUMIDIUM_USE_UNSHIELD)
 
 
 source_group(wizard FILES ${WIZARD} ${WIZARD_HEADER})
@@ -59,46 +59,46 @@ endif(WIN32)
 
 QT_ADD_RESOURCES(RCC_SRCS ${WIZARD_RES})
 
-if (OPENMW_USE_UNSHIELD)
+if (NUMIDIUM_USE_UNSHIELD)
     include_directories(${LIBUNSHIELD_INCLUDE_DIRS})
 endif()
 
-openmw_add_qt_executable(openmw-wizard
+numidium_add_qt_executable(numidium-wizard
     ${GUI_TYPE}
     ${WIZARD}
     ${WIZARD_HEADER}
     ${RCC_SRCS}
 )
 
-add_dependencies(openmw-wizard qm-files)
+add_dependencies(numidium-wizard qm-files)
 
-target_link_libraries(openmw-wizard PRIVATE
+target_link_libraries(numidium-wizard PRIVATE
     components_qt
 )
 
-target_link_libraries(openmw-wizard PRIVATE Qt::Widgets Qt::Core Qt::Svg)
+target_link_libraries(numidium-wizard PRIVATE Qt::Widgets Qt::Core Qt::Svg)
 
-if (OPENMW_USE_UNSHIELD)
-    target_link_libraries(openmw-wizard PRIVATE ${LIBUNSHIELD_LIBRARIES})
+if (NUMIDIUM_USE_UNSHIELD)
+    target_link_libraries(numidium-wizard PRIVATE ${LIBUNSHIELD_LIBRARIES})
 endif()
 
 if (WIN32)
-    target_sources(openmw-wizard PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+    target_sources(numidium-wizard PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()
 
 if (BUILD_WITH_CODE_COVERAGE)
-    target_compile_options(openmw-wizard PRIVATE --coverage)
-    target_link_libraries(openmw-wizard PRIVATE gcov)
+    target_compile_options(numidium-wizard PRIVATE --coverage)
+    target_link_libraries(numidium-wizard PRIVATE gcov)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS openmw-wizard RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS numidium-wizard RUNTIME_DEPENDENCY_SET numidium-dependencies)
 
-    generate_deploy_script_for_qt_app(openmw-wizard)
+    generate_deploy_script_for_qt_app(numidium-wizard)
 endif()
 
 if(USE_QT)
-    set_property(TARGET openmw-wizard PROPERTY AUTOMOC ON)
-    set_property(TARGET openmw-wizard PROPERTY AUTOUIC ON)
-    set_property(TARGET openmw-wizard PROPERTY AUTOUIC_SEARCH_PATHS ui)
+    set_property(TARGET numidium-wizard PROPERTY AUTOMOC ON)
+    set_property(TARGET numidium-wizard PROPERTY AUTOUIC ON)
+    set_property(TARGET numidium-wizard PROPERTY AUTOUIC_SEARCH_PATHS ui)
 endif(USE_QT)

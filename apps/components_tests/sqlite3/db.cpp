@@ -24,7 +24,7 @@ namespace
 
     TEST(Sqlite3DbTest, makeDbShouldThrowErrorWithNotADbCodeForNonDatabaseFile)
     {
-        const std::filesystem::path path = TestingOpenMW::outputFilePath("Sqlite3DbTest.notadb");
+        const std::filesystem::path path = TestingNumidium::outputFilePath("Sqlite3DbTest.notadb");
         std::ofstream(path, std::ios::binary) << std::string(4096, 'x');
 
         try

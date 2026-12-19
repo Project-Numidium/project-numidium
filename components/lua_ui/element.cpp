@@ -192,7 +192,7 @@ namespace LuaUi
                     ext->setCallback(std::string(checkString(lua, -2)), LuaUtil::Callback::fromLua(lua, -1));
                 else
                     Log(Debug::Warning) << "UI event handler for key \"" << checkString(lua, -2)
-                                        << "\" must be an openmw.async.callback";
+                                        << "\" must be an numidium.async.callback";
                 lua_pop(lua, 1);
             }
         }

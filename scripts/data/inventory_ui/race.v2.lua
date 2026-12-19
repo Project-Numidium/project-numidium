@@ -1,6 +1,6 @@
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local characters = assert(Services.MorrowindCharacterService)
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
 local dialogue = Dialogue.new()
 dialogue:Mount()
 

@@ -1,5 +1,5 @@
-#ifndef OPENMW_CONSTANTS_H
-#define OPENMW_CONSTANTS_H
+#ifndef NUMIDIUM_CONSTANTS_H
+#define NUMIDIUM_CONSTANTS_H
 
 #include <string>
 

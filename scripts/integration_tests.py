@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="OpenMW integration tests.")
+    parser = argparse.ArgumentParser(description="Project Numidium integration tests.")
     parser.add_argument(
         "suites",
         nargs='*',
@@ -23,11 +23,11 @@ def parse_args():
         default=None,
         help="suites to run: a directory with suites or subdirectories containing them",
     )
-    parser.add_argument("--omw", type=str, default="openmw", help="path to openmw binary")
+    parser.add_argument("--numidium", type=str, default="numidium", help="path to numidium binary")
     parser.add_argument(
         "--workdir", type=str, default="integration_tests_output", help="directory for temporary files and logs"
     )
-    parser.add_argument("--verbose", action='store_true', help="print all openmw output")
+    parser.add_argument("--verbose", action='store_true', help="print all numidium output")
     parser.add_argument(
         "--test_filter", type=str, default=None,
         help="test cases to run (e.g. 'player.*running')",
@@ -46,7 +46,7 @@ def parse_args():
     )
     parser.add_argument(
         "--ini", type=str, default=None,
-        help="INI file to import fallback values from via openmw-iniimporter (found next to --omw)",
+        help="INI file to import fallback values from via numidium-iniimporter (found next to --numidium)",
     )
     parser.add_argument(
         "--resolution", type=str, default="640x480",
@@ -80,11 +80,11 @@ def discover_suites(suite_roots):
     for root in suite_roots:
         if not root.is_dir():
             sys.exit(f"{root} is not a directory")
-        if (root / "openmw.cfg").is_file():
+        if (root / "numidium.cfg").is_file():
             all_suites[root.name] = root
         else:
             for entry in sorted(root.glob("test_*")):
-                if entry.is_dir() and (entry / "openmw.cfg").is_file():
+                if entry.is_dir() and (entry / "numidium.cfg").is_file():
                     all_suites[entry.name] = entry
     if not all_suites:
         sys.exit(f"No suites found in: {', '.join(str(v) for v in suite_roots)}")
@@ -115,18 +115,18 @@ def write_generated_config(
 ):
     shutil.rmtree(config_dir, ignore_errors=True)
     config_dir.mkdir(parents=True)
-    base_cfg_path = config_dir / ("openmw.base.cfg" if args.ini else "openmw.cfg")
-    with open(base_cfg_path, "w", encoding="utf-8") as omw_cfg:
-        omw_cfg.write(f'user-data="{userdata_dir}"\n')
-        omw_cfg.write(f'data-local="{data_local_dir}"\n')
-        omw_cfg.write(f'data="{test_config_dir}"\n')
+    base_cfg_path = config_dir / ("numidium.base.cfg" if args.ini else "numidium.cfg")
+    with open(base_cfg_path, "w", encoding="utf-8") as numidium_cfg:
+        numidium_cfg.write(f'user-data="{userdata_dir}"\n')
+        numidium_cfg.write(f'data-local="{data_local_dir}"\n')
+        numidium_cfg.write(f'data="{test_config_dir}"\n')
     if args.ini:
         subprocess.run(
             [
                 iniimporter_binary,
                 "--ini", ini_path,
                 "--cfg", base_cfg_path,
-                "--output", config_dir / "openmw.cfg",
+                "--output", config_dir / "numidium.cfg",
             ],
             check=True,
         )
@@ -147,19 +147,19 @@ def write_generated_config(
 
 
 def run_test(
-    suite_name, suite_dir, config_dir, config_source_dir, log_dir, time_str, data_dirs, args, openmw_binary, random_seed
+    suite_name, suite_dir, config_dir, config_source_dir, log_dir, time_str, data_dirs, args, numidium_binary, random_seed
 ):
     start = time.time()
     if not args.list_tests:
         print(f'[----------] Running tests from {suite_name}')
-    command = [openmw_binary, "--replace=config"]
+    command = [numidium_binary, "--replace=config"]
     # --config is layered, and settings in a later layer override earlier ones. Pass
     # any caller-supplied directory as its own layer rather than concatenating its
     # settings.cfg into the generated one: two values for one key in a single file
-    # is a duplicate and openmw rejects it outright.
+    # is a duplicate and numidium rejects it outright.
     #
-    # The generated directory stays last because openmw writes its runtime files
-    # into the final layer, and openmw.log is read back from there below.
+    # The generated directory stays last because numidium writes its runtime files
+    # into the final layer, and numidium.log is read back from there below.
     if config_source_dir is not None:
         command += ["--config", config_source_dir]
     # A suite outranks the shared directory.
@@ -175,8 +175,8 @@ def run_test(
         stderr=subprocess.STDOUT,
         encoding="utf-8",
         env={
-            "OPENMW_OSG_STATS_FILE": str(log_dir / f"{suite_name}.{time_str}.osg_stats.log"),
-            "OPENMW_OSG_STATS_LIST": "times",
+            "NUMIDIUM_OSG_STATS_FILE": str(log_dir / f"{suite_name}.{time_str}.osg_stats.log"),
+            "NUMIDIUM_OSG_STATS_LIST": "times",
             **os.environ,
         },
     ) as process:
@@ -223,9 +223,9 @@ def run_test(
         if not quit_requested:
             fatal_errors.append("unexpected termination")
         if process.returncode != 0:
-            fatal_errors.append(f"openmw exited with code {process.returncode}")
-    if os.path.exists(config_dir / "openmw.log"):
-        shutil.copyfile(config_dir / "openmw.log", log_dir / f"{suite_name}.{time_str}.log")
+            fatal_errors.append(f"numidium exited with code {process.returncode}")
+    if os.path.exists(config_dir / "numidium.log"):
+        shutil.copyfile(config_dir / "numidium.log", log_dir / f"{suite_name}.{time_str}.log")
     if fatal_errors and not args.verbose:
         sys.stdout.writelines(stdout_lines)
     if not args.list_tests:
@@ -246,9 +246,9 @@ def run_test(
 def main():
     args = parse_args()
 
-    openmw_binary = Path(args.omw).resolve()
-    if not openmw_binary.is_file():
-        sys.exit(f"{openmw_binary} not found")
+    numidium_binary = Path(args.numidium).resolve()
+    if not numidium_binary.is_file():
+        sys.exit(f"{numidium_binary} not found")
 
     iniimporter_binary = None
     ini_path = None
@@ -256,7 +256,7 @@ def main():
         ini_path = Path(args.ini).resolve()
         if not ini_path.is_file():
             sys.exit(f"{ini_path} not found")
-        iniimporter_binary = openmw_binary.parent / f"openmw-iniimporter{openmw_binary.suffix}"
+        iniimporter_binary = numidium_binary.parent / f"numidium-iniimporter{numidium_binary.suffix}"
         if not iniimporter_binary.is_file():
             sys.exit(f"{iniimporter_binary} not found")
 
@@ -307,7 +307,7 @@ def main():
             time_str=time_str,
             data_dirs=data_dirs,
             args=args,
-            openmw_binary=openmw_binary,
+            numidium_binary=numidium_binary,
             random_seed=random_seed,
         )
         total_count += count

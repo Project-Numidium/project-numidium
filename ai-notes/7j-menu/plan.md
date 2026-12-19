@@ -5,7 +5,7 @@
 - The title screen opens the shared controller in `ui/multiplayer.lua`. Morrowind views live in `morrowind/ui/multiplayer/`. The in-game menu forwards session requests to `pause_multiplayer.v2.lua`.
 - Hosting starts an embedded server. Local-only is the default. A remote listener issues a new invite at startup. Protocol 17 carries the world name with the character list. Update dedicated servers and clients together.
 - Host a Copy works with private worlds from the shared simulation. It preserves the source and creates a new world ID. No legacy `.omwsave` import.
-- Run `scripts/test_inventory_ui.py` with `--network`, `--omw` and `--data` to exercise the title menu in an isolated profile. The server tests cover world copies, private rosters and content checks.
+- Run `scripts/test_inventory_ui.py` with `--network`, `--numidium` and `--data` to exercise the title menu in an isolated profile. The server tests cover world copies, private rosters and content checks.
 
 ## Approved designs
 

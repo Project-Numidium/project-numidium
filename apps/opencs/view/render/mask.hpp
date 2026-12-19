@@ -4,8 +4,8 @@
 namespace CSVRender
 {
 
-    /// Node masks used on the OSG scene graph in OpenMW-CS.
-    /// @note See the respective file in OpenMW (apps/openmw/mwrender/vismask.hpp)
+    /// Node masks used on the OSG scene graph in Numidium-CS.
+    /// @note See the respective file in Project Numidium (apps/numidium/mwrender/vismask.hpp)
     /// for general usage hints about node masks.
     /// @copydoc MWRender::VisMask
     enum Mask : unsigned int

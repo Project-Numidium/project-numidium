@@ -4,7 +4,7 @@ set(BSATOOL
 source_group(apps\\bsatool FILES ${BSATOOL})
 
 # Main executable
-openmw_add_executable(bsatool
+numidium_add_executable(bsatool
     ${BSATOOL}
 )
 
@@ -23,7 +23,7 @@ if (BUILD_WITH_CODE_COVERAGE)
 endif()
 
 if (NOT APPLE)
-    install(TARGETS bsatool RUNTIME_DEPENDENCY_SET openmw-dependencies)
+    install(TARGETS bsatool RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)

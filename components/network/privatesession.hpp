@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_PRIVATESESSION_H
-#define OPENMW_NETWORK_PRIVATESESSION_H
+#ifndef NUMIDIUM_NETWORK_PRIVATESESSION_H
+#define NUMIDIUM_NETWORK_PRIVATESESSION_H
 
 #include "identityprotocol.hpp"
 #include "playerroster.hpp"

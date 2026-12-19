@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SETTINGS_CATEGORIES_SAVES_H
-#define OPENMW_COMPONENTS_SETTINGS_CATEGORIES_SAVES_H
+#ifndef NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_SAVES_H
+#define NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_SAVES_H
 
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settingvalue.hpp>
@@ -18,7 +18,6 @@ namespace Settings
     {
         using WithIndex::WithIndex;
 
-        SettingValue<std::string> mCharacter{ mIndex, "Saves", "character" };
         SettingValue<bool> mAutosave{ mIndex, "Saves", "autosave" };
         SettingValue<int> mMaxQuicksaves{ mIndex, "Saves", "max quicksaves", makeMaxSanitizerInt(1) };
     };

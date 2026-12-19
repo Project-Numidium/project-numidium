@@ -1,6 +1,6 @@
 // EGL does not work reliably for feature detection.
 // Instead, we initialize gl4es manually.
-#ifdef OPENMW_GL4ES_MANUAL_INIT
+#ifdef NUMIDIUM_GL4ES_MANUAL_INIT
 #include "gl4esinit.h"
 
 // For glHint
@@ -14,16 +14,16 @@ extern "C"
 
     static SDL_Window* gWindow;
 
-    void openmw_gl4es_GetMainFBSize(int* width, int* height)
+    void numidium_gl4es_GetMainFBSize(int* width, int* height)
     {
         SDL_GetWindowSize(gWindow, width, height);
     }
 
-    void openmw_gl4es_init(SDL_Window* window)
+    void numidium_gl4es_init(SDL_Window* window)
     {
         gWindow = window;
         set_getprocaddress(SDL_GL_GetProcAddress);
-        set_getmainfbsize(openmw_gl4es_GetMainFBSize);
+        set_getmainfbsize(numidium_gl4es_GetMainFBSize);
         initialize_gl4es();
 
         // merge glBegin/glEnd in beams and console
@@ -34,4 +34,4 @@ extern "C"
 
 } // extern "C"
 
-#endif // OPENMW_GL4ES_MANUAL_INIT
+#endif // NUMIDIUM_GL4ES_MANUAL_INIT

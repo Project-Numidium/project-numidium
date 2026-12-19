@@ -1,5 +1,5 @@
-local core = require('openmw.core')
-local util = require('openmw.util')
+local core = require('numidium.core')
+local util = require('numidium.util')
 
 local M = {}
 
@@ -119,7 +119,7 @@ end
 
 function M.makeUpdateMenu()
     return makeTestCoroutine(function()
-        local menu = require('openmw.menu')
+        local menu = require('numidium.menu')
         print('Discovering tests...')
         menu.newGame({bypass = true})
         coroutine.yield()
@@ -303,8 +303,8 @@ M.menuEventHandlers = {
 -- used only in global scripts
 M.globalEventHandlers = {
     runTest = function(name)
-        local types = require('openmw.types')
-        local world = require('openmw.world')
+        local types = require('numidium.types')
+        local world = require('numidium.world')
         local fn = globalTests[name]
         if fn then
             globalTestRunner = coroutine.create(function()
@@ -330,8 +330,8 @@ M.globalEventHandlers = {
     end,
     runGlobalTest = function(name)
         local fn = globalTests[name]
-        local types = require('openmw.types')
-        local world = require('openmw.world')
+        local types = require('numidium.types')
+        local world = require('numidium.world')
         if not fn then
             types.Player.sendMenuEvent(world.players[1], 'globalTestFinished', {name=name, errMsg='Global test is not found'})
             return
@@ -349,8 +349,8 @@ M.globalEventHandlers = {
     end,
     discoverTests = function()
         globalTestRunner = coroutine.create(function()
-            local types = require('openmw.types')
-            local world = require('openmw.world')
+            local types = require('numidium.types')
+            local world = require('numidium.world')
             local localTestNames = waitForDiscovery(discoveredLocalTests, localDiscoveryTimeout,
                 function() world.players[1]:sendEvent('discoverLocalTests') end,
                 'local test discovery timed out: no localTestsDiscovered event from the local script')

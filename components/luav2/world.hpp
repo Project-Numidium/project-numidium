@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_LUAV2_WORLD_H
-#define OPENMW_COMPONENTS_LUAV2_WORLD_H
+#ifndef NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
+#define NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
 
 #include <components/physics/kinematic.hpp>
 #include <components/physics/query.hpp>

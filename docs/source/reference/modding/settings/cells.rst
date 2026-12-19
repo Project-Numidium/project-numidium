@@ -1,7 +1,7 @@
 Cells Settings
 ##############
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload enabled
    :type: boolean
    :range: true, false
@@ -20,7 +20,7 @@ Cells Settings
    All settings starting with 'preload' in this section will have no effect if preloading is disabled,
    and can only be configured by editing the settings configuration file.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload num threads
    :type: int
    :range: ≥ 1
@@ -37,7 +37,7 @@ Cells Settings
    A value of 4 or higher is not recommended.
    With 4 or more threads, improvements will start to diminish due to file reading and synchronization bottlenecks.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload exterior grid
    :type: boolean
    :range: true, false
@@ -46,7 +46,7 @@ Cells Settings
 
    Controls whether adjacent cells are preloaded when the player moves close to an exterior cell border.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload fast travel
    :type: boolean
    :range: true, false
@@ -58,7 +58,7 @@ Cells Settings
    all possible destinations will be preloaded. This setting is disabled by default
    due to the adverse effect on memory usage caused by the preloading of all possible destinations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload doors
    :type: boolean
    :range: true, false
@@ -67,7 +67,7 @@ Cells Settings
 
    Controls whether locations behind a door are preloaded when the player moves close to the door.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload distance
    :type: float32
    :range: > 0
@@ -80,7 +80,7 @@ Cells Settings
    For measurement purposes, the distance to an object in-game can be observed by opening the console,
    clicking on the object and typing 'getdistance player'.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload instances
    :type: boolean
    :range: true, false
@@ -97,7 +97,7 @@ Cells Settings
    Enabling this setting should reduce the chance of frame drops when transitioning into a preloaded cell,
    but will also result in some additional memory usage.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload cell cache min
    :type: int
    :range: > 0
@@ -111,7 +111,7 @@ Cells Settings
    When a preloaded cell expires, all the assets that were loaded for it will also expire
    and will have to be loaded again the next time the cell is requested for preloading.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload cell cache max
    :type: int
    :range: > 0
@@ -121,7 +121,7 @@ Cells Settings
    The maximum number of cells that will ever be in pre-loaded state simultaneously.
    This setting is intended to put a cap on the amount of memory that could potentially be used by preload state.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preload cell expiry delay
    :type: float32
    :range: ≥ 0
@@ -131,7 +131,7 @@ Cells Settings
    The amount of time (in seconds) that a preloaded cell will stay in cache after it is no longer referenced or required,
    for example, after the player has moved away from a door without entering it.
 
-.. omw-setting::
+.. numidium-setting::
    :title: prediction time
    :type: float32
    :range: ≥ 0
@@ -146,7 +146,7 @@ Cells Settings
    Increasing this setting from its default may help if your computer/hard disk is too slow to preload in time and you see
    loading screens and/or lag spikes.
 
-.. omw-setting::
+.. numidium-setting::
    :title: cache expiry delay
    :type: float32
    :range: ≥ 0
@@ -156,7 +156,7 @@ Cells Settings
    The amount of time (in seconds) that a preloaded texture or object will stay in cache
    after it is no longer referenced or required, for example, when all cells containing this texture have been unloaded.
 
-.. omw-setting::
+.. numidium-setting::
    :title: target framerate
    :type: float32
    :range: > 0
@@ -168,7 +168,7 @@ Cells Settings
    For best results, set this value to the monitor's refresh rate. If you still experience stutters on turning around, 
    you can try a lower value, although the framerate during loading will suffer a bit in that case.
 
-.. omw-setting::
+.. numidium-setting::
    :title: pointers cache size
    :type: int
    :range: [40, 1000]

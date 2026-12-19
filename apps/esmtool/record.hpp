@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESMTOOL_RECORD_H
-#define OPENMW_ESMTOOL_RECORD_H
+#ifndef NUMIDIUM_ESMTOOL_RECORD_H
+#define NUMIDIUM_ESMTOOL_RECORD_H
 
 #include <memory>
 #include <string>

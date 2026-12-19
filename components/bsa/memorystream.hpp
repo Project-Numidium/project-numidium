@@ -1,12 +1,12 @@
 /*
-  OpenMW - The completely unofficial reimplementation of Morrowind
+  Project Numidium - The completely unofficial reimplementation of Morrowind
   Copyright (C) 2008-2010  Nicolay Korslund
   Email: < korslund@gmail.com >
   WWW: http://openmw.sourceforge.net/
 
-  This file (memorystream.hpp) is part of the OpenMW package.
+  This file (memorystream.hpp) is part of the Project Numidium package.
 
-  OpenMW is distributed as free software: you can redistribute it
+  Project Numidium is distributed as free software: you can redistribute it
   and/or modify it under the terms of the GNU General Public License
   version 3, as published by the Free Software Foundation.
 
@@ -23,8 +23,8 @@
 
  */
 
-#ifndef OPENMW_COMPONENTS_BSA_MEMORYSTREAM_HPP
-#define OPENMW_COMPONENTS_BSA_MEMORYSTREAM_HPP
+#ifndef NUMIDIUM_COMPONENTS_BSA_MEMORYSTREAM_HPP
+#define NUMIDIUM_COMPONENTS_BSA_MEMORYSTREAM_HPP
 
 #include <istream>
 #include <vector>

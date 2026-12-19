@@ -1,4 +1,4 @@
-# OpenMW Code Style
+# Project Numidium Code Style
 
 [[_TOC_]]
 
@@ -6,13 +6,13 @@
 
 ### Aims
 
-This guide is compiled for the developers whose goal is to contribute to the OpenMW codebase. The document provides detail on how to style and format the code for this project properly. At the same time it offers suggestions and best practice advice on particular functions and other elements that may be used in code.
+This guide is compiled for the developers whose goal is to contribute to the Project Numidium codebase. The document provides detail on how to style and format the code for this project properly. At the same time it offers suggestions and best practice advice on particular functions and other elements that may be used in code.
 
 Adhering to the rules listed in this guide and formatting the code as specified will result in a merge request going through far fewer rounds during review, provided the code itself is error-free. In addition, the `Clang_Format` job is part of the CI pipeline; no MR gets completed without it turning green.
 
 ### Checking and Fixing Formatting Issues
 
-OpenMW uses clang-format 14 to check for common style issues. The list of sources of truth is given in the table below.
+Project Numidium uses clang-format 14 to check for common style issues. The list of sources of truth is given in the table below.
 
 | File            | What it governs                                                        | Enforced by                                   |
 | --------------- | ---------------------------------------------------------------------- | --------------------------------------------- |
@@ -84,7 +84,7 @@ git clang-format-14 --diff upstream/master
 git clang-format-14 upstream/master
 ```
 
-Here `upstream` is the remote pointing to the main OpenMW repository; replace it if your remote has a different name.
+Here `upstream` is the remote pointing to the main Project Numidium repository; replace it if your remote has a different name.
 
 The full CI check can be run locally as follows:
 
@@ -103,11 +103,11 @@ Additional CI checks available are:
 - `CI/check_file_names.sh`: checks whether the file names contain only lowercase letters and digits, and fails if any don't, and
 - `CI/check_cmake_format.sh`: ensures there are no tabs in CMake files.
 
-One item all three CI checks skip is the `extern/` directory, which holds third-party libraries that OpenMW keeps its own copy of, because they were abandoned upstream, never packaged properly, or needed patching. The directory is still checked by clang-tidy, but with a relaxed configuration (`extern/.clang-tidy`) that disables two of its checks.
+One item all three CI checks skip is the `extern/` directory, which holds third-party libraries that Project Numidium keeps its own copy of, because they were abandoned upstream, never packaged properly, or needed patching. The directory is still checked by clang-tidy, but with a relaxed configuration (`extern/.clang-tidy`) that disables two of its checks.
 
 In case any of these files have to be edited, keep the existing style and do not reformat them; the code follows its original authors' style, and small diffs make it easier to pull in upstream changes later. Should any problems occur with these, report them upstream where possible (see [CONTRIBUTING.md](./CONTRIBUTING.md#code-review)).
 
-Only adopted third-party code belongs in `extern/`; do not put new OpenMW code there.
+Only adopted third-party code belongs in `extern/`; do not put new Project Numidium code there.
 
 Pushing a branch to a forked repo will also start a CI pipeline; one does not need to open an MR first. The pipeline includes the checks this section covers:
 
@@ -151,12 +151,12 @@ while (var != 0) var--;
 ## Files and Layout
 
 - File names contain only lowercase letters and digits, followed by a `.cpp`, `.hpp` or `.h` extension. This is enforced by CI.
-- Headers are protected with `#ifndef` include guards rather than `#pragma once`. New guards follow the pattern `APP[_ROOTLEVELDIRECTORY][_SUBDIRECTORY]_HEADERNAME_HPP`, built from the path of the header. Headers in `components/` use `OPENMW_COMPONENTS` as the start of the guard. Existing guards are not consistent, so they should not be used as a model.
+- Headers are protected with `#ifndef` include guards rather than `#pragma once`. New guards follow the pattern `APP[_ROOTLEVELDIRECTORY][_SUBDIRECTORY]_HEADERNAME_HPP`, built from the path of the header. Headers in `components/` use `NUMIDIUM_COMPONENTS` as the start of the guard. Existing guards are not consistent, so they should not be used as a model.
 
 ```cpp
-// apps/openmw/mwmechanics/spellcasting.hpp
-#ifndef OPENMW_MWMECHANICS_SPELLCASTING_HPP
-#define OPENMW_MWMECHANICS_SPELLCASTING_HPP
+// apps/numidium/mwmechanics/spellcasting.hpp
+#ifndef NUMIDIUM_MWMECHANICS_SPELLCASTING_HPP
+#define NUMIDIUM_MWMECHANICS_SPELLCASTING_HPP
 ...
 #endif
 
@@ -167,7 +167,7 @@ while (var != 0) var--;
 #ifndef LAUNCHER_MAINDIALOG_HPP
 
 // components/misc/strings/format.hpp
-#ifndef OPENMW_COMPONENTS_MISC_STRINGS_FORMAT_HPP
+#ifndef NUMIDIUM_COMPONENTS_MISC_STRINGS_FORMAT_HPP
 ```
 
 - Function bodies are placed in the `.cpp` file, with the exception of one-line getters and setters. Templates, as well as `constexpr` and `inline` functions, must be defined in the header, since the compiler needs the full definition wherever they are used.
@@ -212,7 +212,7 @@ namespace SomeSpace
 
 ## Naming
 
-- Namespaces use CamelCase, which is checked by clang-tidy. Namespaces in `apps/openmw` start with `MW`, those in OpenMW-CS start with `CSM` (model) or `CSV` (view), other applications use their own name as the namespace (e.g. `Launcher`, `Wizard`, `EsmTool`), and namespaces in `components/` use plain names without a prefix.
+- Namespaces use CamelCase, which is checked by clang-tidy. Namespaces in `apps/numidium` start with `MW`, those in Numidium-CS start with `CSM` (model) or `CSV` (view), other applications use their own name as the namespace (e.g. `Launcher`, `Wizard`, `EsmTool`), and namespaces in `components/` use plain names without a prefix.
 - Classes use CamelCase, while functions, local variables and parameters use camelBack, i.e. they start with a lowercase letter. The naming of local variables and parameters is checked by clang-tidy.
 - Enum types and concepts use CamelCase, which is also checked by clang-tidy.
 - New enumerations are declared as `enum class` with CamelCase enumerators, rather than as a plain `enum` with `TypePrefix_Name` enumerators. The latter remain in existing code but should not be copied. An exception is made for bit flags combined with `|` and `&`, for which a plain `enum` is acceptable, since an `enum class` would need a `static_cast` for every such operation. clang-tidy checks the name of the enum type, not its enumerators.
@@ -270,7 +270,7 @@ namespace MWMechanics
 - The remaining includes are arranged in groups separated by blank lines, usually in the following order: the standard library, external libraries (one group per library), `<components/...>`, other subsystems of the same application (one group per subsystem), and finally local headers in quotes.
 
 ```cpp
-// apps/openmw/mwworld/actionharvest.cpp
+// apps/numidium/mwworld/actionharvest.cpp
 #include "actionharvest.hpp"
 
 #include <sstream>
@@ -291,14 +291,14 @@ namespace MWMechanics
 ```
 
 - Headers from `components/` are included with angle brackets, as in `<components/...>`, rather than with quotes.
-- In `apps/openmw`, headers from other subsystems are included with a relative path, as in `"../mwbase/..."`. This allows clangd to detect unused includes (see [!3727](https://gitlab.com/OpenMW/openmw/-/merge_requests/3727)).
+- In `apps/numidium`, headers from other subsystems are included with a relative path, as in `"../mwbase/..."`. This allows clangd to detect unused includes (see [!3727](https://gitlab.com/OpenMW/openmw/-/merge_requests/3727)).
 - clang-format sorts the includes within each group but does not create the groups (`IncludeBlocks: Preserve`), so the grouping has to be done by hand.
 
 ## Namespaces and `using`
 
 - `using namespace` directives are not allowed in headers. In `.cpp` files they are rare and appear mostly in tests.
 - `using` declarations (e.g. `using std::swap;`) are kept to the narrowest possible scope, and fully qualified names are generally preferred over them. Type aliases (`using Name = Type;`) are a different construct and are used freely.
-- OpenMW's own code is not placed in the global namespace; the only exception is the file containing `main()`. Forward declarations of third-party types, such as `class QWidget;`, stay in the global namespace because that is where those types live.
+- Project Numidium's own code is not placed in the global namespace; the only exception is the file containing `main()`. Forward declarations of third-party types, such as `class QWidget;`, stay in the global namespace because that is where those types live.
 - Helpers that are used only within a single file are placed in an anonymous namespace rather than declared `static`.
 
 ```cpp
@@ -352,7 +352,7 @@ if (count < 0)
 
 ## Tests
 
-- Tests are written with GoogleTest and GoogleMock and are located in `apps/components_tests`, `apps/openmw_tests` and `apps/opencs_tests`.
+- Tests are written with GoogleTest and GoogleMock and are located in `apps/components_tests`, `apps/numidium_tests` and `apps/opencs_tests`.
 - Test suite names use CamelCase, usually start with the name of the subsystem under test and end with the suffix `Test`.
 - Test names use camelBack and start with `should`, followed by the expected behaviour. Existing tests also use the `for_x_should_y` form, which should not be copied.
 
@@ -363,4 +363,4 @@ TEST(VFSPathNormalizedTest, shouldSupportConstructorFromStringView)
 ## Other File Types
 
 - CMake files are indented with four spaces rather than tabs; CI rejects tabs in them. Shaders are also indented with four spaces, as set in `.editorconfig`.
-- The built-in Lua scripts in `files/data/scripts/omw/` are indented with four spaces, and local functions use camelBack. There is no linter configuration for Lua, so these conventions are not checked by any tool.
+- The built-in Lua scripts in `files/data/scripts/numidium/` are indented with four spaces, and local functions use camelBack. There is no linter configuration for Lua, so these conventions are not checked by any tool.

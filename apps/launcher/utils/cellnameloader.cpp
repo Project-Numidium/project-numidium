@@ -16,7 +16,7 @@ QSet<QString> CellNameLoader::getCellNames(const QStringList& contentPaths)
     // Loop through all content files
     for (const QString& contentPath : contentPaths)
     {
-        if (contentPath.endsWith(".omwscripts", Qt::CaseInsensitive))
+        if (contentPath.endsWith(".nscripts", Qt::CaseInsensitive))
             continue;
         try
         {

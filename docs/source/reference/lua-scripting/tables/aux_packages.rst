@@ -5,15 +5,15 @@
    * - Module
      - Context
      - Description
-   * - :doc:`calendar </reference/lua-scripting/openmw_aux_calendar>`
+   * - :doc:`calendar </reference/lua-scripting/numidium_aux_calendar>`
      - |bdg-ctx-non-load|
      - Game time calendar
-   * - :doc:`time </reference/lua-scripting/openmw_aux_time>`
+   * - :doc:`time </reference/lua-scripting/numidium_aux_time>`
      - |bdg-ctx-non-load|
      - Timers and game time utils
-   * - :doc:`ui </reference/lua-scripting/openmw_aux_ui>`
+   * - :doc:`ui </reference/lua-scripting/numidium_aux_ui>`
      - |bdg-ctx-menu| |bdg-ctx-player|
      - User interface utils
-   * - :doc:`util </reference/lua-scripting/openmw_aux_util>`
+   * - :doc:`util </reference/lua-scripting/numidium_aux_util>`
      - |bdg-ctx-all|
      - Miscellaneous utils

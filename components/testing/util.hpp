@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_TESTING_UTIL_H
-#define OPENMW_COMPONENTS_TESTING_UTIL_H
+#ifndef NUMIDIUM_COMPONENTS_TESTING_UTIL_H
+#define NUMIDIUM_COMPONENTS_TESTING_UTIL_H
 
 #include <chrono>
 #include <filesystem>
@@ -15,12 +15,12 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/pathutil.hpp>
 
-namespace TestingOpenMW
+namespace TestingNumidium
 {
     inline std::filesystem::path outputDir()
     {
         static const std::string run = std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-        std::filesystem::path dir = std::filesystem::temp_directory_path() / "openmw" / "tests" / run;
+        std::filesystem::path dir = std::filesystem::temp_directory_path() / "numidium" / "tests" / run;
         std::filesystem::create_directories(dir);
         return dir;
     }

@@ -6,7 +6,7 @@ import { ParseDocumentation } from './parse-documentation';
 export class DocumentationService {
   private readonly Source = resource({
     loader: async () => {
-      const docs = await import('../../../../luau-spec/dist/openmw-v2.docs.json');
+      const docs = await import('../../../../luau-spec/dist/numidium-v2.docs.json');
       return new Map<string, string>(Object.entries(docs.default));
     },
   });

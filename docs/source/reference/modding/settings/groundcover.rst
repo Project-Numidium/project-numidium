@@ -1,7 +1,7 @@
 Groundcover Settings
 ####################
 
-.. omw-setting::
+.. numidium-setting::
    :title: enabled
    :type: boolean
    :range: true, false
@@ -9,11 +9,11 @@ Groundcover Settings
    
 
    Allows the engine to use groundcover.
-   Groundcover objects are static and come from ESP files registered via "groundcover" entries in `openmw.cfg`,
+   Groundcover objects are static and come from ESP files registered via "groundcover" entries in `numidium.cfg`,
    not via "content". These objects are assumed to have no collision and cannot be interacted with,
    allowing them to be merged and animated efficiently regardless of player distance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: density
    :type: float32
    :range: 0.0 (0%) to 1.0 (100%)
@@ -23,7 +23,7 @@ Groundcover Settings
    Determines how many groundcover instances from content files are used in the game.
    Higher values increase density but may impact performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: rendering distance
    :type: float32
    :range: ≥ 0.0
@@ -33,7 +33,7 @@ Groundcover Settings
    Sets the distance (in game units) at which grass pages are rendered.
    Larger values may reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stomp mode
    :type: int
    :range: 0, 1, 2
@@ -55,13 +55,13 @@ Groundcover Settings
         - Player's height above the ground is also considered.
 
    In MGE XE, grass responds to player jumping due to changes in XY position,
-   even when levitating. OpenMW’s height-aware system avoids false triggers,
+   even when levitating. Project Numidium’s height-aware system avoids false triggers,
    but grass may snap back when the player exits it quickly.
 
    Avoid using MGE XE's intensity constants when this is set to 2;
    set :ref:`stomp intensity` to 0 or 1 in that case.
 
-.. omw-setting::
+.. numidium-setting::
    :title: stomp intensity
    :type: int
    :range: 0, 1, 2
@@ -91,7 +91,7 @@ Groundcover Settings
         - 20
         - Gentle levels — subtle and restrained.
 
-.. omw-setting::
+.. numidium-setting::
    :title: point lighting
    :type: boolean
    :range: true, false

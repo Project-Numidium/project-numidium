@@ -1,7 +1,7 @@
 Fog Settings
 ############
 
-.. omw-setting::
+.. numidium-setting::
    :title: use distant fog
    :type: boolean
    :range: true, false
@@ -59,7 +59,7 @@ Fog Settings
 
    This setting and all further settings can only be configured by editing the settings configuration file.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant land fog start
    :type: float32
    :range: full float32 range
@@ -68,7 +68,7 @@ Fog Settings
 
    This is the base fog start distance used for distant fog calculations in exterior locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant land fog end
    :type: float32
    :range: full float32 range
@@ -77,7 +77,7 @@ Fog Settings
 
    This is the base fog end distance used for distant fog calculations in exterior locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant underwater fog start
    :type: float32
    :range: full float32 range
@@ -86,7 +86,7 @@ Fog Settings
 
    This is the base fog start distance used for distant fog calculations in underwater locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant underwater fog end
    :type: float32
    :range: full float32 range
@@ -95,7 +95,7 @@ Fog Settings
 
    This is the base fog end distance used for distant fog calculations in underwater locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant interior fog start
    :type: float32
    :range: full float32 range
@@ -104,7 +104,7 @@ Fog Settings
 
    This is the base fog start distance used for distant fog calculations in interior locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant interior fog end
    :type: float32
    :range: full float32 range
@@ -113,7 +113,7 @@ Fog Settings
 
    This is the base fog end distance used for distant fog calculations in interior locations.
 
-.. omw-setting::
+.. numidium-setting::
    :title: radial fog
    :type: boolean
    :range: true, false
@@ -123,7 +123,7 @@ Fog Settings
    By default, the fog becomes thicker proportionally to your distance from the clipping plane set at the clipping distance, which causes distortion at the edges of the screen.
    This setting makes the fog use the actual eye point distance (or so called Euclidean distance) to calculate the fog, which makes the fog look less artificial, especially if you have a wide FOV.
 
-.. omw-setting::
+.. numidium-setting::
    :title: exponential fog
    :type: boolean
    :range: true, false
@@ -132,7 +132,7 @@ Fog Settings
 
    Similar to "radial fog" but uses an exponential formula for the fog.
 
-.. omw-setting::
+.. numidium-setting::
    :title: sky blending
    :type: boolean
    :range: true, false
@@ -142,7 +142,7 @@ Fog Settings
    Whether to use blending with the sky for everything that is close to the clipping plane.
    If enabled the clipping plane becomes invisible.
 
-.. omw-setting::
+.. numidium-setting::
    :title: sky blending start
    :type: float32
    :range: [0.0, 1.0)
@@ -151,7 +151,7 @@ Fog Settings
 
    The fraction of the maximum distance at which blending with the sky starts.
 
-.. omw-setting::
+.. numidium-setting::
    :title: sky rtt resolution
    :type: float32|float32
    :default: 512 256

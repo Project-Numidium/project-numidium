@@ -521,11 +521,11 @@ void CSVDoc::View::setupDebugMenu()
         [this](const std::string& profile) { this->run(profile, ""); });
 
     QAction* runDebug = debug->addMenu(mGlobalDebugProfileMenu);
-    runDebug->setText(tr("Run OpenMW"));
+    runDebug->setText(tr("Run Numidium"));
     setupShortcut("document-debug-run", runDebug);
-    runDebug->setIcon(Misc::ScalableIcon::load(":run-openmw"));
+    runDebug->setIcon(Misc::ScalableIcon::load(":run-numidium"));
 
-    QAction* stopDebug = createMenuEntry("Stop OpenMW", ":stop-openmw", debug, "document-debug-shutdown");
+    QAction* stopDebug = createMenuEntry("Stop Numidium", ":stop-numidium", debug, "document-debug-shutdown");
     connect(stopDebug, &QAction::triggered, this, &View::stop);
     mStopDebug = stopDebug;
 
@@ -543,7 +543,7 @@ void CSVDoc::View::setupHelpMenu()
     QAction* tutorial = createMenuEntry("Tutorial", ":info", help, "document-help-tutorial");
     connect(tutorial, &QAction::triggered, this, &View::tutorial);
 
-    QAction* about = createMenuEntry("About OpenMW-CS", ":info", help, "document-help-about");
+    QAction* about = createMenuEntry("About Numidium-CS", ":info", help, "document-help-about");
     connect(about, &QAction::triggered, this, &View::infoAbout);
 
     QAction* aboutQt = createMenuEntry("About Qt", ":qt", help, "document-help-qt");
@@ -934,18 +934,18 @@ void CSVDoc::View::save()
 
 void CSVDoc::View::openHelp()
 {
-    Misc::HelpViewer::openHelp("manuals/openmw-cs/index.html");
+    Misc::HelpViewer::openHelp("docs/source/manuals/numidium-cs/index.rst");
 }
 
 void CSVDoc::View::tutorial()
 {
-    Misc::HelpViewer::openHelp("manuals/openmw-cs/tour.html");
+    Misc::HelpViewer::openHelp("docs/source/manuals/numidium-cs/tour.rst");
 }
 
 void CSVDoc::View::infoAbout()
 {
-    // Get current OpenMW version
-    QString versionInfo = (Version::getOpenmwVersionDescription() +
+    // Get current Project Numidium version
+    QString versionInfo = (Version::getNumidiumVersionDescription() +
 #if defined(__x86_64__) || defined(_M_X64)
         " (64-bit)")
                               .c_str();
@@ -958,24 +958,24 @@ void CSVDoc::View::infoAbout()
 
     QString aboutText = QString(
         "<p style=\"white-space: pre-wrap;\">"
-        "<b><h2>OpenMW Construction Set</h2></b>"
+        "<b><h2>Numidium Construction Set</h2></b>"
         "%1\n\n"
         "%2\n\n"
         "%3\n\n"
         "<table>"
-        "<tr><td>%4</td><td><a href=\"https://openmw.org\">https://openmw.org</a></td></tr>"
+        "<tr><td>%4</td><td><a href=\"https://gitlab.com/house-aeternus/project-numidium\">https://gitlab.com/house-aeternus/project-numidium</a></td></tr>"
         "<tr><td>%5</td><td><a href=\"https://forum.openmw.org\">https://forum.openmw.org</a></td></tr>"
         "<tr><td>%6</td><td><a "
-        "href=\"https://gitlab.com/OpenMW/openmw/issues\">https://gitlab.com/OpenMW/openmw/issues</a></td></tr>"
+        "href=\"https://gitlab.com/house-aeternus/project-numidium/-/issues\">https://gitlab.com/house-aeternus/project-numidium/-/issues</a></td></tr>"
         "<tr><td>%7</td><td><a href=\"https://web.libera.chat/#openmw\">ircs://irc.libera.chat/#openmw</a></td></tr>"
         "</table>"
         "</p>")
                             .arg(versionInfo,
-                                tr("OpenMW-CS is a content file editor for OpenMW, a modern, free and open source game "
+                                tr("Numidium-CS is a content file editor for Numidium, a modern, free and open source game "
                                    "engine."),
-                                copyrightInfo, tr("Home Page:"), tr("Forum:"), tr("Bug Tracker:"), tr("IRC:"));
+                                copyrightInfo, tr("Home Page:"), tr("OpenMW Forum:"), tr("Bug Tracker:"), tr("OpenMW IRC:"));
 
-    QMessageBox::about(this, "About OpenMW-CS", aboutText);
+    QMessageBox::about(this, "About Numidium-CS", aboutText);
 }
 
 void CSVDoc::View::infoAboutQt()

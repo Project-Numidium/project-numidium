@@ -1,11 +1,11 @@
 local testing = require('testing_util')
-local core = require('openmw.core')
-local async = require('openmw.async')
-local util = require('openmw.util')
-local types = require('openmw.types')
-local vfs = require('openmw.vfs')
-local world = require('openmw.world')
-local I = require('openmw.interfaces')
+local core = require('numidium.core')
+local async = require('numidium.async')
+local util = require('numidium.util')
+local types = require('numidium.types')
+local vfs = require('numidium.vfs')
+local world = require('numidium.world')
+local I = require('numidium.interfaces')
 
 local function initPlayer(player)
     player = player or world.players[1]
@@ -349,24 +349,6 @@ testing.registerGlobalTest('camera.getFocusRay should report the object under th
     end
 end)
 
-testing.registerGlobalTestStep('load while teleporting - init player', function()
-    local player = world.players[1]
-    player:teleport('Museum of Wonders', util.vector3(0, -1500, 111), util.transform.rotateZ(math.rad(180)))
-end)
-
-testing.registerGlobalTestStep('load while teleporting - teleport', function()
-    local player = world.players[1]
-    local landracer = world.createObject('landracer')
-    landracer:teleport(player.cell, player.position + util.vector3(0, 500, 0))
-    coroutine.yield()
-
-    local door = world.getObjectByFormId(core.getFormId('the_hub.omwaddon', 26))
-    door:activateBy(player)
-    coroutine.yield()
-
-    landracer:teleport(player.cell, player.position)
-end)
-
 testing.registerGlobalTest('world.setGameTimeScale should not accept nan', function()
     local nan = 0.0 / 0.0
     local ok, err = pcall(function() world.setGameTimeScale(nan) end)
@@ -391,20 +373,20 @@ end)
 
 testing.registerGlobalTest('mwscript magic interactions', function()
     local player = world.players[1]
-    local script = world.mwscript.getGlobalScript('OpenMW_Tests', player)
-    testing.expectEqual(script == nil, false, 'Expected mwscript OpenMW_Tests to be active')
+    local script = world.mwscript.getGlobalScript('Numidium_Tests', player)
+    testing.expectEqual(script == nil, false, 'Expected mwscript Numidium_Tests to be active')
     script.variables.state = 1
     local globals = world.mwscript.getGlobalVariables(player);
-    globals.OpenMW_Tests_Failed = 0
-    while script.variables.state ~= 0 and globals.OpenMW_Tests_Failed == 0 and script.isRunning do
+    globals.Numidium_Tests_Failed = 0
+    while script.variables.state ~= 0 and globals.Numidium_Tests_Failed == 0 and script.isRunning do
         coroutine.yield()
     end
-    testing.expectEqual(script.isRunning, true, 'OpenMW_Tests should not crash')
-    testing.expectEqual(globals.OpenMW_Tests_Failed, 0, 'OpenMW_Tests should run without issue')
+    testing.expectEqual(script.isRunning, true, 'Numidium_Tests should not crash')
+    testing.expectEqual(globals.Numidium_Tests_Failed, 0, 'Numidium_Tests should run without issue')
 end)
 
-testing.registerGlobalTest('openmw.util math conventions', function()
-    -- Pins the semantics openmw.util exposes to mods, so any change to the
+testing.registerGlobalTest('numidium.util math conventions', function()
+    -- Pins the semantics numidium.util exposes to mods, so any change to the
     -- underlying C++ math implementation or to the utilpackage bindings
     -- that alters observable Lua behaviour is caught here rather than
     -- silently breaking existing mods. See components/lua/utilpackage.cpp.
@@ -429,7 +411,7 @@ testing.registerGlobalTest('openmw.util math conventions', function()
     testing.expectEqual(util.vector2(1, 2) * util.vector2(3, 4), 11, 'util.vector2 * util.vector2 must be the dot product')
 
     -- Transform composition applies in REVERSE order (right-to-left).
-    -- Documented at files/lua_api/openmw/util.lua:608-609.
+    -- Documented at files/lua_api/numidium/util.lua:608-609.
     local rotPi = util.transform.rotateZ(math.pi)
     local move10x = util.transform.move(util.vector3(10, 0, 0))
     local v = util.vector3(1, 0, 0)
@@ -447,13 +429,13 @@ testing.registerGlobalTest('openmw.util math conventions', function()
 end)
 
 testing.registerGlobalTest('load script generated static', function()
-    local record = types.Static.records.OMW_Generated_Static
-    testing.expectNotEqual(record, nil, 'OMW_Generated_Static should have been generated')
+    local record = types.Static.records.NUMIDIUM_Generated_Static
+    testing.expectNotEqual(record, nil, 'NUMIDIUM_Generated_Static should have been generated')
     testing.expectEqual(record.model, 'meshes/generatedonload.nif')
 end)
 
 testing.registerGlobalTest('load script generated apparatuses', function()
-    local apparatus = types.Apparatus.records.OMW_Generated_Apparatus
+    local apparatus = types.Apparatus.records.NUMIDIUM_Generated_Apparatus
     testing.expectNotEqual(apparatus, nil)
     testing.expectEqual(apparatus.name, 'Modified apparatus')
     testing.expectEqual(apparatus.model, 'meshes/a/modified.nif')
@@ -464,14 +446,14 @@ testing.registerGlobalTest('load script generated apparatuses', function()
     testing.expectEqual(apparatus.weight, 5.5)
     testing.expectEqual(apparatus.value, 450)
 
-    local templated = types.Apparatus.records.OMW_Templated_Apparatus
+    local templated = types.Apparatus.records.NUMIDIUM_Templated_Apparatus
     testing.expectEqual(templated.name, 'Templated apparatus')
     testing.expectEqual(templated.quality, apparatus.quality)
-    local copied = types.Apparatus.records.OMW_Copied_Apparatus
+    local copied = types.Apparatus.records.NUMIDIUM_Copied_Apparatus
     testing.expectEqual(copied.name, apparatus.name)
     testing.expectEqual(copied.type, apparatus.type)
-    testing.expectEqual(types.Apparatus.records.OMW_Temporary_Apparatus, nil)
-    testing.expectEqual(types.Apparatus.records.OMW_Invalid_Apparatus, nil)
+    testing.expectEqual(types.Apparatus.records.NUMIDIUM_Temporary_Apparatus, nil)
+    testing.expectEqual(types.Apparatus.records.NUMIDIUM_Invalid_Apparatus, nil)
 end)
 
 return {

@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_NPCATTRIBUTES_H
-#define OPENMW_ESM_NPCATTRIBUTES_H
+#ifndef NUMIDIUM_ESM_NPCATTRIBUTES_H
+#define NUMIDIUM_ESM_NPCATTRIBUTES_H
 
 #include "loadclas.hpp"
 #include "loadrace.hpp"

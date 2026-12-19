@@ -5,11 +5,11 @@ set -xeo pipefail
 BUILD_DIR_SUFFIX=""
 USE_CCACHE=""
 GENERATOR=""
-OPENMW_BUILD_BULLET=""
-OPENMW_BUILD_OSG=""
-OPENMW_BUILD_MYGUI=""
-OPENMW_BUILD_RECASTNAVIGATION=""
-OPENMW_USE_SYSTEM_GLM=""
+NUMIDIUM_BUILD_BULLET=""
+NUMIDIUM_BUILD_OSG=""
+NUMIDIUM_BUILD_MYGUI=""
+NUMIDIUM_BUILD_RECASTNAVIGATION=""
+NUMIDIUM_USE_SYSTEM_GLM=""
 
 usage() {
     cat <<EOF
@@ -72,11 +72,11 @@ while getopts ':CB:G:h-:' opt; do
         C)  USE_CCACHE=true ;;
         B)  BUILD_DIR_SUFFIX=$OPTARG ;;
         G)  GENERATOR=$OPTARG ;;
-        build-bullet)           OPENMW_BUILD_BULLET=true ;;
-        build-osg)              OPENMW_BUILD_OSG=true ;;
-        build-mygui)            OPENMW_BUILD_MYGUI=true ;;
-        build-recastnavigation) OPENMW_BUILD_RECASTNAVIGATION=true ;;
-        system-glm) OPENMW_USE_SYSTEM_GLM=true ;;
+        build-bullet)           NUMIDIUM_BUILD_BULLET=true ;;
+        build-osg)              NUMIDIUM_BUILD_OSG=true ;;
+        build-mygui)            NUMIDIUM_BUILD_MYGUI=true ;;
+        build-recastnavigation) NUMIDIUM_BUILD_RECASTNAVIGATION=true ;;
+        system-glm) NUMIDIUM_USE_SYSTEM_GLM=true ;;
         h)  usage; exit 0 ;;
         :)  exit_with_error "-$OPTARG requires an argument" ;;   # silent-mode missing arg
         \?) exit_with_error "Unknown option: -$OPTARG" ;;
@@ -89,7 +89,7 @@ declare -a CMAKE_CONF_OPTS=(
     -DCMAKE_C_COMPILER="${CC:-/usr/bin/cc}"
     -DCMAKE_CXX_COMPILER="${CXX:-/usr/bin/c++}"
     -DCMAKE_INSTALL_PREFIX=install
-    -DOPENMW_CXX_FLAGS="${OPENMW_CXX_FLAGS}"  # flags specific to OpenMW project
+    -DNUMIDIUM_CXX_FLAGS="${NUMIDIUM_CXX_FLAGS}"  # flags specific to Numidium project
 )
 
 if [[ "${CMAKE_EXE_LINKER_FLAGS}" ]]; then
@@ -98,13 +98,13 @@ if [[ "${CMAKE_EXE_LINKER_FLAGS}" ]]; then
     )
 fi
 
-if [[ $OPENMW_LOCAL_INSTALL ]]; then
+if [[ $NUMIDIUM_LOCAL_INSTALL ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_LOCAL_INSTALL=ON
+        -DNUMIDIUM_LOCAL_INSTALL=ON
     )
 fi
 
-if [[ $CI_OPENMW_USE_VCPKG ]]; then
+if [[ $CI_NUMIDIUM_USE_VCPKG ]]; then
     . ./CI/linux/deps_versions.sh
 
     VCPKG_TARGET_TRIPLET="x64-linux-dynamic"
@@ -115,11 +115,11 @@ if [[ $CI_OPENMW_USE_VCPKG ]]; then
 
     CMAKE_CONF_OPTS+=(
         -D CMAKE_PREFIX_PATH="$DEPENDENCIES_INSTALLED_PATH;$QT_PATH"
-        -DOPENMW_USE_SYSTEM_RECASTNAVIGATION=OFF
-        -DOPENMW_USE_SYSTEM_SQLITE3=OFF
-        -DOPENMW_USE_SYSTEM_YAML_CPP=OFF
+        -DNUMIDIUM_USE_SYSTEM_RECASTNAVIGATION=OFF
+        -DNUMIDIUM_USE_SYSTEM_SQLITE3=OFF
+        -DNUMIDIUM_USE_SYSTEM_YAML_CPP=OFF
         -DDEPLOY_QT_TRANSLATIONS=ON
-        -DOPENMW_DEPLOY_RUNTIME_DEPENDENCIES=ON
+        -DNUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES=ON
         -DVCPKG_HOST_TRIPLET="$VCPKG_TARGET_TRIPLET"
         -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
         -DCMAKE_TOOLCHAIN_FILE="$DEPENDENCIES_ROOT_PATH/scripts/buildsystems/vcpkg.cmake"
@@ -129,37 +129,37 @@ else
     CMAKE_CONF_OPTS+=(
         -DBUILD_SHARED_LIBS="${BUILD_SHARED_LIBS:-OFF}"
         -DUSE_SYSTEM_TINYXML=ON
-        -DOPENMW_USE_SYSTEM_RECASTNAVIGATION=ON
+        -DNUMIDIUM_USE_SYSTEM_RECASTNAVIGATION=ON
     )
 fi
 
-if [[ $OPENMW_BUILD_RECASTNAVIGATION ]]; then
+if [[ $NUMIDIUM_BUILD_RECASTNAVIGATION ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_USE_SYSTEM_RECASTNAVIGATION=OFF
+        -DNUMIDIUM_USE_SYSTEM_RECASTNAVIGATION=OFF
     )
 fi
 
-if [[ $OPENMW_BUILD_MYGUI ]]; then
+if [[ $NUMIDIUM_BUILD_MYGUI ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_USE_SYSTEM_MYGUI=OFF
+        -DNUMIDIUM_USE_SYSTEM_MYGUI=OFF
     )
 fi
 
-if [[ $OPENMW_BUILD_OSG ]]; then
+if [[ $NUMIDIUM_BUILD_OSG ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_USE_SYSTEM_OSG=OFF
+        -DNUMIDIUM_USE_SYSTEM_OSG=OFF
     )
 fi
 
-if [[ $OPENMW_BUILD_BULLET ]]; then
+if [[ $NUMIDIUM_BUILD_BULLET ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_USE_SYSTEM_BULLET=OFF
+        -DNUMIDIUM_USE_SYSTEM_BULLET=OFF
     )
 fi
 
-if [[ $OPENMW_USE_SYSTEM_GLM ]]; then
+if [[ $NUMIDIUM_USE_SYSTEM_GLM ]]; then
     CMAKE_CONF_OPTS+=(
-        -DOPENMW_USE_SYSTEM_GLM=ON
+        -DNUMIDIUM_USE_SYSTEM_GLM=ON
     )
 fi
 
@@ -174,7 +174,7 @@ if [[ $CI_CLANG_TIDY ]]; then
     CMAKE_CONF_OPTS+=(
         -DCMAKE_CXX_CLANG_TIDY=${CMAKE_CXX_CLANG_TIDY}
         -DBUILD_COMPONENTS_TESTS=ON
-        -DBUILD_OPENMW_TESTS=ON
+        -DBUILD_NUMIDIUM_TESTS=ON
         -DBUILD_OPENCS_TESTS=ON
         -DBUILD_BENCHMARKS=ON
     )
@@ -230,7 +230,7 @@ if [[ "${BUILD_TESTS_ONLY}" ]]; then
 
     ${ANALYZE} cmake \
         "${CMAKE_CONF_OPTS[@]}" \
-        -DBUILD_OPENMW=OFF \
+        -DBUILD_NUMIDIUM=OFF \
         -DBUILD_BSATOOL=OFF \
         -DBUILD_ESMTOOL=OFF \
         -DBUILD_LAUNCHER=OFF \
@@ -242,14 +242,14 @@ if [[ "${BUILD_TESTS_ONLY}" ]]; then
         -DBUILD_BULLETOBJECTTOOL=OFF \
         -DBUILD_NIFTEST=OFF \
         -DBUILD_COMPONENTS_TESTS=ON \
-        -DBUILD_OPENMW_TESTS=ON \
+        -DBUILD_NUMIDIUM_TESTS=ON \
         -DBUILD_OPENCS_TESTS=ON \
         -DBUILD_BENCHMARKS=ON \
         ..
-elif [[ "${BUILD_OPENMW_ONLY}" ]]; then
+elif [[ "${BUILD_NUMIDIUM_ONLY}" ]]; then
     ${ANALYZE} cmake \
         "${CMAKE_CONF_OPTS[@]}" \
-        -DBUILD_OPENMW=ON \
+        -DBUILD_NUMIDIUM=ON \
         -DBUILD_BSATOOL=OFF \
         -DBUILD_ESMTOOL=OFF \
         -DBUILD_LAUNCHER=OFF \

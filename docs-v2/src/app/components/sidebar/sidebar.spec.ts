@@ -64,7 +64,7 @@ describe('Sidebar', () => {
   });
 
   it('links to every declaration exactly once', async () => {
-    const { default: spec } = await import('../../../../../luau-spec/dist/openmw-v2.json');
+    const { default: spec } = await import('../../../../../luau-spec/dist/numidium-v2.json');
     const sidebar: HTMLElement = fixture.nativeElement;
     const links = sidebar.querySelectorAll('a[href^="/reference/"]');
     expect(Array.from(links, link => link.getAttribute('href')!.split('/').pop()).sort())

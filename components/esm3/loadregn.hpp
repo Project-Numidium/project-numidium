@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_REGN_H
-#define OPENMW_ESM_REGN_H
+#ifndef NUMIDIUM_ESM_REGN_H
+#define NUMIDIUM_ESM_REGN_H
 
 #include <array>
 #include <map>

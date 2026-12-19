@@ -16,7 +16,7 @@ namespace LuaUtil
 {
     namespace
     {
-        constexpr char sectionMetatable[] = "OpenMW.StorageSection";
+        constexpr char sectionMetatable[] = "Numidium.StorageSection";
 
         void requireTable(lua_State* lua, int index)
         {

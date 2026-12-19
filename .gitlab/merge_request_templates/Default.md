@@ -17,7 +17,7 @@ If your contribution contains visual changes, provide screenshots, before/after 
 Raise as a draft if incomplete.
 -->
 
-- [ ] I have read the [CONTRIBUTING guidelines](https://gitlab.com/OpenMW/openmw/-/blob/master/CONTRIBUTING.md)
+- [ ] I have read the [CONTRIBUTING guidelines](https://gitlab.com/house-aeternus/project-numidium/-/blob/main/CONTRIBUTING.md)
 - [ ] My code runs locally
 - [ ] My code passes CI on my fork
 

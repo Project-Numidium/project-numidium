@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_SETTINGS_CATEGORIES_SOUND_H
-#define OPENMW_COMPONENTS_SETTINGS_CATEGORIES_SOUND_H
+#ifndef NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_SOUND_H
+#define NUMIDIUM_COMPONENTS_SETTINGS_CATEGORIES_SOUND_H
 
 #include <components/settings/hrtfmode.hpp>
 #include <components/settings/sanitizerimpl.hpp>

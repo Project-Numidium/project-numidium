@@ -1,13 +1,13 @@
 local testing = require('testing_util')
-local self = require('openmw.self')
-local util = require('openmw.util')
-local core = require('openmw.core')
-local input = require('openmw.input')
-local types = require('openmw.types')
-local nearby = require('openmw.nearby')
-local camera = require('openmw.camera')
+local self = require('numidium.self')
+local util = require('numidium.util')
+local core = require('numidium.core')
+local input = require('numidium.input')
+local types = require('numidium.types')
+local nearby = require('numidium.nearby')
+local camera = require('numidium.camera')
 local matchers = require('matchers')
-local ui = require('openmw.ui')
+local ui = require('numidium.ui')
 
 testing.registerLocalTest('PLAYER layouts use MENU cursors', function()
     local previousMode = ui.getCursorMode()
@@ -31,7 +31,7 @@ testing.registerLocalTest('PLAYER layouts use MENU cursors', function()
 
     local playerCursor = ui.cursor {
         name = 'hresize',
-        path = 'textures/omw_mouse_emulation_cursor.dds',
+        path = 'textures/numidium_mouse_emulation_cursor.dds',
         size = util.vector2(32, 32),
         hotspot = util.vector2(1, 1),
     }

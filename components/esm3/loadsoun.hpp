@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_SOUN_H
-#define OPENMW_ESM_SOUN_H
+#ifndef NUMIDIUM_ESM_SOUN_H
+#define NUMIDIUM_ESM_SOUN_H
 
 #include <string>
 

@@ -156,7 +156,7 @@ namespace Resource
             }
         }
 
-        // mTextKeys is a nif-thing, used by OpenMW's animation system
+        // mTextKeys is a nif-thing, used by Numidium's animation system
         // Format is likely "AnimationName: [Keyword_optional] [Start OR Stop]"
         // AnimationNames are keywords like idle2, idle3... AiPackages and various mechanics control which
         // animations are played Keywords can be stuff like Loop, Equip, Unequip, Block, InventoryHandtoHand,

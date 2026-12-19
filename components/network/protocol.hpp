@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_PROTOCOL_H
-#define OPENMW_NETWORK_PROTOCOL_H
+#ifndef NUMIDIUM_NETWORK_PROTOCOL_H
+#define NUMIDIUM_NETWORK_PROTOCOL_H
 
 #include <algorithm>
 #include <array>

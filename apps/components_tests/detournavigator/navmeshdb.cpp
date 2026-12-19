@@ -222,7 +222,7 @@ namespace
 
     struct DetourNavigatorNavMeshDbFileTest : Test
     {
-        const std::string mPath = Files::pathToUnicodeString(TestingOpenMW::currentTestDirPath() / "navmesh.db");
+        const std::string mPath = Files::pathToUnicodeString(TestingNumidium::currentTestDirPath() / "navmesh.db");
         const ESM::RefId mWorldspace = ESM::RefId::stringRefId("sys::default");
         const TilePosition mTilePosition{ 3, 4 };
         const std::vector<std::byte> mInput{ std::byte{ 1 }, std::byte{ 2 } };

@@ -8,7 +8,7 @@
 namespace
 {
     using namespace testing;
-    using namespace TestingOpenMW;
+    using namespace TestingNumidium;
 
     TEST(LuaInputActionsTest, MultiTree)
     {

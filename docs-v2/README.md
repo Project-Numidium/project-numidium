@@ -1,6 +1,6 @@
-# OpenMW-N Docs
+# Project Numidium Docs
 
-Angular documentation for OpenMW-N and the new Luau API spec.
+Angular documentation for Project Numidium and the new Luau API spec.
 
 ## Generating the Luau Spec JSON for Use in the Docs
 

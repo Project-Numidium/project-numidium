@@ -11,41 +11,55 @@ Wizard::ConclusionPage::ConclusionPage(QWidget* parent)
 
     setupUi(this);
     setPixmap(QWizard::WatermarkPixmap, QPixmap(QStringLiteral(":/images/intropage-background.png")));
+    connect(mWizard, &MainWizard::importFinished, this, &ConclusionPage::showResult);
 }
 
 void Wizard::ConclusionPage::initializePage()
 {
     const bool retailDisc = field(QStringLiteral("installation.retailDisc")).toBool();
 
-    if (!mWizard->mError)
+    if (!mWizard->mError && (retailDisc || field(QStringLiteral("installation.import-settings")).toBool()))
     {
-        if (retailDisc || field(QStringLiteral("installation.import-settings")).toBool())
-        {
-            mWizard->runSettingsImporter();
-        }
+        // The importer writes numidium.cfg. Finish must wait for the wizard to read it back.
+        mImporting = true;
+        textLabel->setText(tr("Importing settings from Morrowind.ini..."));
+        mWizard->runSettingsImporter();
+        return;
     }
 
-    if (!mWizard->mError)
+    showResult(!mWizard->mError);
+}
+
+bool Wizard::ConclusionPage::isComplete() const
+{
+    return !mImporting;
+}
+
+void Wizard::ConclusionPage::showResult(bool success)
+{
+    mImporting = false;
+    emit completeChanged();
+    if (success)
     {
-        if (retailDisc)
+        if (field(QStringLiteral("installation.retailDisc")).toBool())
         {
             textLabel->setText(
-                tr("<html><head/><body><p>The OpenMW Wizard successfully installed Morrowind on your "
+                tr("<html><head/><body><p>The Project Numidium Wizard successfully installed Morrowind on your "
                    "computer.</p></body></html>"));
         }
         else
         {
             textLabel->setText(
-                tr("<html><head/><body><p>The OpenMW Wizard successfully modified your existing Morrowind "
+                tr("<html><head/><body><p>The Project Numidium Wizard successfully modified your existing Morrowind "
                    "installation.</body></html>"));
         }
     }
     else
     {
         textLabel->setText(
-            tr("<html><head/><body><p>The OpenMW Wizard failed to install Morrowind on your computer.</p>"
+            tr("<html><head/><body><p>The Project Numidium Wizard failed to install Morrowind on your computer.</p>"
                "<p>Please report any bugs you might have encountered to our "
-               "<a href=\"https://gitlab.com/OpenMW/openmw/issues\">bug tracker</a>.<br/>Make sure to include the "
+               "<a href=\"https://gitlab.com/house-aeternus/project-numidium/-/issues\">bug tracker</a>.<br/>Make sure to include the "
                "installation log.</p><br/></body></html>"));
     }
 }

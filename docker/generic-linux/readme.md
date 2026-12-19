@@ -3,7 +3,7 @@
 * wait
 * terminal seems to get stuck at `Attaching to generic-linux-build-container-1`, but Docker Desktop says the container is alive.
 * VS Code dev containers extension is able to connect.
-* Make `/build/openmw` the active directory.
+* Make `/build/numidium` the active directory.
 * `CI/linux/before_install_for_vcpkg.sh`
 * `CI/before_script.linux.sh -B -generic -C`
 * `cd build-generic`
@@ -14,7 +14,7 @@
 ### Bonus
 
 * Use `-B literally-any-suffix-you-want` to make more build directories
-* `export DEPENDENCIES_ROOT_PATH=some/dir/here` to use different dependencies, e.g. a local build from openmw-deps-build
+* `export DEPENDENCIES_ROOT_PATH=some/dir/here` to use different dependencies, e.g. a local build from numidium-deps-build
 * Debug symbols for dependencies are available via https://openmw-sym.rgw.ctrl-c.liu.se.
   `export DEBUGINFOD_URLS="https://openmw-sym.rgw.ctrl-c.liu.se $DEBUGINFOD_URLS"` to use them.
 * You don't *have* to do any of this in a container:

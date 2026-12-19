@@ -81,7 +81,7 @@ namespace Bsa
         std::filesystem::path makeOutputPath()
         {
             const auto testInfo = UnitTest::GetInstance()->current_test_info();
-            return TestingOpenMW::outputFilePath(
+            return TestingNumidium::outputFilePath(
                 std::format("{}.{}.bsa", testInfo->test_suite_name(), testInfo->name()));
         }
 

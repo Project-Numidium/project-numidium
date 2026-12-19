@@ -1,4 +1,4 @@
-// Resource ObjectCache for OpenMW, forked from osgDB ObjectCache by Robert Osfield, see copyright notice below.
+// Resource ObjectCache for Numidium, forked from osgDB ObjectCache by Robert Osfield, see copyright notice below.
 // Changes:
 // - removeExpiredObjectsInCache no longer keeps a lock while the unref happens.
 // - template allows customized KeyType.
@@ -17,8 +17,8 @@
  * OpenSceneGraph Public License for more details.
  */
 
-#ifndef OPENMW_COMPONENTS_RESOURCE_OBJECTCACHE
-#define OPENMW_COMPONENTS_RESOURCE_OBJECTCACHE
+#ifndef NUMIDIUM_COMPONENTS_RESOURCE_OBJECTCACHE
+#define NUMIDIUM_COMPONENTS_RESOURCE_OBJECTCACHE
 
 #include "cachestats.hpp"
 

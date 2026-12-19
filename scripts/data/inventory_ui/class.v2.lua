@@ -1,5 +1,5 @@
-local Services = OpenMW.Services
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
+local Services = Numidium.Services
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
 local dialogue = Dialogue.new()
 dialogue:Mount()
 
@@ -28,7 +28,7 @@ local function CheckTooltip(window, entry)
 
     -- Exercise a half-pixel center away from the viewport edges.
     local size = root.Size
-    root.Size = OpenMW.UI.LayoutVector.new(0, 335, 0, 100)
+    root.Size = Numidium.UI.LayoutVector.new(0, 335, 0, 100)
     tooltip:Move(400, 300)
     assert(root.AbsolutePosition.X == 233 and root.AbsolutePosition.Y == 324)
     tooltip:Move(799, 599)

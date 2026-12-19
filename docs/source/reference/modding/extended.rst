@@ -1,7 +1,7 @@
 Extended modding feature overview
 #################################
 
-OpenMW supports some extended modding features out of the box.
+Project Numidium supports some extended modding features out of the box.
 These features can conflict with mods, and such situations should be handled as any other mod conflict by patching the mods themselves.
 The engine itself does not provide any kind of blacklisting of incompatible mods.
 
@@ -9,10 +9,10 @@ The engine itself does not provide any kind of blacklisting of incompatible mods
 Native herbalism support
 ------------------------
 
-In OpenMW it is possible to add one or more NiSwitchNodes with a ``HerbalismSwitch`` name.
+In Project Numidium it is possible to add one or more NiSwitchNodes with a ``HerbalismSwitch`` name.
 Every switch node should have at least two child nodes (the first one represents the unharvested container, the second one - the harvested container).
 If an organic container's mesh has such nodes, it is considered to be a plant. During activation, a window with the plant's content is not shown,
-OpenMW transfers the contents directly into the player's inventory, triggers a theft crime event if the plant is owned and toggles the harvested model state.
+Project Numidium transfers the contents directly into the player's inventory, triggers a theft crime event if the plant is owned and toggles the harvested model state.
 
 It is also possible to use scripts with ``OnActivate`` command for such containers. For example, when player needs a tool to harvest a plant (e.g. a pickaxe for ore).
 
@@ -68,7 +68,7 @@ Advantages of described approach over old animated containers mods:
 
 2. Part of the opening animation can be played in the background, so we do not waste the player's time
 
-An example of a mod which uses this feature is `OpenMW Containers Animated`_.
+An example of a mod which uses this feature is `Numidium Containers Animated`_.
 
 
 Day/night state support
@@ -89,10 +89,10 @@ The behavior of such a model:
 
 4. During the night in interiors, it is in the "normal" mode.
 
-The actual state toggling time depends on the sunrise/sunset time settings in `openmw.cfg`:
+The actual state toggling time depends on the sunrise/sunset time settings in `numidium.cfg`:
 
-.. code-block:: openmwcfg
-    :caption: openmw.cfg
+.. code-block:: numidiumcfg
+    :caption: numidium.cfg
 
     fallback=Weather_Sunrise_Time,6
     fallback=Weather_Sunset_Time,18
@@ -103,8 +103,8 @@ These settings lead to the "night" starting at 20:00 and ending at 6:00.
 
 The engine checks if the weather is bright enough to support the "interior day" mode using the Glare_View setting. If it is >= 0.5, the engine considers the weather bright.
 
-.. code-block:: openmwcfg
-    :caption: openmw.cfg
+.. code-block:: numidiumcfg
+    :caption: numidium.cfg
 
     fallback=Weather_Clear_Glare_View,1
     fallback=Weather_Foggy_Glare_View,0.25
@@ -128,7 +128,7 @@ Per-group animation files support
 ---------------------------------
 
 In the original engine it is possible to add a custom animation file to NPC to override some animations (usually idle ones).
-In OpenMW it is possible to override animations via the same file for all actors which use a given basic animation file.
+In Project Numidium it is possible to override animations via the same file for all actors which use a given basic animation file.
 
 If you want to override animations for all biped actors (which use the xbase_anim.nif skeleton), you can put your animations in the
 ``Animations/xbase_anim`` folder in your ``Data Files``. You can also have them in a data folder with a higher priority.
@@ -152,7 +152,7 @@ An example of a mod which uses this feature is `Almalexia's Cast for Beasts`_.
 Weapon sheathing support
 ------------------------
 
-In OpenMW it is possible to display equipped, but not currently wielded weapons on the actor's model, including quivers and scabbards.
+In Project Numidium it is possible to display equipped, but not currently wielded weapons on the actor's model, including quivers and scabbards.
 
 This feature conflicts with old mods which use scripted scabbards, arrows with particles or decorative quivers (attached to the left pauldron, for example).
 
@@ -238,15 +238,15 @@ It is possible to inject custom bones into actor skeletons:
     [Game]
     use additional anim sources = true
 
-If this setting is enabled, OpenMW will seek for modified skeletons in the ``Animations/[skeleton name]`` folder in your ``Data Files``.
+If this setting is enabled, Project Numidium will seek for modified skeletons in the ``Animations/[skeleton name]`` folder in your ``Data Files``.
 For example, the biped creature skeleton folder is ``Animations/xbase_anim``, the female NPCs skeleton folder is ``Animations/xbase_anim_female``,
 the beast race skeleton folder is ``Animations/xbase_anim_kna``.
 Note that these are the third person view skeletons, and the first person view skeleton will have a different name.
 
-OpenMW scans every NIF file in such a folder for nodes which have "BONE" NiStringExtraData.
+Project Numidium scans every NIF file in such a folder for nodes which have "BONE" NiStringExtraData.
 It is recommended to give such nodes names that start with "Bip01 " so that the mesh optimizer doesn't try to optimize them out.
-Then OpenMW copies all found nodes to related skeleton. To determine the bone to which the new node should be attached,
-OpenMW checks the name of the parent node of the new node in the original NIF file.
+Then Project Numidium copies all found nodes to related skeleton. To determine the bone to which the new node should be attached,
+Project Numidium checks the name of the parent node of the new node in the original NIF file.
 For example, to attach a custom weapon bone, you'll need to follow this NIF record hierarchy:
 
 ::
@@ -256,7 +256,7 @@ For example, to attach a custom weapon bone, you'll need to follow this NIF reco
             NiNode "Weapon Bone Left"
                 NiStringExtraData "BONE"
 
-OpenMW will detect ``Weapon Bone Left`` node and attach it to ``Bip01 L Hand`` bone of the target skeleton.
+Project Numidium will detect ``Weapon Bone Left`` node and attach it to ``Bip01 L Hand`` bone of the target skeleton.
 
 An example of a mod which uses this feature is `Weapon Sheathing`_.
 
@@ -300,7 +300,7 @@ This is the full table of supported animation groups:
 
 Note that bows can be attached to the "Weapon Bone Left" bone if it is present in shooter's skeleton, and if it is not, "Weapon Bone" is used as a fallback.
 
-Also it is possible to add a "Bip01 Arrow" bone to actor skeletons. In this case OpenMW attaches arrows to this bone instead of ArrowBone in the bow mesh.
+Also it is possible to add a "Bip01 Arrow" bone to actor skeletons. In this case Project Numidium attaches arrows to this bone instead of ArrowBone in the bow mesh.
 Such approach allows to implement better shooting animations (for example, beast races have tail, so quivers should be attached under different angle and
 default arrow fetching animation does not look good).
 
@@ -345,14 +345,14 @@ General advices to create assets for this feature:
 
 1. Alpha properties from Nif files are not used, a unified alpha settings are used (alpha testing, "greater of equal" function, 128/255 threshold).
 
-2. Use a single NiTriShape in groundocver mesh, or at least use same properties (texture, alpha, material, etc), so OpenMW can merge them on the fly. Otherwise animations may not work properly.
+2. Use a single NiTriShape in groundocver mesh, or at least use same properties (texture, alpha, material, etc), so Project Numidium can merge them on the fly. Otherwise animations may not work properly.
 
 3. Smooth fading does not work for meshes, which have textures without alpha (e.g. rock).
 
-Groundcover mods can be registered in the openmw.cfg via "groundcover" entries instead of "content" ones:
+Groundcover mods can be registered in the numidium.cfg via "groundcover" entries instead of "content" ones:
 
-.. code-block:: openmwcfg
-    :caption: openmw.cfg
+.. code-block:: numidiumcfg
+    :caption: numidium.cfg
 
     groundcover=my_grass_mod.esp
 
@@ -368,15 +368,15 @@ Also groundcover detection should be enabled via settings.cfg:
 Lua scripting
 -------------
 
-OpenMW supports Lua scripts. See :ref:`Lua scripting documentation <Lua scripting>`.
-It is not compatible with MWSE. A mod with Lua scripts will work only if it was developed specifically for OpenMW.
+Project Numidium supports Lua scripts. See :ref:`Lua scripting documentation <Lua scripting>`.
+It is not compatible with MWSE. A mod with Lua scripts will work only if it was developed specifically for Numidium.
 
-Installation of a Lua mod is the same as of any other mod: add ``data=`` and ``content=`` entries to ``openmw.cfg``.
-Files with suffix ``.omwscripts`` are special type of content files and should also be enabled using ``content=`` entries.
+Installation of a Lua mod is the same as of any other mod: add ``data=`` and ``content=`` entries to ``numidium.cfg``.
+Files with suffix ``.nscripts`` are special type of content files and should also be enabled using ``content=`` entries.
 Note that for some mods load order can be important.
 
 .. _`Graphic Herbalism`: https://www.nexusmods.com/morrowind/mods/46599
-.. _`OpenMW Containers Animated`: https://www.nexusmods.com/morrowind/mods/46232
+.. _`Numidium Containers Animated`: https://www.nexusmods.com/morrowind/mods/46232
 .. _`Glow in the Dahrk`: https://www.nexusmods.com/morrowind/mods/45886
 .. _`Almalexia's Cast for Beasts`: https://www.nexusmods.com/morrowind/mods/45853
 .. _`Weapon sheathing`: https://www.nexusmods.com/morrowind/mods/46069

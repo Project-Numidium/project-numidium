@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_PROBE_H
-#define OPENMW_ESM_PROBE_H
+#ifndef NUMIDIUM_ESM_PROBE_H
+#define NUMIDIUM_ESM_PROBE_H
 
 #include <string>
 

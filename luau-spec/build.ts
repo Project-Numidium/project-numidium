@@ -4,13 +4,12 @@ import { basename, sep } from 'node:path';
 
 process.chdir(import.meta.dirname);
 
-// Probably not the best idea, but since I was developing locally and it was here
-// this is where I'll hardcode it for now. README.md explains how to override it.
-const localSpecExporterPath = '../MSVC2026_64/RelWithDebInfo/luau-spec-export.exe';
+// Default output of the Windows preset. LUAU_SPEC_EXPORTER overrides it.
+const localSpecExporterPath = '../build/msvc2026-x64/RelWithDebInfo/luau-spec-export.exe';
 
-const output = 'dist/openmw-v2.d.luau';
-const jsonOutput = 'dist/openmw-v2.json';
-const docsOutput = 'dist/openmw-v2.docs.json';
+const output = 'dist/numidium-v2.d.luau';
+const jsonOutput = 'dist/numidium-v2.json';
+const docsOutput = 'dist/numidium-v2.docs.json';
 const suffix = '.d.luau';
 
 // Declare base classes before subclasses, then assemble the namespaces and global.
@@ -26,7 +25,7 @@ function order(path: string): number {
     if (path.startsWith('classes/services/')) return 4;
     if (path.startsWith('classes/')) return 3;
     if (path.startsWith('interfaces/')) return 5;
-    if (path === 'globals/OpenMW.d.luau') return 7;
+    if (path === 'globals/Numidium.d.luau') return 7;
     return 6;
 }
 
@@ -57,7 +56,7 @@ function bundle(files: string[]): string {
         sections.push(`-- src/${path}\n${source}`);
     }
 
-    if (!sources.has('OpenMW')) throw new Error('Missing OpenMW declaration');
+    if (!sources.has('Numidium')) throw new Error('Missing Numidium declaration');
     return sections.join('\n\n') + '\n';
 }
 
@@ -125,7 +124,7 @@ function check() {
 
     const analyzer = process.env.LUAU_LSP || 'luau-lsp';
     const result = spawnSync(analyzer, [
-        'analyze', '--platform=standard', '--definitions=@openmw-v2=' + output, 'tests/usage.luau',
+        'analyze', '--platform=standard', '--definitions=@numidium-v2=' + output, 'tests/usage.luau',
     ], { stdio: 'inherit' });
 
     const error: NodeJS.ErrnoException | undefined = result.error;

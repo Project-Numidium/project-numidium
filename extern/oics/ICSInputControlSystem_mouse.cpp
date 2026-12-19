@@ -397,7 +397,7 @@ namespace ICS
 	}
 
 	/* ----------------------------------------------------------------------------------------
-	* OPENMW CODE STARTS HERE
+	* NUMIDIUM CODE STARTS HERE
 	* Mouse Wheel support added by Michael Stopa (Stomy) */
 
 	void InputControlSystem::loadMouseWheelBinders(TiXmlElement* xmlControlNode)
@@ -561,6 +561,6 @@ namespace ICS
 		ICS->cancelDetectingBindingState();
 	}
 
-	/* OPENMW CODE ENDS HERE
+	/* NUMIDIUM CODE ENDS HERE
 	* ------------------------------------------------------------------------------------- */
 }

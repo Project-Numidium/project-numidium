@@ -18,8 +18,8 @@ namespace LuaUtil
 {
     namespace
     {
-        constexpr char fileType[] = "OpenMW.Vfs.FileHandle";
-        constexpr char cursorType[] = "OpenMW.Vfs.DirectoryIterator";
+        constexpr char fileType[] = "Numidium.Vfs.FileHandle";
+        constexpr char cursorType[] = "Numidium.Vfs.DirectoryIterator";
         constexpr int maxReadArguments = 20;
         constexpr std::size_t largeReadThreshold = 1024 * 1024;
 

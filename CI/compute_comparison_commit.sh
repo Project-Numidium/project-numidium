@@ -6,7 +6,7 @@ commit="${CI_COMMIT_SHA:-$(git rev-parse HEAD)}"
 
 access_token="${GITLAB_ACCESS_TOKEN:-${CI_JOB_TOKEN}}"
 api="${CI_API_V4_URL:-https://gitlab.com/api/v4}"
-project="$(printf '%s' "${CI_PROJECT_PATH:-OpenMW/openmw}" | jq -sRr '@uri')"
+project="$(printf '%s' "${CI_PROJECT_PATH:-Numidium/numidium}" | jq -sRr '@uri')"
 project_url="$api/projects/$project"
 
 found_good_commit=""

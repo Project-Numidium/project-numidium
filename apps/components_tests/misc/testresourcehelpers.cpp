@@ -29,13 +29,13 @@ namespace Misc::ResourceHelpers
         TEST(MiscResourceHelpersCorrectSoundPath, shouldKeepWavExtensionIfExistsInVfs)
         {
             constexpr VFS::Path::NormalizedView path("sound/foo.wav");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({ { path, nullptr } });
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({ { path, nullptr } });
             EXPECT_EQ(correctSoundPath(path, *vfs), "sound/foo.wav");
         }
 
         TEST(MiscResourceHelpersCorrectSoundPath, shouldFallbackToMp3IfWavDoesNotExistInVfs)
         {
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({});
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({});
             constexpr VFS::Path::NormalizedView path("sound/foo.wav");
             EXPECT_EQ(correctSoundPath(path, *vfs), "sound/foo.mp3");
         }
@@ -44,7 +44,7 @@ namespace Misc::ResourceHelpers
         {
             constexpr VFS::Path::NormalizedView wavPath("sound/foo.wav");
             constexpr VFS::Path::NormalizedView mp3Path("sound/foo.mp3");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({
                 { wavPath, nullptr },
                 { mp3Path, nullptr },
             });
@@ -54,7 +54,7 @@ namespace Misc::ResourceHelpers
         TEST(MiscResourceHelpersCorrectResourcePath, shouldFallbackToGivenExtensionIfDoesNotExistInVfs)
         {
             constexpr VFS::Path::NormalizedView path("sound/foo.wav");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({});
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({});
             EXPECT_EQ(correctResourcePath({ { sound } }, path, *vfs, mp3), "sound/foo.mp3");
         }
 
@@ -62,7 +62,7 @@ namespace Misc::ResourceHelpers
         {
             constexpr VFS::Path::NormalizedView wavPath("sound/foo.wav");
             constexpr VFS::Path::NormalizedView mp3Path("sound/foo.mp3");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({
                 { wavPath, nullptr },
                 { mp3Path, nullptr },
             });
@@ -72,7 +72,7 @@ namespace Misc::ResourceHelpers
         TEST(MiscResourceHelpersCorrectResourcePath, shouldKeepExtensionIfExistInVfs)
         {
             constexpr VFS::Path::NormalizedView wavPath("sound/foo.wav");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({
                 { wavPath, nullptr },
             });
             EXPECT_EQ(correctResourcePath({ { sound } }, wavPath, *vfs, mp3), "sound/foo.wav");
@@ -81,7 +81,7 @@ namespace Misc::ResourceHelpers
         TEST(MiscResourceHelpersCorrectResourcePath, shouldPrefixWithGivenTopDirectory)
         {
             constexpr VFS::Path::NormalizedView path("foo.mp3");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({});
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({});
             EXPECT_EQ(correctResourcePath({ { sound } }, path, *vfs, mp3), "sound/foo.mp3");
         }
 
@@ -89,7 +89,7 @@ namespace Misc::ResourceHelpers
         {
             constexpr VFS::Path::NormalizedView path("bookart/foo.a");
             constexpr VFS::Path::NormalizedView aPath("textures/foo.a");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({
                 { aPath, nullptr },
             });
             EXPECT_EQ(correctResourcePath({ { textures, bookart } }, path, *vfs, b), "textures/foo.a");
@@ -99,7 +99,7 @@ namespace Misc::ResourceHelpers
         {
             constexpr VFS::Path::NormalizedView path("bookart/foo.a");
             constexpr VFS::Path::NormalizedView bPath("textures/foo.b");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({
                 { bPath, nullptr },
             });
             EXPECT_EQ(correctResourcePath({ { textures, bookart } }, path, *vfs, b), "textures/foo.b");
@@ -108,7 +108,7 @@ namespace Misc::ResourceHelpers
         TEST(MiscResourceHelpersCorrectResourcePath, shouldHandlePathEqualToDirectory)
         {
             constexpr VFS::Path::NormalizedView path("sound");
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({});
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({});
             EXPECT_EQ(correctResourcePath({ { sound } }, path, *vfs, mp3), "sound/sound");
         }
 
@@ -118,7 +118,7 @@ namespace Misc::ResourceHelpers
 
         TEST_P(MiscResourceHelpersCorrectResourcePathShouldRemoveExtraPrefix, shouldMatchExpected)
         {
-            const std::unique_ptr<const VFS::Manager> vfs = TestingOpenMW::createTestVFS({});
+            const std::unique_ptr<const VFS::Manager> vfs = TestingNumidium::createTestVFS({});
             EXPECT_EQ(correctResourcePath({ { sound } }, GetParam(), *vfs, mp3), "sound/foo.mp3");
         }
 
@@ -169,7 +169,7 @@ namespace Misc::ResourceHelpers
 
         struct MiscResourceHelpersGetLODMeshName : Test
         {
-            const std::unique_ptr<const VFS::Manager> mVFS = TestingOpenMW::createTestVFS({
+            const std::unique_ptr<const VFS::Manager> mVFS = TestingNumidium::createTestVFS({
                 { VFS::Path::NormalizedView("meshes/foo_dist.nif"), nullptr },
                 { VFS::Path::NormalizedView("meshes/foo_far.nif"), nullptr },
                 { VFS::Path::NormalizedView("meshes/foo_lod.nif"), nullptr },

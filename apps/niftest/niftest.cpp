@@ -229,7 +229,7 @@ bool parseOptions(int argc, char** argv, Files::PathContainer& files, Files::Pat
     bool& writeDebugLog, bool& quiet)
 {
     bpo::options_description desc(
-        R"(Ensure that OpenMW can use the provided NIF, KF, BTO/BTR, RDT, PSA, SPT, BGEM/BGSM and BSA/BA2 files
+        R"(Ensure that Project Numidium can use the provided NIF, KF, BTO/BTR, RDT, PSA, SPT, BGEM/BGSM and BSA/BA2 files
 
 Usages:
   niftest <nif files, kf files, bto/btr files, rdt files, psa files, spt files, bgem/bgsm files, BSA/BA2 files, or directories>

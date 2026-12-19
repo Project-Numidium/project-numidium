@@ -142,7 +142,7 @@ set (OPENCS_RES ${CMAKE_SOURCE_DIR}/files/opencs/resources.qrc
                 ${CMAKE_SOURCE_DIR}/files/launcher/launcher.qrc
     )
 
-source_group (openmw-cs FILES main.cpp ${OPENCS_SRC} ${OPENCS_HDR})
+source_group (numidium-cs FILES main.cpp ${OPENCS_SRC} ${OPENCS_HDR})
 
 if(WIN32)
     set(OPENCS_RES ${OPENCS_RES} ${CMAKE_SOURCE_DIR}/files/windows/QWindowsVistaDark/dark.qrc)
@@ -155,18 +155,18 @@ endif(WIN32)
 qt_add_resources(OPENCS_RES_SRC ${OPENCS_RES})
 
 if(APPLE)
-    set (OPENCS_MAC_ICON "${CMAKE_SOURCE_DIR}/files/mac/openmw-cs.icns")
-    set (OPENCS_CFG "${OpenMW_BINARY_DIR}/defaults-cs.bin")
-    set (OPENCS_DEFAULT_FILTERS_FILE "${OpenMW_BINARY_DIR}/resources/defaultfilters")
-    set (OPENCS_OPENMW_CFG "${OpenMW_BINARY_DIR}/openmw.cfg")
+    set (OPENCS_MAC_ICON "${CMAKE_SOURCE_DIR}/files/mac/numidium-cs.icns")
+    set (OPENCS_CFG "${Numidium_BINARY_DIR}/defaults-cs.bin")
+    set (OPENCS_DEFAULT_FILTERS_FILE "${Numidium_BINARY_DIR}/resources/defaultfilters")
+    set (OPENCS_NUMIDIUM_CFG "${Numidium_BINARY_DIR}/numidium.cfg")
 else()
     set (OPENCS_MAC_ICON "")
     set (OPENCS_CFG "")
     set (OPENCS_DEFAULT_FILTERS_FILE "")
-    set (OPENCS_OPENMW_CFG "")
+    set (OPENCS_NUMIDIUM_CFG "")
 endif(APPLE)
 
-add_library(openmw-cs-lib STATIC
+add_library(numidium-cs-lib STATIC
     ${OPENCS_SRC}
     ${OPENCS_UI_HDR}
     ${OPENCS_MOC_SRC}
@@ -174,45 +174,45 @@ add_library(openmw-cs-lib STATIC
 )
 
 if(BUILD_OPENCS)
-    openmw_add_qt_executable(openmw-cs
+    numidium_add_qt_executable(numidium-cs
         MACOSX_BUNDLE
         ${OPENCS_MAC_ICON}
         ${OPENCS_CFG}
         ${OPENCS_DEFAULT_FILTERS_FILE}
-        ${OPENCS_OPENMW_CFG}
+        ${OPENCS_NUMIDIUM_CFG}
         ${OPENCS_RC_FILE}
         main.cpp
     )
 
-    target_link_libraries(openmw-cs PRIVATE openmw-cs-lib)
+    target_link_libraries(numidium-cs PRIVATE numidium-cs-lib)
 
-    set_property(TARGET openmw-cs PROPERTY AUTOMOC ON)
-    set_property(TARGET openmw-cs PROPERTY AUTOUIC_SEARCH_PATHS ui)
-    set_property(TARGET openmw-cs PROPERTY AUTOUIC ON)
+    set_property(TARGET numidium-cs PROPERTY AUTOMOC ON)
+    set_property(TARGET numidium-cs PROPERTY AUTOUIC_SEARCH_PATHS ui)
+    set_property(TARGET numidium-cs PROPERTY AUTOUIC ON)
 
     if (BUILD_WITH_CODE_COVERAGE)
-        target_compile_options(openmw-cs PRIVATE --coverage)
-        target_link_libraries(openmw-cs PRIVATE gcov)
+        target_compile_options(numidium-cs PRIVATE --coverage)
+        target_link_libraries(numidium-cs PRIVATE gcov)
     endif()
 endif()
 
 if(APPLE AND BUILD_OPENCS)
-    set(OPENCS_BUNDLE_NAME "OpenMW-CS")
-    set(OPENCS_BUNDLE_RESOURCES_DIR "${OpenMW_BINARY_DIR}/${OPENCS_BUNDLE_NAME}.app/Contents/Resources")
+    set(OPENCS_BUNDLE_NAME "Numidium-CS")
+    set(OPENCS_BUNDLE_RESOURCES_DIR "${Numidium_BINARY_DIR}/${OPENCS_BUNDLE_NAME}.app/Contents/Resources")
 
-    set(OPENMW_RESOURCES_ROOT ${OPENCS_BUNDLE_RESOURCES_DIR})
+    set(NUMIDIUM_RESOURCES_ROOT ${OPENCS_BUNDLE_RESOURCES_DIR})
 
     add_subdirectory(../../files/ ${CMAKE_CURRENT_BINARY_DIR}/files)
 
-    set_target_properties(openmw-cs PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${OpenMW_BINARY_DIR}"
+    set_target_properties(numidium-cs PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${Numidium_BINARY_DIR}"
         OUTPUT_NAME ${OPENCS_BUNDLE_NAME}
-        MACOSX_BUNDLE_ICON_FILE "openmw-cs.icns"
-        MACOSX_BUNDLE_BUNDLE_NAME "OpenMW-CS"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "org.openmw.opencs"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING ${OPENMW_VERSION}
-        MACOSX_BUNDLE_BUNDLE_VERSION ${OPENMW_VERSION}
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/files/mac/openmw-cs-Info.plist.in"
+        MACOSX_BUNDLE_ICON_FILE "numidium-cs.icns"
+        MACOSX_BUNDLE_BUNDLE_NAME "Numidium-CS"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.numidium.opencs"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${NUMIDIUM_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${NUMIDIUM_VERSION}
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/files/mac/numidium-cs-Info.plist.in"
         )
 
     set_source_files_properties(${OPENCS_MAC_ICON} PROPERTIES
@@ -221,18 +221,18 @@ if(APPLE AND BUILD_OPENCS)
         MACOSX_PACKAGE_LOCATION Resources)
     set_source_files_properties(${OPENCS_DEFAULT_FILTERS_FILE} PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources/resources)
-    set_source_files_properties(${OPENCS_OPENMW_CFG} PROPERTIES
+    set_source_files_properties(${OPENCS_NUMIDIUM_CFG} PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)
 
-    add_custom_command(TARGET openmw-cs
+    add_custom_command(TARGET numidium-cs
         POST_BUILD
-        COMMAND cp "${OpenMW_BINARY_DIR}/resources/version" "${OPENCS_BUNDLE_RESOURCES_DIR}/resources")
+        COMMAND cp "${Numidium_BINARY_DIR}/resources/version" "${OPENCS_BUNDLE_RESOURCES_DIR}/resources")
 endif()
 
-target_link_libraries(openmw-cs-lib PUBLIC
+target_link_libraries(numidium-cs-lib PUBLIC
     # CMake's built-in OSG finder does not use pkgconfig, so we have to
     # manually ensure the order is correct for inter-library dependencies.
-    # This only makes a difference with `-DOPENMW_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
+    # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
     # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
     ${OSGVIEWER_LIBRARIES}
     ${OSGFX_LIBRARIES}
@@ -245,36 +245,36 @@ target_link_libraries(openmw-cs-lib PUBLIC
     components_qt
 )
 
-target_link_libraries(openmw-cs-lib PUBLIC Qt::Widgets Qt::Core Qt::Network Qt::OpenGL Qt::OpenGLWidgets Qt::Svg)
+target_link_libraries(numidium-cs-lib PUBLIC Qt::Widgets Qt::Core Qt::Network Qt::OpenGL Qt::OpenGLWidgets Qt::Svg)
 
 if (WIN32)
-    target_sources(openmw-cs PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+    target_sources(numidium-cs PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()
 
 if (NOT APPLE AND BUILD_OPENCS)
-    install(TARGETS openmw-cs RUNTIME_DEPENDENCY_SET openmw-dependencies)
-    INSTALL(FILES "$<TARGET_FILE_DIR:openmw-cs>/defaults-cs.bin" DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}")
+    install(TARGETS numidium-cs RUNTIME_DEPENDENCY_SET numidium-dependencies)
+    INSTALL(FILES "$<TARGET_FILE_DIR:numidium-cs>/defaults-cs.bin" DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}")
 
-    generate_deploy_script_for_qt_app(openmw-cs)
+    generate_deploy_script_for_qt_app(numidium-cs)
 endif()
 
 if(APPLE AND BUILD_OPENCS)
-    INSTALL(TARGETS openmw-cs BUNDLE DESTINATION "." COMPONENT Bundle)
+    INSTALL(TARGETS numidium-cs BUNDLE DESTINATION "." COMPONENT Bundle)
 endif()
 
 if(USE_QT)
-    set_property(TARGET openmw-cs-lib PROPERTY AUTOMOC ON)
-    set_property(TARGET openmw-cs-lib PROPERTY AUTOUIC_SEARCH_PATHS ui)
-    set_property(TARGET openmw-cs-lib PROPERTY AUTOUIC ON)
+    set_property(TARGET numidium-cs-lib PROPERTY AUTOMOC ON)
+    set_property(TARGET numidium-cs-lib PROPERTY AUTOUIC_SEARCH_PATHS ui)
+    set_property(TARGET numidium-cs-lib PROPERTY AUTOUIC ON)
 endif(USE_QT)
 
 if (BUILD_WITH_CODE_COVERAGE)
-    target_compile_options(openmw-cs-lib PRIVATE --coverage)
-    target_link_libraries(openmw-cs-lib PRIVATE gcov)
+    target_compile_options(numidium-cs-lib PRIVATE --coverage)
+    target_link_libraries(numidium-cs-lib PRIVATE gcov)
 endif()
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(openmw-cs-lib PRIVATE
+    target_precompile_headers(numidium-cs-lib PRIVATE
         <boost/program_options/options_description.hpp>
 
         <algorithm>

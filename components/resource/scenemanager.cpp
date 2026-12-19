@@ -337,7 +337,7 @@ namespace Resource
                 }
             }
             /* Check if the <node> has <extra type="Node"> <technique profile="OpenSceneGraph"> <Descriptions>
-               <Description> correct format for OpenMW: <Description>alphatest mode value MaterialName</Description> e.g
+               <Description> correct format for Numidium: <Description>alphatest mode value MaterialName</Description> e.g
                <Description>alphatest GEQUAL 0.8 MyAlphaTestedMaterial</Description> */
             std::vector<std::string> descriptions = node.getDescriptions();
             for (const auto& description : descriptions)
@@ -687,7 +687,7 @@ namespace Resource
             if (nameFinder.mFoundNode)
                 nameFinder.mFoundNode->setNodeMask(hiddenNodeMask);
 
-            // Recognize and convert osgAnimation::RigGeometry to OpenMW-optimized type
+            // Recognize and convert osgAnimation::RigGeometry to Numidium-optimized type
             SceneUtil::FindByClassVisitor rigFinder("RigGeometry");
             node->accept(rigFinder);
 
@@ -924,7 +924,7 @@ namespace Resource
     unsigned int getOptimizationOptions()
     {
         using namespace SceneUtil;
-        const char* env = getenv("OPENMW_OPTIMIZE");
+        const char* env = getenv("NUMIDIUM_OPTIMIZE");
         unsigned int options
             = Optimizer::FLATTEN_STATIC_TRANSFORMS | Optimizer::REMOVE_REDUNDANT_NODES | Optimizer::MERGE_GEOMETRY;
         if (env)

@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_MGEF_H
-#define OPENMW_ESM_MGEF_H
+#ifndef NUMIDIUM_ESM_MGEF_H
+#define NUMIDIUM_ESM_MGEF_H
 
 #include <array>
 #include <map>

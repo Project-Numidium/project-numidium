@@ -1,0 +1,7 @@
+Music: "Project Numidium: Musik"
+settingsPageDescription: "Numidium-Musikeinstellungen"
+
+musicSettings: "Musik"
+
+CombatMusicEnabled: "Kampfmusik abspielen"
+CombatMusicEnabledDescription: "Falls aktiviert, wechselt das Spiel zu Kampfmusik, sobald sich Akteure im Kampf befinden."

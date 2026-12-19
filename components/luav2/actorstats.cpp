@@ -14,7 +14,7 @@ namespace LuaV2
 
     namespace
     {
-        constexpr char type[] = "OpenMW.MorrowindStat";
+        constexpr char type[] = "Numidium.MorrowindStat";
 
         struct Stat
         {

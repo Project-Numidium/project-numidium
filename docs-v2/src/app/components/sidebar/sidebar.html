@@ -2,7 +2,7 @@
 
   <section class="title-section">
     <div class="logo">
-      <img src="banner-logo.webp" alt="OpenMW banner logo">
+      Project Numidium
     </div>
     <div class="input-wrap">
       <app-input></app-input>
@@ -57,7 +57,7 @@
                   <span class="panel-title">{{ global.name === 'lua' ? 'Lua' : global.name }} Globals</span>
                   <div class="panel-content">
                     <a [routerLink]="['/reference/globals', global.name]" routerLinkActive="active">{{ global.name }}</a>
-                    @if (global.name === 'OpenMW') {
+                    @if (global.name === 'Numidium') {
                       <ng-container *ngTemplateOutlet="tree; context: { nodes: Namespaces(), path: 'namespaces' }" />
                     }
                   </div>

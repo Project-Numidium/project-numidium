@@ -23,7 +23,7 @@
 #include "languageselectionpage.hpp"
 #include "methodselectionpage.hpp"
 
-#ifdef OPENMW_USE_UNSHIELD
+#ifdef NUMIDIUM_USE_UNSHIELD
 #include "installationpage.hpp"
 #endif
 
@@ -39,8 +39,8 @@ Wizard::MainWizard::MainWizard(Files::ConfigurationManager&& cfgMgr, QWidget* pa
     setWizardStyle(QWizard::ClassicStyle);
 #endif
 
-    setWindowTitle(tr("OpenMW Wizard"));
-    setWindowIcon(QIcon(QStringLiteral(":/images/openmw-wizard.png")));
+    setWindowTitle(tr("Project Numidium Wizard"));
+    setWindowIcon(QIcon(QStringLiteral(":/images/numidium-wizard.png")));
     setMinimumWidth(550);
 
     // Set the property for comboboxes to the text instead of index
@@ -48,15 +48,20 @@ Wizard::MainWizard::MainWizard(Files::ConfigurationManager&& cfgMgr, QWidget* pa
 
     connect(mImporterInvoker->getProcess(), qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
         &MainWizard::importerFinished);
+    connect(mImporterInvoker->getProcess(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        // A process that never started won't emit finished().
+        if (error == QProcess::FailedToStart)
+            emit importFinished(false);
+    });
 
-    Log(Debug::Info) << "Started OpenMW Wizard on " << QDateTime::currentDateTime().toString().toUtf8().constData();
+    Log(Debug::Info) << "Started Project Numidium Wizard on " << QDateTime::currentDateTime().toString().toUtf8().constData();
 
     std::filesystem::create_directories(mCfgMgr.getUserConfigPath());
 
     const QString userPath(Files::pathToQString(mCfgMgr.getUserConfigPath()));
     if (!QDir(userPath).exists())
     {
-        const QString title = tr("Error creating OpenMW configuration directory");
+        const QString title = tr("Error creating Project Numidium configuration directory");
         const QString message = tr(
             "<html><head/><body><p><b>Could not create %1</b></p>"
             "<p>Please make sure you have the right permissions and try again.</p></body></html>");
@@ -82,7 +87,9 @@ Wizard::MainWizard::~MainWizard() = default;
 
 void Wizard::MainWizard::setupGameSettings()
 {
-    const QString title = tr("Error opening OpenMW configuration file");
+    mGameSettings.clear();
+
+    const QString title = tr("Error opening Project Numidium configuration file");
     const QString message = tr(
         "<html><head/><body><p><b>Could not open %1 for reading</b></p>"
         "<p>Please make sure you have the right permissions and try again.</p></body></html>");
@@ -147,7 +154,7 @@ void Wizard::MainWizard::setupLauncherSettings()
     {
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         {
-            const QString title = tr("Error opening OpenMW configuration file");
+            const QString title = tr("Error opening Project Numidium configuration file");
             const QString message = tr(
                 "<html><head/><body><p><b>Could not open %1 for reading</b></p>"
                 "<p>Please make sure you have the right permissions "
@@ -177,8 +184,6 @@ void Wizard::MainWizard::runSettingsImporter()
 {
     const QString path(field(QStringLiteral("installation.path")).toString());
     const bool retailDisc(field(QStringLiteral("installation.retailDisc")).toBool());
-
-    QFile file(Files::getUserConfigPathQString(mCfgMgr));
 
     // Construct the arguments to run the importer
     QStringList arguments;
@@ -223,8 +228,8 @@ void Wizard::MainWizard::runSettingsImporter()
     arguments.append(QStringLiteral("--cfg"));
     arguments.append(Files::getUserConfigPathQString(mCfgMgr));
 
-    if (!mImporterInvoker->startProcess(QStringLiteral("openmw-iniimporter"), arguments, false))
-        return qApp->quit();
+    if (!mImporterInvoker->startProcess(QStringLiteral("numidium-iniimporter"), arguments, false))
+        emit importFinished(false);
 }
 
 void Wizard::MainWizard::addInstallation(const QString& path)
@@ -260,7 +265,7 @@ void Wizard::MainWizard::setupPages()
     setPage(Page_ExistingInstallation, new ExistingInstallationPage(this));
     setPage(Page_InstallationTarget, new InstallationTargetPage(this, mCfgMgr));
     setPage(Page_ComponentSelection, new ComponentSelectionPage(this));
-#ifdef OPENMW_USE_UNSHIELD
+#ifdef NUMIDIUM_USE_UNSHIELD
     setPage(Page_Installation, new InstallationPage(this, mGameSettings));
 #endif
     setPage(Page_Import, new ImportPage(this));
@@ -270,15 +275,17 @@ void Wizard::MainWizard::setupPages()
 
 void Wizard::MainWizard::importerFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
-    if (exitCode != 0 || exitStatus == QProcess::CrashExit)
-        return;
-
-    // Re-read the settings
-    setupGameSettings();
+    const bool success = exitStatus == QProcess::NormalExit && exitCode == 0;
+    if (success)
+        setupGameSettings();
+    emit importFinished(success);
 }
 
 void Wizard::MainWizard::accept()
 {
+    if (mImporterInvoker->getProcess()->state() != QProcess::NotRunning)
+        return;
+
     writeSettings();
     QWizard::accept();
 }
@@ -296,6 +303,7 @@ void Wizard::MainWizard::writeSettings()
     // Write the encoding and language settings
     const QString language(field(QStringLiteral("installation.language")).toString());
     mLauncherSettings.setLanguage(language);
+    mLauncherSettings.resetFirstRun();
 
     if (language == QStringLiteral("Polish"))
     {
@@ -310,7 +318,7 @@ void Wizard::MainWizard::writeSettings()
         mGameSettings.setValue(QStringLiteral("encoding"), { "win1252" });
     }
 
-    // Write the installation path so that openmw can find them
+    // Write the installation path so that numidium can find them
     const QString path(field(QStringLiteral("installation.path")).toString());
     const QList<Config::SettingValue> dirs = mGameSettings.getDataDirs();
 
@@ -320,10 +328,21 @@ void Wizard::MainWizard::writeSettings()
     if (std::none_of(dirs.begin(), dirs.end(), [&](const Config::SettingValue& dir) { return dir.value == canonical; }))
         mGameSettings.setMultiValue(QStringLiteral("data"), { path });
 
+    // A new installation can have no Game Files section, or the user can skip INI import.
+    if (!mGameSettings.hasMaster() && findFiles(QStringLiteral("Morrowind"), path))
+    {
+        mGameSettings.setMultiValue(QStringLiteral("content"), { QStringLiteral("Morrowind.esm") });
+        const auto archives = mGameSettings.getArchiveList();
+        if (std::none_of(archives.begin(), archives.end(), [](const Config::SettingValue& archive) {
+                return archive.value.compare(QStringLiteral("Morrowind.bsa"), Qt::CaseInsensitive) == 0;
+            }))
+            mGameSettings.setMultiValue(QStringLiteral("fallback-archive"), { QStringLiteral("Morrowind.bsa") });
+    }
+
     // Game settings
     QFile file(Files::getUserConfigPathQString(mCfgMgr));
 
-    const QString writeTitle = tr("Error writing OpenMW configuration file");
+    const QString writeTitle = tr("Error writing Project Numidium configuration file");
     const QString writeMessage = tr(
         "<html><head/><body><p><b>Could not open %1 for writing</b></p>"
         "<p>Please make sure you have the right permissions "

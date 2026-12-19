@@ -5,7 +5,7 @@ import { DeclarationKind, DeclarationNode, Specification } from '../models/speci
 export class SpecService {
   private readonly Spec = resource({
     loader: async () => {
-      const spec = await import('../../../../luau-spec/dist/openmw-v2.json');
+      const spec = await import('../../../../luau-spec/dist/numidium-v2.json');
       return spec.default as Specification;
     },
   });

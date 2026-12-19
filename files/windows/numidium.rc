@@ -1,0 +1,2 @@
+IDI_ICON1               ICON    DISCARDABLE     "numidium.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "numidium.exe.manifest"

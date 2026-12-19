@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_ADAPTER
-#define OPENMW_LUAUI_ADAPTER
+#ifndef NUMIDIUM_LUAUI_ADAPTER
+#define NUMIDIUM_LUAUI_ADAPTER
 
 #include <memory>
 
@@ -31,4 +31,4 @@ namespace LuaUi
     };
 }
 
-#endif // !OPENMW_LUAUI_ADAPTER
+#endif // !NUMIDIUM_LUAUI_ADAPTER

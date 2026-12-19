@@ -15,7 +15,7 @@ Keep rendering, screenshots, and menu state in the client. The application decid
 | CharacterId | A particular character, independent of name and live actor | Server creates one UUID per character within a world |
 | ActorId | An active simulation actor | New on each admission, local to the running simulation |
 
-The first three are distinct C++ UUID types. The client reads or creates `multiplayer-account.id` in the configured OpenMW user-data directory on first multiplayer use. Two local players need separate user-data directories. Copying the file copies the identity. Preserve an unreadable file for recovery. The headless executable needs no player profile.
+The first three are distinct C++ UUID types. The client reads or creates `multiplayer-account.id` in the configured Project Numidium user-data directory on first multiplayer use. Two local players need separate user-data directories. Copying the file copies the identity. Preserve an unreadable file for recovery. The headless executable needs no player profile.
 
 Protocol 16 checks content and account identity before returning a roster. The server rejects a second live connection for the same account in a world. Only the joining client receives its world, character and actor assignment. Actor replication uses runtime IDs. Disconnection releases the actor and input sequence. Reconnecting to the same running world reuses the character. The port-only transport test has no world or character.
 
@@ -35,7 +35,7 @@ Treat this as an initial split. Game rules decide which quests are personal, sha
 
 ## World persistence
 
-Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and the OpenMW user-data directory. Keep the server and game on separate user-data paths for isolated tests. Existing single-player saves remain in place.
+Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and the Project Numidium user-data directory. Keep the server and game on separate user-data paths for isolated tests. Existing single-player saves remain in place.
 
 ~~~text
 <user-data>/
@@ -50,7 +50,7 @@ Both hosting modes use [WorldStore](../components/network/worldstore.cpp) and th
 ### Start and resume
 
 - A content-backed server creates a world and prints its UUID at startup. Supply the same ordered content and interior cell to resume. The port-only transport test has no world.
-- Run `openmw-server --config server.cfg --world <uuid>` or put `world=<uuid>` in the server config. An explicit command-line ID takes precedence. The default directory comes from OpenMW's platform paths. Use `--user-data <directory>` to override it.
+- Run `numidium-server --config server.cfg --world <uuid>` or put `world=<uuid>` in the server config. An explicit command-line ID takes precedence. The default directory comes from OpenMW's platform paths. Use `--user-data <directory>` to override it.
 - An embedded host uses `NetworkService:Host(port, cell)` for a new world and `NetworkService:Host(port, cell, worldId)` to resume. After the `Connected` event, `NetworkService:GetWorldId()` gives the current UUID to the host and joined clients. No account IDs or paths are exposed.
 - Stop the server before moving the entire UUID directory to another installation under `multiplayer/worlds/`. Keep the ID when moving. Use the same account profile to resume the same character. Creating an independent clone would require a new world ID.
 
@@ -100,9 +100,9 @@ A successful resume backs up the validated database to `previous.sqlite3` before
 
 ## Existing saves
 
-An OpenMW save spans multiple subsystems. Start with [StateManager](../apps/openmw/mwstate/statemanagerimp.cpp), [World](../apps/openmw/mwworld/worldimp.cpp), [Player](../apps/openmw/mwworld/player.cpp), [ESMStore](../apps/openmw/mwworld/esmstore.cpp) and [LuaManager](../apps/openmw/mwlua/luamanagerimp.cpp). The engine treats the Player NPC specially. The PLAY record references a cell and dynamic records. Other records carry journal, dialogue, crime, maps, script state and queued events. The current save path also expects a live player and UI.
+An Project Numidium save spans multiple subsystems. Start with [StateManager](../apps/numidium/mwstate/statemanagerimp.cpp), [World](../apps/numidium/mwworld/worldimp.cpp), [Player](../apps/numidium/mwworld/player.cpp), [ESMStore](../apps/numidium/mwworld/esmstore.cpp) and [LuaManager](../apps/numidium/mwlua/luamanagerimp.cpp). The engine treats the Player NPC specially. The PLAY record references a cell and dynamic records. Other records carry journal, dialogue, crime, maps, script state and queued events. The current save path also expects a live player and UI.
 
-Offer new worlds and a one-way import from an existing .omwsave into a new world with the original character linked to the importing account. Preserve the source slot. Resolve generated records before rebuilding references. Later consider exporting a compatible world snapshot plus a selected character into a conventional single-player slot. Keep this separate from transferring just one character into a different world.
+Project Numidium uses SQLite world snapshots and separate character saves. Legacy save import and export are unsupported. Never overwrite or remove an existing OpenMW profile during setup.
 
 ## Transfers and scripting
 
@@ -116,20 +116,20 @@ Offer new worlds and a one-way import from an existing .omwsave into a new world
 
 The [scripting migration](luau-client-server-migration.md) now takes precedence over the compatibility proposal below. The standalone role runtime is in [components/luav2](../components/luav2). The application startup migration is next.
 
-The loopback prototype supports dedicated and embedded hosting, ordered content checks, persistent world and character selection, a replicated door and basic movement. Joining assigns a network actor. It does not load a conventional OpenMW game or start its player scripts. The format 3 scoped store is available to C++ only.
+The loopback prototype supports dedicated and embedded hosting, ordered content checks, persistent world and character selection, a replicated door and basic movement. Joining assigns a network actor. It does not load a conventional Project Numidium game or start its player scripts. The format 3 scoped store is available to C++ only.
 
 The [multiplayer Luau environments](headless-multiplayer.md#multiplayer-luau-environments) run with separate server and client VMs. RelWithDebInfo checks passed for the game, server, all three server tests, eight declaration checks and a Morrowind smoke test in both hosting modes. The next design task is to settle the v2 lifecycle before exposing persistence.
 
 ### Current VM boundaries
 
-- [LuaManager](../apps/openmw/mwlua/luamanagerimp.hpp) passes the same `mLua` to the `LOAD`, `MENU` and `GLOBAL` script containers. [Player and object-local scripts](../apps/openmw/mwlua/luamanagerimp.cpp) use that same state. These contexts have distinct sandboxes, permissions and schedules within one VM.
-- The [first-party title and pause entries](../files/data/client.omwscripts.in) run in the application CLIENT VM alongside [LoadingView](../apps/openmw/mwluav2/loadingview.hpp). They keep their UI when the network session ends.
+- [LuaManager](../apps/numidium/mwlua/luamanagerimp.hpp) passes the same `mLua` to the `LOAD`, `MENU` and `GLOBAL` script containers. [Player and object-local scripts](../apps/numidium/mwlua/luamanagerimp.cpp) use that same state. These contexts have distinct sandboxes, permissions and schedules within one VM.
+- The [first-party title and pause entries](../files/data/client.nscripts.in) run in the application CLIENT VM alongside [LoadingView](../apps/numidium/mwluav2/loadingview.hpp). They keep their UI when the network session ends.
 - The [multiplayer adapter](../components/network/sessionscripts.cpp) starts SERVER with the world. The CLIENT session starts after character assignment and stops on disconnect. Each scope has its own module cache.
 - Multiplayer currently leaves the normal script schedules intact. If a conventional local game is active, legacy gameplay scripts can still run there. Before connecting the network simulation to that world, decide how to prevent the same gameplay decision from running independently on each client.
 
 ### Proposed v2 direction
 
-Keep two execution roles, client and server. Use services on the global `OpenMW` table to subscribe to lifecycle events. A role determines which operations a script can perform. A hook determines when it runs and which player, object or world it concerns. The following mapping is a proposal, with API names still open.
+Keep two execution roles, client and server. Use services on the global `Numidium` table to subscribe to lifecycle events. A role determines which operations a script can perform. A hook determines when it runs and which player, object or world it concerns. The following mapping is a proposal, with API names still open.
 
 | Existing responsibility | Proposed role and timing |
 | --- | --- |
@@ -149,5 +149,5 @@ Before binding persistence, trace startup through host or join, character select
 
 3. Expose scoped persistence to Luau with access checks.
 4. Implement game-specific character state and progression, starting with Morrowind.
-5. Import a conventional OpenMW save without modifying the original.
+5. Import a conventional Project Numidium save without modifying the original.
 6. Implement controlled character transfers and dependency remapping.

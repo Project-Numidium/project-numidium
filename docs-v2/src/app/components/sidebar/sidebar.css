@@ -21,6 +21,9 @@ aside {
 
 .title-section {
   .logo {
+    font: 1.6rem Georgia, serif;
+    color: #e7c883;
+    text-align: center;
     padding: var(--x-padding);
   }
   

@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_MISC_META_H
-#define OPENMW_COMPONENTS_MISC_META_H
+#ifndef NUMIDIUM_COMPONENTS_MISC_META_H
+#define NUMIDIUM_COMPONENTS_MISC_META_H
 
 #include <cstddef>
 #include <tuple>

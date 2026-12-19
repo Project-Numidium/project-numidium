@@ -173,7 +173,7 @@ namespace LuaUtil
 
         void runChunk(lua_State* lua, std::string_view source)
         {
-            Binding::loadText(lua, source, "OpenMW Lua initialization");
+            Binding::loadText(lua, source, "Numidium Lua initialization");
             Binding::call(lua, 0, 0);
         }
     }
@@ -556,7 +556,7 @@ namespace LuaUtil
 
     std::string getLuaVersion()
     {
-        return "Luau (" OPENMW_LUAU_REVISION ")";
+        return "Luau (" NUMIDIUM_LUAU_REVISION ")";
     }
 
 }

@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_ACTOR_H
-#define OPENMW_NETWORK_ACTOR_H
+#ifndef NUMIDIUM_NETWORK_ACTOR_H
+#define NUMIDIUM_NETWORK_ACTOR_H
 
 #include <components/luav2/movementtypes.hpp>
 

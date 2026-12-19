@@ -1,2 +1,2 @@
---- Numeric constants exposed through OpenMW.Morrowind.Enum.SpellType.
+--- Numeric constants exposed through Numidium.Morrowind.Enum.SpellType.
 export type SpellType = number

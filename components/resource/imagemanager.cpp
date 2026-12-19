@@ -152,7 +152,7 @@ namespace Resource
             image->setFileName(std::string(path.value()));
             if (!checkSupported(image))
             {
-                static bool uncompress = (getenv("OPENMW_DECOMPRESS_TEXTURES") != nullptr);
+                static bool uncompress = (getenv("NUMIDIUM_DECOMPRESS_TEXTURES") != nullptr);
                 if (!uncompress)
                 {
                     Log(Debug::Error) << "Error loading " << path << ": no S3TC texture compression support installed";

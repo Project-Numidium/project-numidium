@@ -10,31 +10,31 @@
 #include <QProgressDialog>
 #include <QSortFilterProxyModel>
 
-ContentSelectorView::ContentSelector::ContentSelector(QWidget* parent, bool showOMWScripts)
+ContentSelectorView::ContentSelector::ContentSelector(QWidget* parent, bool showNumidiumScripts)
     : QObject(parent)
     , ui(std::make_unique<Ui::ContentSelector>())
 {
     ui->setupUi(parent);
     ui->addonView->setDragDropMode(QAbstractItemView::InternalMove);
 
-    if (!showOMWScripts)
+    if (!showNumidiumScripts)
     {
         ui->languageComboBox->setHidden(true);
         ui->refreshButton->setHidden(true);
     }
 
-    buildContentModel(showOMWScripts);
+    buildContentModel(showNumidiumScripts);
     buildGameFileView();
     buildAddonView();
 }
 
 ContentSelectorView::ContentSelector::~ContentSelector() = default;
 
-void ContentSelectorView::ContentSelector::buildContentModel(bool showOMWScripts)
+void ContentSelectorView::ContentSelector::buildContentModel(bool showNumidiumScripts)
 {
     QIcon warningIcon(ui->addonView->style()->standardIcon(QStyle::SP_MessageBoxWarning));
     QIcon errorIcon(ui->addonView->style()->standardIcon(QStyle::SP_MessageBoxCritical));
-    mContentModel = new ContentSelectorModel::ContentModel(this, warningIcon, errorIcon, showOMWScripts);
+    mContentModel = new ContentSelectorModel::ContentModel(this, warningIcon, errorIcon, showNumidiumScripts);
 }
 
 void ContentSelectorView::ContentSelector::buildGameFileView()

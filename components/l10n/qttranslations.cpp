@@ -11,7 +11,7 @@ namespace L10n
 
     void installQtTranslations(QApplication& app, const QString& appName, const QString& resourcesPath)
     {
-        // Try to load OpenMW translations from resources folder first.
+        // Try to load Project Numidium translations from resources folder first.
         // If we loaded them, try to load Qt translations from both
         // resources folder and default translations folder as well.
         auto qtPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);

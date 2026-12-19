@@ -16,7 +16,7 @@ namespace
         template <typename F>
         void withSettingsFile(const std::string& content, F&& f)
         {
-            auto path = TestingOpenMW::outputFilePath(
+            auto path = TestingNumidium::outputFilePath(
                 std::string(UnitTest::GetInstance()->current_test_info()->name()) + ".yaml");
 
             {

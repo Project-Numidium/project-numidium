@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_FACT_H
-#define OPENMW_ESM_FACT_H
+#ifndef NUMIDIUM_ESM_FACT_H
+#define NUMIDIUM_ESM_FACT_H
 
 #include <array>
 #include <map>

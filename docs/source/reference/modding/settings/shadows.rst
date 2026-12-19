@@ -1,7 +1,7 @@
 Shadows Settings
 ################
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable shadows
    :type: boolean
    :range: true, false
@@ -11,7 +11,7 @@ Shadows Settings
    Enable or disable shadow rendering using shadow mapping.
    More realistic but may reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: number of shadow maps
    :type: int
    :range: 1 to 8
@@ -20,7 +20,7 @@ Shadows Settings
    Number of shadow maps used.
    More maps improve shadow quality but may reduce performance or cause texture conflicts.
 
-.. omw-setting::
+.. numidium-setting::
    :title: maximum shadow map distance
    :type: float32
    :range: full 32-bit float range
@@ -30,7 +30,7 @@ Shadows Settings
    Maximum distance shadows cover from the camera.
    Set ≤ 0 to disable distance limit.
 
-.. omw-setting::
+.. numidium-setting::
    :title: shadow fade start
    :type: float32
    :range: [0, 1]
@@ -39,7 +39,7 @@ Shadows Settings
    Fraction of maximum shadow distance at which shadows start fading.
    No effect if distance limit disabled.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable debug hud
    :type: boolean
    :range: true, false
@@ -48,7 +48,7 @@ Shadows Settings
    Show debug HUD visualizing shadow map contents.
    Recommended for developers or advanced users.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable debug overlay
    :type: boolean
    :range: true, false
@@ -57,7 +57,7 @@ Shadows Settings
    Show debug overlay showing shadow map coverage areas.
    Recommended for advanced debugging.
 
-.. omw-setting::
+.. numidium-setting::
    :title: compute scene bounds
    :type: string
    :range: primitives | bounds | none
@@ -69,7 +69,7 @@ Shadows Settings
    - `bounds`: better performance, lower quality
    - `none`: disables computation
 
-.. omw-setting::
+.. numidium-setting::
    :title: shadow map resolution
    :type: int
    :range: dependent on GPU/driver
@@ -80,7 +80,7 @@ Shadows Settings
    Higher values improve quality but increase GPU load.
    Powers of two may perform better on some hardware.
 
-.. omw-setting::
+.. numidium-setting::
    :title: actor shadows
    :type: boolean
    :range: true, false
@@ -90,7 +90,7 @@ Shadows Settings
    Enable shadows cast by NPCs and creatures.
    May reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: player shadows
    :type: boolean
    :range: true, false
@@ -100,7 +100,7 @@ Shadows Settings
    Enable shadows cast by the player character.
    May reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: terrain shadows
    :type: boolean
    :range: true, false
@@ -110,7 +110,7 @@ Shadows Settings
    Enable shadows cast by terrain.
    May reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object shadows
    :type: boolean
    :range: true, false
@@ -120,7 +120,7 @@ Shadows Settings
    Enable shadows cast by static objects.
    May reduce performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable indoor shadows
    :type: boolean
    :range: true, false
@@ -131,7 +131,7 @@ Shadows Settings
    Only actors cast shadows indoors without full ceiling shadows.
    Can cause shadows appearing through objects.
 
-.. omw-setting::
+.. numidium-setting::
    :title: polygon offset factor
    :type: float32
    :range: full 32-bit float range, sensibly >1.0
@@ -140,7 +140,7 @@ Shadows Settings
    Polygon offset factor for shadow map rendering.
    Reduces shadow flicker but may increase Peter Panning.
 
-.. omw-setting::
+.. numidium-setting::
    :title: polygon offset units
    :type: float32
    :range: full 32-bit float range, sensibly 1 to 10
@@ -149,7 +149,7 @@ Shadows Settings
    Polygon offset units for shadow map rendering.
    Works with offset factor to reduce artifacts.
 
-.. omw-setting::
+.. numidium-setting::
    :title: normal offset distance
    :type: float32
    :range: full 32-bit float range, sensibly 0 to 2
@@ -158,7 +158,7 @@ Shadows Settings
    Distance along surface normal to project shadow coordinates.
    Reduces flicker with less Peter Panning than polygon offset.
 
-.. omw-setting::
+.. numidium-setting::
    :title: use front face culling
    :type: boolean
    :range: true, false
@@ -167,7 +167,7 @@ Shadows Settings
    Exclude front faces from shadow maps for performance.
    May increase Peter Panning artifacts.
 
-.. omw-setting::
+.. numidium-setting::
    :title: split point uniform logarithmic ratio
    :type: float32
    :range: [0, 1]
@@ -176,7 +176,7 @@ Shadows Settings
    Controls balance between logarithmic and uniform split points for shadow splits.
    Adjust when using large view distances or distant terrain.
 
-.. omw-setting::
+.. numidium-setting::
    :title: split point bias
    :type: float32
    :range: full C++ float range
@@ -185,7 +185,7 @@ Shadows Settings
    Bias parameter used in shadow split computation.
    Non-zero values can cause unusual behavior.
 
-.. omw-setting::
+.. numidium-setting::
    :title: minimum lispsm near far ratio
    :type: float32
    :range: > 0

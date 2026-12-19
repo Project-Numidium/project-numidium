@@ -181,10 +181,10 @@ namespace
 
         bool forceDebuginfod = false;
 #ifdef __linux__
-        char* openmwDebuginfod = getenv("OPENMW_DEBUGINFOD");
-        if (openmwDebuginfod)
+        char* numidiumDebuginfod = getenv("NUMIDIUM_DEBUGINFOD");
+        if (numidiumDebuginfod)
         {
-            std::string_view asStringView(openmwDebuginfod);
+            std::string_view asStringView(numidiumDebuginfod);
             forceDebuginfod = !(asStringView == "0" || asStringView == "OFF" || asStringView == "NO");
         }
         else
@@ -197,7 +197,7 @@ namespace
                 SDL_MESSAGEBOX_ERROR,
                 nullptr,
                 "Fatal Error",
-                "OpenMW has encountered a fatal error.\n"
+                "Project Numidium has encountered a fatal error.\n"
                 "A crash log will be generated.\n"
                 "Allow debugger to connect to debuginfod server to include extra detail?\n"
                 "It may take several minutes longer to generate the crash log.",
@@ -211,7 +211,7 @@ namespace
             else
                 printf(
                     "Failed to show SDL message box. Debuginfod server will not be force-enabled. "
-                    "Set an environment variable called OPENMW_DEBUGINFOD to override this.\n\n");
+                    "Set an environment variable called NUMIDIUM_DEBUGINFOD to override this.\n\n");
         }
 
         if (forceDebuginfod)
@@ -541,8 +541,8 @@ static void crash_catcher(int signum, siginfo_t* siginfo, void* /*context*/)
     // even faulty applications shouldn't be able to freeze the X server.
     usleep(100000);
 
-    const std::string message = "OpenMW has encountered a fatal error.\nCrash log saved to '" + std::string(logfile)
-        + "'.\n Please report this to https://gitlab.com/OpenMW/openmw/issues !";
+    const std::string message = "Project Numidium has encountered a fatal error.\nCrash log saved to '" + std::string(logfile)
+        + "'.\n Please report this to https://gitlab.com/house-aeternus/project-numidium/-/issues !";
     SDL_ShowSimpleMessageBox(0, "Fatal Error", message.c_str(), nullptr);
 
     exit(0);

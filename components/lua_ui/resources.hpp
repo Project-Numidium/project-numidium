@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_RESOURCES
-#define OPENMW_LUAUI_RESOURCES
+#ifndef NUMIDIUM_LUAUI_RESOURCES
+#define NUMIDIUM_LUAUI_RESOURCES
 
 #include <functional>
 #include <memory>
@@ -56,8 +56,8 @@ namespace LuaUi
 
     using CursorResource = CursorData;
 
-    inline constexpr char textureType[] = "OpenMW.Ui.TextureResource";
-    inline constexpr char cursorType[] = "OpenMW.Ui.CursorResource";
+    inline constexpr char textureType[] = "Numidium.Ui.TextureResource";
+    inline constexpr char cursorType[] = "Numidium.Ui.CursorResource";
 
     template <class Resource>
     std::shared_ptr<Resource> readResource(lua_State* lua, int index, const char* type)
@@ -154,4 +154,4 @@ namespace LuaUi
     };
 }
 
-#endif // OPENMW_LUAUI_LAYERS
+#endif // NUMIDIUM_LUAUI_LAYERS

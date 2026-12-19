@@ -1,0 +1,59 @@
+#ifndef GAME_MWSTATE_STATEMANAGER_H
+#define GAME_MWSTATE_STATEMANAGER_H
+
+namespace MWBase
+{
+    /// \brief Interface for game state manager (implemented in MWState)
+    class StateManager
+    {
+    public:
+        enum State
+        {
+            State_NoGame,
+            State_Ended,
+            State_Running
+        };
+
+        enum class SaveResult
+        {
+            Pending,
+            Saved,
+            Denied,
+            SlotMissing,
+            WriteFailed,
+        };
+
+    private:
+        StateManager(const StateManager&);
+        ///< not implemented
+
+        StateManager& operator=(const StateManager&);
+        ///< not implemented
+
+    public:
+        StateManager() {}
+
+        virtual ~StateManager() {}
+
+        virtual void requestQuit() = 0;
+
+        virtual bool hasQuitRequest() const = 0;
+
+        virtual void playerDeathAnimationFinished() = 0;
+
+        virtual void requestNewGame(bool bypass) = 0;
+
+        virtual void requestReturnToTitle() = 0;
+
+        virtual State getState() const = 0;
+
+        virtual void newGame(bool bypass = false) = 0;
+        ///< Start a new game.
+        ///
+        /// \param bypass Skip new game mechanics.
+
+        virtual void resumeGame() = 0;
+    };
+}
+
+#endif

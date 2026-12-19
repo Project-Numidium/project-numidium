@@ -1,7 +1,7 @@
 Shaders Settings
 ################
 
-.. omw-setting::
+.. numidium-setting::
    :title: force per pixel lighting
    :type: boolean
    :range: true, false
@@ -14,7 +14,7 @@ Shaders Settings
    as certain lights in Morrowind rely on vertex lighting to look as intended.
    Note that groundcover shaders and particle effects ignore this setting.
 
-.. omw-setting::
+.. numidium-setting::
    :title: particle point lighting
    :type: boolean
    :range: true, false
@@ -24,7 +24,7 @@ Shaders Settings
    Allows particle systems to be lit by point lights. When disabled, particle systems will only be lit by the sun.
    This feature is enabled by default in Morrowind, but disabling it can increase performance in particle dense scenes.
 
-.. omw-setting::
+.. numidium-setting::
    :title: clamp lighting
    :type: boolean
    :range: true, false
@@ -33,7 +33,7 @@ Shaders Settings
    Cap lighting brightness at (1, 1, 1) to replicate Morrowind's rendering.
    Prevents overly bright or shifted colors but can dull lighting.
 
-.. omw-setting::
+.. numidium-setting::
    :title: auto use object normal maps
    :type: boolean
    :range: true, false
@@ -43,7 +43,7 @@ Shaders Settings
    Automatically detect and use object normal maps named with pattern defined by :ref:`normal map pattern`.
    Otherwise normal maps must be explicitly listed in mesh files.
 
-.. omw-setting::
+.. numidium-setting::
    :title: auto use object specular maps
    :type: boolean
    :range: true, false
@@ -53,7 +53,7 @@ Shaders Settings
    Automatically detect and use object specular maps named with pattern defined by :ref:`specular map pattern`.
    Only supported in `.osg` files.
 
-.. omw-setting::
+.. numidium-setting::
    :title: auto use terrain normal maps
    :type: boolean
    :range: true, false
@@ -62,7 +62,7 @@ Shaders Settings
 
    Same as :ref:`auto use object normal maps`, but applies to terrain.
 
-.. omw-setting::
+.. numidium-setting::
    :title: auto use terrain specular maps
    :type: boolean
    :range: true, false
@@ -72,35 +72,35 @@ Shaders Settings
    Use terrain specular maps if matching :ref:`terrain specular map pattern` texture exists.
    Texture RGB is layer color, alpha is specular multiplier.
 
-.. omw-setting::
+.. numidium-setting::
    :title: normal map pattern
    :type: string
    :default: _n
 
    Filename pattern used to detect normal maps automatically.
 
-.. omw-setting::
+.. numidium-setting::
    :title: normal height map pattern
    :type: string
    :default: _nh
 
    Alternative pattern for normal maps containing height in alpha channel for parallax effects.
 
-.. omw-setting::
+.. numidium-setting::
    :title: specular map pattern
    :type: string
    :default: _spec
 
    Filename pattern to detect object specular maps.
 
-.. omw-setting::
+.. numidium-setting::
    :title: terrain specular map pattern
    :type: string
    :default: _diffusespec
 
    Filename pattern to detect terrain specular maps.
 
-.. omw-setting::
+.. numidium-setting::
    :title: apply lighting to environment maps
    :type: boolean
    :range: true, false
@@ -109,7 +109,7 @@ Shaders Settings
 
    Enable lighting effects on environment map reflections to prevent glowing in dark areas.
 
-.. omw-setting::
+.. numidium-setting::
    :title: clustered lighting
    :type: boolean
    :range: true, false
@@ -126,7 +126,7 @@ Shaders Settings
 
       It is highly recommended to use this with per-pixel lighting enabled as vertex lighting can cause light pop at screen edges.
 
-.. omw-setting::
+.. numidium-setting::
    :title: light radius multiplier
    :type: float32
    :range: 1.0-100.0
@@ -135,7 +135,7 @@ Shaders Settings
 
    Multiplier for point light radius. Larger values will increase the range of lights.
 
-.. omw-setting::
+.. numidium-setting::
    :title: classic falloff
    :type: boolean
    :range: true, false
@@ -149,7 +149,7 @@ Shaders Settings
 
       This setting is only applicable when clustered lighting is disabled
 
-.. omw-setting::
+.. numidium-setting::
    :title: match sunlight to sun
    :type: boolean
    :range: true, false
@@ -158,7 +158,7 @@ Shaders Settings
 
    Aligns the sun light source direction with the visible sun position for realism.
 
-.. omw-setting::
+.. numidium-setting::
    :title: maximum light distance
    :type: float32
    :range: full float range
@@ -168,7 +168,7 @@ Shaders Settings
    Maximum distance at which lights illuminate objects.
    Set to ≤ 0 to disable fading for lights.
 
-.. omw-setting::
+.. numidium-setting::
    :title: light fade start
    :type: float32
    :range: 0.0-1.0
@@ -177,7 +177,7 @@ Shaders Settings
 
    Fraction of max distance where light fading begins.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max lights
    :type: int
    :range: 2-64
@@ -190,7 +190,7 @@ Shaders Settings
 
       This setting is only applicable when clustered lighting is disabled
 
-.. omw-setting::
+.. numidium-setting::
    :title: minimum interior brightness
    :type: float32
    :range: 0.0-1.0
@@ -200,7 +200,7 @@ Shaders Settings
    Minimum ambient brightness inside interiors.
    Should be small to avoid unwanted visual changes.
 
-.. omw-setting::
+.. numidium-setting::
    :title: antialias alpha test
    :type: boolean
    :range: true, false
@@ -209,7 +209,7 @@ Shaders Settings
 
    Converts alpha testing to alpha-to-coverage for smoother edges with MSAA enabled.
 
-.. omw-setting::
+.. numidium-setting::
    :title: adjust coverage for alpha test
    :type: boolean
    :range: true, false
@@ -218,7 +218,7 @@ Shaders Settings
 
    Mitigates shrinking artifacts on alpha-tested textures without coverage-preserving mipmaps.
 
-.. omw-setting::
+.. numidium-setting::
    :title: soft particles
    :type: boolean
    :range: true, false
@@ -227,7 +227,7 @@ Shaders Settings
 
    Enables soft particles effect for smoother particle intersections.
 
-.. omw-setting::
+.. numidium-setting::
    :title: weather particle occlusion
    :type: boolean
    :range: true, false

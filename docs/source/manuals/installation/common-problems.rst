@@ -6,17 +6,17 @@ ERROR: Unknown fallback name: FontColor_color_header
 ####################################################
 
 :Symptoms:
-	OpenMW crashes at startup with
+	Project Numidium crashes at startup with
 	``ERROR: Unknown fallback name: FontColor_color_header``
-	message at the end of ``openmw.log``, located `here </docs/source/reference/modding/paths>`_.
+	message at the end of ``numidium.log``, located `here </docs/source/reference/modding/paths>`_.
 
 :Cause:
-	The OpenMW `configuration file </docs/source/reference/modding/paths>`_ ``openmw.cfg``
+	The Project Numidium `configuration file </docs/source/reference/modding/paths>`_ ``numidium.cfg``
 	is severely lacking and missing fallback values
 	because "Settings Importer" was not run correctly.
 
 :Fix:
-	Re-run "Settings Importer" from the OpenMW launcher.
+	Re-run "Settings Importer" from the Project Numidium launcher.
 
 Installing game files via Steam on macOS: DISK WRITE ERROR
 ##########################################################
@@ -26,7 +26,7 @@ Installing game files via Steam on macOS: DISK WRITE ERROR
 	The download will read "Paused: DISK WRITE ERROR".
 
 :Cause:
-	The OpenMW `configuration file </docs/source/reference/modding/paths>`_ ``openmw.cfg``
+	The Project Numidium `configuration file </docs/source/reference/modding/paths>`_ ``numidium.cfg``
 	is severely lacking and missing fallback values
 	because "Settings Importer" was not run correctly.
 
@@ -67,7 +67,7 @@ Music plays, but only a black screen is shown
 #############################################
 
 :Symptoms:
-    When launching OpenMW, audio is heard but there is only a black screen.
+    When launching Project Numidium, audio is heard but there is only a black screen.
 
 :Cause:
     This can occur when you did not import the Morrowind.ini file when the launcher asked for it.

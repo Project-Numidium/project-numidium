@@ -1,0 +1,81 @@
+include_directories(SYSTEM ${GTEST_INCLUDE_DIRS})
+include_directories(SYSTEM ${GMOCK_INCLUDE_DIRS})
+
+file(GLOB UNITTEST_SRC_FILES
+    main.cpp
+
+    options.cpp
+
+    mwworld/teststore.cpp
+    mwworld/testduration.cpp
+    mwworld/testtimestamp.cpp
+    mwworld/testptr.cpp
+    mwworld/testlocalscripts.cpp
+    mwworld/testweather.cpp
+    mwworld/testpositioncellgrid.cpp
+
+    mwdialogue/testkeywordsearch.cpp
+
+    mwgui/tooltips.cpp
+
+    mwlua/testobjectcache.cpp
+    mwlua/testmwscriptbindings.cpp
+
+    mwluav2/testlayout.cpp
+
+    mwscript/testscripts.cpp
+
+    mwsound/testheadcache.cpp
+    mwsound/testwarmqueue.cpp
+)
+
+if (MSVC)
+    # these TUs take a lot of memory for codegen
+    # in CI, they often go over the 8GB memory limit if another cl.exe is running at the same time
+    # this option (make sure you're not looking at the docs for the identically-named linker option) stops four codegen threads being spun off
+    # it hurts build time ~33% to enable this unnecessarily, though, so target it to the hungriest boys
+    set_source_files_properties(
+        mwworld/teststore.cpp
+        PROPERTIES
+        COMPILE_OPTIONS /cgthreads1
+    )
+endif()
+
+source_group(apps\\numidium-tests FILES ${UNITTEST_SRC_FILES})
+
+numidium_add_executable(numidium-tests ${UNITTEST_SRC_FILES})
+
+target_link_libraries(numidium-tests
+    GTest::GTest
+    GMock::GMock
+    numidium-lib
+)
+
+if (WIN32)
+    target_sources(numidium-tests PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
+endif()
+
+if (BUILD_WITH_CODE_COVERAGE)
+    target_compile_options(numidium-tests PRIVATE --coverage)
+    target_link_libraries(numidium-tests gcov)
+endif()
+
+target_compile_definitions(numidium-tests
+    PRIVATE NUMIDIUM_DATA_DIR=u8"${CMAKE_CURRENT_BINARY_DIR}/data"
+            NUMIDIUM_PROJECT_SOURCE_DIR=u8"${PROJECT_SOURCE_DIR}")
+
+if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
+    target_precompile_headers(numidium-tests PRIVATE
+        <boost/program_options/options_description.hpp>
+
+        <gtest/gtest.h>
+
+        <algorithm>
+        <filesystem>
+        <fstream>
+        <functional>
+        <memory>
+        <string>
+        <vector>
+    )
+endif()

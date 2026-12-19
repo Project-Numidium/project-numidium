@@ -1,26 +1,12 @@
-#ifndef OPENMW_ESSIMPORTER_IMPORTER_H
-#define OPENMW_ESSIMPORTER_IMPORTER_H
+#ifndef NUMIDIUM_ESSIMPORTER_IMPORTER_H
+#define NUMIDIUM_ESSIMPORTER_IMPORTER_H
 
 #include <filesystem>
 
 namespace ESSImport
 {
 
-    class Importer
-    {
-    public:
-        Importer(
-            const std::filesystem::path& essfile, const std::filesystem::path& outfile, const std::string& encoding);
-
-        void run();
-
-        void compare();
-
-    private:
-        std::filesystem::path mEssFile;
-        std::filesystem::path mOutFile;
-        std::string mEncoding;
-    };
+    void compare(const std::filesystem::path& first, const std::filesystem::path& second);
 
 }
 

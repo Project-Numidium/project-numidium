@@ -12,16 +12,18 @@ if [[ ! -d example-suite ]]; then
     cd ..
 fi
 
+python3 CI/prepare_example_content.py example-suite integration_tests_output/content
+
 SHUFFLE_ARGS=()
-if [[ "${OPENMW_INTEGRATION_TESTS_RANDOM_SEED}" ]]; then
-    SHUFFLE_ARGS=(--shuffle --random_seed "${OPENMW_INTEGRATION_TESTS_RANDOM_SEED}")
+if [[ "${NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED}" ]]; then
+    SHUFFLE_ARGS=(--shuffle --random_seed "${NUMIDIUM_INTEGRATION_TESTS_RANDOM_SEED}")
 fi
 
 xvfb-run --auto-servernum --server-args='-screen 0 640x480x24x60' \
     uv run --script scripts/integration_tests.py \
         --verbose \
         "${SHUFFLE_ARGS[@]}" \
-        --omw ${OPENMW_BINARY:-build/install/bin/openmw} \
+        --numidium ${NUMIDIUM_BINARY:-build/install/bin/numidium} \
         --workdir integration_tests_output \
         --config example-suite \
         --data example-suite/game_template/data \
@@ -29,6 +31,7 @@ xvfb-run --auto-servernum --server-args='-screen 0 640x480x24x60' \
         --data example-suite/the_hub/data \
         --data example-suite/integration_tests/data \
         --data example-suite/example_static_props/data \
+        --data integration_tests_output/content \
         scripts/data/integration_tests
 
 ls integration_tests_output/*.osg_stats.log | while read v; do

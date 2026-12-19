@@ -110,7 +110,7 @@ file(GLOB UNITTEST_SRC_FILES
 
 source_group(apps\\components-tests FILES ${UNITTEST_SRC_FILES})
 
-openmw_add_executable(components-tests ${UNITTEST_SRC_FILES})
+numidium_add_executable(components-tests ${UNITTEST_SRC_FILES})
 
 target_link_libraries(components-tests
     GTest::GTest
@@ -132,16 +132,16 @@ if (BUILD_WITH_CODE_COVERAGE)
     target_link_libraries(components-tests gcov)
 endif()
 
-set(TEMPLATE_OMWGAME_URL https://gitlab.com/OpenMW/example-suite/-/raw/8966dab24692555eec720c854fb0f73d108070cd/data/template.omwgame CACHE STRING "URL for template.omwgame. Use file:// URL for local file in offline builds.")
+set(TEMPLATE_NGAME_URL https://gitlab.com/OpenMW/example-suite/-/raw/8966dab24692555eec720c854fb0f73d108070cd/data/template.omwgame CACHE STRING "URL for template.ngame. Use file:// URL for local file in offline builds.")
 file(DOWNLOAD
-    ${TEMPLATE_OMWGAME_URL}
-    ${CMAKE_CURRENT_BINARY_DIR}/data/template.omwgame
+    ${TEMPLATE_NGAME_URL}
+    ${CMAKE_CURRENT_BINARY_DIR}/data/template.ngame
     EXPECTED_HASH SHA512=6e38642bcf013c5f496a9cb0bf3ec7c9553b6e86b836e7844824c5a05f556c9391167214469b6318401684b702d7569896bf743c85aee4198612b3315ba778d6
 )
 
 target_compile_definitions(components-tests
-    PRIVATE OPENMW_DATA_DIR=u8"${CMAKE_CURRENT_BINARY_DIR}/data"
-            OPENMW_PROJECT_SOURCE_DIR=u8"${PROJECT_SOURCE_DIR}")
+    PRIVATE NUMIDIUM_DATA_DIR=u8"${CMAKE_CURRENT_BINARY_DIR}/data"
+            NUMIDIUM_PROJECT_SOURCE_DIR=u8"${PROJECT_SOURCE_DIR}")
 
 if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
     target_precompile_headers(components-tests PRIVATE

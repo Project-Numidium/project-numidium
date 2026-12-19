@@ -17,7 +17,7 @@ namespace
         LuaUiContentTest()
         {
             mLuaState.addInternalLibSearchPath(
-                std::filesystem::path{ OPENMW_PROJECT_SOURCE_DIR } / "components" / "lua_ui");
+                std::filesystem::path{ NUMIDIUM_PROJECT_SOURCE_DIR } / "components" / "lua_ui");
             LuaUi::pushContentConstructor(mLuaState);
             auto* lua = mLuaState.unsafeState();
             mNew = LuaUtil::Binding::RegistryRef(lua, -1);
@@ -29,7 +29,7 @@ namespace
             auto* lua = mLuaState.unsafeState();
             LuaUtil::Binding::StackGuard stack(lua);
             mNew.push(lua);
-            TestingOpenMW::runLua(lua, source, 1);
+            TestingNumidium::runLua(lua, source, 1);
             LuaUtil::Binding::call(lua, 1, 1);
             return LuaUi::ContentView(lua, -1);
         }
@@ -49,14 +49,14 @@ namespace
             assert(not pcall(function() setmetatable(makeContent{}, {}) end), 'Metatable is not protected')
             assert(getmetatable(makeContent{}) == false, 'Metatable is not protected')
         )";
-        EXPECT_NO_THROW(TestingOpenMW::runLua(lua, testScript));
+        EXPECT_NO_THROW(TestingNumidium::runLua(lua, testScript));
     }
 
     TEST_F(LuaUiContentTest, Insert)
     {
         mLuaState.protectedStackCall([&](lua_State* lua) {
             installConstructor(lua);
-            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
+            EXPECT_NO_THROW(TestingNumidium::runLua(lua, R"(
                 local content = makeContent({ { name = 'a' }, { name = 'b' }, { name = 'c' } })
                 content:insert(2, { name = 'inserted' })
                 assert(#content == 4, 'Not inserted')
@@ -72,7 +72,7 @@ namespace
     {
         mLuaState.protectedStackCall([&](lua_State* lua) {
             installConstructor(lua);
-            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
+            EXPECT_NO_THROW(TestingNumidium::runLua(lua, R"(
                 local content = makeContent({ {}, {} })
                 local ok, value = pcall(function() return content[4] end)
                 assert(ok, 'Out-of-bounds index raised an error')
@@ -96,7 +96,7 @@ namespace
     {
         mLuaState.protectedStackCall([&](lua_State* lua) {
             installConstructor(lua);
-            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
+            EXPECT_NO_THROW(TestingNumidium::runLua(lua, R"(
                 local content = makeContent({ {}, { name = 'a' } })
                 assert(content:indexOf('a') ~= nil, 'Could not find named table')
                 content['a'] = nil
@@ -116,7 +116,7 @@ namespace
     {
         mLuaState.protectedStackCall([&](lua_State* lua) {
             installConstructor(lua);
-            EXPECT_NO_THROW(TestingOpenMW::runLua(lua, R"(
+            EXPECT_NO_THROW(TestingNumidium::runLua(lua, R"(
                 local content = makeContent({ {}, {}, {} })
                 local child = {}
                 content[3] = child
@@ -156,7 +156,7 @@ namespace
             ~ClearSettings() { LuaUi::clearSettings(); }
         } clear;
 
-        TestingOpenMW::runLua(lua, R"(
+        TestingNumidium::runLua(lua, R"(
             local metatable = { __eq = function() return true end }
             options = setmetatable({ name = 'old', searchHints = 'first' }, metatable)
             registerPage(options)
@@ -170,7 +170,7 @@ namespace
         EXPECT_EQ(page.mName, "new");
         EXPECT_EQ(page.mSearchHints, "updated");
         EXPECT_FALSE(page.mElement);
-        TestingOpenMW::runLua(lua, "removePage(options)");
+        TestingNumidium::runLua(lua, "removePage(options)");
         ASSERT_EQ(LuaUi::scriptSettingsPageCount(), 1);
         EXPECT_EQ(LuaUi::scriptSettingsPageAt(0).mSearchHints, "first");
     }

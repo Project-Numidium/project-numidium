@@ -1,7 +1,7 @@
 Physics Settings
 ################
 
-.. omw-setting::
+.. numidium-setting::
    :title: async num threads
    :type: int
    :range: ≥ 0
@@ -13,7 +13,7 @@ Physics Settings
    Values > 1 require Bullet physics library compiled with multithreading support.
    If multithreading is unsupported, a warning is logged and value 1 is used instead.
 
-.. omw-setting::
+.. numidium-setting::
    :title: lineofsight keep inactive cache
    :type: int
    :range: ≥ -1

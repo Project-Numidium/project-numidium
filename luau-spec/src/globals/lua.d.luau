@@ -1,4 +1,4 @@
--- These names are available directly in an OpenMW script's global environment.
+-- These names are available directly in an Numidium script's global environment.
 type lua = {
     --- The current script's global environment, shared with modules it loads.
     _G: { [string]: any },
@@ -12,7 +12,7 @@ type lua = {
     --- Raises an error. The optional level selects the stack frame reported as its source.
     error: (message: any, level: number?) -> never,
 
-    --- OpenMW only accepts tables. A protected metatable returns its __metatable value.
+    --- Numidium only accepts tables. A protected metatable returns its __metatable value.
     getmetatable: (value: { [any]: any }) -> any,
 
     --- Iterates consecutive integer keys starting at 1. Honors __ipairs.
@@ -27,7 +27,7 @@ type lua = {
     --- Returns true and the results on success, or false and the error on failure.
     pcall: <A..., R...>(callback: (A...) -> R..., A...) -> (boolean, R...),
 
-    --- Writes the arguments to the OpenMW log with the script's name.
+    --- Writes the arguments to the Numidium log with the script's name.
     print: (...any) -> (),
 
     --- Compares two values without invoking __eq.

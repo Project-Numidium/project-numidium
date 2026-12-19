@@ -1,4 +1,4 @@
-# This is the default OpenMW animation blending config file (global config) , will affect NPCs and creatures but not animated objects.
+# This is the default Project Numidium animation blending config file (global config) , will affect NPCs and creatures but not animated objects.
 # If you want to provide an animation blending config for your modded animations - DO NOT override the global config in your mod.
 # For details on how to edit and create your own blending rules, see https://openmw.readthedocs.io/en/latest/reference/modding/animation-blending.html
 

@@ -432,7 +432,7 @@ namespace Network
         void admit(HSteamNetConnection connection, Peer& peer, std::span<const std::uint8_t> bytes)
         {
             if (!isPacket(bytes, MessageType::Hello, Hello{}.size()))
-                return disconnect(connection, invalidHandshake, "Expected a compatible OpenMW-Nox hello");
+                return disconnect(connection, invalidHandshake, "Expected a compatible Project Numidium hello");
 
             const auto expected = mWorld ? mWorld->fingerprint() : ContentFingerprint{};
             if (!matchesContent(bytes, expected))

@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_GLOB_H
-#define OPENMW_ESM_GLOB_H
+#ifndef NUMIDIUM_ESM_GLOB_H
+#define NUMIDIUM_ESM_GLOB_H
 
 #include <string>
 

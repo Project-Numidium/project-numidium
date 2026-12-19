@@ -1,9 +1,9 @@
-#ifndef OPENMW_TESTING_LUATESTUTIL_H
-#define OPENMW_TESTING_LUATESTUTIL_H
+#ifndef NUMIDIUM_TESTING_LUATESTUTIL_H
+#define NUMIDIUM_TESTING_LUATESTUTIL_H
 
 #include <components/lua/binding.hpp>
 
-namespace TestingOpenMW
+namespace TestingNumidium
 {
     inline void runLua(lua_State* lua, std::string_view source, int results = 0)
     {

@@ -892,7 +892,7 @@ namespace ESM4
 #if 0
             else
             {
-                // NOTE: normal ESMs don't but omwsave has locals or spells with null terminator
+                // NOTE: Some records contain null-terminated locals or spells.
                 assert (str[newSize - 1] != '\0'
                         && "ESM4::Reader::getString string is unexpectedly terminated with a null");
             }

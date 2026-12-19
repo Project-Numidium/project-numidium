@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_DEFS_H
-#define OPENMW_ESM_DEFS_H
+#ifndef NUMIDIUM_ESM_DEFS_H
+#define NUMIDIUM_ESM_DEFS_H
 
 #include <stdexcept>
 #include <stdint.h>
@@ -137,7 +137,7 @@ namespace ESM
         REC_DBGP = esm3Recname("DBGP"), ///< only used in project files
         REC_SELG = esm3Recname("SELG"),
 
-        REC_LUAL = esm3Recname("LUAL"), // LuaScriptsCfg (only in omwgame or omwaddon)
+        REC_LUAL = esm3Recname("LUAL"), // LuaScriptsCfg (only in ngame or naddon)
 
         // format 16 - Lua scripts in saved games
         REC_LUAM = esm3Recname("LUAM"), // LuaManager data

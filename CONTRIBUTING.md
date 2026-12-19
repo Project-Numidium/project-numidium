@@ -1,4 +1,4 @@
-How to contribute to OpenMW
+How to contribute to Project Numidium
 =======================
 
 Non-Coding
@@ -8,24 +8,24 @@ You can help by triaging the issues list. Check for unconfirmed bugs and try to 
 
 Other non-coding options include:
 
-- [Testing OpenMW](https://wiki.openmw.org/index.php?title=Testing)
+- [Upstream OpenMW testing guide](https://wiki.openmw.org/index.php?title=Testing)
 - [Testing Morrowind Mods](https://wiki.openmw.org/index.php?title=Mod_Testing_Guidelines)
 - [Researching Morrowind's formulas](https://wiki.openmw.org/index.php?title=Research)
 
 Coding
 ========
 
-To contribute code to OpenMW:
+To contribute code to Project Numidium:
 
 1. Create a GitLab account so you can open a merge request (MR). You can do this when you're ready to submit one.
-2. Fork the [OpenMW repository](https://gitlab.com/OpenMW/openmw) on GitLab
+2. Fork the [Project Numidium repository](https://gitlab.com/house-aeternus/project-numidium) on GitLab
 3. Clone your fork locally
-4. [Set up a development environment and build OpenMW](https://wiki.openmw.org/index.php?title=Development_Environment_Setup)
-5. Make sure your build of OpenMW runs
+4. [Set up the build dependencies using the OpenMW guide](https://wiki.openmw.org/index.php?title=Development_Environment_Setup)
+5. Make sure your build of Project Numidium runs
 6. Read the [Developer Reference](https://wiki.openmw.org/index.php?title=Developer_Reference), the [code style guide](CODESTYLE.md), and the rest of this document.
-7. Find an issue that interests you on the [issue tracker](https://gitlab.com/OpenMW/openmw/-/issues/). [The ones tagged "Beginner"](https://gitlab.com/OpenMW/openmw/-/issues/?scope=all&utf8=✓&state=opened&label_name=Beginner) may be good starting points.
+7. Find an issue that interests you on the [issue tracker](https://gitlab.com/house-aeternus/project-numidium/-/issues/). [The ones tagged "Beginner"](https://gitlab.com/house-aeternus/project-numidium/-/issues/?scope=all&utf8=✓&state=opened&label_name=Beginner) may be good starting points.
 
-Ideally, before you start coding, reach out on [Discord](https://discord.com/servers/openmw-260439894298460160), [IRC](https://web.libera.chat/#openmw), or Matrix (`#openmw-space:openmw.org`) in the development channel (all three are bridged to each other) to discuss the issue and how you plan to tackle it. Alternatively, start the discussion in the GitLab issue itself.
+Ideally, before you start coding, reach out on [Discord](https://discord.com/servers/openmw-260439894298460160), [IRC](https://web.libera.chat/#openmw), or Matrix (`#numidium-space:openmw.org`) in the development channel (all three are bridged to each other) to discuss the issue and how you plan to tackle it. Alternatively, start the discussion in the GitLab issue itself.
 
 Currently, we are focused on completing the Morrowind game experience and general polishing. Features outside this scope may be approved in some cases, but you should start a discussion first.
 
@@ -57,7 +57,7 @@ Unfortunately, the definition of what is a "bug" is not so clear. Consider that 
 * Many people will actually <i>like</i> these "bugs" because that is what they remember the game for.
 * Exploits may be part of the fun of an open-world game - they reward knowledge with power. There are too many of them to plug them all, anyway.
 
-OpenMW, in its default configuration, is meant to be a faithful reimplementation of Morrowind, minus things like crash bugs, stability issues and severe design errors. However, we try to avoid touching anything that affects the core gameplay, the balancing of the game or introduces incompatibilities with existing mod content.
+Project Numidium, in its default configuration, is meant to be a faithful reimplementation of Morrowind, minus things like crash bugs, stability issues and severe design errors. However, we try to avoid touching anything that affects the core gameplay, the balancing of the game or introduces incompatibilities with existing mod content.
 
 That said, we may sometimes evaluate such issues on an individual basis. Common exceptions to the above would be:
 
@@ -68,15 +68,15 @@ That said, we may sometimes evaluate such issues on an individual basis. Common 
 Feature additions policy
 =====================
 
-We get it: you have waited so long for feature XYZ to be available in Morrowind, and now that OpenMW is here, you cannot wait to implement your ingenious idea and share it with the world.
+We get it: you have waited so long for feature XYZ to be available in Morrowind, and now that Project Numidium is here, you cannot wait to implement your ingenious idea and share it with the world.
 
 Unfortunately, since maintaining features comes at a cost and our resources are limited, we have to be a little selective in what features we allow into the main repository. Generally:
 
 * Features should be as generic and non-redundant as possible.
 * Any feature that is also possible with modding should be done as a mod instead.
-* Through moving certain game logic into built-in scripting, OpenMW will expand the scope of what is possible with modding.
-* Modders can edit OpenMW's GUI skins and layout XML files as well as create new widgets through the Lua API, but it is expected that existing C++ widgets will also be recreated through built-in scripting.
-* If a feature introduces new game UI strings, you will need to become acquainted with OpenMW's YAML localisation system and expose them. Read about it [here](https://openmw.readthedocs.io/en/latest/reference/modding/localisation.html).
+* Through moving certain game logic into built-in scripting, Project Numidium will expand the scope of what is possible with modding.
+* Modders can edit Project Numidium's GUI skins and layout XML files as well as create new widgets through the Lua API, but it is expected that existing C++ widgets will also be recreated through built-in scripting.
+* If a feature introduces new game UI strings, you will need to become acquainted with Project Numidium's YAML localisation system and expose them. Read about it [here](https://openmw.readthedocs.io/en/latest/reference/modding/localisation.html).
 
 If you are in doubt of your feature being within our scope, it is probably best to start a forum discussion first. See the [settings documentation](https://openmw.readthedocs.io/en/stable/reference/modding/settings/index.html) and [Features list](https://wiki.openmw.org/index.php?title=Features) for some examples of features that were deemed acceptable.
 
@@ -96,10 +96,10 @@ Functionality review
 2. Check if the automated tests are passing. If they are not, make the MR author aware of the issue and potentially quote the error line. If the error appears unrelated to the MR and/or the master branch is failing with the same error, our CI might be broken and needs to be fixed independently of any open MRs. Raise this issue on one of the following resources:
    * [Discord](https://discord.com/servers/openmw-260439894298460160)
    * [IRC](https://web.libera.chat/#openmw)
-   * [Issue tracker](https://gitlab.com/OpenMW/openmw/-/issues)
+   * [Issue tracker](https://gitlab.com/house-aeternus/project-numidium/-/issues)
    * Our [forums](https://forum.openmw.org/)
 
-3. Make sure that the new code has been tested thoroughly, either by asking the author or, preferably, testing yourself. In a complex project like OpenMW, it is easy to make mistakes, typos, etc. Therefore, prefer testing all code changes, no matter how trivial they look. When you have tested an MR that no one has tested so far, post a comment letting us know.
+3. Make sure that the new code has been tested thoroughly, either by asking the author or, preferably, testing yourself. In a complex project like Project Numidium, it is easy to make mistakes, typos, etc. Therefore, prefer testing all code changes, no matter how trivial they look. When you have tested an MR that no one has tested so far, post a comment letting us know.
 4. On long-running MRs, request the author to update its description with the current state or a checklist of things left to do.
 
 Code review
@@ -119,7 +119,7 @@ To be able to merge MRs, commit privileges are required. If you do not have the 
 In general case, you should not merge MRs prematurely even if you are sure they just work or if they receive a senior member's approval.
 The rule of thumb is to give at least 24 hours to a couple days of a window for reviews to come through. For more technically involved MRs, 24 hours might not be enough.
 
-If an MR changes the Lua API, whoever merges it also bumps `OPENMW_LUA_API_REVISION` in `CMakeLists.txt`. MR authors don't need to do this, as bumping it during review leads to repeated rebasing.
+If an MR changes the Lua API, whoever merges it also bumps `NUMIDIUM_LUA_API_REVISION` in `CMakeLists.txt`. MR authors don't need to do this, as bumping it during review leads to repeated rebasing.
 
 Dealing with regressions
 ========================

@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_TEXTEDIT
-#define OPENMW_LUAUI_TEXTEDIT
+#ifndef NUMIDIUM_LUAUI_TEXTEDIT
+#define NUMIDIUM_LUAUI_TEXTEDIT
 
 #include <vector>
 
@@ -35,4 +35,4 @@ namespace LuaUi
     };
 }
 
-#endif // OPENMW_LUAUI_TEXTEDIT
+#endif // NUMIDIUM_LUAUI_TEXTEDIT

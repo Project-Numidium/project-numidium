@@ -1,7 +1,7 @@
 Terrain Settings
 ################
 
-.. omw-setting::
+.. numidium-setting::
    :title: distant terrain
    :type: boolean
    :range: true, false
@@ -20,7 +20,7 @@ Terrain Settings
    but the preloading of terrain behind a door or a travel destination, for example,
    will still be controlled by cell preloading settings.
 
-.. omw-setting::
+.. numidium-setting::
    :title: vertex lod mod
    :type: int
    :range: any
@@ -35,7 +35,7 @@ Terrain Settings
    because the detail is simply not there in the data files, and when set to reduce detail,
    the detail of near terrain will not be reduced because it was already less detailed than the far terrain (in view relative terms) to begin with.
 
-.. omw-setting::
+.. numidium-setting::
    :title: lod factor
    :type: float32
    :range: >0
@@ -57,7 +57,7 @@ Terrain Settings
    to your liking and then use 'composite map resolution' to configure the texture detail to your liking.
    But these settings can only be changed in multiples of two, so you may want to adjust 'lod factor' afterwards for even more fine-tuning.
 
-.. omw-setting::
+.. numidium-setting::
    :title: composite map level
    :type: int
    :range: ≥ -3
@@ -71,7 +71,7 @@ Terrain Settings
    regardless of the resolution of the underlying terrain textures.
    If high resolution texture replacers are used, it is recommended to increase 'composite map resolution' setting value.
 
-.. omw-setting::
+.. numidium-setting::
    :title: composite map resolution
    :type: int
    :range: >0
@@ -84,7 +84,7 @@ Terrain Settings
    An easy way to observe changes to loading time is to load a save in an interior next to an exterior door
    (so it will start preloding terrain) and watch how long it takes for the 'Composite' counter on the F4 panel to fall to zero.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max composite geometry size
    :type: float32
    :range: ≥1.0
@@ -93,7 +93,7 @@ Terrain Settings
    Controls the maximum size of simple composite geometry chunk in cell units. With small values there will more draw calls and small textures,
    but higher values create more overdraw (not every texture layer is used everywhere).
 
-.. omw-setting::
+.. numidium-setting::
    :title: debug chunks
    :type: boolean
    :range: true, false
@@ -103,7 +103,7 @@ Terrain Settings
    If object paging is set to true then this debug setting will allows you to see what objects have been merged in the scene
    by making them colored randomly.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging
    :type: boolean
    :range: true, false
@@ -127,7 +127,7 @@ Terrain Settings
 
    This setting has no effect if distant terrain is disabled.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging active grid
    :type: boolean
    :range: true, false
@@ -143,7 +143,7 @@ Terrain Settings
       being considered a single object, and they may disrupt your gameplay experience.
       Consider increasing the 'max lights' setting value in the 'Shaders' section to avoid this issue.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging merge factor
    :type: float32
    :range: >0
@@ -155,7 +155,7 @@ Terrain Settings
    Technically this factor is a multiplier of merging benefit and affects the decision
    whether displaying the object is cheap enough to justify the sacrifices.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging min size
    :type: float32
    :range: >0
@@ -167,7 +167,7 @@ Terrain Settings
    and the result of the division is compared with this value.
    The smaller this value is, the more objects you will see in the scene.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging min size merge factor
    :type: float32
    :range: >0
@@ -190,7 +190,7 @@ Terrain Settings
    decreasing this value makes more objects visible in the scene
    without impacting the performance as dramatically as the minimum size setting.
 
-.. omw-setting::
+.. numidium-setting::
    :title: object paging min size cost multiplier
    :type: float32
    :range: >0
@@ -200,7 +200,7 @@ Terrain Settings
    The larger this value is, the less expensive objects can be before they are discarded.
    See the formula above to figure out the math.
 
-.. omw-setting::
+.. numidium-setting::
    :title: water culling
    :type: boolean
    :range: true, false

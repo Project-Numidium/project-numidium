@@ -1,6 +1,6 @@
 // clang-format off
 /* This file is based on OpenSceneGraph's src/osgShadow/ViewDependentShadowMap.cpp.
- * Where applicable, any changes made are covered by OpenMW's GPL 3 license, not the OSGPL.
+ * Where applicable, any changes made are covered by Numidium's GPL 3 license, not the OSGPL.
  * The original copyright notice is listed below.
  */
 
@@ -1000,7 +1000,7 @@ void SceneUtil::MWShadowTechnique::copyShadowMap(osgUtil::CullVisitor& cv, ViewD
     // Prepare for rendering shadows using the shadow map owned by rhs.
 
     // To achieve this i first copy all data that is not specific to this cv's camera and thus read-only,
-    // trusting openmw and osg won't overwrite that data before this frame is done rendering.
+    // trusting numidium and osg won't overwrite that data before this frame is done rendering.
     // This works due to the double buffering of CullVisitors by osg, but also requires that cull passes are serialized (relative to one another).
     // Then initialize new copies of the data that will be written with view-specific data 
     // (the stateset and the texgens).

@@ -2,7 +2,7 @@
 Installation Guide
 ##################
 
-In order to use OpenMW, you must install both the engine and the game files for a compatible game.
+In order to use Project Numidium, you must install both the engine and the game files for a compatible game.
 
 .. dropdown:: Table of Contents
     :icon: book
@@ -10,6 +10,6 @@ In order to use OpenMW, you must install both the engine and the game files for 
     .. toctree::
         :maxdepth: 2
 
-        install-openmw
+        install-numidium
         install-game-files
         common-problems

@@ -1,7 +1,7 @@
 /// File to handle keys used by nif file records
 
-#ifndef OPENMW_COMPONENTS_NIF_NIFKEY_HPP
-#define OPENMW_COMPONENTS_NIF_NIFKEY_HPP
+#ifndef NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
+#define NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP
 
 #include <utility>
 #include <vector>
@@ -237,4 +237,4 @@ namespace Nif
     using BoolKeyMapPtr = std::shared_ptr<BoolKeyMap>;
 
 } // Namespace
-#endif //#ifndef OPENMW_COMPONENTS_NIF_NIFKEY_HPP
+#endif //#ifndef NUMIDIUM_COMPONENTS_NIF_NIFKEY_HPP

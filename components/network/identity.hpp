@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_IDENTITY_H
-#define OPENMW_NETWORK_IDENTITY_H
+#ifndef NUMIDIUM_NETWORK_IDENTITY_H
+#define NUMIDIUM_NETWORK_IDENTITY_H
 
 #include <array>
 #include <compare>

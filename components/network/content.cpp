@@ -217,7 +217,7 @@ namespace Network::Content
         const auto sources = saveFingerprint ? LuaV2::SourceSet::All : LuaV2::SourceSet::ClientOnly;
         auto scripts = std::make_shared<LuaV2::Bundle>();
         Sha256 manifest;
-        constexpr std::string_view version = "OpenMW-Nox ordered content v1";
+        constexpr std::string_view version = "Project Numidium ordered content v1";
         manifest.add(version.data(), version.size());
         std::set<std::string> names;
         for (const auto& path : content)
@@ -230,7 +230,7 @@ namespace Network::Content
             manifest.add(size.data(), size.size());
             manifest.add(name.data(), name.size());
             scripts->mContentNames.push_back(name);
-            if (name.ends_with(".omwscripts"))
+            if (name.ends_with(".nscripts"))
             {
                 const auto text = LuaV2::readSource(path);
                 Sha256 hash;

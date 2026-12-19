@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_PGRD_H
-#define OPENMW_ESM_PGRD_H
+#ifndef NUMIDIUM_ESM_PGRD_H
+#define NUMIDIUM_ESM_PGRD_H
 
 #include <string>
 #include <vector>

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# OpenMW documentation build configuration file, created by
+# Project Numidium documentation build configuration file, created by
 # sphinx-quickstart on Wed May 14 15:16:35 2014.
 #
 # This file is execfile()d with the current directory set to its
@@ -43,8 +43,8 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx.ext.autosectionlabel',
     'sphinx_design',
-    'omw-directives',
-    'omw-lexers',
+    'numidium-directives',
+    'numidium-lexers',
 ]
 
 #autosectionlabel_prefix_document = True
@@ -62,7 +62,7 @@ source_suffix = '.rst'
 master_doc = 'index'
 
 # General information about the project.
-project = u'OpenMW'
+project = u'Project Numidium'
 copyright = u'2024, OpenMW Team'
 
 
@@ -79,17 +79,17 @@ ppApiRevision = "UNDEFINED"
 
 try:
     cmake_raw = open(project_root+'/CMakeLists.txt', 'r').read()
-    majorVersionMatch = re.search(r'set\(OPENMW_VERSION_MAJOR (\d+)\)', cmake_raw)
-    minorVersionMatch = re.search(r'set\(OPENMW_VERSION_MINOR (\d+)\)', cmake_raw)
-    releaseVersionMatch = re.search(r'set\(OPENMW_VERSION_RELEASE (\d+)\)', cmake_raw)
+    majorVersionMatch = re.search(r'set\(NUMIDIUM_VERSION_MAJOR (\d+)\)', cmake_raw)
+    minorVersionMatch = re.search(r'set\(NUMIDIUM_VERSION_MINOR (\d+)\)', cmake_raw)
+    releaseVersionMatch = re.search(r'set\(NUMIDIUM_VERSION_RELEASE (\d+)\)', cmake_raw)
     if majorVersionMatch and minorVersionMatch and releaseVersionMatch:
         release = version = '.'.join((majorVersionMatch.group(1),
                                      minorVersionMatch.group(1),
                                      releaseVersionMatch.group(1)))
-    luaApiRevisionMatch = re.search(r'set\(OPENMW_LUA_API_REVISION (\d+)\)', cmake_raw)
+    luaApiRevisionMatch = re.search(r'set\(NUMIDIUM_LUA_API_REVISION (\d+)\)', cmake_raw)
     if luaApiRevisionMatch:
         luaApiRevision = luaApiRevisionMatch.group(1)
-    ppApiRevisionMatch = re.search(r'set\(OPENMW_POSTPROCESSING_API_REVISION (\d+)\)', cmake_raw)
+    ppApiRevisionMatch = re.search(r'set\(NUMIDIUM_POSTPROCESSING_API_REVISION (\d+)\)', cmake_raw)
     if ppApiRevisionMatch:
         ppApiRevision = ppApiRevisionMatch.group(1)
 
@@ -99,7 +99,7 @@ except Exception as ex:
 
 rst_prolog = f"""
 .. |luaApiRevision| replace:: {luaApiRevision}
-.. |luaApiRevisionBadge| replace:: :bdg-link-info-line:`API v{luaApiRevision} <openmw_core.html##(core).API_REVISION>`
+.. |luaApiRevisionBadge| replace:: :bdg-link-info-line:`API v{luaApiRevision} <numidium_core.html##(core).API_REVISION>`
 
 .. |ppApiRevision| replace:: {ppApiRevision}
 .. |bdg-ctx-menu| replace:: :bdg-warning:`menu`
@@ -196,19 +196,19 @@ def setup(app):
 
 # The name for this set of Sphinx documents.  If None, it defaults to
 # "<project> v<release> documentation".
-html_title = 'OpenMW'
+html_title = 'Project Numidium'
 
 # A shorter title for the navigation bar.  Default is the same as html_title.
-# html_short_title = 'OpenMW Documentation'
+# html_short_title = 'Project Numidium Documentation'
 
 # The name of an image file (relative to this directory) to place at the top
 # of the sidebar.
-html_logo = 'https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/_static/images/openmw.png'
+html_logo = '../../files/launcher/images/numidium.png'
 
 # The name of an image file (within the static path) to use as favicon of the
 # docs.  This file should be a Windows icon file (.ico) being 16x16 or 32x32
 # pixels large.
-html_favicon = 'https://gitlab.com/OpenMW/openmw-docs/raw/master/docs/source/_static/images/favicon.png'
+html_favicon = '../../files/windows/numidium.ico'
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
@@ -264,7 +264,7 @@ html_static_path = [
 #html_file_suffix = None
 
 # Output file base name for HTML help builder.
-htmlhelp_basename = 'OpenMWdoc'
+htmlhelp_basename = 'Numidiumdoc'
 
 
 # -- Options for LaTeX output ---------------------------------------------
@@ -284,7 +284,7 @@ latex_elements = {
 # (source start file, target name, title,
 #  author, documentclass [howto, manual, or own class]).
 latex_documents = [
-  ('index', 'OpenMW.tex', u'OpenMW Documentation',
+  ('index', 'Numidium.tex', u'Project Numidium Documentation',
    u'Bret Curtis', 'manual'),
 ]
 
@@ -314,7 +314,7 @@ latex_documents = [
 # One entry per manual page. List of tuples
 # (source start file, name, description, authors, manual section).
 man_pages = [
-    ('index', 'openmw', u'OpenMW Documentation',
+    ('index', 'numidium', u'Project Numidium Documentation',
      [u'Bret Curtis'], 1)
 ]
 
@@ -328,8 +328,8 @@ man_pages = [
 # (source start file, target name, title, author,
 #  dir menu entry, description, category)
 texinfo_documents = [
-  ('index', 'OpenMW', u'OpenMW Documentation',
-   u'Bret Curtis', 'OpenMW', 'One line description of project.',
+  ('index', 'Project Numidium', u'Project Numidium Documentation',
+   u'Bret Curtis', 'Project Numidium', 'One line description of project.',
    'Miscellaneous'),
 ]
 

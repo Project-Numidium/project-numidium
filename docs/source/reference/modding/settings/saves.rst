@@ -1,30 +1,22 @@
 Saves Settings
 ##############
 
-.. omw-setting::
-   :title: character
-   :type: string
-   :default: ""
-
-   The default character shown in the Load Game menu.
-   Automatically updated when a different character is selected.
-
-.. omw-setting::
+.. numidium-setting::
    :title: autosave
    :type: boolean
    :range: true, false
    :default: true
    :location: :bdg-info:`In Game > Options > Prefs`
 
-   Determines whether the game auto-saves when the character rests.
+   Enables automatic world snapshots in single-player sessions.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max quicksaves
    :type: int
    :range: >0
    :default: 1
    :location: :bdg-success:`Launcher > Settings > Miscellaneous`
 
-   Number of quicksave and autosave slots available.
+   Number of quicksave snapshots to retain. The automatic snapshot has its own slot.
    If greater than 1, quicksaves are created sequentially.
    When the max is reached, the oldest quicksave is overwritten on the next quicksave.

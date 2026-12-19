@@ -1,4 +1,4 @@
-local services = OpenMW.Services
+local services = Numidium.Services
 local session = services.MultiplayerService
 
 assert(services.PhysicsService, 'TEST_ERROR Missing CLIENT physics')
@@ -14,8 +14,8 @@ local player = services.PlayerService.LocalPlayer
 local actor = player.Actor
 local position = actor.Position
 local ground = services.PhysicsService:Raycast(
-    OpenMW.Vector3.new(position.X, position.Y, position.Z + 16),
-    OpenMW.Vector3.new(position.X, position.Y, position.Z - 512)
+    Numidium.Vector3.new(position.X, position.Y, position.Z + 16),
+    Numidium.Vector3.new(position.X, position.Y, position.Z - 512)
 )
 
 assert(not ground or (table.isfrozen(ground) and ground.Fraction >= 0 and ground.Fraction <= 1),
@@ -31,7 +31,7 @@ assert(actor:GetAttribute('localOnly') == nil, 'TEST_ERROR SERVER attribute leak
 assert(actor:GetAttribute('replicated') == 'ready', 'TEST_ERROR Missing initial actor state')
 assert(actor == services.WorldService:GetObjectById(actor.Id), 'TEST_ERROR Actor identity')
 assert(services.WorldService:GetCell(actor.Parent.Id) == actor.Parent, 'TEST_ERROR Missing cell')
-assert(not OpenMW.Morrowind.GetGameSetting, 'TEST_ERROR SERVER game settings accessible')
+assert(not Numidium.Morrowind.GetGameSetting, 'TEST_ERROR SERVER game settings accessible')
 
 print('PRIVATE_CLIENT', session.WorldId, session.CharacterId)
 

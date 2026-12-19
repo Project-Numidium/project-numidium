@@ -1,6 +1,6 @@
 execute_process (
     COMMAND ${GIT_EXECUTABLE} rev-list --tags --max-count=1
-    WORKING_DIRECTORY ${OpenMW_SOURCE_DIR}
+    WORKING_DIRECTORY ${Numidium_SOURCE_DIR}
     RESULT_VARIABLE EXITCODE1
     OUTPUT_VARIABLE TAGHASH
     OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -8,7 +8,7 @@ execute_process (
 
 execute_process (
     COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
-    WORKING_DIRECTORY ${OpenMW_SOURCE_DIR}
+    WORKING_DIRECTORY ${Numidium_SOURCE_DIR}
     RESULT_VARIABLE EXITCODE2
     OUTPUT_VARIABLE COMMITHASH
     OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -16,37 +16,37 @@ execute_process (
 string (COMPARE EQUAL "${EXITCODE1}:${EXITCODE2}" "0:0" FULL_SUCCESS)
 string (COMPARE EQUAL "${EXITCODE2}" "0" COMMIT_SUCCESS)
 if (FULL_SUCCESS)
-    set(OPENMW_VERSION_COMMITHASH "${COMMITHASH}")
-    set(OPENMW_VERSION_TAGHASH "${TAGHASH}")
-    message(STATUS "OpenMW version ${OPENMW_VERSION}")
+    set(NUMIDIUM_VERSION_COMMITHASH "${COMMITHASH}")
+    set(NUMIDIUM_VERSION_TAGHASH "${TAGHASH}")
+    message(STATUS "Numidium version ${NUMIDIUM_VERSION}")
 elseif (COMMIT_SUCCESS)
-    set(OPENMW_VERSION_COMMITHASH "${COMMITHASH}")
-    message(STATUS "OpenMW version ${OPENMW_VERSION}")
+    set(NUMIDIUM_VERSION_COMMITHASH "${COMMITHASH}")
+    message(STATUS "Numidium version ${NUMIDIUM_VERSION}")
 else ()
     message(WARNING "Failed to get valid version information from Git")
 endif ()
 
 execute_process (
     COMMAND ${GIT_EXECUTABLE} log -1 --format=%cI HEAD
-    WORKING_DIRECTORY ${OpenMW_SOURCE_DIR}
+    WORKING_DIRECTORY ${Numidium_SOURCE_DIR}
     RESULT_VARIABLE COMMITDATE_EXITCODE
     OUTPUT_VARIABLE COMMITDATE
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET)
 
 if (COMMITDATE_EXITCODE)
-    message(WARNING "Failed to get the HEAD commit year using ${GIT_EXECUTABLE}, exit code ${COMMITDATE_EXITCODE}. Using configured copyright year ${OPENMW_COPYRIGHT_YEAR}")
+    message(WARNING "Failed to get the HEAD commit year using ${GIT_EXECUTABLE}, exit code ${COMMITDATE_EXITCODE}. Using configured copyright year ${NUMIDIUM_COPYRIGHT_YEAR}")
 elseif (NOT COMMITDATE MATCHES "^[0-9][0-9][0-9][0-9]-")
-    message(WARNING "Invalid HEAD commit date '${COMMITDATE}' from ${GIT_EXECUTABLE}. Using configured copyright year ${OPENMW_COPYRIGHT_YEAR}")
+    message(WARNING "Invalid HEAD commit date '${COMMITDATE}' from ${GIT_EXECUTABLE}. Using configured copyright year ${NUMIDIUM_COPYRIGHT_YEAR}")
 else ()
     string(SUBSTRING "${COMMITDATE}" 0 4 COMMIT_YEAR)
-    if (COMMIT_YEAR GREATER OPENMW_COPYRIGHT_YEAR)
-        message(WARNING "Copyright year ${OPENMW_COPYRIGHT_YEAR} is older than the HEAD commit year ${COMMIT_YEAR}, using ${COMMIT_YEAR} instead")
-        set(OPENMW_COPYRIGHT_YEAR "${COMMIT_YEAR}")
+    if (COMMIT_YEAR GREATER NUMIDIUM_COPYRIGHT_YEAR)
+        message(WARNING "Copyright year ${NUMIDIUM_COPYRIGHT_YEAR} is older than the HEAD commit year ${COMMIT_YEAR}, using ${COMMIT_YEAR} instead")
+        set(NUMIDIUM_COPYRIGHT_YEAR "${COMMIT_YEAR}")
     endif ()
 endif ()
 
 include(${MACROSFILE})
 
-configure_resource_file(${VERSION_RESOURCE_FILE_IN} ${OpenMW_BINARY_DIR} ${VERSION_RESOURCE_FILE_RELATIVE})
+configure_resource_file(${VERSION_RESOURCE_FILE_IN} ${Numidium_BINARY_DIR} ${VERSION_RESOURCE_FILE_RELATIVE})
 configure_file("${VERSION_CPP_FILE_IN}" "${VERSION_CPP_FILE_OUT}")

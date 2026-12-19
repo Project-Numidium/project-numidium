@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_PROPERTIES
-#define OPENMW_LUAUI_PROPERTIES
+#ifndef NUMIDIUM_LUAUI_PROPERTIES
+#define NUMIDIUM_LUAUI_PROPERTIES
 
 #include <MyGUI_Colour.h>
 #include <MyGUI_Types.h>
@@ -146,4 +146,4 @@ namespace LuaUi
     }
 }
 
-#endif // !OPENMW_LUAUI_PROPERTIES
+#endif // !NUMIDIUM_LUAUI_PROPERTIES

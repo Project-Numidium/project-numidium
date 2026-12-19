@@ -22,11 +22,11 @@
 #include <components/files/qtconversion.hpp>
 
 ContentSelectorModel::ContentModel::ContentModel(
-    QObject* parent, QIcon& warningIcon, QIcon& errorIcon, bool showOMWScripts)
+    QObject* parent, QIcon& warningIcon, QIcon& errorIcon, bool showNumidiumScripts)
     : QAbstractTableModel(parent)
     , mWarningIcon(warningIcon)
     , mErrorIcon(errorIcon)
-    , mShowOMWScripts(showOMWScripts)
+    , mShowNumidiumScripts(showNumidiumScripts)
     , mMimeType("application/omwcontent")
     , mMimeTypes(QStringList() << mMimeType)
     , mColumnCount(1)
@@ -386,10 +386,10 @@ void ContentSelectorModel::ContentModel::addFiles(const QString& path, bool newf
     QStringList filters;
     filters << "*.esp"
             << "*.esm"
-            << "*.omwgame"
-            << "*.omwaddon";
-    if (mShowOMWScripts)
-        filters << "*.omwscripts";
+            << "*.ngame"
+            << "*.naddon";
+    if (mShowNumidiumScripts)
+        filters << "*.nscripts";
     dir.setNameFilters(filters);
     dir.setSorting(QDir::Name);
 
@@ -412,12 +412,12 @@ void ContentSelectorModel::ContentModel::addFiles(const QString& path, bool newf
             file->setGameFiles({});
         }
 
-        if (info.fileName().compare("builtin.omwscripts", Qt::CaseInsensitive) == 0)
+        if (info.fileName().compare("builtin.nscripts", Qt::CaseInsensitive) == 0)
             file->setBuiltIn(true);
 
         file->setFromAnotherConfigFile(mNonUserContent.contains(info.fileName().toLower()));
 
-        if (info.fileName().endsWith(".omwscripts", Qt::CaseInsensitive))
+        if (info.fileName().endsWith(".nscripts", Qt::CaseInsensitive))
         {
             file->setDate(info.lastModified());
             file->setFilePath(info.absoluteFilePath());
@@ -494,8 +494,8 @@ bool ContentSelectorModel::ContentModel::containsDataFiles(const QString& path)
     QStringList filters;
     filters << "*.esp"
             << "*.esm"
-            << "*.omwgame"
-            << "*.omwaddon";
+            << "*.ngame"
+            << "*.naddon";
     QDirIterator it(path, filters, QDir::Files | QDir::NoDotAndDotDot);
     return it.hasNext();
 }

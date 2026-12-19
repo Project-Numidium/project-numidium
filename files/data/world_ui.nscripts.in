@@ -1,0 +1,4 @@
+# Trusted client presentation is scoped to an admitted world.
+CLIENT: scripts/numidium-v2/world_ui.v2.lua
+
+@CLIENT_MODULES@

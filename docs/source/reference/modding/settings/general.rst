@@ -1,7 +1,7 @@
 General
 #######
 
-.. omw-setting::
+.. numidium-setting::
    :title: anisotropy
    :type: int
    :range: 0 to 16
@@ -17,7 +17,7 @@ General
    (striped rugs or Balmora cobblestones) radiating into the distance,
    and adjusting the anisotropy combo box.
 
-.. omw-setting::
+.. numidium-setting::
    :title: screenshot format
    :type: string
    :range: jpg, png, tga
@@ -28,7 +28,7 @@ General
    This should be the file extension commonly associated with the format.
    Supported formats depend on compilation, but typically include "jpg", "png", and "tga".
 
-.. omw-setting::
+.. numidium-setting::
    :title: texture mag filter
    :type: string
    :range: nearest, linear
@@ -36,7 +36,7 @@ General
 
    Set the texture magnification filter type.
 
-.. omw-setting::
+.. numidium-setting::
    :title: texture min filter
    :type: string
    :range: nearest, linear
@@ -44,7 +44,7 @@ General
 
    Set the texture minification filter type.
 
-.. omw-setting::
+.. numidium-setting::
    :title: texture mipmap
    :type: string
    :range: none, nearest, linear
@@ -53,7 +53,7 @@ General
    Set the texture mipmap type to control the method mipmaps are created.
    Mipmapping reduces processing power needed during minification by pre-generating a series of smaller textures.
 
-.. omw-setting::
+.. numidium-setting::
    :title: notify on saved screenshot
    :type: boolean
    :range: true, false
@@ -62,7 +62,7 @@ General
 
    Show a message box when a screenshot is saved to a file.
 
-.. omw-setting::
+.. numidium-setting::
    :title: preferred locales
    :type: string
    :default: en
@@ -72,7 +72,7 @@ General
    Each locale must consist of a two-letter language code and can optionally include a two-letter country code (e.g. "en_US").
    Country codes improve accuracy, but partial matches are allowed.
 
-.. omw-setting::
+.. numidium-setting::
    :title: gmst overrides l10n
    :type: boolean
    :range: true, false
@@ -82,7 +82,7 @@ General
    If true, localization GMSTs in content take priority over l10n files.
    Set to false if your preferred locale does not match the content language.
 
-.. omw-setting::
+.. numidium-setting::
    :title: log buffer size
    :type: int
    :range: ≥ 0
@@ -92,7 +92,7 @@ General
    If the log exceeds the buffer size, only the end will be visible.
    Setting this to zero disables the log viewer.
 
-.. omw-setting::
+.. numidium-setting::
    :title: console history buffer size
    :type: int
    :range: ≥ 0
@@ -103,7 +103,7 @@ General
    Older entries are discarded when the file exceeds this value.
    See :doc:`../paths` for the location of the history file.
 
-.. omw-setting::
+.. numidium-setting::
    :title: ignored data names
    :type: string
    :default: .git/, .vscode/, __MACOSX/, docs/, .git, .DS_Store, .gitkeep, README.txt, README.md, LICENSE.txt, LICENSE.md

@@ -281,5 +281,5 @@ void CSVFilter::EditWidget::contextMenuEvent(QContextMenuEvent* event)
 
 void CSVFilter::EditWidget::openHelp()
 {
-    Misc::HelpViewer::openHelp("manuals/openmw-cs/record-filters.html");
+    Misc::HelpViewer::openHelp("docs/source/manuals/numidium-cs/record-filters.rst");
 }

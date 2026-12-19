@@ -73,7 +73,7 @@ namespace LuaUtil
         lua_newtable(lua);
         data.mPublicInterfaces = Binding::RegistryRef(lua, -1);
         wrapReadOnly(lua);
-        addPackage("openmw.interfaces", lua, -1);
+        addPackage("numidium.interfaces", lua, -1);
         lua_pop(lua, 1);
     }
 
@@ -715,7 +715,7 @@ namespace LuaUtil
             return *data;
         UnloadedData data;
         save(lua, data);
-        mAPI.erase("openmw.interfaces");
+        mAPI.erase("numidium.interfaces");
         UnloadedData& out = mData.emplace<UnloadedData>(std::move(data));
         for (auto& [_, handlers] : mEngineHandlers)
             handlers->mList.clear();

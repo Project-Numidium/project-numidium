@@ -24,7 +24,7 @@ namespace Network
                 { "content", "ContentMismatch" }, { "invite", "InvalidInvite" }, { "TLS", "InvalidInvite" },
                 { "listen", "BindFailed" }, { "address", "InvalidAddress" }, { "timed out", "Timeout" },
                 { "already connected", "DuplicateAccount" }, { "is full", "Full" },
-                { "compatible OpenMW", "VersionMismatch" }, { "Server stopped", "Stopped" },
+                { "compatible Project Numidium", "VersionMismatch" }, { "Server stopped", "Stopped" },
                 { "locked", "Locked" }, { "multiplayer-account", "AccountKey" },
             };
             for (const auto& [part, code] : failures)

@@ -9,8 +9,8 @@
 #include <pwd.h>
 #include <unistd.h>
 
-static const char* g_path_global; //< Path to global directory root, e.g. /data/data/com.libopenmw.openmw
-static const char* g_path_user; //< Path to user root, e.g. /sdcard/Android/data/com.libopenmw.openmw
+static const char* g_path_global; //< Path to global directory root, e.g. /data/data/com.libnumidium.numidium
+static const char* g_path_user; //< Path to user root, e.g. /sdcard/Android/data/com.libnumidium.numidium
 
 /**
  * \brief Called by java code to set up directory paths
@@ -27,27 +27,27 @@ namespace Files
 
     AndroidPath::AndroidPath(const std::string& application_name) {}
 
-    // /sdcard/Android/data/com.libopenmw.openmw/config
+    // /sdcard/Android/data/com.libnumidium.numidium/config
     std::filesystem::path AndroidPath::getUserConfigPath() const
     {
         return std::filesystem::path(g_path_user) / "config";
     }
 
-    // /sdcard/Android/data/com.libopenmw.openmw/
-    // (so that saves are placed at /sdcard/Android/data/com.libopenmw.openmw/saves)
+    // /sdcard/Android/data/com.libnumidium.numidium/
+    // (so that saves are placed at /sdcard/Android/data/com.libnumidium.numidium/saves)
     std::filesystem::path AndroidPath::getUserDataPath() const
     {
         return std::filesystem::path(g_path_user);
     }
 
-    // /data/data/com.libopenmw.openmw/cache
+    // /data/data/com.libnumidium.numidium/cache
     // (supposed to be "official" android cache location)
     std::filesystem::path AndroidPath::getCachePath() const
     {
         return std::filesystem::path(g_path_global) / "cache";
     }
 
-    // /data/data/com.libopenmw.openmw/files/config
+    // /data/data/com.libnumidium.numidium/files/config
     // (note the addition of "files")
     std::filesystem::path AndroidPath::getGlobalConfigPath() const
     {
@@ -59,8 +59,8 @@ namespace Files
         return std::filesystem::path("./");
     }
 
-    // /sdcard/Android/data/com.libopenmw.openmw
-    // (so that the data is at /sdcard/Android/data/com.libopenmw.openmw/data)
+    // /sdcard/Android/data/com.libnumidium.numidium
+    // (so that the data is at /sdcard/Android/data/com.libnumidium.numidium/data)
     std::filesystem::path AndroidPath::getGlobalDataPath() const
     {
         return std::filesystem::path(g_path_user);

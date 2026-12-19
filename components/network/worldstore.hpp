@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_WORLDSTORE_H
-#define OPENMW_NETWORK_WORLDSTORE_H
+#ifndef NUMIDIUM_NETWORK_WORLDSTORE_H
+#define NUMIDIUM_NETWORK_WORLDSTORE_H
 
 #include "content.hpp"
 #include "campaign.hpp"

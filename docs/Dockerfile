@@ -17,7 +17,7 @@ RUN apt-get update \
         wget \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /home/docs \
-    && touch /home/docs/omw_luadoc_docker
+    && touch /home/docs/numidium_luadoc_docker
 
 WORKDIR /home/docs
 
@@ -27,4 +27,4 @@ RUN python3 -m pip install --no-cache-dir -r requirements.txt
 COPY source/install_luadocumentor_in_docker.sh ./
 RUN bash -e ./install_luadocumentor_in_docker.sh
 
-VOLUME /openmw
+VOLUME /numidium

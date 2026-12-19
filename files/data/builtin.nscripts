@@ -1,0 +1,44 @@
+# UI framework
+MENU,PLAYER: scripts/numidium/mwui/init.lua
+
+# Settings framework
+MENU: scripts/numidium/settings/menu.lua
+PLAYER: scripts/numidium/settings/player.lua
+GLOBAL: scripts/numidium/settings/global.lua
+
+# Mechanics
+GLOBAL: scripts/numidium/activationhandlers.lua
+GLOBAL: scripts/numidium/usehandlers.lua
+GLOBAL: scripts/numidium/worldeventhandlers.lua
+GLOBAL: scripts/numidium/crimes.lua
+CREATURE, NPC, PLAYER: scripts/numidium/mechanics/animationcontroller.lua
+PLAYER: scripts/numidium/skillhandlers.lua
+PLAYER: scripts/numidium/mechanics/playercontroller.lua
+MENU: scripts/numidium/camera/settings.lua
+MENU: scripts/numidium/input/settings.lua
+PLAYER: scripts/numidium/input/playercontrols.lua
+PLAYER: scripts/numidium/camera/camera.lua
+PLAYER: scripts/numidium/input/actionbindings.lua
+PLAYER: scripts/numidium/input/smoothmovement.lua
+PLAYER: scripts/numidium/input/gamepadcontrols.lua
+NPC,CREATURE: scripts/numidium/ai.lua
+GLOBAL: scripts/numidium/mechanics/globalcontroller.lua
+CREATURE, NPC, PLAYER: scripts/numidium/mechanics/actorcontroller.lua
+NPC,CREATURE,PLAYER: scripts/numidium/combat/interface_local.lua
+GLOBAL: scripts/numidium/combat/interface_global.lua
+CREATURE, NPC, PLAYER: scripts/numidium/spellcasting/interface_local.lua
+GLOBAL: scripts/numidium/spellcasting/interface_global.lua
+GLOBAL: scripts/numidium/mechanics/projectiles.lua
+
+# User interface
+MENU: scripts/numidium/cursors.lua
+PLAYER: scripts/numidium/ui.lua
+
+# Lua console
+MENU: scripts/numidium/console/menu.lua
+PLAYER: scripts/numidium/console/player.lua
+GLOBAL: scripts/numidium/console/global.lua
+CUSTOM: scripts/numidium/console/local.lua
+
+# Music system
+NPC,CREATURE: scripts/numidium/music/actor.lua

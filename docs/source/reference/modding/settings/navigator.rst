@@ -1,7 +1,7 @@
 Navigator Settings
 ##################
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable
    :type: boolean
    :range: true, false
@@ -11,7 +11,7 @@ Navigator Settings
    Disabling uses only path grid, which affects NPC AI and pathfinding.
    May impact performance, especially on single-core CPUs.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max tiles number
    :type: int
    :range: ≥ 0
@@ -21,7 +21,7 @@ Navigator Settings
    Increasing can decrease performance.
    Must satisfy: max tiles number * max polygons per tile ≤ 4194304.
 
-.. omw-setting::
+.. numidium-setting::
    :title: wait until min distance to player
    :type: int
    :range: ≥ 0
@@ -30,7 +30,7 @@ Navigator Settings
    Distance in tiles around player to delay loading screen until navmesh is generated.
    Zero disables waiting.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable nav mesh disk cache
    :type: boolean
    :range: true, false
@@ -38,7 +38,7 @@ Navigator Settings
 
    Enables using disk cache for navmesh tiles in addition to memory cache.
 
-.. omw-setting::
+.. numidium-setting::
    :title: write to navmeshdb
    :type: boolean
    :range: true, false
@@ -46,7 +46,7 @@ Navigator Settings
 
    Enables writing generated navmesh tiles to disk cache during runtime.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max navmeshdb file size
    :type: uint
    :range: > 0
@@ -54,7 +54,7 @@ Navigator Settings
 
    Maximum size in bytes of navmesh disk cache file.
 
-.. omw-setting::
+.. numidium-setting::
    :title: async nav mesh updater threads
    :type: uint
    :range: ≥ 1
@@ -63,7 +63,7 @@ Navigator Settings
    Number of background threads updating navmesh.
    Increasing threads may affect latency and performance.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max nav mesh tiles cache size
    :type: uint
    :range: ≥ 0
@@ -72,7 +72,7 @@ Navigator Settings
    Maximum memory size for cached navmesh tiles.
    Larger cache reduces update latency but uses more memory.
 
-.. omw-setting::
+.. numidium-setting::
    :title: min update interval ms
    :type: int
    :range: ≥ 0
@@ -81,7 +81,7 @@ Navigator Settings
    Minimum milliseconds between navmesh updates per tile when objects move.
    Smaller values increase CPU usage.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable write recast mesh to file
    :type: boolean
    :range: true, false
@@ -89,7 +89,7 @@ Navigator Settings
 
    Write recast mesh to .obj file on each update for debugging.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable write nav mesh to file
    :type: boolean
    :range: true, false
@@ -97,7 +97,7 @@ Navigator Settings
 
    Write navmesh to file readable by RecastDemo app.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable recast mesh file name revision
    :type: boolean
    :range: true, false
@@ -105,7 +105,7 @@ Navigator Settings
 
    Append revision number to recast mesh file names to keep history.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable nav mesh file name revision
    :type: boolean
    :range: true, false
@@ -113,21 +113,21 @@ Navigator Settings
 
    Append revision number to navmesh file names to keep history.
 
-.. omw-setting::
+.. numidium-setting::
    :title: recast mesh path prefix
    :type: string
    :default: ""
 
    File path prefix for recast mesh files.
 
-.. omw-setting::
+.. numidium-setting::
    :title: nav mesh path prefix
    :type: string
    :default: ""
 
    File path prefix for navmesh files.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable nav mesh render
    :type: boolean
    :range: true, false
@@ -135,7 +135,7 @@ Navigator Settings
 
    Render the navmesh in-game for debugging.
 
-.. omw-setting::
+.. numidium-setting::
    :title: nav mesh render mode
    :type: string
    :range: "area type", "update frequency"
@@ -143,7 +143,7 @@ Navigator Settings
 
    Mode to render navmesh: color by area type or show update frequency heatmap.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable agents paths render
    :type: boolean
    :range: true, false
@@ -151,7 +151,7 @@ Navigator Settings
 
    Render NPC/creature planned paths, even if navigator disabled.
 
-.. omw-setting::
+.. numidium-setting::
    :title: enable recast mesh render
    :type: boolean
    :range: true, false
@@ -159,7 +159,7 @@ Navigator Settings
 
    Render recast mesh (culled tiles from physical mesh) for debugging.
 
-.. omw-setting::
+.. numidium-setting::
    :title: wait for all jobs on exit
    :type: boolean
    :range: true, false
@@ -167,7 +167,7 @@ Navigator Settings
 
    Wait for all async navmesh jobs to complete before engine exit.
 
-.. omw-setting::
+.. numidium-setting::
    :title: recast scale factor
    :type: float32
    :range: > 0.0
@@ -176,7 +176,7 @@ Navigator Settings
    Scale factor between navigation mesh voxels and world units.
    Changing affects mesh generation and navigation accuracy.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max polygon path size
    :type: uint
    :range: > 0
@@ -184,7 +184,7 @@ Navigator Settings
 
    Maximum path length over polygons.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max smooth path size
    :type: uint
    :range: > 0
@@ -192,7 +192,7 @@ Navigator Settings
 
    Maximum length of smoothed path.
 
-.. omw-setting::
+.. numidium-setting::
    :title: cell height
    :type: float32
    :range: > 0.0
@@ -200,7 +200,7 @@ Navigator Settings
 
    Height (Z axis) size of each voxel cell in navigation mesh.
 
-.. omw-setting::
+.. numidium-setting::
    :title: cell size
    :type: float32
    :range: > 0.0
@@ -208,7 +208,7 @@ Navigator Settings
 
    XY plane size of each voxel cell in navigation mesh.
 
-.. omw-setting::
+.. numidium-setting::
    :title: detail sample dist
    :type: float32
    :range: 0.0 or ≥ 0.9
@@ -216,7 +216,7 @@ Navigator Settings
 
    Sampling distance when generating detail mesh.
 
-.. omw-setting::
+.. numidium-setting::
    :title: detail sample max error
    :type: float32
    :range: ≥ 0.0
@@ -224,7 +224,7 @@ Navigator Settings
 
    Maximum deviation distance of detail mesh surface from heightfield.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max simplification error
    :type: float32
    :range: ≥ 0.0
@@ -232,7 +232,7 @@ Navigator Settings
 
    Max deviation for simplified contours from raw contour.
 
-.. omw-setting::
+.. numidium-setting::
    :title: tile size
    :type: int
    :range: > 0
@@ -240,7 +240,7 @@ Navigator Settings
 
    Width and height of each navmesh tile in voxels.
 
-.. omw-setting::
+.. numidium-setting::
    :title: border size
    :type: int
    :range: ≥ 0
@@ -248,7 +248,7 @@ Navigator Settings
 
    Size of non-navigable border around heightfield.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max edge len
    :type: int
    :range: ≥ 0
@@ -256,7 +256,7 @@ Navigator Settings
 
    Max length for contour edges on mesh border.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max nav mesh query nodes
    :type: int
    :range: [1, 65535]
@@ -264,7 +264,7 @@ Navigator Settings
 
    Maximum number of search nodes for pathfinding queries.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max polygons per tile
    :type: int
    :range: powers of two [0, 22]
@@ -273,7 +273,7 @@ Navigator Settings
    Max polygons per navmesh tile.
    Must satisfy: max tiles number * max polygons per tile ≤ 4194304.
 
-.. omw-setting::
+.. numidium-setting::
    :title: max verts per poly
    :type: int
    :range: ≥ 3
@@ -281,7 +281,7 @@ Navigator Settings
 
    Max vertices per polygon in mesh.
 
-.. omw-setting::
+.. numidium-setting::
    :title: region merge area
    :type: int
    :range: ≥ 0
@@ -289,7 +289,7 @@ Navigator Settings
 
    Regions smaller than this may be merged with larger ones.
 
-.. omw-setting::
+.. numidium-setting::
    :title: region min area
    :type: int
    :range: ≥ 0

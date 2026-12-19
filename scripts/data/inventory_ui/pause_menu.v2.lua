@@ -1,4 +1,4 @@
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local Menu, UI
 local frames = 0
 local menu
@@ -58,7 +58,7 @@ Services.RunService.EngineReady:Connect(function()
     Menu = Services.MenuService
     UI = Services.UIService
 
-    local PauseMenu = require('scripts.omw-v2.morrowind.ui.pause_menu')
+    local PauseMenu = require('scripts.numidium-v2.morrowind.ui.pause_menu')
     menu = PauseMenu.new()
     menu:Mount()
 

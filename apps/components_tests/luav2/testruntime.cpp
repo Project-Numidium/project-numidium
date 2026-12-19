@@ -62,10 +62,10 @@ namespace
     void verifyMathTypes()
     {
         const char* checks = R"(
-            local Vector2 = OpenMW.Vector2
-            local Vector3 = OpenMW.Vector3
-            local Quaternion = OpenMW.Quaternion
-            local Transform = OpenMW.Transform
+            local Vector2 = Numidium.Vector2
+            local Vector3 = Numidium.Vector3
+            local Quaternion = Numidium.Quaternion
+            local Transform = Numidium.Transform
             local function near(a, b)
                 assert((a - b).Magnitude < 1e-8, tostring(a) .. " ~= " .. tostring(b))
             end
@@ -143,12 +143,12 @@ namespace
             { ScriptKind::ServerModule, "scripts/rules.lua", "return 'server module'", "app" },
             { ScriptKind::ClientModule, "scripts/private.lua", "return 1", "another" },
             { ScriptKind::Client, "client.v2.lua", R"(
-                local services = OpenMW.Services
+                local services = Numidium.Services
                 local run = services.RunService
                 local state = require('scripts.shared')
 
                 assert(services.MultiplayerService == nil and services.RulesService == nil)
-                assert(run.Role == 'Client' and run.Heartbeat == nil and run.PreRender == OpenMW.Events.OnFrame)
+                assert(run.Role == 'Client' and run.Heartbeat == nil and run.PreRender == Numidium.Events.OnFrame)
                 assert(services.ContentService.HasFile('EXAMPLE.esm'))
                 assert(state.started == nil and require('scripts.shared') == state)
                 state.started = true
@@ -156,7 +156,7 @@ namespace
                 assert(not pcall(require, 'scripts.private'))
                 assert(not pcall(require, 'scripts.rules'))
                 assert(not pcall(rawset, services.ViewService, 'Frame', false))
-                assert(not pcall(function() OpenMW = nil end))
+                assert(not pcall(function() Numidium = nil end))
                 run.PreRender:Connect(function(dt)
                     assert(dt == 0.25 and require('scripts.view') == 'client module')
                     services.ViewService.Frame()
@@ -165,13 +165,13 @@ namespace
             )",
                 "app" },
             { ScriptKind::Server, "server.v2.lua", R"(
-                local services = OpenMW.Services
+                local services = Numidium.Services
                 local run = services.RunService
                 local state = require('scripts.shared')
 
                 assert(services.MultiplayerService == nil and services.ViewService == nil)
                 assert(run.Role == 'Server' and run.PreRender == nil)
-                assert(OpenMW.UI == nil and OpenMW.Events == nil and services.UserInputService == nil)
+                assert(Numidium.UI == nil and Numidium.Events == nil and services.UserInputService == nil)
                 assert(state.started == nil and require('scripts.rules') == 'server module')
                 assert(not pcall(require, 'scripts.view'))
                 state.started = true
@@ -226,7 +226,7 @@ namespace
                 local view = require('view')
                 assert(view == require('view') and view.started == nil)
                 view.started = true
-                assert(OpenMW.Application and OpenMW.Services == nil)
+                assert(Numidium.Application and Numidium.Services == nil)
             )",
                 "app" } };
         Runtime application(Role::Client, std::make_shared<Bundle>());
@@ -265,9 +265,9 @@ namespace
         });
         auto scripts = std::make_shared<Bundle>();
         scripts->mSources.push_back({ ScriptKind::Server, "objects.v2.lua", R"(
-            local world = OpenMW.Services.WorldService
+            local world = Numidium.Services.WorldService
             local door = world:GetObjectById("ref")
-            local count = OpenMW.Services.Count
+            local count = Numidium.Services.Count
             local changed = door:GetPropertyChangedSignal("IsOpen")
             local book = world:GetObjectById("book")
             local barrel = world:GetObjectById("barrel")
@@ -286,9 +286,9 @@ namespace
             door.IsOpen = true
             assert(door.IsOpen and typeof(door.Position) == "Vector3")
             assert(door.Transform.Position == door.Position and door.Transform.Rotation == door.Rotation)
-            assert(door.Rotation == OpenMW.Quaternion.Identity)
+            assert(door.Rotation == Numidium.Quaternion.Identity)
             assert(not pcall(function() door.Position.X = 1 end))
-            assert(not pcall(function() door.Transform = OpenMW.Transform.Identity end))
+            assert(not pcall(function() door.Transform = Numidium.Transform.Identity end))
             assert(not pcall(function()
                 door:SetAttribute("invalid", math.huge)
             end))
@@ -336,9 +336,9 @@ namespace
         auto bundle = std::make_shared<Bundle>();
         bundle->mSources = {
             { ScriptKind::Server, "server.v2.lua", R"(
-                local session = OpenMW.Services.MultiplayerService
-                local run = OpenMW.Services.RunService
-                assert(session.IsPrivate and run.Role == 'Server' and OpenMW.UI == nil)
+                local session = Numidium.Services.MultiplayerService
+                local run = Numidium.Services.RunService
+                assert(session.IsPrivate and run.Role == 'Server' and Numidium.UI == nil)
                 session.PlayerJoined:Connect(function(id) print('join ' .. id) end)
                 session.PlayerLeft:Connect(function(id) print('leave ' .. id) end)
                 run.Heartbeat:Connect(function(dt)
@@ -349,8 +349,8 @@ namespace
             )",
                 "test" },
             { ScriptKind::Client, "client.v2.lua", R"(
-                local session = OpenMW.Services.MultiplayerService
-                local run = OpenMW.Services.RunService
+                local session = Numidium.Services.MultiplayerService
+                local run = Numidium.Services.RunService
                 assert(session.IsPrivate and run.Role == 'Client' and not run.Heartbeat)
                 print('assignment ' .. session.WorldId .. ' ' .. session.CharacterId)
                 run.PreRender:Connect(function() print('render') end)
@@ -479,7 +479,7 @@ namespace
         client.dispatchWorldEvents();
         if (localSounds != 1 || spatialSounds != 1)
             throw std::runtime_error("Travel replayed the local sound or lost the observer's spatial sound");
-        world->deliver({ "OpenMW.Sound3D", { EventObject{ "door" }, std::string("Open Lock"), 1.0, 1.0 } });
+        world->deliver({ "Numidium.Sound3D", { EventObject{ "door" }, std::string("Open Lock"), 1.0, 1.0 } });
         client.dispatchWorldEvents();
         client.dispatchWorldEvents();
         if (localSounds != 1 || spatialSounds != 2)
@@ -490,7 +490,7 @@ namespace
     {
         auto bundle = std::make_shared<Bundle>();
         // Supply the same deterministic device state to both production controllers.
-        const std::string services = "local OpenMW = require('devices')\n";
+        const std::string services = "local Numidium = require('devices')\n";
         bundle->mSources = {
             { ScriptKind::ClientModule, "devices.lua", readSource(tests / "devices.lua"), "test" },
             { ScriptKind::ClientModule, "camera.lua", services + readSource(scripts / "camera.lua"), "test" },
@@ -512,7 +512,7 @@ namespace
         vfs.buildIndex();
 
         auto bundle = std::make_shared<Bundle>();
-        addDeclarations(*bundle, vfs, "app.omwscripts",
+        addDeclarations(*bundle, vfs, "app.nscripts",
             "MENU: menu.lua\nCLIENT: app.v2.lua\nCLIENT_MODULE: view.lua\nSERVER: absent.v2.lua\n",
             SourceSet::ClientOnly);
         if (bundle->mSources.size() != 2 || bundle->hasEntry(Role::Server))

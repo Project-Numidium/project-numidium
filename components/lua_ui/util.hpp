@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_WIDGETLIST
-#define OPENMW_LUAUI_WIDGETLIST
+#ifndef NUMIDIUM_LUAUI_WIDGETLIST
+#define NUMIDIUM_LUAUI_WIDGETLIST
 
 #include <components/lua/binding.hpp>
 #include <string>
@@ -20,4 +20,4 @@ namespace LuaUi
         const std::string& tableName, const std::vector<std::string_view>& usedKeys, bool generateWarningStrings);
 }
 
-#endif // OPENMW_LUAUI_WIDGETLIST
+#endif // NUMIDIUM_LUAUI_WIDGETLIST

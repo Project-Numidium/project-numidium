@@ -205,8 +205,8 @@ namespace EsmLoader
             const std::set<std::string_view, Misc::StringUtils::CiComp> supportedFormats{
                 "esm",
                 "esp",
-                "omwgame",
-                "omwaddon",
+                "ngame",
+                "naddon",
                 "project",
             };
 

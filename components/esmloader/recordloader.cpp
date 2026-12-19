@@ -514,7 +514,7 @@ namespace EsmLoader
         for (std::size_t index = 0; index < files.size(); ++index)
         {
             const auto& path = files[index];
-            if (Misc::StringUtils::ciEqual(Files::pathToUnicodeString(path.extension()), ".omwscripts"))
+            if (Misc::StringUtils::ciEqual(Files::pathToUnicodeString(path.extension()), ".nscripts"))
                 continue;
             auto stream = Files::openBinaryInputFileStream(path);
             if (ESM::readFormat(*stream) != ESM::Format::Tes3)

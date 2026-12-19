@@ -1,0 +1,1203 @@
+#include <components/esmloader/interiordoor.hpp>
+#include <components/luav2/bundle.hpp>
+#include <components/luav2/morrowindrecords.hpp>
+#include <components/network/client.hpp>
+#include <components/network/inventoryprotocol.hpp>
+#include <components/network/inventorysave.hpp>
+#include <components/network/server.hpp>
+#include <components/network/sessionscripts.hpp>
+
+#include <chrono>
+#include <thread>
+
+namespace
+{
+    using namespace Network;
+    using namespace LuaV2;
+    using Action = InventoryAction;
+
+    void require(bool ok, const char* message)
+    {
+        if (!ok)
+            throw std::runtime_error(message);
+    }
+
+    WorldSession fixture(const Content::Config& config, bool withGuard = false, std::shared_ptr<Bundle> scripts = {})
+    {
+        auto interior = std::make_shared<EsmLoader::Interior>();
+        interior->mCellName = config.mCell;
+        auto& catalog = interior->mInventory;
+        catalog.mPlaced.push_back({ .mId = "987",
+            .mKind = Kind::NPC,
+            .mName = "Trader",
+            .mParent = "cell:" + config.mCell,
+            .mRecord = "record:trader",
+            .mNetworkId = 987,
+            .mMorrowind = MorrowindActor{ .mFaction = "guild", .mFactionRank = 2, .mBaseDisposition = 50 } });
+        if (withGuard)
+        {
+            catalog.mPlaced.front().mMorrowind->mClass = "guard";
+            catalog.mCombatStats["record:trader"]["Alarm"] = 100.;
+            catalog.mPlaced.push_back({ .mId = "evidence", .mKind = Kind::Container,
+                .mParent = "cell:" + config.mCell, .mRecord = "record:stolen_goods" });
+        }
+        auto& greeting = interior->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+        greeting.mType = ESM::Dialogue::Greeting;
+        greeting.mInfo.emplace_back().mResponse = "A secret";
+        greeting.mInfo.back().mResultScript = "Journal quest 50";
+        greeting.mInfo.emplace_back().mResponse = "Welcome to the guild";
+        auto& topic = interior->mDialogues[ESM::RefId::stringRefId("guild")];
+        topic.mType = ESM::Dialogue::Topic;
+        topic.mStringId = "guild";
+        topic.mInfo.emplace_back().mResponse = "Friends";
+        topic.mInfo.back().mFaction = ESM::RefId::stringRefId("guild");
+        catalog.mRecords["record:crate"] = { .mKind = Kind::Container, .mName = "Crate",
+            .mRecord = "record:crate", .mCapacity = 25 };
+        catalog.mRecords["record:runner"] = { .mKind = Kind::NPC, .mName = "Runner", .mRecord = "record:runner" };
+        catalog.mRecords["record:hat"] = { .mKind = Kind::Armor,
+            .mName = "Hat",
+            .mRecord = "record:hat",
+            .mStack = ItemStack{ .mWeight = 4, .mCondition = 100, .mType = 0 } };
+        catalog.mRecords["record:plant"] = { .mKind = Kind::Ingredient,
+            .mName = "Plant",
+            .mRecord = "record:plant",
+            .mStack = ItemStack{ .mWeight = 1 } };
+        catalog.mPlaced.push_back({ .mId = "988",
+            .mKind = Kind::NPC,
+            .mName = "Merchant",
+            .mParent = "cell:" + config.mCell,
+            .mRecord = "record:merchant",
+            .mNetworkId = 988,
+            .mMorrowind = MorrowindActor{ .mBaseDisposition = 50, .mServices = 0x2C802 } });
+        catalog.mActors["record:merchant"].mGold = 50;
+        catalog.mActors["record:merchant"].mSpells.insert("heal");
+        catalog.mRecords["record:player"] = { .mKind = Kind::NPC, .mRecord = "record:player",
+            .mMorrowind = MorrowindActor{} };
+        catalog.mActors["record:player"].mSpells.insert("light");
+        catalog.mSpells["light"] = { "Light", 1 };
+        catalog.mRecords["record:mortar"] = { .mKind = Kind::Apparatus,
+            .mName = "Mortar",
+            .mRecord = "record:mortar",
+            .mStack = ItemStack{ .mType = 0 } };
+        catalog.mRecords["record:hammer"] = { .mKind = Kind::Repair,
+            .mName = "Hammer",
+            .mRecord = "record:hammer",
+            .mStack = ItemStack{ .mCondition = 2 } };
+        catalog.mRecords["record:gem"] = { .mKind = Kind::Miscellaneous,
+            .mName = "Gem",
+            .mRecord = "record:gem",
+            .mStack = ItemStack{ .mSoul = "rat" } };
+        catalog.mSouls["rat"] = 10;
+        catalog.mRecords["record:leaf"] = { .mKind = Kind::Ingredient,
+            .mName = "Leaf",
+            .mRecord = "record:leaf",
+            .mStack = ItemStack{} };
+        catalog.mSpells["heal"] = { "Healing", 5 };
+        catalog.mActors["record:merchant"].mSkills["Block"] = 25;
+        catalog.mActors["record:player"].mSkills["Block"] = 2;
+        catalog.mActors["record:player"].mSkills["Sneak"] = 15;
+        catalog.mSkillUse["Sneak"] = 0.1;
+        catalog.mActors["record:player"].mSkills["Alchemy"] = 100;
+        catalog.mActors["record:player"].mSkills["Enchant"] = 110;
+        catalog.mActors["record:player"].mAttributes["Agility"] = 40;
+        catalog.mGoverningAttributes["Block"] = "Agility";
+        catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous,
+            .mName = "Gold",
+            .mRecord = "record:gold_001",
+            .mStack = ItemStack{} };
+        catalog.mValues["record:hat"] = 10;
+        catalog.mContents["record:merchant"].mEntries = { { "record:hat", 1 } };
+        catalog.mContents["record:chest"].mEntries = { { "record:loot", 1 }, { "record:plant", 4 } };
+        catalog.mContents["record:loot"]
+            = { .mEntries = { { "record:hat", 1, 1 }, { "record:plant", 1, 10 } }, .mLeveled = true };
+        catalog.mPlaced.push_back({ .mId = "chest",
+            .mKind = Kind::Container,
+            .mParent = "cell:" + config.mCell,
+            .mRecord = "record:chest",
+            .mCapacity = 9 });
+        catalog.mRecords["record:paper"] = { .mKind = Kind::Miscellaneous,
+            .mName = "Paper",
+            .mRecord = "record:paper",
+            .mStack = ItemStack{} };
+        for (int index = 0; index < 70; ++index)
+        {
+            auto state = catalog.mRecords.at("record:paper");
+            state.mId = "paper:" + std::to_string(index);
+            state.mParent = "cell:" + config.mCell;
+            state.mAttributes["Index"] = double(index);
+            catalog.mPlaced.push_back(std::move(state));
+        }
+        return WorldSession(Content::fingerprint(config.mContent), DoorState{}, {}, std::move(scripts), {}, interior);
+    }
+
+    ObjectPtr findItem(const World& world, const std::string& parent, const std::string& name)
+    {
+        for (const auto& [id, node] : world.objects())
+            if (node->mState.mParent == parent && node->mState.mName == name)
+                return node;
+        return {};
+    }
+
+    std::shared_ptr<Bundle> recordFixture()
+    {
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mContentNames.push_back("Morrowind.esm");
+        auto catalog = std::make_shared<RecordCatalog>();
+        using namespace MorrowindRecords;
+        catalog->insert({ &Container, "crate", "Crate", {}, { { "Capacity", 25. } } });
+        catalog->insert({ &NPC, "runner", "Runner" });
+        catalog->insert({ &Armor, "HAT", "Old name" });
+        catalog->insert({ &Armor, "hat", "Hat", "hat.nif",
+            { { "Type", 0. }, { "Weight", 4. }, { "Value", 10. }, { "Health", 100. }, { "EnchantCapacity", 30. } } });
+        catalog->insert({ &Armor, "deleted", "Removed" });
+        catalog->erase(Armor, "DELETED");
+        catalog->insert({ &Apparatus, "mortar", "Mortar", {}, { { "Quality", 2. }, { "Type", 0. } } });
+        catalog->insert({ &MorrowindRecords::MagicEffect, "heal", "Potion", {}, { { "BaseCost", 1.1 }, { "Flags", 1536. } } });
+        catalog->insert({ &MorrowindRecords::MagicEffect, "light", "Light", {}, { { "BaseCost", 1.1 }, { "Flags", 1536. } } });
+        const Attributes healing{ { "EffectId", std::string("heal") }, { "SkillId", std::string{} },
+            { "AttributeId", std::string{} }, { "Duration", 5. }, { "Min", 3. }, { "Max", 6. } };
+        RecordDefinition ingredient{ &Ingredient, "plant", "Plant", {}, { { "Weight", 1. } } };
+        ingredient.mRows["Effects"] = { healing };
+        catalog->insert(ingredient);
+        ingredient.mId = "leaf";
+        ingredient.mName = "Leaf";
+        catalog->insert(ingredient);
+        RecordDefinition spell{ &Spell, "heal", "Healing", {}, { { "Cost", 5. }, { "Type", 0. } } };
+        spell.mRows["Effects"] = { healing };
+        catalog->insert(spell);
+        spell.mId = "light";
+        spell.mName = "Light";
+        spell.mFields["Cost"] = 1.;
+        spell.mRows["Effects"][0]["EffectId"] = std::string("light");
+        catalog->insert(spell);
+        catalog->insert({ &Spell, "hat", "Not an item" });
+        catalog->insert({ &Sound, "ambiguous", "Sound" });
+        catalog->insert({ &Spell, "ambiguous", "Spell" });
+        scripts->mRecords = std::move(catalog);
+        return scripts;
+    }
+
+    void verifyActorStats(const Content::Config& config)
+    {
+        auto scripts = recordFixture();
+        scripts->mSources.push_back({ ScriptKind::Server, "scripts/stats.v2.lua", R"(
+            local services = Numidium.Services
+            local actor = services.PlayerService:GetPlayers()[1].Actor
+            local stats = actor.Morrowind.Stats
+            local agility = stats.Attributes.Agility
+
+            actor:SetAttribute("Agility", 45, true)
+            assert(agility.Base == 40 and agility.Modified == 45)
+            agility.Base = 50
+            assert(agility.Base == 50 and agility.Modified == 55)
+            assert(not pcall(function() agility.Modified = 0 end))
+
+            local block = stats.Skills.Block
+            assert(block:AddExperience(2.75))
+            assert(block.Base == 4 and block.Progress == 0.75)
+            assert(not block:AddExperience(-1))
+            assert(not pcall(function() block.Base = 0/0 end))
+            stats:SetReplicationScope(Numidium.Enum.ReplicationScope.ServerOnly)
+
+            local merchant = services.WorldService:GetObjectById("988")
+            local npc = merchant.Morrowind.Stats
+            assert(npc.Skills.Block.Base == 25)
+            npc.Skills.Block.Base = 37
+            npc:SetReplicationScope(Numidium.Enum.ReplicationScope.Global)
+        )" });
+        auto world = fixture(config, false, scripts);
+        WorldSave save{ "stat-tests", config };
+        auto store = std::make_unique<WorldStore>(save, world);
+        world.startObjects();
+        restoreInventories(store->data(), world);
+        const auto player = world.createCharacter(AccountId::generate(), "Customer");
+        world.addPlayer(*player);
+        SessionScripts server(world);
+        auto& graph = server.world();
+        const auto viewer = graph.find("player:" + std::to_string(player->mActor.mId));
+        const auto actor = graph.find(viewer->mState.mActor);
+        const auto hidden = graph.mReplication.project(actor->mState, viewer);
+        require(!hidden.mMorrowind->mStats && !hidden.mAttributes.contains("Agility")
+                && !hidden.mAttributes.contains("Block"),
+            "Server-only stats reached their owner");
+        const auto shared = graph.mReplication.project(graph.find("988")->mState, viewer);
+        require(shared.mMorrowind->mStats && shared.mMorrowind->mStats->at("Block").mBase == 37,
+            "Shared NPC skill missing");
+
+        store->saveRoster(world, player->mAccount);
+        store->saveChanges(world);
+        store.reset();
+        save.mConfig.mWorldId = world.identity().mId;
+        auto restored = fixture(config, false, scripts);
+        WorldStore reopened(save, restored);
+        restored.startObjects();
+        restoreInventories(reopened.data(), restored);
+        const auto* returning = restored.selectCharacter(player->mAccount, player->mCharacter);
+        require(returning != nullptr, "Lost character with stat overrides");
+        restored.addPlayer(*returning, false);
+        require(restoreCharacterInventory(reopened.data(), restored, *returning), "Missing player stats");
+        auto& loaded = *restored.graph();
+        const auto owner = loaded.playerFor(player->mCharacter.toString());
+        const auto npc = loaded.mReplication.project(loaded.find("988")->mState, owner);
+        const auto character = loaded.mReplication.project(loaded.find(owner->mState.mActor)->mState, owner);
+        require(npc.mMorrowind->mStats && npc.mMorrowind->mStats->at("Block").mBase == 37
+                && !character.mMorrowind->mStats,
+            "Lost NPC skill or stat audience after restart");
+    }
+
+    void verifyScriptInventory(const Content::Config& config)
+    {
+        auto world = fixture(config);
+        world.startObjects();
+        const auto player = world.createCharacter(AccountId::generate(), "Tester");
+        world.addPlayer(*player);
+        auto scripts = recordFixture();
+        scripts->mSources.push_back({ ScriptKind::Server, "scripts/inventory.v2.lua", R"(
+            local services = Numidium.Services
+            local catalog = Numidium.Morrowind.Records
+            local records = services.RecordService
+            local base = records:GetRecord("HAT")
+            assert(base.Name == "Hat" and base.Model == "hat.nif" and base.ClassName == "ArmorRecord")
+            assert(base:IsA("ItemRecord") and base:IsA("WorldObjectRecord") and base:IsA("Object"))
+            assert(not base:IsA("Item") and not base:IsA("NPCRecord") and not base.IsDynamic)
+            assert(base == catalog.Armor:Get("hat") and base == catalog.Armor:GetAll()[1])
+            assert(#catalog.Armor:GetAll() == 1 and not catalog.Armor:Get("deleted"))
+            assert(not catalog.Weapons:Get("hat") and not records:GetRecord("ambiguous"))
+            assert(catalog.Spells:Get("hat").Name == "Not an item")
+            assert(catalog.Sounds:Get("ambiguous").Name == "Sound")
+            assert(not pcall(function() base.Value = 5 end))
+            assert(not pcall(function() base:SetAttribute("Value", 5) end))
+            assert(not pcall(function() catalog.Armor:GetAll()[1] = nil end))
+            assert(not pcall(function() records:CreateRecord("hAt", base, {}) end))
+            local crate = catalog.Containers:CreateDraft(catalog.Containers:Get("crate"))
+            crate.Capacity = 40
+            assert(catalog.Containers:Create(crate).Capacity == 40)
+            local runner = catalog.NPCs:CreateDraft(catalog.NPCs:Get("runner"))
+            runner.Name = "Scout"
+            assert(catalog.NPCs:Create(runner).Name == "Scout")
+            local draft = catalog.Potions:CreateDraft()
+            draft.Name = "Healing tonic"
+            draft.Weight = 0.25
+            draft.RecordId = "mod:tonic"
+            draft.Effects:Add(catalog.MagicEffects:Get("heal"), {Duration = 8, Min = 5, Max = 2})
+            assert(not pcall(function() catalog.Potions:Create(draft) end))
+            draft.Effects[1].Max = 9
+            local tonic = catalog.Potions:Create(draft)
+            draft.Effects[1].Min = 1
+            assert(tonic.Origin == "Runtime" and tonic.Effects[1].Min == 5 and tonic.Weight == 0.25)
+            assert(tonic == catalog.Potions:Get("mod:tonic") and tonic:IsA("ItemRecord"))
+            assert(not pcall(function() records:UpdateRecord(tonic, {Weight = 20}) end))
+            assert(not pcall(function() tonic.Effects[1].Max = 0 end))
+            local spell = catalog.Spells:CreateDraft(catalog.Spells:Get("heal"))
+            spell.Name = "Restoration"
+            assert(catalog.Spells:Create(spell).Effects[1].Duration == 5)
+            local magic = catalog.Enchantments:CreateDraft()
+            magic.Charge = 50
+            magic.Effects:Add(catalog.MagicEffects:Get("light"), {Duration = 12})
+            local armor = catalog.Armor:CreateDraft(base)
+            armor.Enchantment = catalog.Enchantments:Create(magic)
+            local enchanted = catalog.Armor:Create(armor)
+            assert(enchanted.Enchantment == armor.Enchantment and enchanted.Enchantment.Charge == 50)
+            local mortar = catalog.Apparatus:Get("MORTAR")
+            assert(mortar.Quality == 2 and mortar.Type == Numidium.Morrowind.Enum.ApparatusType.MortarPestle)
+            local service = services.InventoryService
+            local time = services.TimeService
+
+            time.OnTimePassageRequested:Connect(function(source)
+                return source ~= "Training"
+            end)
+
+            local veto = time.OnRestRequested:Connect(function()
+                return false
+            end)
+
+            veto:Disconnect()
+            local actor = services.PlayerService:GetPlayers()[1].Actor
+            local trader = services.WorldService:GetObjectById("987")
+            assert(actor.CollisionHeight == 120 and actor.CollisionRadius == 16)
+            assert(trader.CollisionHeight > 0 and trader.CollisionRadius > 0)
+            assert(not pcall(function() actor.CollisionHeight = 200 end))
+            assert(not pcall(function() trader.CollisionRadius = 1 end))
+
+            local data = trader.Morrowind
+            assert(trader:IsA("Actor") and data == trader.Morrowind and data.FactionId == "guild")
+            assert(data.BaseDisposition == 50 and data.FactionRank == 2)
+            assert(not pcall(function() data.BaseDisposition = 100 end))
+            local crime = Numidium.Morrowind.Crime
+            local chest = services.WorldService:GetObjectById("chest")
+            local paper = services.WorldService:GetObjectById("paper:1")
+            chest:SetAttribute("Faction", "guild")
+            chest:SetAttribute("OwnerRank", 2)
+            crime.SetFactionRank(actor, "Guild", 1)
+            assert(crime.IsTheft(actor, paper, chest))
+            crime.SetFactionRank(actor, "Guild", 2)
+            assert(not crime.IsTheft(actor, paper, chest))
+            assert(crime.GetStolenCount(actor, "paper") == 0 and not crime.IsExpelled(actor, "Guild"))
+            assert(not time:PassTime("Training", 1))
+
+            local bag = actor.Inventory
+            assert(service.Execute and not service.Request and bag:IsA("Inventory"))
+            assert(actor.Equipment:IsA("Equipment") and actor.Equipment.Parent == actor)
+            bag.ItemAdded:Connect(function(item)
+                if item.IsValid then
+                    actor:SetAttribute("added", true)
+                end
+            end)
+            bag.ItemRemoved:Connect(function(item)
+                actor:SetAttribute("removed", true)
+            end)
+            service:RegisterHandler(function(owner, action)
+                assert(owner == actor)
+                assert(not service:Execute(actor, "Create", "plant", 1))
+                if action == "Drop" then
+                    return false
+                end
+            end)
+            assert(service:Execute(actor, "Create", "plant", 3))
+            local item = bag:GetItems()[1]
+            assert(item.Parent == bag and item.Count == 3 and bag.TotalWeight == 3)
+            local capacity = bag.Capacity
+
+            actor:SetAttribute("Feather", 6)
+            assert(actor.Encumbrance == 0 and bag.Capacity == capacity)
+            actor:SetAttribute("Burden", 5)
+            assert(actor.Encumbrance == 2 and bag.Capacity == capacity and bag.TotalWeight == 3)
+            item:GetPropertyChangedSignal("Count"):Connect(function()
+                actor:SetAttribute("count", item.Count)
+            end)
+            assert(not service:Execute(actor,"Drop",item))
+            assert(service:Execute(actor,"Split",item,1))
+            local other = bag:GetItems()[2]
+            service.ItemConsumed:Connect(function(result)
+                assert(result.Actor == actor and result.Record.RecordId == "plant")
+                actor:SetAttribute("uses", (actor:GetAttribute("uses") or 0) + 1)
+            end)
+            assert(service:Execute(actor,"Use",other))
+            assert(not other.IsValid)
+            assert(service:Execute(actor, "Create", "hat"))
+            local hat = bag:GetItems()[2]
+            assert(service:Execute(actor,"Equip",hat,nil,nil,"Helmet"))
+            assert(actor.Equipment:GetItem("Helmet") == hat)
+            assert(actor.Equipment:GetRecord("Helmet") == hat.Record and hat.Record == base)
+            local clone = records:CreateRecord("Test:hat", base, {Name = "Blue Hat", Weight = 2})
+            assert(clone:IsA("ArmorRecord") and clone.IsDynamic and clone.Value == 10 and clone.Weight == 2)
+            assert(clone == catalog.Armor:Get("test:hat") and #catalog.Armor:GetAll() == 3)
+            assert(service:Execute(actor, "Create", clone.RecordId))
+            local copy = bag:GetItems()[3]
+            assert(copy.Record == clone and copy:IsA("Armor") and copy:IsA("WorldObject"))
+            assert(not pcall(function() records:UpdateRecord(clone, {Weight = -1}) end))
+            assert(not pcall(function() records:UpdateRecord(base, {Weight = 5}) end))
+            assert(not pcall(function() records:UpdateRecord(clone, {Count = 3}) end))
+            records:UpdateRecord(clone, {Value = 14, Name = "Green Hat", Weight = 1})
+            assert(copy.Name == "Green Hat" and copy.Weight == 1 and clone.Revision == 2)
+            assert(clone == copy.Record and clone.Value == 14 and base.Value == 10 and base.Weight == 4)
+        )" });
+        SessionScripts server(scripts, world.identity().mId, world.graph());
+        require(server.world().mTimePassage("Travel") && !server.world().mTimePassage("Training")
+                && server.world().mRestAction("Rest"),
+            "Private time passage or disconnect policy failed");
+        server.step(0.05);
+        const auto actor = world.graph()->find("actor:" + std::to_string(player->mActor.mId));
+        require(std::get<double>(actor->mPrivate.at("uses")) == 1, "Consumption event count");
+        require(actor->mPrivate.contains("added") && actor->mPrivate.contains("removed")
+                && std::get<double>(actor->mPrivate.at("count")) == 2,
+            "Inventory event delivery");
+    }
+
+    void verifyCommerce(const Content::Config& config)
+    {
+        const auto definitions = recordFixture();
+        auto world = fixture(config, false, definitions);
+        WorldSave save{ "service-tests", config };
+        auto store = std::make_unique<WorldStore>(save, world);
+        world.startObjects();
+        restoreInventories(store->data(), world);
+        SessionScripts scripts(world);
+        auto& graph = scripts.world();
+        auto& inventory = world.inventory();
+        require(!graph.mTimePassage("Training") && !graph.mRestAction("Rest"), "Multiplayer time policy failed");
+        const auto first = world.createCharacter(AccountId::generate(), "Customer")->mActor.mId;
+        const auto second = world.createCharacter(AccountId::generate(), "Rival")->mActor.mId;
+        const auto player = [&](ActorId id) { return graph.find("player:" + std::to_string(id)); };
+        const auto choose = [&](ActorId id, std::size_t index) {
+            const auto& page = player(id)->mState.mInteraction;
+            if (!page || index > page->mOptions.size())
+                throw std::runtime_error(
+                    "Missing option " + std::to_string(index) + " on " + (page ? page->mText : "closed interaction"));
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index) });
+        };
+        for (const auto id : { first, second })
+        {
+            world.addPlayer(world.players().at(id));
+            require(inventory.execute(
+                        "actor:" + std::to_string(id), { Action::Create, "record:gold_001", {}, {}, 45 }, true),
+                "Create test payment");
+            require(world.activate(id, { 988, 0, 1 }, scripts.activation()) == ActivationDecision::Standard,
+                "Merchant activation failed");
+            choose(id, 1);
+            choose(id, 2);
+        }
+        const auto firstBag = "inventory:actor:" + std::to_string(first);
+        const auto secondBag = "inventory:actor:" + std::to_string(second);
+        const auto goldCount = [&](const std::string& bag) {
+            unsigned total = 0;
+            for (const auto& [key, node] : graph.objects())
+                if (node->mState.mParent == bag && node->mState.mRecord == "record:gold_001")
+                    total += node->mState.mStack->mCount;
+            return total;
+        };
+        choose(first, 2);
+        choose(second, 2);
+        require(goldCount(firstBag) == 35 && goldCount(secondBag) == 45 && findItem(graph, firstBag, "Hat")
+                && !findItem(graph, secondBag, "Hat"),
+            "Failed to atomically settle competing offers");
+        choose(first, 4);
+        choose(first, 2);
+        choose(first, 2);
+        require(goldCount(firstBag) == 15 && graph.find(firstBag)->mPrivate.contains("Skill:Block"),
+            "Training payment or skill gain failed");
+        choose(first, 4);
+        choose(first, 2);
+        choose(first, 2);
+        require(goldCount(firstBag) == 15 && std::get<double>(graph.find(firstBag)->mPrivate.at("Skill:Block")) == 1,
+            "Unpaid training changed state");
+        choose(first, 2);
+        choose(first, 2);
+        choose(first, 2);
+        require(!findItem(graph, firstBag, "Hat") && goldCount(firstBag) == 20, "Merchant sale failed");
+        choose(first, 5);
+        choose(first, 2);
+        choose(first, 2);
+        require(graph.find(firstBag)->mPrivate.contains("Spell:heal") && goldCount(firstBag) == 15,
+            "Spell purchase failed");
+        choose(first, 5);
+        require(graph.find("player:" + std::to_string(first))->mState.mInteraction->mOptions.size() == 1,
+            "Offered a spell twice");
+        choose(first, 1);
+        choose(first, 6);
+        choose(first, 2);
+        choose(first, 2);
+        choose(first, 2);
+        const auto count = graph.mDynamicRecords.size();
+        const auto buyer = player(first)->mState.mActor;
+        CraftRequest unaffordable{ "Spellmaking", graph.find(buyer), graph.find("988"), {}, {}, {}, "heal", "light",
+            graph.find(firstBag)->mState.mRevision, 1000, 0 };
+        unaffordable.mProduct = RecordDraft{ "Spells", {}, { { "Name", std::string("Unaffordable") } },
+            { { { "EffectId", std::string("heal") } } } };
+        require(!inventory.craft(unaffordable) && graph.mDynamicRecords.size() == count && goldCount(firstBag) == 9,
+            "Unpaid spellmaking published a record or spent gold");
+        const auto spells = inventory.spellbook(graph.find(firstBag));
+        const auto made = std::ranges::find_if(spells, [](const auto& id) { return id.starts_with("runtime:"); });
+        require(made != spells.end() && inventory.catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
+                && goldCount(firstBag) == 9, "Spellmaking did not commit its effects and price");
+        choose(first, player(first)->mState.mInteraction->mOptions.size());
+        choose(first, 5);
+        require(!graph.find(firstBag)->mPrivate.contains("Disposition:988") && goldCount(firstBag) == 9,
+            "Unpaid bribe changed disposition");
+        choose(first, player(first)->mState.mInteraction->mOptions.size());
+        choose(first, 2);
+        require(graph.find(firstBag)->mPrivate.contains("Disposition:988")
+                && !graph.find(secondBag)->mPrivate.contains("Disposition:988"),
+            "NPC relations leaked across players");
+        choose(first, 0);
+
+        const auto actor = "actor:" + std::to_string(first);
+        const auto create = [&](const std::string& item) {
+            require(inventory.execute(actor, { Action::Create, "record:" + item }, true), "Missing crafting material");
+        };
+        const auto use = [&](const std::string& name) {
+            auto item = findItem(graph, firstBag, name);
+            require(item
+                    && inventory.execute(actor,
+                        { .mAction = Action::Use, .mTarget = item->mState.mId, .mRevision = item->mState.mRevision },
+                        false),
+                "Could not use crafting tool");
+        };
+        create("mortar");
+        create("plant");
+        create("leaf");
+        use("Mortar");
+        choose(first, 1);
+        choose(first, 2);
+        choose(first, 2);
+        choose(first, 2);
+        require(!findItem(graph, firstBag, "Leaf") && !findItem(graph, firstBag, "Plant")
+                && findItem(graph, firstBag, "Potion"),
+            "Brewing did not exchange both ingredients");
+
+        create("hammer");
+        create("hat");
+        const auto hat = findItem(graph, firstBag, "Hat");
+        hat->mState.mStack->mCondition = 75;
+        use("Hammer");
+        choose(first, 1);
+        choose(first, 2);
+        choose(first, 2);
+        require(
+            hat->mState.mStack->mCondition > 75 && findItem(graph, firstBag, "Hammer")->mState.mStack->mCondition == 1,
+            "Player repair failed");
+
+        create("gem");
+        use("Gem");
+        choose(first, 2);
+        choose(first, 2);
+        choose(first, 2);
+        choose(first, 2);
+        const auto enchanted = hat->mState.mRecord;
+        require(enchanted != "record:hat" && inventory.catalog().mEnchantments.contains(enchanted)
+                && !findItem(graph, firstBag, "Gem"), "Enchant failed");
+        hat->mState.mStack->mCharge = 1;
+        create("gem");
+        use("Gem");
+        choose(first, 1);
+        choose(first, 2);
+        choose(first, 2);
+        require(hat->mState.mStack->mCharge == 10 && !findItem(graph, firstBag, "Gem"), "Recharge failed");
+
+        auto loot = inventory.prototype("record:plant");
+        loot.mId = "guild-plant";
+        loot.mParent = "cell:" + config.mCell;
+        loot.mStack->mFaction = "guild";
+        inventory.place(std::move(loot));
+        require(inventory.execute(actor, { Action::Pickup, "guild-plant" }, false), "Failed faction pickup");
+
+        RecordDraft orphan{ "Potions", {}, { { "Name", std::string("Orphan") } },
+            { { { "EffectId", std::string("heal") } } } };
+        const auto unused = inventory.publishRecord(inventory.prepareRecord(orphan, true));
+        require(unused == inventory.publishRecord(inventory.prepareRecord(orphan, true)),
+            "Duplicate generated definition was not reused");
+
+        const auto keepsake = inventory.createRecord(
+            "custom:hat", *definitions->mRecords->find("hat"), { { "Name", std::string("Keepsake") } });
+        require(inventory.execute(actor, { Action::Create, keepsake->mState.mId }, true), "Create runtime item");
+        inventory.updateRecord(keepsake, { { "Weight", 2. } });
+        store->saveRoster(world, world.players().at(first).mAccount);
+        store->saveRoster(world, world.players().at(second).mAccount);
+        store->saveChanges(world);
+        store.reset();
+        auto restored = fixture(config, false, definitions);
+        save.mConfig.mWorldId = world.identity().mId;
+        WorldStore reopened(save, restored);
+        restored.startObjects();
+        restoreInventories(reopened.data(), restored);
+        const auto& original = world.players().at(first);
+        const auto* returning = restored.selectCharacter(original.mAccount, original.mCharacter);
+        require(returning && returning->mActor.mId == first, "Missing character after restart");
+        restored.addPlayer(*returning, false);
+        require(restoreCharacterInventory(reopened.data(), restored, *returning), "Missing character save");
+        require(restored.graph()->find(actor)->mMechanics.at("Stolen/plant").at("Faction:guild") == Value(1.),
+            "Missing character theft history on restore");
+        require(!restored.graph()->find(unused->mState.mId), "Unreferenced generated record survived collection");
+        const auto savedItem = findItem(*restored.graph(), firstBag, "Keepsake");
+        const auto savedRecord = restored.graph()->record("record:custom:hat", "Armor");
+        require(savedRecord && savedRecord->mState.mRevision == 2 && savedItem
+                && savedItem->mState.mRecord == savedRecord->mState.mId && savedItem->mState.mStack->mWeight == 2,
+            "Lost runtime record, revision or dependent stack on restore");
+        const auto& profile = restored.graph()->find(firstBag)->mPrivate;
+        require(profile.contains("Spell:heal") && profile.contains("Spell:" + *made)
+                && restored.inventory().catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
+                && restored.inventory().catalog().mEnchantments.contains(enchanted)
+                && restored.inventory().catalog().mMagic.contains("enchantment:" + restored.inventory().catalog().mEnchantments.at(enchanted))
+                && findItem(*restored.graph(), firstBag, "Potion"),
+            "Lost crafted items or spells on restore");
+    }
+
+    void verifyInventoryAccess(const Content::Config& config)
+    {
+        auto world = fixture(config);
+        world.startObjects();
+        SessionScripts scripts(world);
+        auto& graph = scripts.world();
+        auto& inventory = world.inventory();
+        const auto player = world.createCharacter(AccountId::generate(), "Prisoner");
+        world.addPlayer(*player);
+        const auto actor = "actor:" + std::to_string(player->mActor.mId);
+        const auto bag = "inventory:" + actor;
+        const auto owner = graph.find(actor);
+        const auto run = [&](InventoryRequest request) { return inventory.execute(actor, request, false); };
+        const InventoryRequest pickup{ Action::Pickup, "paper:0" };
+        const InventoryRequest open{ Action::Open, "chest" };
+
+        require(run(open), "A missing inventory flag must allow normal play");
+        const auto hat = findItem(graph, "inventory:chest", "Hat");
+        graph.setAttribute(owner, "InventoryMenuEnabled", false, true);
+        require(!run(pickup) && !run(open), "Disabled inventory allowed pickup or container access");
+        require(!run({ Action::Transfer, hat->mState.mId, bag }) && !run({ Action::TakeAll, "inventory:chest" }),
+            "Disabled inventory allowed looting an already open container");
+        inventory.checkAccess();
+        require(!inventory.canSee(actor, hat->mState), "Disabled inventory kept a container open");
+
+        require(inventory.execute(actor, { Action::Create, "record:hat" }, true), "Blocked a scripted grant");
+        const auto gift = findItem(graph, bag, "Hat");
+        require(gift && !run({ Action::Equip, gift->mState.mId, {}, "Helmet" })
+                && !run({ Action::Use, gift->mState.mId, {}, "Helmet" }),
+            "Disabled inventory allowed equipment changes");
+        require(inventory.execute(actor, { Action::Destroy, gift->mState.mId }, true), "Blocked scripted removal");
+
+        graph.setAttribute(owner, "InventoryMenuEnabled", true, true);
+        require(run(pickup) && run(open), "Inventory actions did not resume after unlock");
+    }
+
+    void verifySneaking(const Content::Config& config)
+    {
+        auto world = fixture(config, true);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fsneakusedelay"] = 0.1;
+        graph.mGameSettings["fsneakusedist"] = 200.;
+        graph.mGameSettings["fsneakskillmult"] = 20.;
+        graph.mGameSettings["fsneakviewmult"] = 0.;
+        graph.mGameSettings["fsneaknoviewmult"] = 0.;
+        SessionScripts scripts(world);
+        const auto join = [&](const char* name) {
+            const auto id = world.createCharacter(AccountId::generate(), name)->mActor.mId;
+            world.addPlayer(world.players().at(id));
+            return graph.find("player:" + std::to_string(id));
+        };
+        const auto owner = join("Sneaker");
+        const auto other = join("Bystander");
+        const auto actor = graph.find(owner->mState.mActor);
+        const auto guard = graph.find("987");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        graph.setAttribute(actor, "Sneaking", true, true);
+        graph.setAttribute(actor, "Agility", 0., true);
+        graph.setAttribute(actor, "Luck", 0., true);
+        bool sight = false;
+        world.inventory().mCellLineOfSight = [&](const ObjectState& observer, Point, Point, std::uint32_t) {
+            return observer.mId == actor->mState.mId || (sight && observer.mId == guard->mState.mId);
+        };
+        const auto advance = [&] {
+            for (int i = 0; i < 4; ++i)
+                scripts.step(0.05);
+        };
+        const auto experience = [&] {
+            const auto it = actor->mMechanics.find("Progress");
+            return it == actor->mMechanics.end() || !it->second.contains("Sneak")
+                ? 0. : std::get<double>(it->second.at("Sneak"));
+        };
+        const auto hidden = [&] {
+            const auto& attrs = actor->mState.mAttributes;
+            return attrs.contains("SneakUndetected") && attrs.at("SneakUndetected") == Value(true);
+        };
+
+        advance();
+        require(hidden() && experience() == 0, "Sneaking without an observer earned experience");
+        require(graph.mReplication.project(actor->mState, owner).mAttributes.contains("SneakUndetected")
+                && !graph.mReplication.project(actor->mState, other).mAttributes.contains("SneakUndetected"),
+            "Sneak detection feedback was not private to the player");
+
+        sight = true;
+        guard->mState.mPosition.mX = actor->mState.mPosition.mX + 300;
+        advance();
+        require(experience() == 0, "A distant observer trained Sneak");
+        guard->mState.mPosition = actor->mState.mPosition;
+        graph.setAttribute(guard, "Companion", true, true);
+        advance();
+        require(experience() == 0, "Companion trained Sneak");
+        graph.setAttribute(guard, "Companion", false, true);
+        advance();
+        require(hidden() && experience() > 0, "Avoiding a nearby guard did not train Sneak");
+
+        // The same roll must respond to a change of skill without waiting five seconds.
+        graph.setAttribute(actor, "Sneak", 0., true);
+        const double progress = experience();
+        advance();
+        require(!hidden() && experience() == progress, "Detection did not interrupt Sneak progress");
+
+        // At exactly even odds the result must stay consistent until the roll expires.
+        graph.setAttribute(actor, "Chameleon", 50., true);
+        advance();
+        const bool concealed = hidden();
+        for (int i = 0; i < 10; ++i)
+        {
+            advance();
+            require(hidden() == concealed, "Awareness rerolled during a five-second interval");
+        }
+
+        auto loot = world.inventory().prototype("record:hat");
+        loot.mId = "guarded";
+        loot.mParent = actor->mState.mParent;
+        loot.mStack->mOwner = "merchant";
+        world.inventory().place(std::move(loot));
+        require(world.inventory().execute(actor->mState.mId, { Action::Pickup, "guarded", {}, {}, 1 }, false),
+            "Sneak test pickup failed");
+        require((actor->mState.mAttributes.at("Bounty") == Value(0.)) == concealed,
+            "Theft disagreed with the observer's current awareness roll");
+        graph.setAttribute(actor, "Sneaking", false, true);
+        scripts.step(0.05);
+        require(!actor->mState.mAttributes.contains("SneakUndetected"), "Sneak feedback outlived the stance");
+    }
+
+    void verifyTheft(const Content::Config& config)
+    {
+        auto world = fixture(config, true);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fcrimestealing"] = 0.5;
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Customer")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto player = graph.find("player:" + std::to_string(id));
+        const auto bag = "inventory:" + actor->mState.mId;
+        const auto cell = actor->mState.mParent;
+        graph.mActiveCells.insert(cell);
+        scripts.step(0.05);
+        auto& inventory = world.inventory();
+        const auto take = [&](std::string key, std::string owner) {
+            auto loot = inventory.prototype("record:hat");
+            loot.mId = key;
+            loot.mParent = cell;
+            loot.mStack->mOwner = owner;
+            inventory.place(std::move(loot));
+            require(inventory.execute(actor->mState.mId, { Action::Pickup, key, {}, {}, 1 }, false),
+                "Owned world pickup rejected");
+        };
+        const auto bounty = [&] {
+            const auto& stats = actor->mState.mAttributes;
+            return stats.contains("Bounty") ? std::get<double>(stats.at("Bounty")) : 0.;
+        };
+        const auto& ledger = actor->mMechanics;
+        take("mine", "player");
+        require(!ledger.contains("Stolen/hat"), "Personal property counted as stolen");
+        graph.setAttribute(actor, "Chameleon", 10000., false);
+        take("unseen", "merchant");
+        require(bounty() == 0 && ledger.at("Stolen/hat").at("Owner:merchant") == Value(1.),
+            "Unseen theft should be tracked without reporting it");
+        graph.setAttribute(actor, "Chameleon", 0., false);
+
+        // Only the tall guard can see over the counter. Check both endpoints independently.
+        const auto guard = graph.find("987");
+        guard->mState.mBounds = { 24, 160 };
+        bool checkedSight = false;
+        inventory.mCellLineOfSight = [&](const ObjectState& observer, Point from, Point to, std::uint32_t) {
+            if (observer.mId == actor->mState.mId)
+                return true; // Pickup reach is checked separately.
+            if (observer.mId != guard->mState.mId)
+                return false;
+            checkedSight = from.mZ == observer.mPosition.mZ + 152 && to.mZ == actor->mState.mPosition.mZ + 114;
+            return checkedSight;
+        };
+        take("seen", "merchant");
+        inventory.mCellLineOfSight = {};
+        require(checkedSight && bounty() == 5 && ledger.at("Stolen/hat").at("Owner:merchant") == Value(2.),
+            "Guard failed to report the witnessed theft");
+        scripts.step(0.05);
+        world.updateInteraction(id, {});
+        const auto& page = player->mState.mInteraction;
+        require(page && page->mOptions.size() == 3, "Guard did not confront the player");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
+        require(page && bounty() == 5, "An unpaid fine cleared the bounty");
+        graph.mMarkerContainer = [&](const auto&, auto, auto, bool) { return graph.find("evidence"); };
+        require(inventory.execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 9 }, true),
+            "Missing test payment");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
+        require(!page && bounty() == 0 && !ledger.contains("Stolen/hat") && graph.totalWeight(bag) == 4
+                && graph.totalWeight("inventory:evidence") == 8 && findItem(graph, bag, "Gold")->mState.mStack->mCount == 4,
+            "Paying the fine did not confiscate exactly the stolen goods");
+
+        graph.setAttribute(actor, "Chameleon", 10000., false);
+        take("resale", "merchant");
+        graph.setAttribute(actor, "Chameleon", 0., false);
+        const auto merchant = graph.find("988");
+        const auto choose = [&](int choice) { return graph.mInteract(actor, merchant, choice); };
+        require(choose(-1) && choose(2) && choose(2), "Missing merchant sell offer");
+        const auto refused = choose(2);
+        require(refused && refused->mText == "That belongs to me!" && !ledger.contains("Stolen/hat")
+                && graph.totalWeight(bag) == 4 && bounty() == 5 && findItem(graph, bag, "Gold")->mState.mStack->mCount == 4,
+            "Merchant paid for stolen merchandise or failed to report theft");
+        scripts.step(0.05);
+        world.updateInteraction(id, {});
+        require(page && page->mOptions.size() == 3, "No response to sale of stolen goods");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 3 });
+        require(!page && bounty() == 5 && actor->mState.mAttributes.at("InCombat") == Value(true),
+            "Resisting arrest did not start combat");
+    }
+
+    void verifyTransactions(const Content::Config& config)
+    {
+        auto world = fixture(config);
+        world.startObjects();
+        SessionScripts scripts(world);
+        auto& graph = scripts.world();
+        auto& inventory = world.inventory();
+        const auto player = world.createCharacter(AccountId::generate(), "First");
+        world.addPlayer(*player);
+        const auto actor = "actor:" + std::to_string(player->mActor.mId);
+        const auto bag = "inventory:" + actor;
+        const auto user = graph.find("player:" + std::to_string(player->mActor.mId));
+        const auto trader = graph.find("987");
+        const auto talk = [&] { return world.activate(player->mActor.mId, { 987, 0, 1 }, scripts.activation()); };
+        graph.setAttribute(trader, "Dead", true, true);
+        require(talk() == ActivationDecision::Reject, "Started dialogue with dead trader");
+        graph.setAttribute(trader, "Dead", false, true);
+        require(talk() == ActivationDecision::Standard && user->mState.mInteraction, "Failed to start dialogue");
+        graph.setAttribute(trader, "InCombat", true, false);
+        world.updateInteraction(player->mActor.mId, {});
+        require(!user->mState.mInteraction, "Combat failed to interrupt dialogue");
+        const auto chest = graph.find("chest");
+        const auto contents = graph.find("inventory:chest");
+        const auto run = [&](InventoryRequest request) { return inventory.execute(actor, request, false); };
+        const InventoryRequest open{ Action::Open, "chest" };
+
+        const auto npc = graph.put({ .mId = "npc", .mKind = Kind::NPC, .mParent = chest->mState.mParent });
+        inventory.addActor("npc", "record:chest", false);
+        require(!run({ Action::Open, "npc" }), "Unapproved pickpocket");
+        graph.setAttribute(npc, "Companion", true, false);
+        require(run({ Action::Open, "npc" }), "Companion sharing unavailable");
+        graph.setAttribute(npc, "Companion", false, false);
+        inventory.checkAccess();
+        require(
+            !inventory.canSee(actor, graph.find("inventory:npc")->mState), "Companion permission survived revocation");
+        graph.setAttribute(npc, "Dead", true, false);
+        require(run({ Action::Open, "npc" }), "Corpse contents unavailable");
+        require(run({ Action::Close }), "Could not close corpse inventory");
+        inventory.mLineOfSight = [](Point, Point, std::uint32_t) { return false; };
+        require(!run(open), "Access through wall");
+        inventory.mLineOfSight = {};
+        graph.setAttribute(chest, "Trapped", true, true);
+        require(!run(open), "Trapped container opened");
+        graph.setAttribute(chest, "Trapped", false, true);
+        require(!contents->mState.mResolved, "Opening a world rolled a leveled list");
+        graph.setAttribute(chest, "Locked", true, true);
+        require(!run(open) && !contents->mState.mResolved, "Locked chest rolled loot");
+        graph.setAttribute(chest, "Locked", false, true);
+        require(run(open) && graph.totalWeight("inventory:chest") == 8, "Wrong level or stack count");
+        const auto hat = findItem(graph, "inventory:chest", "Hat");
+        const auto plant = findItem(graph, "inventory:chest", "Plant");
+        graph.setAttribute(plant, "Cursed", true, false);
+        graph.mOutgoingTransactions.clear();
+        const InventoryRequest take{ Action::TakeAll, "inventory:chest" };
+        require(!run(take) && graph.totalWeight(bag) == 0, "Partial take-all");
+        graph.setAttribute(plant, "Cursed", false, false);
+        graph.setAttribute(chest, "Owner", std::string("other"), true);
+        require(run(take) && !run(take) && graph.totalWeight(bag) == 8, "Invalid owned take-all");
+        require(graph.mOutgoingTransactions.size() == 1, "Failed or empty Take All published a transaction");
+        const auto& taken = graph.mOutgoingTransactions.front();
+        require(taken.mAcquired && taken.mAction == Action::TakeAll && taken.mActor == actor
+                && taken.mItems.size() == 2 && taken.mItems[0].mCount + taken.mItems[1].mCount == 5,
+            "Take All did not report both stacks once");
+        const auto packet = makeInventoryTransaction(taken, true);
+        const auto decoded = readInventoryTransaction(packet);
+        require(decoded && decoded->mItems.size() == 2 && decoded->mItems[1].mRecord == taken.mItems[1].mRecord
+                && decoded->mItems[0].mCount == taken.mItems[0].mCount && decoded->mAcquired,
+            "Lost stack in Take All transaction");
+        for (std::size_t length = 0; length < packet.size(); ++length)
+            require(!readInventoryTransaction(std::span(packet).first(length)), "Accepted truncated inventory event");
+        const auto& ledger = graph.find(actor)->mMechanics;
+        require(ledger.contains("Stolen/hat") && ledger.at("Stolen/hat").at("Owner:other") == Value(1.0)
+                && ledger.at("Stolen/plant").at("Owner:other") == Value(4.0),
+            "Owned take-all did not record exact stolen counts");
+        graph.setAttribute(chest, "Owner", std::string(""), true);
+        auto small = contents->mState;
+        small.mCapacity = 1;
+        graph.put(small);
+        require(!run({ Action::Transfer, hat->mState.mId, "inventory:chest", {}, 1, hat->mState.mRevision,
+                    small.mRevision }),
+            "Container capacity exceeded");
+        require(!run({ Action::Equip, hat->mState.mId, {}, "Boots", 1, hat->mState.mRevision }), "Wrong slot accepted");
+        require(run({ Action::Equip, hat->mState.mId, {}, "Helmet", 1, hat->mState.mRevision })
+                && graph.equipped(actor, "Helmet") == hat,
+            "Equipped stack lost identity");
+        require(!run({ Action::Drop, hat->mState.mId, {}, {}, 1, hat->mState.mRevision }), "Removed equipped item");
+        require(run({ Action::Unequip, hat->mState.mId, {}, "Helmet", 1, hat->mState.mRevision }), "Unequip failed");
+
+        const InventoryRequest split{ Action::Split, plant->mState.mId, {}, {}, 2, plant->mState.mRevision };
+        require(run(split) && !run(split), "Stale split accepted");
+        ObjectPtr other;
+        for (const auto& [id, node] : graph.objects())
+            if (node != plant && node->mState.mParent == bag && node->mState.mName == "Plant")
+                other = node;
+        require(other && other->mPrivate == plant->mPrivate && graph.totalWeight(bag) == 8, "Split lost data");
+        const auto merge = [&] {
+            return run({ Action::Merge, other->mState.mId, plant->mState.mId, {}, 2, other->mState.mRevision,
+                plant->mState.mRevision });
+        };
+        graph.setAttribute(other, "custom", true, false);
+        require(!merge(), "Merged different script data");
+        graph.setAttribute(other, "custom", {}, false);
+        require(merge() && !other->mValid && plant->mState.mStack->mCount == 4, "Merge lost items");
+        require(
+            run({ Action::Use, plant->mState.mId, {}, {}, 1, plant->mState.mRevision }) && graph.totalWeight(bag) == 7,
+            "Use count");
+        const InventoryRequest create{ Action::Create, "record:plant" };
+        require(!run(create) && inventory.execute(actor, create, true), "Create permissions");
+        const InventoryRequest destroy{ Action::Destroy, plant->mState.mId, {}, {}, 1, plant->mState.mRevision };
+        require(!run(destroy) && inventory.execute(actor, destroy, true), "Destroy permissions");
+        auto remote = chest->mState;
+        remote.mPosition.mX = 400;
+        graph.put(remote);
+        inventory.checkAccess();
+        require(!inventory.canSee(actor, contents->mState) && !run(open), "Out-of-range chest");
+        require(!readInventoryRequest(makeInventoryRequest(create)), "Create exposed over network");
+        auto bytes = makeInventoryRequest(split);
+        for (std::size_t i = 0; i < bytes.size(); ++i)
+            require(!readInventoryRequest(std::span(bytes).first(i)), "Accepted truncated inventory packet");
+    }
+}
+
+void verifyInventory(const Network::Content::Config& config)
+{
+    verifyInventoryAccess(config);
+    verifySneaking(config);
+    verifyTheft(config);
+    verifyTransactions(config);
+    verifyCommerce(config);
+    verifyActorStats(config);
+    verifyScriptInventory(config);
+    Transport transport;
+    WorldSave save{ "network-test-inventory", config };
+    auto scripts = recordFixture();
+    scripts->mSources.push_back({ ScriptKind::Server, "scripts/records.v2.lua", R"(
+        local service = Numidium.Services.RecordService
+        local hat = service:GetRecord("test:replica")
+        if hat then
+            assert(hat.Revision == 2 and hat.Value == 123 and hat.Name == "Saved")
+        else
+            hat = service:CreateRecord("test:replica", service:GetRecord("hat"), {Name = "New"})
+            service:UpdateRecord(hat, {Name = "Saved", Value = 123})
+        end
+
+        local catalog = Numidium.Morrowind.Records
+        Numidium.Services.PlayerService.PlayerAdded:Connect(function(player)
+            local actor = player.Actor
+            local suffix = actor.Id
+            local stats = actor.Morrowind.Stats
+            local block = stats.Skills.Block
+
+            assert(block == actor.Morrowind.Stats.Skills.Block and not stats.Attributes.Block)
+            assert(not pcall(function() block.Base = 101 end))
+            assert(not pcall(function() block.Progress = 0.2 end))
+
+            if catalog.Spells:Get("lesson:" .. suffix) then
+                return
+            end
+
+            block.Changed:Connect(function()
+                actor:SetAttribute("StatObserved", true, true)
+            end)
+
+            stats.Attributes.Agility.Base = 47
+            block.Base = 8
+            assert(block:Use(0.1))
+            assert(block.Progress > 0 and block.Progress < 1)
+            assert(block:AddExperience(1.25))
+            assert(block.Base == 9 and block.Modified == 9)
+            stats.Level = 4
+            stats.Magicka.Current = 31
+
+            local spell = catalog.Spells:CreateDraft(catalog.Spells:Get("heal"))
+            spell.RecordId = "lesson:" .. suffix
+            local learned = catalog.Spells:Create(spell)
+            local combat = Numidium.Services.CombatService
+            assert(combat:LearnSpell(player.Actor, learned))
+            assert(not combat:LearnSpell(player.Actor, learned))
+
+            local magic = catalog.Enchantments:CreateDraft()
+            magic.Charge = 30
+            magic.Type = 2
+            magic.RecordId = "effect:" .. suffix
+            magic.Effects:Add(catalog.MagicEffects:Get("heal"), {Duration = 7, Min = 1, Max = 4})
+            local armor = catalog.Armor:CreateDraft(catalog.Armor:Get("hat"))
+            armor.Name = "Private hat"
+            armor.RecordId = "private:" .. suffix
+            armor.Weight = 0
+            armor.Enchantment = catalog.Enchantments:Create(magic)
+            local created = catalog.Armor:Create(armor)
+            assert(Numidium.Services.InventoryService:Execute(player.Actor, "Create", created.RecordId))
+        end)
+    )" });
+    scripts->mSources.push_back({ ScriptKind::Client, "scripts/records_client.v2.lua", R"(
+        local service = Numidium.Services.RecordService
+        assert(not service.CreateRecord and not service.UpdateRecord)
+        assert(not Numidium.Morrowind.Records.Potions.CreateDraft and not Numidium.Morrowind.Records.Spells.Create)
+        local stats = Numidium.Services.PlayerService.LocalPlayer.Actor.Morrowind.Stats
+        local block = stats.Skills.Block
+
+        assert(block.Base == 9 and block.Modified == 9 and block.Progress > 0.25)
+        assert(stats.Level == 4, "Expected saved level 4, got " .. tostring(stats.Level))
+        assert(stats.Attributes.Agility.Base == 47, "Missing Agility override")
+        assert(stats.Magicka.Current == 31 and stats.Magicka.Maximum == 100)
+        assert(not block.Use and not block.AddExperience and not stats.SetReplicationScope)
+        assert(not pcall(function() block.Base = 99 end))
+
+        local record = service:GetRecord("Test:Replica")
+        assert(record == Numidium.Morrowind.Records.Armor:Get("test:replica"))
+        assert(record.Name == "Saved" and record.Value == 123 and record.Weight == 4)
+        assert(record:IsA("ArmorRecord") and record.IsDynamic and record.Revision == 2)
+    )" });
+    const auto world = fixture(config, false, scripts);
+    const auto account = AccountId::generate();
+    const auto hello = makeHello(world.fingerprint(), account);
+    const auto wait = [&](Server& server, Client& first, Client* second, auto ready) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            transport.poll();
+            server.poll();
+            first.poll();
+            if (second)
+                second->poll();
+            if (ready())
+                return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        throw std::runtime_error("Inventory replication timed out");
+    };
+    std::string hatId;
+    std::optional<CharacterSave> portable;
+    {
+        Server server(transport, config.mPort, world, save);
+        save.mConfig.mWorldId = server.worldId();
+        Client first(transport, config.mPort, hello);
+        Client second(transport, config.mPort, makeHello(world.fingerprint(), AccountId::generate()));
+        first.world()->mRecords = scripts->mRecords;
+        second.world()->mRecords = scripts->mRecords;
+        const auto both = [&](auto ready) { wait(server, first, &second, ready); };
+        both([&] { return first.connected() && second.connected(); });
+        const auto subject = "actor:" + std::to_string(*first.actorId());
+        both([&] {
+            const auto own = first.world()->find(subject);
+            const auto remote = second.world()->find(subject);
+            return own && remote && own->mState.mAttributes.contains("StatObserved");
+        });
+        const auto& ownStats = first.world()->find(subject)->mState;
+        const auto& otherStats = second.world()->find(subject)->mState;
+        require(ownStats.mMorrowind && ownStats.mMorrowind->mStats
+                && ownStats.mMorrowind->mStats->at("Block").mProgress > 0.25
+                && otherStats.mMorrowind && !otherStats.mMorrowind->mStats
+                && !otherStats.mAttributes.contains("LevelProgress") && !otherStats.mAttributes.contains("Block")
+                && !otherStats.mAttributes.contains("Agility"),
+            "Another player could read private stats");
+        {
+            // Release the test script inbox before checking the raw transaction results below.
+            SessionScripts client(scripts, *server.worldId(), first.assignment()->mCharacter, nullptr,
+                SessionMode::Multiplayer, first.world());
+        }
+        require(second.world()->record("record:test:replica", "Armor") != nullptr, "Missing replicated definition");
+        auto& a = *first.world();
+        auto& b = *second.world();
+        const auto actor = "actor:" + std::to_string(*first.actorId());
+        const auto bag = "inventory:" + actor;
+        const auto other = "inventory:actor:" + std::to_string(*second.actorId());
+        require(!b.find(bag) && !a.find(other) && !a.find("inventory:chest"), "Leaked private inventory");
+        both([&] { return findItem(a, bag, "Private hat") && findItem(b, other, "Private hat")
+                && std::ranges::find(a.mSpells, "lesson:" + actor) != a.mSpells.end(); });
+        const auto magic = a.record("record:effect:" + actor, "Enchantments");
+        require(magic && magic->mDefinition->mRows.at("Effects").front().at("Duration") == Value(7.)
+                && a.record("record:lesson:" + actor, "Spells") && a.record("record:private:" + actor, "Armor")
+                && !b.find("record:lesson:" + actor) && !b.find("record:effect:" + actor) && !b.find("record:private:" + actor),
+            "Missing or leaked private record dependencies");
+        const auto playerId = "player:" + std::to_string(*first.actorId());
+        const auto user = a.find(playerId);
+        require(first.requestActivation("987"), "Could not request dialogue");
+        both([&] { return user->mState.mInteraction.has_value(); });
+        const auto page = *user->mState.mInteraction;
+        require(!b.find(playerId)->mState.mInteraction && page.mText == "Welcome to the guild"
+                && page.mOptions == std::vector<std::string>{ "guild", "Persuasion" },
+            "Private or scripted dialogue exposed");
+        a.mChoice = InteractionChoice{ page.mRevision, 1 };
+        both([&] { return user->mState.mInteraction->mText == "Friends"; });
+        a.mChoice = InteractionChoice{ page.mRevision, 0 };
+        const auto owner = a.observe();
+        const auto observer = b.observe();
+        unsigned sequence = 0;
+        const auto apply = [&](InventoryRequest request, bool expected = true) {
+            request.mSequence = ++sequence;
+            first.send(makeInventoryRequest(request));
+            both([&] { return !owner->mResults.empty(); });
+            const auto result = owner->mResults.front();
+            owner->mResults.pop_front();
+            require(result.mSequence == sequence && result.mApplied == expected, "Unexpected transaction result");
+        };
+        apply({ Action::Open, "chest" }, false);
+        require(user->mState.mInteraction.has_value() && !a.find("inventory:chest"),
+            "A stale reply or container activation bypassed a blocking dialogue");
+        a.mChoice = InteractionChoice{ user->mState.mInteraction->mRevision, 0 };
+        both([&] { return !user->mState.mInteraction; });
+        apply({ Action::Open, "chest" });
+        require(!b.find("inventory:chest") && !b.find("record:hat"), "Observer learned private contents");
+        second.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = 1 }));
+        both([&] { return b.totalWeight("inventory:chest") == 8; });
+        const auto hat = findItem(a, "inventory:chest", "Hat");
+        require(bool(hat), "Missing chest item");
+        hatId = hat->mState.mId;
+        apply({ Action::Transfer, hatId, bag, {}, 1, 0, a.find(bag)->mState.mRevision });
+        second.send(makeInventoryRequest(
+            { .mAction = Action::Transfer, .mTarget = hatId, .mDestination = other, .mSequence = 2 }));
+        both([&] { return observer->mResults.size() == 2; });
+        require(!observer->mResults.back().mApplied && !b.find(hatId) && a.find(hatId) == hat, "Double take");
+        apply({ Action::Equip, hatId, {}, "Helmet", 1, 1 });
+        both([&] { return b.find("equipment:" + actor)->mState.mSlots.contains("Helmet"); });
+        require(!b.find(hatId) && a.equipped(actor, "Helmet") == hat, "Equipment privacy");
+        const auto plant = findItem(a, "inventory:chest", "Plant");
+        require(bool(plant), "Missing plant");
+        apply({ Action::Transfer, plant->mState.mId, bag, {}, 4, 0, a.find(bag)->mState.mRevision });
+        require(observer->mTransactions.empty(), "Private transfers or equipment leaked to another client");
+        require(owner->mTransactions.size() == 3 && owner->mTransactions.back().mSequence == sequence
+                && owner->mTransactions.back().mAcquired && owner->mTransactions.back().mItems.front().mCount == 4,
+            "Owner missed transfer or received a rejected request");
+        apply({ Action::Drop, plant->mState.mId, {}, {}, 2, 1 });
+        const auto cell = "cell:" + config.mCell;
+        both([&] { return bool(findItem(b, cell, "Plant")); });
+        const auto drop = findItem(a, cell, "Plant");
+        require(drop && drop->mState.mStack->mCount == 2, "Public drop");
+        apply({ Action::Pickup, drop->mState.mId, {}, {}, 1, drop->mState.mRevision });
+        apply({ Action::Close });
+        both([&] { return observer->mTransactions.size() >= 2; });
+        const auto& events = observer->mTransactions;
+        require(events.size() == 2 && events[0].mAction == Action::Drop && events[0].mItems.front().mCount == 2
+                && events[1].mAction == Action::Pickup && events[1].mItems.front().mCount == 1
+                && events[1].mActor == actor && !events[1].mSequence && events[1].mItems.front().mRecord == "record:plant",
+            "Observer missed public pickup or drop");
+        require(owner->mTransactions.size() == 5 && owner->mTransactions.back().mAcquired,
+            "Duplicate or missing owner feedback");
+        require(!a.find("inventory:chest"), "Close left contents visible");
+        first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = sequence }));
+        both([&] { return !owner->mResults.empty(); });
+        require(!owner->mResults.back().mApplied, "Replay accepted");
+        portable = server.characterSave(*first.actorId());
+    }
+    {
+        Server server(transport, config.mPort, world, save);
+        Client first(transport, config.mPort, hello);
+        first.world()->mRecords = scripts->mRecords;
+        wait(server, first, nullptr, [&] { return first.connected(); });
+        {
+            // Release the test script inbox before checking the raw transaction results below.
+            SessionScripts client(scripts, *server.worldId(), first.assignment()->mCharacter, nullptr,
+                SessionMode::Multiplayer, first.world());
+        }
+        const auto actor = "actor:" + std::to_string(*first.actorId());
+        auto& graph = *first.world();
+        require(
+            graph.find("paper:69") && std::get<double>(graph.find("paper:69")->mState.mAttributes.at("Index")) == 69,
+            "Multi-page world inventory lost its last stack");
+        require(graph.find(hatId) && graph.equipped(actor, "Helmet") == graph.find(hatId)
+                && graph.totalWeight("inventory:" + actor) == 7 && graph.totalWeight("cell:" + config.mCell) == 1,
+            "Save lost inventory, equipment or drops");
+        first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = 1 }));
+        wait(server, first, nullptr, [&] { return !graph.mInventoryResults.empty(); });
+        require(graph.find("inventory:chest") && graph.totalWeight("inventory:chest") == 0, "Empty chest rerolled");
+    }
+
+    // A different world must rebuild the learned spell and the hat's enchantment without the old world's IDs.
+    save.mConfig.mWorldId.reset();
+    save.mConfig.mPortableCharacters = true;
+    Server destination(transport, config.mPort, fixture(config, false, scripts), save);
+    Client visitor(transport, config.mPort, hello, true);
+    visitor.world()->mRecords = scripts->mRecords;
+    wait(destination, visitor, nullptr, [&] { return visitor.choosingCharacter(); });
+    require(!visitor.portableContent().empty(), "Opt-in server did not advertise local characters");
+    visitor.useCharacter(portable->mId, portable->mData);
+    wait(destination, visitor, nullptr, [&] { return visitor.connected() || visitor.choosingCharacter(); });
+    require(visitor.connected() && visitor.assignment()->mCharacter == portable->mId, "Character import rejected");
+    const auto actor = "actor:" + std::to_string(*visitor.actorId());
+    auto& graph = *visitor.world();
+    require(graph.equipped(actor, "Helmet") && graph.totalWeight("inventory:" + actor) == 7,
+        "Lost equipped items across worlds");
+    require(std::ranges::any_of(graph.mDynamicRecords, [](const auto& entry) {
+        return entry.second->mState.mName == "Private hat" && !entry.first.starts_with("record:private:");
+    }), "Generated gear was not remapped");
+    wait(destination, visitor, nullptr, [&] { return !visitor.takeCharacterUpdate().empty(); });
+}

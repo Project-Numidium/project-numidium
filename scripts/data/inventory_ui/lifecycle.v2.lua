@@ -1,9 +1,9 @@
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local LoadingService = Services.LoadingService
 local RunService = Services.RunService
 
 assert(Services.ContentService.HasFile('Morrowind.esm'))
-assert(Services.VFSService and OpenMW.UI.Morrowind.MessageBox)
+assert(Services.VFSService and Numidium.UI.Morrowind.MessageBox)
 assert(not Services.MenuService and not Services.NetworkService)
 
 local contentLoaded = false

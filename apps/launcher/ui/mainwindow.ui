@@ -17,11 +17,11 @@
    </size>
   </property>
   <property name="windowTitle">
-   <string>OpenMW Launcher</string>
+   <string>Project Numidium Launcher</string>
   </property>
   <property name="windowIcon">
    <iconset resource="../../../files/launcher/launcher.qrc">
-    <normaloff>:/images/openmw.png</normaloff>:/images/openmw.png</iconset>
+    <normaloff>:/images/numidium.png</normaloff>:/images/numidium.png</iconset>
   </property>
   <widget class="QWidget" name="centralwidget">
    <layout class="QVBoxLayout" name="verticalLayout_2">
@@ -40,7 +40,7 @@
       <item>
        <widget class="QLabel" name="versionLabel">
         <property name="text">
-         <string>OpenMW version</string>
+         <string>Project Numidium version</string>
         </property>
        </widget>
       </item>
@@ -107,7 +107,7 @@
    </property>
    <property name="icon">
     <iconset resource="../../../files/launcher/launcher.qrc">
-     <normaloff>:/images/openmw-plugin.png</normaloff>:/images/openmw-plugin.png</iconset>
+     <normaloff>:/images/numidium-plugin.png</normaloff>:/images/numidium-plugin.png</iconset>
    </property>
    <property name="text">
     <string>Data Files</string>

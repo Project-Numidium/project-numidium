@@ -4,8 +4,8 @@
 
 #include <gtest/gtest.h>
 
-#ifndef OPENMW_DATA_DIR
-#error "OPENMW_DATA_DIR is not defined"
+#ifndef NUMIDIUM_DATA_DIR
+#error "NUMIDIUM_DATA_DIR is not defined"
 #endif
 
 namespace
@@ -39,10 +39,10 @@ namespace
     {
         static constexpr std::size_t sInitialOffset = 324;
         static constexpr std::size_t sSkip = 100;
-        const Files::PathContainer mDataDirs{ { std::filesystem::path{ OPENMW_DATA_DIR } } };
+        const Files::PathContainer mDataDirs{ { std::filesystem::path{ NUMIDIUM_DATA_DIR } } };
         const Files::Collections mFileCollections{ mDataDirs };
-        const std::string mContentFile = "template.omwgame";
-        const std::filesystem::path mContentFilePath = mFileCollections.getCollection("omwgame").getPath(mContentFile);
+        const std::string mContentFile = "template.ngame";
+        const std::filesystem::path mContentFilePath = mFileCollections.getCollection("ngame").getPath(mContentFile);
     };
 
     TEST_F(ESM3ReadersCacheWithContentFile, shouldKeepOpenReleasedOpenReader)
@@ -93,24 +93,24 @@ namespace
     {
         ESM::ReadersCache readers(2);
         {
-            readers.get(0)->openRaw(std::make_unique<std::istringstream>("123"), "closed0.omwaddon");
-            readers.get(1)->openRaw(std::make_unique<std::istringstream>("12345"), "closed1.omwaddon");
-            readers.get(2)->openRaw(std::make_unique<std::istringstream>("1234567"), "free.omwaddon");
+            readers.get(0)->openRaw(std::make_unique<std::istringstream>("123"), "closed0.naddon");
+            readers.get(1)->openRaw(std::make_unique<std::istringstream>("12345"), "closed1.naddon");
+            readers.get(2)->openRaw(std::make_unique<std::istringstream>("1234567"), "free.naddon");
         }
         auto busy = readers.get(3);
-        busy->openRaw(std::make_unique<std::istringstream>("123456789"), "busy.omwaddon");
+        busy->openRaw(std::make_unique<std::istringstream>("123456789"), "busy.naddon");
 
         EXPECT_EQ(readers.getFileSize(0), 3);
-        EXPECT_EQ(readers.getName(0), "closed0.omwaddon");
+        EXPECT_EQ(readers.getName(0), "closed0.naddon");
 
         EXPECT_EQ(readers.getFileSize(1), 5);
-        EXPECT_EQ(readers.getName(1), "closed1.omwaddon");
+        EXPECT_EQ(readers.getName(1), "closed1.naddon");
 
         EXPECT_EQ(readers.getFileSize(2), 7);
-        EXPECT_EQ(readers.getName(2), "free.omwaddon");
+        EXPECT_EQ(readers.getName(2), "free.naddon");
 
         EXPECT_EQ(readers.getFileSize(3), 9);
-        EXPECT_EQ(readers.getName(3), "busy.omwaddon");
+        EXPECT_EQ(readers.getName(3), "busy.naddon");
 
         // not-yet-seen indices give zero for their size
         EXPECT_EQ(readers.getFileSize(4), 0);

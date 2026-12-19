@@ -1,5 +1,5 @@
-#ifndef OPENMW_NETWORK_WORLDPROTOCOL_H
-#define OPENMW_NETWORK_WORLDPROTOCOL_H
+#ifndef NUMIDIUM_NETWORK_WORLDPROTOCOL_H
+#define NUMIDIUM_NETWORK_WORLDPROTOCOL_H
 
 #include "protocol.hpp"
 #include <components/luav2/world.hpp>

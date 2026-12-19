@@ -1,11 +1,12 @@
-local services = OpenMW.Services
+local services = Numidium.Services
 local network = services.NetworkService
 local frames = 0
 local skipIntro = true
 local introFrames = 0
 local prepared = false
 local checkedCamera = false
-local title = require('scripts.omw-v2.morrowind.ui.title_screen').new()
+local snapshotSaved = false
+local title = require('scripts.numidium-v2.morrowind.ui.title_screen').new()
 local worlds = network:GetSinglePlayerWorlds()
 title:Mount()
 title.Started = true
@@ -32,7 +33,7 @@ end)
 services.PlayerControlService.InputStep:Connect(function(state)
     if state.CameraEnabled then
         assert(state.InventoryEnabled == false)
-        assert(services.CameraService.CurrentCamera.Mode == OpenMW.Enum.CameraMode.FirstPerson)
+        assert(services.CameraService.CurrentCamera.Mode == Numidium.Enum.CameraMode.FirstPerson)
         checkedCamera = true
     end
 end)
@@ -44,7 +45,10 @@ services.RunService.PreRender:Connect(function()
         if worlds[1] then
             title:OpenLoadDialog()
             title.LoadWindow.Back()
-            title:StartWorld(worlds[1])
+            local characters = services.SaveService:GetWorldCharacters(worlds[1])
+            local snapshots = services.SaveService:GetSnapshots(worlds[1], characters[1].Id)
+            assert(snapshots[1].Description == 'Prison ship')
+            assert(services.SaveService:PlayWorld(worlds[1], characters[1].Id, snapshots[1].Id))
         else
             print('NEW_GAME_REQUESTED')
             title:OnNewGame()
@@ -63,7 +67,15 @@ services.RunService.PreRender:Connect(function()
                 title:FinishVideo()
             end
         end
+    elseif frames - introFrames == 230 and not worlds[1] then
+        local save = assert(services.SaveService:SaveSnapshot('Prison ship', 'Manual'))
+
+        save.Completed:Connect(function(result)
+            assert(result == 'Saved', result)
+            snapshotSaved = true
+        end)
     elseif frames - introFrames == 300 and services.MenuService.IsGameRunning() then
+        assert(worlds[1] or snapshotSaved, 'Expected a completed SQLite snapshot')
         assert(checkedCamera, 'Expected first-person controls on the prison ship')
         services.MenuService.ReturnToTitle()
     elseif frames - introFrames == 450 then

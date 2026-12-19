@@ -12,7 +12,7 @@ namespace
 
     constexpr VFS::Path::NormalizedView counterPath("aaa/counter.lua");
 
-    TestingOpenMW::VFSTestFile counterFile(R"X(
+    TestingNumidium::VFSTestFile counterFile(R"X(
 x = 42
 return {
     get = function() return x end,
@@ -22,11 +22,11 @@ return {
 
     constexpr VFS::Path::NormalizedView invalidPath("invalid.lua");
 
-    TestingOpenMW::VFSTestFile invalidScriptFile("Invalid script");
+    TestingNumidium::VFSTestFile invalidScriptFile("Invalid script");
 
     constexpr VFS::Path::NormalizedView testsPath("bbb/tests.lua");
 
-    TestingOpenMW::VFSTestFile testsFile(R"X(
+    TestingNumidium::VFSTestFile testsFile(R"X(
 return {
     -- should work
     sin = function(x) return math.sin(x) end,
@@ -103,7 +103,7 @@ return {
     rawsetSystemLib = function() rawset(math, 'sin', 5) end,
     callLoadstring = function() loadstring('print(1)') end,
     setSqr = function() require('sqrlib').sqr = math.sin end,
-    setOmwName = function() require('openmw').name = 'abc' end,
+    setNumidiumName = function() require('numidium').name = 'abc' end,
 
     -- should work if API is registered
     sqr = function(x) return require('sqrlib').sqr(x) end,
@@ -113,7 +113,7 @@ return {
 
     constexpr VFS::Path::NormalizedView metaIndexErrorPath("metaindexerror.lua");
 
-    TestingOpenMW::VFSTestFile metaIndexErrorFile(
+    TestingNumidium::VFSTestFile metaIndexErrorFile(
         "return setmetatable({}, { __index = function(t, key) error('meta index error') end })");
 
     std::string genBigScript()
@@ -130,15 +130,15 @@ return {
 
     constexpr VFS::Path::NormalizedView bigPath("big.lua");
 
-    TestingOpenMW::VFSTestFile bigScriptFile(genBigScript());
+    TestingNumidium::VFSTestFile bigScriptFile(genBigScript());
 
     constexpr VFS::Path::NormalizedView requireBigPath("requirebig.lua");
 
-    TestingOpenMW::VFSTestFile requireBigScriptFile("local x = require('big') ; return {x}");
+    TestingNumidium::VFSTestFile requireBigScriptFile("local x = require('big') ; return {x}");
 
     struct LuaStateTest : Test
     {
-        std::unique_ptr<VFS::Manager> mVFS = TestingOpenMW::createTestVFS({
+        std::unique_ptr<VFS::Manager> mVFS = TestingNumidium::createTestVFS({
             { counterPath, &counterFile },
             { testsPath, &testsFile },
             { invalidPath, &invalidScriptFile },

@@ -28,10 +28,10 @@ namespace
         return res;
     }
 
-    TEST(LuaConfigurationTest, ValidOMWScripts)
+    TEST(LuaConfigurationTest, ValidNumidiumScripts)
     {
         ESM::LuaScriptsCfg cfg;
-        LuaUtil::parseOMWScripts(cfg, R"X(
+        LuaUtil::parseNumidiumScripts(cfg, R"X(
             # Lines starting with '#' are comments
             GLOBAL:  my_mod/#some_global_script.lua
 
@@ -39,7 +39,7 @@ namespace
             PLAYER :my_mod/player.lua
             CUSTOM : my_mod/some_other_script.lua
             NPC , CREATURE PLAYER : my_mod/some_other_script.lua)X");
-        LuaUtil::parseOMWScripts(cfg, ":my_mod/player.LUA  \r\nCREATURE,CUSTOM: my_mod/creature.lua\r\n");
+        LuaUtil::parseNumidiumScripts(cfg, ":my_mod/player.LUA  \r\nCREATURE,CUSTOM: my_mod/creature.lua\r\n");
 
         ASSERT_EQ(cfg.mScripts.size(), 6);
         EXPECT_EQ(LuaUtil::scriptCfgToString(cfg.mScripts[0]), "GLOBAL : my_mod/#some_global_script.lua");
@@ -74,15 +74,15 @@ namespace
         EXPECT_EQ(conf.size(), 0);
     }
 
-    TEST(LuaConfigurationTest, InvalidOMWScripts)
+    TEST(LuaConfigurationTest, InvalidNumidiumScripts)
     {
         ESM::LuaScriptsCfg cfg;
-        EXPECT_ERROR(LuaUtil::parseOMWScripts(cfg, "GLOBAL: something"),
+        EXPECT_ERROR(LuaUtil::parseNumidiumScripts(cfg, "GLOBAL: something"),
             "Lua script should have suffix '.lua', got: GLOBAL: something");
-        EXPECT_ERROR(LuaUtil::parseOMWScripts(cfg, "something.lua"), "No flags found in: something.lua");
+        EXPECT_ERROR(LuaUtil::parseNumidiumScripts(cfg, "something.lua"), "No flags found in: something.lua");
 
         cfg.mScripts.clear();
-        EXPECT_NO_THROW(LuaUtil::parseOMWScripts(cfg, "GLOBAL, PLAYER: something.lua"));
+        EXPECT_NO_THROW(LuaUtil::parseNumidiumScripts(cfg, "GLOBAL, PLAYER: something.lua"));
         LuaUtil::ScriptsConfiguration conf;
         EXPECT_ERROR(conf.init(std::move(cfg), false), "Global script can not have local flags");
     }
@@ -197,17 +197,17 @@ namespace
         cfg.save(writer);
         writer.endRecord(ESM::REC_LUAL);
         writer.close();
-        std::string serializedOMWAddon = stream.str();
+        std::string serializedNumidiumAddon = stream.str();
 
         {
             // Save for manual testing.
-            std::ofstream f(TestingOpenMW::outputFilePath("lua_conf_test.omwaddon"), std::ios::binary);
-            f << serializedOMWAddon;
+            std::ofstream f(TestingNumidium::outputFilePath("lua_conf_test.naddon"), std::ios::binary);
+            f << serializedNumidiumAddon;
             f.close();
         }
 
         ESM::ESMReader reader;
-        reader.open(std::make_unique<std::istringstream>(serializedOMWAddon), "lua_conf_test.omwaddon");
+        reader.open(std::make_unique<std::istringstream>(serializedNumidiumAddon), "lua_conf_test.naddon");
         ASSERT_EQ(reader.getRecordCount(), 1);
         ASSERT_EQ(reader.getRecName().toInt(), ESM::REC_LUAL);
         reader.getRecHeader();
@@ -245,10 +245,10 @@ namespace
 
         {
             ESM::ReadersCache readers(4);
-            readers.get(0)->openRaw(std::make_unique<std::istringstream>("dummyData"), "a.omwaddon");
-            readers.get(1)->openRaw(std::make_unique<std::istringstream>("dummyData"), "b.omwaddon");
+            readers.get(0)->openRaw(std::make_unique<std::istringstream>("dummyData"), "a.naddon");
+            readers.get(1)->openRaw(std::make_unique<std::istringstream>("dummyData"), "b.naddon");
             readers.get(2)->openRaw(std::make_unique<std::istringstream>("dummyData"), "Morrowind.esm");
-            readers.get(3)->openRaw(std::make_unique<std::istringstream>("dummyData"), "c.omwaddon");
+            readers.get(3)->openRaw(std::make_unique<std::istringstream>("dummyData"), "c.naddon");
             reader.setIndex(3);
             reader.resolveParentFileIndices(readers);
         }

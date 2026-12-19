@@ -128,9 +128,9 @@ float omw_GetPointLightRadius(int index)
 }
 
 #if @ubo
-    layout(std140) uniform _data { _omw_data omw; };
+    layout(std140) uniform _data { _numidium_data omw; };
 #else
-    uniform _omw_data omw;
+    uniform _numidium_data omw;
 #endif
 
 
@@ -290,8 +290,8 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
                   { "@texture2DArray", mLegacyGLSL ? "texture2DArray" : "texture" },
                   { "@texture2D", mLegacyGLSL ? "texture2D" : "texture" },
                   { "@texture3D", mLegacyGLSL ? "texture3D" : "texture" },
-                  { "@vertex", mLegacyGLSL ? "gl_Vertex" : "_omw_Vertex" },
-                  { "@fragColor", mLegacyGLSL ? "gl_FragColor" : "_omw_FragColor" },
+                  { "@vertex", mLegacyGLSL ? "gl_Vertex" : "_numidium_Vertex" },
+                  { "@fragColor", mLegacyGLSL ? "gl_FragColor" : "_numidium_FragColor" },
                   { "@useBindings", mLegacyGLSL ? "0" : "1" },
                   { "@fragBinding", mLegacyGLSL ? "" : "out vec4 omw_FragColor;" } };
 
@@ -331,8 +331,8 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
 
         if (!mLegacyGLSL)
         {
-            program->addBindFragDataLocation("_omw_FragColor", 0);
-            program->addBindAttribLocation("_omw_Vertex", 0);
+            program->addBindFragDataLocation("_numidium_FragColor", 0);
+            program->addBindAttribLocation("_numidium_Vertex", 0);
         }
 
         stateSet->setAttribute(program);

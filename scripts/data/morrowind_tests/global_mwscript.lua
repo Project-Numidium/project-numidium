@@ -1,6 +1,6 @@
 local testing = require('testing_util')
-local core = require('openmw.core')
-local world = require('openmw.world')
+local core = require('numidium.core')
+local world = require('numidium.world')
 
 function iterateOverVariables(variables)
     local first = nil

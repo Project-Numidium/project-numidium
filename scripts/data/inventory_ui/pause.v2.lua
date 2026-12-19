@@ -1,15 +1,15 @@
-local Services = OpenMW.Services
+local Services = Numidium.Services
 local clock = Services.TimeService
 local ui = Services.UIService
-local Dialogue = require('scripts.omw-v2.morrowind.ui.dialogue')
-local Controller = require('scripts.omw-v2.morrowind.ui.inventory.controller')
+local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
+local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
 local inventory = Controller.new()
 local dialogue = Dialogue.new()
 
 inventory:Mount()
 dialogue:Mount()
 
-local nested = OpenMW.UI.Morrowind.MessageModal.new(OpenMW.UI.Root)
+local nested = Numidium.UI.Morrowind.MessageModal.new(Numidium.UI.Root)
 local frame = 0
 local first, second, pausedAt, request
 local resolved = false

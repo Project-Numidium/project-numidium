@@ -1,5 +1,5 @@
-#ifndef OPENMW_ESM_GLOBALSCRIPT_H
-#define OPENMW_ESM_GLOBALSCRIPT_H
+#ifndef NUMIDIUM_ESM_GLOBALSCRIPT_H
+#define NUMIDIUM_ESM_GLOBALSCRIPT_H
 
 #include "cellref.hpp"
 #include "components/esm/refid.hpp"

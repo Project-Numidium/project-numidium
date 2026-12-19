@@ -1,29 +1,29 @@
 Video Settings
 ##############
 
-.. omw-setting::
+.. numidium-setting::
    :title: resolution x
    :type: int
    :range: > 0
    :default: 800
    :location: :bdg-success:`Launcher > Display` :bdg-info:`In Game > Options > Video`
 
-   This setting determines the horizontal resolution of the OpenMW game window.
+   This setting determines the horizontal resolution of the Project Numidium game window.
    Larger values produce more detailed images within the constraints of your graphics hardware,
    but may reduce the frame rate.
 
-.. omw-setting::
+.. numidium-setting::
    :title: resolution y
    :type: int
    :range: > 0
    :default: 600
    :location: :bdg-success:`Launcher > Display` :bdg-info:`In Game > Options > Video`
 
-   This setting determines the vertical resolution of the OpenMW game window.
+   This setting determines the vertical resolution of the Project Numidium game window.
    Larger values produce more detailed images within the constraints of your graphics hardware,
    but may reduce the frame rate.
 
-.. omw-setting::
+.. numidium-setting::
    :title: window mode
    :type: int
    :range: 0, 1, 2
@@ -44,7 +44,7 @@ Video Settings
       * - 2
         - Windowed
 
-.. omw-setting::
+.. numidium-setting::
    :title: screen
    :type: int
    :range: ≥ 0
@@ -57,16 +57,16 @@ Video Settings
    but it can also be used to control which screen a normal window or a borderless window opens on as well.
    The screens are numbered in increasing order, beginning with 0.
 
-.. omw-setting::
+.. numidium-setting::
    :title: minimize on focus loss
    :type: boolean
    :range: true, false
    :default: true
 
-   Minimize the OpenMW window if it loses cursor focus. This setting is primarily useful for single screen configurations,
-   so that the OpenMW screen in full screen mode can be minimized
+   Minimize the Project Numidium window if it loses cursor focus. This setting is primarily useful for single screen configurations,
+   so that the Project Numidium screen in full screen mode can be minimized
    when the operating system regains control of the mouse and keyboard.
-   On multiple screen configurations, disabling this option makes it easier to switch between screens while playing OpenMW.
+   On multiple screen configurations, disabling this option makes it easier to switch between screens while playing Numidium.
 
    .. note::
       A minimized game window consumes less system resources and produces less heat,
@@ -80,20 +80,20 @@ Video Settings
 
       Corresponds to SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS.
 
-.. omw-setting::
+.. numidium-setting::
    :title: window border
    :type: boolean
    :range: true, false
    :default: true
    :location: :bdg-success:`Launcher > Display` :bdg-info:`In Game > Options > Video`
 
-   This setting determines whether there's an operating system border drawn around the OpenMW window.
+   This setting determines whether there's an operating system border drawn around the Project Numidium window.
    If this setting is true, the window can be moved and resized with the operating system window controls.
    If this setting is false, the window has no operating system border.
 
    This setting has no effect if the fullscreen setting is true.
 
-.. omw-setting::
+.. numidium-setting::
    :title: antialiasing
    :type: int
    :range: ≥ 0
@@ -107,7 +107,7 @@ Video Settings
    Other values are supported according to the capabilities of your graphics hardware.
    Higher values do a better job of smoothing out the image but have a greater impact on frame rate.
 
-.. omw-setting::
+.. numidium-setting::
    :title: vsync mode
    :type: int
    :range: 0, 1, 2
@@ -125,7 +125,7 @@ Video Settings
    Some hardware might not support this mode, in which case traditional vsync will be used.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: framerate limit
    :type: float32
    :range: ≥ 0.0
@@ -149,7 +149,7 @@ Video Settings
    due to the game not having to wait for the vertical blanking interval.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: contrast
    :type: float32
    :range: > 0.0
@@ -159,7 +159,7 @@ Video Settings
    It has been reported to not work on some Linux systems.
 
 
-.. omw-setting::
+.. numidium-setting::
    :title: gamma
    :type: float32
    :range: > 0.0

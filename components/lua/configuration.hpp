@@ -60,7 +60,7 @@ namespace LuaUtil
     };
 
     // Parse ESM::LuaScriptsCfg from text and add to `cfg`.
-    void parseOMWScripts(ESM::LuaScriptsCfg& cfg, std::string_view data);
+    void parseNumidiumScripts(ESM::LuaScriptsCfg& cfg, std::string_view data);
 
     std::string scriptCfgToString(const ESM::LuaScriptCfg& script);
 

@@ -1,5 +1,5 @@
-#ifndef OPENMW_COMPONENTS_FX_PASS_HPP
-#define OPENMW_COMPONENTS_FX_PASS_HPP
+#ifndef NUMIDIUM_COMPONENTS_FX_PASS_HPP
+#define NUMIDIUM_COMPONENTS_FX_PASS_HPP
 
 #include <array>
 #include <optional>

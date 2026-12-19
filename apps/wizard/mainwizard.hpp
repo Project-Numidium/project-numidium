@@ -61,6 +61,9 @@ namespace Wizard
 
         bool mError{ false };
 
+    signals:
+        void importFinished(bool success);
+
     private:
         void setupGameSettings();
         void setupLauncherSettings();

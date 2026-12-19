@@ -1,5 +1,5 @@
-#ifndef OPENMW_LUAUI_ELEMENT
-#define OPENMW_LUAUI_ELEMENT
+#ifndef NUMIDIUM_LUAUI_ELEMENT
+#define NUMIDIUM_LUAUI_ELEMENT
 
 #include <map>
 #include <memory>
@@ -73,7 +73,7 @@ namespace LuaUi
     };
     std::shared_ptr<Element> readElement(lua_State* lua, int index);
     void pushElement(lua_State* lua, std::shared_ptr<Element> element);
-    inline constexpr char elementType[] = "OpenMW.Ui.Element";
+    inline constexpr char elementType[] = "Numidium.Ui.Element";
 }
 
-#endif // !OPENMW_LUAUI_ELEMENT
+#endif // !NUMIDIUM_LUAUI_ELEMENT
