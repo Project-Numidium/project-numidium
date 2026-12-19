@@ -67,6 +67,12 @@ namespace LuaV2
             lua_newtable(lua);
             lua_pushinteger(lua, MWRender::BlendMask_LowerBody);
             lua_setfield(lua, -2, "LowerBody");
+            lua_pushinteger(lua, MWRender::BlendMask_Torso);
+            lua_setfield(lua, -2, "Torso");
+            lua_pushinteger(lua, MWRender::BlendMask_LeftArm);
+            lua_setfield(lua, -2, "LeftArm");
+            lua_pushinteger(lua, MWRender::BlendMask_RightArm);
+            lua_setfield(lua, -2, "RightArm");
             lua_pushinteger(lua, MWRender::BlendMask_UpperBody);
             lua_setfield(lua, -2, "UpperBody");
             lua_pushinteger(lua, MWRender::BlendMask_All);
@@ -189,6 +195,13 @@ namespace LuaV2
                 lua_pushboolean(lua, actor.mAutomatic);
             else if (key == "ShowEquipment")
                 lua_pushboolean(lua, actor.mShowEquipment);
+            else if (key == "ShowOffhand")
+            {
+                if (actor.mShowOffhand)
+                    lua_pushboolean(lua, *actor.mShowOffhand);
+                else
+                    lua_pushnil(lua);
+            }
             else if (key == "IsLocal")
                 lua_pushboolean(lua, actor.mLocal);
             else if (key == "FirstPerson")
@@ -203,6 +216,11 @@ namespace LuaV2
                 lua_pushboolean(lua, actor.mSneaking);
             else if (key == "Stance")
                 pushString(lua, actor.mStance);
+            else if (key == "EquipmentTwoHanded")
+            {
+                const auto* type = equipment(actor);
+                lua_pushboolean(lua, type && (type->mFlags & ESM::WeaponType::TwoHanded));
+            }
             else if (key == "EquipmentSuffix" || key == "EquipmentGroup")
             {
                 const auto* type = equipment(actor);
@@ -246,6 +264,13 @@ namespace LuaV2
             }
             else if (key == "ShowEquipment")
                 actor.mShowEquipment = checkBoolean(lua, 3);
+            else if (key == "ShowOffhand")
+            {
+                if (lua_isnil(lua, 3))
+                    actor.mShowOffhand.reset();
+                else
+                    actor.mShowOffhand = checkBoolean(lua, 3);
+            }
             else
                 throw std::runtime_error("Unknown or read-only Animator property");
             return 0;

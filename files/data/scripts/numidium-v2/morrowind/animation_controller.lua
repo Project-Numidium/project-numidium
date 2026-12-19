@@ -5,12 +5,17 @@ local BlendMask = AnimationService.BlendMask
 local motionPriority = 2
 local gesturePriority = 3
 local actionPriority = 5
+local heldLightPriority = 6
 local deathPriority = 8
 
 local ActorController = {}
 ActorController.__index = ActorController
 
 function ActorController.new(animator, previous)
+    if previous then
+        previous:SetHeldLightVisible(nil)
+    end
+
     local self = setmetatable({}, ActorController)
     self.Animator = animator
     self.Actor = animator.Actor
@@ -86,6 +91,51 @@ function ActorController:UpdateEquipment()
 
     if track then
         track:Play()
+    end
+end
+
+function ActorController:UpdateHeldLight()
+    -- Other players expose their equipped records even when their inventory is private.
+    local equipment = self.Actor.Equipment
+    local offhand = equipment and equipment:GetRecord('CarriedLeft')
+
+    if offhand and offhand:IsA('LightRecord') then
+        self:SetHeldLightVisible(self.Stance == 'Nothing' or not self.Animator.EquipmentTwoHanded)
+    else
+        self:SetHeldLightVisible(nil)
+    end
+end
+
+function ActorController:SetHeldLightVisible(visible)
+    if self.HeldLightVisible ~= visible then
+        self.Animator.ShowOffhand = visible
+        self.HeldLightVisible = visible
+    end
+
+    if not visible then
+        if self.HeldLight then
+            self.HeldLight:Stop()
+            self.HeldLight = nil
+        end
+
+        return
+    end
+
+    if self.HeldLight and self.HeldLight.IsPlaying then
+        return
+    end
+
+    if self.Action and self.Action.Name == 'shield' then
+        self.Action:Stop()
+        self.Action = nil
+    end
+
+    local track = self:CreateTrack('torch', heldLightPriority, BlendMask.LeftArm)
+
+    if track then
+        track.Looped = true
+        track:Play()
+        self.HeldLight = track
     end
 end
 
@@ -218,6 +268,10 @@ end
 
 function ActorController:CreateAction(name)
     if name == 'shield' then
+        if self.HeldLight then
+            return nil
+        end
+
         return self:CreateTrack(name, actionPriority, BlendMask.UpperBody, 'block start', 'block stop')
     end
 
@@ -434,6 +488,8 @@ end
 
 function ActorController:Update(delta)
     if self.Actor:GetAttribute('Dead') then
+        self:SetHeldLightVisible(nil)
+
         if not self.Death then
             local name = self:FindGroup(self.Animator.Swimming and 'swimdeath', 'death1', 'death2', 'death')
 
@@ -452,6 +508,7 @@ function ActorController:Update(delta)
     end
 
     self:UpdateEquipment()
+    self:UpdateHeldLight()
     self:UpdateMotion(delta)
     self:UpdateAction()
 end

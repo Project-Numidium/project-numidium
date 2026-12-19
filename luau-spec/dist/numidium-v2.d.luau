@@ -578,6 +578,8 @@ declare extern type Animator with
     read Sneaking: boolean
     read Stance: string
     read EquipmentGroup: string
+    --- Whether the animation group for the selected weapon or spell requires both hands.
+    read EquipmentTwoHanded: boolean
     read EquipmentSuffix: string
     read BaseAnimation: string
     read UpperAnimation: string
@@ -591,6 +593,8 @@ declare extern type Animator with
     read LookTarget: Actor?
     AutoLook: boolean
     ShowEquipment: boolean
+    --- Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.
+    ShowOffhand: boolean?
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
     function LookAt(self, target: Actor?): ()
     function HasAnimation(self, name: string): boolean
@@ -1862,7 +1866,8 @@ export type ActivationService = {
 -- src/classes/services/AnimationService.d.luau
 --- CLIENT world presentation. Includes only actors with a loaded model.
 export type AnimationService = {
-    BlendMask: { LowerBody: number, UpperBody: number, All: number },
+    --- Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.
+    BlendMask: { LowerBody: number, Torso: number, LeftArm: number, RightArm: number, UpperBody: number, All: number },
     GetAnimators: (self: AnimationService) -> { Animator },
 }
 

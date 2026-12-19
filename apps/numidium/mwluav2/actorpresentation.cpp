@@ -289,6 +289,13 @@ namespace LuaV2
         animation.enableHeadAnimation(!actor.mDead);
         if (animation.getWeaponsShown() != actor.mShowEquipment)
             animation.showWeapons(actor.mShowEquipment);
+        if (actor.mShowOffhand || actor.mOffhandOverridden)
+        {
+            const bool show = actor.mShowOffhand ? *actor.mShowOffhand : animation.updateCarriedLeftVisible({});
+            if (animation.getCarriedLeftShown() != show)
+                animation.showCarriedLeft(show);
+            actor.mOffhandOverridden = actor.mShowOffhand.has_value();
+        }
         updateHead(actor);
 
         for (const auto& group : actor.mDisabled)

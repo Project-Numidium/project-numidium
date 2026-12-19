@@ -5931,31 +5931,20 @@
           }
         },
         {
-          "name": "EquipmentSuffix",
-          "source": {
-            "file": "src/classes/Animator.d.luau",
-            "line": 13
-          },
-          "readOnly": true,
-          "type": {
-            "kind": "Primitive",
-            "name": "string"
-          }
-        },
-        {
-          "name": "BaseAnimation",
+          "name": "EquipmentTwoHanded",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 14
           },
+          "description": "Whether the animation group for the selected weapon or spell requires both hands.",
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "string"
+            "name": "boolean"
           }
         },
         {
-          "name": "UpperAnimation",
+          "name": "EquipmentSuffix",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 15
@@ -5967,7 +5956,7 @@
           }
         },
         {
-          "name": "Speed",
+          "name": "BaseAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 16
@@ -5975,11 +5964,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "number"
+            "name": "string"
           }
         },
         {
-          "name": "Forward",
+          "name": "UpperAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 17
@@ -5987,11 +5976,11 @@
           "readOnly": true,
           "type": {
             "kind": "Primitive",
-            "name": "number"
+            "name": "string"
           }
         },
         {
-          "name": "Right",
+          "name": "Speed",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 18
@@ -6003,7 +5992,7 @@
           }
         },
         {
-          "name": "TurnSpeed",
+          "name": "Forward",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 19
@@ -6015,7 +6004,7 @@
           }
         },
         {
-          "name": "SimulationTime",
+          "name": "Right",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 20
@@ -6027,7 +6016,7 @@
           }
         },
         {
-          "name": "HeadYaw",
+          "name": "TurnSpeed",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 21
@@ -6039,7 +6028,7 @@
           }
         },
         {
-          "name": "HeadPitch",
+          "name": "SimulationTime",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 22
@@ -6051,10 +6040,34 @@
           }
         },
         {
-          "name": "LookTarget",
+          "name": "HeadYaw",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 23
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "HeadPitch",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 24
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "LookTarget",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 25
           },
           "readOnly": true,
           "type": {
@@ -6069,7 +6082,7 @@
           "name": "AutoLook",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 24
+            "line": 26
           },
           "type": {
             "kind": "Primitive",
@@ -6080,11 +6093,26 @@
           "name": "ShowEquipment",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 25
+            "line": 27
           },
           "type": {
             "kind": "Primitive",
             "name": "boolean"
+          }
+        },
+        {
+          "name": "ShowOffhand",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 29
+          },
+          "description": "Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
           }
         }
       ],
@@ -6093,7 +6121,7 @@
           "name": "LookAt",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 27
+            "line": 31
           },
           "description": "Supply a cosmetic gaze target or nil to resume automatic tracking.",
           "parameters": [
@@ -6114,7 +6142,7 @@
           "name": "HasAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 28
+            "line": 32
           },
           "parameters": [
             {
@@ -6136,7 +6164,7 @@
           "name": "LoadAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 29
+            "line": 33
           },
           "parameters": [
             {
@@ -17811,13 +17839,35 @@
           "name": "BlendMask",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 3
+            "line": 4
           },
+          "description": "Combine individual body regions with bit32.bor. UpperBody includes the torso and both arms.",
           "type": {
             "kind": "Table",
             "fields": [
               {
                 "name": "LowerBody",
+                "type": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              },
+              {
+                "name": "Torso",
+                "type": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              },
+              {
+                "name": "LeftArm",
+                "type": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              },
+              {
+                "name": "RightArm",
                 "type": {
                   "kind": "Primitive",
                   "name": "number"
@@ -17846,7 +17896,7 @@
           "name": "GetAnimators",
           "source": {
             "file": "src/classes/services/AnimationService.d.luau",
-            "line": 4
+            "line": 5
           },
           "parameters": [],
           "returns": [

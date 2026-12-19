@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_MWLUAV2_ACTORPRESENTATION_HPP
 #define NUMIDIUM_MWLUAV2_ACTORPRESENTATION_HPP
 
+#include <optional>
+
 #include "../mwworld/ptr.hpp"
 
 #include <components/luav2/movementtypes.hpp>
@@ -62,6 +64,8 @@ namespace LuaV2
         bool mRunning = false;
         bool mSneaking = false;
         bool mShowEquipment = false;
+        std::optional<bool> mShowOffhand;
+        bool mOffhandOverridden = false;
         bool mDead = false;
     };
 
