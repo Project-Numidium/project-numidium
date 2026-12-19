@@ -380,7 +380,7 @@ void ContentSelectorModel::ContentModel::addFile(EsmFile* file)
     emit dataChanged(idx, idx);
 }
 
-void ContentSelectorModel::ContentModel::addFiles(const QString& path, bool newfiles)
+void ContentSelectorModel::ContentModel::addFiles(const QString& path, bool newfiles, bool engineResources)
 {
     QDir dir(path);
     QStringList filters;
@@ -388,8 +388,10 @@ void ContentSelectorModel::ContentModel::addFiles(const QString& path, bool newf
             << "*.esm"
             << "*.ngame"
             << "*.naddon";
+    // Only builtin participates in the content order. The client loads its other
+    // bundled manifests directly, independently of the selected content list.
     if (mShowNumidiumScripts)
-        filters << "*.nscripts";
+        filters << (engineResources ? "builtin.nscripts" : "*.nscripts");
     dir.setNameFilters(filters);
     dir.setSorting(QDir::Name);
 

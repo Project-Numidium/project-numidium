@@ -216,9 +216,9 @@ ContentSelectorModel::ContentFileList ContentSelectorView::ContentSelector::sele
     return mContentModel->checkedItems();
 }
 
-void ContentSelectorView::ContentSelector::addFiles(const QString& path, bool newfiles)
+void ContentSelectorView::ContentSelector::addFiles(const QString& path, bool newfiles, bool engineResources)
 {
-    mContentModel->addFiles(path, newfiles);
+    mContentModel->addFiles(path, newfiles, engineResources);
 
     // add any game files to the combo box
     for (const QString& gameFileName : mContentModel->gameFiles())

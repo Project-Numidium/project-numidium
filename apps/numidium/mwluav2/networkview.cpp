@@ -159,19 +159,46 @@ namespace LuaV2
         mCell = actor->mState.mParent;
         updateLoadedCells();
         updatePlayerEquipment();
-        updateItems();
         for (const auto& setting : MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>())
             addGameSetting(*mWorld, setting);
         client.runtime().withState([&](lua_State* lua) { mRules.loadRules(lua, *mWorld); });
         updateMenuAccess(actor->mState.mAttributes);
         mPresentation = std::make_shared<ActorPresentation>();
-        updateEnvironment(0);
-        mPresentation->beginFrame(0, mClock.simulationSeconds());
-        updateResidents(0);
-        updateRemotes(0);
+        presentDestination(mAccepted);
+    }
+
+    void NetworkView::presentDestination(const Network::ActorState& accepted)
+    {
+        // changeToCell leaves positioning to the server. Apply the snapshot even
+        // when a modal has paused the first movement step in the new cell.
+        auto& world = *MWBase::Environment::get().getWorld();
+        const auto player = world.getPlayerPtr();
+        const auto actor = mWorld->find("actor:" + std::to_string(mLocal));
+        const auto& feet = actor->mState.mPosition;
+        world.moveObject(player, player.getCell(), { feet.mX, feet.mY, feet.mZ });
+        world.rotateObject(player, transform(accepted).asRotationVec3());
+
+        beginSceneFrame(0);
         const Movement initial;
-        mPresentation->observe(actor, MWBase::Environment::get().getWorld()->getPlayerPtr(), &initial);
+        mPresentation->observe(actor, player, &initial, accepted.mGrounded);
         mPresentation->finishFrame();
+    }
+
+    void NetworkView::beginSceneFrame(float seconds)
+    {
+        updateEnvironment(seconds);
+        updateLoadedCells();
+        auto& world = *MWBase::Environment::get().getWorld();
+        for (const auto id : mWorld->mSuppressedPlacements)
+        {
+            const auto ptr = findPlacedObject(id);
+            if (!ptr.isEmpty() && ptr.getRefData().isEnabled() && world.getActiveCells().contains(ptr.getCell()))
+                world.disable(ptr);
+        }
+        mPresentation->beginFrame(seconds, mClock.simulationSeconds());
+        updateResidents(seconds);
+        updateRemotes(seconds);
+        updateItems();
     }
 
     void NetworkView::beginGameplay(Client& client)
@@ -919,7 +946,8 @@ namespace LuaV2
         const auto actor = mWorld->find("actor:" + std::to_string(mLocal));
         const auto& cell = actor->mState.mParent;
         const bool arrived = accepted.mTravelSequence != mAccepted.mTravelSequence;
-        if (!connection.travelPending() && (mCell != cell || arrived))
+        const bool changedCell = !connection.travelPending() && (mCell != cell || arrived);
+        if (changedCell)
             changeCell(cell, accepted);
         const auto player = world.getPlayerPtr();
         auto& rotation = player.getClass().getMovementSettings(player).mRotation;
@@ -941,8 +969,10 @@ namespace LuaV2
         if (mSession.isSinglePlayer() && world.getTimeManager()->isPaused())
         {
             endAttack(true);
-            // Inventory changes still resolve while movement and animation are paused.
-            updateItems();
+            if (changedCell)
+                presentDestination(accepted);
+            else
+                updateItems();
             // Keep the last displayed pose. No prediction, interpolation or animation during a private pause.
             rotation[0] = rotation[2] = 0;
             mScripted.reset();
@@ -974,19 +1004,8 @@ namespace LuaV2
             client.ui().mInventoryRequested = true;
         state.mSneaking = mSneaking;
         const auto seconds = std::clamp(state.mDeltaTime, 0.f, 0.1f);
-        updateEnvironment(seconds);
-        updateLoadedCells();
-        for (const auto id : mWorld->mSuppressedPlacements)
-        {
-            const auto ptr = findPlacedObject(id);
-            if (!ptr.isEmpty() && ptr.getRefData().isEnabled() && world.getActiveCells().contains(ptr.getCell()))
-                world.disable(ptr);
-        }
-        mPresentation->beginFrame(seconds, mClock.simulationSeconds());
-        updateResidents(seconds);
+        beginSceneFrame(seconds);
         updateLoops();
-        updateRemotes(seconds);
-        updateItems();
         if (accepted != mAccepted)
         {
             mAccepted = accepted;

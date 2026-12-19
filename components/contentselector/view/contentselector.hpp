@@ -36,7 +36,7 @@ namespace ContentSelectorView
 
         QString currentFile() const;
 
-        void addFiles(const QString& path, bool newfiles = false);
+        void addFiles(const QString& path, bool newfiles = false, bool engineResources = false);
         void sortFiles();
         bool containsDataFiles(const QString& path);
         void clearFiles();

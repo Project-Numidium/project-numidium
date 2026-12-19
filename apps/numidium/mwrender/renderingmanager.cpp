@@ -780,13 +780,13 @@ namespace MWRender
             mEffectManager->update(dt);
             mSky->update(dt);
 
-            const MWWorld::Ptr& player = mPlayerAnimation->getPtr();
-            osg::Vec3f playerPos(player.getRefData().getPosition().asVec3());
-
             float windSpeed = mSky->getBaseWindSpeed();
             mSharedUniformStateUpdater->setWindSpeed(windSpeed);
-            mSharedUniformStateUpdater->setPlayerPos(playerPos);
         }
+
+        // A cell transition can reposition the player while simulation time is stopped.
+        if (mPlayerAnimation)
+            mSharedUniformStateUpdater->setPlayerPos(mPlayerAnimation->getPtr().getRefData().getPosition().asVec3());
 
         updateNavMesh();
         updateRecastMesh();

@@ -64,6 +64,8 @@ namespace LuaV2
         std::string networkObjectId(ESM::FormId ref) const;
         MWWorld::Ptr findPlacedObject(std::uint32_t id) const;
         void changeCell(const std::string& cell, const Network::ActorState& accepted);
+        void presentDestination(const Network::ActorState& accepted);
+        void beginSceneFrame(float seconds);
         void updateLoadedCells();
         MWWorld::CellStore* remoteCell(Network::ActorId id) const;
         std::map<std::string, MWWorld::CellStore*> mLoadedCells;

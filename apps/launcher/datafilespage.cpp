@@ -411,7 +411,7 @@ void Launcher::DataFilesPage::populateFileViews(const QString& contentModelName)
         QStringList tooltip;
 
         // add content files presents in current directory
-        mSelector->addFiles(currentDir.value, mNewDataDirs.contains(currentDir.value));
+        mSelector->addFiles(currentDir.value, mNewDataDirs.contains(currentDir.value), currentDir.value == resourcesVfs);
 
         // add current directory to list
         ui.directoryListWidget->addItem(currentDir.originalRepresentation);

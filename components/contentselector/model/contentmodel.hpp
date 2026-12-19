@@ -46,7 +46,7 @@ namespace ContentSelectorModel
         bool dropMimeData(
             const QMimeData* data, Qt::DropAction action, int row, int column, const QModelIndex& parent) override;
 
-        void addFiles(const QString& path, bool newfiles);
+        void addFiles(const QString& path, bool newfiles, bool engineResources);
         void sortFiles();
         bool containsDataFiles(const QString& path);
         void clearFiles();
