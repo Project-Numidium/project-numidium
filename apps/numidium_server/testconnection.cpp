@@ -43,6 +43,7 @@ void verifyStreaming(Network::Content::Config config);
 void verifyCombatRules();
 void verifyInventory(const Network::Content::Config& config);
 void verifyInterior(const Network::Content::Config& config);
+void verifyDialogue(const Network::Content::Config& config);
 void verifyTravel(const Network::Content::Config& config);
 
 namespace
@@ -2420,6 +2421,11 @@ int main(int argc, char** argv)
             verifyPhysics();
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[1]) == "--dialogue")
+        {
+            verifyDialogue(Network::Content::readConfig(argv[2]));
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--travel")
         {
             verifyTravel(Network::Content::readConfig(argv[2]));
@@ -2490,7 +2496,7 @@ int main(int argc, char** argv)
             }
         }
         else
-            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --travel CONFIG | PORT [--config FILE | FILE CELL]]");
+            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --travel CONFIG | --dialogue CONFIG | PORT [--config FILE | FILE CELL]]");
 
         Network::Transport transport;
         std::optional<Network::Server> server;

@@ -6,7 +6,9 @@ export type RunService = {
     --- Application CLIENT only. Query again on GameStateChanged.
     GetGameState: ((self: RunService) -> ("NoGame" | "Running" | "Ended"))?,
     GameStateChanged: Signal<>?,
-    --- Fires after the local player's native death animation finishes.
+    --- Private world CLIENT only. End play and notify the application after the death animation.
+    FinishPlayerDeath: ((self: RunService) -> ())?,
+    --- Application CLIENT. Fires after the local player's death animation finishes.
     PlayerDeathAnimationFinished: Signal<>?,
     --- Application CLIENT only. Menus, rendering, camera and session services are ready.
     EngineReady: Signal<>?,

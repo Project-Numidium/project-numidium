@@ -54,6 +54,36 @@ namespace MWScriptServer
             return 0;
         }
 
+        template<bool Execute>
+        int dialogueText(lua_State* lua)
+        {
+            auto& engine = runtime(lua);
+            const auto actor = LuaV2::checkObject(lua, 1, engine.mView);
+            const auto speaker = LuaV2::checkObject(lua, 2, engine.mView);
+            const auto player = engine.mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            if (!player || player->mState.mActor != actor->mState.mId)
+                return 0;
+
+            const std::string text(checkString(lua, 3));
+            if constexpr (Execute)
+                lua_pushboolean(lua, engine.result(player, speaker, text));
+            else
+                pushString(lua, engine.formatDialogue(player, speaker, text));
+            return 1;
+        }
+
+        int dialogueGlobal(lua_State* lua)
+        {
+            auto& engine = runtime(lua);
+            const auto actor = LuaV2::checkObject(lua, 1, engine.mView);
+            const auto player = engine.mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
+            const auto key = lower(checkString(lua, 2));
+            if (!player || !engine.mCatalog.mGlobals.contains(key))
+                return 0;
+            lua_pushnumber(lua, engine.mWorld.mReadGlobal(player, key));
+            return 1;
+        }
+
         template<bool Write>
         int accessObjectLocal(lua_State* lua)
         {
@@ -153,7 +183,12 @@ namespace MWScriptServer
         mView.mRegisterDialogue.push(lua);
         LuaV2::Math::pushVector3Library(lua);
         mView.mInventoryService.push(lua);
-        call(lua, 11, 0);
+        // Result source is supplied exclusively by the server's ordered INFO records.
+        lua_newtable(lua);
+        bindService<dialogueText<false>>(lua, *this, "Format");
+        bindService<dialogueText<true>>(lua, *this, "Execute");
+        bindService<dialogueGlobal>(lua, *this, "Global");
+        call(lua, 12, 0);
     }
 
     void Runtime::pushContext(lua_State* lua, Invocation& frame)

@@ -4,4 +4,5 @@ declare extern type CellRecord extends Record with
     read GridX: number
     read GridY: number
     read Flags: number
+    read IsQuasiExterior: boolean
 end

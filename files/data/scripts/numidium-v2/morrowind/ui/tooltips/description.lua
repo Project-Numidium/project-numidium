@@ -1,4 +1,5 @@
 local L10NService = Numidium.Services.L10NService
+local CellNames = require('scripts.numidium-v2.morrowind.cell_names')
 local Description = {}
 Description.__index = Description
 
@@ -17,29 +18,11 @@ function Description:Field(key, fallback, value)
     self:Line(label .. separator .. value)
 end
 
-local function DestinationName(id)
-    local records = Numidium.Morrowind.Records
-    local cell = id and records.Cells:Get(id)
-
-    if cell and cell.Name ~= '' then
-        return cell.Name
-    end
-
-    if cell and cell.RegionId and cell.RegionId ~= '' then
-        local region = records.Regions:Get(cell.RegionId)
-
-        if region then
-            return if region.Name ~= '' then region.Name else cell.RegionId
-        end
-    end
-
-    return L10NService:GetGameString('sDefaultCellname', 'Wilderness')
-end
-
 function Description:Location(focus)
     if focus.Teleport then
         self:Line(L10NService:GetGameString('sTo', 'to'))
-        self:Line(DestinationName(focus.DestinationCellId))
+        local wilderness = L10NService:GetGameString('sDefaultCellname', 'Wilderness')
+        self:Line(CellNames.GetDisplayName(focus.DestinationCellId, Numidium.Morrowind.Records, wilderness))
     end
 
     if focus.Locked then

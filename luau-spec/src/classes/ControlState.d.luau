@@ -9,6 +9,7 @@ export type ControlState = {
     VanityDelay: number,
     ZoomDelta: number,
     --- Whether the player has access to inventory, regardless of whether its window is open.
+    Dead: boolean,
     InventoryEnabled: boolean,
     ViewEnabled: boolean,
     VanityEnabled: boolean,

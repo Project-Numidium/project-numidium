@@ -82,11 +82,26 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
     fixture = Path(__file__).parent / "data/inventory_ui"
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
+    death_session = scenario in ("private_death", "host_death")
     private = scenario in ("pause", "private_review", "equipment", "weapons")
-    network = private or chargen or scenario in ("network", "exterior", "singleplayer", "skipmenu", "multiplayer", "reader")
+    network = death_session or private or chargen or scenario in (
+        "network", "exterior", "singleplayer", "skipmenu", "multiplayer", "reader", "locations", "dialogue"
+    )
     if chargen or private or scenario in ("reader", "death"):
         write_chargen_prompt(profile, scenario)
-    if scenario == "death":
+    if death_session:
+        folder = profile / "data"
+        folder.mkdir()
+        (folder / "death.nscripts").write_text("SERVER: death_server.v2.lua\n", encoding="utf-8")
+        shutil.copyfile(fixture / "death_server.v2.lua", folder / "death_server.v2.lua")
+        shutil.copyfile(fixture / "death_controls.v2.lua", entry / "controls.v2.lua")
+        shutil.copyfile(fixture / "death_world.v2.lua", entry / "world_ui.v2.lua")
+        startup = (fixture / "death_session.v2.lua").read_text(encoding="utf-8")
+        (entry / "startup.v2.lua").write_text(
+            startup.replace("local hosted = false", f"local hosted = {str(scenario == 'host_death').lower()}"),
+            encoding="utf-8")
+        (entry / "pause.v2.lua").write_text("", encoding="utf-8")
+    elif scenario == "death":
         # Leave server world selection unset to check that death without a session has no save prompt.
         shutil.copyfile(fixture / "death.v2.lua", entry / "startup.v2.lua")
         (entry / "pause.v2.lua").write_text("", encoding="utf-8")
@@ -105,8 +120,8 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
         host = (fixture / "host.v2.lua").read_text(encoding="utf-8").replace("frames == 270", "frames == 490")
         (entry / "startup.v2.lua").write_text(host, encoding="utf-8")
         shutil.copyfile(fixture / "review.v2.lua", entry / "world_ui.v2.lua")
-    elif scenario == "multiplayer":
-        shutil.copyfile(fixture / "multiplayer.v2.lua", entry / "startup.v2.lua")
+    elif scenario in ("multiplayer", "locations", "dialogue"):
+        shutil.copyfile(fixture / f"{scenario}.v2.lua", entry / "startup.v2.lua")
     elif network:
         host = (fixture / "host.v2.lua").read_text(encoding="utf-8")
         if scenario == "reader":
@@ -151,7 +166,7 @@ end)
     if scenario != "skipmenu":
         prefix = (fixture / "lifecycle.v2.lua").read_text(encoding="utf-8") if scenario == "singleplayer" else ""
         on_ready(entry / "startup.v2.lua", prefix)
-    if scenario in ("network", "weapons"):
+    if death_session or scenario in ("network", "weapons"):
         on_ready(entry / "controls.v2.lua")
 
     commands = profile / "spawn.txt"
@@ -171,6 +186,8 @@ end)
         start = ""
         commands.write_text("", encoding="utf-8")
     plugin = "content=chargen-test.naddon\n" if chargen or private or scenario in ("reader", "death") else ""
+    if death_session:
+        plugin = "content=death.nscripts\n"
     questions = ""
     if scenario == "interview":
         config = (binary.parent / "numidium.cfg").read_text(encoding="utf-8")
@@ -223,6 +240,13 @@ end)
                 or (should_play and game.stdout.index(playback) > game.stdout.find("CLIENT_READY"))):
             print(game.stdout)
             raise SystemExit("Unexpected startup movie playback or missing-file handling")
+    if death_session:
+        expected = ["FULL_BODY_DEATH", "PLAYER_DEATH_EVENT"]
+        if scenario == "host_death":
+            expected.extend(["SHIP_RESPAWN", "JAIL_MARKER_RESPAWN"])
+        if any(message not in game.stdout for message in expected) or "DEATH_SESSION_FAILED" in game.stdout:
+            print(game.stdout)
+            raise SystemExit("Character death test failed")
     if scenario == "network" and "ANIMATION_PASSED" not in game.stdout:
         print(game.stdout)
         raise SystemExit("Player animation test failed")
@@ -286,6 +310,9 @@ if __name__ == "__main__":
     parser.add_argument("--class-menu", action="store_true", help="Test generated, preset and custom classes and persistence")
     parser.add_argument("--birthsign", action="store_true", help="Test birthsign artwork, effects, Back and persistence")
     parser.add_argument("--review", action="store_true", help="Test character review, editing and confirmation")
+    parser.add_argument("--dialogue", action="store_true", help="Test dialogue layout, choices, links and scrolling")
+    parser.add_argument("--locations", action="store_true", help="Test exterior save previews and cell names")
+    parser.add_argument("--death", action="store_true", help="Test private death and hosted respawns")
     parser.add_argument("--pause", action="store_true", help="Test private pauses and uninterrupted hosting")
     parser.add_argument("--weapons", action="store_true", help="Check drawn weapon poses with the stock animations")
     parser.add_argument("--equipment", action="store_true", help="Check inventory layout and paper doll interaction")
@@ -306,6 +333,12 @@ if __name__ == "__main__":
         scenarios = ("review",)
     if args.pause:
         scenarios = ("pause", "private_review", "review", "death")
+    if args.dialogue:
+        scenarios = ("dialogue",)
+    if args.locations:
+        scenarios = ("locations",)
+    if args.death:
+        scenarios = ("private_death", "host_death", "death")
     if args.weapons:
         scenarios = ("weapons",)
     if args.equipment:

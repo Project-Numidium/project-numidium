@@ -1,9 +1,8 @@
 #include "interiordoor.hpp"
-#include <components/mwscript/runtime.hpp>
+#include <components/luav2/recordcatalog.hpp>
 #include "inventory.hpp"
 
 #include <cmath>
-#include <components/esm3/dialoguecondition.hpp>
 #include <components/esm3/loadland.hpp>
 #include <components/esm3/loadbody.hpp>
 #include <components/esm3/loadglob.hpp>
@@ -41,109 +40,6 @@
 
 namespace EsmLoader
 {
-    LuaV2::World::VoiceLine Interior::voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
-        const LuaV2::ObjectPtr& player, std::string_view name, int roll) const
-    {
-        const auto topic = mDialogues.find(ESM::RefId::stringRefId(name));
-        const auto& state = speaker->mState;
-        if (!player || !state.mMorrowind || topic == mDialogues.end() || topic->second.mType != ESM::Dialogue::Voice)
-            return {};
-        const auto& data = *state.mMorrowind;
-        const auto it = mInventory.mCombatStats.find(state.mRecord);
-        const bool female = it != mInventory.mCombatStats.end() && it->second.contains("Female")
-            && it->second.at("Female") == LuaV2::Value(true);
-        for (const auto& info : topic->second.mInfo)
-        {
-            if (info.mSound.empty() || (state.mKind == LuaV2::Kind::Creature && info.mActor.empty())
-                || (!info.mActor.empty() && info.mActor != ESM::RefId::stringRefId(state.mRecord.substr(7)))
-                || (!info.mRace.empty() && info.mRace != ESM::RefId::stringRefId(data.mRace))
-                || (!info.mClass.empty() && info.mClass != ESM::RefId::stringRefId(data.mClass))
-                || (!info.mFaction.empty() && info.mFaction != ESM::RefId::stringRefId(data.mFaction))
-                || (!info.mCell.empty() && !Misc::StringUtils::ciStartsWith(
-                        std::string_view(state.mParent).substr(5), info.mCell.serializeText()))
-                || (info.mData.mGender != ESM::DialInfo::NA && info.mData.mGender != int(female)))
-                continue;
-            if (std::ranges::all_of(info.mSelects,
-                    [&](const auto& condition) { return runtime.matches(player, speaker, condition, roll); }))
-                return { info.mSound, runtime.formatDialogue(player, speaker, info.mResponse) };
-        }
-        return {};
-    }
-
-    LuaV2::World::Responses Interior::responses(const LuaV2::ObjectState& target,
-        MWScriptServer::Runtime* runtime, LuaV2::ObjectPtr player, std::optional<std::string_view> selected) const
-    {
-        LuaV2::World::Responses result;
-        if (!target.mMorrowind)
-            return result;
-        const auto owner = runtime ? runtime->mWorld.find(target.mId) : nullptr;
-        const auto& actor = *target.mMorrowind;
-        const bool creature = target.mKind == LuaV2::Kind::Creature;
-        const auto matches = [](const ESM::RefId& id, std::string_view value) {
-            return id.empty() || Misc::StringUtils::ciEqual(id.serializeText(), value);
-        };
-        for (const auto& [id, topic] : mDialogues)
-        {
-            if (topic.mType == ESM::Dialogue::Voice)
-                continue;
-            const bool greeting = topic.mType == ESM::Dialogue::Greeting;
-            if (greeting && result.contains(""))
-                continue;
-            for (const auto& info : topic.mInfo)
-            {
-                if ((creature && info.mActor.empty())
-                    || !matches(info.mActor, std::string_view(target.mRecord).substr(7))
-                    || !matches(info.mRace, actor.mRace) || !matches(info.mClass, actor.mClass)
-                    || (info.mFactionLess ? !actor.mFaction.empty() : !matches(info.mFaction, actor.mFaction))
-                    || info.mData.mRank > actor.mFactionRank || info.mData.mDisposition > actor.mBaseDisposition
-                    || (!info.mCell.empty()
-                        && !Misc::StringUtils::ciStartsWith(
-                            std::string_view(target.mParent).substr(5), info.mCell.serializeText())))
-                    continue;
-
-                if (info.mData.mGender != ESM::DialInfo::NA)
-                    continue;
-                if (player && runtime && selected && *selected == (greeting ? "" : topic.mStringId))
-                {
-                    const auto source = runtime->mWorld.find(player->mState.mActor);
-                    const bool answering = source->mPrivate.contains("DialogueChoice");
-                    if (answering != std::ranges::any_of(info.mSelects, [](const auto& condition) {
-                            return condition.mFunction == ESM::DialogueCondition::Function_Choice;
-                        }))
-                        continue;
-                }
-                if (!info.mPcFaction.empty() || info.mData.mPCrank != -1)
-                {
-                    if (!player || !runtime)
-                        continue;
-                    const auto source = runtime->mWorld.find(player->mState.mActor);
-                    const auto& ranks = source->mMechanics["FactionRanks"];
-                    const auto faction = Misc::StringUtils::lowerCase(
-                        info.mPcFaction.empty() ? actor.mFaction : info.mPcFaction.serializeText());
-                    if (!ranks.contains(faction) || std::get<double>(ranks.at(faction)) < info.mData.mPCrank)
-                        continue;
-                }
-                if ((!runtime || !player) && (!info.mSelects.empty() || !info.mResultScript.empty()))
-                    continue;
-                if (!std::ranges::all_of(info.mSelects,
-                        [&](const auto& condition) { return runtime->matches(player, owner, condition); }))
-                    continue;
-                if (info.mResponse.empty() || info.mResponse.size() > 2048 || topic.mStringId.size() > 256)
-                    continue;
-                const auto key = greeting ? std::string{} : topic.mStringId;
-                auto response = runtime && selected && *selected == key
-                    ? runtime->formatDialogue(player, owner, info.mResponse) : info.mResponse;
-                if (selected && *selected == key && !info.mResultScript.empty()
-                    && !runtime->result(player, owner, info.mResultScript))
-                    return {};
-                if (response.size() <= 2048)
-                    result.emplace(key, std::move(response));
-                break;
-            }
-        }
-        return result;
-    }
-
     // Keep reader offsets in plugin order. Only moved references need a cross-cell lookup.
     struct CellIndex
     {
@@ -656,6 +552,24 @@ namespace EsmLoader
                 references.insert_or_assign(id, move.second);
 
         return references;
+    }
+
+    std::optional<LuaV2::Destination> Interior::markerPlacement(std::string_view cell, std::string_view marker) const
+    {
+        const auto id = cellKey(cell);
+        if (!mIndex || !mIndex->mCells.contains(id))
+            return {};
+
+        const auto record = ESM::RefId::stringRefId(marker);
+        for (const auto& [key, ref] : readReferences(*mIndex, id))
+        {
+            if (ref.mRefID == record)
+            {
+                const auto& pos = ref.mPos.pos;
+                return LuaV2::Destination{ std::string(cell), { pos[0], pos[1], pos[2] }, ref.mPos.rot[2] };
+            }
+        }
+        return {};
     }
 
     std::optional<LuaV2::Destination> Interior::closestMarker(

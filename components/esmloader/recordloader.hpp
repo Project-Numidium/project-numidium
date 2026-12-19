@@ -6,14 +6,22 @@
 #include <memory>
 #include <span>
 
+namespace ESM
+{
+    struct DialInfo;
+}
+
 namespace LuaV2
 {
     class RecordCatalog;
     struct RecordType;
+    struct RecordDefinition;
 }
 
 namespace EsmLoader
 {
+    LuaV2::RecordDefinition describeInfo(const ESM::DialInfo& info);
+
     // Reuse the definitions already loaded by the native world.
     template <class T>
     void addInventoryRecord(LuaV2::RecordCatalog& catalog, const T& record, const LuaV2::RecordType& type);

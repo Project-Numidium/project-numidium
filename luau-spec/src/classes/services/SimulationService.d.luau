@@ -5,6 +5,10 @@ export type SimulationService = {
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
+    --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
+    GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
+    --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
+    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,

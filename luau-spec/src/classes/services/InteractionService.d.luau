@@ -13,5 +13,5 @@ export type InteractionService = {
         action: "Activate" | "Open" | "Pickup" | "TakeAll" | "Transfer", page: InteractionPage?,
         speech: {Revision: number, Speaker: Actor?, File: string, Text: string}?) -> boolean?) -> ())?,
     --- SERVER. A new interaction starts at -1. Return nil to end it.
-    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?)) -> ())?,
+    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?, {[string]: boolean | number | string}?)) -> ())?,
 }

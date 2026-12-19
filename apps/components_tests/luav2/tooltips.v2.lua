@@ -157,6 +157,15 @@ records.Regions.coast = {Name = 'Bitter Coast'}
 destination:Location({Teleport = true, DestinationCellId = 'exterior', LockLevel = 0})
 assert(destination.Lines[2] == 'Bitter Coast')
 
+local CellNames = require('scripts.numidium-v2.morrowind.cell_names')
+local exteriorId = 'Esm3ExteriorCell:1:1'
+assert(CellNames.GetDisplayName(exteriorId, records, 'Wilderness') == 'Wilderness')
+records.Cells[exteriorId] = {Name = '', RegionId = 'coast'}
+assert(CellNames.GetDisplayName('cell:' .. exteriorId, records, 'Wilderness') == 'Bitter Coast')
+records.Cells[exteriorId].Name = 'Seyda Neen'
+assert(CellNames.GetDisplayName(exteriorId, records, 'Wilderness') == 'Seyda Neen')
+assert(CellNames.GetDisplayName('cell:New Interior', records, 'Wilderness') == 'New Interior')
+
 local door = Prepare({
     Name = 'Door', Locked = true, LockLevel = 100, Top = 0.3, Owner = 'guard', Morrowind = {StolenFrom = {}},
     IsA = function(_, kind) return kind == 'Door' end,

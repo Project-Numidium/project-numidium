@@ -46,6 +46,7 @@ namespace LuaV2
             mWorld->mRestAction = {};
             mWorld->mInteractionRule = {};
             mWorld->mInteract = {};
+            mWorld->mVoice = {};
             mWorld->mInventoryRule = {};
             mWorld->mEquipmentRequested = {};
             mWorld->mEquipmentChanged = {};
@@ -82,6 +83,11 @@ namespace LuaV2
             setFunction<getPlayers>(lua, "GetPlayers", 1);
             push(lua, mWorld->find(localPlayer));
             lua_setfield(lua, -2, "LocalPlayer");
+            if (role == Role::Server)
+            {
+                mCharacterDied.push(lua);
+                lua_setfield(lua, -2, "CharacterDied");
+            }
             mJoined.push(lua);
             lua_setfield(lua, -2, "PlayerAdded");
             mLeft.push(lua);

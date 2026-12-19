@@ -3,6 +3,11 @@ local function SetDisabled(context, disabled)
 end
 
 return function(service, simulation, clock, Vector3)
+    service:RegisterFunction('GetCurrentWeather', function(context)
+        local cell = context.Actor and context.Actor.Parent or context.Target and context.Target.Parent
+        return if cell then cell:GetAttribute('Weather') or 0 else 0
+    end)
+
     local function PlaySound(context, sound, volume, pitch)
         simulation:PlaySound3D(context.Target, sound, volume, pitch)
     end

@@ -1,0 +1,218 @@
+local Services = Numidium.Services
+local UI = Numidium.UI
+local MorrowindUI = UI.Morrowind
+local LayoutVector = UI.LayoutVector
+local GridTrack = UI.GridTrack
+local Layout = require('scripts.numidium-v2.ui.layout')
+local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
+local Text = require('scripts.numidium-v2.morrowind.ui.conversation.text')
+local Topics = require('scripts.numidium-v2.morrowind.ui.conversation.topics')
+local fill = LayoutVector.new(1, 0, 1, 0)
+local goodbye = Services.L10NService:GetGameString('sGoodbye', 'Goodbye')
+local journal = Services.L10NService:GetGameString('sJournalEntry', 'Your journal has been updated.')
+
+local Conversation = {}
+Conversation.__index = Conversation
+
+local function CreateScrollPanel(parent, padding)
+    local frame = MorrowindUI.Box.new(parent, fill)
+    local scroll = MorrowindUI.ScrollPanel.new()
+
+    scroll.Root.Parent = Layout.Cell(frame, padding)
+    scroll.Content.FitHeightToContent = true
+    return scroll, frame
+end
+
+function Conversation.new(target, submit)
+    local self = setmetatable({}, Conversation)
+    self.Target = target
+    self.Submit = submit
+    self.History = {}
+
+    local window = MorrowindUI.TitledWindow.new(target.Name, {MinimumWidth = 410, MinimumHeight = 200})
+    local root = window.Root
+
+    self.Root = root
+    root.Name = 'DialogueWindow'
+    root.Overlay = true
+    root.ZIndex = 58
+    root.Size = LayoutVector.new(0.7, 0, 0.45, 0)
+    root.MinWidth = 410
+    root.MinHeight = 200
+    root.Position = LayoutVector.new(0.15, 0, 0.5, 0)
+    root.Parent = UI.Root
+
+    local content = root:FindFirstDescendantByName('InnerContent')
+    local body = Layout.Grid(content, {GridTrack.Fraction(1), GridTrack.Pixels(166)},
+        {GridTrack.Fraction(1)}, UI.Insets.new(7, 7, 7, 7))
+
+    body.GridColumnGap = 9
+    self.Scroll = CreateScrollPanel(body, UI.Insets.new(7, 6, 4, 6))
+    self.Scroll.Root.Name = 'Transcript'
+
+    local sidebar = Layout.Grid(body, {GridTrack.Fraction(1)},
+        {GridTrack.Pixels(18), GridTrack.Fraction(1), GridTrack.Pixels(24)})
+
+    sidebar.GridColumn = 2
+    sidebar.GridRowGap = 6
+
+    self.Disposition = StatBar.new(Text.Disposition)
+    self.Disposition.Root.Size = fill
+    self.Disposition.Root.Parent = sidebar
+
+    local topics, panel = CreateScrollPanel(sidebar, UI.Insets.new(6, 5, 4, 5))
+    panel.GridRow = 2
+    topics.Root.Name = 'Topics'
+    self.Topics = Topics.new(topics, function(index) self:SelectTopic(index) end)
+
+    self.Goodbye = MorrowindUI.Button.new()
+    self.Goodbye.Label.Text = goodbye
+    self.Goodbye.Root.Size = fill
+    self.Goodbye.Root.GridRow = 3
+    self.Goodbye.Root.Parent = sidebar
+    self.Goodbye.Activated:Connect(function() self:SelectTopic(0) end)
+
+    Services.RunService.PreRender:Connect(function() self:UpdateLayout() end, root)
+    return self
+end
+
+function Conversation:SelectTopic(index)
+    if self.Page.CanClose and (index == 0 or not self.Page.Data.Finished) then
+        self.Submit(index)
+    end
+end
+
+function Conversation:Show(page)
+    self.Root.Visible = true
+
+    if not self.Capture then
+        self.Capture = Services.UIService:CaptureInput(self.Root, {Pause = true})
+    end
+
+    if self.Page and self.Page.Revision == page.Revision then
+        return
+    end
+
+    self.Page = page
+    self.Disposition:SetValue(page.Data.Disposition, 100)
+    self.Goodbye.SetEnabled(page.CanClose)
+    self.Topics:Refresh(page)
+
+    if page.Text ~= '' or page.Data.JournalUpdated then
+        table.insert(self.History, {
+            Heading = page.Data.Heading,
+            Response = page.Text,
+            Journal = page.Data.JournalUpdated,
+        })
+    end
+
+    self.Dirty = true
+    self.ScrollToEnd = true
+end
+
+function Conversation:AppendJournal()
+    table.insert(self.History, {Journal = true})
+    self.Dirty = true
+    self.ScrollToEnd = true
+end
+
+function Conversation:Hide()
+    if self.Capture then
+        self.Capture:Release()
+        self.Capture = nil
+    end
+
+    self.Root.Visible = false
+end
+
+function Conversation:Destroy()
+    self:Hide()
+    self.Root:Destroy()
+end
+
+function Conversation:CreateChoices(parent)
+    local page = self.Page
+
+    if not page.Data.Answering and not page.Data.Finished then
+        return
+    end
+
+    local choices = Layout.Column(parent)
+    choices.Size = LayoutVector.new(1, 0, 0, 0)
+    choices.FitHeightToContent = true
+
+    for index, caption in ipairs(page.Options) do
+        local text = if page.Data.Finished then goodbye else caption
+        local button = Text.Button(choices, text, Text.Choice, function()
+            if self.Page == page then
+                self.Submit(index)
+            end
+        end)
+
+        button.Root.Name = 'DialogueAnswer'
+        button.Label.TextWrapped = true
+        button.Label.FitHeightToContent = true
+        button.Root.FitHeightToContent = true
+        self.Scroll.RevealOnFocus(button.Root)
+    end
+end
+
+function Conversation:RenderHistory(width)
+    if self.Rows then
+        self.Rows:Destroy()
+    end
+
+    self.Rows = Layout.Column(self.Scroll.Content, 8)
+    self.Rows.Size = LayoutVector.new(1, 0, 0, 0)
+    self.Rows.FitHeightToContent = true
+
+    local function SelectTopic(index)
+        self:SelectTopic(index)
+    end
+
+    for _, entry in ipairs(self.History) do
+        if entry.Response then
+            local block = Layout.Column(self.Rows)
+            block.Size = LayoutVector.new(1, 0, 0, 0)
+            block.FitHeightToContent = true
+
+            if entry.Heading and entry.Heading ~= '' then
+                Text.Paragraph(block, entry.Heading, Text.Heading)
+            end
+
+            Text.Response(block, entry.Response, width, self.Topics.Links, SelectTopic)
+        end
+
+        if entry.Journal then
+            Text.Paragraph(self.Rows, journal, Text.Notification).Name = 'JournalUpdate'
+        end
+    end
+
+    self:CreateChoices(self.Rows)
+end
+
+function Conversation:UpdateLayout()
+    if not self.Root.Visible or not self.Page then
+        return
+    end
+
+    local width = self.Scroll.Content.AbsoluteSize.X
+
+    if width <= 0 then
+        return
+    end
+
+    if self.Dirty or width ~= self.Width then
+        self.Dirty = false
+        self.Width = width
+        self:RenderHistory(width)
+        return
+    end
+
+    if self.ScrollToEnd then
+        self.Scroll.SetPosition(0, self.Rows.AbsoluteSize.Y)
+        self.ScrollToEnd = false
+    end
+end
+
+return table.freeze(Conversation)

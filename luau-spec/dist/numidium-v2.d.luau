@@ -790,6 +790,7 @@ declare extern type CellRecord extends Record with
     read GridX: number
     read GridY: number
     read Flags: number
+    read IsQuasiExterior: boolean
 end
 
 -- src/classes/Character.d.luau
@@ -872,6 +873,7 @@ export type ControlState = {
     VanityDelay: number,
     ZoomDelta: number,
     --- Whether the player has access to inventory, regardless of whether its window is open.
+    Dead: boolean,
     InventoryEnabled: boolean,
     ViewEnabled: boolean,
     VanityEnabled: boolean,
@@ -919,12 +921,35 @@ export type CursorOptions = {
     Rotation: number?,
 }
 
+-- src/classes/DialogueCondition.d.luau
+export type DialogueCondition = {
+    Function: string,
+    Variable: string,
+    -- 0 through 5 correspond to ==, ~=, >, >=, < and <=.
+    Comparison: number,
+    Value: number,
+}
+
 -- src/classes/DialogueInfoRecord.d.luau
 declare extern type DialogueInfoRecord extends Record with
     read TopicId: string
     read Response: string
     read Sound: string
     read ActorId: string
+    read PreviousId: string
+    read NextId: string
+    read RaceId: string
+    read ClassId: string
+    read FactionId: string
+    read FactionLess: boolean
+    read PlayerFactionId: string
+    read Cell: string
+    read Disposition: number
+    read Rank: number
+    read Gender: number
+    read PlayerRank: number
+    read ResultScript: string
+    read Conditions: {DialogueCondition}
 end
 
 -- src/classes/DialogueRecord.d.luau
@@ -1017,6 +1042,7 @@ declare extern type FactionRecord extends Record with
     read Ranks: {string}
     read Reactions: {RecordReaction}
     read Flags: number
+    read RankRequirements: {RecordRankRequirement}
 end
 
 -- src/classes/Flex.d.luau
@@ -1122,6 +1148,9 @@ export type InteractionPage = {
     Text: string,
     Revision: number,
     Options: {string},
+    CanClose: boolean,
+    --- Private metadata supplied by the SERVER handler for this page.
+    Data: {[string]: boolean | number | string},
 }
 
 -- src/classes/Inventory.d.luau
@@ -1500,6 +1529,7 @@ declare extern type NPCRecord extends ActorRecord with
     read HeadId: string
     read HairId: string
     read IsFemale: boolean
+    read Reputation: number
 end
 
 -- src/classes/NetworkCharacter.d.luau
@@ -1662,6 +1692,15 @@ export type RecordRaceAttribute = {
     AttributeId: string,
     Male: number,
     Female: number,
+}
+
+-- src/classes/RecordRankRequirement.d.luau
+export type RecordRankRequirement = {
+    Attribute1: number,
+    Attribute2: number,
+    PrimarySkill: number,
+    FavouredSkill: number,
+    Reputation: number,
 }
 
 -- src/classes/RecordReaction.d.luau
@@ -1926,14 +1965,14 @@ end
 
 -- src/classes/WorldCharacter.d.luau
 export type WorldCharacter = {
-    Id: string, PlayerName: string, ClassName: string, Level: number, CellName: string, Current: WorldSnapshot,
+    Id: string, PlayerName: string, ClassName: string, Level: number, CellId: string, CellName: string, Current: WorldSnapshot,
 }
 
 -- src/classes/WorldSnapshot.d.luau
 export type WorldSnapshot = {
     WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
     TimestampText: string?, HasScreenshot: boolean,
-    Metadata: { PlayerName: string, ClassName: string, Level: number, CellName: string, TimePlayed: number,
+    Metadata: { PlayerName: string, ClassName: string, Level: number, CellId: string, CellName: string, TimePlayed: number,
         MaximumHealth: number?, Health: number? },
 }
 
@@ -2003,7 +2042,12 @@ export type CombatService = {
 }
 
 -- src/classes/services/ContentService.d.luau
-export type ContentService = { GetFiles: () -> {string}, HasFile: (name: string) -> boolean }
+export type ContentService = {
+    GetFiles: () -> {string},
+    HasFile: (name: string) -> boolean,
+    --- CLIENT after ContentLoaded. Resolve a cell ID or a Cell.Id without loading the cell.
+    GetCellName: (self: ContentService, cellId: string) -> string,
+}
 
 -- src/classes/services/CursorService.d.luau
 export type CursorService = {
@@ -2057,7 +2101,7 @@ export type InteractionService = {
         action: "Activate" | "Open" | "Pickup" | "TakeAll" | "Transfer", page: InteractionPage?,
         speech: {Revision: number, Speaker: Actor?, File: string, Text: string}?) -> boolean?) -> ())?,
     --- SERVER. A new interaction starts at -1. Return nil to end it.
-    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?)) -> ())?,
+    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?, {[string]: boolean | number | string}?)) -> ())?,
 }
 
 -- src/classes/services/InteractionViewService.d.luau
@@ -2333,6 +2377,8 @@ export type PlayerService = {
     --- Available to the admitted CLIENT only.
     LocalPlayer: Player?,
     GetPlayers: (self: PlayerService) -> { Player },
+    --- SERVER. Fires once on death with the player, their actor and the responsible actor, if known.
+    CharacterDied: Signal<Player, Actor, Actor?>?,
     PlayerAdded: Signal<Player>,
     PlayerRemoved: Signal<Player>,
 }
@@ -2401,7 +2447,9 @@ export type RunService = {
     --- Application CLIENT only. Query again on GameStateChanged.
     GetGameState: ((self: RunService) -> ("NoGame" | "Running" | "Ended"))?,
     GameStateChanged: Signal<>?,
-    --- Fires after the local player's native death animation finishes.
+    --- Private world CLIENT only. End play and notify the application after the death animation.
+    FinishPlayerDeath: ((self: RunService) -> ())?,
+    --- Application CLIENT. Fires after the local player's death animation finishes.
     PlayerDeathAnimationFinished: Signal<>?,
     --- Application CLIENT only. Menus, rendering, camera and session services are ready.
     EngineReady: Signal<>?,
@@ -2541,6 +2589,10 @@ export type SimulationService = {
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
+    --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
+    GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
+    --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
+    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,

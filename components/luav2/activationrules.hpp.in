@@ -3,7 +3,12 @@
 namespace LuaV2
 {
     constexpr char sTes3Crafting[] = R"luau(@TES3_CRAFTING_SOURCE@)luau";
+    constexpr char sTes3CellNames[] = R"luau(@TES3_CELL_NAMES_SOURCE@)luau";
     constexpr char sTes3Commerce[] = R"luau(@TES3_COMMERCE_SOURCE@)luau";
+    constexpr char sTes3Keywords[] = R"luau(@TES3_KEYWORDS_SOURCE@)luau";
+    constexpr char sTes3DialogueState[] = R"luau(@TES3_DIALOGUE_STATE_SOURCE@)luau";
+    constexpr char sTes3DialogueEngine[] = R"luau(@TES3_DIALOGUE_ENGINE_SOURCE@)luau";
+    constexpr char sTes3DialogueConditions[] = R"luau(@TES3_DIALOGUE_CONDITIONS_SOURCE@)luau";
     constexpr char sTes3Dialogue[] = R"luau(@TES3_DIALOGUE_SOURCE@)luau";
     constexpr char sActivationService[] = R"luau(@ACTIVATION_SERVICE_SOURCE@)luau";
     constexpr char sTes3Activation[] = R"luau(@TES3_ACTIVATION_SOURCE@)luau";

@@ -46,9 +46,6 @@ namespace Network
         mObjects = std::make_shared<LuaV2::World>();
         if (mScripts)
             mObjects->mRecords = mScripts->mRecords;
-        if (mInterior)
-            mObjects->mResponses
-                = [interior = mInterior](const auto&, const auto& target, auto) { return interior->responses(target); };
         mObjects->put({ .mId = "simulation", .mName = "Simulation" });
         const std::string cellName = mInterior ? mInterior->mCellName : "Interior";
         mCell = "cell:" + cellName;
@@ -497,6 +494,9 @@ namespace Network
         mPlayerBounds = rules.playerBounds();
         if (!mHasPhysics)
             return;
+        mObjects->mMarkerPlacement = [this](std::string_view cell, std::string_view marker) {
+            return mInterior->markerPlacement(cell, marker);
+        };
         mObjects->mTravel
             = [this, &rules](const auto& actor, const auto& destination) { return travel(actor, destination, rules); };
         const auto& entry = mInterior->mEntry ? *mInterior->mEntry : mInterior->mDoorPosition;
@@ -1006,7 +1006,8 @@ namespace Network
         const auto target = mObjects->find(page.mTarget);
         if (!canInteract(mObjects->find(player->mState.mActor), target))
             interact(player, target, 0);
-        else if (choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size())
+        else if (choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size()
+            && (choice->mIndex != 0 || page.canClose()))
             interact(player, target, choice->mIndex);
     }
 

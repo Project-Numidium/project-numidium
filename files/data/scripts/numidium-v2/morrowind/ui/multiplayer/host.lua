@@ -127,7 +127,7 @@ function Host:Select(world)
 
     self.Name.Visible = world == nil
     self.Caption.Text = if world then world.Name else Localize('MPWorldName')
-    self.Area.Text = if cell == self.Menu.Controller.StartingCell then Localize('MPStart') else cell
+    self.Area.Text = Numidium.Services.ContentService:GetCellName(cell)
     self.Content.Text = files[1] or ''
     self.LastPlayed.Text = if world and world.LastPlayedText then Localize('MPLast') .. '  ' .. world.LastPlayedText else ''
     self.LastPlayed.Visible = world ~= nil

@@ -42,7 +42,7 @@ namespace Network
             bool chooseCharacter = false, std::vector<std::string> additionalCells = {},
             std::string bindAddress = "127.0.0.1", std::string name = {}, bool copyPrivate = false,
             bool portableCharacters = false);
-        std::vector<WorldSummary> worlds() const { return listWorlds(mUserData, mContent); }
+        std::vector<WorldSummary> worlds();
         const auto& content() const { return mContent; }
         const std::string& address() const { return isHosting() ? mBindAddress : mAddress; }
         std::uint16_t port() const { return mPort; }

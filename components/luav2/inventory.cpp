@@ -259,6 +259,9 @@ namespace LuaV2
             return false;
         const auto& id = actor->mState.mId;
         const auto own = mWorld.find("inventory:" + id);
+        // An MWScript grant can be the first access to an NPC's inventory.
+        if (own && privileged && request.mAction == Action::Create && !own->mState.mResolved)
+            resolve(own, 1);
         if (!own || !own->mState.mResolved)
             return false;
         const auto& bag = own->mState.mId;

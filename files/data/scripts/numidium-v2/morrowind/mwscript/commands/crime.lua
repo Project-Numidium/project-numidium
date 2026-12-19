@@ -38,8 +38,57 @@ return function(service, crime)
         crime:GoToJail(context.Actor)
     end)
 
-    service:RegisterCommand('SetFight', function(context, value)
-        context.Target:SetAttribute('Fight', math.clamp(value, 0, 100))
+    for _, stat in {'Fight', 'Hello', 'Alarm', 'Flee'} do
+        local function Read(context)
+            local target = context.Target
+            return target:GetAttribute(stat) or crime.Combat.Native.Stats(target)[stat] or 0
+        end
+
+        service:RegisterFunction('Get' .. stat, Read)
+
+        service:RegisterCommand('Set' .. stat, function(context, value)
+            context.Target:SetAttribute(stat, math.clamp(value, 0, 100))
+        end)
+
+        service:RegisterCommand('Mod' .. stat, function(context, delta)
+            context.Target:SetAttribute(stat, math.clamp(Read(context) + delta, 0, 100))
+        end)
+    end
+
+    service:RegisterFunction('GetAttacked', function(context)
+        return context.Target:GetAttribute('Attacked') == true
+    end)
+
+    service:RegisterFunction('IsWerewolf', function(context)
+        return context.Target:GetAttribute('Werewolf') == true
+    end)
+
+    service:RegisterFunction('GetWerewolfKills', function(context)
+        return crime.Combat.Native.Load(context.Actor, 'Werewolf').Kills or 0
+    end)
+
+    service:RegisterCommand('BecomeWerewolf', function(context)
+        context.Target:SetAttribute('Werewolf', true)
+    end)
+
+    service:RegisterCommand('UndoWerewolf', function(context)
+        context.Target:SetAttribute('Werewolf', false)
+    end)
+
+    service:RegisterCommand('ModDisposition', function(context, amount)
+        local inventory = context.Actor.Inventory
+
+        if not context.Target then
+            -- A result script can reward the player with an NPC in another cell.
+            local pending = 'Disposition:mod:' .. string.lower(context.Reference)
+            inventory:SetAttribute(pending, (inventory:GetAttribute(pending) or 0) + amount)
+            return
+        end
+
+        local key = 'Disposition:' .. context.Target.Id
+        local disposition = inventory:GetAttribute(key) or context.Target.Morrowind.BaseDisposition
+
+        inventory:SetAttribute(key, math.clamp(disposition + amount, 0, 100))
     end)
 
     service:RegisterCommand('SetDisposition', function(context, value)

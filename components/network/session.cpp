@@ -106,6 +106,16 @@ namespace Network
         return directory;
     }
 
+    std::vector<WorldSummary> Session::worlds()
+    {
+        if (mSinglePlayer && mServer)
+        {
+            if (const auto id = mServer->worldId())
+                return listWorlds(mUserData, mContent, ActiveWorldDatabase{ *id, mServer->store().database() });
+        }
+        return listWorlds(mUserData, mContent);
+    }
+
     std::vector<CharacterSummary> Session::profiles(WorldId world, bool* canCreate)
     {
         const auto directory = privateDirectory(world);

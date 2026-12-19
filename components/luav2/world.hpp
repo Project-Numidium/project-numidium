@@ -205,6 +205,7 @@ namespace LuaV2
             return it == mCellCasts.end() ? mCast : it->second;
         }
         std::function<bool(const ObjectPtr&, const Destination&)> mTravel;
+        std::function<std::optional<Destination>(std::string_view, std::string_view)> mMarkerPlacement;
         using ExecuteInventory = std::function<bool(std::string_view actor, const InventoryRequest&, bool privileged)>;
         ExecuteInventory mExecuteInventory;
         struct EquipmentChange
@@ -258,8 +259,6 @@ namespace LuaV2
         std::function<Load(const ObjectPtr&, double)> mCalculateLoad;
         std::function<void(const std::string&, std::string_view)> mActorAttributeChanged;
 
-        using Responses = std::map<std::string, std::string>;
-        std::function<Responses(const ObjectPtr&, const ObjectState&, std::optional<std::string_view>)> mResponses;
         std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptPickup;
         std::function<void(const ObjectPtr&, const ObjectPtr&)> mScriptDrop;
         std::function<void(double)> mSimulate;

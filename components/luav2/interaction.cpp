@@ -1,10 +1,15 @@
 #include "interaction.hpp"
 
 #include "call.hpp"
+#include "combat.hpp"
 #include "commerce.hpp"
+#include "inventory.hpp"
+#include "morrowindrecords.hpp"
+#include "recordservice.hpp"
 #include "worldbindings.hpp"
 
 #include <cmath>
+#include <components/misc/strings/algorithm.hpp>
 #include <components/debug/debuglog.hpp>
 #include <luav2/activationrules.hpp>
 
@@ -19,7 +24,9 @@ namespace LuaV2
         int getSpeech(lua_State* lua);
         int finishSpeech(lua_State* lua);
         int choose(lua_State* lua);
-        int getResponses(lua_State* lua);
+        void pushDialogueEngine(lua_State* lua, WorldBindings& view);
+        World::VoiceLine selectVoice(WorldBindings& view, const ObjectPtr& speaker, const ObjectPtr& actor,
+            std::string_view topic, int roll);
         std::optional<Interaction> runInteraction(
             WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target, int choice);
     }
@@ -40,11 +47,17 @@ namespace LuaV2
         runtime.registerService(Role::Server, "InteractionService", [&](lua_State* lua) {
             const int service = lua_gettop(lua);
             loadText(lua, sTes3Dialogue, "morrowind/dialogue.lua");
-            lua_pushlightuserdata(lua, &view);
-            pushFunction<getResponses>(lua, 1);
+            pushDialogueEngine(lua, view);
             pushCommerce(lua, view);
             view.mCrime.push(lua);
-            call(lua, 3, 5);
+            loadText(lua, sTes3Keywords, "morrowind/keywords.lua");
+            call(lua, 0, 1);
+            call(lua, 4, 6);
+            view.mSelectVoice = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+            view.world().mVoice = [&view](const auto& speaker, const auto& actor, auto topic, int roll) {
+                return selectVoice(view, speaker, actor, topic, roll);
+            };
             view.mInteractionRule = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             lua_setfield(lua, service, "RegisterActivationRule");
@@ -94,6 +107,21 @@ namespace LuaV2
                     lua_pushnil(lua);
                 lua_setfield(lua, -2, "Speaker");
             }
+            lua_pushboolean(lua, page.canClose());
+            lua_setfield(lua, -2, "CanClose");
+            lua_newtable(lua);
+            for (const auto& [key, value] : page.mData)
+            {
+                if (const auto* text = std::get_if<std::string>(&value))
+                    pushString(lua, *text);
+                else if (const auto* number = std::get_if<double>(&value))
+                    lua_pushnumber(lua, *number);
+                else
+                    lua_pushboolean(lua, std::get<bool>(value));
+                lua_setfield(lua, -2, key.c_str());
+            }
+            lua_setreadonly(lua, -1, true);
+            lua_setfield(lua, -2, "Data");
             pushString(lua, page.mText);
             lua_setfield(lua, -2, "Text");
             lua_pushnumber(lua, page.mRevision);
@@ -192,7 +220,7 @@ namespace LuaV2
             const double index = checkNumber(lua, 3);
             const auto* page = player && player->mState.mInteraction ? &*player->mState.mInteraction : nullptr;
             const bool valid = !world.mChoice && page && page->mRevision == revision && index >= 0
-                && index <= page->mOptions.size() && std::floor(index) == index;
+                && index <= page->mOptions.size() && std::floor(index) == index && (index != 0 || page->canClose());
             if (valid)
             {
                 InteractionChoice choice{ page->mRevision, static_cast<std::uint8_t>(index) };
@@ -223,23 +251,100 @@ namespace LuaV2
             return 1;
         }
 
-        int getResponses(lua_State* lua)
+        int spellbook(lua_State* lua)
         {
             auto& view = bindings(lua);
-            const auto target = checkObject(lua, 1, view);
-            const auto actor = checkObject(lua, 3, view);
-            const auto topicName = lua_isnoneornil(lua, 4) ? std::nullopt : std::optional(checkString(lua, 4));
-            auto state = target->mState;
-            if (state.mMorrowind)
-                state.mMorrowind->mBaseDisposition = static_cast<int>(checkNumber(lua, 2));
+            const auto actor = checkObject(lua, 1, view);
+            const auto& world = view.world();
             lua_newtable(lua);
-            if (view.world().mResponses)
-                for (const auto& [topic, text] : view.world().mResponses(actor, state, topicName))
+            if (world.mInventorySystem)
+            {
+                int index = 0;
+                const auto bag = world.find("inventory:" + actor->mState.mId);
+                for (const auto& id : world.mInventorySystem->spellbook(bag))
                 {
-                    pushString(lua, text);
-                    lua_setfield(lua, -2, topic.c_str());
+                    pushString(lua, id);
+                    lua_rawseti(lua, -2, ++index);
                 }
+            }
             return 1;
+        }
+
+        void pushDialogueEngine(lua_State* lua, WorldBindings& view)
+        {
+            loadText(lua, sTes3DialogueEngine, "morrowind/dialogue/engine.lua");
+            lua_getfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Dialogue");
+            lua_pushnil(lua);
+            lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Dialogue");
+
+            loadText(lua, sTes3DialogueConditions, "morrowind/dialogue/conditions.lua");
+            lua_newtable(lua);
+            pushActorOperations(lua, view);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<spellbook>(lua, "Spellbook", 1);
+            const auto& settings = view.world().mGameSettings;
+            if (const auto it = settings.find("sdefaultcellname"); it != settings.end())
+            {
+                pushString(lua, std::get<std::string>(it->second));
+                lua_setfield(lua, -2, "Wilderness");
+            }
+            view.mCrime.push(lua);
+            constexpr const RecordType* records[]{ &MorrowindRecords::Cell, &MorrowindRecords::Region,
+                &MorrowindRecords::Faction, &MorrowindRecords::Spell, &MorrowindRecords::DialogueInfo };
+            RecordService::pushCollections(lua, view, records);
+            loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
+            call(lua, 0, 1);
+            loadText(lua, sTes3DialogueState, "morrowind/dialogue/state.lua");
+            lua_pushvalue(lua, -5); // Actor operations
+            lua_pushvalue(lua, -4); // Record collections
+            call(lua, 2, 1);
+            call(lua, 5, 1);
+            call(lua, 2, 1);
+        }
+
+        World::VoiceLine selectVoice(WorldBindings& view, const ObjectPtr& speaker, const ObjectPtr& actor,
+            std::string_view topic, int roll)
+        {
+            World::VoiceLine line;
+            if (!speaker || !actor)
+                return line;
+            runProtected(view.mSelectVoice.state(), [&](lua_State* lua) {
+                view.mSelectVoice.push(lua);
+                view.push(lua, speaker);
+                view.push(lua, actor);
+                pushString(lua, topic);
+                lua_pushinteger(lua, roll);
+                call(lua, 4, 2);
+                if (!lua_isnil(lua, -2))
+                {
+                    line.mPath = checkString(lua, -2);
+                    line.mSubtitle = checkString(lua, -1);
+                }
+            });
+            return line;
+        }
+
+        // Keep page metadata within the same limits as the private interaction packet.
+        void readPageData(lua_State* lua, Attributes& fields)
+        {
+            lua_pushnil(lua);
+            while (lua_next(lua, -2))
+            {
+                if (lua_type(lua, -2) != LUA_TSTRING)
+                    throw std::runtime_error("Expected an interaction field name");
+                const std::string key(checkString(lua, -2));
+                if (fields.size() >= 96 || key.empty() || key.size() > 128 || key.find('\0') != std::string::npos)
+                    throw std::runtime_error("Invalid interaction field");
+                if (lua_isboolean(lua, -1))
+                    fields[key] = bool(lua_toboolean(lua, -1));
+                else if (lua_type(lua, -1) == LUA_TNUMBER && std::isfinite(lua_tonumber(lua, -1)))
+                    fields[key] = lua_tonumber(lua, -1);
+                else if (lua_type(lua, -1) == LUA_TSTRING && lua_objlen(lua, -1) <= 512)
+                    fields[key] = std::string(checkString(lua, -1));
+                else
+                    throw std::runtime_error("Invalid interaction value");
+                lua_pop(lua, 1);
+            }
         }
 
         std::optional<Interaction> runInteraction(
@@ -253,10 +358,13 @@ namespace LuaV2
                     view.push(lua, actor);
                     view.push(lua, target);
                     lua_pushinteger(lua, choice);
-                    call(lua, 3, 2);
-                    if (lua_isnil(lua, -2))
+                    call(lua, 3, 3);
+                    if (lua_isnil(lua, -3))
                         return;
                     auto& page = result.emplace();
+                    if (lua_istable(lua, -1))
+                        readPageData(lua, page.mData);
+                    lua_pop(lua, 1);
                     page.mText = checkString(lua, -2);
                     if (page.mText.size() > 2048 || !lua_istable(lua, -1) || lua_objlen(lua, -1) > 64)
                         throw std::runtime_error("Invalid interaction page");

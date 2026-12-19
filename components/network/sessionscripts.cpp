@@ -6,6 +6,8 @@
 #include <utility>
 
 #include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/recordloader.hpp>
+#include <components/luav2/recordservice.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/content.hpp>
 #include <components/luav2/physicsservice.hpp>
@@ -15,6 +17,55 @@
 namespace Network
 {
     using LuaUtil::Binding::pushString;
+
+    namespace
+    {
+        // The ESM reader has resolved INFO insertions, overrides and deletions.
+        // Preserve that order. Scripts select responses from this private SERVER snapshot.
+        void pushDialogueCatalog(lua_State* lua, const EsmLoader::Interior& interior, const LuaV2::RecordCatalog* records)
+        {
+            lua_createtable(lua, static_cast<int>(interior.mDialogues.size()), 0);
+            int index = 0;
+            for (const auto& [id, dialogue] : interior.mDialogues)
+            {
+                lua_createtable(lua, 0, 3);
+                pushString(lua, dialogue.mStringId.empty() ? id.serializeText() : dialogue.mStringId);
+                lua_setfield(lua, -2, "Name");
+                lua_pushinteger(lua, dialogue.mType);
+                lua_setfield(lua, -2, "Type");
+                lua_createtable(lua, static_cast<int>(dialogue.mInfo.size()), 0);
+                int position = 0;
+                for (const auto& info : dialogue.mInfo)
+                {
+                    // Keep only the ordered IDs in the VM. Large plugin sets can contain
+                    // tens of thousands of INFO records, already held in RecordService.
+                    const auto infoId = info.mId.serializeText();
+                    if (records && !infoId.empty() && records->find(infoId, "DialogueInfos"))
+                    {
+                        pushString(lua, infoId);
+                        lua_rawseti(lua, -2, ++position);
+                        continue;
+                    }
+
+                    // Standalone worlds can supply in-memory records without a plugin catalog.
+                    const auto record = EsmLoader::describeInfo(info);
+                    lua_createtable(lua, 0, static_cast<int>(record.mFields.size()) + 2);
+                    pushString(lua, record.mId);
+                    lua_setfield(lua, -2, "RecordId");
+                    for (const auto& [key, value] : record.mFields)
+                    {
+                        LuaV2::RecordService::pushField(lua, record, key);
+                        lua_setfield(lua, -2, key.c_str());
+                    }
+                    LuaV2::RecordService::pushField(lua, record, "Conditions");
+                    lua_setfield(lua, -2, "Conditions");
+                    lua_rawseti(lua, -2, ++position);
+                }
+                lua_setfield(lua, -2, "Infos");
+                lua_rawseti(lua, -2, ++index);
+            }
+        }
+    }
 
     SessionScripts::SessionScripts(const WorldSession& world, SessionMode mode)
         : mObjects(world.graph())
@@ -31,30 +82,13 @@ namespace Network
                     LuaV2::addGameSetting(lua, setting);
                     LuaV2::addGameSetting(*mObjects, setting);
                 }
+                pushDialogueCatalog(lua, *interior, mObjects->mRecords.get());
+                lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Dialogue");
                 LuaV2::prepareTes3Content(lua);
                 lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Defaults");
             });
         }
         start(world.identity().mId, {}, mode, world.interior() ? &world.interior()->mScripts : nullptr);
-        if (mScripts)
-        {
-            mObjects->mVoice = [scripts = std::weak_ptr(mScripts), interior = world.interior()](
-                const auto& speaker, const auto& actor, auto topic, int roll) {
-                auto runtime = scripts.lock();
-                if (!runtime)
-                    return LuaV2::World::VoiceLine{};
-                const auto player = runtime->mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-                return interior->voice(speaker, *runtime, player, topic, roll);
-            };
-            mObjects->mResponses = [scripts = std::weak_ptr(mScripts), interior = world.interior()](
-                const auto& actor, const auto& target, auto topic) {
-                auto runtime = scripts.lock();
-                if (!runtime)
-                    return LuaV2::World::Responses{};
-                const auto player = runtime->mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-                return interior->responses(target, runtime.get(), player, topic);
-            };
-        }
     }
 
     SessionScripts::SessionScripts(

@@ -91,6 +91,10 @@ function PlayerControls.GetAttackType()
 end
 
 function PlayerControls.GetStanceRequest(state)
+    if state.Dead then
+        return 'Nothing'
+    end
+
     local canReadyWeapon = state.InventoryEnabled and state.FightingEnabled
 
     if state.Stance == 'Weapon' and not canReadyWeapon then
@@ -148,6 +152,10 @@ function PlayerControls:OnInputStep(state, camera)
                 return
             end
         end
+    end
+
+    if state.Dead then
+        self.AutoMove = false
     end
 
     self:UpdateActions(state)

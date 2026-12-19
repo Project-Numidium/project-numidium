@@ -236,6 +236,7 @@ namespace LuaV2
             number("Pitch", state.mPitch);
             number("VanityDelay", state.mVanityDelay);
             number("ZoomDelta", state.mZoomDelta);
+            flag("Dead", state.mDead);
             flag("InventoryEnabled", state.mInventoryEnabled);
             flag("FightingEnabled", state.mFightingEnabled);
             flag("ViewEnabled", state.mViewEnabled);

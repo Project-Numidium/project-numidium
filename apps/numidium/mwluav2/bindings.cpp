@@ -72,7 +72,7 @@ namespace LuaV2
         const int numidium = lua_gettop(lua);
 
         lua_newtable(lua);
-        registerRunService(lua, numidium, scope.stopping(), screen);
+        registerRunService(lua, numidium, scope.stopping(), screen, runtime.mMultiplayer);
         runtime.mUiService->registerService(lua, screen);
         registerUserInputService(lua, screen, *runtime.mUserInput);
         registerContentService(lua);

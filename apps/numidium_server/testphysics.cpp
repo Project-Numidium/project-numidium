@@ -1,6 +1,7 @@
 #include <components/esmloader/interiorcollision.hpp>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/morrowindrecords.hpp>
 #include <components/navigation/navigator.hpp>
 #include <components/network/actorprotocol.hpp>
 #include <components/network/content.hpp>
@@ -886,6 +887,9 @@ void verifyPhysics()
         box(5, { -200, 70, 182 }, { 60, 80, 3 }) };
     interior->mOpenDoors[3] = Physics::Transform{ { 0, 100, 92 } };
     auto scripts = std::make_shared<LuaV2::Bundle>();
+    auto records = std::make_shared<LuaV2::RecordCatalog>();
+    records->insert({ &LuaV2::MorrowindRecords::Cell, "Upper", "Upper Landing" });
+    scripts->mRecords = records;
     scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "physics.v2.lua", R"(
         local physics = assert(Numidium.Services.PhysicsService)
         local cells = Numidium.Services.WorldService
@@ -1030,7 +1034,10 @@ void verifyPhysics()
         "Expected distinct door, portal and NPC activations");
     choose(1);
     require(customer->mState.mInteraction->mOptions.size() == 2, "Offered unloaded destination");
+    require(customer->mState.mInteraction->mOptions[1].starts_with("Upper Landing  ("), "Travel listed the cell ID");
     choose(2);
+    require(customer->mState.mInteraction->mText.find("Upper Landing") != std::string::npos,
+        "Travel confirmation lost the destination name");
     choose(2);
     require(traveler->mState.mParent == "cell:Physics", "Unpaid trip left the origin");
     require(world.inventory().execute(
@@ -1232,6 +1239,83 @@ void verifyInterior(const Network::Content::Config& config)
     std::cout << "Jump and landing against NIF geometry passed." << std::endl;
 }
 
+// Integration exercise for a Seyda Neen start with the original Morrowind content.
+void verifyDialogue(const Network::Content::Config& config)
+{
+    auto world = Network::Content::loadWorld(config);
+    world.startObjects();
+    SessionScripts server(world);
+    world.prepareSpawn(server.movement());
+    const auto* character = world.createCharacter(AccountId::generate(), "Visitor");
+    world.addPlayer(*character);
+    const auto id = character->mActor.mId;
+    const auto player = world.graph()->find("player:" + std::to_string(id));
+    const auto actor = world.graph()->find(player->mState.mActor);
+    const auto& placed = world.interior()->mInventory.mPlaced;
+    const auto npc = std::ranges::find(placed, "record:fargoth", &LuaV2::ObjectState::mRecord);
+    require(npc != placed.end(), "Fargoth is missing");
+    require(world.graph()->mTravel(actor, { config.mCell, npc->mPosition }), "Unable to approach Fargoth");
+    // These are the topics taught by Sellus Gravius during character creation.
+    for (const auto topic : { "someone in particular", "specific place", "services", "my trade", "little secret",
+             "latest rumors", "little advice" })
+        actor->mMechanics["MWTopics"][topic] = true;
+    const auto& page = player->mState.mInteraction;
+    const auto choose = [&](std::uint8_t index) {
+        require(page.has_value(), "Unexpected end of dialogue");
+        world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, index });
+    };
+    const auto ask = [&] {
+        require(page.has_value(), "No greeting");
+        for (const auto& option : page->mOptions)
+            std::cout << option << " / ";
+        std::cout << page->mText << std::endl;
+        const auto ring = std::ranges::find(page->mOptions, "ring");
+        require(ring != page->mOptions.end(), "Missing ring topic");
+        choose(static_cast<std::uint8_t>(ring - page->mOptions.begin() + 1));
+        require(page && page->mOptions.size() == 2 && !page->canClose(), "Missing forced choice");
+        const auto revision = page->mRevision;
+        choose(0);
+        require(page && page->mRevision == revision, "Closed a forced choice");
+    };
+    // An unclothed visitor triggers Greeting 2 before Fargoth's personal Greeting 5.
+    world.activate(id, { npc->mNetworkId, 0, 1 }, server.activation());
+    require(page && page->mText.starts_with("Cover yourself!"), "Missing unclothed greeting");
+    choose(0);
+    using Action = LuaV2::InventoryAction;
+    require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:common_shirt_01", {}, {}, 1 }, true),
+        "Could not supply a shirt");
+    bool dressed = false;
+    for (const auto& [key, item] : world.graph()->objects())
+    {
+        const auto& state = item->mState;
+        if (state.mParent == "inventory:" + actor->mState.mId && state.mRecord == "record:common_shirt_01")
+        {
+            dressed = world.inventory().execute(actor->mState.mId, { Action::Equip, key, {}, "Shirt", 1, state.mRevision }, true);
+            break;
+        }
+    }
+    require(dressed, "Unable to equip the visitor");
+    world.activate(id, { npc->mNetworkId, 0, 2 }, server.activation());
+    require(page && std::ranges::find(page->mOptions, "someone in particular") != page->mOptions.end(),
+        "Missing location-specific topics in Seyda Neen");
+    ask();
+    require(page->mData.at("JournalUpdated") == LuaV2::Value(true), "Journal was not added to the transcript");
+    choose(1);
+    require(page && page->canClose() && page->mText.starts_with("Darn"), "Wrong first answer");
+    require(world.inventory().execute(
+                actor->mState.mId, { LuaV2::InventoryAction::Create, "record:ring_keley", {}, {}, 1 }, true),
+        "Could not supply the ring");
+    ask();
+    require(page->mData.at("JournalUpdated") == LuaV2::Value(false), "Repeated a journal entry");
+    choose(2);
+    require(page && page->canClose() && page->mText.starts_with("You found it"), "Wrong second answer");
+    require(actor->mMechanics.at("MWJournal").at("ms_fargothring") == LuaV2::Value(100.),
+        "Fargoth did not receive his ring");
+    choose(0);
+    require(!page, "Goodbye failed");
+    std::cout << "Fargoth dialogue passed" << std::endl;
+}
+
 void verifyTravel(const Network::Content::Config& config)
 {
     require(!config.mAdditionalCells.empty(), "Configure an origin and a transport destination");
@@ -1276,7 +1360,9 @@ void verifyTravel(const Network::Content::Config& config)
         world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, index });
     };
     choose("Travel");
-    choose(destination + "  (");
+    const auto* record = world.graph()->mRecords->find(destination, "Cells");
+    const auto& name = record && !record->mName.empty() ? record->mName : destination;
+    choose(name + "  (");
     const auto resident = world.graph()->find(guide->mId);
     world.graph()->setAttribute(resident, "TravelTest", true, true);
     choose("Accept");
@@ -1289,5 +1375,5 @@ void verifyTravel(const Network::Content::Config& config)
     const auto restored = world.graph()->find(guide->mId);
     require(restored && restored != resident && restored->mState.mAttributes.contains("TravelTest"),
         "Revisiting a streamed cell reset the guide");
-    std::cout << guide->mName << " transported the player to " << destination << std::endl;
+    std::cout << guide->mName << " transported the player to " << name << std::endl;
 }

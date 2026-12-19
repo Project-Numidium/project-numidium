@@ -1,4 +1,5 @@
 #include "worldsaves.hpp"
+#include "contentservice.hpp"
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/world.hpp"
@@ -82,7 +83,8 @@ namespace LuaV2
         {
             text(lua, "PlayerName", character.mName);
             text(lua, "ClassName", character.mClass);
-            text(lua, "CellName", character.mCell);
+            text(lua, "CellId", character.mCell);
+            text(lua, "CellName", cellDisplayName(character.mCell));
             number(lua, "Level", character.mLevel);
             number(lua, "TimePlayed", character.mPlayed);
             if (character.mMaxHealth > 0)
@@ -121,6 +123,13 @@ namespace LuaV2
         return *static_cast<WorldSaves*>(lua_touserdata(lua, lua_upvalueindex(1)));
     }
 
+    std::string WorldSaves::displayName(const Network::WorldSummary& world)
+    {
+        if (!world.mHasCustomName && world.mCell.starts_with("Esm3ExteriorCell:"))
+            return cellDisplayName(world.mCell) + " (" + world.mId.toString().substr(0, 8) + ")";
+        return world.mName;
+    }
+
     int WorldSaves::worlds(lua_State* lua)
     {
         auto& session = self(lua).mSession;
@@ -136,7 +145,7 @@ namespace LuaV2
                 continue;
             lua_newtable(lua);
             text(lua, "Id", world.mId.toString());
-            text(lua, "Name", active ? session.worldName() : world.mName);
+            text(lua, "Name", displayName(world));
             number(lua, "LastPlayed", double(world.mLastPlayed));
             if (world.mCreated)
                 number(lua, "Created", double(world.mCreated));

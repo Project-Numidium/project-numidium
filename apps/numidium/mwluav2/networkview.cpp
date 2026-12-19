@@ -952,6 +952,8 @@ namespace LuaV2
             || actor->mState.mTravelSequence != mAccepted.mTravelSequence)
             return true;
         const auto& flags = actor->mState.mAttributes;
+        if (const auto dead = flags.find("Dead"); dead != flags.end() && dead->second == Value(true))
+            return true;
         const auto it = flags.find("PlayerLookingDisabled");
         return it != flags.end() && it->second == Value(true);
     }
@@ -1001,8 +1003,9 @@ namespace LuaV2
             return;
         }
         state.readInput(presses);
-        state.mEnabled = state.mEnabled && !disabled("PlayerControlsDisabled") && !arrived;
-        state.mCameraEnabled = state.mCameraEnabled && !disabled("PlayerLookingDisabled") && !arrived;
+        state.mDead = disabled("Dead");
+        state.mEnabled = state.mEnabled && !state.mDead && !disabled("PlayerControlsDisabled") && !arrived;
+        state.mCameraEnabled = state.mCameraEnabled && !state.mDead && !disabled("PlayerLookingDisabled") && !arrived;
         state.mSession = mSessionId;
         if (!connection.travelPending() && state.mEnabled && std::ranges::find(presses, MWInput::A_Activate) != presses.end())
             activateFocus();
@@ -1046,7 +1049,7 @@ namespace LuaV2
         state.mStance = mStance;
         state.mInStance = mStance != "Nothing";
         auto input = client.controls().sample(state, presses).value_or(Movement{});
-        updateCombat(client, state.mEnabled && !disabled("Dead"), presses);
+        updateCombat(client, state.mEnabled, presses);
         if (const auto scripted = mSession.takeMovementRequest())
             mScripted = scripted;
         if (mScripted)

@@ -1,4 +1,5 @@
-local GetResponses, Commerce, Crime = ...
+local Engine, Commerce, Crime, Keywords = ...
+local ScriptService
 local handlers = {}
 local activationRules = {}
 local conversations = setmetatable({}, { __mode = 'k' })
@@ -32,7 +33,29 @@ function Dialogue.RegisterHandler(_, recordId, handler)
     handlers[string.lower(recordId)] = handler
 end
 
-function Dialogue.RegisterCommands(service)
+function Dialogue.RegisterCommands(service, bridge)
+    Engine.RegisterCommands(service, bridge)
+    ScriptService = service
+
+    service:RegisterCommand('AddTopic', function(context, topic)
+        Engine.LearnTopic(context.Actor, topic)
+    end)
+
+    service:RegisterCommand('Journal', function(context, id, index)
+        if index <= context:GetJournal(id) then
+            return
+        end
+
+        context:SetJournal(id, index)
+        local conversation = conversations[context.Actor]
+
+        if conversation and conversation.Reading then
+            conversation.JournalUpdated = true
+        else
+            context:Prompt('Message', '#{sJournalEntry}')
+        end
+    end)
+
     service:RegisterCommand('Choice', function(context, ...)
         local conversation = conversations[context.Actor]
         if not conversation or conversation.Target ~= context.Owner then
@@ -56,74 +79,129 @@ end
 
 function Dialogue.new(actor, target)
     local self = setmetatable({}, Dialogue)
+    self.Engine = Engine.new(actor, target)
     self.Trade = Commerce.new(actor, target)
     self.Target = target
     self.Actor = actor
-    self.Topics = {}
+    self.Companion = target:GetAttribute('Companion') == true
+        or (ScriptService and (ScriptService:GetObjectLocal(actor, target, 'companion') or 0) ~= 0)
 
     return self
 end
 
-function Dialogue:ReadResponse(topic, answer)
-    self.Topic = topic
-    self.Choices = {}
-    self.Answers = {}
+function Dialogue:RefreshTopics(response)
+    self.Responses = self.Engine:Available(self.Trade.Disposition, response, Keywords)
 
-    Crime:PrepareDialogue(self.Actor)
-    self.Actor:SetAttribute('DialogueChoice', answer)
-    self.Responses = GetResponses(self.Target, self.Trade.Disposition, self.Actor, topic)
-    self.Actor:SetAttribute('DialogueChoice', nil)
+    for _, match in ipairs(Keywords.Find(response, self.Responses)) do
+        local info = self.Responses[match.Topic]
 
-    local response = self.Responses[topic]
-    if response and #self.Choices > 0 then
-        return response, self.Choices
+        if not info.Known then
+            Engine.LearnTopic(self.Actor, match.Topic)
+            info.Known = true
+        end
     end
 
-    if response and self.Finished then
-        return response, {'Goodbye'}
-    end
+    self.Topics = {}
 
-    if not response and topic == '' and #self.Trade.Services > 0 then
-        response = self.Target.Name
-    end
-
-    if not response then
-        return nil
-    end
-
-    local text = string.lower(response)
-
-    for name in pairs(self.Responses) do
-        if name ~= '' and string.find(text, string.lower(name), 1, true) and not table.find(self.Topics, name) then
+    for name, info in pairs(self.Responses) do
+        if info.Known then
             table.insert(self.Topics, name)
         end
     end
 
-    table.sort(self.Topics)
+    table.sort(self.Topics, function(left, right)
+        return string.lower(left) < string.lower(right)
+    end)
+end
+
+function Dialogue:TopicState(info)
+    if info.Read then
+        -- A familiar answer can lead to something new with a different speaker.
+        for _, match in ipairs(Keywords.Find(Keywords.Normalize(info.Text), self.Responses)) do
+            if not self.Responses[match.Topic].Known then
+                return 'Available'
+            end
+        end
+
+        return 'Exhausted'
+    end
+
+    return if info.Specific then 'Specific' else 'Available'
+end
+
+function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
+    Crime:PrepareDialogue(self.Actor)
+
+    if not selectedInfo then
+        local context = self.Engine:Context(self.Trade.Disposition, answer)
+        selectedInfo = self.Engine:Select(context, topic)
+    end
+
+    self.Topic = topic
+    self.Choices = {}
+    self.Answers = {}
+    self.JournalUpdated = false
+    self.Heading = if answer then '' else topic
+
+    self.Reading = true
+    local selected = self.Engine:Read(topic, selectedInfo)
+    self.Reading = false
+
+    if not selected and topic == '' and #self.Trade.Services == 0 then
+        return nil
+    end
+
+    local response = if selected then Keywords.Normalize(selected) else fallback or self.Target.Name
+
+    -- Results can change disposition, inventory, locals, known topics and quest stages.
+    self.Trade:RefreshDisposition()
+    self:RefreshTopics(response)
     return self:ShowTopics(response)
 end
 
 function Dialogue:ShowTopics(response)
-    self.Options = table.clone(self.Trade.Services)
+    local data = {
+        Dialogue = true,
+        Companion = self.Companion,
+        Heading = self.Heading or '',
+        JournalUpdated = self.JournalUpdated,
+        Disposition = self.Trade.Disposition,
+        Finished = self.Finished == true,
+        CanClose = #self.Choices == 0 or self.Finished == true,
+    }
 
-    for _, name in self.Topics do
-        if #self.Options == 64 then
+    self.Heading = nil
+    self.JournalUpdated = false
+
+    if self.Finished then
+        return response, {'Goodbye'}, data
+    end
+
+    if #self.Choices > 0 then
+        data.Answering = true
+        return response, self.Choices, data
+    end
+
+    self.Options = table.clone(self.Trade.Services)
+    data.Services = #self.Options
+    self.PersuadeIndex = nil
+
+    for _, name in ipairs(self.Topics) do
+        if #self.Options == 63 then
             break
         end
 
-        if self.Responses[name] then
-            table.insert(self.Options, name)
-        end
+        table.insert(self.Options, name)
+        data['Topic' .. #self.Options] = self:TopicState(self.Responses[name])
     end
 
-    self.PersuadeIndex = nil
-
-    if self.Target:IsA('NPC') and #self.Options < 64 then
+    if self.Target:IsA('NPC') then
         self.PersuadeIndex = #self.Options + 1
+        data.Persuasion = self.PersuadeIndex
         table.insert(self.Options, 'Persuasion')
     end
 
-    return response or self.Target.Name, self.Options
+    return response or '', self.Options, data
 end
 
 local persuasion = {'Back', 'Admire', 'Intimidate', 'Taunt', 'Bribe 10', 'Bribe 100', 'Bribe 1000'}
@@ -145,8 +223,13 @@ function Dialogue:Choose(index)
             return self:ShowTopics()
         end
 
-        local result = self.Trade:Persuade(persuasion[index], bribePrices[index] or 0)
-        self.Responses = GetResponses(self.Target, self.Trade.Disposition, self.Actor)
+        local result, outcome = self.Trade:Persuade(persuasion[index], bribePrices[index] or 0)
+
+        if outcome then
+            return self:ReadResponse(outcome, nil, nil, result)
+        end
+
+        self:RefreshTopics(result)
 
         return self:ShowTopics(result)
     end
@@ -160,6 +243,7 @@ function Dialogue:Choose(index)
         end
 
         if not options then
+            self:RefreshTopics(text or '')
             return self:ShowTopics(text)
         end
 
@@ -174,6 +258,12 @@ function Dialogue:Choose(index)
     local service = self.Trade.Services[index]
 
     if service then
+        local refusal = self.Engine:Refusal(self.Trade.Disposition, service)
+
+        if refusal then
+            return self:ReadResponse('Service Refusal', nil, refusal)
+        end
+
         return self.Trade:ListOffers(service)
     end
 
@@ -230,4 +320,4 @@ function Dialogue.Interact(actor, target, choice)
 end
 
 return Dialogue.RegisterHandler, Dialogue.Interact, Dialogue.RegisterCommands,
-    Dialogue.RegisterActivationRule, Dialogue.CanActivate
+    Dialogue.RegisterActivationRule, Dialogue.CanActivate, Engine.SelectVoice

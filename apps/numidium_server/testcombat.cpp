@@ -163,6 +163,89 @@ namespace
         });
     }
 
+    void verifyDialogueFilters()
+    {
+        using C = ESM::DialogueCondition;
+        auto content = arena();
+        addVoice(*content, "hit");
+        auto& npc = content->mInventory.mPlaced.front();
+        npc.mMorrowind = MorrowindActor{ .mFaction = "guild", .mRace = "Imperial", .mFactionRank = 1 };
+        content->mInventory.mRecords["record:player"].mMorrowind.emplace();
+        auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+        greeting.mType = ESM::Dialogue::Greeting;
+        auto& first = greeting.mInfo.emplace_back();
+        first.mActor = ESM::RefId::stringRefId("TARGET");
+        first.mPcFaction = ESM::RefId::stringRefId("Guild");
+        first.mData.mPCrank = 2;
+        first.mResponse = "Eligible";
+        first.mResultScript = "ModPCFacRep 7 \"guild\"\nplayer->ModReputation 3";
+        first.mSelects = {
+            { .mVariable = "Bandit", .mValue = 1, .mFunction = C::Function_Dead, .mComparison = C::Comp_Ge },
+            { .mValue = 1, .mFunction = C::Function_FactionRankDifference, .mComparison = C::Comp_Eq },
+            { .mValue = 99, .mFunction = C::Function_PcMysticism, .mComparison = C::Comp_Gt },
+            { .mVariable = "missing", .mValue = 0, .mFunction = C::Function_NotLocal, .mComparison = C::Comp_Eq },
+            { .mVariable = "Balmora", .mFunction = C::Function_NotCell },
+            { .mValue = 3, .mFunction = C::Function_PcReputation, .mComparison = C::Comp_Ls },
+        };
+        auto& promoted = greeting.mInfo.emplace_back();
+        promoted.mResponse = "Qualified";
+        promoted.mSelects = {
+            { .mValue = 3, .mFunction = C::Function_RankRequirement, .mComparison = C::Comp_Eq },
+            { .mValue = -20, .mFunction = C::Function_FacReactionLowest, .mComparison = C::Comp_Le },
+            { .mValue = 1, .mFunction = C::Function_PcCommonDisease, .mComparison = C::Comp_Eq },
+            { .mValue = 1, .mFunction = C::Function_PcBlightDisease, .mComparison = C::Comp_Ne },
+            { .mValue = 1, .mFunction = C::Function_TalkedToPc, .mComparison = C::Comp_Eq },
+        };
+        auto& fallback = greeting.mInfo.emplace_back();
+        fallback.mResponse = "Fallback";
+
+        auto records = std::make_shared<RecordCatalog>();
+        RecordDefinition guild{ &MorrowindRecords::Faction, "guild" };
+        guild.mArrays["Attributes"] = { std::string("Strength"), std::string("Speed") };
+        guild.mArrays["Skills"] = { std::string("Mysticism"), std::string("Alchemy"), std::string("HandToHand") };
+        guild.mRows["RankRequirements"].assign(4, { { "Reputation", 7. }, { "PrimarySkill", 90. },
+            { "FavouredSkill", 1. }, { "Attribute1", 30. }, { "Attribute2", 40. } });
+        guild.mRows["Reactions"].push_back({ { "FactionId", std::string("rivals") }, { "Reaction", -20. } });
+        records->insert(std::move(guild));
+        records->insert({ &MorrowindRecords::Spell, "disease", {}, {}, { { "Type", 3. } } });
+        auto scriptsBundle = std::make_shared<Bundle>();
+        scriptsBundle->mRecords = records;
+        auto& player = content->mInventory.mActors["record:player"];
+        player.mAttributes = { { "Strength", 30 }, { "Speed", 40 } };
+        player.mSpells.insert("disease");
+        content->mInventory.mSpells["disease"] = { "Disease", 0 };
+
+        WorldSession world({}, DoorState{ 502 }, {}, scriptsBundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        auto& graph = *world.graph();
+        const auto id = world.createCharacter(AccountId::generate(), "Visitor")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto visitor = graph.find("actor:" + std::to_string(id));
+        const auto speaker = graph.find("500");
+        auto& ranks = visitor->mMechanics["FactionRanks"];
+        ranks["guild"] = 2.;
+        const auto greet = [&]() {
+            const auto response = graph.mInteract(visitor, speaker, -1);
+            require(response.has_value(), "No matching dialogue");
+            return response->mText;
+        };
+        require(greet() == "Fallback", "Unmet death condition passed");
+        graph.find("simulation")->mMechanics["Deaths"]["bandit"] = 1.;
+        ranks["guild"] = 1.;
+        require(greet() == "Fallback", "Unmet faction rank passed");
+        ranks["guild"] = 2.;
+        require(greet() == "Eligible", "Combined dialogue conditions did not match");
+        require(visitor->mMechanics.at("FactionReputation").at("guild") == Value(7.)
+                && visitor->mMechanics.at("Reputation").at("Value") == Value(3.),
+            "Dialogue did not apply character reputation changes");
+        require(greet() == "Fallback", "The next greeting reused stale reputation");
+        ranks["rivals"] = 0.;
+        require(greet() == "Qualified", "Rank, reaction, history or disease filter failed");
+        visitor->mMechanics["FactionReputation"]["guild"] = 6.;
+        require(greet() == "Fallback", "Promotion ignored the reputation threshold");
+    }
+
     void verifyCombatFacing()
     {
         auto content = arena();
@@ -641,6 +724,8 @@ namespace
         advance(7);
         require(number(npc, "Health") == 0 && npc->mState.mAttributes.at("Dead") == LuaV2::Value(true),
             "Lethal hit did not kill target");
+        require(graph->find("simulation")->mMechanics.at("Deaths").at("target") == LuaV2::Value(1.),
+            "A lethal hit must increment the world death count once");
     }
 }
 
@@ -659,6 +744,7 @@ void verifyCombatRules()
     require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, "1" })),
         "Accepted client-supplied strength");
     verifyInterception();
+    verifyDialogueFilters();
     verifyCombatFacing();
     verifySneakAttack();
     verifyAttackTiming();

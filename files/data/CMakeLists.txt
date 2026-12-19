@@ -136,6 +136,9 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/placement.lua
     scripts/numidium-v2/morrowind/animation_controller.lua
     scripts/numidium-v2/morrowind/ui/dialogue.lua
+    scripts/numidium-v2/morrowind/ui/conversation/window.lua
+    scripts/numidium-v2/morrowind/ui/conversation/text.lua
+    scripts/numidium-v2/morrowind/ui/conversation/topics.lua
     scripts/numidium-v2/morrowind/ui/reader/document.lua
     scripts/numidium-v2/morrowind/ui/reader/reader.lua
     scripts/numidium-v2/morrowind/ui/message_prompt.lua
@@ -162,6 +165,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/message_stack.lua
     scripts/numidium-v2/game.lua
     scripts/numidium-v2/morrowind/camera.lua
+    scripts/numidium-v2/morrowind/cell_names.lua
+    scripts/numidium-v2/morrowind/keywords.lua
     scripts/numidium-v2/morrowind/player_controls.lua
     scripts/numidium-v2/morrowind/startup.lua
     scripts/numidium-v2/morrowind/ui/inventory/controller.lua

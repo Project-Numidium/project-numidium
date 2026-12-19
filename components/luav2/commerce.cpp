@@ -1,6 +1,8 @@
 #include "commerce.hpp"
 #include "crafting.hpp"
 #include "inventory.hpp"
+#include "morrowindrecords.hpp"
+#include "recordservice.hpp"
 #include "worldbindings.hpp"
 #include <components/misc/strings/conversion.hpp>
 
@@ -49,7 +51,11 @@ namespace LuaV2
         lua_pushvalue(lua, -2);
         call(lua, 1, 1);
         bindings.mCrime.push(lua);
-        call(lua, 3, 1);
+        loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
+        call(lua, 0, 1);
+        constexpr const RecordType* locations[]{ &MorrowindRecords::Cell, &MorrowindRecords::Region };
+        RecordService::pushCollections(lua, bindings, locations);
+        call(lua, 5, 1);
     }
 
     void InventorySystem::applyTraining(const ObjectPtr& actor) const
@@ -361,7 +367,7 @@ namespace LuaV2
             {
                 for (const auto& destination : merchant->second.mTravel)
                     if (world.mTravel && world.mHasCell && world.mHasCell(destination.mCell))
-                        offer(destination.mCell, destination.mCell, 1);
+                        offer(destination.mCell, {}, 1);
             }
             else if (action == "Known")
             {

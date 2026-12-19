@@ -706,7 +706,8 @@ function ActorController:Update(delta)
             end
         end
 
-        return
+        -- First-person arms have no full-body death. Wait for the camera to change rigs.
+        return not self.FirstPerson and (not self.Death or self.Death.Progress >= 0.999 or not self.Death.IsPlaying)
     elseif self.Death then
         self.Death:Stop()
         self.Death = nil
@@ -743,7 +744,13 @@ function AnimationController:Update(delta)
             self.Controllers[animator] = controller
         end
 
-        controller:Update(delta)
+        local finished = controller:Update(delta)
+
+        if finished and Services.RunService.FinishPlayerDeath and not self.DeathReported
+            and controller.Actor == Services.PlayerService.LocalPlayer.Actor then
+            self.DeathReported = true
+            Services.RunService:FinishPlayerDeath()
+        end
     end
 end
 

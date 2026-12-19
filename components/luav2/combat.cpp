@@ -30,6 +30,7 @@ namespace LuaV2
         int requestEnchantment(lua_State* lua);
         int getSpells(lua_State* lua);
         int learnSpell(lua_State* lua);
+        int recordId(lua_State* lua);
         int stats(lua_State* lua);
         int save(lua_State* lua);
         int load(lua_State* lua);
@@ -43,6 +44,10 @@ namespace LuaV2
     {
         lua_pushlightuserdata(lua, &view);
         setFunction<stats>(lua, "Stats", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<recordId>(lua, "RecordId", 1);
+        view.push(lua, view.world().find("simulation"));
+        lua_setfield(lua, -2, "Clock");
         lua_pushlightuserdata(lua, &view);
         setFunction<source>(lua, "Source", 1);
         lua_pushlightuserdata(lua, &view);
@@ -133,7 +138,9 @@ namespace LuaV2
             call(lua, 0, 1);
             loadText(lua, sTargeting, "morrowind/targeting.lua");
             call(lua, 0, 1);
-            call(lua, 11, 2);
+            loadText(lua, sRespawn, "morrowind/respawn.lua");
+            call(lua, 0, 1);
+            call(lua, 12, 2);
             view.mChangeStat = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.mStepCombat = RegistryRef(lua, -1);
@@ -358,6 +365,16 @@ namespace LuaV2
             if (lua_toboolean(lua, 4))
                 view.world().mSimulationDirty = true;
             return 0;
+        }
+
+        int recordId(lua_State* lua)
+        {
+            const auto object = checkObject(lua, 1, bindings(lua));
+            std::string_view id = object->mState.mRecord;
+            if (id.starts_with("record:"))
+                id.remove_prefix(7);
+            pushString(lua, id);
+            return 1;
         }
 
         int stats(lua_State* lua)

@@ -39,6 +39,7 @@ namespace MWBase
 
         virtual bool hasQuitRequest() const = 0;
 
+        virtual void endGame() = 0;
         virtual void playerDeathAnimationFinished() = 0;
 
         virtual void requestNewGame(bool bypass) = 0;

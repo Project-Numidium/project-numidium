@@ -4,4 +4,5 @@ declare extern type FactionRecord extends Record with
     read Ranks: {string}
     read Reactions: {RecordReaction}
     read Flags: number
+    read RankRequirements: {RecordRankRequirement}
 end

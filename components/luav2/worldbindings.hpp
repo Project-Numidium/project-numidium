@@ -27,6 +27,7 @@ namespace LuaV2
         void setFocus(const ObjectPtr& target);
         std::map<std::string, RuntimeSignal> mRemoteSignals;
         void dispatchRemote(const RemoteMessage& message);
+        RuntimeSignal mCharacterDied;
         RuntimeSignal mActivated;
         RuntimeSignal mTravelStarting;
         void dispatchActivation(const ActivationEvent& event);
@@ -49,6 +50,7 @@ namespace LuaV2
         LuaUtil::Binding::RegistryRef mInteractionRule;
         LuaUtil::Binding::RegistryRef mInteract;
         LuaUtil::Binding::RegistryRef mRegisterDialogue;
+        LuaUtil::Binding::RegistryRef mSelectVoice;
         // Rebuilt by Active() before each movement pass.
         std::map<std::string, std::vector<ObjectPtr>> mCellActors;
         std::set<ObjectPtr> mMovedActors;

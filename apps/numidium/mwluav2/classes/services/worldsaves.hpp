@@ -9,6 +9,7 @@ namespace LuaV2
     class WorldSaves
     {
     public:
+        static std::string displayName(const Network::WorldSummary& world);
         explicit WorldSaves(Network::Session& session)
             : mSession(session)
         {

@@ -18,7 +18,6 @@
 #include <components/mwscript/catalog.hpp>
 #include <components/vfs/pathutil.hpp>
 
-namespace MWScriptServer { class Runtime; }
 
 namespace EsmLoader
 {
@@ -64,17 +63,13 @@ namespace EsmLoader
         Physics::InteractionMeshLoader mLoadInteractionMesh;
         std::function<Physics::Point(std::string_view)> mItemBase;
         std::optional<std::string> resolveCell(std::string_view name) const;
+        std::optional<LuaV2::Destination> markerPlacement(std::string_view cell, std::string_view marker) const;
         std::optional<LuaV2::Destination> closestMarker(
             std::string_view cell, LuaV2::Point origin, std::string_view marker) const;
         InteriorCell readCell(std::string_view name) const;
         std::map<std::string, double> mPlayerAttributes;
         LuaV2::InventoryCatalog mInventory;
         std::map<ESM::RefId, ESM::Dialogue> mDialogues;
-        LuaV2::World::VoiceLine voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
-            const LuaV2::ObjectPtr& player, std::string_view topic, int roll) const;
-        LuaV2::World::Responses responses(const LuaV2::ObjectState& target,
-            MWScriptServer::Runtime* runtime = nullptr, LuaV2::ObjectPtr player = {},
-            std::optional<std::string_view> selected = {}) const;
         MWScriptServer::Catalog mScripts;
         std::map<ESM::RefId, ESM::GameSetting> mSettings;
     };

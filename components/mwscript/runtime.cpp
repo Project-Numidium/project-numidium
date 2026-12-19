@@ -5,7 +5,6 @@
 #include <components/compiler/quickfileparser.hpp>
 #include <components/compiler/scanner.hpp>
 #include <components/compiler/scriptparser.hpp>
-#include <components/esm3/dialoguecondition.hpp>
 #include <components/interpreter/defines.hpp>
 #include "context.hpp"
 #include <components/compiler/streamerrorhandler.hpp>
@@ -143,131 +142,6 @@ namespace MWScriptServer
         script.mCode = parser.getProgram();
         script.mFailed = false;
         return script;
-    }
-
-    bool Runtime::matches(const ObjectPtr& player, const ObjectPtr& owner, const ESM::DialogueCondition& condition,
-        std::optional<int> random100)
-    {
-        using C = ESM::DialogueCondition;
-        if (!player || !owner)
-            return false;
-        const auto id = lower(condition.mVariable);
-        const auto actor = mWorld.find(player->mState.mActor);
-        double actual = 0;
-        switch (condition.mFunction)
-        {
-            case C::Function_Health_Percent:
-            case C::Function_PcHealthPercent:
-            {
-                const auto& subject = condition.mFunction == C::Function_Health_Percent ? owner : actor;
-                if (!subject)
-                    return false;
-                const auto& attrs = subject->mState.mAttributes;
-                if (!attrs.contains("Health") || !attrs.contains("MaxHealth"))
-                    return false;
-                const auto maximum = std::get<double>(attrs.at("MaxHealth"));
-                actual = maximum > 0 ? std::trunc(100 * std::get<double>(attrs.at("Health")) / maximum) : 0;
-                break;
-            }
-            case C::Function_CreatureTarget:
-            {
-                const auto& attrs = owner->mState.mAttributes;
-                if (const auto it = attrs.find("CombatTarget"); it != attrs.end())
-                {
-                    const auto target = mWorld.find(std::get<std::string>(it->second));
-                    actual = target && target->mState.mKind == LuaV2::Kind::Creature;
-                }
-                break;
-            }
-            case C::Function_SameRace:
-                if (!actor || !owner->mState.mMorrowind || !actor->mState.mMorrowind)
-                    return false;
-                actual = lower(owner->mState.mMorrowind->mRace) == lower(actor->mState.mMorrowind->mRace);
-                break;
-            case C::Function_PcGender:
-            {
-                const auto profile = actor->mMechanics.find("MWProfile");
-                actual = profile != actor->mMechanics.end() && profile->second.contains("Female")
-                    && profile->second.at("Female") == LuaV2::Value(true);
-                break;
-            }
-            case C::Function_NotClass:
-                actual = owner->mState.mMorrowind && lower(owner->mState.mMorrowind->mClass) != id;
-                break;
-            case C::Function_PcCrimeLevel:
-                if (const auto it = actor->mState.mAttributes.find("Bounty"); it != actor->mState.mAttributes.end())
-                    actual = std::get<double>(it->second);
-                break;
-            case C::Function_Alarmed:
-                actual = owner->mPrivate.contains("Pursuing") && owner->mPrivate.at("Pursuing") == LuaV2::Value(actor->mState.mId);
-                break;
-            case C::Function_Choice:
-                if (!actor->mPrivate.contains("DialogueChoice"))
-                    return false;
-                actual = std::get<double>(actor->mPrivate.at("DialogueChoice"));
-                break;
-            case C::Function_PcExpelled:
-            {
-                const auto& expelled = actor->mMechanics["Expelled"];
-                actual = owner->mState.mMorrowind && expelled.contains(lower(owner->mState.mMorrowind->mFaction));
-                break;
-            }
-            case C::Function_Journal:
-            {
-                const auto& journal = actor->mMechanics["MWJournal"];
-                if (auto it = journal.find(id); it != journal.end())
-                    actual = std::get<double>(it->second);
-                break;
-            }
-            case C::Function_Global:
-            {
-                // A single voice selection shares one roll without changing the player's saved globals.
-                if (random100 && id == "random100")
-                {
-                    actual = *random100;
-                    break;
-                }
-                if (!mCatalog.mGlobals.contains(id))
-                    return false;
-                const auto& values = storage(player, id, true);
-                const auto it = values.find("var/" + id);
-                actual = it == values.end() ? mCatalog.mGlobals.at(id).mValue : std::get<double>(it->second);
-                break;
-            }
-            case C::Function_Local:
-            {
-                const auto script = attachment(owner);
-                if (script.empty() || !mCatalog.mScripts.contains(script)
-                    || compile(script).mLocals.getType(id) == ' ')
-                    return false;
-                const auto& values = storage(player, script, false);
-                const auto it = values.find("object/" + owner->mState.mId + "/" + script + "/" + id);
-                if (it != values.end())
-                    actual = std::get<double>(it->second);
-                break;
-            }
-            case C::Function_Item:
-            {
-                const auto bag = "inventory:" + actor->mState.mId;
-                for (const auto& [key, node] : mWorld.objects())
-                    if (node->mState.mParent == bag && node->mState.mStack && recordId(node) == id)
-                        actual += node->mState.mStack->mCount;
-                break;
-            }
-            default:
-                return false;
-        }
-        const auto limit = std::visit([](auto value) { return double(value); }, condition.mValue);
-        switch (condition.mComparison)
-        {
-            case C::Comp_Eq: return actual == limit;
-            case C::Comp_Ne: return actual != limit;
-            case C::Comp_Gt: return actual > limit;
-            case C::Comp_Ge: return actual >= limit;
-            case C::Comp_Ls: return actual < limit;
-            case C::Comp_Le: return actual <= limit;
-            default: return false;
-        }
     }
 
     std::string Runtime::formatDialogue(const ObjectPtr& player, const ObjectPtr& owner, const std::string& text)

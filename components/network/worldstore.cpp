@@ -60,7 +60,7 @@ namespace Network
             ) STRICT;
         )";
 
-        std::string displayName(sqlite3& db, const std::string& cell, const WorldId& id)
+        std::string displayName(sqlite3& db, const std::string& cell, const WorldId& id, bool* custom = nullptr)
         {
             const std::string shortId = id.toString().substr(0, 8);
             std::string fallback = cell + " (" + shortId + ")";
@@ -75,7 +75,11 @@ namespace Network
             std::string name;
             if (Sqlite3::executeStep(db, title))
                 Sqlite3::getRow(db, *title.mHandle, name);
-            return validCharacterName(name) ? name : fallback;
+            if (!validCharacterName(name))
+                return fallback;
+            if (custom)
+                *custom = true;
+            return name;
         }
 
         void setName(sqlite3& db, const std::string& name)
@@ -92,7 +96,7 @@ namespace Network
     }
 
     std::vector<WorldSummary> listWorlds(const std::filesystem::path& userData,
-        const std::vector<std::filesystem::path>& content)
+        const std::vector<std::filesystem::path>& content, std::optional<ActiveWorldDatabase> active)
     {
         const auto root = userData / "multiplayer" / "worlds";
         std::vector<WorldSummary> result;
@@ -117,7 +121,12 @@ namespace Network
                 const auto modified = std::filesystem::last_write_time(path);
                 info.mLastPlayed = std::chrono::duration_cast<std::chrono::seconds>(
                     (modified - std::chrono::file_clock::now()) + std::chrono::system_clock::now().time_since_epoch()).count();
-                auto db = Sqlite3::makeDb(Files::pathToUnicodeString(path), "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;");
+                // A local solo session holds the world database open exclusively.
+                Sqlite3::Db file;
+                if (!active || active->mId != *id)
+                    file = Sqlite3::makeDb(Files::pathToUnicodeString(path),
+                        "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;");
+                auto* db = file ? file.get() : &active->mDatabase;
                 Sqlite3::Statement world(*db, Query{ "SELECT version, id, cell FROM world" });
                 if (!Sqlite3::executeStep(*db, world))
                     throw std::runtime_error("Missing world");
@@ -128,7 +137,7 @@ namespace Network
                 if (savedId != id->toString() || version < 1 || version > formatVersion)
                     throw std::runtime_error("Invalid world");
                 info.mCreated = createdTime(*db);
-                info.mName = displayName(*db, info.mCell, info.mId);
+                info.mName = displayName(*db, info.mCell, info.mId, &info.mHasCustomName);
                 Sqlite3::Statement items(*db, Query{ "SELECT filename FROM content ORDER BY load_order" });
                 while (Sqlite3::executeStep(*db, items))
                     Sqlite3::getRow(*db, *items.mHandle, info.mFiles.emplace_back());

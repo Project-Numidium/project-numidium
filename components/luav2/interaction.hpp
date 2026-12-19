@@ -34,6 +34,11 @@ namespace LuaV2
         std::string mSpeaker;
         // Private server data for the current page, sent only to the interacting player.
         Attributes mData;
+        bool canClose() const
+        {
+            const auto it = mData.find("CanClose");
+            return it == mData.end() || it->second != Value(false);
+        }
         bool operator==(const Interaction&) const = default;
     };
 

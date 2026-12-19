@@ -315,7 +315,7 @@ namespace LuaV2
             {
                 lua_createtable(lua, 0, 8);
                 stringField(lua, "Id", world.mId.toString());
-                stringField(lua, "Name", world.mName);
+                stringField(lua, "Name", WorldSaves::displayName(world));
                 stringField(lua, "StartingCell", world.mCell);
                 stringField(lua, "Status", world.mStatus);
                 lua_pushnumber(lua, static_cast<double>(world.mLastPlayed));

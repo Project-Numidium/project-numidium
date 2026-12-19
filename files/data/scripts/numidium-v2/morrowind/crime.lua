@@ -104,6 +104,8 @@ end
 
 function Crime:React(actor, npc, value, distance, alarm, disposition)
     local settings = self.Settings
+    npc:SetAttribute('AlarmedBy', actor.Id)
+
     local penalty = (settings.fdispstealing or -0.5) * value
     local change = math.modf(penalty * alarm / 100)
 
@@ -148,7 +150,7 @@ function Crime:ReportTheft(actor, victim, owner, value)
             continue
         end
 
-        local alarm = Native.Stats(npc).Alarm or 0
+        local alarm = npc:GetAttribute('Alarm') or Native.Stats(npc).Alarm or 0
         table.insert(neighbors, {NPC = npc, Distance = distance, Alarm = alarm})
         reported = reported or alarm >= 100
 
@@ -380,8 +382,18 @@ function Crime:ClearCharges(actor)
     self:SetBounty(actor, 0)
     Native.Save(actor, 'CrimeDisposition', nil, true)
 
+    for _, npc in self.Combat.Actors do
+        if npc.IsValid and npc:GetAttribute('AlarmedBy') == actor.Id then
+            npc:SetAttribute('AlarmedBy', nil)
+        end
+    end
+
     for npc, offender in self.Hostile do
         if offender == actor then
+            if npc.IsValid then
+                npc:SetAttribute('Attacked', nil)
+            end
+
             self.Hostile[npc] = nil
             self.Combat:Disengage(npc, actor)
         end

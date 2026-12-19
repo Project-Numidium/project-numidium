@@ -49,6 +49,7 @@
 #include <components/luav2/morrowindrecords.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include <array>
 #include <fstream>
 
 namespace EsmLoader
@@ -90,6 +91,28 @@ namespace EsmLoader
                     { "Min", double(effect.mMagnMin) }, { "Max", double(effect.mMagnMax) } });
             }
         }
+
+        // ESM encodes the SELECT function as an ordinal. Expose stable names to scripts.
+        constexpr std::array conditionNames{
+            "FacReactionLowest", "FacReactionHighest", "RankRequirement", "Reputation", "Health_Percent",
+            "PcReputation", "PcLevel", "PcHealthPercent", "PcMagicka", "PcFatigue",
+            "PcStrength", "PcBlock", "PcArmorer", "PcMediumArmor", "PcHeavyArmor",
+            "PcBluntWeapon", "PcLongBlade", "PcAxe", "PcSpear", "PcAthletics",
+            "PcEnchant", "PcDestruction", "PcAlteration", "PcIllusion", "PcConjuration",
+            "PcMysticism", "PcRestoration", "PcAlchemy", "PcUnarmored", "PcSecurity",
+            "PcSneak", "PcAcrobatics", "PcLightArmor", "PcShortBlade", "PcMarksman",
+            "PcMercantile", "PcSpeechcraft", "PcHandToHand", "PcGender", "PcExpelled",
+            "PcCommonDisease", "PcBlightDisease", "PcClothingModifier", "PcCrimeLevel", "SameSex",
+            "SameRace", "SameFaction", "FactionRankDifference", "Detected", "Alarmed",
+            "Choice", "PcIntelligence", "PcWillpower", "PcAgility", "PcSpeed",
+            "PcEndurance", "PcPersonality", "PcLuck", "PcCorprus", "Weather",
+            "PcVampire", "Level", "Attacked", "TalkedToPc", "PcHealth",
+            "CreatureTarget", "FriendHit", "Fight", "Hello", "Alarm",
+            "Flee", "ShouldAttack", "Werewolf", "PcWerewolfKills", "Global",
+            "Local", "Journal", "Item", "Dead", "NotId",
+            "NotFaction", "NotClass", "NotRace", "NotCell", "NotLocal",
+        };
+        static_assert(conditionNames.size() == ESM::DialogueCondition::Function_None);
 
         template <class T>
         void describe(RecordDefinition& out, const T& record)
@@ -206,6 +229,7 @@ namespace EsmLoader
                 fields["FactionId"] = id(record.mFaction);
                 fields["HeadId"] = id(record.mHead);
                 fields["HairId"] = id(record.mHair);
+                fields["Reputation"] = double(record.mNpdt.mReputation);
                 fields["IsFemale"] = bool(record.mFlags & T::Female);
                 fields["Level"] = double(record.mNpdt.mLevel);
                 fields["Flags"] = double(record.mFlags);
@@ -261,11 +285,16 @@ namespace EsmLoader
             }
             else if constexpr (std::is_same_v<T, ESM::Faction>)
             {
-                ids(out, "Attributes", record.mData.mAttribute, id);
-                ids(out, "Skills", record.mData.mSkills, id);
+                ids(out, "Attributes", record.mData.mAttribute, gameplayKey);
+                ids(out, "Skills", record.mData.mSkills, gameplayKey);
                 auto& ranks = out.mArrays["Ranks"];
                 for (const auto& rank : record.mRanks)
                     ranks.emplace_back(rank);
+                auto& requirements = out.mRows["RankRequirements"];
+                for (const auto& rank : record.mData.mRankData)
+                    requirements.push_back({ { "Attribute1", double(rank.mAttribute1) },
+                        { "Attribute2", double(rank.mAttribute2) }, { "PrimarySkill", double(rank.mPrimarySkill) },
+                        { "FavouredSkill", double(rank.mFavouredSkill) }, { "Reputation", double(rank.mFactReputation) } });
                 auto& reactions = out.mRows["Reactions"];
                 for (const auto& [faction, reaction] : record.mReactions)
                     reactions.push_back({ { "FactionId", id(faction) }, { "Reaction", double(reaction) } });
@@ -293,6 +322,7 @@ namespace EsmLoader
             else if constexpr (std::is_same_v<T, ESM::Cell>)
             {
                 fields["RegionId"] = id(record.mRegion);
+                fields["IsQuasiExterior"] = bool(record.mData.mFlags & T::QuasiEx);
                 fields["IsInterior"] = !record.isExterior();
                 fields["GridX"] = double(record.mData.mX);
                 fields["GridY"] = double(record.mData.mY);
@@ -345,6 +375,28 @@ namespace EsmLoader
                 fields["Type"] = double(record.mType);
             else if constexpr (std::is_same_v<T, ESM::DialInfo>)
             {
+                fields["PreviousId"] = id(record.mPrev);
+                fields["NextId"] = id(record.mNext);
+                fields["RaceId"] = id(record.mRace);
+                fields["ClassId"] = id(record.mClass);
+                fields["FactionId"] = id(record.mFaction);
+                fields["FactionLess"] = record.mFactionLess;
+                fields["PlayerFactionId"] = id(record.mPcFaction);
+                fields["Cell"] = id(record.mCell);
+                fields["Disposition"] = double(record.mData.mDisposition);
+                fields["Rank"] = double(record.mData.mRank);
+                fields["Gender"] = double(record.mData.mGender);
+                fields["PlayerRank"] = double(record.mData.mPCrank);
+                fields["ResultScript"] = record.mResultScript;
+                auto& conditions = out.mRows["Conditions"];
+                for (const auto& select : record.mSelects)
+                {
+                    const auto index = static_cast<std::size_t>(select.mFunction);
+                    const auto name = index < conditionNames.size() ? conditionNames[index] : "Unknown";
+                    conditions.push_back({ { "Function", std::string(name) }, { "Variable", select.mVariable },
+                        { "Comparison", double(select.mComparison - '0') },
+                        { "Value", std::visit([](auto value) { return double(value); }, select.mValue) } });
+                }
                 fields["Response"] = record.mResponse;
                 fields["Sound"] = record.mSound;
                 fields["ActorId"] = id(record.mActor);
@@ -483,6 +535,13 @@ namespace EsmLoader
                     reader.skipRecord();
             }
         }
+    }
+
+    LuaV2::RecordDefinition describeInfo(const ESM::DialInfo& info)
+    {
+        RecordDefinition out{ &Types::DialogueInfo, id(info.mId) };
+        describe(out, info);
+        return out;
     }
 
     template <class T>

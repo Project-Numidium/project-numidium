@@ -1,4 +1,4 @@
-local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection, Targeting = ...
+local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection, Targeting, Respawn = ...
 
 -- Morrowind uses a tighter facing tolerance for ranged attacks.
 local meleeTolerance = math.rad(3)
@@ -91,6 +91,10 @@ function Combat:Initialize(actor)
     if actor.ClassName == 'Actor' then
         actor:SetAttribute('Dead', actor:GetAttribute('Health') <= 0, true)
 
+        if not saved.Vitals then
+            self:SaveVitals(actor, true)
+        end
+
         for key, effect in saved do
             if key:match('^Effect') and effect.Modifier then
                 self.Magic:Modify(actor, effect, 1)
@@ -102,6 +106,11 @@ function Combat:Initialize(actor)
 end
 
 function Combat:SaveVitals(actor, immediate)
+    -- A private world's latest playable character must survive declining the reload prompt.
+    if Native.IsPrivate and actor.ClassName == 'Actor' and actor:GetAttribute('Dead') then
+        return
+    end
+
     local vitals = {}
 
     for _, stat in {'Health', 'Magicka', 'Fatigue', 'Level', 'Bounty'} do
@@ -148,6 +157,26 @@ function Combat:Crime(actor, target, crime)
     self:SaveVitals(actor, true)
 end
 
+function Combat:RecordDeath(actor, attacker)
+    if actor.ClassName ~= 'Actor' then
+        local id = string.lower(Native.RecordId(actor))
+
+        if id ~= '' then
+            local deaths = Native.Load(Native.Clock, 'Deaths')
+            deaths[id] = (deaths[id] or 0) + 1
+
+            Native.Save(Native.Clock, 'Deaths', deaths, true)
+        end
+    end
+
+    if attacker and attacker:GetAttribute('Werewolf') then
+        local state = Native.Load(attacker, 'Werewolf')
+        state.Kills = (state.Kills or 0) + 1
+
+        Native.Save(attacker, 'Werewolf', state, true)
+    end
+end
+
 function Combat:Change(actor, stat, delta, attacker, immediate)
     self:Initialize(actor)
 
@@ -157,6 +186,7 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
     actor:SetAttribute(stat, nextValue, stat ~= 'Fatigue')
 
     if stat == 'Health' and nextValue == 0 and not actor:GetAttribute('Dead') then
+        self:RecordDeath(actor, attacker)
         actor:SetAttribute('Dead', true, true)
         actor:SetAttribute('InCombat', false, true)
         actor:SetAttribute('CombatTarget', nil, true)
@@ -166,7 +196,12 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
             self:Crime(attacker, actor, 'Murder')
         end
 
+        self.Attacks:Cancel(actor)
         self:Notify(actor, 'Death')
+
+        if actor.ClassName == 'Actor' then
+            Native.NotifyDeath(actor, attacker)
+        end
     end
 
     self:SaveVitals(actor, immediate ~= false or nextValue == 0)
@@ -392,6 +427,9 @@ function Combat:ResolveHit(actor, target, hit)
         return
     end
 
+    local package = target:GetAttribute('Package')
+    local friendly = (package == 'Follow' or package == 'Escort') and target:GetAttribute('Target') == Native.Identity(actor)
+
     -- Check awareness on impact, before engaging changes the victim's combat state.
     local unaware = hit.Player and actor and target.ClassName ~= 'Actor' and not target:GetAttribute('InCombat')
         and not self.Detection:IsAware(target, actor, Combat.Distance(actor, target))
@@ -417,6 +455,12 @@ function Combat:ResolveHit(actor, target, hit)
 
         self:Notify(target, 'Miss')
         return
+    end
+
+    target:SetAttribute('Attacked', true)
+
+    if friendly then
+        target:SetAttribute('FriendHit', (target:GetAttribute('FriendHit') or 0) + 1)
     end
 
     if self:Block(actor, target, hit) then
@@ -847,12 +891,19 @@ function Combat:Step(delta, commands)
 end
 
 local combat = Combat.new()
+local respawn = if not Native.IsPrivate then Respawn.new(combat, SimulationService, Native, Vector3) else nil
+
 Crime:Initialize(combat, SimulationService, settings)
 
 -- Restore vitals before admission scripts run and the first client snapshot is sent.
 Native.PlayerAdded:Connect(function(player)
     if player.Actor then
         combat:Initialize(player.Actor)
+
+        -- A disconnect during the death animation can leave a pending respawn on disk.
+        if respawn and player.Actor:GetAttribute('Dead') then
+            respawn:Schedule(player, player.Actor)
+        end
     end
 end)
 
@@ -901,6 +952,10 @@ end
 
 local function Step(delta, commands)
     combat:Step(delta, commands)
+
+    if respawn then
+        respawn:Step(delta)
+    end
 end
 
 local function ChangeStat(actor, action, name, value)

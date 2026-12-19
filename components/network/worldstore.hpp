@@ -8,6 +8,7 @@
 #include <components/sqlite3/db.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace Network
@@ -31,10 +32,17 @@ namespace Network
         bool mPrivate;
         std::vector<std::string> mFiles;
         std::int64_t mCreated = 0;
+        bool mHasCustomName = false;
+    };
+
+    struct ActiveWorldDatabase
+    {
+        WorldId mId;
+        sqlite3& mDatabase;
     };
 
     std::vector<WorldSummary> listWorlds(const std::filesystem::path& userData,
-        const std::vector<std::filesystem::path>& content);
+        const std::vector<std::filesystem::path>& content, std::optional<ActiveWorldDatabase> active = {});
 
     // One writer per world. Commit each permanent change before announcing it to clients.
     class WorldStore

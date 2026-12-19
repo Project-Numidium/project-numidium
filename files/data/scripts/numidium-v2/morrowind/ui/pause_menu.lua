@@ -1,5 +1,6 @@
 local Services = Numidium.Services
 local MenuService = Services.MenuService
+local SaveService = Services.SaveService
 local RunService = Services.RunService
 local NetworkService = Services.NetworkService
 local UIService = Services.UIService
@@ -36,6 +37,10 @@ function PauseMenu:Mount()
     Services.UserInputService.GamepadButtonDown:Connect(function(event) self:OnGamepadButtonDown(event) end)
 
     UIService.NativeCloseBlocked:Connect(function() self:Open(true) end)
+    Services.PlayerControlService.InputStep:Connect(function(state)
+        self.Dying = state.Dead and NetworkService and not NetworkService:GetSessionInfo()
+    end)
+
     RunService.PlayerDeathAnimationFinished:Connect(function() self:OnDeathFinished() end)
     RunService.GameStateChanged:Connect(function()
         local state = RunService:GetGameState()
@@ -52,7 +57,10 @@ function PauseMenu:Mount()
         end
     end)
 
-    RunService.WorldLeft:Connect(function() self:Close() end)
+    RunService.WorldLeft:Connect(function()
+        self.Dying = false
+        self:Close()
+    end)
     RunService.PreRender:Connect(function(dt) self:Update(dt) end)
 end
 
@@ -81,6 +89,10 @@ function PauseMenu:Toggle()
 end
 
 function PauseMenu:Open(overNative)
+    if self.Dying and RunService:GetGameState() == 'Running' then
+        return false
+    end
+
     if self.Root.Visible or RunService:GetGameState() == 'NoGame' or UIService:IsInputCaptured() then
         return false
     end
@@ -114,14 +126,40 @@ function PauseMenu:OnDeathFinished()
     self.DeathPending = true
 end
 
+function PauseMenu:ReloadAfterDeath(slot)
+    -- Restore both halves of the snapshot, including the character's living state.
+    local success, reason = SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id, nil, true)
+
+    if not success then
+        self.Confirmation:Open(LocalizeMenu(reason or 'SaveNotFound'), nil, UIService:GetFocusedWidget())
+    end
+end
+
 function PauseMenu:OfferLastSave()
-    if NetworkService and NetworkService:IsConnected() and not NetworkService:GetSessionInfo() then
-        self:OpenLoad()
+    if not NetworkService or not NetworkService:IsConnected() or NetworkService:GetSessionInfo() then
+        return
+    end
+
+    local world = NetworkService:GetWorldId()
+    local character = NetworkService:GetCharacterId()
+
+    if not world or not character then
+        return
+    end
+
+    -- Snapshots are newest first. The pause menu stays underneath the confirmation on No or Escape.
+    for _, slot in SaveService:GetSnapshots(world, character) do
+        if slot.Id and slot.Description then
+            local question = LocalizeEngine('AskLoadLastSave', {save = slot.Description})
+
+            self.Confirmation:Open(question, function() self:ReloadAfterDeath(slot) end, UIService:GetFocusedWidget())
+            return
+        end
     end
 end
 
 function PauseMenu:Update(dt)
-    if self.AutosaveTime and NetworkService and not self.Root.Visible and not UIService:IsInputCaptured()
+    if self.AutosaveTime and NetworkService and not self.Dying and not self.Root.Visible and not UIService:IsInputCaptured()
         and Services.SaveService:CanSnapshot() then
         self.AutosaveTime += dt
 
@@ -131,7 +169,7 @@ function PauseMenu:Update(dt)
         end
     end
 
-    if self.DeathPending and self:Open() then
+    if self.DeathPending and self:Open(true) then
         self.DeathPending = false
         self:OfferLastSave()
     end

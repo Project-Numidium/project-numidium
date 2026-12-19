@@ -6,6 +6,7 @@ local MorrowindUI = UI.Morrowind
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
+local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local Reader = require('scripts.numidium-v2.morrowind.ui.reader.reader')
 local ClassDialog = require('scripts.numidium-v2.morrowind.ui.class.dialog')
@@ -168,6 +169,30 @@ function Dialogue:Render(page)
 
     self.Page = page
     self.Hours = 1
+
+    local data = page and page.Data
+    self.Messages.Conversation = nil
+
+    if self.Conversation and (not page or page.Target ~= self.Conversation.Target) then
+        self.Conversation:Destroy()
+        self.Conversation = nil
+    end
+
+    if data and data.Dialogue then
+        self.Modal.Close()
+
+        if not self.Conversation then
+            self.Conversation = Conversation.new(page.Target, function(index) self:Choose(index) end)
+        end
+
+        self.Messages.Conversation = self.Conversation
+        self.Conversation:Show(page)
+        return
+    end
+
+    if self.Conversation then
+        self.Conversation:Hide()
+    end
 
     if not page then
         self.Modal.Close()

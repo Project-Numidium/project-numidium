@@ -12,7 +12,6 @@
 #include <components/interpreter/program.hpp>
 #include <components/luav2/worldbindings.hpp>
 
-namespace ESM { struct DialogueCondition; }
 
 namespace MWScriptServer
 {
@@ -45,8 +44,6 @@ namespace MWScriptServer
         ~Runtime() override;
 
         void globalsFor(const ObjectPtr& player, bool world);
-        bool matches(const ObjectPtr& player, const ObjectPtr& owner, const ESM::DialogueCondition& condition,
-            std::optional<int> random100 = {});
         std::string formatDialogue(const ObjectPtr& player, const ObjectPtr& owner, const std::string& text);
         bool result(const ObjectPtr& player, const ObjectPtr& owner, const std::string& source);
         void pickedUp(const ObjectPtr& player, const ObjectPtr& owner);

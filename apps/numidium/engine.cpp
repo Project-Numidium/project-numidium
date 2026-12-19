@@ -557,7 +557,7 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
             if (mStateManager->getState() == MWBase::StateManager::State_Running)
             {
                 MWWorld::Ptr player = mWorld->getPlayerPtr();
-                if (!paused && player.getClass().getCreatureStats(player).isDead())
+                if (!paused && !mStateManager->inNetworkWorld() && player.getClass().getCreatureStats(player).isDead())
                     mStateManager->endGame();
             }
         }

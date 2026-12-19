@@ -1,4 +1,4 @@
-local service, registerCharacter, registerWorld, registerQueries, registerCrime, simulation, clock, crime, registerDialogue, Vector3, inventory = ...
+local service, registerCharacter, registerWorld, registerQueries, registerCrime, simulation, clock, crime, registerDialogue, Vector3, inventory, dialogueBridge = ...
 
 service:SetGlobalScope('CharGenState', 'Character')
 service:SetGlobalScope('PCRace', 'Character')
@@ -40,4 +40,4 @@ registerCharacter(service)
 registerWorld(service, simulation, clock, Vector3)
 registerQueries(service)
 registerCrime(service, crime)
-registerDialogue(service)
+registerDialogue(service, dialogueBridge)

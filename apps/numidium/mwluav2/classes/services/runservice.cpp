@@ -11,6 +11,17 @@ namespace LuaV2
 
     namespace
     {
+        int finishPlayerDeath(lua_State*)
+        {
+            auto& state = *MWBase::Environment::get().getStateManager();
+            if (state.getState() == MWBase::StateManager::State_Running)
+            {
+                state.endGame();
+                state.playerDeathAnimationFinished();
+            }
+            return 0;
+        }
+
         int getGameState(lua_State* lua)
         {
             const auto state = MWBase::Environment::get().getStateManager()->getState();
@@ -46,7 +57,7 @@ namespace LuaV2
     }
 
     void registerRunService(lua_State* lua, int numidium, RuntimeSignal& stopping,
-        const std::shared_ptr<UiRuntime::Screen>& screen)
+        const std::shared_ptr<UiRuntime::Screen>& screen, bool multiplayer)
     {
         lua_newtable(lua);
         lua_pushliteral(lua, "Client");
@@ -68,6 +79,8 @@ namespace LuaV2
             addSignal("WorldEntered", context.mWorldEntered);
             addSignal("WorldLeft", context.mWorldLeft);
         }
+        else if (!multiplayer)
+            setFunction<finishPlayerDeath>(lua, "FinishPlayerDeath");
         stopping.push(lua);
         lua_setfield(lua, -2, "Stopping");
         lua_getfield(lua, numidium, "Events");

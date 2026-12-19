@@ -22,6 +22,10 @@ function Camera.new()
 end
 
 function Camera:OnLookInput(input)
+    if self.DeathView then
+        return
+    end
+
     local scale = self.Settings.CameraSensitivity / 256
     local horizontal = if self.Settings.InvertXAxis then -scale else scale
     local vertical = if self.Settings.InvertYAxis then -scale else scale
@@ -43,6 +47,7 @@ end
 
 function Camera:Reset(state)
     self.Session = state.Session
+    self.DeathView = false
     self.IdleTime = 0
     self.HoldTime = 0
     self.Speed = 0
@@ -373,11 +378,37 @@ function Camera:LockFirstPerson()
     end
 end
 
+function Camera:ShowDeath(state)
+    self.DeathView = true
+    self.HoldTime = 0
+    self.IdleTime = 0
+    self.OrbitReturn = nil
+    self.FreeMovement = false
+    self.Standing = false
+    self.FaceView = false
+
+    if view.Mode ~= Mode.ThirdPerson or view.QueuedMode then
+        view:SetMode(Mode.ThirdPerson, true)
+    end
+
+    self:UpdateBobbing(state)
+    self:UpdateDistance(state)
+    view:ShowCrosshair(false)
+end
+
 function Camera:OnInputStep(state)
     self.CharacterTurn = nil
 
     if state.Session ~= self.Session then
         self:Reset(state)
+    end
+
+    if state.Dead then
+        self:ShowDeath(state)
+        return
+    elseif self.DeathView then
+        self.DeathView = false
+        view:SetMode(view.PrimaryMode, true)
     end
 
     if view.Mode == Mode.Static then

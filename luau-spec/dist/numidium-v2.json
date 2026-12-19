@@ -7828,6 +7828,18 @@
             "kind": "Primitive",
             "name": "number"
           }
+        },
+        {
+          "name": "IsQuasiExterior",
+          "source": {
+            "file": "src/classes/CellRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
         }
       ],
       "methods": [],
@@ -8535,7 +8547,7 @@
           }
         },
         {
-          "name": "InventoryEnabled",
+          "name": "Dead",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 12
@@ -8547,7 +8559,7 @@
           }
         },
         {
-          "name": "ViewEnabled",
+          "name": "InventoryEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 13
@@ -8558,7 +8570,7 @@
           }
         },
         {
-          "name": "VanityEnabled",
+          "name": "ViewEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 14
@@ -8569,7 +8581,7 @@
           }
         },
         {
-          "name": "Idle",
+          "name": "VanityEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 15
@@ -8580,7 +8592,7 @@
           }
         },
         {
-          "name": "InStance",
+          "name": "Idle",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 16
@@ -8591,7 +8603,7 @@
           }
         },
         {
-          "name": "CameraEnabled",
+          "name": "InStance",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 17
@@ -8602,7 +8614,7 @@
           }
         },
         {
-          "name": "Private",
+          "name": "CameraEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 18
@@ -8613,21 +8625,18 @@
           }
         },
         {
-          "name": "UiEnabled",
+          "name": "Private",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 19
           },
           "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Primitive",
-              "name": "boolean"
-            }
+            "kind": "Primitive",
+            "name": "boolean"
           }
         },
         {
-          "name": "MagicEnabled",
+          "name": "UiEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 20
@@ -8641,21 +8650,10 @@
           }
         },
         {
-          "name": "FightingEnabled",
+          "name": "MagicEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 21
-          },
-          "type": {
-            "kind": "Primitive",
-            "name": "boolean"
-          }
-        },
-        {
-          "name": "JournalEnabled",
-          "source": {
-            "file": "src/classes/ControlState.d.luau",
-            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -8666,7 +8664,18 @@
           }
         },
         {
-          "name": "CharacterReady",
+          "name": "FightingEnabled",
+          "source": {
+            "file": "src/classes/ControlState.d.luau",
+            "line": 22
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "JournalEnabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 23
@@ -8680,7 +8689,7 @@
           }
         },
         {
-          "name": "Werewolf",
+          "name": "CharacterReady",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 24
@@ -8694,10 +8703,24 @@
           }
         },
         {
-          "name": "Stance",
+          "name": "Werewolf",
           "source": {
             "file": "src/classes/ControlState.d.luau",
             "line": 25
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "Stance",
+          "source": {
+            "file": "src/classes/ControlState.d.luau",
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -8724,7 +8747,7 @@
           "name": "Window",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -8763,7 +8786,7 @@
           "name": "Enabled",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 27
+            "line": 28
           },
           "type": {
             "kind": "Primitive",
@@ -8774,7 +8797,7 @@
           "name": "Sneaking",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 28
+            "line": 29
           },
           "type": {
             "kind": "Primitive",
@@ -8785,7 +8808,7 @@
           "name": "AlwaysRun",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Primitive",
@@ -8796,7 +8819,7 @@
           "name": "ToggleSneak",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 30
+            "line": 31
           },
           "type": {
             "kind": "Primitive",
@@ -8807,7 +8830,7 @@
           "name": "SmoothControllerMovement",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 31
+            "line": 32
           },
           "type": {
             "kind": "Primitive",
@@ -8818,7 +8841,7 @@
           "name": "Grounded",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 32
+            "line": 33
           },
           "type": {
             "kind": "Primitive",
@@ -8829,7 +8852,7 @@
           "name": "Swimming",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 33
+            "line": 34
           },
           "type": {
             "kind": "Primitive",
@@ -8840,7 +8863,7 @@
           "name": "WalkSpeed",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 34
+            "line": 35
           },
           "type": {
             "kind": "Primitive",
@@ -8851,7 +8874,7 @@
           "name": "RunSpeed",
           "source": {
             "file": "src/classes/ControlState.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Primitive",
@@ -9053,6 +9076,65 @@
       }
     },
     {
+      "name": "DialogueCondition",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Function",
+          "source": {
+            "file": "src/classes/DialogueCondition.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Variable",
+          "source": {
+            "file": "src/classes/DialogueCondition.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Comparison",
+          "source": {
+            "file": "src/classes/DialogueCondition.d.luau",
+            "line": 5
+          },
+          "description": "0 through 5 correspond to ==, ~=, >, >=, < and <=.",
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Value",
+          "source": {
+            "file": "src/classes/DialogueCondition.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/DialogueCondition.d.luau",
+        "line": 1
+      }
+    },
+    {
       "name": "DialogueInfoRecord",
       "kind": "Class",
       "extends": "Record",
@@ -9103,6 +9185,177 @@
           "type": {
             "kind": "Primitive",
             "name": "string"
+          }
+        },
+        {
+          "name": "PreviousId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "NextId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "ClassId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FactionId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "FactionLess",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "PlayerFactionId",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Cell",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Disposition",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Rank",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Gender",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "PlayerRank",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ResultScript",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Conditions",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "DialogueCondition"
+            }
           }
         }
       ],
@@ -9960,6 +10213,21 @@
             "kind": "Primitive",
             "name": "number"
           }
+        },
+        {
+          "name": "RankRequirements",
+          "source": {
+            "file": "src/classes/FactionRecord.d.luau",
+            "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Reference",
+              "name": "RecordRankRequirement"
+            }
+          }
         }
       ],
       "methods": [],
@@ -10790,6 +11058,52 @@
             "element": {
               "kind": "Primitive",
               "name": "string"
+            }
+          }
+        },
+        {
+          "name": "CanClose",
+          "source": {
+            "file": "src/classes/InteractionPage.d.luau",
+            "line": 8
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Data",
+          "source": {
+            "file": "src/classes/InteractionPage.d.luau",
+            "line": 10
+          },
+          "description": "Private metadata supplied by the SERVER handler for this page.",
+          "type": {
+            "kind": "Table",
+            "fields": [],
+            "indexer": {
+              "key": {
+                "kind": "Primitive",
+                "name": "string"
+              },
+              "value": {
+                "kind": "Union",
+                "types": [
+                  {
+                    "kind": "Primitive",
+                    "name": "boolean"
+                  },
+                  {
+                    "kind": "Primitive",
+                    "name": "number"
+                  },
+                  {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                ]
+              }
             }
           }
         }
@@ -14705,6 +15019,18 @@
             "kind": "Primitive",
             "name": "boolean"
           }
+        },
+        {
+          "name": "Reputation",
+          "source": {
+            "file": "src/classes/NPCRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
         }
       ],
       "methods": [],
@@ -16064,6 +16390,75 @@
       "events": [],
       "source": {
         "file": "src/classes/RecordRaceAttribute.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "RecordRankRequirement",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Attribute1",
+          "source": {
+            "file": "src/classes/RecordRankRequirement.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Attribute2",
+          "source": {
+            "file": "src/classes/RecordRankRequirement.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "PrimarySkill",
+          "source": {
+            "file": "src/classes/RecordRankRequirement.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FavouredSkill",
+          "source": {
+            "file": "src/classes/RecordRankRequirement.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Reputation",
+          "source": {
+            "file": "src/classes/RecordRankRequirement.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/RecordRankRequirement.d.luau",
         "line": 1
       }
     },
@@ -18348,6 +18743,17 @@
           }
         },
         {
+          "name": "CellId",
+          "source": {
+            "file": "src/classes/WorldCharacter.d.luau",
+            "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
           "name": "CellName",
           "source": {
             "file": "src/classes/WorldCharacter.d.luau",
@@ -18497,6 +18903,13 @@
                 "type": {
                   "kind": "Primitive",
                   "name": "number"
+                }
+              },
+              {
+                "name": "CellId",
+                "type": {
+                  "kind": "Primitive",
+                  "name": "string"
                 }
               },
               {
@@ -19624,13 +20037,37 @@
       "kind": "Service",
       "exported": true,
       "properties": [],
-      "methods": [],
+      "methods": [
+        {
+          "name": "GetCellName",
+          "source": {
+            "file": "src/classes/services/ContentService.d.luau",
+            "line": 5
+          },
+          "description": "CLIENT after ContentLoaded. Resolve a cell ID or a Cell.Id without loading the cell.",
+          "parameters": [
+            {
+              "name": "cellId",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          ]
+        }
+      ],
       "functions": [
         {
           "name": "GetFiles",
           "source": {
             "file": "src/classes/services/ContentService.d.luau",
-            "line": 1
+            "line": 2
           },
           "parameters": [],
           "returns": [
@@ -19647,7 +20084,7 @@
           "name": "HasFile",
           "source": {
             "file": "src/classes/services/ContentService.d.luau",
-            "line": 1
+            "line": 3
           },
           "parameters": [
             {
@@ -20525,6 +20962,36 @@
                           "element": {
                             "kind": "Primitive",
                             "name": "string"
+                          }
+                        }
+                      },
+                      {
+                        "kind": "Optional",
+                        "value": {
+                          "kind": "Table",
+                          "fields": [],
+                          "indexer": {
+                            "key": {
+                              "kind": "Primitive",
+                              "name": "string"
+                            },
+                            "value": {
+                              "kind": "Union",
+                              "types": [
+                                {
+                                  "kind": "Primitive",
+                                  "name": "boolean"
+                                },
+                                {
+                                  "kind": "Primitive",
+                                  "name": "number"
+                                },
+                                {
+                                  "kind": "Primitive",
+                                  "name": "string"
+                                }
+                              ]
+                            }
                           }
                         }
                       }
@@ -23866,6 +24333,38 @@
               "name": "Player"
             }
           }
+        },
+        {
+          "name": "CharacterDied",
+          "source": {
+            "file": "src/classes/services/PlayerService.d.luau",
+            "line": 6
+          },
+          "description": "SERVER. Fires once on death with the player, their actor and the responsible actor, if known.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Reference",
+                  "name": "Player"
+                },
+                {
+                  "kind": "Reference",
+                  "name": "Actor"
+                },
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Reference",
+                    "name": "Actor"
+                  }
+                }
+              ]
+            }
+          }
         }
       ],
       "methods": [
@@ -23893,7 +24392,7 @@
           "name": "PlayerAdded",
           "source": {
             "file": "src/classes/services/PlayerService.d.luau",
-            "line": 5
+            "line": 7
           },
           "type": {
             "kind": "Reference",
@@ -23910,7 +24409,7 @@
           "name": "PlayerRemoved",
           "source": {
             "file": "src/classes/services/PlayerService.d.luau",
-            "line": 6
+            "line": 8
           },
           "type": {
             "kind": "Reference",
@@ -24705,12 +25204,36 @@
           }
         },
         {
-          "name": "PlayerDeathAnimationFinished",
+          "name": "FinishPlayerDeath",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
             "line": 10
           },
-          "description": "Fires after the local player's native death animation finishes.",
+          "description": "Private world CLIENT only. End play and notify the application after the death animation.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "RunService"
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "PlayerDeathAnimationFinished",
+          "source": {
+            "file": "src/classes/services/RunService.d.luau",
+            "line": 12
+          },
+          "description": "Application CLIENT. Fires after the local player's death animation finishes.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -24724,7 +25247,7 @@
           "name": "EngineReady",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 12
+            "line": 14
           },
           "description": "Application CLIENT only. Menus, rendering, camera and session services are ready.",
           "type": {
@@ -24740,7 +25263,7 @@
           "name": "WorldEntered",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 14
+            "line": 16
           },
           "description": "Application CLIENT only. Fires after the player's world UI starts.",
           "type": {
@@ -24756,7 +25279,7 @@
           "name": "WorldLeft",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 16
+            "line": 18
           },
           "description": "Application CLIENT only. Fires after the player's world UI stops.",
           "type": {
@@ -24772,7 +25295,7 @@
           "name": "PreRender",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 20
+            "line": 22
           },
           "description": "CLIENT only. Receives frame duration in seconds. Absent on SERVER.",
           "type": {
@@ -24793,7 +25316,7 @@
           "name": "Heartbeat",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 23
+            "line": 25
           },
           "description": "SERVER only. Receives the simulation step in seconds after the tick commits.\nPrivate worlds skip this event while the simulation is paused.",
           "type": {
@@ -24818,7 +25341,7 @@
           "name": "Stopping",
           "source": {
             "file": "src/classes/services/RunService.d.luau",
-            "line": 18
+            "line": 20
           },
           "description": "Fires once when this script scope ends, including on session disconnect.",
           "type": {
@@ -26050,10 +26573,94 @@
           ]
         },
         {
+          "name": "GetMarkerPlacement",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 9
+          },
+          "description": "SERVER. The placed marker's position and yaw in radians, even in an inactive cell.",
+          "parameters": [
+            {
+              "name": "cell",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "recordId",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "TeleportPlayer",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 11
+          },
+          "description": "SERVER. Load the destination and move a player to a valid standing position near the requested point.",
+          "parameters": [
+            {
+              "name": "player",
+              "type": {
+                "kind": "Reference",
+                "name": "Player"
+              }
+            },
+            {
+              "name": "cell",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "position",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "name": "yaw",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
           "name": "GetActiveObjects",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 8
+            "line": 12
           },
           "parameters": [],
           "returns": [
@@ -26070,7 +26677,7 @@
           "name": "Spawn",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 10
+            "line": 14
           },
           "description": "Ground actors settle on spawn by default. Pass false to keep an airborne starting position.",
           "parameters": [
@@ -26117,7 +26724,7 @@
           "name": "Destroy",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 11
+            "line": 15
           },
           "parameters": [
             {
@@ -26134,7 +26741,7 @@
           "name": "SetPackage",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 12
+            "line": 16
           },
           "parameters": [
             {
@@ -26188,7 +26795,7 @@
           "name": "TurnTowards",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 14
+            "line": 18
           },
           "description": "Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.",
           "parameters": [
@@ -26235,7 +26842,7 @@
           "name": "LookAt",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 15
+            "line": 19
           },
           "parameters": [
             {
@@ -26262,7 +26869,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 16
+            "line": 20
           },
           "parameters": [
             {
@@ -26286,7 +26893,7 @@
           "name": "PlaySound3D",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 18
+            "line": 22
           },
           "description": "Play a one-shot sound at the source for clients receiving that object.",
           "parameters": [
@@ -26331,7 +26938,7 @@
           "name": "PlayAnimation",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 19
+            "line": 23
           },
           "parameters": [
             {
@@ -26390,7 +26997,7 @@
           "name": "AnimationMarker",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 20
+            "line": 24
           },
           "type": {
             "kind": "Reference",

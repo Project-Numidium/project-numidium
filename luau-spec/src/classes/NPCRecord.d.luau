@@ -5,4 +5,5 @@ declare extern type NPCRecord extends ActorRecord with
     read HeadId: string
     read HairId: string
     read IsFemale: boolean
+    read Reputation: number
 end

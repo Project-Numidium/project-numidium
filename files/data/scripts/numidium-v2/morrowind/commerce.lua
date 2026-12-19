@@ -1,4 +1,4 @@
-local Operations, Crafting, Crime = ...
+local Operations, Crafting, Crime, CellNames, Records = ...
 local categories = {
     Weapon = 0x001,
     Armor = 0x002,
@@ -32,16 +32,40 @@ local function IsAvailable(item)
         and not item:GetAttribute('Bound') and not item:GetAttribute('Cursed')
 end
 
+function Commerce:RefreshDisposition()
+    local actor, merchant = self.Actor, self.Merchant
+    local value = actor.Inventory:GetAttribute('Disposition:' .. merchant.Id) or merchant.Morrowind.BaseDisposition
+    if merchant.Record then
+        local pending = 'Disposition:mod:' .. string.lower(merchant.Record.RecordId)
+        local modifier = actor.Inventory:GetAttribute(pending)
+
+        if modifier then
+            value = math.clamp(value + modifier, 0, 100)
+            actor.Inventory:SetAttribute('Disposition:' .. merchant.Id, value)
+            actor.Inventory:SetAttribute(pending, nil)
+        end
+    end
+
+    local race = actor:GetAttribute('Race') or (actor.Morrowind and actor.Morrowind.RaceId)
+
+    if race and race ~= '' and string.lower(race) == string.lower(merchant.Morrowind.RaceId or '') then
+        value += Operations.Setting('fdispracemod') or 0
+    end
+
+    local personality = Operations.Stat(actor, 'Personality')
+    value += (Operations.Setting('fdisppersonalitymult') or 0) * (personality - (Operations.Setting('fdisppersonalitybase') or 0))
+    value -= (Operations.Setting('fdispcrimemod') or 0) * (actor:GetAttribute('Bounty') or 0)
+
+    self.Disposition = math.clamp(math.floor(value + Crime:GetDisposition(actor, merchant)), 0, 100)
+end
+
 function Commerce.new(actor, merchant)
     local self = setmetatable({}, Commerce)
     self.Actor = actor
     self.Merchant = merchant
     self.Flags = merchant.Morrowind.ServiceFlags
     self.Services = {}
-    self.Disposition = actor.Inventory:GetAttribute('Disposition:' .. merchant.Id)
-        or math.clamp(merchant.Morrowind.BaseDisposition, 0, 100)
-
-    self.Disposition = math.clamp(self.Disposition + Crime:GetDisposition(actor, merchant), 0, 100)
+    self:RefreshDisposition()
 
     if bit32.band(self.Flags, 0x27ff) ~= 0 then
         table.insert(self.Services, 'Buy')
@@ -123,7 +147,10 @@ function Commerce:Persuade(action, price)
     end
 
     self.Disposition = disposition
-    return string.format('%s - %d/100', if margin >= 0 then 'Success' else 'Failed', disposition)
+    local topic = if price > 0 then 'Bribe' else action
+    local result = if margin >= 0 then 'Success' else 'Fail'
+
+    return string.format('%s - %d/100', result, disposition), topic .. ' ' .. result
 end
 
 function Commerce:Quote(value, action)
@@ -229,7 +256,13 @@ function Commerce:ListOffers(action)
         local multiplier = if action == 'Travel' then Operations.Setting('fmagesguildtravel') or 10
             else Operations.Setting('fspellvaluemult') or 1
 
+        local wilderness = Operations.Setting('sdefaultcellname') or 'Wilderness'
+
         for _, offer in Operations.Services(self.Actor, self.Merchant, action) do
+            if action == 'Travel' then
+                offer.Name = CellNames.GetDisplayName(offer.Id, Records, wilderness)
+            end
+
             offer.Price = self:Quote(math.max(1, math.floor(offer.Cost * multiplier)), action)
             offer.Revision = self.Actor.Inventory.Revision
 

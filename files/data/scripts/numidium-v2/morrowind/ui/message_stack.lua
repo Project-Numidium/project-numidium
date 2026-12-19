@@ -8,6 +8,7 @@ local maxMessages = 3
 local messageWidth = 320
 local messageTime = Numidium.Morrowind.Records.GameSettings:Get('fMessageTimePerChar')
 local secondsPerCharacter = if messageTime and type(messageTime.Value) == 'number' then messageTime.Value else 0.1
+local journalEntry = Services.L10NService:GetGameString('sJournalEntry', 'Your journal has been updated.')
 local overencumbered = Services.L10NService:GetGameString('sNotifyMessage59', '')
 local sharedStack
 
@@ -122,6 +123,12 @@ function MessageStack:RefreshRows()
 end
 
 function MessageStack:Show(text)
+    -- Journal updates from scripts outside the current response also belong in the transcript.
+    if text == journalEntry and self.Conversation then
+        self.Conversation:AppendJournal()
+        return
+    end
+
     if text == '' or self.Limit <= 0 then
         return
     end

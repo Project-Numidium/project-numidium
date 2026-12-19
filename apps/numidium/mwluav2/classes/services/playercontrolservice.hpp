@@ -63,6 +63,7 @@ namespace LuaV2
         float mPitch = 0;
         float mVanityDelay = 0;
         float mZoomDelta = 0;
+        bool mDead = false;
         bool mInventoryEnabled = false;
         bool mViewEnabled = false;
         bool mVanityEnabled = false;

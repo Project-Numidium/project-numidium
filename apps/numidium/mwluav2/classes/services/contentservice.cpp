@@ -7,6 +7,11 @@
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/world.hpp"
+#include "../../../mwworld/cell.hpp"
+#include "../../../mwworld/esmstore.hpp"
+
+#include <components/esm3/loadcell.hpp>
+#include <components/esm3/loadgmst.hpp>
 
 namespace LuaV2
 {
@@ -16,6 +21,7 @@ namespace LuaV2
     {
         int hasFile(lua_State* state);
         int getFiles(lua_State* state);
+        int getCellName(lua_State* state);
     }
 
     void registerContentService(lua_State* lua)
@@ -23,12 +29,52 @@ namespace LuaV2
         lua_newtable(lua);
         setFunction<hasFile>(lua, "HasFile");
         setFunction<getFiles>(lua, "GetFiles");
+        setFunction<getCellName>(lua, "GetCellName");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "ContentService");
     }
 
+    // The title screen has content records but no active world. Never instantiate a cell to label a save.
+    std::string cellDisplayName(std::string_view id)
+    {
+        if (id.starts_with("cell:"))
+            id.remove_prefix(5);
+        if (id.empty())
+            return {};
+
+        const auto& world = *MWBase::Environment::get().getWorld();
+        const auto& store = world.getStore();
+        const auto& cells = store.get<ESM::Cell>();
+        const ESM::Cell* cell = nullptr;
+        if (id.starts_with("Esm3ExteriorCell:"))
+        {
+            try
+            {
+                cell = cells.search(ESM::RefId::deserializeText(id));
+            }
+            catch (const std::runtime_error&)
+            {
+                // An invalid location in one save must not break the whole list.
+            }
+            if (!cell)
+            {
+                const auto* fallback = store.get<ESM::GameSetting>().search("sDefaultCellname");
+                return fallback ? fallback->mValue.getString() : std::string{};
+            }
+        }
+        else
+            cell = cells.search(id);
+        return cell ? std::string(world.getCellName(MWWorld::Cell(*cell))) : std::string(id);
+    }
+
     namespace
     {
+        int getCellName(lua_State* state)
+        {
+            pushString(state, cellDisplayName(checkString(state, 2)));
+            return 1;
+        }
+
         int getFiles(lua_State* state)
         {
             lua_newtable(state);

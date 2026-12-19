@@ -81,6 +81,8 @@ namespace EsmLoader
             else
             {
                 auto& stats = catalog.mCombatStats[key];
+                stats["Hello"] = double(record.mAiData.mHello);
+                stats["Flee"] = double(record.mAiData.mFlee);
                 stats["Fight"] = double(record.mAiData.mFight);
                 stats["Alarm"] = double(record.mAiData.mAlarm);
                 auto& merchant = catalog.mActors[key];

@@ -45,6 +45,10 @@ namespace LuaV2
         int follow(lua_State* lua);
         int identity(lua_State* lua);
         int playerForActor(lua_State* lua);
+        int characterDied(lua_State* lua);
+        int readGlobal(lua_State* lua);
+        int markerPlacement(lua_State* lua);
+        int teleportPlayer(lua_State* lua);
         int mark(lua_State* lua);
         int leveled(lua_State* lua);
     }
@@ -115,6 +119,10 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
             lua_pushlightuserdata(lua, &view);
+            setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<teleportPlayer>(lua, "TeleportPlayer", 1);
+            lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<turnTowards>(lua, "TurnTowards", 1);
@@ -140,6 +148,14 @@ namespace LuaV2
             setFunction<identity>(lua, "Identity", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<playerForActor>(lua, "PlayerForActor", 1);
+            lua_pushboolean(lua, privateWorld);
+            lua_setfield(lua, -2, "IsPrivate");
+            view.mCharacterDied.push(lua);
+            lua_setfield(lua, -2, "CharacterDied");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<characterDied>(lua, "NotifyDeath", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<readGlobal>(lua, "ReadGlobal", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<mark>(lua, "Mark", 1);
             lua_pushlightuserdata(lua, &view);
@@ -239,6 +255,60 @@ namespace LuaV2
             auto& view = bindings(lua);
             const auto actor = checkObject(lua, 1, view);
             view.push(lua, view.world().mReplication.player(actor->mState));
+            return 1;
+        }
+
+        int characterDied(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            const auto player = view.world().mReplication.player(actor->mState);
+            if (!player)
+                return 0;
+
+            const auto killer = lua_isnoneornil(lua, 2) ? ObjectPtr{} : checkObject(lua, 2, view);
+            view.mCharacterDied.emitArguments([&](lua_State* state) {
+                view.push(state, player);
+                view.push(state, actor);
+                view.push(state, killer);
+                return 3;
+            });
+            return 0;
+        }
+
+        int readGlobal(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto player = checkObject(lua, 1, view);
+            if (!view.world().mReadGlobal)
+                return 0;
+            lua_pushnumber(lua, view.world().mReadGlobal(player, std::string(checkString(lua, 2))));
+            return 1;
+        }
+
+        int markerPlacement(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            if (!world.mMarkerPlacement)
+                return 0;
+            const auto marker = world.mMarkerPlacement(checkString(lua, 2), checkString(lua, 3));
+            if (!marker)
+                return 0;
+            Math::push(lua, Math::vector3(marker->mPosition));
+            lua_pushnumber(lua, marker->mYaw);
+            return 2;
+        }
+
+        int teleportPlayer(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto player = checkObject(lua, 2, view);
+            const auto actor = world.find(player->mState.mActor);
+            const Destination destination{ std::string(checkString(lua, 3)), Math::readPoint(lua, 4, 1000000),
+                static_cast<float>(luaL_checknumber(lua, 5)), true };
+            lua_pushboolean(lua, player->mState.mKind == Kind::Player && actor && world.mTravel
+                && world.mTravel(actor, destination));
             return 1;
         }
 

@@ -48,19 +48,8 @@ return function(service)
         context:Prompt('Voice', subtitle, file)
     end)
 
-    service:RegisterCommand('AddTopic', function(context, topic)
-        context:AddTopic(topic)
-    end)
-
     service:RegisterCommand('EnableRest', function(context)
         context:SetProfile('RestEnabled', true)
-    end)
-
-    service:RegisterCommand('Journal', function(context, id, index)
-        if index > context:GetJournal(id) then
-            context:SetJournal(id, index)
-            context:Prompt('Message', '#{sJournalEntry}')
-        end
     end)
 
     service:RegisterCommand('SetJournalIndex', function(context, id, index)
