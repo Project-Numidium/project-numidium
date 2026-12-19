@@ -39,8 +39,17 @@ namespace Network
         std::optional<WorldId> worldId() const;
         // Process admission without running gameplay or dispatching pending UI actions.
         void pollBeforeEntry();
-        // Private play can suspend simulation while still processing UI requests.
-        void poll(bool pauseRequested = false);
+        void poll();
+
+        struct LocalPose
+        {
+            ActorState mActor;
+            Physics::Point mPosition;
+            float mSpeed = 0;
+        };
+
+        // Private worlds are driven by the rendered frame. Only the local player's pose bypasses replication.
+        LocalPose advanceLocal(double seconds, std::optional<LuaV2::Movement> input, std::uint32_t travel, bool paused);
         void checkpoint();
         WorldStore& store();
         CharacterSave characterSave(ActorId actor);

@@ -8377,11 +8377,8 @@
             "line": 21
           },
           "type": {
-            "kind": "Optional",
-            "value": {
-              "kind": "Primitive",
-              "name": "boolean"
-            }
+            "kind": "Primitive",
+            "name": "boolean"
           }
         },
         {

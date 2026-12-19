@@ -6,6 +6,7 @@ local camera = require('camera').new()
 local state = {
     Session = 1,
     Enabled = true,
+    FightingEnabled = true,
     Grounded = true,
     Swimming = false,
     Sneaking = false,
@@ -103,6 +104,34 @@ state.CameraSettings = {
     MaxDistance = 800, Move360TurnSpeed = 5, Height = 3, Roll = 0.2, Step = 90,
     ShoulderOffsetX = 30, ShoulderOffsetY = -10, ZoomOutWhenMoveCoef = 20,
 }
+
+-- Ready Weapon requires both inventory access and permission to fight.
+local function ToggleWeapon()
+    actions.Pressed.ToggleWeapon = true
+    Step()
+    return services.PlayerControlService.Actions.Stance
+end
+
+state.InventoryEnabled = false
+assert(ToggleWeapon() == nil)
+state.Stance = 'Weapon'
+actions.Held.Use = true
+assert(ToggleWeapon() == 'Nothing')
+assert(not services.PlayerControlService.Actions.Use)
+actions.Held.Use = false
+state.Stance = 'Nothing'
+state.InventoryEnabled = true
+state.FightingEnabled = false
+assert(ToggleWeapon() == nil)
+state.FightingEnabled = true
+assert(ToggleWeapon() == 'Weapon')
+state.Stance = 'Weapon'
+assert(ToggleWeapon() == 'Nothing')
+state.FightingEnabled = false
+Step()
+assert(services.PlayerControlService.Actions.Stance == 'Nothing')
+state.FightingEnabled = true
+state.Stance = 'Nothing'
 
 -- Character creation locks every route into third person, even when movement is enabled.
 state.InventoryEnabled = false

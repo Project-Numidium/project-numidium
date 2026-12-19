@@ -16,7 +16,9 @@
 #include "worldprotocol.hpp"
 #include <components/luav2/inventory.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <chrono>
 #include <deque>
 #include <optional>
@@ -607,11 +609,7 @@ namespace Network
             if (mWorld)
             {
                 if (!paused)
-                {
-                    mWorld->stepKinematics(seconds);
-                    tickPlayers(seconds);
                     processActivations(replies);
-                }
                 mWorld->inventory().checkAccess();
                 std::vector<std::pair<HSteamNetConnection, LuaV2::InventoryResult>> results;
                 for (auto& [connection, peer] : mPeers)
@@ -641,6 +639,13 @@ namespace Network
                     mRuntime->dispatchWorldEvents();
                 else
                     mRuntime->step(seconds);
+                // Coalesce ordinary world deltas. Ordered action replies must follow their state changes.
+                if (!paused)
+                    mSnapshotStep = (mSnapshotStep + 1) % stepsPerSnapshot;
+                if (!paused && mSnapshotStep && replies.empty() && results.empty()
+                    && mWorld->graph()->mOutgoingTransactions.empty())
+                    return;
+
                 // Deliver to observers in the source cell before a portal replaces their snapshot.
                 publishActivations();
                 auto transactions = std::exchange(mWorld->graph()->mOutgoingTransactions, {});
@@ -999,6 +1004,9 @@ namespace Network
         HSteamNetPollGroup mPollGroup = k_HSteamNetPollGroup_Invalid;
         std::uint16_t mPort = 0;
         Clock::time_point mNextTick = Clock::now();
+        int mSnapshotStep = 0;
+        double mLocalElapsed = 0;
+        double mPausedElapsed = 0;
         std::unordered_map<HSteamNetConnection, Peer> mPeers;
         std::vector<std::pair<HSteamNetConnection, ActivationRequest>> mActivations;
         static inline std::unordered_map<HSteamListenSocket, Impl*> sListeners;
@@ -1079,26 +1087,82 @@ namespace Network
         mImpl->mNextTick = Clock::now() + movementInterval;
     }
 
-    void Server::poll(bool pauseRequested)
+    void Server::poll()
     {
         mImpl->poll();
         const auto now = Clock::now();
-        if (pauseRequested && mImpl->mListen == k_HSteamListenSocket_Invalid)
-        {
-            if (now >= mImpl->mNextTick)
-            {
-                mImpl->tick(0, true);
-                mImpl->mNextTick = now + movementInterval;
-            }
-            return;
-        }
-        // Keep the cadence independent of the host's rendering and polling rate.
         for (int tick = 0; now >= mImpl->mNextTick && tick < maxCatchUpTicks; ++tick)
         {
-            mImpl->tick(movementSeconds, false);
+            if (mImpl->mWorld)
+            {
+                mImpl->mWorld->stepKinematics(movementSeconds);
+                mImpl->tickPlayers(movementSeconds);
+                mImpl->tick(movementSeconds, false);
+            }
             mImpl->mNextTick += movementInterval;
         }
         if (mImpl->mNextTick <= now)
             mImpl->mNextTick = now + movementInterval;
+    }
+
+    Server::LocalPose Server::advanceLocal(
+        double seconds, std::optional<LuaV2::Movement> input, std::uint32_t travel, bool paused)
+    {
+        auto& server = *mImpl;
+        if (server.mListen != k_HSteamListenSocket_Invalid || !server.mWorld)
+            throw std::logic_error("Direct movement requires a private world");
+        server.poll();
+        if (server.mPeers.size() != 1 || !server.mPeers.begin()->second.mActor)
+            throw std::runtime_error("Missing private player");
+
+        const auto id = *server.mPeers.begin()->second.mActor;
+        auto& world = *server.mWorld;
+        const auto actor = world.graph()->find("actor:" + std::to_string(id));
+        const auto start = actor->mState.mPosition;
+        seconds = std::clamp(seconds, 0., maxCatchUpTicks * movementSeconds);
+        if (paused)
+        {
+            // Keep UI transactions responsive without advancing physics or accumulating catch-up time.
+            server.mPausedElapsed += seconds;
+            const auto& peer = server.mPeers.begin()->second;
+            if (server.mPausedElapsed >= 1.0 / replicationHz || peer.mChoice || !peer.mInventory.empty())
+            {
+                server.tick(0, true);
+                server.mPausedElapsed = 0;
+            }
+        }
+        else
+        {
+            // Integrate the fractional end of a render frame as well. This is real movement,
+            // never extrapolation beyond the time elapsed. Run scripts on the shared fixed clock.
+            double remaining = seconds;
+            while (remaining > 1e-7)
+            {
+                const double dt = std::min(remaining, movementSeconds - server.mLocalElapsed);
+                const auto& state = world.players().at(id).mActor;
+                std::optional<MovementIntent> intent;
+                if (input && travel == state.mTravelSequence)
+                {
+                    intent = MovementIntent{ state.mMovementSequence + 1, *input, travel };
+                    input->mJump = false;
+                }
+                world.stepKinematics(dt);
+                world.stepPlayer(id, intent, server.mRuntime->movement(), dt);
+                remaining -= dt;
+                server.mLocalElapsed += dt;
+                if (server.mLocalElapsed >= movementSeconds - 1e-7)
+                {
+                    server.mLocalElapsed = 0;
+                    server.tick(movementSeconds, false);
+                }
+            }
+        }
+
+        const auto& state = world.players().at(id).mActor;
+        const auto end = actor->mState.mPosition;
+        const float speed = !paused && seconds > 0 && travel == state.mTravelSequence
+            ? static_cast<float>(std::hypot(end.mX - start.mX, end.mY - start.mY, end.mZ - start.mZ) / seconds)
+            : 0.f;
+        return { state, end, speed };
     }
 }

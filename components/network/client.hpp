@@ -45,6 +45,7 @@ namespace Network
 
         // Wait for the server's welcome before allowing world requests.
         void poll();
+        void flushRequests();
         bool connected() const;
         std::shared_ptr<LuaV2::World> world() const;
         void send(std::span<const std::uint8_t> packet);

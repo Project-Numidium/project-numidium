@@ -84,6 +84,7 @@ namespace Network
         bool enteringWorld() const { return mEnterWorld && mConnected && !mDisconnectReason; }
         std::optional<LuaV2::Movement> takeMovementRequest();
         std::uint32_t movementSequence() const { return mMovementSequence; }
+        Server::LocalPose advanceLocal(double seconds, const LuaV2::Movement& input);
         std::uint32_t submitMovement(const LuaV2::Movement& input);
         void setCast(Physics::Cast cast, LuaV2::ClientRaycast raycast)
         {
@@ -139,6 +140,7 @@ namespace Network
         std::optional<PlayRequest> mPlayRequest;
         bool mEnterWorld = false;
         bool mSinglePlayer = false;
+        bool mAdvancedLocally = false;
         bool mConnected = false;
         std::optional<std::string> mDisconnectReason;
         // An abandoned preparation can outlive the session that requested it.

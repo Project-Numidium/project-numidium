@@ -335,7 +335,7 @@ SHARED: scripts/shared.lua
         end)
         local connection
         connection = Services.RunService.Heartbeat:Connect(function(dt)
-            assert(dt == 0.05)
+            assert(dt == 1 / 60)
             connection:Disconnect()
             print("tick")
         end)
@@ -378,7 +378,7 @@ SHARED: scripts/shared.lua
         assert(movement:Request(request) and not movement:Request(request))
         local startX = player.Actor.Position.X
         player.Actor:GetPropertyChangedSignal("Position"):Connect(function()
-            assert(player.Actor.Position.X == startX + 8)
+            assert(player.Actor.Position.X == startX + math.floor(160 / 60))
             print("movement replicated")
         end)
         local door = Services.WorldService:GetObjectById(target)

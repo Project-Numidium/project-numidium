@@ -195,6 +195,15 @@ function Attacks.Interval(attack, first, last, fallback)
     return fallback / attack.Speed
 end
 
+function Attacks.CanReadyWeapon(actor)
+    if actor:GetAttribute('PlayerFightingDisabled') then
+        return false
+    end
+
+    -- Characters that skip the tutorial have no inventory menu flag.
+    return actor.ClassName ~= 'Actor' or actor:GetAttribute('InventoryMenuEnabled') ~= false
+end
+
 function Attacks:Begin(actor, direction, target, autoStrength)
     if not direction or direction == '' then
         direction = 'chop'
@@ -350,7 +359,7 @@ end
 function Attacks:IsInterrupted(actor, attack)
     if not actor.IsValid or actor.Parent ~= attack.Cell or actor:GetAttribute('Disabled')
         or actor:GetAttribute('Dead') or actor:GetAttribute('PlayerControlsDisabled')
-        or actor:GetAttribute('PlayerFightingDisabled') or actor:GetAttribute('Stagger')
+        or not Attacks.CanReadyWeapon(actor) or actor:GetAttribute('Stagger')
         or (actor:GetAttribute('Paralyze') or 0) > 0 then
         return true
     end

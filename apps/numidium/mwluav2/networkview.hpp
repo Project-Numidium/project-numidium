@@ -94,7 +94,9 @@ namespace LuaV2
         std::map<Network::ActorId, Remote> mRemotes;
         MovementService mRules;
         Network::ActorState mAccepted;
-        Network::Prediction mPrediction;
+        std::optional<Network::Prediction> mPrediction;
+        float mLocalSpeed = 0;
+        bool mLocalGrounded = false;
         std::optional<Movement> mScripted;
         std::string mStance = "Nothing";
         std::size_t mSpellIndex = 0;

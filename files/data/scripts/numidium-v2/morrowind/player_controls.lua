@@ -90,20 +90,32 @@ function PlayerControls.GetAttackType()
     return 'chop'
 end
 
+function PlayerControls.GetStanceRequest(state)
+    local canReadyWeapon = state.InventoryEnabled and state.FightingEnabled
+
+    if state.Stance == 'Weapon' and not canReadyWeapon then
+        return 'Nothing'
+    end
+
+    if not state.Enabled then
+        return nil
+    end
+
+    if InputActionService:WasPressed('ToggleSpell') then
+        return if state.Stance == 'Spell' then 'Nothing' else 'Spell'
+    elseif canReadyWeapon and InputActionService:WasPressed('ToggleWeapon') then
+        return if state.Stance == 'Weapon' then 'Nothing' else 'Weapon'
+    end
+
+    return nil
+end
+
 function PlayerControls:UpdateActions(state)
     local held = InputActionService:IsPressed('Use')
     local pressed = InputActionService:WasPressed('Use') or (held and not self.Using)
-    local stance = nil
+    local stance = PlayerControls.GetStanceRequest(state)
 
     self.Using = held
-
-    if state.Enabled then
-        if InputActionService:WasPressed('ToggleSpell') then
-            stance = if state.Stance == 'Spell' then 'Nothing' else 'Spell'
-        elseif InputActionService:WasPressed('ToggleWeapon') then
-            stance = if state.Stance == 'Weapon' then 'Nothing' else 'Weapon'
-        end
-    end
 
     local active = stance or state.Stance
     local use = (active == 'Spell' and pressed) or (active == 'Weapon' and held)

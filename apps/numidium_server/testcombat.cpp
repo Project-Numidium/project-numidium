@@ -231,6 +231,15 @@ namespace
 
         graph->setAttribute(fighter, "FortifyAttack", 200., true);
         equip(InventoryAction::Equip);
+        graph->setAttribute(fighter, "InventoryMenuEnabled", false, true);
+        graph->setAttribute(fighter, "Stance", std::string("Weapon"), true);
+        graph->mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::BeginAttack, "best" });
+        advance(1);
+        require(fighter->mState.mAttributes.at("Stance") == Value(std::string("Nothing"))
+                && fighter->mState.mAttributes.at("CombatAccepted") == Value(false)
+                && !fighter->mState.mAttributes.contains("AttackPhase"),
+            "Character creation allowed a weapon stance or attack");
+        graph->setAttribute(fighter, "InventoryMenuEnabled", true, true);
         begin();
         equip(InventoryAction::Unequip);
         advance(1);

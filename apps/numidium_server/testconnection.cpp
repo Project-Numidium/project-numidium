@@ -24,6 +24,7 @@
 #include <components/network/characterprotocol.hpp>
 #include <components/network/client.hpp>
 #include <components/network/interactionprotocol.hpp>
+#include <components/network/movementtick.hpp>
 #include <components/network/inventorysave.hpp>
 #include <components/network/combatprotocol.hpp>
 #include <components/network/content.hpp>
@@ -292,6 +293,62 @@ namespace
             throw std::runtime_error("Accepted truncated character list");
     }
 
+    void verifyPrivateMovement()
+    {
+        using namespace Network;
+        auto scripts = std::make_shared<LuaV2::Bundle>();
+        scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "stop.v2.lua", R"(
+            local services = Numidium.Services
+            local ticks = 0
+            services.RunService.Heartbeat:Connect(function()
+                ticks += 1
+                local actor = services.PlayerService:GetPlayers()[1].Actor
+                actor:SetAttribute("Ticks", ticks, true)
+                actor:SetAttribute("PlayerControlsDisabled", ticks < 4, true)
+            end)
+        )", "test" });
+
+        Transport transport;
+        const ContentFingerprint content{ 1 };
+        Server server(transport, 0, WorldSession(content, 1, {}, scripts), {}, true);
+        Client client(transport, 0, makeHello(content, AccountId::generate()), false, server.connectLocal());
+        const auto deadline = Clock::now() + std::chrono::seconds(4);
+        while (!admitted(client))
+        {
+            transport.poll();
+            server.pollBeforeEntry();
+            if (Clock::now() >= deadline)
+                throw std::runtime_error("Private player admission timed out");
+        }
+
+        const auto replica = client.world()->find("actor:" + std::to_string(*client.actorId()));
+        const auto start = replica->mState.mPosition;
+        LuaV2::Movement input{ .mRight = 1, .mRun = true };
+        const auto first = server.advanceLocal(movementSeconds / 2, input, 0, false);
+        if (first.mPosition.mX <= start.mX || first.mSpeed <= 0)
+            throw std::runtime_error("Private movement waited for a heartbeat");
+        const auto stopped = server.advanceLocal(movementSeconds / 2, input, 0, false);
+        input.mYaw = 1;
+        const auto locked = server.advanceLocal(movementSeconds, input, 0, false);
+        if (locked.mPosition != stopped.mPosition || locked.mSpeed != 0 || locked.mActor.mYaw != 1)
+            throw std::runtime_error("Control lock failed to stop movement independently of looking");
+        client.poll();
+        if (replica->mState.mPosition != start)
+            throw std::runtime_error("Private movement required an early network snapshot");
+        const auto published = server.advanceLocal(movementSeconds, input, 0, false);
+        client.poll();
+        if (published.mPosition != stopped.mPosition || replica->mState.mPosition != stopped.mPosition
+            || replica->mState.mAttributes.at("Ticks") != LuaV2::Value(3.))
+            throw std::runtime_error("Expected three simulation ticks per snapshot");
+
+        const auto paused = server.advanceLocal(1, input, 0, true);
+        const auto resumed = server.advanceLocal(movementSeconds, input, 0, false);
+        const auto unlocked = server.advanceLocal(movementSeconds, input, 0, false);
+        if (paused.mActor != published.mActor || resumed.mPosition != stopped.mPosition
+            || unlocked.mPosition == stopped.mPosition)
+            throw std::runtime_error("Pause advanced physics or replayed held input");
+    }
+
     void verifyExteriorReplication(Network::Content::Config config, bool embedded)
     {
         using namespace Network;
@@ -354,7 +411,7 @@ namespace
         const auto portal = graph->find(std::to_string(0x0100000b));
         if (!actor || actor->mState.mParent != west || !crate || !item || !portal || portal->mState.mParent != east)
             throw std::runtime_error("Missing local placements or neighboring activator");
-        for (unsigned i = 1; i <= 3; ++i)
+        for (unsigned i = 1; i <= 9; ++i)
             client.send(makeMovement({ i, { .mRight = 1, .mRun = true } }));
         waitFor(transport, server, [&] {
             client.poll();
@@ -415,7 +472,7 @@ namespace
             throw std::runtime_error("Stale portal changed cells");
         --portal->mState.mRevision;
 
-        client.send(makeMovement({ 4, { .mForward = 1, .mYaw = 1, .mPitch = .7f } }));
+        client.send(makeMovement({ 10, { .mForward = 1, .mYaw = 1, .mPitch = .7f } }));
         if (activatePortal() != LuaV2::ActivationDecision::Standard || actor->mState.mParent != "cell:Esm3ExteriorCell:5:0"
             || !graph->mActiveCells.contains(actor->mState.mParent) || actor->mState.mTravelSequence != 1
             || actor->mState.mRotation.mX != 0 || actor->mState.mRotation.mZ != 0)
@@ -472,7 +529,7 @@ namespace
             transport, server,
             [&] {
                 first.poll();
-                return first.actors().at(*first.actorId()).mX == 32;
+                return first.actors().at(*first.actorId()).mX == 10;
             },
             "Character never moved");
 
@@ -510,13 +567,13 @@ namespace
             || list[1].mName != "Fara")
             throw std::runtime_error("Saved roster or default character is incorrect");
         returning.selectCharacter(fara);
-        if (waitForSpawn(returning, 32) != fara)
+        if (waitForSpawn(returning, 10) != fara)
             throw std::runtime_error("Selected the wrong character");
 
         server.reset();
         server.emplace(transport, config.mPort, content, save);
         Client automatic(transport, config.mPort, hello);
-        if (waitForSpawn(automatic, 32) != fara)
+        if (waitForSpawn(automatic, 10) != fara)
             throw std::runtime_error("Automatic admission did not resume the last character");
         std::cout << "Verified private character lists, selection, rejection, and persistent positions.\n";
     }
@@ -825,6 +882,13 @@ namespace
 
         session.singlePlayer(config.mCell, {}, {});
         expect(Type::Connected);
+        session.enterWorld();
+        const auto initial = session.advanceLocal(1.0 / 144, { .mRight = 1, .mRun = true });
+        if (!initial.mActor.mMovementSequence || session.poll(1.0 / 144))
+            throw std::runtime_error("Private session did not return an authoritative frame");
+        const auto next = session.advanceLocal(1.0 / 144, {});
+        if (next.mActor.mMovementSequence != initial.mActor.mMovementSequence + 1 || session.poll(1.0 / 144))
+            throw std::runtime_error("Private session stepped twice during polling");
         const auto firstPlayer = session.assignment().value();
         const auto worldId = firstPlayer.mWorld;
         const auto profileId = firstPlayer.mCharacter;
@@ -1347,7 +1411,7 @@ namespace
                 },
                 "Clients disagree with the authoritative player positions");
         };
-        expectBoth({ firstId, 32, 0, 1 }, { secondId, 0, -32, 1 });
+        expectBoth({ firstId, 10, 0, 1 }, { secondId, 0, -10, 1 });
 
         if (!rejected(first) || !rejected(second))
             throw std::runtime_error("Stale combat request replaced the last result");
@@ -1387,15 +1451,15 @@ namespace
             [&] {
                 first.poll();
                 second.poll();
-                const Network::ActorState expected{ firstId, 32, 0, 1 };
+                const Network::ActorState expected{ firstId, 10, 0, 1 };
                 if (first.actors().at(firstId) != expected || second.actors().at(firstId) != expected)
                     throw std::runtime_error("A replay changed the player's position");
                 return Clock::now() >= replayWindow;
             },
             "Could not verify replay handling");
         first.send(Network::makeMovement({ 2, { 1, 1, true } }));
-        const Network::ActorState firstPosition{ firstId, 54, 22, 2 };
-        const Network::ActorState secondPosition{ secondId, 0, -32, 1 };
+        const Network::ActorState firstPosition{ firstId, 18, 7, 2 };
+        const Network::ActorState secondPosition{ secondId, 0, -10, 1 };
         expectBoth(firstPosition, secondPosition);
 
         const auto hello = Network::makeHello(fingerprint, Network::AccountId::generate());
@@ -1957,11 +2021,11 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (!graph->mTravel(actor, { "Esm3ExteriorCell:-2:-9", { -8487, -73357, 190 }, downhill, true }))
                 throw std::runtime_error("Could not approach the gangplank");
             const auto& feet = actor->mState.mPosition;
-            for (unsigned step = 50; step < 160 && feet.mX > -8880; ++step)
+            for (unsigned step = 50; step < 50 + 6 * physicsHz && feet.mX > -8880; ++step)
             {
                 world.stepPlayer(id, MovementIntent{ step, { .mForward = 1, .mYaw = downhill, .mHasFacing = true } },
-                    runtime.movement(), 0.05);
-                runtime.step(0.05);
+                    runtime.movement(), movementSeconds);
+                runtime.step(movementSeconds);
             }
             if (feet.mX > -8880 || std::abs(feet.mY + 73122) > 20 || std::abs(feet.mZ - 92) > 3)
                 throw std::runtime_error("Could not walk from the deck down the gangplank to the dock");
@@ -2321,6 +2385,7 @@ int main(int argc, char** argv)
             writeConfig("server-changed.cfg", ordered, true);
             writeConfig("server-reordered.cfg", "content=world.esm\ncontent=extra.esp\ncontent=patch.esp\n");
             const auto config = Network::Content::readConfig("server-content.cfg");
+            verifyPrivateMovement();
             verifyStreaming(config);
             verifyExteriorReplication(config, false);
             verifyExteriorReplication(config, true);

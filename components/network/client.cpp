@@ -360,6 +360,11 @@ namespace Network
         {
             throw ConnectionClosed(e.what());
         }
+        flushRequests();
+    }
+
+    void Client::flushRequests()
+    {
         if (connected() && mImpl->mWorld->mFinishedSpeech)
         {
             auto packet = makePacket<headerSize + sizeof(std::uint32_t)>(MessageType::SpeechFinished);

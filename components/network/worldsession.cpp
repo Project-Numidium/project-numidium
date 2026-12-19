@@ -574,7 +574,7 @@ namespace Network
         const double previous = mMotionTime;
         mMotionTime += seconds;
         std::vector<LuaV2::ObjectPtr> actors;
-        for (const auto& [id, node] : mObjects->objects())
+        for (const auto& [id, node] : mObjects->actors())
             if (LuaV2::isSolidActor(node->mState))
                 actors.push_back(node);
 

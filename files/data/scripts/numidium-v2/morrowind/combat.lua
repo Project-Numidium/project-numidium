@@ -624,7 +624,7 @@ function Combat:Request(actor, target, action, source)
         return true
     end
 
-    if actor:GetAttribute('PlayerFightingDisabled') then
+    if not Attacks.CanReadyWeapon(actor) then
         return false
     elseif action == 'Release' then
         return self.Attacks:Release(actor, target)
@@ -754,6 +754,10 @@ function Combat:Step(delta, commands)
             table.insert(self.Actors, object)
 
             if object.ClassName == 'Actor' then
+                if object:GetAttribute('Stance') == 'Weapon' and not Attacks.CanReadyWeapon(object) then
+                    object:SetAttribute('Stance', 'Nothing', true)
+                end
+
                 table.insert(self.Players, object)
             end
         end

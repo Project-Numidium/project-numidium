@@ -215,6 +215,7 @@ namespace LuaV2
             number("VanityDelay", state.mVanityDelay);
             number("ZoomDelta", state.mZoomDelta);
             flag("InventoryEnabled", state.mInventoryEnabled);
+            flag("FightingEnabled", state.mFightingEnabled);
             flag("ViewEnabled", state.mViewEnabled);
             flag("VanityEnabled", state.mVanityEnabled);
             flag("Idle", state.mIdle);
@@ -227,7 +228,6 @@ namespace LuaV2
             {
                 flag("UiEnabled", state.mUiEnabled);
                 flag("MagicEnabled", state.mMagicEnabled);
-                flag("FightingEnabled", state.mFightingEnabled);
                 flag("JournalEnabled", state.mJournalEnabled);
                 flag("CharacterReady", state.mCharacterReady);
                 flag("Werewolf", state.mWerewolf);

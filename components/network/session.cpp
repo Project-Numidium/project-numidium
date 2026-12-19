@@ -326,8 +326,23 @@ namespace Network
         return mClientRuntime ? mClientRuntime->takeMovementRequest() : std::nullopt;
     }
 
+    Server::LocalPose Session::advanceLocal(double seconds, const LuaV2::Movement& input)
+    {
+        if (!mSinglePlayer || !enteringWorld() || mAdvancedLocally)
+            throw std::logic_error("Expected one local movement step per private frame");
+        auto& client = connectedClient();
+        client.flushRequests();
+        const auto travel = client.actors().at(client.assignment()->mActor).mTravelSequence;
+        auto pose = mServer->advanceLocal(seconds, input, travel, false);
+        mMovementSequence = pose.mActor.mMovementSequence;
+        mAdvancedLocally = true;
+        return pose;
+    }
+
     std::uint32_t Session::submitMovement(const LuaV2::Movement& input)
     {
+        if (mSinglePlayer)
+            throw std::logic_error("Private movement must be applied synchronously");
         auto& client = connectedClient();
         const auto& actor = client.actors().at(client.assignment().value().mActor);
         client.send(makeMovement({ ++mMovementSequence, input, actor.mTravelSequence }));
@@ -380,6 +395,7 @@ namespace Network
         mDisconnectReason.reset();
         mPort = 0;
         mSinglePlayer = false;
+        mAdvancedLocally = false;
         mWorldId.reset();
         mPlayRequest.reset();
         mAdditionalCells.clear();
@@ -476,10 +492,19 @@ namespace Network
             mTransport->poll();
             // The title may be playing an intro after admission. Keep the connection alive
             // without advancing either simulation or consuming the first gameplay events.
-            if (mServer && mSinglePlayer && !mEnterWorld)
+            if (mServer && mSinglePlayer && !enteringWorld())
                 mServer->pollBeforeEntry();
+            else if (mSinglePlayer)
+            {
+                // Paused UI and portal handoffs still need request processing when input was skipped.
+                if (!std::exchange(mAdvancedLocally, false))
+                {
+                    mClient->flushRequests();
+                    mServer->advanceLocal(frameDuration, std::nullopt, 0, pauseRequested);
+                }
+            }
             else if (mServer)
-                mServer->poll(mSinglePlayer && pauseRequested);
+                mServer->poll();
             mClient->poll();
             if (mPortableGuest && mClient->connected())
             {

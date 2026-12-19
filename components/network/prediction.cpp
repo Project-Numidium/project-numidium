@@ -39,7 +39,7 @@ namespace Network
         const LuaV2::MovementService& rules, double elapsed, LuaV2::Movement input, const Submit& submit)
     {
         elapsed = std::clamp(elapsed, 0., maxCatchUpTicks * movementSeconds);
-        mCorrection *= static_cast<float>(std::exp(-elapsed / movementSeconds));
+        mCorrection *= static_cast<float>(std::exp(-elapsed * replicationHz));
         mRemaining -= elapsed;
         mJump |= input.mJump;
         while (mRemaining < -1e-7)

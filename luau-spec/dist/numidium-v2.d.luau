@@ -857,7 +857,7 @@ export type ControlState = {
     Private: boolean,
     UiEnabled: boolean?,
     MagicEnabled: boolean?,
-    FightingEnabled: boolean?,
+    FightingEnabled: boolean,
     JournalEnabled: boolean?,
     CharacterReady: boolean?,
     Werewolf: boolean?,

@@ -174,7 +174,7 @@ namespace
         const Physics::SweepWorld scene(cast, settings, {});
         const auto climb = [&] {
             Physics::CharacterMotion motion{ .mPosition = { -200, 32, 33 }, .mIsOnGround = true };
-            Physics::moveCharacter(scene, settings, motion, { 0, 640, 0 }, static_cast<float>(movementSeconds));
+            Physics::moveCharacter(scene, settings, motion, { 0, 640, 0 }, 0.05f);
             return motion.mPosition;
         };
         // A 20-unit riser with only 26 units of headroom needs the partial upward sweep.
@@ -190,7 +190,7 @@ namespace
         require(climb().y() > 63, "Narrow actor failed a legal step");
         const auto descend = [&] {
             Physics::CharacterMotion motion{ .mPosition = { -200, 100, 53 }, .mIsOnGround = true };
-            Physics::moveCharacter(scene, settings, motion, { 0, 640, 0 }, static_cast<float>(movementSeconds));
+            Physics::moveCharacter(scene, settings, motion, { 0, 640, 0 }, 0.05f);
             return motion;
         };
         require(std::abs(descend().mPosition.z() - 33) < 0.1, "Actor did not follow a descending step");
@@ -245,6 +245,8 @@ namespace
             {
                 const auto accepted = world.stepPlayer(id, intent, rules, movementSeconds);
                 require(accepted.has_value(), "Unacknowledged input");
+                if (intent->mSequence % stepsPerSnapshot != 0)
+                    continue;
                 snapshots.emplace_back(*accepted, node->mState.mPosition);
                 if (snapshots.size() > latency)
                 {
@@ -257,7 +259,7 @@ namespace
             require((prediction.position() - osg::Vec3f(feet.mX, feet.mY, feet.mZ)).length() < 0.01f,
                 "Prediction diverged after replaying a delayed snapshot");
         }
-        require(sequence == 40 && jumps == 1 && prediction.grounded(), "Frame rate changed the tick count or jump");
+        require(sequence == 2 * physicsHz && jumps == 1 && prediction.grounded(), "Frame rate changed the tick count or jump");
         if (forward > 0)
             require(prediction.position().y() > 100.f, "Horizontal momentum was lost during the jump");
         return prediction.position();
@@ -272,12 +274,12 @@ namespace
             jumps += input.mJump;
             return ++sequence;
         };
-        prediction.advance(rules, 0.01, {}, submit);
-        prediction.advance(rules, 0.01, { .mJump = true }, submit);
+        prediction.advance(rules, movementSeconds / 5, {}, submit);
+        prediction.advance(rules, movementSeconds / 5, { .mJump = true }, submit);
         require(jumps == 0, "Input ran ahead of tick boundary");
-        prediction.advance(rules, 0.1, {}, submit);
+        prediction.advance(rules, 2 * movementSeconds, {}, submit);
         require(sequence == 3 && jumps == 1, "Jump edge was lost or repeated during catch-up");
-        prediction.advance(rules, 0.01, { .mJump = true }, submit);
+        prediction.advance(rules, movementSeconds / 5, { .mJump = true }, submit);
         prediction.cancelJump();
         prediction.advance(rules, 0.05, {}, submit);
         require(jumps == 1, "Input capture left a queued jump");
@@ -285,7 +287,7 @@ namespace
         Prediction corrected(999, { -200, 32, 33 });
         sequence = 0;
         const LuaV2::Movement walk{ .mForward = 1, .mRun = true };
-        corrected.advance(rules, 2 * movementSeconds, walk, submit);
+        corrected.advance(rules, 4 * movementSeconds, walk, submit);
         const ActorState rejected{ .mId = 999, .mMovementSequence = 1, .mGrounded = true };
         corrected.reconcile(rules, rejected, { -200, 32, 33 });
         require(std::abs(corrected.position().y() - 64) < 0.01 && std::abs(corrected.position().z() - 53) < 0.1,
@@ -950,7 +952,7 @@ void verifyPhysics()
     const auto graph = world.graph();
     const auto dummy = graph->put({ .mId = "idle", .mKind = LuaV2::Kind::NPC, .mParent = "cell:Physics",
         .mPosition = { -100, -180, 85 } });
-    for (int tick = 0; tick < 20; ++tick)
+    for (int tick = 0; tick < physicsHz; ++tick)
         server.step(movementSeconds);
     require(dummy->mState.mGrounded && std::abs(dummy->mState.mPosition.mZ - 33) < 0.1,
         "NPC without a movement package did not fall to the floor");

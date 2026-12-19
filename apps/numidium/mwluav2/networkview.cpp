@@ -136,7 +136,7 @@ namespace LuaV2
         , mLocal(session.assignment().value().mActor)
         , mWorld(session.connectedClient().world())
         , mAccepted(session.connectedClient().actors().at(mLocal))
-        , mPrediction(mLocal, position(*mWorld, mLocal), mAccepted.mInertia)
+        , mLocalGrounded(mAccepted.mGrounded)
     {
         const auto actor = mWorld->find("actor:" + std::to_string(mLocal));
         const auto cell = actor ? mWorld->find(actor->mState.mParent) : nullptr;
@@ -161,7 +161,11 @@ namespace LuaV2
         updatePlayerEquipment();
         for (const auto& setting : MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>())
             addGameSetting(*mWorld, setting);
-        client.runtime().withState([&](lua_State* lua) { mRules.loadRules(lua, *mWorld); });
+        if (!session.isSinglePlayer())
+        {
+            mPrediction.emplace(mLocal, position(*mWorld, mLocal), mAccepted.mInertia);
+            client.runtime().withState([&](lua_State* lua) { mRules.loadRules(lua, *mWorld); });
+        }
         updateMenuAccess(actor->mState.mAttributes);
         mPresentation = std::make_shared<ActorPresentation>();
         presentDestination(mAccepted);
@@ -283,7 +287,7 @@ namespace LuaV2
         auto& world = *MWBase::Environment::get().getWorld();
         const bool crossing = accepted.mTravelSequence == mAccepted.mTravelSequence && mLoadedCells.contains(cell)
             && sharesSpace(mCell, cell)
-            && (transform(accepted).asVec3() - mPrediction.displayPosition()).length2() < 512 * 512;
+            && (transform(accepted).asVec3() - world.getPlayerPtr().getRefData().getPosition().asVec3()).length2() < 512 * 512;
         if (!crossing)
         {
             for (const auto& [id, remote] : mRemotes)
@@ -309,7 +313,10 @@ namespace LuaV2
         {
             world.changeToCell(ESM::RefId::deserializeText(node->mState.mName), transform(accepted), false);
             mAccepted = accepted;
-            mPrediction = Network::Prediction(mLocal, position(*mWorld, mLocal), accepted.mInertia);
+            if (mPrediction)
+                mPrediction.emplace(mLocal, position(*mWorld, mLocal), accepted.mInertia);
+            mLocalSpeed = 0;
+            mLocalGrounded = accepted.mGrounded;
         }
         mCell = cell;
     }
@@ -839,6 +846,13 @@ namespace LuaV2
     void NetworkView::updateCombat(Client& client, bool enabled, std::span<const int> presses)
     {
         const auto& actions = client.controls().actions();
+        // A forced return to the relaxed stance must still work when actions are disabled.
+        if (actions && actions->mStance == "Nothing")
+        {
+            mStance = actions->mStance;
+            endAttack(true);
+            return;
+        }
         if (!actions || !enabled)
         {
             endAttack(true);
@@ -960,7 +974,8 @@ namespace LuaV2
             rotation[0] = rotation[2] = 0;
             mScripted.reset();
             mSession.takeMovementRequest();
-            mPrediction.cancelJump();
+            if (mPrediction)
+                mPrediction->cancelJump();
             return;
         }
         state.readInput(presses);
@@ -976,7 +991,8 @@ namespace LuaV2
         {
             endAttack(true);
             rotation[0] = rotation[2] = 0;
-            mPrediction.cancelJump();
+            if (mPrediction)
+                mPrediction->cancelJump();
             mScripted.reset();
             mSession.takeMovementRequest();
             if (connection.travelPending())
@@ -989,10 +1005,10 @@ namespace LuaV2
         const auto seconds = std::clamp(state.mDeltaTime, 0.f, 0.1f);
         beginSceneFrame(seconds);
         updateLoops();
-        if (accepted != mAccepted)
+        if (mPrediction && accepted != mAccepted)
         {
             mAccepted = accepted;
-            const auto input = mPrediction.reconcile(mRules, accepted, position(*mWorld, mLocal));
+            const auto input = mPrediction->reconcile(mRules, accepted, position(*mWorld, mLocal));
             // Restore vetoed facing unless the player has already looked elsewhere.
             if (input && std::abs(wrap(state.mYaw - input->mYaw)) < 0.0001f
                 && std::abs(state.mPitch - input->mPitch) < 0.0001f)
@@ -1001,14 +1017,14 @@ namespace LuaV2
                 state.mPitch = accepted.mPitch;
             }
         }
-        state.mGrounded = mPrediction.grounded();
-        state.mCurrentSpeed = mPrediction.speed();
+        state.mGrounded = mPrediction ? mPrediction->grounded() : mLocalGrounded;
+        state.mCurrentSpeed = mPrediction ? mPrediction->speed() : mLocalSpeed;
 
+        state.mFightingEnabled = !disabled("PlayerFightingDisabled");
         state.mStance = mStance;
         state.mInStance = mStance != "Nothing";
         auto input = client.controls().sample(state, presses).value_or(Movement{});
-        updateCombat(client, state.mEnabled && !disabled("Dead")
-            && (mStance != "Weapon" || !disabled("PlayerFightingDisabled")), presses);
+        updateCombat(client, state.mEnabled && !disabled("Dead"), presses);
         if (const auto scripted = mSession.takeMovementRequest())
             mScripted = scripted;
         if (mScripted)
@@ -1033,18 +1049,38 @@ namespace LuaV2
         if (!state.mEnabled || disabled("PlayerJumpingDisabled") || !env.getInputManager()->getControlSwitch("playerjumping"))
         {
             input.mJump = false;
-            mPrediction.cancelJump();
+            if (mPrediction)
+                mPrediction->cancelJump();
         }
         mSneaking = input.mSneak;
         input.mStance = mStance == "Weapon" ? Stance::Weapon : mStance == "Spell" ? Stance::Spell : Stance::Relaxed;
-        mPrediction.advance(mRules, seconds, input, [&](const Movement& sample) {
+        if (mPrediction)
+        {
+            mPrediction->advance(mRules, seconds, input, [&](const Movement& sample) {
+                mScripted.reset();
+                return mSession.submitMovement(sample);
+            });
+            world.moveObject(player, mPrediction->displayPosition());
+            world.rotateObject(player, { input.mPitch, 0, input.mYaw });
+        }
+        else
+        {
             mScripted.reset();
-            return mSession.submitMovement(sample);
-        });
-        world.moveObject(player, mPrediction.displayPosition());
-        world.rotateObject(player, { input.mPitch, 0, input.mYaw });
+            const auto pose = mSession.advanceLocal(seconds, input);
+            // Keep the departure pose until the destination cell snapshot is complete.
+            if (pose.mActor.mTravelSequence != accepted.mTravelSequence || connection.travelPending())
+            {
+                mPresentation->finishFrame();
+                return;
+            }
+            mLocalSpeed = pose.mSpeed;
+            mLocalGrounded = pose.mActor.mGrounded;
+            const auto& feet = pose.mPosition;
+            world.moveObject(player, { feet.mX, feet.mY, feet.mZ });
+            world.rotateObject(player, { pose.mActor.mPitch, 0, pose.mActor.mYaw });
+        }
         mPresentation->observe(mWorld->find("actor:" + std::to_string(mLocal)), player, &input,
-            mPrediction.grounded(), mPrediction.speed());
+            mPrediction ? mPrediction->grounded() : mLocalGrounded, mPrediction ? mPrediction->speed() : mLocalSpeed);
         mPresentation->finishFrame();
     }
 }
