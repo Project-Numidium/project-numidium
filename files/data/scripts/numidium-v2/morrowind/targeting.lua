@@ -22,6 +22,19 @@ function Targeting.SightHeight(object, fallback)
     return if height then height * 0.95 else fallback
 end
 
+function Targeting.IsFacing(actor, target, tolerance)
+    if not target or not target.IsValid or target.Parent ~= actor.Parent then
+        return false
+    end
+
+    local offset = target.Position - actor.Position
+    local forward = actor.Transform.ForwardVector
+    local dot = forward.X * offset.X + forward.Y * offset.Y
+    local cross = forward.X * offset.Y - forward.Y * offset.X
+
+    return dot > 0 and math.abs(math.atan2(cross, dot)) <= tolerance
+end
+
 -- Player input supplies no target. AI and trusted SERVER calls may aim at a world object.
 -- Aiming at an object never bypasses collision with something in front of it.
 function Targeting:Aim(actor, intended)

@@ -747,14 +747,38 @@ function AnimationController:Update(delta)
     end
 end
 
+function AnimationController.OnVoice(actor, path, ...)
+    local animator = actor.Animator
+
+    if not animator then
+        return
+    end
+
+    -- Incidental dialogue should never cut off a line already being spoken.
+    local dialogue = select('#', ...) > 0
+
+    if dialogue and (not Services.SoundService.IsVoiceDone(actor) or actor:GetAttribute('KnockedDown')
+        or (actor:IsA('NPC') and animator.Swimming)) then
+        return
+    end
+
+    Services.SoundService.PlayVoice(path, actor)
+
+    if dialogue and Services.SettingsService.Interface.Subtitles then
+        local subtitle = table.concat({...})
+
+        if subtitle ~= '' then
+            local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
+
+            MessageStack.Get():Show(subtitle)
+        end
+    end
+end
+
 function AnimationController:Mount()
     local voiceEvent = Services.ReplicationService:GetEvent('Numidium.Voice')
 
-    voiceEvent.OnClientEvent:Connect(function(actor, path)
-        if actor.Animator then
-            Services.SoundService.PlayVoice(path, actor)
-        end
-    end)
+    voiceEvent.OnClientEvent:Connect(AnimationController.OnVoice)
 
     Services.RunService.PreRender:Connect(function(delta)
         if not Services.UIService:IsPaused() then

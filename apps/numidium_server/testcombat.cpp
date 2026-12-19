@@ -125,6 +125,96 @@ namespace
             "Bolt passed through a wall");
     }
 
+    void addVoice(EsmLoader::Interior& content, const std::string& topic)
+    {
+        // Dialogue selectors run in the same MWScript context as the loaded game.
+        content.mScripts.mScripts.emplace("test", "begin test\nend test\n");
+        using C = ESM::DialogueCondition;
+        auto& dialogue = content.mDialogues[ESM::RefId::stringRefId(topic)];
+        dialogue.mType = ESM::Dialogue::Voice;
+        auto& line = dialogue.mInfo.emplace_back();
+        line.mRace = ESM::RefId::stringRefId("Imperial");
+        line.mSound = "Vo/" + topic + ".wav";
+        line.mResponse = topic == "attack" ? std::string(600, 'a') : topic;
+        line.mSelects = {
+            { .mValue = 50, .mFunction = C::Function_Health_Percent, .mComparison = C::Comp_Ge },
+            { .mVariable = "Random100", .mValue = 0, .mFunction = C::Function_Global, .mComparison = C::Comp_Ge },
+        };
+    }
+
+    auto countVoices(const World& graph, const std::string& topic)
+    {
+        const auto& events = graph.mReplication.mOutgoing;
+        return std::count_if(events.begin(), events.end(), [&](const auto& event) {
+            if (event.mName != "Numidium.Voice" || std::get<std::string>(event.mArguments.at(1)) != "Vo/" + topic + ".wav")
+                return false;
+            std::string subtitle;
+            for (std::size_t i = 2; i < event.mArguments.size(); ++i)
+                subtitle += std::get<std::string>(event.mArguments[i]);
+            return subtitle == (topic == "attack" ? std::string(600, 'a') : topic);
+        });
+    }
+
+    auto countSounds(const World& graph, const std::string& id)
+    {
+        const auto& events = graph.mReplication.mOutgoing;
+        return std::count_if(events.begin(), events.end(), [&](const auto& event) {
+            return event.mName == "Numidium.Sound3D" && std::get<std::string>(event.mArguments.at(1)) == id;
+        });
+    }
+
+    void verifyCombatFacing()
+    {
+        auto content = arena();
+        addVoice(*content, "attack");
+        auto& guard = content->mInventory.mPlaced.front();
+        guard.mPosition = { 70, 0, 0 };
+        guard.mRotation.mZ = east;
+        guard.mMorrowind = MorrowindActor{ .mRace = "Imperial" };
+        guard.mAttributes["Fight"] = 100.;
+        guard.mAttributes["FortifyAttack"] = 200.;
+        guard.mAttributes.erase("Scripted");
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["ivoiceattackodds"] = 100.;
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Target")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto player = graph.find("actor:" + std::to_string(id));
+        const auto npc = graph.find("500");
+        graph.mActiveCells.insert(player->mState.mParent);
+        const auto& attrs = npc->mState.mAttributes;
+        bool turned = false;
+        for (int i = 0; i < 180 && !attrs.contains("AttackPhase"); ++i)
+        {
+            scripts.step(1. / 60);
+            const float yaw = npc->mState.mRotation.mZ;
+            if (attrs.contains("AttackPhase"))
+                require(std::abs(yaw + east) <= 0.053f, "NPC started an attack before facing the target");
+            else if (yaw != east)
+                turned = true;
+        }
+        require(turned && attrs.contains("AttackPhase"), "NPC failed to turn in place and attack");
+        require(countVoices(graph, "attack") == 1, "Expected one attack line with subtitles");
+        for (int i = 0; i < 60 && attrs.at("AttackPhase") != Value(std::string("Strike")); ++i)
+            scripts.step(1. / 60);
+        require(attrs.at("AttackPhase") == Value(std::string("Strike")), "Missing strike phase");
+        // Cross behind the guard after the swing has been committed.
+        player->mState.mPosition.mX = 140;
+        for (int i = 0; i < 20 && attrs.at("AttackPhase") == Value(std::string("Strike")); ++i)
+            scripts.step(1. / 60);
+        require(attrs.at("AttackPhase") == Value(std::string("Recovery"))
+                && !player->mState.mAttributes.contains("CombatEvent"),
+            "A committed swing tracked the target behind the attacker");
+        for (int i = 0; i < 180 && !player->mState.mAttributes.contains("CombatEvent"); ++i)
+            scripts.step(1. / 60);
+        require(player->mState.mAttributes.contains("CombatEvent")
+                && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit"))
+                && std::abs(npc->mState.mRotation.mZ - east) <= 0.053f,
+            "NPC failed to face and hit the target on its next swing");
+    }
+
     void verifySneakAttack()
     {
         auto content = arena();
@@ -134,12 +224,15 @@ namespace
         target.mAttributes["Fight"] = 100.;
         target.mAttributes["PlayerFightingDisabled"] = true; // Prevent a counterattack during the second swing.
         target.mAttributes["Sanctuary"] = 1000.;
+        target.mMorrowind = MorrowindActor{ .mRace = "Imperial" };
+        addVoice(*content, "hit");
         WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
         world.startObjects();
         auto& graph = *world.graph();
         graph.mGameSettings["fminhandtohandmult"] = 0.1;
         graph.mGameSettings["fmaxhandtohandmult"] = 0.1;
         graph.mGameSettings["fcombatcriticalstrikemult"] = 3.;
+        graph.mGameSettings["ivoicehitodds"] = 100.;
         SessionScripts scripts(world);
         const auto id = world.createCharacter(AccountId::generate(), "Rogue")->mActor.mId;
         world.addPlayer(world.players().at(id));
@@ -166,11 +259,18 @@ namespace
                     && std::get<std::string>(event.mArguments.at(0)) == "#{sTargetCriticalStrike}";
             });
         };
+        require(countSounds(graph, "Weapon Swish") == 1 && countSounds(graph, "Hand To Hand Hit")
+                    + countSounds(graph, "Hand To Hand Hit 2") == 1,
+            "Expected one swish and one punch impact");
+        require(countVoices(graph, "hit") == 1, "Damaging a conscious NPC did not trigger a hit line");
         require(criticals() == 1, "Critical strike notification was not sent to the attacker");
         require(std::get<double>(npc->mPrivate.at("Fatigue")) < 72,
             "First strike against an unaware opponent did not bypass evasion and apply critical damage");
         graph.mCombatInputs.emplace_back(actor, CombatRequest{ 2, CombatAction::Attack, {} });
         advance();
+        require(countSounds(graph, "Weapon Swish") == 2 && countSounds(graph, "miss") == 1,
+            "A player miss should play both the swing and the miss");
+        require(countVoices(graph, "hit") == 1, "A miss triggered another hit line");
         require(criticals() == 1 && npc->mState.mAttributes.at("CombatEvent") == Value(std::string("Miss")),
             "An opponent already in combat lost its evasion");
     }
@@ -559,6 +659,7 @@ void verifyCombatRules()
     require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, "1" })),
         "Accepted client-supplied strength");
     verifyInterception();
+    verifyCombatFacing();
     verifySneakAttack();
     verifyAttackTiming();
     verifyCombat(Network::SessionMode::Private);

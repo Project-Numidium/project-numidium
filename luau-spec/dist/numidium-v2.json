@@ -26185,10 +26185,57 @@
           "returns": []
         },
         {
+          "name": "TurnTowards",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 14
+          },
+          "description": "Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "position",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "name": "deltaSeconds",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "movementSpeed",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
           "name": "LookAt",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [
             {
@@ -26215,7 +26262,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 14
+            "line": 16
           },
           "parameters": [
             {
@@ -26239,7 +26286,7 @@
           "name": "PlaySound3D",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 16
+            "line": 18
           },
           "description": "Play a one-shot sound at the source for clients receiving that object.",
           "parameters": [
@@ -26284,7 +26331,7 @@
           "name": "PlayAnimation",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 17
+            "line": 19
           },
           "parameters": [
             {
@@ -26343,7 +26390,7 @@
           "name": "AnimationMarker",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 18
+            "line": 20
           },
           "type": {
             "kind": "Reference",

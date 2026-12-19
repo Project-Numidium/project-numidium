@@ -328,6 +328,10 @@ function Attacks:Strike(attack)
         local size = if strength < 0.33 then 'small' elseif strength < 0.66 then 'medium' else 'large'
 
         attack.EndAt = attack.HitAt + Attacks.Interval(attack, size .. ' follow start', size .. ' follow stop', 0.25)
+    end
+
+    -- Thrown weapons use projectile timing but still swish like a melee weapon.
+    if not attack.Ranged or attack.Data.Type == 11 then
         self.Simulation:PlaySound3D(actor, 'Weapon Swish', 0.98 + strength * 0.02, 0.75 + strength * 0.4)
     end
 

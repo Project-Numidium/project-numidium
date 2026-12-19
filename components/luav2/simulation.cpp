@@ -8,6 +8,8 @@
 #include <components/debug/debuglog.hpp>
 #include <components/physics/characterworld.hpp>
 #include <components/navigation/navigator.hpp>
+#include <components/navigation/steering.hpp>
+#include <components/misc/mathutil.hpp>
 #include <luav2/timerules.hpp>
 
 #include <algorithm>
@@ -29,6 +31,8 @@ namespace LuaV2
         int getActive(lua_State* lua);
         int setCellPinned(lua_State* lua);
         int setPortableCharacters(lua_State* lua);
+        int voice(lua_State* lua);
+        int turnTowards(lua_State* lua);
         int move(lua_State* lua);
         int spawn(lua_State* lua);
         int destroy(lua_State* lua);
@@ -112,6 +116,8 @@ namespace LuaV2
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<turnTowards>(lua, "TurnTowards", 1);
             simulation = RegistryRef(lua, -1);
             loadText(lua, sSimulation, "morrowind/simulation.lua");
             lua_pushvalue(lua, -2);
@@ -140,6 +146,8 @@ namespace LuaV2
             setFunction<leveled>(lua, "Leveled", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<move>(lua, "Move", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<voice>(lua, "Voice", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<spawn>(lua, "Spawn", 1);
             lua_pushlightuserdata(lua, &view);
@@ -598,6 +606,53 @@ namespace LuaV2
                         stepActor(view, node, nav->shape(), dt, {}, state.mRotation.mZ);
                 }
             }
+        }
+
+        int voice(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto& lookup = view.world().mVoice;
+            if (!lookup)
+                return 0;
+            const auto line = lookup(checkObject(lua, 1, view), checkObject(lua, 2, view), checkString(lua, 3),
+                luaL_checkinteger(lua, 4));
+            const auto& path = line.mPath;
+            if (path.empty() || path.size() > 256 || path.find("..") != std::string::npos || path.find(':') != std::string::npos)
+                return 0;
+            pushString(lua, path);
+            pushString(lua, line.mSubtitle.size() <= 2048 ? line.mSubtitle : std::string{});
+            return 2;
+        }
+
+        int turnTowards(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto actor = checkObject(lua, 2, view);
+            const auto& state = actor->mState;
+            const auto goal = Math::readPoint(lua, 3, 1000000);
+            const auto dt = static_cast<float>(checkNumber(lua, 4));
+            const auto speed = static_cast<float>(checkNumber(lua, 5));
+            if ((state.mKind != Kind::NPC && state.mKind != Kind::Creature) || !world.mActiveCells.contains(state.mParent)
+                || world.mEvaluating || !(dt > 0 && dt <= 0.25f) || !std::isfinite(speed) || speed < 0)
+                return 0;
+
+            const float dx = goal.mX - state.mPosition.mX;
+            const float dy = goal.mY - state.mPosition.mY;
+            if (dx == 0 && dy == 0)
+                return 0;
+
+            const float yaw = state.mRotation.mZ;
+            const float angle = static_cast<float>(Misc::normalizeAngle(std::atan2(dx, dy) - yaw));
+            const float turn = Navigation::turnDelta(angle, speed, dt, true);
+            if (turn != 0)
+            {
+                auto next = state;
+                next.mRotation.mZ = static_cast<float>(Misc::normalizeAngle(yaw + turn));
+                world.put(std::move(next));
+            }
+            lua_pushnumber(lua, std::abs(angle - turn));
+            return 1;
         }
 
         int move(lua_State* lua)

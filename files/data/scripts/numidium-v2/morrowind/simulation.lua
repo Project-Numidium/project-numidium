@@ -84,7 +84,7 @@ function native.StopMoving(actor)
     end
 end
 
-local function MoveTo(actor, destination, delta, running, wander)
+local function GetMovementSpeed(actor, running)
     local agent = GetAgent(actor)
     local walk = GetWalkSpeed(actor, agent)
     local scale = (actor:GetAttribute('Scale') or 1) * agent.RaceWeight
@@ -96,6 +96,17 @@ local function MoveTo(actor, destination, delta, running, wander)
         speed *= (settings.fbaserunmultiplier or 1.75) + athletics * 0.01 * (settings.fathleticsrunbonus or 1)
     end
 
+    return speed, walk, scale
+end
+
+function native.FaceTarget(actor, target, delta)
+    local speed = GetMovementSpeed(actor, true)
+
+    return SimulationService:TurnTowards(actor, target.Position, delta, speed)
+end
+
+local function MoveTo(actor, destination, delta, running, wander)
+    local speed, walk, scale = GetMovementSpeed(actor, running)
     local moving = speed > 0 and native.Move(actor, destination, delta, speed, wander)
 
     actor:SetAttribute('StrideScale', scale, true)
@@ -205,6 +216,28 @@ function SimulationService:PlayVoice(actor, path)
     assert(not path:find('..', 1, true) and not path:find(':', 1, true))
 
     voiceEvent:FireAllClients(actor, path)
+end
+
+function native.Say(speaker, listener, topic)
+    local path, subtitle = native.Voice(speaker, listener, topic, math.random(0, 99))
+
+    if not path then
+        return
+    end
+
+    -- A replicated string is limited to 512 bytes. Reassemble before displaying UTF-8.
+    if #subtitle <= 512 then
+        voiceEvent:FireAllClients(speaker, path, subtitle)
+        return
+    end
+
+    local parts = {}
+
+    for start = 1, #subtitle, 512 do
+        table.insert(parts, subtitle:sub(start, start + 511))
+    end
+
+    voiceEvent:FireAllClients(speaker, path, table.unpack(parts))
 end
 
 function SimulationService:PlaySound3D(source, soundId, volume, pitch)

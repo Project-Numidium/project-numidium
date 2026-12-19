@@ -41,8 +41,8 @@
 
 namespace EsmLoader
 {
-    std::string Interior::voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
-        const LuaV2::ObjectPtr& player, std::string_view name) const
+    LuaV2::World::VoiceLine Interior::voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
+        const LuaV2::ObjectPtr& player, std::string_view name, int roll) const
     {
         const auto topic = mDialogues.find(ESM::RefId::stringRefId(name));
         const auto& state = speaker->mState;
@@ -54,7 +54,7 @@ namespace EsmLoader
             && it->second.at("Female") == LuaV2::Value(true);
         for (const auto& info : topic->second.mInfo)
         {
-            if (info.mSound.empty()
+            if (info.mSound.empty() || (state.mKind == LuaV2::Kind::Creature && info.mActor.empty())
                 || (!info.mActor.empty() && info.mActor != ESM::RefId::stringRefId(state.mRecord.substr(7)))
                 || (!info.mRace.empty() && info.mRace != ESM::RefId::stringRefId(data.mRace))
                 || (!info.mClass.empty() && info.mClass != ESM::RefId::stringRefId(data.mClass))
@@ -64,8 +64,8 @@ namespace EsmLoader
                 || (info.mData.mGender != ESM::DialInfo::NA && info.mData.mGender != int(female)))
                 continue;
             if (std::ranges::all_of(info.mSelects,
-                    [&](const auto& condition) { return runtime.matches(player, speaker, condition); }))
-                return info.mSound;
+                    [&](const auto& condition) { return runtime.matches(player, speaker, condition, roll); }))
+                return { info.mSound, runtime.formatDialogue(player, speaker, info.mResponse) };
         }
         return {};
     }

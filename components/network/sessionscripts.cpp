@@ -39,12 +39,12 @@ namespace Network
         if (mScripts)
         {
             mObjects->mVoice = [scripts = std::weak_ptr(mScripts), interior = world.interior()](
-                const auto& speaker, const auto& actor, auto topic) {
+                const auto& speaker, const auto& actor, auto topic, int roll) {
                 auto runtime = scripts.lock();
                 if (!runtime)
-                    return std::string{};
+                    return LuaV2::World::VoiceLine{};
                 const auto player = runtime->mWorld.find("player:" + std::to_string(actor->mState.mNetworkId));
-                return interior->voice(speaker, *runtime, player, topic);
+                return interior->voice(speaker, *runtime, player, topic, roll);
             };
             mObjects->mResponses = [scripts = std::weak_ptr(mScripts), interior = world.interior()](
                 const auto& actor, const auto& target, auto topic) {

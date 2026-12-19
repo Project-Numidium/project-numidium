@@ -11,7 +11,11 @@ function ActivationSounds.Mount()
 end
 
 function ActivationSounds.OnSound3D(source, soundId, volume, pitch)
-    SoundService:PlaySoundAt(soundId, source.Position, volume, pitch)
+    if source:IsA('Actor') and source.Animator then
+        SoundService:PlaySoundOn(soundId, source, volume, pitch)
+    else
+        SoundService:PlaySoundAt(soundId, source.Position, volume, pitch)
+    end
 end
 
 function ActivationSounds.OnTravelStarting(target)

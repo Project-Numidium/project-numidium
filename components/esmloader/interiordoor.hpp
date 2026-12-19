@@ -70,8 +70,8 @@ namespace EsmLoader
         std::map<std::string, double> mPlayerAttributes;
         LuaV2::InventoryCatalog mInventory;
         std::map<ESM::RefId, ESM::Dialogue> mDialogues;
-        std::string voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
-            const LuaV2::ObjectPtr& player, std::string_view topic) const;
+        LuaV2::World::VoiceLine voice(const LuaV2::ObjectPtr& speaker, MWScriptServer::Runtime& runtime,
+            const LuaV2::ObjectPtr& player, std::string_view topic, int roll) const;
         LuaV2::World::Responses responses(const LuaV2::ObjectState& target,
             MWScriptServer::Runtime* runtime = nullptr, LuaV2::ObjectPtr player = {},
             std::optional<std::string_view> selected = {}) const;

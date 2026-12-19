@@ -154,15 +154,7 @@ function Crime:ReportTheft(actor, victim, owner, value)
 
         if self.Combat.Detection:CanSee(npc, actor, distance) then
             seen = true
-            if self.ScriptService then
-                self.ScriptService:SetCharacterGlobal(actor, 'Random100', math.random(0, 99))
-            end
-
-            local voice = Native.Voice(npc, actor, 'thief')
-
-            if voice then
-                self.Simulation:PlayVoice(npc, voice)
-            end
+            self.Combat.Native.Say(npc, actor, 'thief')
         end
     end
 

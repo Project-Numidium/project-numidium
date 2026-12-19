@@ -12,6 +12,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include <cmath>
 #include <sstream>
 
 namespace MWScriptServer
@@ -144,7 +145,8 @@ namespace MWScriptServer
         return script;
     }
 
-    bool Runtime::matches(const ObjectPtr& player, const ObjectPtr& owner, const ESM::DialogueCondition& condition)
+    bool Runtime::matches(const ObjectPtr& player, const ObjectPtr& owner, const ESM::DialogueCondition& condition,
+        std::optional<int> random100)
     {
         using C = ESM::DialogueCondition;
         if (!player || !owner)
@@ -154,6 +156,34 @@ namespace MWScriptServer
         double actual = 0;
         switch (condition.mFunction)
         {
+            case C::Function_Health_Percent:
+            case C::Function_PcHealthPercent:
+            {
+                const auto& subject = condition.mFunction == C::Function_Health_Percent ? owner : actor;
+                if (!subject)
+                    return false;
+                const auto& attrs = subject->mState.mAttributes;
+                if (!attrs.contains("Health") || !attrs.contains("MaxHealth"))
+                    return false;
+                const auto maximum = std::get<double>(attrs.at("MaxHealth"));
+                actual = maximum > 0 ? std::trunc(100 * std::get<double>(attrs.at("Health")) / maximum) : 0;
+                break;
+            }
+            case C::Function_CreatureTarget:
+            {
+                const auto& attrs = owner->mState.mAttributes;
+                if (const auto it = attrs.find("CombatTarget"); it != attrs.end())
+                {
+                    const auto target = mWorld.find(std::get<std::string>(it->second));
+                    actual = target && target->mState.mKind == LuaV2::Kind::Creature;
+                }
+                break;
+            }
+            case C::Function_SameRace:
+                if (!actor || !owner->mState.mMorrowind || !actor->mState.mMorrowind)
+                    return false;
+                actual = lower(owner->mState.mMorrowind->mRace) == lower(actor->mState.mMorrowind->mRace);
+                break;
             case C::Function_PcGender:
             {
                 const auto profile = actor->mMechanics.find("MWProfile");
@@ -191,6 +221,12 @@ namespace MWScriptServer
             }
             case C::Function_Global:
             {
+                // A single voice selection shares one roll without changing the player's saved globals.
+                if (random100 && id == "random100")
+                {
+                    actual = *random100;
+                    break;
+                }
                 if (!mCatalog.mGlobals.contains(id))
                     return false;
                 const auto& values = storage(player, id, true);

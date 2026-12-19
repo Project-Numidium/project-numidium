@@ -227,7 +227,12 @@ namespace LuaV2
         std::function<double(const ObjectPtr&, const std::string&)> mReadGlobal;
         std::function<void(ObjectState&, const ObjectPtr&)> mProjectViewerData;
         std::function<ObjectPtr(const ObjectPtr&, std::string_view, std::string_view, bool)> mMarkerContainer;
-        std::function<std::string(const ObjectPtr&, const ObjectPtr&, std::string_view)> mVoice;
+        struct VoiceLine
+        {
+            std::string mPath;
+            std::string mSubtitle;
+        };
+        std::function<VoiceLine(const ObjectPtr&, const ObjectPtr&, std::string_view, int)> mVoice;
         std::map<std::string, std::string> mRequestedConversations;
         bool mInventoryDirty = false;
         bool mNativeItemUse = false;

@@ -2546,6 +2546,8 @@ export type SimulationService = {
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
     Destroy: (self: SimulationService, object: WorldObject) -> (),
     SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    --- Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.
+    TurnTowards: (self: SimulationService, actor: Actor, position: Vector3, deltaSeconds: number, movementSpeed: number) -> number?,
     LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),
     PlayVoice: (self: SimulationService, actor: Actor, path: string) -> (),
     --- Play a one-shot sound at the source for clients receiving that object.

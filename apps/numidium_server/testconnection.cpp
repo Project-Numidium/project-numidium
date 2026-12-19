@@ -1611,6 +1611,13 @@ static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScr
     if (!platter || platter->mState.mRecord != "record:misc_lw_platter" || !guard)
         throw std::runtime_error("Missing Limeware Platter or Census Office guard");
 
+    for (const auto topic : { "hit", "attack" })
+    {
+        const auto line = graph->mVoice(guard, actor, topic, 55);
+        if (line.mPath.empty() || line.mSubtitle.empty())
+            throw std::runtime_error(std::string("Missing Census Office guard voice or subtitle for ") + topic);
+    }
+
     // The desk between the witnesses and this shelf blocks waist-level rays.
     if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 164, -403, 210 } }))
         throw std::runtime_error("Cannot approach the Limeware Platter");

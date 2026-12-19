@@ -20,7 +20,6 @@ namespace LuaV2
         int findContainer(lua_State* lua);
         int transferItems(lua_State* lua);
         int itemValue(lua_State* lua);
-        int voice(lua_State* lua);
         void pushAcquisition(lua_State* lua, WorldBindings& view, const ObjectPtr& actor,
             const ObjectPtr& item, const ObjectPtr& holder, const ObjectState& original, unsigned count);
     }
@@ -42,8 +41,6 @@ namespace LuaV2
         setFunction<requestConversation>(lua, "RequestConversation", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<findContainer>(lua, "FindContainer", 1);
-        lua_pushlightuserdata(lua, &view);
-        setFunction<voice>(lua, "Voice", 1);
         loadText(lua, sOwnership, "morrowind/ownership.lua");
         call(lua, 0, 1);
         call(lua, 3, 1);
@@ -98,19 +95,6 @@ namespace LuaV2
         WorldBindings& bindings(lua_State* lua)
         {
             return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
-        }
-
-        int voice(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            const auto& lookup = view.world().mVoice;
-            if (!lookup)
-                return 0;
-            const auto path = lookup(checkObject(lua, 1, view), checkObject(lua, 2, view), checkString(lua, 3));
-            if (path.empty() || path.size() > 256 || path.find("..") != std::string::npos || path.find(':') != std::string::npos)
-                return 0;
-            pushString(lua, path);
-            return 1;
         }
 
         // Only project inputs for this viewer. The shared Luau rule decides what they mean.

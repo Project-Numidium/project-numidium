@@ -1,5 +1,9 @@
 local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection, Targeting = ...
 
+-- Morrowind uses a tighter facing tolerance for ranged attacks.
+local meleeTolerance = math.rad(3)
+local rangedTolerance = math.rad(0.5)
+
 local armorSlots = {
     Cuirass = 0.3, CarriedLeft = 0.1, Helmet = 0.1, Greaves = 0.1, Boots = 0.1,
     LeftPauldron = 0.1, RightPauldron = 0.1, LeftGauntlet = 0.05, RightGauntlet = 0.05,
@@ -354,6 +358,34 @@ function Combat:KnockDown(target)
     SimulationService:PlayAnimation(target, 'knockdown', 2, nil, 4)
 end
 
+function Combat:TryVoice(speaker, opponent, topic, odds)
+    if speaker.ClassName == 'Actor' or speaker:GetAttribute('KnockedDown') or speaker:GetAttribute('Dead')
+        or math.random(0, 99) >= odds then
+        return
+    end
+
+    -- Dialogue conditions such as PC health need the relevant player's character.
+    local listener = opponent
+
+    if opponent.ClassName ~= 'Actor' then
+        listener = nil
+        local nearest = math.huge
+
+        for _, player in self.Players do
+            local distance = Combat.Distance(speaker, player)
+
+            if distance < nearest and player.Parent == speaker.Parent and Native.CanInteract(player, speaker) then
+                nearest = distance
+                listener = player
+            end
+        end
+    end
+
+    if listener then
+        Native.Say(speaker, listener, topic)
+    end
+end
+
 function Combat:ResolveHit(actor, target, hit)
     if not actor or not target or not target:IsA('Actor') or target:GetAttribute('Dead')
         or not Native.CanInteract(actor, target) or (not hit.Projectile and actor:GetAttribute('Dead')) then
@@ -420,6 +452,10 @@ function Combat:ResolveHit(actor, target, hit)
         SimulationService:PlaySound3D(target, sound)
         self:Change(target, 'Fatigue', -damage, actor)
 
+        if damage >= 0.001 and target:IsA('NPC') then
+            self:TryVoice(target, actor, 'hit', settings.ivoicehitodds or 30)
+        end
+
         if target:GetAttribute('Fatigue') <= 0 then
             self:KnockDown(target)
         end
@@ -434,7 +470,7 @@ function Combat:ResolveHit(actor, target, hit)
     local multiplier = math.max(damage / math.max(1, damage + armor), settings.fcombatarmorminmult or 0.25)
     local reduced = if damage > 0 then math.max(1, damage * multiplier) else 0
 
-    if piece then
+    if piece and damage > 0 then
         SimulationService:PlaySound3D(target, material .. ' Armor Hit')
         Native.Spend(piece, math.max(1, math.floor(damage - reduced)), 0, false)
     end
@@ -451,6 +487,10 @@ function Combat:ResolveHit(actor, target, hit)
     end
 
     self:Change(target, 'Health', -reduced, actor)
+
+    if reduced >= 0.001 and target:IsA('NPC') then
+        self:TryVoice(target, actor, 'hit', settings.ivoicehitodds or 30)
+    end
 
     if not target:GetAttribute('Dead') then
         local agility = self:Stat(target, 'Agility')
@@ -546,6 +586,11 @@ function Combat:Attack(attack)
     end
 
     local reach = self:Reach(actor, data)
+
+    -- Once committed, a swing or shot still goes forward if the opponent dodged behind us.
+    if attack.FacingTolerance and not Targeting.IsFacing(actor, target, attack.FacingTolerance) then
+        target = nil
+    end
 
     if not attack.Ranged then
         target = self.Targeting:Melee(actor, target, reach)
@@ -732,12 +777,17 @@ function Combat:UpdateOpponent(actor, delta, think)
     if Combat.Distance(actor, target) > math.min(1024, reach * 0.9) then
         Native.RunTo(actor, target.Position, delta)
         return
-    elseif think and not self.Attacks.Active[actor] then
-        local direction = Attacks.BestDirection(data)
-        self:Request(actor, target, 'AI', direction)
     end
 
     Native.StopMoving(actor)
+    local angle = Native.FaceTarget(actor, target, delta)
+    local tolerance = if combatSkills[data.Type] == 'Marksman' then rangedTolerance else meleeTolerance
+
+    if think and angle and angle <= tolerance and not self.Attacks.Active[actor]
+        and self:Request(actor, target, 'AI', Attacks.BestDirection(data)) then
+        self.Attacks.Active[actor].FacingTolerance = tolerance
+        self:TryVoice(actor, target, 'attack', settings.ivoiceattackodds or 10)
+    end
 end
 
 function Combat:Step(delta, commands)
