@@ -11,4 +11,3 @@ PLAYER: scripts/numidium/playerskillhandlers.lua
 CREATURE, NPC, PLAYER: scripts/numidium/spellcasting/local.lua
 DOOR, CONTAINER: scripts/numidium/spellcasting/lockable.lua
 GLOBAL: scripts/numidium/spellcasting/global.lua
-PLAYER: scripts/numidium/weather.lua

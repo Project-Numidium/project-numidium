@@ -2,10 +2,13 @@ local function SetDisabled(context, disabled)
     context:SetDisabled(disabled)
 end
 
-return function(service, simulation, clock, Vector3)
+return function(service, simulation, Vector3, WeatherService)
     service:RegisterFunction('GetCurrentWeather', function(context)
         local cell = context.Actor and context.Actor.Parent or context.Target and context.Target.Parent
-        return if cell then cell:GetAttribute('Weather') or 0 else 0
+        local region = cell and cell:GetAttribute('Region')
+        local state = region and WeatherService:GetRegionWeather(region)
+
+        return if state then state.Current.ScriptId else 0
     end)
 
     local function PlaySound(context, sound, volume, pitch)
@@ -76,7 +79,29 @@ return function(service, simulation, clock, Vector3)
     end)
 
     service:RegisterCommand('ChangeWeather', function(context, region, weather)
-        clock:SetAttribute('Weather:' .. string.lower(region), weather)
+        local state = WeatherService:GetRegionWeather(region)
+        local profile = WeatherService:GetProfiles()[weather + 1]
+
+        if state and profile then
+            state:TransitionTo(profile)
+        end
+    end)
+
+    service:RegisterCommand('ModRegion', function(context, region, ...)
+        local state = WeatherService:GetRegionWeather(region)
+
+        if not state then
+            return
+        end
+
+        local args = {...}
+        local chances = {}
+
+        for index, profile in WeatherService:GetProfiles() do
+            chances[profile.RecordId] = math.clamp(args[index] or 0, 0, 100)
+        end
+
+        state:SetChances(chances)
     end)
 
     service:RegisterCommand('AITravel', function(context, x, y, z)

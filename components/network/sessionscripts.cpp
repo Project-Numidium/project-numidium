@@ -85,7 +85,7 @@ namespace Network
                 pushDialogueCatalog(lua, *interior, mObjects->mRecords.get());
                 lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Dialogue");
                 LuaV2::prepareTes3Content(lua);
-                lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Defaults");
+                lua_pop(lua, 1);
             });
         }
         start(world.identity().mId, {}, mode, world.interior() ? &world.interior()->mScripts : nullptr);

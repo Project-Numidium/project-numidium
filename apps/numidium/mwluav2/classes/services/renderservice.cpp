@@ -9,6 +9,7 @@
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/world.hpp"
+#include "../../../mwworld/weather.hpp"
 #include "../../../mwrender/camera.hpp"
 
 namespace LuaV2
@@ -17,6 +18,7 @@ namespace LuaV2
 
     namespace
     {
+        int presentWeather(lua_State* lua);
         int supportsClusteredLighting(lua_State* state);
         int usesDistantTerrain(lua_State* state);
         int worldPointFromViewport(lua_State* lua);
@@ -26,6 +28,7 @@ namespace LuaV2
     void registerRenderService(lua_State* lua)
     {
         lua_newtable(lua);
+        setFunction<presentWeather>(lua, "PresentWeather");
         setFunction<supportsClusteredLighting>(lua, "SupportsClusteredLighting");
         setFunction<usesDistantTerrain>(lua, "UsesDistantTerrain");
         setFunction<worldPointFromViewport>(lua, "WorldPointFromViewport");
@@ -36,6 +39,40 @@ namespace LuaV2
 
     namespace
     {
+        int presentWeather(lua_State* lua)
+        {
+            auto& store = MWBase::Environment::get().getWorld()->getAllWeather();
+            luaL_checktype(lua, 2, LUA_TTABLE);
+            const auto profile = [&](const char* name, bool optional = false) {
+                lua_getfield(lua, 2, name);
+                if (optional && lua_isnil(lua, -1))
+                    return ESM::RefId{};
+                const auto id = ESM::RefId::stringRefId(checkString(lua, -1));
+                if (!store.search(id))
+                    throw std::invalid_argument("Unknown weather profile");
+                return id;
+            };
+            const auto direction = [&](const char* name) {
+                lua_getfield(lua, 2, name);
+                const auto& value = Math::read<Math::Vector3>(lua, -1);
+                osg::Vec3f vector(static_cast<float>(value.x), static_cast<float>(value.y), static_cast<float>(value.z));
+                if (!(vector.normalize() > 0.f) || !vector.valid())
+                    throw std::invalid_argument("Expected a nonzero wind direction");
+                return vector;
+            };
+            const auto amount = [&](const char* name, double maximum = 1.) {
+                lua_getfield(lua, 2, name);
+                return static_cast<float>(std::clamp<double>(Math::number(lua, -1), 0., maximum));
+            };
+            const auto next = profile("Next", true);
+            lua_getfield(lua, 2, "UseNextEffects");
+            const bool useNext = !next.empty() && checkBoolean(lua, -1);
+            store.mPresentation = MWWorld::WeatherPresentation{ profile("Current"), next, amount("Blend"),
+                direction("Wind"), direction("NextWind"), useNext, amount("Intensity"), amount("CloudBlend"),
+                amount("Flash", 8.) };
+            return 0;
+        }
+
         int worldPointFromViewport(lua_State* lua)
         {
             const auto* camera = MWBase::Environment::get().getWorld()->getCamera();

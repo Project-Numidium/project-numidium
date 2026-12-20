@@ -610,6 +610,7 @@ namespace MWWorld
 
     void WeatherStore::reset()
     {
+        mPresentation.reset();
         if (mInitial.empty())
         {
             for (const Weather* weather : mShared)
@@ -743,6 +744,8 @@ namespace MWWorld
 
     void WeatherManager::changeWeather(ESM::RefId regionID, ESM::RefId weatherID)
     {
+        if (mWeatherStore->mPresentation)
+            return;
         // In Morrowind, this seems to have the following behavior, when applied to the current region:
         // - When there is no transition in progress, start transitioning to the new weather.
         // - If there is a transition in progress, queue up the transition and process it when the current one
@@ -765,6 +768,8 @@ namespace MWWorld
 
     void WeatherManager::modRegion(ESM::RefId regionID, const std::map<ESM::RefId, uint8_t>& chances)
     {
+        if (mWeatherStore->mPresentation)
+            return;
         // Sets the region's probability for various weather patterns. Note that this appears to be saved permanently.
         // In Morrowind, this seems to have the following behavior when applied to the current region:
         // - If the region supports the current weather, no change in current weather occurs.
@@ -788,6 +793,8 @@ namespace MWWorld
 
     void WeatherManager::playerTeleported(const ESM::RefId& playerRegion, bool isExterior)
     {
+        if (mWeatherStore->mPresentation)
+            return;
         // If the player teleports to an outdoors cell in a new region (for instance, by travelling), the weather needs
         // to be changed immediately, and any transitions for the previous region discarded.
         {
@@ -820,7 +827,13 @@ namespace MWWorld
     {
         MWWorld::ConstPtr player = MWMechanics::getPlayer();
 
-        if (!paused || mFastForward)
+        if (const auto& frame = mWeatherStore->mPresentation)
+        {
+            mCurrentWeather = frame->mCurrent;
+            mNextWeather = frame->mNext;
+            mTransitionFactor = mNextWeather.empty() ? 0.f : 1.f - frame->mBlend;
+        }
+        else if (!paused || mFastForward)
         {
             // Add new transitions when either the player's current external region changes.
             if (updateWeatherTime() || updateWeatherRegion(player.getCell()->getCell()->getRegion()))
@@ -1011,6 +1024,8 @@ namespace MWWorld
     {
         // In Morrowind, when the player sleeps/waits, serves jail time, travels, or trains, all weather transitions are
         // immediately applied, regardless of whatever transition time might have been remaining.
+        if (mWeatherStore->mPresentation)
+            return;
         mTimePassed += static_cast<float>(hours);
         mFastForward = !incremental ? true : mFastForward;
     }
@@ -1276,15 +1291,28 @@ namespace MWWorld
         if (Weather* next = mWeatherStore->search(mNextWeather))
         {
             result = calculateTransitionResult(*current, *next, 1 - mTransitionFactor, gameHour);
-            float currentFlash = current->calculateThunder(mTransitionFactor, elapsedSeconds, isPaused);
-            float nextFlash = next->calculateThunder(1 - mTransitionFactor, elapsedSeconds, isPaused);
-            flash = currentFlash + nextFlash;
+            if (!mWeatherStore->mPresentation)
+                flash = current->calculateThunder(mTransitionFactor, elapsedSeconds, isPaused)
+                    + next->calculateThunder(1 - mTransitionFactor, elapsedSeconds, isPaused);
         }
         else
         {
             result = calculateResult(*current, gameHour);
-            flash = current->calculateThunder(1.0f, elapsedSeconds, isPaused);
+            if (!mWeatherStore->mPresentation)
+                flash = current->calculateThunder(1.0f, elapsedSeconds, isPaused);
         }
+        if (const auto& frame = mWeatherStore->mPresentation)
+        {
+            result.mStormDirection = frame->mDirection;
+            result.mNextStormDirection = frame->mNextDirection;
+            result.mStormParticleDirection = frame->mUseNextEffects ? frame->mNextDirection : frame->mDirection;
+            result.mWeather = frame->mUseNextEffects ? mWeatherStore->find(mNextWeather) : current;
+            result.mPrecipitationAlpha = frame->mIntensity;
+            result.mAmbientSoundVolume = frame->mIntensity;
+            result.mCloudBlendFactor = frame->mCloudBlend;
+            flash = frame->mFlash;
+        }
+
         osg::Vec4f flashColor(flash, flash, flash, 0.0f);
 
         result.mFogColor += flashColor;
@@ -1401,6 +1429,9 @@ namespace MWWorld
         result.mNightFade = lerp(current.mNightFade, other.mNightFade, factor);
 
         result.mNight = current.mNight;
+
+        if (mWeatherStore->mPresentation)
+            return result;
 
         float threshold = nextWeather.mRainThreshold;
         if (threshold <= 0.f)

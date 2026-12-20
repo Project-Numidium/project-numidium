@@ -3,6 +3,7 @@
 #include "call.hpp"
 #include "combat.hpp"
 #include "inventory.hpp"
+#include "weatherservice.hpp"
 #include "datatypes/math.hpp"
 #include "worldbindings.hpp"
 #include <components/debug/debuglog.hpp>
@@ -109,6 +110,7 @@ namespace LuaV2
         });
         if (!simulatedWorld)
             return;
+        const auto weatherStep = registerWeatherService(runtime, view, role);
         RegistryRef simulation;
         RegistryRef native;
         runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
@@ -185,7 +187,8 @@ namespace LuaV2
             lua_setfield(lua, -2, "Settings");
             native = RegistryRef(lua, -1);
             Math::pushVector3Library(lua);
-            call(lua, 5, 2);
+            weatherStep.push(lua);
+            call(lua, 6, 2);
             view.mPlacementRule = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             world.mPlaceActors = [&view] { placePendingActors(view); };

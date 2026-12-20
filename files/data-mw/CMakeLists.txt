@@ -25,7 +25,6 @@ set(BUILTIN_DATA_MW_FILES
     numidium_aux/calendarconfig.lua
 
     scripts/numidium/cellhandlers.lua
-    scripts/numidium/weather.lua
     scripts/numidium/combat/common.lua
     scripts/numidium/combat/global.lua
     scripts/numidium/combat/local.lua

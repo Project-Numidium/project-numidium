@@ -1,0 +1,21 @@
+--- Immutable weather profile prepared from game content and fallback settings.
+export type WeatherRecord = {
+    RecordId: string,
+    ScriptId: number,
+    TransitionSeconds: number,
+    WindSpeed: number,
+    IsStorm: boolean,
+    ThunderSounds: { string },
+    ThunderFrequency: number,
+    ThunderThreshold: number,
+    FlashDecrement: number,
+    FromRedMountain: boolean,
+    RainThreshold: number,
+    CloudBlendLimit: number,
+    CloudTexture: string,
+    ParticleEffect: string?,
+    RainEffect: string?,
+    AmbientSound: string?,
+    RainSound: string?,
+    Glare: number,
+}

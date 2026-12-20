@@ -80,8 +80,14 @@ function Locomotion.Velocity(settings, actor, input, position, seconds, grounded
     local length = math.sqrt(input.Right ^ 2 + input.Forward ^ 2)
     local speed, impulse, flying, swimming, fatigue = Locomotion.Calculate(
         settings, actor, input, position, seconds, math.min(1, length))
-    if actor.Weather == 6 or actor.Weather == 7 or actor.Weather == 9 then
+
+    if actor.Storm then
         local wind = actor.WindAngle or 0
+
+        if actor.WindOriginX and actor.WindOriginY then
+            wind = math.atan2(position.X - actor.WindOriginX, position.Y - actor.WindOriginY)
+        end
+
         local angle = input.Yaw - wind
         local headwind = math.max(0, -input.Forward * math.cos(angle) + input.Right * math.sin(angle))
         speed *= math.max(0, 1 - headwind * (settings.fstormwalkmult or 0.25))

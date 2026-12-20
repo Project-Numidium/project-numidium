@@ -1,4 +1,4 @@
-local service, registerCharacter, registerWorld, registerQueries, registerCrime, simulation, clock, crime, registerDialogue, Vector3, inventory, dialogueBridge, registerMap = ...
+local service, registerCharacter, registerWorld, registerQueries, registerCrime, simulation, clock, crime, registerDialogue, Vector3, inventory, dialogueBridge, registerMap, WeatherService = ...
 
 service:SetGlobalScope('CharGenState', 'Character')
 service:SetGlobalScope('PCRace', 'Character')
@@ -37,7 +37,7 @@ inventory.EquipmentRequested:Connect(OnEquipmentRequested)
 inventory.EquipmentChanged:Connect(OnEquipmentChanged)
 
 registerCharacter(service)
-registerWorld(service, simulation, clock, Vector3)
+registerWorld(service, simulation, Vector3, WeatherService)
 registerQueries(service)
 registerCrime(service, crime)
 registerMap(service)

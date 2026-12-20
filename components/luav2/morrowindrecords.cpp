@@ -1,5 +1,6 @@
 #include "morrowindrecords.hpp"
 #include "recordservice.hpp"
+#include "content.hpp"
 
 #include <components/lua/binding.hpp>
 #include <stdexcept>
@@ -78,9 +79,26 @@ namespace LuaV2::MorrowindRecords
         throw std::invalid_argument("Unknown record collection");
     }
 
+    void pushWeatherProfiles(lua_State* lua)
+    {
+        // Standalone CLIENT sessions do not share the renderer's preparation pass.
+        if (lua_getfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Defaults") == LUA_TNIL)
+        {
+            lua_pop(lua, 1);
+            lua_newtable(lua);
+            prepareTes3Content(lua);
+        }
+        lua_getfield(lua, -1, "WeatherProfiles");
+        lua_remove(lua, -2);
+    }
+
     void pushCollections(lua_State* lua, WorldBindings& view)
     {
         RecordService::pushCollections(lua, view, types);
+        lua_setreadonly(lua, -1, false);
+        pushWeatherProfiles(lua);
+        lua_setfield(lua, -2, "Weathers");
+        lua_setreadonly(lua, -1, true);
     }
 
     void pushEnums(lua_State* lua)

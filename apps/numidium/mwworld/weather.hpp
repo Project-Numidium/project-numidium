@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -359,6 +360,20 @@ namespace MWWorld
         float earlyMoonShadowAlpha(float angle) const;
     };
 
+    // A complete frame supplied by a scripted world. It has no local forecast or timer.
+    struct WeatherPresentation
+    {
+        ESM::RefId mCurrent;
+        ESM::RefId mNext;
+        float mBlend;
+        osg::Vec3f mDirection;
+        osg::Vec3f mNextDirection;
+        bool mUseNextEffects;
+        float mIntensity;
+        float mCloudBlend;
+        float mFlash;
+    };
+
     class WeatherStore
     {
         std::vector<Weather> mInitial;
@@ -366,6 +381,8 @@ namespace MWWorld
         std::vector<Weather*> mShared;
 
     public:
+        std::optional<WeatherPresentation> mPresentation;
+
         WeatherStore() = default;
         WeatherStore(const WeatherStore&) = delete;
         WeatherStore& operator=(const WeatherStore&) = delete;

@@ -54,6 +54,7 @@ namespace LuaV2
         inline constexpr RecordType DialogueInfo{ "DialogueInfos", "DialogueInfoRecord", &recordBase };
 
         const RecordType& collectionType(std::string_view name);
+        void pushWeatherProfiles(lua_State* lua);
         void pushCollections(lua_State* lua, WorldBindings& view);
         void pushEnums(lua_State* lua);
     }

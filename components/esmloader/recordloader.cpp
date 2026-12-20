@@ -331,6 +331,9 @@ namespace EsmLoader
             {
                 fields["SleepListId"] = id(record.mSleepList);
                 fields["MapColor"] = double(record.mMapColor);
+                auto& chances = out.mRows["WeatherChances"];
+                for (const auto& [weather, chance] : record.mData.mProbabilities)
+                    chances.push_back({ { "WeatherId", id(weather) }, { "Chance", double(chance) } });
             }
             else if constexpr (std::is_same_v<T, ESM::Global> || std::is_same_v<T, ESM::GameSetting>)
             {

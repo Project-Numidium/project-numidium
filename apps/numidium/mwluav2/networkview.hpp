@@ -53,7 +53,6 @@ namespace LuaV2
         };
         std::map<std::string, Resident> mResidents;
         Network::PresentationClock mClock;
-        int mWeather = -1;
         void updateMenuAccess(const Attributes& flags);
         int mAllowedMenus = -1;
         void updateEnvironment(double frameSeconds);

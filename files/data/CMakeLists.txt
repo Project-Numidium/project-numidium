@@ -130,6 +130,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/combat_feedback.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
     scripts/numidium-v2/morrowind/magic_rules.lua
+    scripts/numidium-v2/morrowind/weather_controller.lua
     scripts/numidium-v2/morrowind/map_controller.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
     scripts/numidium-v2/morrowind/item_properties.lua

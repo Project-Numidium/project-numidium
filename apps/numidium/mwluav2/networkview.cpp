@@ -26,7 +26,6 @@
 #include "../mwworld/worldmodel.hpp"
 #include "client.hpp"
 #include <components/esm/records.hpp>
-#include <components/esm3/loadregn.hpp>
 #include <components/esm3/loadench.hpp>
 #include <components/esm3/loadalch.hpp>
 
@@ -313,7 +312,6 @@ namespace LuaV2
                 MWBase::Environment::get().getSoundManager()->stopSound3D(loop.first, ESM::RefId::stringRefId(loop.second));
             mLoops.clear();
         }
-        mWeather = -1;
         if (crossing)
             world.moveObject(world.getPlayerPtr(), mLoadedCells.at(cell), transform(accepted).asVec3());
         else
@@ -609,17 +607,6 @@ namespace LuaV2
                 world.setGlobalFloat(Globals::sGameHour, static_cast<float>(number("Hour")));
             }
             world.getTimeManager()->setRenderingGameTime(mClock.renderedSeconds());
-        }
-        const auto& cell = mWorld->find(mCell)->mState.mAttributes;
-        if (cell.contains("Weather") && cell.contains("Region"))
-        {
-            const auto weather = static_cast<int>(std::get<double>(cell.at("Weather")));
-            const auto region = ESM::RefId::deserializeText(std::get<std::string>(cell.at("Region")));
-            if (!region.empty() && weather != mWeather && weather >= 0 && weather < ESM::Weather::Length)
-            {
-                world.changeWeather(region, ESM::Weather::indexToRefId(weather));
-                mWeather = weather;
-            }
         }
     }
 

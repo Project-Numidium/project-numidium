@@ -31,6 +31,7 @@ export type MorrowindRecords = {
     LeveledCreatures: RecordCollection<LeveledCreatureRecord>,
     Cells: RecordCollection<CellRecord>,
     Regions: RecordCollection<RegionRecord>,
+    Weathers: RecordCollection<WeatherRecord>,
     Globals: RecordCollection<GlobalRecord>,
     GameSettings: RecordCollection<GameSettingRecord>,
     Scripts: RecordCollection<ScriptRecord>,

@@ -10,6 +10,7 @@ export type Services = {
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
     TimeService: TimeService?,
+    WeatherService: WeatherService?,
     CombatService: CombatService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,

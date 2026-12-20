@@ -653,7 +653,14 @@ namespace
         content->mCellName = "Clock";
         content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
         content->mScripts.mGlobals["random100"] = { 's', 0 };
-        content->mScripts.mScripts["main"] = "begin main\nset Random100 to Random100 + 1\nend\n";
+        content->mEnvironment = { { "Region", std::string("Coast") }, { "Weather", 4.0 }, { "WeatherPeriod", 0.0 } };
+        content->mScripts.mScripts["main"] = R"(begin main
+            if ( Random100 == 0 )
+                ModRegion "Coast" 0 0 0 0 100
+                ChangeWeather "Coast" 1
+            endif
+            set Random100 to Random100 + 1
+        end)";
         auto scripts = std::make_shared<LuaV2::Bundle>();
         scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "clock.v2.lua", R"(
             local clock = Numidium.Services.TimeService
@@ -678,6 +685,11 @@ namespace
         const auto actor = "actor:" + std::to_string(player->mActor.mId);
         const auto& globals = graph.find(actor)->mMechanics.at("MWScript");
         runtime.step(0.25);
+        const auto& sky = graph.find("cell:Clock")->mState.mAttributes;
+        require(sky.at("Weather") == LuaV2::Value(4.) && sky.at("NextWeather") == LuaV2::Value(1.)
+                && !sky.contains("WeatherPeriod") && sky.at("WeatherDeadline") == LuaV2::Value(21600.)
+                && clock->mMechanics.at("Weather/coast").at("Rain") == LuaV2::Value(100.),
+            "MWScript did not update the migrated regional forecast");
         graph.mSimulationDirty = false;
         runtime.step(0.25);
         require(!graph.mSimulationDirty && globals.at("var/random100") == LuaV2::Value(2.)
@@ -687,6 +699,8 @@ namespace
         require(graph.mRestSaveRequested && graph.mSimulationDirty
                 && std::get<double>(clock->mState.mAttributes.at("Hour")) > 9.5,
             "Explicit time passage did not request a save");
+        require(sky.at("Weather") == LuaV2::Value(1.) && !sky.contains("NextWeather"),
+            "Time passage did not finish the weather transition");
         graph.mSimulationDirty = false;
         for (int i = 0; i < 17; ++i)
             runtime.step(0.25);
@@ -720,6 +734,7 @@ namespace
         content->mEnvironment = { { "Region", std::string("Test") }, { "Chance4", 100.0 } };
         auto& other = content->mAdditionalCells[ESM::RefId::stringRefId("Other")];
         other.mCellName = "Other";
+        other.mEnvironment = { { "Region", std::string("TEST") }, { "Chance4", 100.0 } };
         other.mGeometry = { box(3, { 0, 0, -4 }, { 512, 512, 4 }) };
         content->mInventory.mRecords["record:critter"]
             = { .mKind = LuaV2::Kind::Creature, .mName = "Critter", .mRecord = "record:critter" };
@@ -742,9 +757,23 @@ namespace
             local cell = services.WorldService:GetCell('Test')
             local time = clock:GetTime()
             assert(time.Year == 427 and time.Month == 8 and time.Day == 16)
+            local weather = services.WeatherService
+            local region = assert(weather:GetRegionWeather('test'))
+            local profiles = weather:GetProfiles()
+            assert(region.Current.RecordId == 'Rain' and #profiles == 10)
             if time.SimulationSeconds > 0 then
+                assert(region.Next == profiles[2] and region.TransitionDuration == 3)
+                assert(region.TransitionProgress > 0 and region.TransitionProgress < 1)
+                cell:SetAttribute('RestoredWeather', true, true)
                 return
             end
+            weather.WeatherChanged:Connect(function(state)
+                assert(state.RegionId == 'test')
+                cell:SetAttribute('WeatherEvent', true, true)
+            end)
+            region:SetChances({Rain = 100})
+            region:TransitionTo(profiles[2], 3)
+            region:TransitionTo(profiles[3], 5)
             clock:SetTimeScale(60)
             local discarded = sim:Spawn(cell, 'test', Numidium.Vector3.new(-200, -200, 1))
             sim:Destroy(discarded)
@@ -838,6 +867,9 @@ namespace
         require(attributes.contains("Markers") && std::get<double>(attributes.at("Markers")) == 1,
             "Animation marker missed or duplicated across players");
         require(std::get<double>(attributes.at("Weather")) == 4, "Region weather selection failed");
+        require(attributes.contains("WeatherEvent") && attributes.at("NextWeather") == LuaV2::Value(1.)
+                && world.graph()->find("cell:Other")->mState.mAttributes.at("Weather") == attributes.at("Weather"),
+            "Weather did not propagate across the region");
         require(npc->mState.mPosition.mX > -110 && !npc->mState.mAttributes.contains("Animation"),
             "Travel package or animation expiry failed");
         require(!npc->mState.mAttributes.contains("Voice") && !npc->mState.mAttributes.contains("VoiceStart"),
@@ -887,6 +919,10 @@ namespace
         resumed.startObjects();
         restoreInventories(reopened.data(), resumed);
         SessionScripts restarted(resumed);
+        const auto& forecast = resumed.graph()->find("simulation")->mMechanics.at("Weather/test");
+        require(forecast.at("Queued") == LuaV2::Value(2.) && forecast.at("Rain") == LuaV2::Value(100.)
+                && resumed.graph()->find("cell:Test")->mState.mAttributes.contains("RestoredWeather"),
+            "Lost weather probabilities, transition or queue on reload");
         require(resumed.identity().mPositions.at(leaderId).mCell == "cell:Other",
             "Leader position was not saved with the follower");
         const auto restored = resumed.graph()->find(npc->mState.mId);
@@ -930,6 +966,11 @@ namespace
             "Expired spawn point did not repopulate");
         require(std::get<double>(resumed.graph()->find("cell:Test")->mState.mAttributes.at("Markers")) == 1,
             "Restoring a finished animation replayed its marker");
+        for (int i = 0; i < 24; ++i)
+            restarted.step(0.25);
+        const auto& sky = resumed.graph()->find("cell:Test")->mState.mAttributes;
+        require(sky.at("Weather") == LuaV2::Value(2.) && !sky.contains("NextWeather"),
+            "Queued weather transition did not complete after the restart");
     }
 }
 

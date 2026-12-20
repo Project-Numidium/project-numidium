@@ -61,6 +61,13 @@ local function WatchNativeMenus()
 end
 
 function Startup.StartWorldUI()
+    if Numidium.Services.WeatherService then
+        local WeatherController = require('scripts.numidium-v2.morrowind.weather_controller')
+        local weather = WeatherController.new()
+
+        weather:Mount()
+    end
+
     local ActivationSounds = require('scripts.numidium-v2.morrowind.activation_sounds')
 
     ActivationSounds.Mount()

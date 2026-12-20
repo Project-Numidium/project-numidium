@@ -4,6 +4,8 @@ export type RenderService = {
     WorldPointFromViewport: (self: RenderService, x: number, y: number, depth: number?) -> Vector3?,
     --- Normalized viewport coordinates, or nil outside the camera frustum. Does not check occlusion.
     ViewportPointFromWorld: (self: RenderService, point: Vector3) -> Vector2?,
+    --- CLIENT. Supply the current sky, lighting blend and local precipitation/audio mix.
+    PresentWeather: (self: RenderService, frame: WeatherPresentation) -> (),
     SupportsClusteredLighting: (self: RenderService) -> boolean,
     UsesDistantTerrain: (self: RenderService) -> boolean,
 }

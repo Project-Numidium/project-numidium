@@ -10,7 +10,6 @@
 #include <components/esm3/loadsscr.hpp>
 #include <components/esm3/loadrace.hpp>
 #include <components/esm3/loadbsgn.hpp>
-#include <components/esm3/loadregn.hpp>
 #include <fstream>
 #include <map>
 #include <ranges>
@@ -48,7 +47,6 @@ namespace EsmLoader
         std::map<ESM::FormId, std::pair<ESM::RefId, ESM::CellRef>> mMoves;
         std::map<ESM::RefId, ESM::Land> mLand;
         std::set<ESM::RefId> mBeastRaces;
-        std::map<ESM::RefId, ESM::Region> mRegions;
         std::map<ESM::RefId, ESM::Door> mDoors;
         std::map<ESM::RefId, VFS::Path::Normalized> mModels;
     };
@@ -67,7 +65,6 @@ namespace EsmLoader
             throw std::runtime_error("Select between 1 and 255 content files");
         auto catalog = std::make_shared<CellIndex>();
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
-        auto& regions = catalog->mRegions;
         auto& models = catalog->mModels;
         auto& doorRecords = catalog->mDoors;
         ESM::ReadersCache readers;
@@ -333,15 +330,6 @@ namespace EsmLoader
                         doorRecords.erase(door.mId);
                     else
                         doorRecords.insert_or_assign(door.mId, door);
-                }
-                else if (name == "REGN")
-                {
-                    ESM::Region region;
-                    region.load(reader, deleted);
-                    if (deleted)
-                        regions.erase(region.mId);
-                    else
-                        regions[region.mId] = std::move(region);
                 }
                 else if (name == "PGRD")
                 {
@@ -653,6 +641,8 @@ namespace EsmLoader
         if (const auto entry = mIndex->mCells.find(cellId); entry != mIndex->mCells.end())
         {
             region.mRegion = entry->second.mRegion;
+            if (entry->second.mData.mFlags & ESM::Cell::QuasiEx)
+                region.mEnvironment["Region"] = region.mRegion.serializeText();
             if (entry->second.hasWater())
                 region.mWaterLevel = entry->second.mWater;
         }
@@ -665,10 +655,6 @@ namespace EsmLoader
             region.mEnvironment["GridY"] = double(y);
             region.mEnvironment["Region"] = region.mRegion.serializeText();
             region.mWaterLevel = 0.f;
-            if (const auto it = mIndex->mRegions.find(region.mRegion); it != mIndex->mRegions.end())
-                for (const auto& [weather, chance] : it->second.mData.mProbabilities)
-                    region.mEnvironment["Chance" + std::to_string(ESM::Weather::refIdToIndex(weather))]
-                        = double(chance);
             if (const auto land = mIndex->mLand.find(cellId); land != mIndex->mLand.end())
             {
                 region.mLand = std::make_shared<ESM::LandRecordData>();

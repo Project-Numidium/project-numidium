@@ -3558,6 +3558,123 @@
       "description": "Immutable 3D vector. Multiplication and division by another vector are component-wise."
     },
     {
+      "name": "WeatherPresentation",
+      "kind": "DataType",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Current",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Next",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Blend",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Wind",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "NextWind",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 8
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "UseNextEffects",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 9
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "Intensity",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 10
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "CloudBlend",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 11
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Flash",
+          "source": {
+            "file": "src/datatypes/WeatherPresentation.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/datatypes/WeatherPresentation.d.luau",
+        "line": 3
+      },
+      "description": "Lighting blends between two registered profiles. Intensity fades the selected\nparticle and ambient sound loops. Flash adds transient light to the scene."
+    },
+    {
       "name": "Object",
       "kind": "Class",
       "properties": [
@@ -16754,6 +16871,36 @@
             "kind": "Primitive",
             "name": "number"
           }
+        },
+        {
+          "name": "WeatherChances",
+          "source": {
+            "file": "src/classes/RegionRecord.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Table",
+              "fields": [
+                {
+                  "name": "WeatherId",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "name": "Chance",
+                  "type": {
+                    "kind": "Primitive",
+                    "name": "number"
+                  }
+                }
+              ]
+            }
+          }
         }
       ],
       "methods": [],
@@ -16763,6 +16910,271 @@
         "file": "src/classes/RegionRecord.d.luau",
         "line": 1
       }
+    },
+    {
+      "name": "RegionWeather",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "RegionId",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Current",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "WeatherRecord"
+          }
+        },
+        {
+          "name": "Next",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "WeatherRecord"
+            }
+          }
+        },
+        {
+          "name": "TransitionStart",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TransitionDuration",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TransitionProgress",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 8
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "WindDirection",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 9
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Vector3"
+          }
+        },
+        {
+          "name": "NextChange",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 11
+          },
+          "description": "World elapsed game seconds when this region next rolls weather.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SetWeather",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "RegionWeather"
+                  }
+                },
+                {
+                  "name": "weather",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "WeatherRecord"
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "TransitionTo",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 13
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "RegionWeather"
+                  }
+                },
+                {
+                  "name": "weather",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "WeatherRecord"
+                  }
+                },
+                {
+                  "name": "seconds",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "GetChances",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 14
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "RegionWeather"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Table",
+                  "fields": [],
+                  "indexer": {
+                    "key": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    },
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "SetChances",
+          "source": {
+            "file": "src/classes/RegionWeather.d.luau",
+            "line": 16
+          },
+          "description": "Replace chances by weather record ID. Omitted entries have zero chance.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "RegionWeather"
+                  }
+                },
+                {
+                  "name": "chances",
+                  "type": {
+                    "kind": "Table",
+                    "fields": [],
+                    "indexer": {
+                      "key": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      },
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/RegionWeather.d.luau",
+        "line": 2
+      },
+      "description": "Snapshot of one region. Query again for updated progress. Mutation methods are SERVER only."
     },
     {
       "name": "RemoteEvent",
@@ -18884,6 +19296,234 @@
         "file": "src/classes/WeaponRecord.d.luau",
         "line": 1
       }
+    },
+    {
+      "name": "WeatherRecord",
+      "kind": "Class",
+      "exported": true,
+      "properties": [
+        {
+          "name": "RecordId",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 3
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "ScriptId",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 4
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "TransitionSeconds",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 5
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "WindSpeed",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "IsStorm",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "ThunderSounds",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 8
+          },
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ThunderFrequency",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 9
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "ThunderThreshold",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 10
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FlashDecrement",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 11
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FromRedMountain",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "RainThreshold",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 13
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "CloudBlendLimit",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 14
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "CloudTexture",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 15
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "ParticleEffect",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 16
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "RainEffect",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 17
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "AmbientSound",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 18
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "RainSound",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 19
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "Glare",
+          "source": {
+            "file": "src/classes/WeatherRecord.d.luau",
+            "line": 20
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/WeatherRecord.d.luau",
+        "line": 2
+      },
+      "description": "Immutable weather profile prepared from game content and fallback settings."
     },
     {
       "name": "WorldCharacter",
@@ -25676,10 +26316,28 @@
           ]
         },
         {
+          "name": "PresentWeather",
+          "source": {
+            "file": "src/classes/services/RenderService.d.luau",
+            "line": 8
+          },
+          "description": "CLIENT. Supply the current sky, lighting blend and local precipitation/audio mix.",
+          "parameters": [
+            {
+              "name": "frame",
+              "type": {
+                "kind": "Reference",
+                "name": "WeatherPresentation"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "SupportsClusteredLighting",
           "source": {
             "file": "src/classes/services/RenderService.d.luau",
-            "line": 7
+            "line": 9
           },
           "parameters": [],
           "returns": [
@@ -25693,7 +26351,7 @@
           "name": "UsesDistantTerrain",
           "source": {
             "file": "src/classes/services/RenderService.d.luau",
-            "line": 8
+            "line": 10
           },
           "parameters": [],
           "returns": [
@@ -29518,6 +30176,126 @@
       "events": [],
       "source": {
         "file": "src/classes/services/VFSService.d.luau",
+        "line": 1
+      }
+    },
+    {
+      "name": "WeatherService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "GetLocalWeather",
+          "source": {
+            "file": "src/classes/services/WeatherService.d.luau",
+            "line": 7
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "WeatherService"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Reference",
+                    "name": "RegionWeather"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "GetProfiles",
+          "source": {
+            "file": "src/classes/services/WeatherService.d.luau",
+            "line": 4
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "WeatherRecord"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetRegionWeather",
+          "source": {
+            "file": "src/classes/services/WeatherService.d.luau",
+            "line": 6
+          },
+          "description": "CLIENT can only see regions in its replication area.",
+          "parameters": [
+            {
+              "name": "region",
+              "type": {
+                "kind": "Union",
+                "types": [
+                  {
+                    "kind": "Reference",
+                    "name": "RegionRecord"
+                  },
+                  {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "RegionWeather"
+              }
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [
+        {
+          "name": "WeatherChanged",
+          "source": {
+            "file": "src/classes/services/WeatherService.d.luau",
+            "line": 3
+          },
+          "description": "SERVER reports region updates. CLIENT reports its local weather, or nil on leaving a region.",
+          "type": {
+            "kind": "Reference",
+            "name": "Signal",
+            "arguments": [
+              {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Reference",
+                  "name": "RegionWeather"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "source": {
+        "file": "src/classes/services/WeatherService.d.luau",
         "line": 1
       }
     },
@@ -33499,10 +34277,27 @@
           }
         },
         {
-          "name": "Globals",
+          "name": "Weathers",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
             "line": 34
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "RecordCollection",
+            "arguments": [
+              {
+                "kind": "Reference",
+                "name": "WeatherRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Globals",
+          "source": {
+            "file": "src/MorrowindRecords.d.luau",
+            "line": 35
           },
           "type": {
             "kind": "Reference",
@@ -33519,7 +34314,7 @@
           "name": "GameSettings",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Reference",
@@ -33536,7 +34331,7 @@
           "name": "Scripts",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 36
+            "line": 37
           },
           "type": {
             "kind": "Reference",
@@ -33553,7 +34348,7 @@
           "name": "StartScripts",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 37
+            "line": 38
           },
           "type": {
             "kind": "Reference",
@@ -33570,7 +34365,7 @@
           "name": "SoundGenerators",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 38
+            "line": 39
           },
           "type": {
             "kind": "Reference",
@@ -33587,7 +34382,7 @@
           "name": "LandTextures",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 39
+            "line": 40
           },
           "type": {
             "kind": "Reference",
@@ -33604,7 +34399,7 @@
           "name": "Lands",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 40
+            "line": 41
           },
           "type": {
             "kind": "Reference",
@@ -33621,7 +34416,7 @@
           "name": "Pathgrids",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 41
+            "line": 42
           },
           "type": {
             "kind": "Reference",
@@ -33638,7 +34433,7 @@
           "name": "Dialogues",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 42
+            "line": 43
           },
           "type": {
             "kind": "Reference",
@@ -33655,7 +34450,7 @@
           "name": "DialogueInfos",
           "source": {
             "file": "src/MorrowindRecords.d.luau",
-            "line": 43
+            "line": 44
           },
           "type": {
             "kind": "Reference",
@@ -33795,10 +34590,24 @@
           }
         },
         {
-          "name": "CombatService",
+          "name": "WeatherService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 13
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "WeatherService"
+            }
+          }
+        },
+        {
+          "name": "CombatService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -33812,7 +34621,7 @@
           "name": "AnimationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 14
+            "line": 15
           },
           "type": {
             "kind": "Optional",
@@ -33826,7 +34635,7 @@
           "name": "SimulationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 15
+            "line": 16
           },
           "type": {
             "kind": "Optional",
@@ -33840,7 +34649,7 @@
           "name": "InteractionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 16
+            "line": 17
           },
           "type": {
             "kind": "Optional",
@@ -33854,7 +34663,7 @@
           "name": "InventoryService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 17
+            "line": 18
           },
           "type": {
             "kind": "Optional",
@@ -33868,7 +34677,7 @@
           "name": "InteractionViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 18
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -33882,7 +34691,7 @@
           "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 19
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -33896,7 +34705,7 @@
           "name": "InventoryViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -33910,7 +34719,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 21
+            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -33924,7 +34733,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 22
+            "line": 23
           },
           "type": {
             "kind": "Optional",
@@ -33938,7 +34747,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 23
+            "line": 24
           },
           "type": {
             "kind": "Optional",
@@ -33952,7 +34761,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 24
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -33966,7 +34775,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -33980,7 +34789,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 26
+            "line": 27
           },
           "type": {
             "kind": "Reference",
@@ -33991,7 +34800,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 28
+            "line": 29
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -34006,7 +34815,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Reference",
@@ -34017,7 +34826,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 30
+            "line": 31
           },
           "type": {
             "kind": "Reference",
@@ -34028,7 +34837,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 32
+            "line": 33
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -34043,7 +34852,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 33
+            "line": 34
           },
           "type": {
             "kind": "Reference",
@@ -34054,7 +34863,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 34
+            "line": 35
           },
           "type": {
             "kind": "Reference",
@@ -34065,7 +34874,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Optional",
@@ -34079,7 +34888,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 36
+            "line": 37
           },
           "type": {
             "kind": "Reference",
@@ -34090,7 +34899,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 37
+            "line": 38
           },
           "type": {
             "kind": "Reference",
@@ -34101,7 +34910,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 39
+            "line": 40
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -34116,7 +34925,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 40
+            "line": 41
           },
           "type": {
             "kind": "Optional",
@@ -34130,7 +34939,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 42
+            "line": 43
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -34145,7 +34954,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 44
+            "line": 45
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -34160,7 +34969,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 46
           },
           "type": {
             "kind": "Optional",
@@ -34174,7 +34983,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 46
+            "line": 47
           },
           "type": {
             "kind": "Reference",
@@ -34185,7 +34994,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 47
+            "line": 48
           },
           "type": {
             "kind": "Reference",
@@ -34196,7 +35005,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 48
+            "line": 49
           },
           "type": {
             "kind": "Optional",
@@ -34210,7 +35019,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 50
+            "line": 51
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

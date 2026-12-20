@@ -2,6 +2,9 @@
 
 namespace LuaV2
 {
+    constexpr char sWeatherService[] = R"luau(@weather_service_source@)luau";
+    constexpr char sWeatherRegions[] = R"luau(@weather_regions_source@)luau";
+    constexpr char sWeatherSignal[] = R"luau(@signal_source@)luau";
     constexpr char sCalendar[] = R"luau(@calendar_source@)luau";
     constexpr char sSimulation[] = R"luau(@simulation_source@)luau";
     constexpr char sOwnership[] = R"luau(@ownership_source@)luau";

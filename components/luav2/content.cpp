@@ -101,5 +101,7 @@ namespace LuaV2
         lua_setreadonly(lua, -1, true);
         pushMathValues(lua);
         call(lua, 4, 1);
+        lua_pushvalue(lua, -1);
+        lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Defaults");
     }
 }

@@ -1,4 +1,4 @@
-local SimulationService, Advance, clock, native, Vector3 = ...
+local SimulationService, Advance, clock, native, Vector3, UpdateWeather = ...
 local agents = setmetatable({}, {__mode = 'k'})
 local packages = {Idle = true, Wander = true, Travel = true, Follow = true, Escort = true}
 local settings = native.Settings
@@ -454,51 +454,6 @@ local function Think(actor, objects)
     end
 end
 
-local function UpdateWeather(cell, elapsed)
-    local region = cell:GetAttribute('Region')
-
-    if not region then
-        return
-    end
-
-    local override = clock:GetAttribute('Weather:' .. string.lower(region))
-    local period = math.floor(elapsed / (6 * 3600))
-
-    if override then
-        cell:SetAttribute('Weather', override, true)
-        cell:SetAttribute('WeatherPeriod', period, true)
-        clock:SetAttribute('Weather:' .. string.lower(region), nil)
-        return
-    end
-
-    if cell:GetAttribute('WeatherPeriod') == period then
-        return
-    end
-
-    local hash = period * 997
-
-    for index = 1, #region do
-        hash = (hash * 31 + string.byte(region, index)) % 65521
-    end
-
-    local roll = hash % 100
-    local weather = 0
-
-    for index = 0, 9 do
-        roll -= cell:GetAttribute('Chance' .. index) or 0
-
-        if roll < 0 then
-            weather = index
-            break
-        end
-    end
-
-    cell:SetAttribute('WeatherPeriod', period, true)
-    cell:SetAttribute('Weather', weather, true)
-    cell:SetAttribute('WindAngle', hash % 360 * math.pi / 180, true)
-    cell:SetAttribute('Storm', weather == 6 or weather == 7 or weather == 9, true)
-end
-
 local function RollCreature(list, level, depth)
     if depth > 8 then
         return nil
@@ -619,6 +574,7 @@ local function OnStep(delta)
     TransferFollowers()
 
     local objects = native.Active()
+    local UpdateCellWeather = UpdateWeather(seconds, elapsed)
     local think = seconds >= nextThink
     local byId, players
 
@@ -635,7 +591,7 @@ local function OnStep(delta)
         if think and object:GetAttribute('SpawnList') then
             UpdateSpawn(object, byId, players, elapsed)
         elseif object:IsA('Cell') then
-            UpdateWeather(object, elapsed)
+            UpdateCellWeather(object)
         elseif object:IsA('Actor') or object:IsA('Container') then
             UpdateAnimation(object)
 

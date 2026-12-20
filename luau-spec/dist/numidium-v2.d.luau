@@ -376,6 +376,21 @@ declare extern type Vector3 with
     function __div(self, other: number | Vector3): Vector3
 end
 
+-- src/datatypes/WeatherPresentation.d.luau
+--- Lighting blends between two registered profiles. Intensity fades the selected
+--- particle and ambient sound loops. Flash adds transient light to the scene.
+export type WeatherPresentation = {
+    Current: string,
+    Next: string?,
+    Blend: number,
+    Wind: Vector3,
+    NextWind: Vector3,
+    UseNextEffects: boolean,
+    Intensity: number,
+    CloudBlend: number,
+    Flash: number,
+}
+
 -- src/classes/Object.d.luau
 declare extern type Object with
     --- Opaque within this world. After removal only identity, IsValid and IsA remain accessible.
@@ -1729,7 +1744,27 @@ export type RecordSkillBonus = {
 declare extern type RegionRecord extends Record with
     read SleepListId: string
     read MapColor: number
+    read WeatherChances: { { WeatherId: string, Chance: number } }
 end
+
+-- src/classes/RegionWeather.d.luau
+--- Snapshot of one region. Query again for updated progress. Mutation methods are SERVER only.
+export type RegionWeather = {
+    RegionId: string,
+    Current: WeatherRecord,
+    Next: WeatherRecord?,
+    TransitionStart: number?,
+    TransitionDuration: number?,
+    TransitionProgress: number,
+    WindDirection: Vector3,
+    --- World elapsed game seconds when this region next rolls weather.
+    NextChange: number?,
+    SetWeather: ((self: RegionWeather, weather: WeatherRecord) -> ())?,
+    TransitionTo: ((self: RegionWeather, weather: WeatherRecord, seconds: number?) -> ())?,
+    GetChances: ((self: RegionWeather) -> { [string]: number })?,
+    --- Replace chances by weather record ID. Omitted entries have zero chance.
+    SetChances: ((self: RegionWeather, chances: { [string]: number }) -> ())?,
+}
 
 -- src/classes/RemoteEvent.d.luau
 --- World event with up to eight booleans, finite numbers, strings or replicated object references.
@@ -1972,6 +2007,29 @@ declare extern type WeaponRecord extends ItemRecord with
     read Slash: {number}
     read Thrust: {number}
 end
+
+-- src/classes/WeatherRecord.d.luau
+--- Immutable weather profile prepared from game content and fallback settings.
+export type WeatherRecord = {
+    RecordId: string,
+    ScriptId: number,
+    TransitionSeconds: number,
+    WindSpeed: number,
+    IsStorm: boolean,
+    ThunderSounds: { string },
+    ThunderFrequency: number,
+    ThunderThreshold: number,
+    FlashDecrement: number,
+    FromRedMountain: boolean,
+    RainThreshold: number,
+    CloudBlendLimit: number,
+    CloudTexture: string,
+    ParticleEffect: string?,
+    RainEffect: string?,
+    AmbientSound: string?,
+    RainSound: string?,
+    Glare: number,
+}
 
 -- src/classes/WorldCharacter.d.luau
 export type WorldCharacter = {
@@ -2456,6 +2514,8 @@ export type RenderService = {
     WorldPointFromViewport: (self: RenderService, x: number, y: number, depth: number?) -> Vector3?,
     --- Normalized viewport coordinates, or nil outside the camera frustum. Does not check occlusion.
     ViewportPointFromWorld: (self: RenderService, point: Vector3) -> Vector2?,
+    --- CLIENT. Supply the current sky, lighting blend and local precipitation/audio mix.
+    PresentWeather: (self: RenderService, frame: WeatherPresentation) -> (),
     SupportsClusteredLighting: (self: RenderService) -> boolean,
     UsesDistantTerrain: (self: RenderService) -> boolean,
 }
@@ -2769,6 +2829,16 @@ export type VFSService = {
     ListFiles: (directory: string) -> {string},
 }
 
+-- src/classes/services/WeatherService.d.luau
+export type WeatherService = {
+    --- SERVER reports region updates. CLIENT reports its local weather, or nil on leaving a region.
+    WeatherChanged: Signal<RegionWeather?>,
+    GetProfiles: (self: WeatherService) -> { WeatherRecord },
+    --- CLIENT can only see regions in its replication area.
+    GetRegionWeather: (self: WeatherService, region: RegionRecord | string) -> RegionWeather?,
+    GetLocalWeather: ((self: WeatherService) -> RegionWeather?)?,
+}
+
 -- src/classes/services/WorldService.d.luau
 --- The server world or the current client snapshot.
 export type WorldService = {
@@ -3065,6 +3135,7 @@ export type MorrowindRecords = {
     LeveledCreatures: RecordCollection<LeveledCreatureRecord>,
     Cells: RecordCollection<CellRecord>,
     Regions: RecordCollection<RegionRecord>,
+    Weathers: RecordCollection<WeatherRecord>,
     Globals: RecordCollection<GlobalRecord>,
     GameSettings: RecordCollection<GameSettingRecord>,
     Scripts: RecordCollection<ScriptRecord>,
@@ -3090,6 +3161,7 @@ export type Services = {
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
     TimeService: TimeService?,
+    WeatherService: WeatherService?,
     CombatService: CombatService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,

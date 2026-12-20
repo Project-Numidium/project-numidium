@@ -81,7 +81,7 @@ add_component_dir (physics
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
 add_component_dir (luav2
-    activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation combat crime interaction morrowindactor dynamicrecords morrowindrecords object physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
+    activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation weatherservice combat crime interaction morrowindactor dynamicrecords morrowindrecords object physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
     )
 
 # The client and the standalone server use the same trusted preparation code.
@@ -106,7 +106,10 @@ configure_file(luav2/inventoryrules.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/in
 set(TES3_TIME "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/time.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_TIME}")
 file(READ "${TES3_TIME}" TES3_TIME_SOURCE)
-foreach(module IN ITEMS calendar simulation combat attacks targeting respawn magic magic_rules magic_detection progression ownership crime detection)
+set(signal_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/signal.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${signal_file}")
+file(READ "${signal_file}" signal_source)
+foreach(module IN ITEMS weather_service weather_regions calendar simulation combat attacks targeting respawn magic magic_rules magic_detection progression ownership crime detection)
     set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" ${module}_source)

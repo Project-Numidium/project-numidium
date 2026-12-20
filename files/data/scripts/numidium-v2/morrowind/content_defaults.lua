@@ -226,7 +226,7 @@ local function CreateWeather(settings, values)
         local fogDepthDay = GetFloat(('Weather_%s_Land_Fog_Day_Depth'):format(recordId))
         local fogDepthNight = GetFloat(('Weather_%s_Land_Fog_Night_Depth'):format(recordId))
         local windSpeed = GetFloat(('Weather_%s_Wind_Speed'):format(recordId))
-        local fStromWindSpeed = GetFloat('fStromWindSpeed')
+        local stormThreshold = settings.fstromwindspeed or 0.8
         local rainEntranceSpeed = GetFloat(('Weather_%s_Rain_Entrance_Speed'):format(recordId))
         local cloudsMaximumPercent = GetFloat(('Weather_%s_Clouds_Maximum_Percent'):format(recordId))
         local weather = {
@@ -255,7 +255,7 @@ local function CreateWeather(settings, values)
             rainMinHeight = GetFloat(('Weather_%s_Rain_Height_Min'):format(recordId)),
             rainMaxHeight = GetFloat(('Weather_%s_Rain_Height_Max'):format(recordId)),
             cloudsMaximumPercent = cloudsMaximumPercent > 0 and cloudsMaximumPercent or nil,
-            isStorm = windSpeed > fStromWindSpeed,
+            isStorm = windSpeed > stormThreshold or recordId == 'Ashstorm' or recordId == 'Blight' or recordId == 'Blizzard',
             cloudTexture = GetString(('Weather_%s_Cloud_Texture'):format(recordId)),
             distantLandFogFactor = dlFactor,
             distantLandFogOffset = dlOffset,
@@ -297,6 +297,54 @@ local function CreateWeather(settings, values)
     return records
 end
 
+-- Publish immutable metadata separately from the renderer drafts.
+local function WeatherProfiles(drafts)
+    local byId = {}
+    local ordered = {}
+
+    for id, draft in drafts do
+        local rate = draft.transitionDelta
+        local profile = table.freeze({
+            RecordId = id,
+            ScriptId = draft.scriptId,
+            TransitionSeconds = if rate > 0 then 1 / rate else 1 / (if draft.isStorm or id == 'Thunderstorm' then 0.03 else 0.015),
+            WindSpeed = draft.windSpeed,
+            IsStorm = draft.isStorm,
+            ThunderSounds = table.freeze(table.clone(draft.thunderSoundID)),
+            ThunderFrequency = draft.thunderFrequency,
+            ThunderThreshold = draft.thunderThreshold,
+            FlashDecrement = draft.flashDecrement,
+            FromRedMountain = id == 'Ashstorm' or id == 'Blight',
+            RainThreshold = draft.rainThreshold,
+            CloudBlendLimit = draft.cloudsMaximumPercent or 1,
+            CloudTexture = draft.cloudTexture,
+            ParticleEffect = draft.particleEffect,
+            RainEffect = draft.rainEffect,
+            AmbientSound = draft.ambientLoopSoundID,
+            RainSound = draft.rainLoopSoundID,
+            Glare = draft.glareView,
+        })
+
+        ordered[draft.scriptId + 1] = profile
+        byId[string.lower(id)] = profile
+    end
+
+    table.freeze(ordered)
+    table.freeze(byId)
+
+    local collection = {}
+
+    function collection:Get(id)
+        return byId[string.lower(id)]
+    end
+
+    function collection:GetAll()
+        return ordered
+    end
+
+    return collection
+end
+
 local function FreezeRecords(records)
     for _, value in pairs(records) do
         if type(value) == 'table' then
@@ -317,12 +365,16 @@ return function(settings, fallbacks, effectKeys, values)
         merged[string.lower(key)] = value
     end
 
+    local weathers = CreateWeather(merged, values)
+
     return FreezeRecords({
         attributes = attributes,
         skills = skills,
         gameSettings = defaults,
         magicEffects = CreateEffectNames(merged, effectKeys),
-        weathers = CreateWeather(merged, values),
+        weathers = weathers,
+        WeatherProfiles = WeatherProfiles(weathers),
+        WeatherHours = AsNumber(merged.weather_hours_between_weather_changes),
         doors = {
             prisonmarker = { model = 'meshes/marker_prison.nif' },
         },
