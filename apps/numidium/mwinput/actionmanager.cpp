@@ -82,9 +82,6 @@ namespace MWInput
             case A_MoveBackward:
                 handleGuiArrowKey(action);
                 break;
-            case A_Rest:
-                rest();
-                break;
             case A_QuickKey1:
                 quickKey(1);
                 break;
@@ -176,18 +173,6 @@ namespace MWInput
             windows->togglePostProcessorHud();
         else if (windows->isGuiMode())
             windows->exitCurrentGuiMode();
-    }
-
-    void ActionManager::rest()
-    {
-        if (!MWBase::Environment::get().getInputManager()->getControlSwitch("playercontrols"))
-            return;
-
-        if (!MWBase::Environment::get().getWindowManager()->getRestEnabled()
-            || MWBase::Environment::get().getWindowManager()->isGuiMode())
-            return;
-
-        MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_Rest); // Open rest GUI
     }
 
     void ActionManager::toggleConsole()

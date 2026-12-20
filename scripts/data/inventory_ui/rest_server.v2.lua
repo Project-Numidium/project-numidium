@@ -1,13 +1,27 @@
 local services = Numidium.Services
 local time = services.TimeService
-local request = services.ReplicationService:CreateEvent('TestRest')
+local initialized = false
+local passed = 0
 
--- Isolate the requested jump from ordinary time passing while the test runs.
 time:SetTimeScale(0)
-request.OnServerEvent:Connect(function(player, hours)
-    assert(services.MultiplayerService.IsPrivate and player.Actor)
+services.RunService.Heartbeat:Connect(function()
+    local player = services.PlayerService:GetPlayers()[1]
+    local actor = player and player.Actor
 
-    if hours >= 1 and hours <= 24 and hours == math.floor(hours) then
-        assert(time:PassTime('Rest', hours))
+    if not initialized and actor and actor.IsGrounded then
+        initialized = true
+        if actor:GetAttribute('RestEnabled') then
+            actor.Morrowind.Stats.Health.Current = 10
+        end
+
+        actor:SetAttribute('CanLevelUp', true, true)
+        actor:SetAttribute('ReadyForTest', true, true)
     end
+end)
+
+time.TimePassed:Connect(function(source, hours)
+    assert(hours == 1 and (source == 'Rest' or source == 'Wait'))
+    passed += hours
+    local actor = services.PlayerService:GetPlayers()[1].Actor
+    actor:SetAttribute('HoursPassed', passed, true)
 end)

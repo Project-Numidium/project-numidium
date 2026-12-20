@@ -395,11 +395,6 @@ namespace MWMechanics
         mActors.restoreDynamicStats(actor, hours, sleep);
     }
 
-    int MechanicsManager::getHoursToRest() const
-    {
-        return mActors.getHoursToRest(getPlayer());
-    }
-
     void MechanicsManager::setPlayerName(const std::string& name)
     {
         MWBase::World* world = MWBase::Environment::get().getWorld();
@@ -922,33 +917,6 @@ namespace MWMechanics
 
         // A special case for evidence chest - we should not allow to take items even if it is technically permitted
         return !(cellref.getRefId() == "stolen_goods");
-    }
-
-    bool MechanicsManager::sleepInBed(const MWWorld::Ptr& ptr, const MWWorld::Ptr& bed)
-    {
-        if (ptr.getClass().getNpcStats(ptr).isWerewolf())
-        {
-            MWBase::Environment::get().getWindowManager()->messageBox("#{sWerewolfRefusal}");
-            return true;
-        }
-
-        if (MWBase::Environment::get().getWorld()->getPlayer().enemiesNearby())
-        {
-            MWBase::Environment::get().getWindowManager()->messageBox("#{sNotifyMessage2}");
-            return true;
-        }
-
-        MWWorld::Ptr victim;
-        if (isAllowedToUse(ptr, bed, victim))
-            return false;
-
-        if (commitCrime(ptr, victim, OT_SleepingInOwnedBed, bed.getCellRef().getFaction()))
-        {
-            MWBase::Environment::get().getWindowManager()->messageBox("#{sNotifyMessage64}");
-            return true;
-        }
-        else
-            return false;
     }
 
     void MechanicsManager::unlockAttempted(const MWWorld::Ptr& ptr, const MWWorld::Ptr& item)

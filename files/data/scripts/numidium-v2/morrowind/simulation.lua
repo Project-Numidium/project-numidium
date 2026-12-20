@@ -491,6 +491,8 @@ local function RollCreature(list, level, depth)
     return RollCreature(selected.Id, level, depth + 1)
 end
 
+native.RollCreature = RollCreature
+
 local function IndexSpawnCandidates(objects)
     local byId = {}
     local players = {}
@@ -561,6 +563,65 @@ local function TransferFollowers()
             end
         end
     end
+end
+
+local function AdvancePackage(actor)
+    if actor:GetAttribute('InCombat') or actor:GetAttribute('KnockedDown') or (actor:GetAttribute('Paralyze') or 0) > 0 then
+        return
+    end
+
+    local agent = GetAgent(actor)
+    local packageName = actor:GetAttribute('Package')
+    local destination = agent.ReturnTo
+
+    if not destination and packageName == 'Travel' then
+        destination = GetGoal(actor)
+    elseif not destination and packageName == 'Wander' then
+        local radius = actor:GetAttribute('Radius') or 0
+
+        if radius > 0 then
+            destination = native.WanderPoint(actor, agent.Home, radius, math.random())
+        end
+    end
+
+    if destination and Distance(destination, actor.Position) <= 7168 and SimulationService:RelocateActor(actor, destination) then
+        if agent.ReturnTo then
+            native.Save(actor, 'ReturnTravel', nil, true)
+            agent.ReturnTo = nil
+        elseif packageName == 'Travel' then
+            actor:SetAttribute('Package', 'Idle', true)
+        end
+
+        agent.Goal = nil
+        agent.Destination = nil
+        native.StopMoving(actor)
+    end
+end
+
+function native.FastForward(objects)
+    local elapsed = clock:GetAttribute('Elapsed')
+    local UpdateCellWeather = UpdateWeather(simulationSeconds, elapsed)
+
+    for _, object in objects do
+        if not object.IsValid then
+            continue
+        end
+
+        if object:IsA('Cell') then
+            UpdateCellWeather(object)
+        elseif object:IsA('Actor') or object:IsA('Container') then
+            if UpdateLifetime(object, elapsed) or object:GetAttribute('Disabled') then
+                continue
+            end
+
+            -- Re-evaluate packages on waking instead of integrating a very large movement step.
+            if object.ClassName ~= 'Actor' and object:IsA('Actor') and not object:GetAttribute('Dead') then
+                AdvancePackage(object)
+            end
+        end
+    end
+
+    nextThink = simulationSeconds
 end
 
 local function OnStep(delta)

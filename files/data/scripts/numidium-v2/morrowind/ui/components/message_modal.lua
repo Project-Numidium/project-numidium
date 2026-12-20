@@ -43,6 +43,7 @@ function MessageModal.new(parent, options)
 
     return table.freeze({
         Root = self.Root,
+        Panel = self.Panel,
         Content = box.Content,
         Open = function(initialFocus, restoreFocus) self:Open(initialFocus, restoreFocus) end,
         Close = function() return self:Close() end,

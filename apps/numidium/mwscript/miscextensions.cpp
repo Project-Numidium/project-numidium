@@ -267,15 +267,6 @@ namespace MWScript
             }
         };
 
-        class OpGetPcSleep : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                runtime.push(MWBase::Environment::get().getWindowManager()->getPlayerSleeping());
-            }
-        };
-
         class OpGetPcJumping : public Interpreter::Opcode0
         {
         public:
@@ -283,15 +274,6 @@ namespace MWScript
             {
                 MWBase::World* world = MWBase::Environment::get().getWorld();
                 runtime.push(world->getPlayer().getJumping());
-            }
-        };
-
-        class OpWakeUpPc : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                MWBase::Environment::get().getWindowManager()->wakeUpPlayer();
             }
         };
 
@@ -1767,9 +1749,7 @@ namespace MWScript
             interpreter.installSegment5<OpPcForce3rdPerson>(Compiler::Misc::opcodePcForce3rdPerson);
             interpreter.installSegment5<OpPcGet3rdPerson>(Compiler::Misc::opcodePcGet3rdPerson);
             interpreter.installSegment5<OpToggleVanityMode>(Compiler::Misc::opcodeToggleVanityMode);
-            interpreter.installSegment5<OpGetPcSleep>(Compiler::Misc::opcodeGetPcSleep);
             interpreter.installSegment5<OpGetPcJumping>(Compiler::Misc::opcodeGetPcJumping);
-            interpreter.installSegment5<OpWakeUpPc>(Compiler::Misc::opcodeWakeUpPc);
             interpreter.installSegment5<OpPlayBink>(Compiler::Misc::opcodePlayBink);
             interpreter.installSegment5<OpPayFine>(Compiler::Misc::opcodePayFine);
             interpreter.installSegment5<OpPayFineThief>(Compiler::Misc::opcodePayFineThief);

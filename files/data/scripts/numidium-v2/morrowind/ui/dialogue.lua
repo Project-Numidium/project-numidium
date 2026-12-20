@@ -137,31 +137,13 @@ function Dialogue:Choose(index, text)
     if page.Target or page.Prompt then
         return InteractionService:Choose(page.Revision, index, text)
     else
-        InteractionViewService:Choose(page.Revision, index, self.Hours)
+        InteractionViewService:Choose(page.Revision, index)
     end
 end
 
 function Dialogue:Refresh()
     self.LocalRevision = InteractionViewService:GetRevision()
     self:Render(InteractionViewService:GetPage() or InteractionService:GetCurrent())
-end
-
-function Dialogue:CreateHourSelector()
-    local label = Controls.CreateLabel(self.Rows, Translate('DurationHour', {hours = 1}))
-    local slider = MorrowindUI.Slider.new()
-    slider.Maximum = 24
-    slider.Minimum = 1
-    slider.Step = 1
-    slider.Value = 1
-    slider.Root.Size = LayoutVector.new(1, 0, 0, 18)
-    slider.Root.Parent = self.Rows
-
-    slider.ValueChanged:Connect(function(value)
-        self.Hours = value
-        label.Text = Translate('DurationHour', {hours = value})
-    end)
-
-    return slider.Root
 end
 
 function Dialogue:ShowPrompt(page)
@@ -193,7 +175,6 @@ function Dialogue:Render(page)
     end
 
     self.Page = page
-    self.Hours = 1
 
     local data = page and page.Data
     self.Messages.Conversation = nil
@@ -258,10 +239,6 @@ function Dialogue:Render(page)
     message.TextAlignH = Numidium.Enum.Alignment.Start
 
     local firstButton
-
-    if page.Hours then
-        firstButton = self:CreateHourSelector()
-    end
 
     for index, caption in ipairs(page.Options) do
         local button = Controls.CreateButton(self.Rows, caption)

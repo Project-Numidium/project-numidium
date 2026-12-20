@@ -49,6 +49,7 @@ namespace LuaV2
         RuntimeSignal mEquipmentChanged;
         LuaUtil::Binding::RegistryRef mCrime;
         LuaUtil::Binding::RegistryRef mTime;
+        LuaUtil::Binding::RegistryRef mRest;
         LuaUtil::Binding::RegistryRef mReplicationService;
         LuaUtil::Binding::RegistryRef mInventoryService;
         LuaUtil::Binding::RegistryRef mDecideInventory;

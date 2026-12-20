@@ -43,6 +43,42 @@ function Crime:GetDisposition(actor, npc)
     return Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
 end
 
+function Crime:ShouldAttack(actor, speaker, stats, disposition, knownWerewolf)
+    local creature = speaker:IsA('Creature')
+
+    if speaker:GetAttribute('CombatTarget') == actor.Id then
+        return true
+    end
+
+    local calm = if creature then 'CalmCreature' else 'CalmHumanoid'
+
+    if (speaker:GetAttribute(calm) or 0) > 0 or stats.Speed == 0 then
+        return false
+    end
+
+    local settings = self.Settings
+    local distance = (actor.Position - speaker.Position).Magnitude
+
+    if creature then
+        disposition = 50
+    elseif not disposition then
+        local base = actor.Inventory and actor.Inventory:GetAttribute('Disposition:' .. speaker.Id)
+        base = base or (speaker.Morrowind and speaker.Morrowind.BaseDisposition) or 50
+        disposition = math.clamp(base + self:GetDisposition(actor, speaker), 0, 100)
+    end
+
+    local bias = (settings.ifightdistancebase or 0) - (settings.ffightdistancemultiplier or 0) * distance
+    local fight = speaker:GetAttribute('Fight') or stats.Fight or 0
+
+    bias += (50 - disposition) * (settings.ffightdispmult or 0)
+
+    if not creature and (actor:GetAttribute('Werewolf') or knownWerewolf ~= 0) then
+        fight += settings.iwerewolffightmod or 0
+    end
+
+    return fight + math.modf(bias) >= 100
+end
+
 function Crime:OnTaken(event)
     local actor = event.Actor
     if actor.ClassName ~= 'Actor' then
@@ -67,7 +103,7 @@ function Crime:OnTaken(event)
         SaveLedger(actor, key, entries)
     end
 
-    self:ReportTheft(actor, victim, owner, value)
+    self:ReportPropertyCrime(actor, victim, owner, value)
 end
 
 function Crime:FindOwner(actor, owner)
@@ -102,11 +138,11 @@ function Crime:StartPursuit(npc, actor)
     npc:SetAttribute('Pursuing', actor.Id)
 end
 
-function Crime:React(actor, npc, value, distance, alarm, disposition)
+function Crime:React(actor, npc, value, distance, alarm, disposition, sleeping)
     local settings = self.Settings
     npc:SetAttribute('AlarmedBy', actor.Id)
 
-    local penalty = (settings.fdispstealing or -0.5) * value
+    local penalty = if sleeping then settings.idisptresspass or -5 else (settings.fdispstealing or -0.5) * value
     local change = math.modf(penalty * alarm / 100)
 
     if change ~= 0 then
@@ -120,7 +156,7 @@ function Crime:React(actor, npc, value, distance, alarm, disposition)
         return
     end
 
-    local fight = (settings.ffightstealing or 1) * value
+    local fight = if sleeping then settings.ifighttrespass or 5 else (settings.ffightstealing or 1) * value
     fight += (50 - penalty) * (settings.ffightdispmult or 1)
     fight += (settings.ifightdistancebase or 0) - distance * (settings.ffightdistancemultiplier or 0)
 
@@ -130,7 +166,17 @@ function Crime:React(actor, npc, value, distance, alarm, disposition)
     end
 end
 
-function Crime:ReportTheft(actor, victim, owner, value)
+function Crime:UseBed(actor, bed)
+    local owner = ownership:GetOwner(actor, bed)
+
+    if owner then
+        return not self:ReportPropertyCrime(actor, self:FindOwner(actor, owner), owner, 0, true)
+    end
+
+    return true
+end
+
+function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
     if not self.Combat then
         return
     end
@@ -156,7 +202,9 @@ function Crime:ReportTheft(actor, victim, owner, value)
 
         if self.Combat.Detection:CanSee(npc, actor, distance) then
             seen = true
-            self.Combat.Native.Say(npc, actor, 'thief')
+            if not sleeping then
+                self.Combat.Native.Say(npc, actor, 'thief')
+            end
         end
     end
 
@@ -167,21 +215,24 @@ function Crime:ReportTheft(actor, victim, owner, value)
     -- A witness raises the alarm. A different nearby NPC can report it.
     local disposition = Native.Load(actor, 'CrimeDisposition')
     for _, entry in neighbors do
-        self:React(actor, entry.NPC, value, entry.Distance, entry.Alarm, disposition)
+        self:React(actor, entry.NPC, value, entry.Distance, entry.Alarm, disposition, sleeping)
     end
 
     Native.Save(actor, 'CrimeDisposition', disposition, true)
     if not reported then
-        return
+        return true
     end
 
-    local fine = math.max(1, math.floor(value * (self.Settings.fcrimestealing or 1)))
+    local fine = if sleeping then self.Settings.icrimetresspass or 5
+        else math.max(1, math.floor(value * (self.Settings.fcrimestealing or 1)))
     self:SetBounty(actor, (actor:GetAttribute('Bounty') or 0) + fine)
 
     local faction = if victim and victim.Morrowind then victim.Morrowind.FactionId else owner:match('^Faction:(.+)')
     if faction and ownership:GetFactionRank(actor, faction) then
         self:SetExpelled(actor, faction, true)
     end
+
+    return true
 end
 
 function Crime:SetExpelled(actor, faction, value)
@@ -239,7 +290,7 @@ function Crime:Reclaim(actor, merchant, item)
     if InventoryService:TransferItems(actor, {transfer}) then
         entries[owner] = if entries[owner] > 1 then entries[owner] - 1 else nil
         SaveLedger(actor, key, entries)
-        self:ReportTheft(actor, merchant, owner, Native.Value(item))
+        self:ReportPropertyCrime(actor, merchant, owner, Native.Value(item))
     end
 
     return true

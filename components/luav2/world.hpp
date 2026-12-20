@@ -132,6 +132,7 @@ namespace LuaV2
     {
         ObjectState mState;
         Attributes mPrivate;
+        bool mFlying = false; // SERVER movement mode from the last physics step.
         const RecordDefinition* mDefinition = nullptr;
         std::shared_ptr<const RecordDefinition> mRuntimeDefinition;
         // Server-only groups of game state, including in-flight and active effects.
@@ -278,7 +279,9 @@ namespace LuaV2
         std::vector<Crossing> mCrossings;
         std::vector<std::string> mAnimationMarkers;
         bool mSimulationDirty = false;
-        bool mRestSaveRequested = false;
+        bool mAutosaveRequested = false;
+        bool mAdvancingTime = false;
+        std::function<void(double)> mPausedStep;
         std::uint32_t mNextCombatRequest = 0;
         std::deque<CombatRequest> mCombatRequests;
         std::vector<std::pair<ObjectPtr, CombatRequest>> mCombatInputs;

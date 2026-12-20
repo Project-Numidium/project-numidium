@@ -172,6 +172,16 @@ namespace Network
             mRuntime->dispatchWorldEvents();
     }
 
+    void SessionScripts::stepPaused(double seconds)
+    {
+        dispatchWorldEvents();
+        if (mObjects->mPausedStep)
+            mObjects->mPausedStep(seconds);
+        // Scripted interruptions can observe an accelerated clock without running ordinary physics or AI.
+        if (mScripts && mObjects->mAdvancingTime)
+            mScripts->step(0);
+    }
+
     void SessionScripts::step(double seconds)
     {
         if (mObjects && mObjects->mSimulate)

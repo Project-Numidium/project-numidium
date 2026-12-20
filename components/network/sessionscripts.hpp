@@ -42,6 +42,7 @@ namespace Network
         std::optional<std::string> takeActivationRequest();
         void dispatchWorldEvents();
         void step(double seconds);
+        void stepPaused(double seconds);
         void initializePlayer(CharacterId character);
         void playerJoined(CharacterId character);
         void playerLeft(CharacterId character);

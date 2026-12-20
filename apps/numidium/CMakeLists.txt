@@ -37,7 +37,7 @@ add_numidium_dir (mwgui
     windowpinnablebase tooltips scrollwindow bookwindow resourceskin
     formatting inventorywindow container hud countdialog tradewindow
     confirmationdialog alchemywindow referenceinterface spellwindow quickkeysmenu
-    itemselection spellbuyingwindow loadingscreen levelupdialog waitdialog spellcreationdialog
+    itemselection spellbuyingwindow loadingscreen levelupdialog spellcreationdialog
     enchantingdialog trainingwindow travelwindow exposedwindow cursor spellicons
     merchantrepair repair soulgemdialog companionwindow bookpage journalviewmodel journalbooks
     itemmodel containeritemmodel inventoryitemmodel sortfilteritemmodel itemview

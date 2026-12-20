@@ -68,8 +68,6 @@ namespace LuaV2
             lua_setfield(lua, -2, "Text");
             lua_pushboolean(lua, page.mCanClose);
             lua_setfield(lua, -2, "CanClose");
-            lua_pushboolean(lua, page.mHours);
-            lua_setfield(lua, -2, "Hours");
             if (page.mDisposition >= 0)
             {
                 lua_pushnumber(lua, page.mDisposition);
@@ -92,12 +90,11 @@ namespace LuaV2
         {
             const auto revision = checkNumber(lua, 2);
             const auto index = checkNumber(lua, 3);
-            const auto hours = lua_isnoneornil(lua, 4) ? 1 : checkNumber(lua, 4);
             lua_pushboolean(lua,
                 revision == windows().scriptDialogRevision() && index >= 0 && index <= 65535
-                    && std::floor(index) == index && hours >= 1 && hours <= 24 && std::floor(hours) == hours
+                    && std::floor(index) == index
                     && windows().queueDialogChoice(static_cast<std::uint64_t>(revision),
-                        static_cast<std::size_t>(index), static_cast<int>(hours)));
+                        static_cast<std::size_t>(index)));
             return 1;
         }
     }

@@ -736,11 +736,6 @@ namespace MWLua
         return false;
     }
 
-    bool LuaManager::allowRest()
-    {
-        return false;
-    }
-
     bool LuaManager::objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, ActivationSource source)
     {
         if (mHasWorldSession)

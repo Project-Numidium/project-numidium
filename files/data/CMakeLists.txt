@@ -139,6 +139,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/placement.lua
     scripts/numidium-v2/morrowind/animation_controller.lua
     scripts/numidium-v2/morrowind/ui/dialogue.lua
+    scripts/numidium-v2/morrowind/ui/rest_dialog.lua
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
     scripts/numidium-v2/morrowind/ui/conversation/text.lua
     scripts/numidium-v2/morrowind/ui/conversation/topics.lua
@@ -368,8 +369,7 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_magicselection_dialog.layout
     mygui/numidium_spell_buying_window.layout
     mygui/numidium_levelup_dialog.layout
-    mygui/numidium_wait_dialog.layout
-    mygui/numidium_wait_dialog_progressbar.layout
+    mygui/numidium_training_progressbar.layout
     mygui/numidium_spellcreation_dialog.layout
     mygui/numidium_edit_effect.layout
     mygui/numidium_enchanting_dialog.layout

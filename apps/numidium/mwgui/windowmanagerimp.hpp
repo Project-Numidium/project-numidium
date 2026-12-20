@@ -108,7 +108,6 @@ namespace MWGui
     class QuickKeysMenu;
     class LoadingScreen;
     class LevelupDialog;
-    class WaitDialog;
     class SpellCreationDialog;
     class EnchantingDialog;
     class TrainingWindow;
@@ -148,7 +147,7 @@ namespace MWGui
         bool showsScriptInventory() const;
         std::uint64_t scriptDialogRevision() const;
         ScriptDialog scriptDialog() const;
-        bool queueDialogChoice(std::uint64_t revision, std::size_t index, int hours);
+        bool queueDialogChoice(std::uint64_t revision, std::size_t index);
         bool inventoryModeVisible() const;
         MWRender::MapRenderer& mapRenderer() const { return *mMapRenderer; }
         bool panelForcedHidden(GuiWindow panel) const { return (mForceHidden & panel) != 0; }
@@ -311,13 +310,7 @@ namespace MWGui
 
         void executeInConsole(const std::filesystem::path& path) override;
 
-        void enableRest() override { mRestAllowed = true; }
-        bool getRestEnabled() override;
-
         bool getJournalAllowed() override { return (mAllowed & GW_Magic) != 0; }
-
-        bool getPlayerSleeping() override;
-        void wakeUpPlayer() override;
 
         void updatePlayer() override;
 
@@ -468,7 +461,6 @@ namespace MWGui
         {
             std::uint64_t mRevision;
             std::size_t mIndex;
-            int mHours;
         };
         std::optional<DialogChoice> mDialogChoice;
         void hideScriptedWindows();
@@ -485,7 +477,6 @@ namespace MWGui
         SpellWindow* mSpellWindow;
         QuickKeysMenu* mQuickKeysMenu;
         std::unique_ptr<LoadingScreen> mLoadingScreen;
-        WaitDialog* mWaitDialog;
         std::unique_ptr<SoulgemDialog> mSoulgemDialog;
         MyGUI::ImageBox* mVideoBackground;
         VideoWidget* mVideoWidget;
@@ -566,9 +557,6 @@ namespace MWGui
            allow() and disableAll().
          */
         GuiWindow mAllowed;
-        // is the rest window allowed?
-        bool mRestAllowed;
-
 
         void updateMap();
 

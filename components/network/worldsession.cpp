@@ -1062,6 +1062,8 @@ namespace Network
         if (!delta)
             return {};
 
+        if (object)
+            object->mFlying = delta->mFlying;
         if (object && delta->mFatigue >= 0 && std::isfinite(delta->mFatigue))
             mObjects->setAttribute(object, "Fatigue", static_cast<double>(delta->mFatigue), false);
 

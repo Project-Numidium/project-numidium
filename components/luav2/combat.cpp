@@ -39,6 +39,7 @@ namespace LuaV2
         int load(lua_State* lua);
         int source(lua_State* lua);
         int spend(lua_State* lua);
+        int recharge(lua_State* lua);
         int gain(lua_State* lua);
         int visible(lua_State* lua);
     }
@@ -157,10 +158,26 @@ namespace LuaV2
             call(lua, 0, 1);
             loadText(lua, sRespawn, "morrowind/respawn.lua");
             call(lua, 0, 1);
-            call(lua, 12, 2);
+            call(lua, 12, 3);
+            RegistryRef combat(lua, -1);
+            lua_pop(lua, 1);
             view.mChangeStat = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.mStepCombat = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+
+            loadText(lua, sRest, "morrowind/rest.lua");
+            combat.push(lua);
+            simulation.push(lua);
+            view.mCrime.push(lua);
+            MorrowindRecords::pushCollections(lua, view);
+            Math::pushVector3Library(lua);
+            loadText(lua, sRestRecovery, "morrowind/rest_recovery.lua");
+            lua_pushlightuserdata(lua, &view);
+            pushFunction<recharge>(lua, 1);
+            call(lua, 1, 1);
+            call(lua, 6, 1);
+            view.mRest = RegistryRef(lua, -1);
             lua_pop(lua, 1);
         });
     }
@@ -572,6 +589,25 @@ namespace LuaV2
             pushEffects(lua, catalog, magic, index);
             lua_setfield(lua, -2, "Effects");
             return 1;
+        }
+
+        int recharge(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto item = checkObject(lua, 1, view);
+            const auto amount = checkNumber(lua, 2);
+            const auto maximum = checkNumber(lua, 3);
+            if (!item->mState.mStack || !(amount > 0 && maximum > 0) || !std::isfinite(maximum))
+                return 0;
+            const float charge = item->mState.mStack->mCharge;
+            if (charge < 0 || charge >= maximum)
+                return 0;
+            auto state = item->mState;
+            state.mStack->mCharge = static_cast<float>(std::min<double>(maximum, charge + amount));
+            ++state.mRevision;
+            view.world().put(std::move(state));
+            view.world().mInventoryDirty = true;
+            return 0;
         }
 
         int spend(lua_State* lua)

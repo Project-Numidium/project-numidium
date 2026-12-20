@@ -268,12 +268,8 @@ namespace MWBase
 
         virtual void executeInConsole(const std::filesystem::path& path) = 0;
 
-        virtual void enableRest() = 0;
-        virtual bool getRestEnabled() = 0;
         virtual bool getJournalAllowed() = 0;
 
-        virtual bool getPlayerSleeping() = 0;
-        virtual void wakeUpPlayer() = 0;
 
         virtual void showSoulgemDialog(MWWorld::Ptr item) = 0;
 

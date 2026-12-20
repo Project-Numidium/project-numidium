@@ -13,6 +13,11 @@ local exterior = actor.Parent:GetAttribute('GridX') ~= nil
 
 game.StartWorldUI()
 
+-- A direct request must also respect the hosted time policy.
+local rest = Services.ReplicationService:GetEvent('Numidium.Rest')
+rest.OnClientEvent:Connect(function() error('Unexpected multiplayer rest menu') end)
+rest:FireServer('Open')
+
 local animationService = assert(Services.AnimationService)
 local animator = assert(actor.Animator)
 assert(animator.IsLocal and animator.Actor == actor and animator:HasAnimation('idle'))

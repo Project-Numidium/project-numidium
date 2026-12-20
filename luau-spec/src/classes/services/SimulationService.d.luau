@@ -8,6 +8,8 @@ export type SimulationService = {
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
     TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
+    --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
+    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
     GetActiveObjects: (self: SimulationService) -> {Object},

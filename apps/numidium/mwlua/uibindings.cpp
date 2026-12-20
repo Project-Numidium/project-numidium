@@ -53,7 +53,6 @@ namespace MWLua
             { MWGui::GM_Repair, "Repair" },
             { MWGui::GM_Dialogue, "Dialogue" },
             { MWGui::GM_Barter, "Barter" },
-            { MWGui::GM_Rest, "Rest" },
             { MWGui::GM_SpellBuying, "SpellBuying" },
             { MWGui::GM_Travel, "Travel" },
             { MWGui::GM_SpellCreation, "SpellCreation" },

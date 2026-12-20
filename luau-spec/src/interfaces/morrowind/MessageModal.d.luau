@@ -9,5 +9,5 @@ export type MessageModalOptions = {
 }
 
 export type MessageModal = {
-    Root: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,
+    Root: Frame, Panel: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,
 }

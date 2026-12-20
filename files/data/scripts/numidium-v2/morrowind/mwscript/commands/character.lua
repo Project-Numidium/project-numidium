@@ -17,7 +17,7 @@ local function OpenMenu(command, name, service)
     end)
 end
 
-return function(service)
+return function(service, rest)
     for _, control in ipairs(controls) do
         local key = control .. 'Disabled'
 
@@ -50,6 +50,18 @@ return function(service)
 
     service:RegisterCommand('EnableRest', function(context)
         context:SetProfile('RestEnabled', true)
+    end)
+
+    service:RegisterCommand('ShowRestMenu', function(context)
+        rest:Open(context.Player, context.Target)
+    end)
+
+    service:RegisterFunction('GetPCSleep', function(context)
+        return rest:IsSleeping(context.Player)
+    end)
+
+    service:RegisterCommand('WakeUpPC', function(context)
+        rest:Wake(context.Player)
     end)
 
     service:RegisterCommand('SetJournalIndex', function(context, id, index)

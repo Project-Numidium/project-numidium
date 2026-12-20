@@ -67,7 +67,7 @@ namespace Network
         void join(std::string_view address, std::uint16_t port, bool chooseCharacter = false, std::string invite = {});
         std::optional<std::string> inviteCode() const { return mServer ? mServer->inviteCode() : std::nullopt; }
         std::vector<Character> characters(bool* canCreate = nullptr) const;
-        bool takeRestSaveRequest() { return mSinglePlayer && mServer && mServer->takeRestSaveRequest(); }
+        bool takeAutosaveRequest() { return mSinglePlayer && mServer && mServer->takeAutosaveRequest(); }
         void createCharacter(std::string_view name);
         void selectCharacter(CharacterId id);
         void disconnect(std::string reason = "Disconnected by client");

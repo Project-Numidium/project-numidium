@@ -11,7 +11,6 @@ namespace MWGui
         std::string mText;
         std::vector<std::string> mOptions;
         bool mCanClose = true;
-        bool mHours = false;
         int mDisposition = -1;
     };
 }

@@ -41,6 +41,7 @@ namespace LuaV2
         {
             mWorld->mReplication.clearRules();
             mWorld->mSimulate = {};
+            mWorld->mPausedStep = {};
             mWorld->mPlaceActors = {};
             mWorld->mCombatEnabled = false;
             mWorld->mTimePassage = {};

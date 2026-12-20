@@ -1,4 +1,4 @@
-local TimeService, clock, isServer, ApproveTime = ...
+local TimeService, clock, isServer, ApproveTime, NotifyTime = ...
 local monthLengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
 local function GetTime()
@@ -49,14 +49,42 @@ local function PublishTime()
     end
 end
 
+local passingTime = false
+
+-- Authorize one request before taking a snapshot. Rest applies it in interruptible
+-- hourly steps, while other callers apply their full duration immediately.
+local function BeginTimePassage(source)
+    if passingTime then
+        return nil
+    end
+
+    passingTime = true
+    local approved = ApproveTime(source)
+    passingTime = false
+
+    if not approved then
+        return nil
+    end
+
+    return function(hours)
+        passingTime = true
+        elapsed += hours * 3600
+
+        PublishTime()
+        NotifyTime(source, hours)
+        passingTime = false
+    end
+end
+
 function TimeService:PassTime(source, hours)
     assert(type(hours) == 'number' and hours > 0 and hours <= 24 * 365)
-    if not ApproveTime(source) then
+    local advance = BeginTimePassage(source)
+
+    if not advance then
         return false
     end
 
-    elapsed += hours * 3600
-    PublishTime()
+    advance(hours)
     return true
 end
 
@@ -118,4 +146,4 @@ local function Advance(delta, occupied)
     return seconds, elapsed
 end
 
-return Advance
+return Advance, BeginTimePassage

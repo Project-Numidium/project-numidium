@@ -127,7 +127,6 @@
 #include "trainingwindow.hpp"
 #include "travelwindow.hpp"
 #include "videowidget.hpp"
-#include "waitdialog.hpp"
 
 namespace MWGui
 {
@@ -179,7 +178,6 @@ namespace MWGui
         , mConfirmationDialog(nullptr)
         , mSpellWindow(nullptr)
         , mQuickKeysMenu(nullptr)
-        , mWaitDialog(nullptr)
         , mVideoBackground(nullptr)
         , mVideoWidget(nullptr)
         , mWerewolfFader(nullptr)
@@ -204,7 +202,6 @@ namespace MWGui
         , mShown(GW_ALL)
         , mForceHidden(GW_None)
         , mAllowed(GW_ALL)
-        , mRestAllowed(true)
         , mEncoding(encoding)
         , mVersionDescription(versionDescription)
         , mWindowVisible(true)
@@ -314,8 +311,6 @@ namespace MWGui
             return;
         if (getMode() == GM_Dialogue)
             mDialogueWindow->setVisible(false);
-        if (getMode() == GM_Rest)
-            mWaitDialog->setVisible(false);
     }
 
     std::uint64_t WindowManager::scriptDialogRevision() const
@@ -325,8 +320,6 @@ namespace MWGui
             return 0;
         if (getMode() == GM_Dialogue)
             return 2ull * mDialogueWindow->revision() + 1;
-        if (getMode() == GM_Rest && mWaitDialog->selectingHours())
-            return 2ull * mWaitDialog->revision() + 2;
         return 0;
     }
 
@@ -334,14 +327,14 @@ namespace MWGui
     {
         if (!scriptDialogRevision())
             return {};
-        return getMode() == GM_Dialogue ? mDialogueWindow->scriptDialog() : mWaitDialog->scriptDialog();
+        return mDialogueWindow->scriptDialog();
     }
 
-    bool WindowManager::queueDialogChoice(std::uint64_t revision, std::size_t index, int hours)
+    bool WindowManager::queueDialogChoice(std::uint64_t revision, std::size_t index)
     {
         if (mDialogChoice || !revision || revision != scriptDialogRevision())
             return false;
-        mDialogChoice = DialogChoice{ revision, index, hours };
+        mDialogChoice = DialogChoice{ revision, index };
         return true;
     }
 
@@ -353,8 +346,6 @@ namespace MWGui
             return;
         if (getMode() == GM_Dialogue)
             mDialogueWindow->selectOption(choice->mIndex);
-        else if (getMode() == GM_Rest)
-            mWaitDialog->selectOption(choice->mIndex, choice->mHours);
     }
 
     bool WindowManager::showsScriptInventory() const
@@ -489,11 +480,6 @@ namespace MWGui
         auto levelupDialog = std::make_unique<LevelupDialog>();
         mGuiModeStates[GM_Levelup] = GuiModeState(levelupDialog.get());
         mWindows.push_back(std::move(levelupDialog));
-
-        auto waitDialog = std::make_unique<WaitDialog>();
-        mWaitDialog = waitDialog.get();
-        mWindows.push_back(std::move(waitDialog));
-        mGuiModeStates[GM_Rest] = GuiModeState({ mWaitDialog->getProgressBar(), mWaitDialog });
 
         auto spellCreationDialog = std::make_unique<SpellCreationDialog>();
         mGuiModeStates[GM_SpellCreation] = GuiModeState(spellCreationDialog.get());
@@ -1403,9 +1389,6 @@ namespace MWGui
 
     void WindowManager::pushGuiMode(GuiMode mode, const MWWorld::Ptr& arg, bool force)
     {
-        if (mode == GM_Rest && !MWBase::Environment::get().getLuaManager()->allowRest())
-            return;
-
         if (mode == GM_Container && !force && !arg.isEmpty() && showsScriptInventory()
             && mClientUi->mOpenContainer && mClientUi->mOpenContainer(arg.getCellRef().getRefNum().toString()))
             return;
@@ -1706,7 +1689,6 @@ namespace MWGui
     void WindowManager::disallowAll()
     {
         mAllowed = GW_None;
-        mRestAllowed = false;
 
         mBookWindow->setInventoryAllowed(false);
         mScrollWindow->setInventoryAllowed(false);
@@ -1835,25 +1817,6 @@ namespace MWGui
         updateVisible();
         mMessageBoxManager->setVisible(mHudEnabled);
         return mHudEnabled;
-    }
-
-    bool WindowManager::getRestEnabled()
-    {
-        // Enable rest dialogue if character creation finished
-        if (mRestAllowed == false
-            && MWBase::Environment::get().getWorld()->getGlobalFloat(MWWorld::Globals::sCharGenState) == -1)
-            mRestAllowed = true;
-        return mRestAllowed;
-    }
-
-    bool WindowManager::getPlayerSleeping()
-    {
-        return mWaitDialog->getSleeping();
-    }
-
-    void WindowManager::wakeUpPlayer()
-    {
-        mWaitDialog->wakeUp();
     }
 
     void WindowManager::addVisitedLocation(const std::string& name, int x, int y)
@@ -2087,7 +2050,6 @@ namespace MWGui
         mSelectedSpell = ESM::RefId();
 
         mForceHidden = GW_None;
-        mRestAllowed = true;
 
         while (!mGuiModes.empty())
             popGuiMode();
@@ -2133,7 +2095,7 @@ namespace MWGui
             && !isConsoleMode()
             // TODO: remove this, once we have properly serialized the state of open windows
             && (!mUiInputCaptured || mCaptureAllowsSaving)
-            && (!isNativeGuiMode() || (mGuiModes.size() == 1 && getMode() == GM_Rest));
+            && !isNativeGuiMode();
     }
 
     void WindowManager::saveUserSettings() const

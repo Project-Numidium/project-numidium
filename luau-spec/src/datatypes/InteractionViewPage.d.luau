@@ -4,6 +4,5 @@ export type InteractionViewPage = {
     Text: string,
     Options: { string },
     CanClose: boolean,
-    Hours: boolean,
     Disposition: number?,
 }

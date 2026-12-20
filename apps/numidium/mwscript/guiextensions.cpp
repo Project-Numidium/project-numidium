@@ -37,29 +37,6 @@ namespace MWScript
             }
         };
 
-        class OpEnableRest : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                MWBase::Environment::get().getWindowManager()->enableRest();
-            }
-        };
-
-        template <class R>
-        class OpShowRestMenu : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                MWWorld::Ptr bed = R()(runtime, false);
-
-                if (bed.isEmpty()
-                    || !MWBase::Environment::get().getMechanicsManager()->sleepInBed(MWMechanics::getPlayer(), bed))
-                    MWBase::Environment::get().getWindowManager()->pushGuiMode(MWGui::GM_Rest, bed);
-            }
-        };
-
         class OpShowDialogue : public Interpreter::Opcode0
         {
             MWGui::GuiMode mDialogue;
@@ -223,11 +200,6 @@ namespace MWScript
             interpreter.installSegment5<OpEnableWindow>(Compiler::Gui::opcodeEnableMagicMenu, MWGui::GW_Magic);
             interpreter.installSegment5<OpEnableWindow>(Compiler::Gui::opcodeEnableMapMenu, MWGui::GW_Map);
             interpreter.installSegment5<OpEnableWindow>(Compiler::Gui::opcodeEnableStatsMenu, MWGui::GW_Stats);
-
-            interpreter.installSegment5<OpEnableRest>(Compiler::Gui::opcodeEnableRest);
-
-            interpreter.installSegment5<OpShowRestMenu<ImplicitRef>>(Compiler::Gui::opcodeShowRestMenu);
-            interpreter.installSegment5<OpShowRestMenu<ExplicitRef>>(Compiler::Gui::opcodeShowRestMenuExplicit);
 
             interpreter.installSegment5<OpGetButtonPressed>(Compiler::Gui::opcodeGetButtonPressed);
 

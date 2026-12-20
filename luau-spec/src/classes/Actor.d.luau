@@ -4,6 +4,13 @@ declare extern type Actor extends WorldObject with
     read CollisionHeight: number
     --- Horizontal radius of the actor's collision shape, in world units.
     read CollisionRadius: number
+    read IsGrounded: boolean
+    --- Whether water covers the actor's feet.
+    read IsUnderwater: boolean
+    --- Whether the centre of the collision shape is below water.
+    read IsSwimming: boolean
+    --- SERVER movement mode from the last physics step.
+    read IsFlying: boolean?
     --- SERVER scene ray using this actor's collision filter and interaction meshes. Returns nil without a scene.
     read RaycastInteraction: ((self: Actor, ray: Ray) -> RaycastResult?)
         & ((self: Actor, origin: Vector3, destination: Vector3) -> RaycastResult?)

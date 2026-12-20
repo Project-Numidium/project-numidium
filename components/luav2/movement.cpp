@@ -250,7 +250,7 @@ namespace LuaV2
                 return {};
             return MovementDelta{ displacement.x(), displacement.y(), displacement.z(),
                 { motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() },
-                motion.mIsOnGround && !motion.mIsOnSlope, fatigue };
+                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying };
         }
         catch (const std::exception& error)
         {

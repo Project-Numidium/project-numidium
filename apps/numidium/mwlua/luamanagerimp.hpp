@@ -104,7 +104,6 @@ namespace MWLua
             mEngineEvents.addToQueue(EngineEvents::OnConsume{ getId(actor), getId(consumable) });
         }
         bool allowTimePassage(std::string_view source) override;
-        bool allowRest() override;
         bool objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor,
             ActivationSource source = ActivationSource::Simulation) override;
         void useItem(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, bool force) override;

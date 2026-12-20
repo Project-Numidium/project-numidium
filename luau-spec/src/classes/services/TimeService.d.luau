@@ -3,6 +3,10 @@ export type TimeService = {
     --- SERVER only. Advances calendar time if all time passage handlers approve.
     PassTime: ((self: TimeService, source: string, hours: number) -> boolean)?,
 
+    --- SERVER. Fired after an approved calendar jump, in game hours.
+    TimePassed: Signal<(string, number)>?,
+    --- SERVER. Wall seconds processed while private gameplay and simulation timers are paused.
+    PausedStep: Signal<number>?,
     OnTimePassageRequested: TimeRequest?,
     OnRestRequested: TimeRequest?,
     --- CLIENT only. Keep the handle until Release. Hosted and joined worlds return nil.

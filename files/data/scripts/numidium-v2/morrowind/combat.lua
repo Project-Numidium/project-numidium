@@ -1024,4 +1024,4 @@ local function ChangeStat(actor, action, name, value)
     end
 end
 
-return Step, ChangeStat
+return Step, ChangeStat, combat

@@ -318,7 +318,7 @@ namespace LuaV2
                 Log(Debug::Error) << "Restart world: " << error.what();
             }
         }
-        if (available() && mSession.takeRestSaveRequest() && Settings::saves().mAutosave)
+        if (available() && mSession.takeAutosaveRequest() && Settings::saves().mAutosave)
         {
             const auto description = MWBase::Environment::get().getL10nManager()->getMessage("LuaV2Title", "AutoSnapshot");
             mSave = PendingSave{ description, "Auto", {}, std::make_shared<Result>(Result::Pending) };

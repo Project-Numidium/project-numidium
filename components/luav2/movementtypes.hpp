@@ -13,6 +13,7 @@ namespace LuaV2
         Physics::Point mInertia;
         bool mGrounded = false;
         float mFatigue = -1;
+        bool mFlying = false;
     };
 
     enum class Stance : unsigned char

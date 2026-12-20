@@ -2095,37 +2095,6 @@ namespace MWWorld
             Log(Debug::Warning) << "Player agent bounds are not supported by navigator: " << agentBounds;
     }
 
-    int World::canRest() const
-    {
-        int result = 0;
-
-        CellStore* currentCell = mWorldScene->getCurrentCell();
-
-        Ptr player = mPlayer->getPlayer();
-
-        const MWPhysics::Actor* actor = mPhysics->getActor(player);
-        if (!actor)
-            throw std::runtime_error("can't find player");
-
-        const osg::Vec3f playerPos(player.getRefData().getPosition().asVec3());
-        if (isUnderwater(currentCell, playerPos) || isWalkingOnWater(player))
-            result |= Rest_PlayerIsUnderwater;
-
-        float fallHeight = player.getClass().getCreatureStats(player).getFallHeight();
-        float epsilon = 1e-4f;
-        if ((actor->getCollisionMode() && (!mPhysics->isOnSolidGround(player) || fallHeight >= epsilon))
-            || isFlying(player))
-            result |= Rest_PlayerIsInAir;
-
-        if (mPlayer->enemiesNearby())
-            result |= Rest_EnemiesAreNearby;
-
-        if (!currentCell->getCell()->noSleep() && !player.getClass().getNpcStats(player).isWerewolf())
-            result |= Rest_CanSleep;
-
-        return result;
-    }
-
     MWRender::Animation* World::getAnimation(const MWWorld::Ptr& ptr)
     {
         auto* animation = mRendering->getAnimation(ptr);

@@ -53,7 +53,7 @@ namespace Network
         // Private worlds are driven by the rendered frame. Only the local player's pose bypasses replication.
         LocalPose advanceLocal(double seconds, std::optional<LuaV2::Movement> input, std::uint32_t travel, bool paused);
         bool saveIfDue(std::chrono::steady_clock::time_point now);
-        bool takeRestSaveRequest();
+        bool takeAutosaveRequest();
         void checkpoint();
         void saveCharactersOnExit();
         WorldStore& store();

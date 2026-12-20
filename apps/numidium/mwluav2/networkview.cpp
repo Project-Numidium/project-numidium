@@ -169,6 +169,7 @@ namespace LuaV2
         }
         updateMenuAccess(actor->mState.mAttributes);
         mPresentation = std::make_shared<ActorPresentation>();
+        updateEnvironment(0);
         presentDestination(mAccepted);
     }
 
@@ -191,7 +192,6 @@ namespace LuaV2
 
     void NetworkView::beginSceneFrame(float seconds)
     {
-        updateEnvironment(seconds);
         updateLoadedCells();
         auto& world = *MWBase::Environment::get().getWorld();
         for (const auto id : mWorld->mSuppressedPlacements)
@@ -574,13 +574,7 @@ namespace LuaV2
 
         auto& windows = *MWBase::Environment::get().getWindowManager();
         if (mAllowedMenus & ~allowed)
-        {
-            // disallowAll also clears the independent permission to rest.
-            const bool rest = windows.getRestEnabled();
             windows.disallowAll();
-            if (rest)
-                windows.enableRest();
-        }
         if (allowed)
             windows.allow(static_cast<MWGui::GuiWindow>(allowed));
         mAllowedMenus = allowed;
@@ -729,7 +723,7 @@ namespace LuaV2
             const auto current = ptr.getRefData().getPosition().asVec3();
             const osg::Vec3f target(pos.mX, pos.mY, pos.mZ);
             const auto delta = target - current;
-            const float blend = initial ? 1.f : 1.f - std::exp(-dt * 20);
+            const float blend = initial || dt == 0 ? 1.f : 1.f - std::exp(-dt * 20);
             if (initial || delta.length2() > 65536)
             {
                 if (current != target)
@@ -965,7 +959,11 @@ namespace LuaV2
         if (mSession.isSinglePlayer() && world.getTimeManager()->isPaused())
         {
             endAttack(true);
-            if (changedCell)
+            // A paused simulation can still publish a new clock and actor placements.
+            // Apply the snapshot before the sky update without extrapolating time.
+            const double previous = mClock.renderedSeconds();
+            updateEnvironment(0);
+            if (changedCell || mClock.renderedSeconds() != previous)
                 presentDestination(accepted);
             else
                 updateItems();
@@ -977,6 +975,7 @@ namespace LuaV2
                 mPrediction->cancelJump();
             return;
         }
+        state.mPrivate = mSession.isSinglePlayer();
         state.readInput(presses);
         state.mDead = disabled("Dead");
         state.mEnabled = state.mEnabled && !state.mDead && !disabled("PlayerControlsDisabled") && !arrived;
@@ -1003,6 +1002,7 @@ namespace LuaV2
             client.ui().mInventoryRequested = true;
         state.mSneaking = mSneaking;
         const auto seconds = std::clamp(state.mDeltaTime, 0.f, 0.1f);
+        updateEnvironment(seconds);
         beginSceneFrame(seconds);
         updateLoops();
         if (mPrediction && accepted != mAccepted)

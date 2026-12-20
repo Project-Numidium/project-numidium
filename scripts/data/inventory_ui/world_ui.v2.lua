@@ -210,9 +210,6 @@ Services.RunService.PreRender:Connect(function()
         assert(dialogue.Modal.Root.Visible and not dialogue.Close.Root.Visible)
         dialogue:Choose(0)
         assert(dialogue.Modal.Root.Visible)
-    elseif frame == 30 then
-        dialogue:Render({Title = 'Wait', Text = 'Hours', Options = {'Wait'}, Hours = true})
-        assert(dialogue.Hours == 1 and dialogue.Close.Root.Visible)
     elseif frame == 32 then
         dialogue:Refresh()
         assert(not dialogue.Modal.Root.Visible)

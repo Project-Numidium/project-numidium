@@ -93,7 +93,6 @@ namespace MWBase
 
         // False lets MWScript execute its original action for targets outside the v2 migration.
         virtual bool allowTimePassage(std::string_view) { return true; }
-        virtual bool allowRest() { return true; }
 
         virtual bool objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor,
             ActivationSource source = ActivationSource::Simulation) = 0;

@@ -102,6 +102,11 @@ function Startup.StartWorldUI()
 
     inventory:Mount()
 
+    local RestDialog = require('scripts.numidium-v2.morrowind.ui.rest_dialog')
+    local rest = RestDialog.new()
+
+    rest:Mount()
+
     local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
     local dialogue = Dialogue.new()
 

@@ -664,8 +664,13 @@ namespace
         auto scripts = std::make_shared<LuaV2::Bundle>();
         scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "clock.v2.lua", R"(
             local clock = Numidium.Services.TimeService
+            local observed = false
+            clock.TimePassed:Connect(function(source, hours)
+                assert(source == 'Rest' and hours == 0.5 and not clock:PassTime('Wait', 1))
+                observed = true
+            end)
             clock:Delay(0.75, function()
-                assert(clock:PassTime('Rest', 0.5))
+                assert(clock:PassTime('Rest', 0.5) and observed)
             end)
         )", "test" });
         WorldSession world({}, DoorState{}, {}, scripts, {}, content);
@@ -696,7 +701,7 @@ namespace
                 && clock->mState.mAttributes.at("Seconds") == LuaV2::Value(0.5),
             "Routine clock and random updates should advance without forcing a save");
         runtime.step(0.25);
-        require(graph.mRestSaveRequested && graph.mSimulationDirty
+        require(graph.mAutosaveRequested && graph.mSimulationDirty
                 && std::get<double>(clock->mState.mAttributes.at("Hour")) > 9.5,
             "Explicit time passage did not request a save");
         require(sky.at("Weather") == LuaV2::Value(1.) && !sky.contains("NextWeather"),

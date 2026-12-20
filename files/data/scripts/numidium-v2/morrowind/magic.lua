@@ -141,6 +141,30 @@ function Magic:InitializeSpellbook(actor)
     self.Native.Save(actor, 'StartingMagic', {Granted = true}, true)
 end
 
+function Magic:MaximumCharge(item)
+    local enchantment = item.Record and item.Record.Enchantment
+
+    if enchantment and (enchantment.Type == 1 or enchantment.Type == 2) then
+        return Rules.MaximumCharge(Records, enchantment)
+    end
+end
+
+function Magic:HasStuntedMagicka(actor)
+    for id in Rules.Inherited(Records, actor) do
+        local spell = Records.Spells:Get(id)
+
+        if spell and spell.Type == Enum.SpellType.Ability then
+            for _, effect in spell.Effects do
+                if effect.EffectId == 'StuntedMagicka' then
+                    return true
+                end
+            end
+        end
+    end
+
+    return false
+end
+
 function Magic:SpendCharge(item, charge, consume)
     local enchantment = item.Record and item.Record.Enchantment
     local maximum = enchantment and Rules.MaximumCharge(Records, enchantment)

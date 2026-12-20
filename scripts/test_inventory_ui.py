@@ -12,6 +12,9 @@ import tempfile
 import sys
 
 
+rest_scenarios = ("rest", "wait", "wake", "enemy")
+
+
 def write_chargen_prompt(profile, scenario):
     # A temporary override of Main opens the actual MWScript prompt without walking the tutorial.
     def subrecord(tag, value):
@@ -20,11 +23,18 @@ def write_chargen_prompt(profile, scenario):
     def record(tag, value):
         return struct.pack("<4sIII", tag, len(value), 0, 0) + value
 
-    count = 2 if scenario in ("presets", "inventory") else 1
+    count = 2 if scenario in ("presets", "inventory", *rest_scenarios) else 1
     header = subrecord(b"HEDR", struct.pack("<fI32s256sI", 1.3, 0, b"", b"", count))
     header += subrecord(b"MAST", b"Morrowind.esm\0") + subrecord(b"DATA", bytes(8))
     script = subrecord(b"SCHD", struct.pack("<32s5I", b"Main", 0, 0, 0, 0, 0))
     command = {
+        "wake": (
+            'short ticks\nset ticks to ticks + 1\nif (ticks == 15)\nEnableRest\n"active_de_p_bed_04"->ShowRestMenu\nendif\n'
+            'if (GetPCSleep == 0)\nreturn\nendif\nWakeUpPC\nEnableMapMenu'
+        ),
+        "rest": "EnableRest",
+        "wait": "EnableRest",
+        "enemy": 'EnableRest\n"Caius Cosades"->StartCombat Player',
         "reader": 'Player->AddItem "bk_firmament" 1',
         "inventory": (
             'EnableInventoryMenu\nPlayer->AddItem "ingred_bread_01" 3\n'
@@ -67,6 +77,10 @@ def write_chargen_prompt(profile, scenario):
     }.get(scenario, "EnableClassMenu")
     script += subrecord(b"SCTX", f"begin Main\n{command}\nStopScript Main\nend Main\n".encode())
     plugin = record(b"TES3", header) + record(b"SCPT", script)
+    if scenario in rest_scenarios:
+        cell = subrecord(b"NAME", b"Balmora, Caius Cosades' House\0")
+        cell += subrecord(b"DATA", struct.pack("<3i", 5 if scenario in ("wait", "wake") else 1, 0, 0))
+        plugin += record(b"CELL", cell)
     if scenario == "inventory":
         # Place the crate beside the entry on SERVER. A console-spawned reference is local to the renderer.
         cell = subrecord(b"NAME", b"Balmora, Caius Cosades' House\0")
@@ -113,18 +127,18 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
     death_session = scenario in ("private_death", "host_death", "death")
     private = scenario in ("pause", "private_review", "equipment", "weapons", "map")
-    console_start = scenario in ("inventory", "greeting", "rest")
+    console_start = scenario in ("inventory", "greeting", *rest_scenarios)
     plugin = ""
-    if chargen or private or scenario in ("reader", "inventory"):
+    if chargen or private or scenario in ("reader", "inventory", *rest_scenarios):
         write_chargen_prompt(profile, scenario)
         plugin = "content=chargen-test.naddon\n"
-    if death_session or scenario == "rest":
+    if death_session or scenario in rest_scenarios:
         folder = profile / "data"
-        folder.mkdir()
+        folder.mkdir(exist_ok=True)
         name = "death" if death_session else "rest"
         (folder / f"{name}.nscripts").write_text(f"SERVER: {name}_server.v2.lua\n", encoding="utf-8")
         shutil.copyfile(fixture / f"{name}_server.v2.lua", folder / f"{name}_server.v2.lua")
-        plugin = f"content={name}.nscripts\n"
+        plugin += f"content={name}.nscripts\n"
 
     if death_session:
         if scenario == "death":
@@ -190,8 +204,15 @@ end)
         shutil.copyfile(fixture / script, entry / "world_ui.v2.lua")
     else:
         shutil.copyfile(fixture / "startup.v2.lua", entry / "startup.v2.lua")
-        name = "world_ui" if scenario == "inventory" else scenario
-        shutil.copyfile(fixture / f"{name}.v2.lua", entry / "world_ui.v2.lua")
+        if scenario in rest_scenarios:
+            startup = entry / "startup.v2.lua"
+            startup.write_text(startup.read_text(encoding="utf-8").replace("frames == 75", "frames == 240"), encoding="utf-8")
+            script = (fixture / "rest.v2.lua").read_text(encoding="utf-8")
+            script = script.replace('local scenario = "Rest"', f'local scenario = "{scenario.title()}"')
+            (entry / "world_ui.v2.lua").write_text(script, encoding="utf-8")
+        else:
+            name = "world_ui" if scenario == "inventory" else scenario
+            shutil.copyfile(fixture / f"{name}.v2.lua", entry / "world_ui.v2.lua")
 
     # Test entries use menu and control services that become available at EngineReady.
     def on_ready(path, prefix=""):
@@ -209,7 +230,6 @@ end)
     commands.write_text({
         "inventory": 'MessageBox "Native notification test"\n',
         "greeting": '"Caius Cosades"->ForceGreeting\n',
-        "rest": "EnableRest\nShowRestMenu\n",
     }.get(scenario, ""), encoding="utf-8")
     start = "start=Balmora, Caius Cosades' House\n" if console_start else ""
     questions = ""
@@ -240,6 +260,7 @@ end)
         "[Video]\nresolution x = 800\nresolution y = 600\nwindow maximized = false\nframerate limit = 60\n"
         # Legacy profiles must not be able to disable map zoom.
         + ("[Map]\nallow zooming = false\n" if scenario == "map" else "")
+        + ("[Saves]\nautosave = false\n" if scenario == "wake" else "")
         + ("[GUI]\ntooltip delay = 0.1\n" if scenario == "class" else "")
         + ("[GUI]\nsubtitles = true\n" if scenario in ("singleplayer", "pause") else "")
         + ("[Windows]\ninventory pin = true\n" if scenario == "singleplayer" else ""), encoding="utf-8"
@@ -253,7 +274,7 @@ end)
         errors="replace",
         timeout=150 if full_intro else 90,
     )
-    errors = ("CLIENT scripts/numidium-v2/", "Luau loading screen:", "Combat simulation failed:", "Lua API v2 UI callback:", "CLIENT world UI:", "Luau callback disconnected:", "World simulation step failed:", "RigGeometry rendering with no skeleton")
+    errors = ("CLIENT scripts/numidium-v2/", "Luau loading screen:", "Combat simulation failed:", "Lua API v2 UI callback:", "CLIENT world UI:", "Luau callback disconnected:", "World simulation step failed:", "Rest interrupted by script error", "RigGeometry rendering with no skeleton")
     marker = {"inventory": "INVENTORY_UI_PASSED", "private_review": "REVIEW_PASSED"}.get(
         scenario, f"{scenario.upper()}_PASSED"
     )
@@ -266,6 +287,17 @@ end)
                 or (should_play and game.stdout.index(playback) > game.stdout.find("CLIENT_READY"))):
             print(game.stdout)
             raise SystemExit("Unexpected startup movie playback or missing-file handling")
+    if scenario in rest_scenarios:
+        saves = list((profile / "userdata").rglob("snapshots/*.sqlite3"))
+        if len(saves) != (1 if scenario in ("rest", "wait") else 0):
+            print(game.stdout)
+            raise SystemExit(f"Unexpected {scenario} autosaves: {saves}")
+        for save in saves:
+            db = sqlite3.connect(save.resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                assert db.execute("SELECT kind FROM slot").fetchone() == ("Auto",)
+            finally:
+                db.close()
     if death_session:
         expected = ["PLAYER_DEATH_EVENT"]
         if scenario != "death":
@@ -351,7 +383,7 @@ if __name__ == "__main__":
     parser.add_argument("--equipment", action="store_true", help="Check inventory layout and paper doll interaction")
     parser.add_argument("--reader", action="store_true", help="Test illustrated books and scrolls")
     args = parser.parse_args()
-    scenarios = ("inventory", "greeting", "rest")
+    scenarios = ("inventory", "greeting", *rest_scenarios)
     if args.network:
         scenarios = ("singleplayer", "skipmenu", "network", "exterior", "multiplayer")
     if args.full_intro:

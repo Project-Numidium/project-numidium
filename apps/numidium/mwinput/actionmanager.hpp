@@ -22,7 +22,6 @@ namespace MWInput
         void toggleConsole();
         void screenshot();
         void activate();
-        void rest();
 
         void quickKey(int index);
 

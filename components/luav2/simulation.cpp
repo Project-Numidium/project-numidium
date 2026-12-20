@@ -42,6 +42,11 @@ namespace LuaV2
         int wanderPoint(lua_State* lua);
         int canInteract(lua_State* lua);
         int approveTime(lua_State* lua);
+        int notifyTime(lua_State* lua);
+        int allowRest(lua_State* lua);
+        int requestAutosave(lua_State* lua);
+        int relocateActor(lua_State* lua);
+        int setAdvancingTime(lua_State* lua);
         int occupied(lua_State* lua);
         int crossings(lua_State* lua);
         int follow(lua_State* lua);
@@ -62,9 +67,18 @@ namespace LuaV2
         if (!simulationState)
             throw std::logic_error("A world session requires the SERVER simulation state");
         RegistryRef advance;
+        RegistryRef beginTimePassage;
         runtime.registerService(role, "TimeService", [&](lua_State* lua) {
+            RuntimeSignal* passed = nullptr;
             if (role == Role::Server)
             {
+                auto& paused = runtime.createSignal();
+                paused.push(lua);
+                lua_setfield(lua, -2, "PausedStep");
+                world.mPausedStep = [&paused](double seconds) { paused.emit(seconds); };
+                passed = &runtime.createSignal();
+                passed->push(lua);
+                lua_setfield(lua, -2, "TimePassed");
                 auto& passage = runtime.createSignal();
                 auto& rest = runtime.createSignal();
                 passage.push(lua);
@@ -101,10 +115,20 @@ namespace LuaV2
             lua_pushboolean(lua, role == Role::Server);
             lua_pushlightuserdata(lua, &view);
             pushFunction<approveTime>(lua, 1);
-            call(lua, 4, 1);
+            if (passed)
+            {
+                lua_pushlightuserdata(lua, passed);
+                pushFunction<notifyTime>(lua, 1);
+            }
+            else
+                lua_pushnil(lua);
+            call(lua, 5, 2);
             if (role == Role::Server)
-                advance = RegistryRef(lua, -1);
-            lua_pop(lua, 1);
+            {
+                advance = RegistryRef(lua, -2);
+                beginTimePassage = RegistryRef(lua, -1);
+            }
+            lua_pop(lua, 2);
         });
         const auto weatherStep = registerWeatherService(runtime, view, role);
         RegistryRef simulation;
@@ -122,6 +146,8 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<teleportPlayer>(lua, "TeleportPlayer", 1);
             lua_pushlightuserdata(lua, &view);
+            setFunction<relocateActor>(lua, "RelocateActor", 1);
+            lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<turnTowards>(lua, "TurnTowards", 1);
@@ -135,6 +161,14 @@ namespace LuaV2
             setFunction<getActive>(lua, "Active", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<occupied>(lua, "Occupied", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<allowRest>(lua, "AllowRest", 1);
+            beginTimePassage.push(lua);
+            lua_setfield(lua, -2, "BeginTimePassage");
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setAdvancingTime>(lua, "SetAdvancingTime", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<requestAutosave>(lua, "RequestAutosave", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<canInteract>(lua, "CanInteract", 1);
             view.mReplicationService.push(lua);
@@ -333,42 +367,93 @@ namespace LuaV2
             return 1;
         }
 
-        int follow(lua_State* lua)
+        bool relocate(WorldBindings& view, const ObjectPtr& actor, const std::string& cell, Point destination)
         {
-            auto& view = bindings(lua);
             auto& world = view.world();
-            const auto follower = checkObject(lua, 1, view);
-            const auto target = checkObject(lua, 2, view);
-            if (!world.mReplication.interacts(follower, target))
-                return 0;
-            auto state = follower->mState;
-            const auto& leader = target->mState;
+            auto state = actor->mState;
             if ((state.mKind != Kind::Creature && state.mKind != Kind::NPC)
-                || !world.mActiveCells.contains(leader.mParent) || !world.castFor(leader.mParent))
-                return 0;
+                || !world.mActiveCells.contains(cell) || !world.castFor(cell))
+                return false;
 
             std::vector<Physics::Occupant> others;
             for (const auto& [id, node] : world.objects())
-                if (sharesSpace(leader.mParent, node->mState.mParent) && isSolidActor(node->mState)
-                    && world.mReplication.interacts(follower, node))
+                if (node != actor && sharesSpace(cell, node->mState.mParent) && isSolidActor(node->mState)
+                    && world.mReplication.interacts(actor, node))
                     others.push_back({ node->mState.mPosition, node->mState.mBounds });
             Physics::CharacterSettings settings;
-            const auto cast = world.actorCast(follower, leader.mParent);
+            if (world.mNavigation)
+            {
+                if (const auto navigator = world.mNavigation(cell, state.mNetworkId))
+                    settings = navigator->shape();
+            }
+            const auto cast = world.actorCast(actor, cell);
             const Physics::SweepWorld collision(cast, settings, others);
             try
             {
-                state.mPosition = collision.findSpawn(leader.mPosition);
+                state.mPosition = collision.findSpawn(destination);
             }
             catch (const std::runtime_error&)
             {
-                return 0;
+                return false;
             }
-            state.mParent = leader.mParent;
+            state.mParent = cell;
             state.mInertia = {};
             state.mGrounded = true;
             const auto moved = world.put(std::move(state));
             world.setAttribute(moved, "Transferred", true, true);
+            moved->mNavigationAgent.reset();
             world.mSimulationDirty = true;
+            return true;
+        }
+
+        int relocateActor(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 2, view);
+            const auto destination = Math::readPoint(lua, 3, 1000000);
+            lua_pushboolean(lua, !view.world().mEvaluating && relocate(view, actor, actor->mState.mParent, destination));
+            return 1;
+        }
+
+        int follow(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            const auto target = checkObject(lua, 2, view);
+            if (view.world().mReplication.interacts(actor, target))
+                relocate(view, actor, target->mState.mParent, target->mState.mPosition);
+            return 0;
+        }
+
+        int allowRest(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            lua_pushboolean(lua, world.mRestAction && world.mRestAction(checkString(lua, 1)));
+            return 1;
+        }
+
+        int requestAutosave(lua_State* lua)
+        {
+            bindings(lua).world().mAutosaveRequested = true;
+            return 0;
+        }
+
+        int setAdvancingTime(lua_State* lua)
+        {
+            bindings(lua).world().mAdvancingTime = checkBoolean(lua, 1);
+            return 0;
+        }
+
+        int notifyTime(lua_State* lua)
+        {
+            auto& signal = *static_cast<RuntimeSignal*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto source = checkString(lua, 1);
+            const double hours = checkNumber(lua, 2);
+            signal.emitArguments([&](lua_State* state) {
+                pushString(state, source);
+                lua_pushnumber(state, hours);
+                return 2;
+            });
             return 0;
         }
 
@@ -378,11 +463,7 @@ namespace LuaV2
             const auto source = checkString(lua, 1);
             const bool approved = !world.mEvaluating && world.mTimePassage && world.mTimePassage(source);
             if (approved)
-            {
                 world.mSimulationDirty = true;
-                if (source == "Rest")
-                    world.mRestSaveRequested = true;
-            }
             lua_pushboolean(lua, approved);
             return 1;
         }
@@ -622,6 +703,7 @@ namespace LuaV2
                 .mInertia = { state.mInertia.mX, state.mInertia.mY, state.mInertia.mZ },
                 .mIsOnGround = state.mGrounded };
             motion.mFlying = state.mAttributes.contains("Flying") && state.mAttributes.at("Flying") == Value(true);
+            object->mFlying = motion.mFlying;
             if (const auto cell = world.find(state.mParent))
             {
                 const auto& attrs = cell->mState.mAttributes;

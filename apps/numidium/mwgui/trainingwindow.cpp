@@ -2,7 +2,10 @@
 
 #include <MyGUI_Button.h>
 #include <MyGUI_Gui.h>
+#include <MyGUI_ProgressBar.h>
 #include <MyGUI_TextIterator.h>
+
+#include <format>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/luamanager.hpp"
@@ -24,6 +27,25 @@
 
 namespace MWGui
 {
+
+    TrainingProgressBar::TrainingProgressBar()
+        : WindowBase("numidium_training_progressbar.layout")
+    {
+        getWidget(mProgressBar, "ProgressBar");
+        getWidget(mProgressText, "ProgressText");
+    }
+
+    void TrainingProgressBar::onOpen()
+    {
+        center();
+    }
+
+    void TrainingProgressBar::setProgress(int cur, int total)
+    {
+        mProgressBar->setProgressRange(total);
+        mProgressBar->setProgressPosition(cur);
+        mProgressText->setCaption(std::format("{}/{}", cur, total));
+    }
 
     TrainingWindow::TrainingWindow()
         : WindowBase("numidium_trainingwindow.layout")

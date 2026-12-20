@@ -254,31 +254,8 @@ function Conditions:CreatureTarget()
 end
 
 function Conditions:ShouldAttack()
-    local speaker = self.Speaker
-
-    if speaker:GetAttribute('CombatTarget') == self.Actor.Id then
-        return true
-    end
-
-    local calm = if self.Creature then 'CalmCreature' else 'CalmHumanoid'
-
-    if (speaker:GetAttribute(calm) or 0) > 0 or self.SpeakerStats.Speed == 0 then
-        return false
-    end
-
-    local settings = if Crime.Combat then Crime.Combat.Native.Settings else {}
-    local distance = (self.Actor.Position - speaker.Position).Magnitude
-    local disposition = if self.Creature then 50 else self.Disposition
-    local bias = (settings.ifightdistancebase or 0) - (settings.ffightdistancemultiplier or 0) * distance
-    local fight = speaker:GetAttribute('Fight') or self.SpeakerStats.Fight or 0
-
-    bias += (50 - disposition) * (settings.ffightdispmult or 0)
-
-    if not self.Creature and (self.Actor:GetAttribute('Werewolf') or (State.Bridge and State.Bridge.Global(self.Actor, 'pcknownwerewolf') or 0) ~= 0) then
-        fight += settings.iwerewolffightmod or 0
-    end
-
-    return fight + math.modf(bias) >= 100
+    local knownWerewolf = State.Bridge and State.Bridge.Global(self.Actor, 'pcknownwerewolf') or 0
+    return Crime:ShouldAttack(self.Actor, self.Speaker, self.SpeakerStats, self.Disposition, knownWerewolf)
 end
 
 local function HealthPercent(actor)

@@ -370,6 +370,7 @@ namespace LuaV2
             property("Position", old.mPosition != state.mPosition);
             property("Rotation", old.mRotation != state.mRotation);
             property("Transform", old.mPosition != state.mPosition || old.mRotation != state.mRotation);
+            property("IsGrounded", old.mGrounded != state.mGrounded);
             property("CollisionHeight", old.mBounds.mHeight != state.mBounds.mHeight);
             property("CollisionRadius", old.mBounds.mRadius != state.mBounds.mRadius);
             property("IsOpen", old.mOpen != state.mOpen);

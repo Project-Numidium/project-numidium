@@ -594,7 +594,7 @@ namespace Network
                 }
                 // Inventory and dialogue replies must reach the client even while the world is frozen.
                 if (paused)
-                    mRuntime->dispatchWorldEvents();
+                    mRuntime->stepPaused(seconds);
                 else
                     mRuntime->step(seconds);
                 // Coalesce ordinary world deltas. Ordered action replies must follow their state changes.
@@ -1028,10 +1028,11 @@ namespace Network
         mImpl->mSavedOnExit = true;
     }
 
-    bool Server::takeRestSaveRequest()
+    bool Server::takeAutosaveRequest()
     {
         return mImpl->mSinglePlayer && mImpl->mWorld
-            && std::exchange(mImpl->mWorld->graph()->mRestSaveRequested, false);
+            && !mImpl->mWorld->graph()->mAdvancingTime
+            && std::exchange(mImpl->mWorld->graph()->mAutosaveRequested, false);
     }
 
     bool Server::saveIfDue(Clock::time_point now)
@@ -1100,12 +1101,13 @@ namespace Network
             const auto& peer = server.mPeers.begin()->second;
             if (server.mPausedElapsed >= 1.0 / replicationHz || peer.mChoice || !peer.mInventory.empty())
             {
-                server.tick(0, true);
+                server.tick(server.mPausedElapsed, true);
                 server.mPausedElapsed = 0;
             }
         }
         else
         {
+            server.mPausedElapsed = 0;
             // Integrate the fractional end of a render frame as well. This is real movement,
             // never extrapolation beyond the time elapsed. Run scripts on the shared fixed clock.
             double remaining = seconds;

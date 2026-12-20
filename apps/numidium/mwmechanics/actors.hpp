@@ -96,8 +96,6 @@ namespace MWMechanics
 
         void restoreDynamicStats(const MWWorld::Ptr& actor, double hours, bool sleep) const;
 
-        int getHoursToRest(const MWWorld::Ptr& ptr) const;
-        ///< Calculate how many hours the given actor needs to rest in order to be fully healed
 
         void fastForwardAi() const;
         ///< Simulate the passing of time

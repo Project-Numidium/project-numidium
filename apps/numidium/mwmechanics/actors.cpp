@@ -1576,23 +1576,6 @@ namespace MWMechanics
         }
     }
 
-    int Actors::getHoursToRest(const MWWorld::Ptr& ptr) const
-    {
-        const auto [healthPerHour, magickaPerHour] = getRestorationPerHourOfSleep(ptr);
-
-        CreatureStats& stats = ptr.getClass().getCreatureStats(ptr);
-        const bool stunted = stats.getMagicEffects().getOrDefault(ESM::MagicEffect::StuntedMagicka).getMagnitude() > 0;
-
-        const float healthHours = healthPerHour > 0
-            ? (stats.getHealth().getModified() - stats.getHealth().getCurrent()) / healthPerHour
-            : 1.0f;
-        const float magickaHours = magickaPerHour > 0 && !stunted
-            ? (stats.getMagicka().getModified() - stats.getMagicka().getCurrent()) / magickaPerHour
-            : 1.0f;
-
-        return static_cast<int>(std::ceil(std::max(1.f, std::max(healthHours, magickaHours))));
-    }
-
     int Actors::countDeaths(const ESM::RefId& id) const
     {
         const auto iter = mDeathCount.find(id);

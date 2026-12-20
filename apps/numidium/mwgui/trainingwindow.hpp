@@ -3,7 +3,6 @@
 
 #include "referenceinterface.hpp"
 #include "timeadvancer.hpp"
-#include "waitdialog.hpp"
 #include "windowbase.hpp"
 
 namespace MWMechanics
@@ -13,6 +12,20 @@ namespace MWMechanics
 
 namespace MWGui
 {
+
+    class TrainingProgressBar : public WindowBase
+    {
+    public:
+        TrainingProgressBar();
+
+        void onOpen() override;
+
+        void setProgress(int cur, int total);
+
+    protected:
+        MyGUI::ProgressBar* mProgressBar;
+        MyGUI::TextBox* mProgressText;
+    };
 
     class TrainingWindow : public WindowBase, public ReferenceInterface
     {
@@ -51,7 +64,7 @@ namespace MWGui
         MyGUI::TextBox* mPlayerGold;
         std::vector<MyGUI::Button*> mTrainingButtons;
 
-        WaitDialogProgressBar mProgressBar;
+        TrainingProgressBar mProgressBar;
         TimeAdvancer mTimeAdvancer;
 
         bool onControllerButtonEvent(const SDL_GamepadButtonEvent& arg) override;

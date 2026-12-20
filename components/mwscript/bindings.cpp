@@ -201,7 +201,8 @@ namespace MWScriptServer
         call(lua, 2, 1);
 
         lua_getfield(lua, services, "WeatherService");
-        call(lua, 14, 1);
+        mView.mRest.push(lua);
+        call(lua, 15, 1);
         mFactionNames = RegistryRef(lua, -1);
         lua_pop(lua, 1);
     }
