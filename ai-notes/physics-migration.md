@@ -157,3 +157,39 @@ The first Jolt build failed six movement cases. Matching the box radius alone st
 Next isolate the upward, forward and downward sweeps on stair tick 24 with per-hit contact positions, normals and fractions. Compare both candidate supports at seam ticks 32 and 33. The recorded Bullet choice varies between equal-height surfaces. Preserve the existing support check. For installed initial overlaps start with Census placement 119628, where Jolt reports 119507 at fraction zero and Bullet reports 119628 at 0.386232, and exterior placement 113846, where Jolt reports 113825 at zero and Bullet reports 113846 at 0.344581. Do not enable a production Jolt path or remove the original terrain providers based on these results.
 
 After rebuilding the pinned OpenMW fixture with the shared inputs, the non-strict baseline passed in ai-tests/physics-baseline-jtrwzj_x. The restored default preset passed 12 of 12 CTests and the isolated jolt6bullet-client profile passed New Game and resume. The strict run in ai-tests/physics-baseline-hwov2jj6 returned 1 for the original upstream differences. The synthetic and installed terrain checks both returned 1 with the same saved output and no new server errors.
+
+### Phase 7 focused pass after 587d0a554f
+
+The full gate in differential.py is unchanged. With the experimental preset enabled as above, run these additional diagnostics from the checkout root. Replace the scratch directory in the example with the path printed by the full comparison for another run.
+
+```powershell
+Push-Location ai-tests/physics-tests
+$exe = "../../build/msvc2026-x64/RelWithDebInfo/numidium-physics-jolt.exe"
+& $exe --probes
+& $exe --probes ../physics-jolt-rj2tlcdn/census.cfg
+& $exe --probes ../physics-jolt-rj2tlcdn/seyda.cfg
+& $exe --prediction
+Pop-Location
+```
+
+All three probe commands return 1 on the remaining differences. The prediction command returns 0. Reports are under ai-tests/physics-tests/phase7a-{motion,census,seyda,prediction,diff}.log. The full run in ai-tests/physics-jolt-rj2tlcdn returned 1. Each provider repeated all 6,360 samples exactly outside timing. All 12 interaction targets matched. Movement agreement increased from 20 to 22 of 24. All 313 installed ray comparisons still agree. Radius-8 target differences fell from nine to three, and distance discrepancies over 0.1 units fell from ten to two. No hit/miss differences. The solver-only median/p95/p99 times for this run in ns were 3400/16000/63600 for Bullet and 1000/3500/12000 for Jolt. These remain microbenchmarks on different contact paths.
+
+**Changes confined to the opt-in provider**
+
+- Map native Y to game Z with an exact basis for upright query shapes. A quaternion quarter-turn introduced enough numerical asymmetry to select the opposite jamb in the 30-unit opening. Both insertion orders and the original movement replay now agree.
+- For overlapping cylindrical and upright box side faces, interpolate the axial contact from their inner half heights. The corner at tick 44 previously reported Z 1.04 on a tall wall while Bullet reported 69.14208. That triggered a false step. Both now report the high contact and the corner passes.
+- Ignore a zero-time sphere contact only when the vector from the starting center to the actual scene contact points strictly away from travel. The chair probe over 119628 now reaches it after discarding the ceiling behind it. Entering and leaving controls pass. Rejecting parallel contacts as well caused seven target and eleven distance differences in the exterior alone. The strict separation rule retains two of each there.
+
+**Reproductions that still fail**
+
+- One stair riser is enough. The box is centered at (0,80,8) with half extents (80,24,8). A cylinder of radius 16 and height 120 sweeps from (0,40,61) to (0,40,95). Bullet reports a zero-fraction contact with normal Z about -4.44e-14. Jolt misses. At center Z 60 and 65 Bullet misses in both directions, at 61, 63 and 64 it blocks upward only, and at 62 downward only. A blanket tangent rule aligned positions but changed slope at tick 23 and support at 24. Full convex support and deepest-contact variants did not fix it. In the full run at tick 24 Bullet feet are at Y/Z 39.8/1, Jolt at 41.66667/17.
+- Two adjacent equal-height boxes meet at Y 62. At Y 53.3333435 the support sweep from Z 61 to -3 hits both individually at 0.015625 in the Bullet trace, yet Bullet selects 1 and Jolt selects 2. Bullet switches from 2 to 1 and back across neighboring samples. The differing ticks are 32, 33 and 39 with zero positional error. Always choosing a particular body by ID or insertion order would disagree on other ticks.
+- The probe over 481437 hits 481431 in Bullet and 481434 in Jolt. The isolated Bullet fractions both print as 0.24231869. Jolt measures 0.24231866 and 0.24231860. At exterior probe origins 113846 and 113980 a parallel initial overlap wins in Jolt. The nearby 113833 probe demonstrates a parallel initial hit that Bullet does accept. Each pair is tested together and with each body individually filtered.
+
+**Prediction boundary**
+
+The original server prediction test body is shared in physicsparity/prediction.hpp. Production code is unchanged. The optional setup installs separate Jolt movement callbacks in the predicted and authoritative WorldSession graphs before loading the rules. Independent counters verify both providers receive cylinder sweeps. A flat floor, one jump, duplicate movement delivery, 60 Hz inputs and 20 Hz snapshots were exercised for 120 ticks at 15, 30, 60, 144 and 240 FPS with zero or three delayed snapshots. All ten runs had zero corrections and ended within the existing 0.01-unit check against the Bullet control. This does not exercise a Jolt graphical client, a live network transport, moving world objects, or a multiplayer cutover.
+
+The unresolved choice is how to handle exactly grazing motion and effectively simultaneous surfaces. Matching the original per-query numerical artifacts would require a compatible narrow-phase calculation and traversal order. A new deterministic contact and support policy would change some existing outcomes and needs a gameplay decision and separate review. Keep all failing diagnostics intact. Neither terrain behavior has changed.
+
+With NUMIDIUM_BUILD_JOLT_TESTS restored to OFF, the client, native replay, server and server test targets built successfully. CTest passed 12/12. Rebuilding openmw-physics-reference and checking the original digests passed in ai-tests/physics-baseline-_n070lts. The separate strict run in ai-tests/physics-baseline-5ichir_r returned 1 for the same upstream stairs, seam and storm differences. Both original terrain diagnostics returned 1 with identical output to the saved controls and zero new server regressions. The isolated phase7a-client run through scripts/test_inventory_ui.py reported SINGLEPLAYER_PASSED and RESUMED_WORLD.

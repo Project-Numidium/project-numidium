@@ -434,6 +434,8 @@ static void runScenarios(bool trace, bool diagnoseMargin)
 
 #ifdef NUMIDIUM_JOLT_REPLAY
 int compareJoltCell(const char* config);
+int compareJoltProbes(const char* config);
+void verifyJoltPrediction();
 void verifyJoltQueries();
 
 int main(int argc, char** argv)
@@ -441,6 +443,13 @@ int main(int argc, char** argv)
     try
     {
         verifyJoltQueries();
+        if (argc == 2 && std::string_view(argv[1]) == "--prediction")
+        {
+            verifyJoltPrediction();
+            return 0;
+        }
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--probes")
+            return compareJoltProbes(argc == 3 ? argv[2] : nullptr);
         if (argc == 3 && std::string_view(argv[1]) == "--cell")
             return compareJoltCell(argv[2]);
         if (argc == 2 && std::string_view(argv[1]) == "--interactions")
@@ -448,7 +457,7 @@ int main(int argc, char** argv)
         else if (argc == 1)
             runScenarios(true, false);
         else
-            throw std::invalid_argument("Expected no arguments, --interactions or --cell CONFIG");
+            throw std::invalid_argument("Expected no arguments, --interactions, --prediction, --probes [CONFIG] or --cell CONFIG");
         return 0;
     }
     catch (const std::exception& e)

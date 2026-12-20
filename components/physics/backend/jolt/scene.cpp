@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
@@ -226,8 +227,24 @@ namespace Physics::Jolt
         const auto& system = mImpl->mSystem;
         const auto& world = system.GetNarrowPhaseQuery();
         const JPH::Vec3 delta(end - start);
-        const auto hit = [&](JPH::BodyID body, Point p, Point normal, float fraction) {
-            const auto index = static_cast<std::uint32_t>(system.GetBodyInterface().GetUserData(body));
+        const auto hit = [&](JPH::BodyID id, Point p, Point normal, float fraction) {
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), id);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost a body during a single-threaded sweep");
+            const auto& body = lock.GetBody();
+            const auto index = static_cast<std::uint32_t>(body.GetUserData());
+            // A horizontal side contact spans a vertical segment. Use the same interpolation
+            // along the two support edges regardless of which endpoint GJK happened to return.
+            if (query.mCylinder && delta.GetZ() == 0 && body.GetShape()->GetSubType() == JPH::EShapeSubType::Box
+                && body.GetRotation().GetX() == 0 && body.GetRotation().GetY() == 0)
+            {
+                const auto& box = static_cast<const JPH::BoxShape&>(*body.GetShape());
+                const double boxHalf = box.GetHalfExtent().GetZ() - box.GetConvexRadius();
+                const double hullHalf = h / 2 - cylinderConvexRadius(query.mRadius, query.mHeight);
+                const double offset = body.GetPosition().GetZ() - start.GetZ();
+                if (std::abs(offset) < boxHalf + hullHalf)
+                    p.mZ = static_cast<float>(start.GetZ() + offset * hullHalf / (hullHalf + boxHalf));
+            }
             return Hit{ p, normal, fraction, mImpl->mBodies.at(index).mPlacement, { index, mImpl->mGeneration } };
         };
         if (r == 0)
@@ -254,7 +271,13 @@ namespace Physics::Jolt
         }
 
         const auto shape = queryHull(query);
-        const auto transform = JPH::RMat44::sTranslation(start);
+        auto transform = JPH::RMat44::sTranslation(start);
+        if (query.mCylinder || h > 2 * r)
+        {
+            // Map the native Y axis to Z without a rounded quarter-turn quaternion.
+            transform.SetAxisY(JPH::Vec3::sAxisZ());
+            transform.SetAxisZ(-JPH::Vec3::sAxisY());
+        }
         const auto scale = JPH::Vec3::sReplicate(1);
         if (query.mOverlap)
         {
@@ -269,7 +292,22 @@ namespace Physics::Jolt
         settings.mUseShrunkenShapeAndConvexRadius = true;
         settings.mReturnDeepestPoint = !query.mCylinder;
         const auto sweep = JPH::RShapeCast::sFromWorldTransform(shape, scale, transform, delta);
-        JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+        struct Collector final : JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector>
+        {
+            JPH::Vec3 mMotion;
+            bool mSphere;
+
+            void AddHit(const JPH::ShapeCastResult& result) override
+            {
+                // Points are relative to the sphere center at the sweep start.
+                // Discard strictly separating overlaps before selecting the closest hit.
+                if (mSphere && result.mFraction == 0 && result.mContactPointOn2.Dot(mMotion) < 0)
+                    return;
+                JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector>::AddHit(result);
+            }
+        } collector;
+        collector.mMotion = delta;
+        collector.mSphere = !query.mCylinder && h <= 2 * r;
         world.CastShape(sweep, settings, start, collector, {}, {}, accept);
         if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))
             return accept.mFace;

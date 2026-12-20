@@ -1,0 +1,258 @@
+#include "prediction.hpp"
+
+#include <components/esmloader/interiordoor.hpp>
+#include <components/luav2/bundle.hpp>
+#include <components/network/content.hpp>
+#include <components/physics/backend/jolt/scene.hpp>
+#include <components/physics/characterworld.hpp>
+#include <components/physics/scene.hpp>
+
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace
+{
+    using namespace Physics;
+
+    Body box(std::uint32_t id, Point center, Point half, double yaw = 0)
+    {
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = Box{ half };
+        return { id, shape, { center, { 0, 0, static_cast<float>(std::sin(yaw / 2)),
+            static_cast<float>(std::cos(yaw / 2)) } } };
+    }
+
+    struct Worlds
+    {
+        Scene mBullet;
+        Jolt::Scene mJolt;
+
+        explicit Worlds(const Geometry& geometry)
+            : mBullet(geometry)
+        {
+            for (const auto& body : geometry)
+                mJolt.add(body.mId, *body.mShape, body.mTransform, body.mLayer, body.mScale);
+        }
+    };
+
+    void show(Point p)
+    {
+        std::cout << '(' << p.mX << ',' << p.mY << ',' << p.mZ << ')';
+    }
+
+    template <class World>
+    auto trace(const World& world, const Query& query)
+    {
+        const auto hit = world.cast(query);
+        std::cout << "  ";
+        show(query.mFrom);
+        std::cout << " -> ";
+        show(query.mTo);
+        if (hit)
+        {
+            std::cout << " body=" << hit->mBodyId.value() << " fraction=" << hit->mFraction << " contact=";
+            show(hit->mPosition);
+            std::cout << " normal=";
+            show(hit->mNormal);
+        }
+        else
+            std::cout << " miss";
+        std::cout << '\n';
+        return hit;
+    }
+
+    bool movement(const char* name, const Geometry& geometry, osg::Vec3f feet, osg::Vec3f input, int ticks)
+    {
+        Worlds worlds(geometry);
+        const auto run = [&](const auto& scene, const char* label) {
+            std::cout << name << ' ' << label << '\n';
+            CharacterSettings settings;
+            settings.mExtraSteps = true;
+            CharacterMotion actor;
+            actor.mPosition = feet;
+            actor.mIsOnGround = true;
+            const Cast cast = [&](const Query& q) { return trace(scene, q); };
+            const SweepWorld world(cast, settings, {});
+            std::vector<CharacterMotion> samples;
+            for (int i = 0; i < ticks; ++i)
+            {
+                actor.mStandingOn = {};
+                moveCharacter(world, settings, actor, characterVelocity(actor, input, 0, 0), 1.f / 60);
+                samples.push_back(actor);
+            }
+            std::cout << "  feet=";
+            show({ actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z() });
+            std::cout << '\n';
+            return samples;
+        };
+        const auto a = run(worlds.mBullet, "Bullet");
+        const auto b = run(worlds.mJolt, "Jolt");
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            const auto& left = a[i];
+            const auto& right = b[i];
+            if (!((left.mPosition - right.mPosition).length() <= 0.1f)
+                || left.mIsOnGround != right.mIsOnGround || left.mIsOnSlope != right.mIsOnSlope
+                || bool(left.mStandingOn) != bool(right.mStandingOn)
+                || (left.mStandingOn
+                    && worlds.mBullet.placement(left.mStandingOn) != worlds.mJolt.placement(right.mStandingOn)))
+                return false;
+        }
+        return true;
+    }
+
+    bool paired(const Geometry& geometry, const Query& query)
+    {
+        Worlds worlds(geometry);
+        std::cout << "Combined, then each placement independently (Bullet followed by Jolt)\n";
+        const auto a = trace(worlds.mBullet, query);
+        const auto b = trace(worlds.mJolt, query);
+        for (const auto& body : geometry)
+        {
+            const BodyFilter accept = [&](std::uint32_t id) { return id == body.mId; };
+            auto isolated = query;
+            isolated.mFilter = &accept;
+            trace(worlds.mBullet, isolated);
+            trace(worlds.mJolt, isolated);
+        }
+        return a && b && a->mBodyId == b->mBodyId
+            && std::abs(a->mFraction - b->mFraction) * std::hypot(query.mFrom.mX - query.mTo.mX,
+                query.mFrom.mY - query.mTo.mY, query.mFrom.mZ - query.mTo.mZ) <= 0.1f;
+    }
+
+    bool installed(const char* config)
+    {
+        const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
+        const auto& cell = world.interior();
+        if (!cell)
+            throw std::invalid_argument("No cell loaded");
+        // The probe origin can be a third placement whose bounds define the vertical segment.
+        const auto probe = [&](std::uint32_t origin, std::uint32_t target, std::uint32_t occluder) {
+            Geometry pair;
+            const Body* anchor = nullptr;
+            for (const auto& body : cell->mGeometry)
+            {
+                if (body.mId == target || body.mId == occluder)
+                    pair.push_back(body);
+                if (body.mId == origin)
+                    anchor = &body;
+            }
+            if (pair.size() != 2 || !anchor)
+                throw std::invalid_argument("Expected the baseline Census Office or Seyda Neen cell");
+            Scene scene({ *anchor });
+            const auto bounds = scene.getBounds(scene.handle(origin)).value();
+            const Point from{ (bounds.mMin.mX + bounds.mMax.mX) / 2, (bounds.mMin.mY + bounds.mMax.mY) / 2,
+                bounds.mMax.mZ + 128 };
+            std::cout << "Placement " << origin << '\n';
+            const bool pass = paired(pair, { from, { from.mX, from.mY, bounds.mMin.mZ - 128 }, 8 });
+            std::cout << (pass ? "OK " : "FAIL ") << origin << '\n';
+            return pass;
+        };
+        if (cell->mLand)
+        {
+            const bool window = probe(113846, 113846, 113825);
+            const bool plank = probe(113980, 113973, 113828);
+            const bool door = probe(113833, 113829, 113832);
+            return window && plank && door;
+        }
+        const bool chair = probe(119628, 119628, 119507);
+        const bool pillar = probe(481437, 481431, 481434);
+        return chair && pillar;
+    }
+}
+
+void verifyJoltPrediction()
+{
+    using namespace Network;
+    auto cell = std::make_shared<EsmLoader::Interior>();
+    cell->mCellName = "Prediction";
+    cell->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
+    WorldSession initial({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, cell);
+    const auto reference = PhysicsParity::verifyPrediction(initial, 20, 0, 0.231f, [](WorldSession&, bool) {});
+    for (int fps : { 15, 30, 60, 144, 240 })
+    {
+        for (unsigned delay : { 0u, 3u })
+        {
+            unsigned clientSweeps = 0;
+            unsigned serverSweeps = 0;
+            const auto setup = [&](WorldSession& session, bool client) {
+                auto scene = std::make_shared<Physics::Jolt::Scene>();
+                for (const auto& body : cell->mGeometry)
+                    scene->add(body.mId, *body.mShape, body.mTransform, body.mLayer, body.mScale);
+                auto& graph = *session.graph();
+                graph.mCast = [scene, client, &clientSweeps, &serverSweeps](const Physics::Query& query) {
+                    if (query.mCylinder && !query.mOverlap)
+                    {
+                        if (client)
+                            ++clientSweeps;
+                        else
+                            ++serverSweeps;
+                    }
+                    return scene->cast(query);
+                };
+                graph.mCellCasts.at(graph.mPhysicsCell) = graph.mCast;
+            };
+            const auto result = PhysicsParity::verifyPrediction(initial, fps, delay, 0.231f, setup);
+            if (clientSweeps < 120 || serverSweeps < 120)
+                throw std::runtime_error("Movement missed the Jolt provider");
+            if (!((result - reference).length() < 0.01f))
+                throw std::runtime_error("Jolt prediction endpoint diverged from Bullet");
+            std::cout << "Jolt cylinder sweeps client=" << clientSweeps << " server=" << serverSweeps << '\n';
+        }
+    }
+}
+
+int compareJoltProbes(const char* config)
+{
+    std::cout << std::setprecision(9);
+    int failures = 0;
+    const auto record = [&](const char* name, bool pass) {
+        std::cout << (pass ? "OK " : "FAIL ") << name << '\n';
+        failures += !pass;
+    };
+    if (config)
+        record("radius-8", installed(config));
+    else
+    {
+        const auto floor = box(1, { 0, 0, -4 }, { 8192, 8192, 4 });
+        record("stairs", movement("stairs", { floor, box(2, { 0, 80, 8 }, { 80, 24, 8 }) },
+            { 0, 40, 1 }, { 0, 100, 0 }, 1));
+        record("stair-approach", movement("approach", { floor, box(2, { 0, 80, 8 }, { 80, 24, 8 }) },
+            { 0, 38.3333321f, 1 }, { 0, 100, 0 }, 2));
+        // Sweep along the same tangent at neighboring heights. Retain the reference
+        // classification for both directions, including when both casts miss.
+        const Worlds riser({ box(2, { 0, 80, 8 }, { 80, 24, 8 }) });
+        for (int z = 60; z <= 65; ++z)
+        {
+            for (float delta : { 34.f, -64.f })
+            {
+                const Query q{ { 0, 40, float(z) }, { 0, 40, z + delta }, 16, 120, false, true };
+                const auto a = trace(riser.mBullet, q);
+                const auto b = trace(riser.mJolt, q);
+                record("tangent", a.has_value() == b.has_value()
+                    && (!a || (a->mBodyId == b->mBodyId && std::abs((a->mFraction - b->mFraction) * delta) <= 0.1f)));
+            }
+        }
+        const Geometry seam{ box(1, { 0, -450, -4 }, { 512, 512, 4 }),
+            box(2, { 0, 574, -4 }, { 512, 512, 4 }) };
+        for (float y : { 51.6666756f, 53.3333435f, 55.0000114f, 56.6666794f })
+            record("seam", paired(seam, { { 0, y, 61 }, { 0, y, -3 }, 16, 120, false, true }));
+        // The sphere begins embedded in the upper surface. Leaving it must still
+        // find the lower surface, while motion into it should report fraction zero.
+        const Geometry slabs{ floor, box(2, { 0, 0, 104 }, { 64, 64, 4 }) };
+        record("sphere-leaving", paired(slabs, { { 0, 0, 95 }, { 0, 0, -20 }, 8 }));
+        record("sphere-entering", paired(slabs, { { 0, 0, 95 }, { 0, 0, 120 }, 8 }));
+        const auto left = box(2, { -47, 80, 80 }, { 32, 4, 80 });
+        const auto right = box(3, { 47, 80, 80 }, { 32, 4, 80 });
+        const Query enter{ { 0, 70.0000076f, 61 }, { 0, 71.6666718f, 61 }, 16, 120, false, true };
+        record("doorway-order", paired({ floor, left, right }, enter));
+        record("doorway-reversed", paired({ floor, right, left }, enter));
+        record("blocked", movement("blocked", { floor, left, right }, { 0, 70.0000076f, 1 }, { 0, 100, 0 }, 2));
+        record("corner", movement("corner", { floor, box(2, { 50, 100, 80 }, { 4, 260, 80 }),
+            box(3, { 0, 100, 80 }, { 128, 4, 80 }, -0.45) }, { 29.658577f, 62.4644432f, 1 }, { 90, 90, 0 }, 1));
+    }
+    return failures != 0;
+}

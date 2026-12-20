@@ -68,7 +68,7 @@ namespace Physics::Jolt
                     return checked(JPH::SphereShapeSettings(value.mRadius).Create());
                 else if constexpr (std::is_same_v<T, Cylinder>)
                     return upright(checked(JPH::CylinderShapeSettings(value.mHeight / 2, value.mRadius,
-                        std::min({ 0.04f, value.mHeight / 4, value.mRadius / 2 })).Create()));
+                        cylinderConvexRadius(value.mRadius, value.mHeight)).Create()));
                 else if constexpr (std::is_same_v<T, Capsule>)
                     return upright(checked(JPH::CapsuleShapeSettings(value.mHeight / 2 - value.mRadius,
                         value.mRadius).Create()));
@@ -113,12 +113,18 @@ namespace Physics::Jolt
         return checked(compound.Create());
     }
 
+    float cylinderConvexRadius(float radius, float height)
+    {
+        return std::min({ 0.04f, height / 4, radius / 2 });
+    }
+
     JPH::ShapeRefC queryHull(const Query& query)
     {
         if (query.mCylinder)
-            return primitive(Cylinder{ query.mRadius, query.mHeight });
+            return checked(JPH::CylinderShapeSettings(query.mHeight / 2, query.mRadius,
+                cylinderConvexRadius(query.mRadius, query.mHeight)).Create());
         if (query.mHeight > 2 * query.mRadius)
-            return primitive(Capsule{ query.mRadius, query.mHeight });
+            return checked(JPH::CapsuleShapeSettings(query.mHeight / 2 - query.mRadius, query.mRadius).Create());
         return primitive(Sphere{ query.mRadius });
     }
 }

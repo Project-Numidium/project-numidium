@@ -9,6 +9,7 @@
 namespace Physics::Jolt
 {
     JPH::ShapeRefC buildShape(const Resource::CollisionShape& source);
+    float cylinderConvexRadius(float radius, float height);
     JPH::ShapeRefC queryHull(const Query& query);
 }
 #endif
