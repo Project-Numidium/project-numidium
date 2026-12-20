@@ -75,7 +75,6 @@ namespace MWMechanics
 {
     struct ActiveSpells::UpdateContext
     {
-        bool mUpdatedEnemy = false;
         bool mUpdatedHitOverlay = false;
         bool mUpdateSpellWindow = false;
         bool mPlayNonLooping = false;
@@ -401,11 +400,6 @@ namespace MWMechanics
             {
                 const MWWorld::Ptr player = MWMechanics::getPlayer();
                 ++it;
-                if (!context.mUpdatedEnemy && result.mShowHealth && caster == player && ptr != player)
-                {
-                    MWBase::Environment::get().getWindowManager()->setEnemy(ptr);
-                    context.mUpdatedEnemy = true;
-                }
                 if (!context.mUpdatedHitOverlay && result.mShowHit && ptr == player)
                 {
                     MWBase::Environment::get().getWindowManager()->activateHitOverlay(false);

@@ -715,8 +715,6 @@ namespace MWGui
     void StatsWindow::onPinToggled()
     {
         Settings::windows().mStatsPin.set(mPinned);
-
-        MWBase::Environment::get().getWindowManager()->setHMSVisibility(!mPinned);
     }
 
     void StatsWindow::onTitleDoubleClicked()

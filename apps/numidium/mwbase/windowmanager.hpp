@@ -206,20 +206,13 @@ namespace MWBase
         /// sets the visibility of the drowning bar
         virtual void setDrowningBarVisibility(bool visible) = 0;
 
-        /// sets the visibility of the hud health/magicka/stamina bars
-        virtual void setHMSVisibility(bool visible) = 0;
-
-        virtual void setWeaponVisibility(bool visible) = 0;
-        virtual void setSpellVisibility(bool visible) = 0;
-        virtual void setSneakVisibility(bool visible) = 0;
-
         /// activate selected quick key
         virtual void activateQuickKey(int index) = 0;
         /// update activated quick key state (if action executing was delayed for some reason)
         virtual void updateActivatedQuickKey() = 0;
 
         virtual const ESM::RefId& getSelectedSpell() = 0;
-        virtual void setSelectedSpell(const ESM::RefId& spellId, int successChancePercent) = 0;
+        virtual void setSelectedSpell(const ESM::RefId& spellId) = 0;
         virtual void setSelectedEnchantItem(const MWWorld::Ptr& item) = 0;
         virtual const MWWorld::Ptr& getSelectedEnchantItem() const = 0;
         virtual void setSelectedWeapon(const MWWorld::Ptr& item) = 0;
@@ -294,8 +287,6 @@ namespace MWBase
         /// An empty name removes the override and restores widget-selected cursors.
         virtual void setLuaCursorOverride(const std::string& name) = 0;
         virtual std::string getCurrentCursorName() const = 0;
-
-        virtual void setEnemy(const MWWorld::Ptr& enemy) = 0;
 
         virtual std::size_t getMessagesCount() const = 0;
 

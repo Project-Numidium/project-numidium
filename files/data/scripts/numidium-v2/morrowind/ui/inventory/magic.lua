@@ -310,19 +310,15 @@ function Magic:Update(actor, dt)
 
         if entry.Item then
             local cost = Rules.Charge(Rules.EnchantmentCost(Records, record), stats.Skills.Enchant.Modified or 10)
-            local charge = if entry.Item.Charge < 0 then record.Charge else math.floor(entry.Item.Charge)
+            local charge = math.floor(Rules.ItemCharge(Records, record, entry.Item.Charge))
 
             button.Label.Text = if record.Type == Enum.EnchantmentType.CastOnce then '' else cost .. '/' .. charge
         elseif record.Type == Enum.SpellType.Spell then
-            local cost, chance = Rules.Spell(Records, record, stats, actor:GetAttribute('Sound'))
-            if (actor:GetAttribute('Silence') or 0) > 0 or cost > (stats.Magicka.Current or 0) then
-                chance = 0
-            end
-
+            local cost, chance = Rules.CastChance(Records, actor, record)
             button.Label.Text = cost .. '/' .. math.floor(chance)
         else
             local used = uses[entry.Id]
-            button.Root.Opacity = if used and date.DaysPassed * 24 + date.Hour < used + 24 then 0.5 else 1
+            button.Root.Opacity = if Rules.PowerAvailable(used, date) then 1 else 0.5
         end
     end
 

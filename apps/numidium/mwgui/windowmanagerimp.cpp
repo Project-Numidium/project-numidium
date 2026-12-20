@@ -589,7 +589,6 @@ namespace MWGui
         // Set up visibility
         updateVisible();
 
-        mStatsWatcher->addListener(mHud);
         mStatsWatcher->addListener(mStatsWindow);
         mStatsWatcher->addListener(mCharGen.get());
 
@@ -721,15 +720,7 @@ namespace MWGui
         if (gameMode)
             setKeyFocusWidget(nullptr);
 
-        // Icons of forced hidden windows are displayed
         const bool scripted = showsScriptInventory();
-        const auto& settings = Settings::windows();
-        const bool spellsPinned = scripted ? settings.mSpellsPin.get() : mSpellWindow->pinned();
-        const bool statsPinned = scripted ? settings.mStatsPin.get() : mStatsWindow->pinned();
-        const bool pinned = showsScriptInventory() ? Settings::windows().mInventoryPin.get() : mInventoryWindow->pinned();
-        setWeaponVisibility((mAllowed & GW_Inventory) && (!pinned || (mForceHidden & GW_Inventory)));
-        setSpellVisibility((mAllowed & GW_Magic) && (!spellsPinned || (mForceHidden & GW_Magic)));
-        setHMSVisibility((mAllowed & GW_Stats) && (!statsPinned || (mForceHidden & GW_Stats)));
 
         mInventoryWindow->setGuiMode(getMode());
 
@@ -1198,11 +1189,6 @@ namespace MWGui
         mHud->setDrowningBarVisible(visible);
     }
 
-    void WindowManager::setHMSVisibility(bool visible)
-    {
-        mHud->setHmsVisible(visible);
-    }
-
     bool WindowManager::toggleFogOfWar()
     {
         mMapRenderer->toggleFog();
@@ -1217,21 +1203,6 @@ namespace MWGui
     bool WindowManager::getFullHelp() const
     {
         return mToolTips->getFullHelp();
-    }
-
-    void WindowManager::setWeaponVisibility(bool visible)
-    {
-        mHud->setWeapVisible(visible);
-    }
-
-    void WindowManager::setSpellVisibility(bool visible)
-    {
-        mHud->setSpellVisible(visible);
-    }
-
-    void WindowManager::setSneakVisibility(bool visible)
-    {
-        mHud->setSneakVisible(visible);
     }
 
     void WindowManager::setDragDrop(bool dragDrop)
@@ -1596,11 +1567,10 @@ namespace MWGui
         mJailScreen->goToJail(days);
     }
 
-    void WindowManager::setSelectedSpell(const ESM::RefId& spellId, int successChancePercent)
+    void WindowManager::setSelectedSpell(const ESM::RefId& spellId)
     {
         mSelectedSpell = spellId;
         mSelectedEnchantItem = MWWorld::Ptr();
-        mHud->setSelectedSpell(spellId, successChancePercent);
 
         const ESM::Spell* spell = mStore->get<ESM::Spell>().find(spellId);
 
@@ -1611,10 +1581,6 @@ namespace MWGui
     {
         mSelectedEnchantItem = item;
         mSelectedSpell = ESM::RefId();
-        const ESM::Enchantment* ench = mStore->get<ESM::Enchantment>().find(item.getClass().getEnchantment(item));
-
-        int chargePercent = static_cast<int>(item.getCellRef().getNormalizedEnchantmentCharge(*ench) * 100);
-        mHud->setSelectedEnchantItem(item, chargePercent);
         mSpellWindow->setTitle(item.getClass().getName(item));
     }
 
@@ -1626,12 +1592,6 @@ namespace MWGui
     void WindowManager::setSelectedWeapon(const MWWorld::Ptr& item)
     {
         mSelectedWeapon = item;
-        int durabilityPercent = 100;
-        if (item.getClass().hasItemHealth(item))
-        {
-            durabilityPercent = static_cast<int>(item.getClass().getItemNormalizedHealth(item) * 100);
-        }
-        mHud->setSelectedWeapon(item, durabilityPercent);
         mInventoryWindow->setTitle(item.getClass().getName(item));
     }
 
@@ -1644,7 +1604,6 @@ namespace MWGui
     {
         mSelectedSpell = ESM::RefId();
         mSelectedEnchantItem = MWWorld::Ptr();
-        mHud->unsetSelectedSpell();
 
         MWWorld::Player* player = &MWBase::Environment::get().getWorld()->getPlayer();
         if (player->getDrawState() == MWMechanics::DrawState::Spell)
@@ -1656,7 +1615,6 @@ namespace MWGui
     void WindowManager::unsetSelectedWeapon()
     {
         mSelectedWeapon = MWWorld::Ptr();
-        mHud->unsetSelectedWeapon();
         mInventoryWindow->setTitle("#{sSkillHandtohand}");
     }
 
@@ -2004,11 +1962,6 @@ namespace MWGui
             SDL_StartTextInput(mSDLWindow);
         else
             SDL_StopTextInput(mSDLWindow);
-    }
-
-    void WindowManager::setEnemy(const MWWorld::Ptr& enemy)
-    {
-        mHud->setEnemy(enemy);
     }
 
     std::size_t WindowManager::getMessagesCount() const

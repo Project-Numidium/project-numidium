@@ -183,6 +183,14 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/components/active_effects.lua
     scripts/numidium-v2/morrowind/ui/hud/controller.lua
     scripts/numidium-v2/morrowind/ui/hud/minimap.lua
+    scripts/numidium-v2/morrowind/ui/hud/vitals.lua
+    scripts/numidium-v2/morrowind/ui/hud/equipment_slot.lua
+    scripts/numidium-v2/morrowind/ui/hud/weapon.lua
+    scripts/numidium-v2/morrowind/ui/hud/magic.lua
+    scripts/numidium-v2/morrowind/ui/hud/sneak.lua
+    scripts/numidium-v2/morrowind/ui/hud/enemy_health.lua
+    scripts/numidium-v2/morrowind/ui/hud/selection_name.lua
+    scripts/numidium-v2/morrowind/ui/hud/bottom_left.lua
     scripts/numidium-v2/morrowind/ui/inventory/magic.lua
     scripts/numidium-v2/morrowind/ui/inventory/map.lua
     scripts/numidium-v2/morrowind/ui/map/canvas.lua

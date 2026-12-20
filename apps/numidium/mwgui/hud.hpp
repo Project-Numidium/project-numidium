@@ -1,46 +1,23 @@
 #ifndef NUMIDIUM_GAME_MWGUI_HUD_H
 #define NUMIDIUM_GAME_MWGUI_HUD_H
 
-#include <memory>
-
 #include "windowbase.hpp"
-#include "statswatcher.hpp"
-
-namespace MWWorld
-{
-    class Ptr;
-}
 
 namespace MWGui
 {
     class DragAndDrop;
-    class ItemWidget;
-    class SpellWidget;
 
-    class HUD : public WindowBase, public StatsListener
+    class HUD : public WindowBase
     {
     public:
         explicit HUD(DragAndDrop* dragAndDrop);
         virtual ~HUD();
-        void setValue(std::string_view id, const MWMechanics::DynamicStat<float>& value) override;
 
         /// Set time left for the player to start drowning
         /// @param time time left to start drowning
         /// @param maxTime how long we can be underwater (in total) until drowning starts
         void setDrowningTimeLeft(float time, float maxTime);
         void setDrowningBarVisible(bool visible);
-
-        void setHmsVisible(bool visible);
-        void setWeapVisible(bool visible);
-        void setSpellVisible(bool visible);
-        void setSneakVisible(bool visible);
-
-        void setSelectedSpell(const ESM::RefId& spellId, int successChancePercent);
-        void setSelectedEnchantItem(const MWWorld::Ptr& item, int chargePercent);
-        const MWWorld::Ptr& getSelectedEnchantItem();
-        void setSelectedWeapon(const MWWorld::Ptr& item, int durabilityPercent);
-        void unsetSelectedSpell();
-        void unsetSelectedWeapon();
 
         void setCrosshairVisible(bool visible);
         void setCrosshairHighlighted(bool highlighted);
@@ -52,51 +29,22 @@ namespace MWGui
 
         bool getWorldMouseOver() { return mWorldMouseOver; }
 
-        void setEnemy(const MWWorld::Ptr& enemy);
-
-        void clear() override;
-
         void dropDraggedItem(float mouseX, float mouseY);
 
     private:
-        MyGUI::ProgressBar *mHealth = nullptr, *mMagicka = nullptr, *mStamina = nullptr, *mEnemyHealth = nullptr,
-                           *mDrowning = nullptr;
-        MyGUI::Widget* mHealthFrame = nullptr;
-        MyGUI::Widget *mWeapBox = nullptr, *mSpellBox = nullptr, *mSneakBox = nullptr;
-        ItemWidget* mWeapImage = nullptr;
-        SpellWidget* mSpellImage = nullptr;
-        MyGUI::ProgressBar *mWeapStatus = nullptr, *mSpellStatus = nullptr;
+        MyGUI::ProgressBar* mDrowning = nullptr;
         MyGUI::ImageBox* mCrosshair = nullptr;
         MyGUI::ImageBox* mMouseEmulationCursor = nullptr;
-        MyGUI::TextBox* mWeaponSpellBox = nullptr;
         MyGUI::Widget *mDrowningBar = nullptr, *mDrowningFrame = nullptr, *mDrowningFlash = nullptr;
         DragAndDrop* mDragAndDrop;
-        std::string mWeaponName;
-        std::string mSpellName;
-        ESM::RefNum mEnemyActor;
-
-        // bottom left elements
-        int mHealthManaStaminaBaseLeft, mWeapBoxBaseLeft, mSpellBoxBaseLeft, mSneakBoxBaseLeft;
-
-        float mWeaponSpellTimer = 0.f;
-        float mEnemyHealthTimer = -1;
         float mDrowningFlashTheta = 0.f;
 
-        bool mWeaponVisible = true;
-        bool mSpellVisible = true;
         bool mWorldMouseOver = false;
         bool mIsDrowning = false;
 
         void onWorldClicked(MyGUI::Widget* sender);
         void onWorldMouseOver(MyGUI::Widget* sender, int x, int y);
         void onWorldMouseLostFocus(MyGUI::Widget* sender, MyGUI::Widget* newWidget);
-        void onHMSClicked(MyGUI::Widget* sender);
-        void onWeaponClicked(MyGUI::Widget* sender);
-        void onMagicClicked(MyGUI::Widget* sender);
-
-        void updateEnemyHealthBar();
-
-        void updatePositions();
     };
 }
 

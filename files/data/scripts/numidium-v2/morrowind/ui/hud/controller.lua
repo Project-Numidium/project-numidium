@@ -5,6 +5,7 @@ local LayoutVector = UI.LayoutVector
 local Theme = UI.Morrowind
 local Enum = Numidium.Enum
 local Layout = require('scripts.numidium-v2.ui.layout')
+local BottomLeft = require('scripts.numidium-v2.morrowind.ui.hud.bottom_left')
 local Minimap = require('scripts.numidium-v2.morrowind.ui.hud.minimap')
 local Effects = require('scripts.numidium-v2.morrowind.ui.components.active_effects')
 local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
@@ -34,6 +35,8 @@ function HUD.new(mapController, parent)
     self.Root.Parent = parent or UI.Root
     self.Tooltip = Theme.Tooltip.new()
 
+    self.View = View.new(self.Tooltip)
+    self.BottomLeft = BottomLeft.new(self.Root, self.Tooltip, self.View)
     self:CreateBottomRight()
     return self
 end
@@ -53,8 +56,8 @@ function HUD:CreateBottomRight()
     row.FlexAlignItems = Enum.Alignment.End
     row.FlexJustifyContent = Enum.Justification.End
 
-    self.Effects = Effects.new(row, self.Tooltip, View.new(self.Tooltip), true)
-    self.Minimap = Minimap.new(row, self.MapController, self.Tooltip)
+    self.Effects = Effects.new(row, self.Tooltip, self.View, true)
+    self.Minimap = Minimap.new(row, self.MapController, self.Tooltip, self.View)
 end
 
 function HUD:Mount()
@@ -78,6 +81,7 @@ function HUD:Update(dt)
         self.Root.Visible = true
     end
 
+    self.BottomLeft:Update(actor, dt, ShowIndicator('Stats'), ShowIndicator('Inventory'), ShowIndicator('Magic'))
     self:UpdateBottomRight(actor, dt)
 end
 

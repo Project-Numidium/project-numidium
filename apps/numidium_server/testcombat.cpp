@@ -421,6 +421,15 @@ namespace
         require(!npc->mState.mAttributes.contains("CombatTarget"), "Hostile NPC spotted a concealed player");
         graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
         advance();
+        const auto outcomes = [&](std::string_view kind) {
+            return std::ranges::count_if(graph.mReplication.mOutgoing, [&](const auto& event) {
+                return event.mName == "Numidium.CombatOutcome" && event.mPlayer == "player:" + std::to_string(id)
+                    && event.mArguments.size() == 3 && std::get<LuaV2::EventObject>(event.mArguments[0]).mId == "500"
+                    && std::get<std::string>(event.mArguments[1]) == kind
+                    && std::get<double>(event.mArguments[2]) == 100;
+            });
+        };
+        require(outcomes("Hit") == 1, "An unarmed hit should report the target's unchanged health to the attacker");
         const auto criticals = [&] {
             const auto& events = graph.mReplication.mOutgoing;
             return std::count_if(events.begin(), events.end(), [&](const auto& event) {
@@ -439,6 +448,7 @@ namespace
         advance();
         require(countSounds(graph, "Weapon Swish") == 2 && countSounds(graph, "miss") == 1,
             "A player miss should play both the swing and the miss");
+        require(outcomes("Miss") == 1, "Missing an actor should refresh its health bar");
         require(countVoices(graph, "hit") == 1, "A miss triggered another hit line");
         require(criticals() == 1 && npc->mState.mAttributes.at("CombatEvent") == Value(std::string("Miss")),
             "An opponent already in combat lost its evasion");

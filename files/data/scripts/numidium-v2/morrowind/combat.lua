@@ -21,6 +21,8 @@ function Combat.new()
     self.Native = Native
     self.Detection = Detection.new(self, settings)
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
+    self.Outcomes = Native.ReplicationService:CreateEvent('Numidium.CombatOutcome')
+    self.RecentTargets = {}
     self.Attacks = Attacks.new(self, SimulationService)
     self.Targeting = Targeting.new(Native)
     self.Magic = Magic.new(self, CombatService, SimulationService)
@@ -421,6 +423,43 @@ function Combat:TryVoice(speaker, opponent, topic, odds)
     end
 end
 
+-- A successful target acquisition matters even if the attack missed or was blocked.
+-- Only the attacker receives the temporary health percentage, never private stats.
+function Combat:ReportOutcome(actor, target, kind)
+    if not actor or actor == target or not Native.PlayerForActor(actor) or not Native.CanInteract(actor, target) then
+        return
+    end
+
+    self.RecentTargets[actor] = {Target = target, Kind = kind, Remaining = settings.fnpchealthbartime or 5}
+end
+
+function Combat:PublishOutcomes(delta)
+    for actor, result in self.RecentTargets do
+        local target = result.Target
+        local player = actor.IsValid and Native.PlayerForActor(actor)
+
+        if not player or not target.IsValid or result.Remaining <= 0 or target:GetAttribute('Disabled')
+            or not Native.CanInteract(actor, target) then
+            self.RecentTargets[actor] = nil
+            continue
+        end
+
+        local health = target:GetAttribute('Health') or 0
+        local maximum = math.max(1, target:GetAttribute('MaxHealth') or 1)
+        local percent = if health < 1 then 0 else math.clamp(math.floor(health * 100 / maximum), 0, 100)
+
+        if result.Percent ~= percent then
+            -- Retry on the next step if the replication queue is full.
+            if pcall(self.Outcomes.FireClient, self.Outcomes, player, target, result.Kind, percent) then
+                result.Percent = percent
+                result.Kind = 'HealthChanged'
+            end
+        end
+
+        result.Remaining -= delta
+    end
+end
+
 function Combat:ResolveHit(actor, target, hit)
     if not actor or not target or not target:IsA('Actor') or target:GetAttribute('Dead')
         or not Native.CanInteract(actor, target) or (not hit.Projectile and actor:GetAttribute('Dead')) then
@@ -453,6 +492,7 @@ function Combat:ResolveHit(actor, target, hit)
             SimulationService:PlaySound3D(target, 'miss')
         end
 
+        self:ReportOutcome(actor, target, 'Miss')
         self:Notify(target, 'Miss')
         return
     end
@@ -464,8 +504,11 @@ function Combat:ResolveHit(actor, target, hit)
     end
 
     if self:Block(actor, target, hit) then
+        self:ReportOutcome(actor, target, 'Block')
         return
     end
+
+    self:ReportOutcome(actor, target, 'Hit')
 
     if actor then
         self.Progression:Use(actor, hit.Skill, 1)
@@ -557,7 +600,7 @@ function Combat:ResolveHit(actor, target, hit)
         if weapon and weapon.Id == hit.Weapon then
             local source = Native.Source(actor, 'Enchantment', weapon.Id)
 
-            if source and source.Type == 1 and Native.Spend(weapon, 0, math.max(1, source.Cost), false) then
+            if source and source.Type == 1 and self.Magic:SpendCharge(weapon, math.max(1, source.Cost), false) then
                 self.Magic:Launch(actor, target, source, 'Strike')
             end
         end
@@ -893,6 +936,8 @@ function Combat:Step(delta, commands)
             self:UpdateOpponent(actor, delta, think)
         end
     end
+
+    self:PublishOutcomes(delta)
 end
 
 local combat = Combat.new()

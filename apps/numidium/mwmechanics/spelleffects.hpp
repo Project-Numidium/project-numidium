@@ -23,7 +23,6 @@ namespace MWMechanics
         };
         Type mType;
         bool mShowHit;
-        bool mShowHealth;
     };
 
     // Applies a tick of a single effect. Returns true if the effect should be removed immediately

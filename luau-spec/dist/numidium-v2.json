@@ -19915,10 +19915,26 @@
           }
         },
         {
-          "name": "GetSelectedMagic",
+          "name": "SelectedMagicChanged",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
             "line": 22
+          },
+          "description": "CLIENT. Fires when the selected source changes or is cleared.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": []
+            }
+          }
+        },
+        {
+          "name": "GetSelectedMagic",
+          "source": {
+            "file": "src/classes/services/CombatService.d.luau",
+            "line": 24
           },
           "description": "Returns the selected source ID and whether it refers to an inventory item.",
           "type": {
@@ -19957,7 +19973,7 @@
           "name": "BeginAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 25
+            "line": 27
           },
           "description": "SERVER only. An optional target steers aim. Collision determines what is actually hit.\nA true result means the action began. It can still miss or be resisted.",
           "type": {
@@ -20003,7 +20019,7 @@
           "name": "ReleaseAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 26
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -20048,7 +20064,7 @@
           "name": "CancelAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 27
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -20083,7 +20099,7 @@
           "name": "Attack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 28
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -20128,7 +20144,7 @@
           "name": "Cast",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 29
+            "line": 31
           },
           "type": {
             "kind": "Optional",
@@ -20180,7 +20196,7 @@
           "name": "UseEnchantment",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 30
+            "line": 32
           },
           "type": {
             "kind": "Optional",
@@ -20232,7 +20248,7 @@
           "name": "SetDifficulty",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 31
+            "line": 33
           },
           "type": {
             "kind": "Optional",
@@ -20262,7 +20278,7 @@
           "name": "UseSkill",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 32
+            "line": 34
           },
           "type": {
             "kind": "Optional",
@@ -20314,7 +20330,7 @@
           "name": "ServeJail",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 33
+            "line": 35
           },
           "type": {
             "kind": "Optional",
@@ -30521,6 +30537,16 @@
                     },
                     {
                       "name": "thick",
+                      "type": {
+                        "kind": "Optional",
+                        "value": {
+                          "kind": "Primitive",
+                          "name": "boolean"
+                        }
+                      }
+                    },
+                    {
+                      "name": "tileEdges",
                       "type": {
                         "kind": "Optional",
                         "value": {

@@ -141,12 +141,19 @@ function Magic:InitializeSpellbook(actor)
     self.Native.Save(actor, 'StartingMagic', {Granted = true}, true)
 end
 
+function Magic:SpendCharge(item, charge, consume)
+    local enchantment = item.Record and item.Record.Enchantment
+    local maximum = enchantment and Rules.MaximumCharge(Records, enchantment)
+
+    return self.Native.Spend(item, 0, charge, consume, maximum)
+end
+
 function Magic:UsePower(actor, id)
     local date = self.Native.TimeService:GetTime()
     local now = date.DaysPassed * 24 + date.Hour
     local uses = self.Native.Load(actor, 'PowerUses')
 
-    if uses[id] and now < uses[id] + 24 then
+    if not Rules.PowerAvailable(uses[id], date) then
         return false
     end
 
@@ -234,6 +241,10 @@ function Magic:Inflict(caster, target, effect, reflected)
 
     if effect.Power <= 0 then
         return
+    end
+
+    if effect.Harmful or effect.Id == 'RestoreHealth' then
+        self.Combat:ReportOutcome(caster, target, if effect.Harmful then 'HarmfulSpell' else 'Heal')
     end
 
     if effect.Id == 'Mark' or effect.Id == 'Recall' then
@@ -396,24 +407,28 @@ function Magic:Cast(actor, target, action, id)
 
         if spell and actor.Morrowind then
             source.Name = spell.Name
-            cost, chance, school = Rules.Spell(Records, spell, actor.Morrowind.Stats, actor:GetAttribute('Sound'))
+            cost, chance, school = Rules.CastChance(Records, actor, spell)
             source.Cost = cost
         end
 
-        if (actor:GetAttribute('Silence') or 0) > 0 then
-            return false
-        end
+        local freeCast = actor:GetAttribute('GodMode') == true
 
         if source.Type == Enum.SpellType.Power then
             if not self:UsePower(actor, id) then
                 return false
             end
         else
-            if source.Type ~= Enum.SpellType.Spell or actor:GetAttribute('Magicka') < cost then
+            if source.Type ~= Enum.SpellType.Spell then
                 return false
             end
 
-            combat:Change(actor, 'Magicka', -cost, actor)
+            if freeCast then
+                chance = 100
+            elseif (actor:GetAttribute('Silence') or 0) > 0 or actor:GetAttribute('Magicka') < cost then
+                return false
+            else
+                combat:Change(actor, 'Magicka', -cost, actor)
+            end
 
             if math.random() * 100 >= chance then
                 combat:Notify(actor, 'Failed')
@@ -437,7 +452,7 @@ function Magic:Cast(actor, target, action, id)
 
         local charge = if source.Type == 0 then 0 else Rules.Charge(cost, skill)
 
-        if not self.Native.Spend(source.Item, 0, charge, source.Type == 0) then
+        if not self:SpendCharge(source.Item, charge, source.Type == 0) then
             return false
         end
 

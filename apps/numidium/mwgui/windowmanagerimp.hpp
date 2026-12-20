@@ -241,19 +241,13 @@ namespace MWGui
         /// sets the visibility of the drowning bar
         void setDrowningBarVisibility(bool visible) override;
 
-        // sets the visibility of the hud health/magicka/stamina bars
-        void setHMSVisibility(bool visible) override;
-        void setWeaponVisibility(bool visible) override;
-        void setSpellVisibility(bool visible) override;
-        void setSneakVisibility(bool visible) override;
-
         /// activate selected quick key
         void activateQuickKey(int index) override;
         /// update activated quick key state (if action executing was delayed for some reason)
         void updateActivatedQuickKey() override;
 
         const ESM::RefId& getSelectedSpell() override { return mSelectedSpell; }
-        void setSelectedSpell(const ESM::RefId& spellId, int successChancePercent) override;
+        void setSelectedSpell(const ESM::RefId& spellId) override;
         void setSelectedEnchantItem(const MWWorld::Ptr& item) override;
         const MWWorld::Ptr& getSelectedEnchantItem() const override;
         void setSelectedWeapon(const MWWorld::Ptr& item) override;
@@ -336,8 +330,6 @@ namespace MWGui
         void setLuaCursorOverride(const std::string& name) override;
         void setLuaV2Cursor(std::string_view name, std::string_view defaultCursor);
         std::string getCurrentCursorName() const override;
-
-        void setEnemy(const MWWorld::Ptr& enemy) override;
 
         std::size_t getMessagesCount() const override;
 

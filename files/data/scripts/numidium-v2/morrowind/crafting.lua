@@ -1,4 +1,4 @@
-local Operations = ...
+local Operations, Rules = ...
 local Records = Operations.Records
 local Enum = Operations.Enum
 local ApparatusType = Enum.ApparatusType
@@ -10,6 +10,11 @@ local EffectFlags = {
     AllowEnchanting = 0x400,
     AppliedOnce = 0x1000,
 }
+
+local function MaximumCharge(item)
+    local enchantment = item.Record and item.Record.Enchantment
+    return if enchantment then Rules.MaximumCharge(Records, enchantment) else Operations.Charge(item)
+end
 
 local stages = {
     Alchemy = {'Ingredient', 'Second ingredient'},
@@ -121,7 +126,7 @@ function Crafting:CanUse(item, stage)
     end
 
     if stage == 'Charged item' then
-        return item.Charge >= 0 and item.Charge < Operations.Charge(item)
+        return item.Charge >= 0 and item.Charge < MaximumCharge(item)
     end
 
     local equipment = item:IsA('Weapon') or item:IsA('Armor')
@@ -345,6 +350,8 @@ function Crafting:Confirm()
 
     if self.Action == 'Alchemy' then
         self:PreparePotion()
+    elseif self.Action == 'Recharge' then
+        self.Amount = MaximumCharge(self.First)
     elseif self.Action == 'Repair' then
         self.Amount = math.max(1, math.floor(Operations.Stat(self.Actor, 'Armorer') * 0.5))
     elseif self.Action == 'Spellmaking' then

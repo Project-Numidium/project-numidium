@@ -43,6 +43,20 @@ assert(not details.Icon and details.Title == 'Iron Dagger')
 assert(table.concat(details.Lines, '|') == 'Type: Short Blade, One Handed|Chop: 4 - 5|Slash: 4 - 5|Thrust: 5 - 5|Condition: 400/400|Range: 6 ft|Speed: 250%|Weight: 3|Value: 1')
 assert(Item.Describe(dagger, nil, true).Icon == 'dagger.dds')
 
+local ItemProperties = require('scripts.numidium-v2.morrowind.item_properties')
+local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
+
+for _, kind in {'LockpickRecord', 'ProbeRecord'} do
+    local tool = {Condition = 7, Record = {ClassName = kind, Uses = 25}}
+    local current, maximum = ItemProperties.GetCondition(tool)
+    assert(current == 7 and maximum == 25)
+    tool.Condition = -1
+    assert(ItemProperties.GetCondition(tool) == 25)
+end
+
+assert(not Rules.PowerAvailable(35, {DaysPassed = 2, Hour = 10.99}))
+assert(Rules.PowerAvailable(35, {DaysPassed = 2, Hour = 11}))
+
 local arrow = table.clone(dagger)
 arrow.Record = table.clone(dagger.Record)
 arrow.Record.Type = enum.WeaponType.Arrow
@@ -52,6 +66,7 @@ services.SettingsService.Gameplay.ShowProjectileDamage = true
 assert(Item.Describe(arrow).Lines[2] == 'Attack: 4 - 5')
 arrow.Record.Type = enum.WeaponType.MarksmanThrown
 assert(Item.Describe(arrow).Lines[2] == 'Attack: 8 - 10')
+assert(ItemProperties.GetCondition(arrow) == nil)
 
 local armor = {
     Name = 'Iron Boots', Count = 1, Weight = 10, Condition = 35, Soul = '',
@@ -82,11 +97,47 @@ assert(enchanted.Effects[1].Icon == 'heal.dds')
 assert(SpellEffect.Describe(enchanted.Effects[1]) == 'Heal 1 to 5 pts for 1 secs on Self')
 ring.Charge = -1
 assert(Item.Describe(ring).Charge == 20)
+local auto = table.clone(ring.Record.Enchantment)
+auto.Flags = 1
+records.GameSettings.iMagicItemChargeUse = {Value = 6}
+records.GameSettings.fEffectCostMult = {Value = 1}
+local full, capacity = Rules.ItemCharge(records, auto, -1)
+assert(full == 12 and capacity == 12 and Rules.ItemCharge(records, auto, 3) == 3)
+
 ring.Record.Enchantment.Type = enum.EnchantmentType.ConstantEffect
 assert(not Item.Describe(ring).Charge)
 
 local spell = {Name = 'Heal', Flags = 0, Type = enum.SpellType.Spell, Effects = effects}
 assert(Magic.DescribeSpell(spell).Lines[1] == 'School: Restoration')
+spell.Cost = 10
+local caster = {
+    Morrowind = {Stats = {
+        Skills = {Restoration = {Modified = 30}},
+        Attributes = {Willpower = {Modified = 40}, Luck = {Modified = 40}},
+        Fatigue = {Current = 100, Maximum = 100},
+        Magicka = {Current = 10},
+    }},
+    GetAttribute = function(self, key) return self[key] end,
+}
+
+local function Chance()
+    local _, chance = Rules.CastChance(records, caster, spell)
+    return chance
+end
+
+assert(Chance() == 77.5)
+caster.Sound = 2
+assert(Chance() == 75)
+caster.Morrowind.Stats.Fatigue.Current = -5
+assert(Chance() == 45)
+caster.Silence = 1
+assert(Chance() == 0)
+caster.Silence = 0
+caster.Morrowind.Stats.Magicka.Current = 9
+assert(Chance() == 0)
+caster.GodMode = true
+assert(Chance() == 100)
+
 spell.Type = enum.SpellType.Power
 assert(#Magic.DescribeSpell(spell).Lines == 0)
 local potion = {ClassName = 'PotionRecord', Effects = effects, Value = 10}

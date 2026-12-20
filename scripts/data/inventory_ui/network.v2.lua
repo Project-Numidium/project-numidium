@@ -143,6 +143,10 @@ if string.lower(actor.Parent.Name) == 'imperial prison ship' then
         if frames == 1 then
             local hud = assert(UI.Root:FindFirstDescendantByName('HUD'))
 
+            for _, name in {'Vitals', 'InventoryIndicator', 'MagicIndicator'} do
+                assert(not hud:FindFirstDescendantByName(name).Visible, name .. ' unlocked on the ship')
+            end
+
             assert(not hud:FindFirstDescendantByName('Minimap').Visible, 'Minimap unlocked on the ship')
             assert(not hud:FindFirstDescendantByName('ActiveEffects').Visible, 'Magic unlocked on the ship')
 

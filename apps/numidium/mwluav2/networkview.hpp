@@ -56,7 +56,6 @@ namespace LuaV2
         int mWeather = -1;
         void updateMenuAccess(const Attributes& flags);
         int mAllowedMenus = -1;
-        std::optional<bool> mSneakVisible;
         void updateEnvironment(double frameSeconds);
         void updateResidents(float dt);
         void updateLoops();

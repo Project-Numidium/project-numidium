@@ -5,7 +5,7 @@ export type MorrowindUI = {
     DropdownButton: Constructor<Button>,
     Slider: Constructor<Slider>,
     Label: { new: (parent: Widget?, text: string?, size: LayoutVector?, position: LayoutVector?, name: string?) -> TextLabel },
-    Box: { new: (parent: Widget?, size: LayoutVector?, position: LayoutVector?, thick: boolean?) -> Frame },
+    Box: { new: (parent: Widget?, size: LayoutVector?, position: LayoutVector?, thick: boolean?, tileEdges: boolean?) -> Frame },
     Panel: Constructor<Frame>,
     TitledWindow: { new: (title: string?, options: TitledWindowOptions?) -> TitledWindow },
     Tooltip: { new: (parent: Widget?) -> Tooltip },

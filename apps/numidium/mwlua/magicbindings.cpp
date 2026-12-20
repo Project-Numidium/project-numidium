@@ -625,8 +625,7 @@ namespace MWLua
                 resetEnchantItem();
                 if (objPtr == MWBase::Environment::get().getWorld()->getPlayerPtr())
                 {
-                    int chance = static_cast<int>(MWMechanics::getSpellSuccessChance(spellId, objPtr));
-                    MWBase::Environment::get().getWindowManager()->setSelectedSpell(spellId, chance);
+                    MWBase::Environment::get().getWindowManager()->setSelectedSpell(spellId);
                 }
                 else
                     stats.getSpells().setSelectedSpell(spellId);
@@ -800,10 +799,8 @@ namespace MWLua
                 MWWorld::Ptr casterPtr;
                 if (caster)
                     casterPtr = caster->ptrOrEmpty();
-                bool casterIsPlayer = casterPtr == MWMechanics::getPlayer();
                 bool targetIsPlayer = spells.mActor.ptr() == MWMechanics::getPlayer();
 
-                bool affectsHealth = false;
                 MWMechanics::ActiveSpells::ActiveSpellParams params(casterPtr, id, name, itemId);
                 params.setFlag(ESM::ActiveSpells::Flag_Lua);
                 params.setFlag(ESM::ActiveSpells::Flag_Temporary);
@@ -834,19 +831,8 @@ namespace MWLua
 
                     effect.mTimeLeft = effect.mDuration;
                     params.getEffects().emplace_back(effect);
-
-                    affectsHealth = affectsHealth || mgef->mData.mFlags & ESM::MagicEffect::Harmful
-                        || effect.mEffectId == ESM::MagicEffect::RestoreHealth;
                 }
                 store->addSpell(params);
-                if (affectsHealth && casterIsPlayer && !targetIsPlayer)
-                {
-                    context.mLuaManager->addAction([enemy = spells.mActor.object()]() {
-                        // If player is attempting to cast a harmful spell on or is healing a living target, show
-                        // the target's HP bar.
-                        MWBase::Environment::get().getWindowManager()->setEnemy(enemy.ptr());
-                    });
-                }
 
                 // Need to update UI explicitly in case game is currently paused
                 if (targetIsPlayer && MWBase::Environment::get().getWorld()->getTimeManager()->isPaused())

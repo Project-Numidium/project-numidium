@@ -89,6 +89,8 @@ namespace LuaV2
                 setFunction<getSpells>(lua, "GetSpells", 1);
                 lua_pushlightuserdata(lua, &view);
                 setFunction<selectMagic>(lua, "SelectMagic", 1);
+                view.mSelectedMagicChanged.push(lua);
+                lua_setfield(lua, -2, "SelectedMagicChanged");
                 lua_pushlightuserdata(lua, &view);
                 setFunction<selectedMagic>(lua, "GetSelectedMagic", 1);
                 return;
@@ -280,8 +282,11 @@ namespace LuaV2
                 source = checkString(lua, 2);
             if (source.size() > 384)
                 throw std::invalid_argument("Invalid cast source");
+            if (world.mSelectedMagic == source && world.mSelectedItem == item)
+                return 0;
             world.mSelectedMagic = std::move(source);
             world.mSelectedItem = item;
+            view.mSelectedMagicChanged.emit();
             return 0;
         }
 
@@ -574,7 +579,8 @@ namespace LuaV2
             auto& view = bindings(lua);
             const auto item = checkObject(lua, 1, view);
             lua_pushboolean(lua, view.world().mInventorySystem->spend(item, checkInteger<int>(lua, 2),
-                checkInteger<int>(lua, 3), checkBoolean(lua, 4)));
+                checkInteger<int>(lua, 3), checkBoolean(lua, 4),
+                lua_isnoneornil(lua, 5) ? -1 : checkInteger<int>(lua, 5)));
             return 1;
         }
     }
@@ -596,7 +602,7 @@ namespace LuaV2
         return spells;
     }
 
-    bool InventorySystem::spend(const ObjectPtr& item, int wear, int charge, bool consume)
+    bool InventorySystem::spend(const ObjectPtr& item, int wear, int charge, bool consume, int maximum)
     {
         if (!item || !item->mValid || !item->mState.mStack || wear < 0 || charge < 0)
             return false;
@@ -607,7 +613,9 @@ namespace LuaV2
         auto& stack = *state.mStack;
         if (charge)
         {
-            const float available = stack.mCharge < 0 ? static_cast<float>(maxCharge(item)) : stack.mCharge;
+            if (maximum < 0)
+                maximum = maxCharge(item);
+            const float available = stack.mCharge < 0 ? static_cast<float>(maximum) : stack.mCharge;
             if (available < charge)
                 return false;
             stack.mCharge = available - charge;

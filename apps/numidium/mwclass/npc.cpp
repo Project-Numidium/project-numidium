@@ -507,9 +507,6 @@ namespace MWClass
         if (!MWMechanics::isInMeleeReach(ptr, victim, MWMechanics::getMeleeWeaponReach(ptr, weapon)))
             return;
 
-        if (ptr == MWMechanics::getPlayer())
-            MWBase::Environment::get().getWindowManager()->setEnemy(victim);
-
         float damage = 0.0f;
         if (!success)
         {

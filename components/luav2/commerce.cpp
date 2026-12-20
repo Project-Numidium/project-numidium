@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <luav2/activationrules.hpp>
+#include <luav2/timerules.hpp>
 
 namespace LuaV2
 {
@@ -49,7 +50,9 @@ namespace LuaV2
         registerCrafting(lua, bindings);
         loadText(lua, sTes3Crafting, "morrowind/crafting.lua");
         lua_pushvalue(lua, -2);
-        call(lua, 1, 1);
+        loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
+        call(lua, 0, 1);
+        call(lua, 2, 1);
         bindings.mCrime.push(lua);
         loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
         call(lua, 0, 1);

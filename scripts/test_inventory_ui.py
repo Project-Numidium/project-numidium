@@ -43,6 +43,8 @@ def write_chargen_prompt(profile, scenario):
             'EnableInventoryMenu\nEnableStatsMenu\nEnableMagicMenu\nEnableMapMenu\n'
             'Player->AddItem "ring_keley" 1\nPlayer->AddItem "iron_helmet" 1\nPlayer->AddItem "iron dagger" 1\n'
             'Player->AddItem "expensive_shirt_01" 1\n'
+            'Player->AddItem "pick_apprentice_01" 1\nPlayer->AddItem "probe_apprentice_01" 1\n'
+            'Player->AddItem "sc_hellfire" 1\n'
             'Player->AddItem "bk_firmament" 1\nPlayer->AddItem "ingred_bread_01" 3'
         ),
         "race": "EnableRaceMenu",

@@ -23,6 +23,7 @@ namespace LuaV2
         std::function<void(lua_State*, const ObjectPtr&)> mPushAnimator;
         std::function<int(lua_State*, const ObjectState&)> mPushBounds;
         ObjectPtr mFocus;
+        RuntimeSignal mSelectedMagicChanged;
         RuntimeSignal mFocusChanged;
         void setFocus(const ObjectPtr& target);
         std::map<std::string, RuntimeSignal> mRemoteSignals;

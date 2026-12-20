@@ -24,6 +24,21 @@ local armorWeights = {
     [ArmorType.RightBracer] = 'iGauntletWeight',
 }
 
+function ItemProperties.GetCondition(item)
+    local record = item.Record
+    local weaponType = Numidium.Morrowind.Enum.WeaponType
+
+    if not record or (record.ClassName == 'WeaponRecord' and record.Type >= weaponType.MarksmanThrown) then
+        return nil
+    end
+
+    local maximum = record.Uses or record.Health
+
+    if maximum then
+        return if item.Condition < 0 then maximum else item.Condition, maximum
+    end
+end
+
 function ItemProperties.IsGold(record)
     return gold[string.lower(record.RecordId)] == true
 end

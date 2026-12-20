@@ -166,7 +166,7 @@ namespace LuaV2
             unsigned mCount;
         };
         bool transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers);
-        bool spend(const ObjectPtr& item, int wear, int charge, bool consume);
+        bool spend(const ObjectPtr& item, int wear, int charge, bool consume, int maximum = -1);
         int maxCharge(const ObjectPtr& item) const;
 
         std::function<bool(const ObjectPtr&, const ObjectPtr&)> mUseTool;

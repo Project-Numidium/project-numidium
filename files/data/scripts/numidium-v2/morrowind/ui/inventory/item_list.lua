@@ -1,4 +1,5 @@
 local UI = Numidium.UI
+local MagicRules = require('scripts.numidium-v2.morrowind.magic_rules')
 local LayoutVector = UI.LayoutVector
 local GridTrack = UI.GridTrack
 local Layout = require('scripts.numidium-v2.ui.layout')
@@ -175,11 +176,10 @@ local function GetChargePercent(item)
         return -1
     elseif enchantment.Type == Numidium.Morrowind.Enum.EnchantmentType.ConstantEffect then
         return 101
-    elseif item.Charge < 0 or enchantment.Charge == 0 then
-        return 100
     end
 
-    return math.floor(item.Charge * 100 / enchantment.Charge)
+    local current, maximum = MagicRules.ItemCharge(Numidium.Morrowind.Records, enchantment, item.Charge)
+    return if maximum > 0 then math.floor(current * 100 / maximum) else 100
 end
 
 local function SortItems(left, right)

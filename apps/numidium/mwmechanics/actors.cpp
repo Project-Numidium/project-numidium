@@ -1980,12 +1980,8 @@ namespace MWMechanics
 
     void Actors::updateSneaking(CharacterController* ctrl, float duration, SidingCache& cachedAllies)
     {
-        const auto windowManager = MWBase::Environment::get().getWindowManager();
         if (!ctrl)
-        {
-            windowManager->setSneakVisibility(false);
             return;
-        }
 
         const MWWorld::Ptr player = getPlayer();
         const auto mechanicsManager = MWBase::Environment::get().getMechanicsManager();
@@ -1993,7 +1989,6 @@ namespace MWMechanics
         if (!mechanicsManager->isSneaking(player))
         {
             mSneakSkillTimer = 0.f;
-            windowManager->setSneakVisibility(false);
             return;
         }
 
@@ -2001,9 +1996,6 @@ namespace MWMechanics
         const MWWorld::Store<ESM::GameSetting>& gmst = world->getStore().get<ESM::GameSetting>();
         static const float fSneakUseDist = gmst.find("fSneakUseDist")->mValue.getFloat();
         static const float fSneakUseDelay = gmst.find("fSneakUseDelay")->mValue.getFloat();
-
-        if (mSneakTimer >= fSneakUseDelay)
-            mSneakTimer = 0.f;
 
         // Set when an NPC is within line of sight and distance, but is still unaware. Used for skill progress.
         bool avoidedNotice = false;
@@ -2044,11 +2036,6 @@ namespace MWMechanics
             mSneakSkillTimer -= fSneakUseDelay;
             player.getClass().skillUsageSucceeded(player, ESM::Skill::Sneak, ESM::Skill::Sneak_AvoidNotice);
         }
-
-        if (mSneakTimer == 0.f)
-            windowManager->setSneakVisibility(!detected);
-
-        mSneakTimer += duration;
     }
 
     int Actors::getHoursToRest(const MWWorld::Ptr& ptr) const

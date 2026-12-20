@@ -300,7 +300,7 @@ namespace MWMechanics
         {
             const ESM::RefId& spell = winMgr->getSelectedSpell();
             if (!spell.empty())
-                winMgr->setSelectedSpell(spell, int(MWMechanics::getSpellSuccessChance(spell, ptr)));
+                winMgr->setSelectedSpell(spell);
             else
                 winMgr->unsetSelectedSpell();
         }

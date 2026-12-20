@@ -9,11 +9,7 @@ local PanelLayout = require('scripts.numidium-v2.morrowind.ui.inventory.panel_la
 local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local ClassTooltip = require('scripts.numidium-v2.morrowind.ui.class.tooltip')
 local Textures = require('scripts.numidium-v2.morrowind.ui.components.textures')
-local vitals = {
-    {Id = 'Health', Key = 'sHealth', Help = 'sHealthDesc', Color = '#c83c1e'},
-    {Id = 'Magicka', Key = 'sMagic', Help = 'sMagDesc', Color = '#35459f'},
-    {Id = 'Fatigue', Key = 'sFatigue', Help = 'sFatDesc', Color = '#00963c'},
-}
+
 local increased = Numidium.Colors:FromHex('#707ecf')
 local decreased = Numidium.Colors:FromHex('#b03020')
 local Stats = {}
@@ -54,7 +50,7 @@ function Stats.new(window)
     local left = Layout.Column(grid, 8)
     local bars = PanelLayout.Section(left, 66)
 
-    for _, stat in vitals do
+    for _, stat in StatBar.Vitals do
         local row = PanelLayout.Row(bars)
         local title = GameString(stat.Key, stat.Id)
         local bar = StatBar.new(Numidium.Colors:FromHex(stat.Color))

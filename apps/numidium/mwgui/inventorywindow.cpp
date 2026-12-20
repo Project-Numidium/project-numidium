@@ -593,8 +593,6 @@ namespace MWGui
     void InventoryWindow::onPinToggled()
     {
         Settings::windows().mInventoryPin.set(mPinned);
-
-        MWBase::Environment::get().getWindowManager()->setWeaponVisibility(!mPinned);
     }
 
     void InventoryWindow::onTitleDoubleClicked()

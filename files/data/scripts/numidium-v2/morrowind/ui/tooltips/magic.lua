@@ -3,6 +3,7 @@ local Records = Numidium.Morrowind.Records
 local Enum = Numidium.Morrowind.Enum
 local L10NService = Services.L10NService
 local Description = require('scripts.numidium-v2.morrowind.ui.tooltips.description')
+local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
 
 local enchantType = Enum.EnchantmentType
 local castNames = {
@@ -136,15 +137,10 @@ function Magic.AddEnchantment(description, enchantment, charge)
     end
 
     if kind == enchantType.WhenUsed or kind == enchantType.WhenStrikes then
-        local maximum = enchantment.Charge
-
-        if bit32.btest(enchantment.Flags, 1) then
-            local key = if kind == enchantType.WhenUsed then 'iMagicItemChargeUse' else 'iMagicItemChargeStrike'
-            maximum = TotalCost(enchantment.Effects, 'Enchantment') * Setting(key, 1)
-        end
+        local current, maximum = Rules.ItemCharge(Records, enchantment, charge)
 
         description.MaxCharge = maximum
-        description.Charge = if charge >= 0 then math.floor(charge) else maximum
+        description.Charge = math.floor(current)
     end
 end
 

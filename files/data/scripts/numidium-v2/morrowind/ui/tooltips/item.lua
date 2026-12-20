@@ -31,10 +31,11 @@ local twoHanded = {
 local unitsPerFoot = 64 / 3
 local Item = {}
 
-local function AddCondition(description, item, record)
-    if record.Health and record.Health > 0 then
-        local condition = if item.Condition < 0 then record.Health else item.Condition
-        description:Field('sCondition', 'Condition', condition .. '/' .. record.Health)
+local function AddCondition(description, item)
+    local condition, maximum = ItemProperties.GetCondition(item)
+
+    if maximum and maximum > 0 then
+        description:Field('sCondition', 'Condition', condition .. '/' .. maximum)
     end
 end
 
@@ -77,7 +78,7 @@ local function AddWeapon(description, item, record)
     end
 
     if kind ~= weaponType.MarksmanThrown then
-        AddCondition(description, item, record)
+        AddCondition(description, item)
     end
 
     if gameplay.ShowMeleeInfo then
@@ -103,7 +104,7 @@ local function AddArmor(description, item, record, skills)
     end
 
     description:Field('sArmorRating', 'Armor Rating', math.floor(rating))
-    AddCondition(description, item, record)
+    AddCondition(description, item)
 
     local weight = string.format('%g', item.Weight)
     description:Field('sWeight', 'Weight', weight .. ' (' .. L10NService:GetGameString('s' .. class, class) .. ')')
@@ -176,7 +177,7 @@ function Item.Describe(item, skills, showIcon)
         description:Field('sDuration', 'Duration', Duration(record.Time))
     elseif record.Quality then
         if record.Uses then
-            description:Field('sUses', 'Uses', if item.Condition >= 0 then item.Condition else record.Uses)
+            description:Field('sUses', 'Uses', (ItemProperties.GetCondition(item)))
         end
 
         description:Field('sQuality', 'Quality', string.format('%g', record.Quality))

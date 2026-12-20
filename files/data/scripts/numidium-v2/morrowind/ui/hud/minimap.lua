@@ -3,15 +3,14 @@ local LayoutVector = UI.LayoutVector
 local Theme = UI.Morrowind
 local InventoryViewService = Numidium.Services.InventoryViewService
 local MapCanvas = require('scripts.numidium-v2.morrowind.ui.map.canvas')
-local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 
 local Minimap = {}
 Minimap.__index = Minimap
 
-function Minimap.new(parent, controller, tooltip)
+function Minimap.new(parent, controller, tooltip, view)
     local self = setmetatable({}, Minimap)
     self.Tooltip = tooltip
-    self.View = View.new(tooltip)
+    self.View = view
     self.Root = Theme.Box.new(parent, LayoutVector.new(0, 65, 0, 65))
     self.Root.Name = 'Minimap'
     self.Canvas = MapCanvas.new(self.Root, controller, {

@@ -438,7 +438,7 @@ namespace MWMechanics
     {
         ESM::ActiveEffect::Flags applyActorMagicEffect(const MWWorld::Ptr& target, const MWWorld::Ptr& caster,
             const ActiveSpells::ActiveSpellParams& spellParams, ESM::ActiveEffect& effect, bool& receivedMagicDamage,
-            bool& affectedHealth, bool& recalculateMagicka)
+            bool& recalculateMagicka)
         {
             const auto world = MWBase::Environment::get().getWorld();
             const bool godmode = target == getPlayer() && world->getGodModeState();
@@ -716,7 +716,7 @@ namespace MWMechanics
                         adjustDynamicStat(target, targetStat, -effect.mMagnitude,
                             targetStat == Stats::Fatigue && Settings::game().mUncappedDamageFatigue);
                         if (targetStat == Stats::Health)
-                            receivedMagicDamage = affectedHealth = true;
+                            receivedMagicDamage = true;
                     }
                 }
             }
@@ -750,7 +750,6 @@ namespace MWMechanics
             }
             else if (effect.mEffectId == ESM::MagicEffect::RestoreHealth)
             {
-                affectedHealth = true;
                 adjustDynamicStat(target, Stats::Health, effect.mMagnitude);
             }
             else if (effect.mEffectId == ESM::MagicEffect::RestoreMagicka)
@@ -771,7 +770,7 @@ namespace MWMechanics
                     float damage = effect.mMagnitude * damageScale;
                     adjustDynamicStat(target, 0, -damage);
                     if (damage > 0.f)
-                        receivedMagicDamage = affectedHealth = true;
+                        receivedMagicDamage = true;
                 }
             }
             else if (effect.mEffectId == ESM::MagicEffect::DrainHealth)
@@ -782,7 +781,7 @@ namespace MWMechanics
                 {
                     // Unlike Absorb and Damage effects Drain effects can bring stats below zero
                     adjustDynamicStat(target, Stats::Health, -effect.mMagnitude, true);
-                    receivedMagicDamage = affectedHealth = true;
+                    receivedMagicDamage = true;
                 }
             }
             else if (effect.mEffectId == ESM::MagicEffect::DrainMagicka)
@@ -880,7 +879,7 @@ namespace MWMechanics
                     {
                         adjustDynamicStat(caster, Stats::Health, effect.mMagnitude);
                     }
-                    receivedMagicDamage = affectedHealth = true;
+                    receivedMagicDamage = true;
                 }
             }
             else if (effect.mEffectId == ESM::MagicEffect::AbsorbMagicka)
@@ -1236,24 +1235,23 @@ namespace MWMechanics
         int32_t applied = ESM::ActiveEffect::Flag_Remove;
         bool receivedMagicDamage = false;
         bool recalculateMagicka = false;
-        bool affectedHealth = false;
         if (effect.mEffectId == ESM::MagicEffect::Corprus && spellParams.shouldWorsen())
         {
             spellParams.worsen();
             for (auto& otherEffect : spellParams.getEffects())
             {
                 if (isCorprusEffect(otherEffect))
-                    applyActorMagicEffect(target, caster, spellParams, otherEffect, receivedMagicDamage, affectedHealth,
+                    applyActorMagicEffect(target, caster, spellParams, otherEffect, receivedMagicDamage,
                         recalculateMagicka);
             }
             if (target == getPlayer())
                 MWBase::Environment::get().getWindowManager()->messageBox("#{sMagicCorprusWorsens}");
-            return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+            return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
         }
         else if (shouldRemoveEffect(target, effect))
         {
             onMagicEffectRemoved(target, spellParams, effect);
-            return { MagicApplicationResult::Type::REMOVED, receivedMagicDamage, affectedHealth };
+            return { MagicApplicationResult::Type::REMOVED, receivedMagicDamage };
         }
         const auto* magicEffect = world->getStore().get<ESM::MagicEffect>().find(effect.mEffectId);
         if (effect.mFlags & ESM::ActiveEffect::Flag_Applied)
@@ -1261,10 +1259,10 @@ namespace MWMechanics
             if (magicEffect->mData.mFlags & ESM::MagicEffect::Flags::AppliedOnce)
             {
                 effect.mTimeLeft -= dt;
-                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
             }
             else if (!dt)
-                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
         }
         if (effect.mEffectId == ESM::MagicEffect::Lock)
         {
@@ -1334,7 +1332,7 @@ namespace MWMechanics
                     || effect.mEffectId == ESM::MagicEffect::DivineIntervention
                     || effect.mEffectId == ESM::MagicEffect::AlmsiviIntervention
                     || effect.mEffectId == ESM::MagicEffect::Invisibility))
-                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+                return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
             auto& stats = target.getClass().getCreatureStats(target);
             auto& magnitudes = stats.getMagicEffects();
             if (!spellParams.hasFlag(ESM::ActiveSpells::Flag_AffectsBaseValues)
@@ -1343,7 +1341,7 @@ namespace MWMechanics
                 MagicApplicationResult::Type result
                     = applyProtections(target, caster, spellParams, effect, magicEffect);
                 if (result != MagicApplicationResult::Type::APPLIED)
-                    return { result, receivedMagicDamage, affectedHealth };
+                    return { result, receivedMagicDamage };
             }
             float oldMagnitude = 0.f;
             if (effect.mFlags & ESM::ActiveEffect::Flag_Applied)
@@ -1374,7 +1372,7 @@ namespace MWMechanics
                     effect.mMagnitude = oldMagnitude;
                     effect.mFlags |= ESM::ActiveEffect::Flag_Applied | ESM::ActiveEffect::Flag_Remove;
                     effect.mTimeLeft -= dt;
-                    return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+                    return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
                 }
             }
             if (effect.mEffectId == ESM::MagicEffect::Corprus)
@@ -1384,7 +1382,7 @@ namespace MWMechanics
             }
             else
                 applied |= applyActorMagicEffect(
-                    target, caster, spellParams, effect, receivedMagicDamage, affectedHealth, recalculateMagicka);
+                    target, caster, spellParams, effect, receivedMagicDamage, recalculateMagicka);
             effect.mMagnitude = magnitude;
             magnitudes.add(EffectKey(effect.mEffectId, effect.getSkillOrAttribute()),
                 EffectParam(effect.mMagnitude - oldMagnitude));
@@ -1401,7 +1399,7 @@ namespace MWMechanics
         effect.mFlags |= applied;
         if (recalculateMagicka)
             target.getClass().getCreatureStats(target).recalculateMagicka();
-        return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage, affectedHealth };
+        return { MagicApplicationResult::Type::APPLIED, receivedMagicDamage };
     }
 
     void onMagicEffectRemoved(

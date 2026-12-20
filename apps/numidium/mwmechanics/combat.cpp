@@ -236,9 +236,6 @@ namespace MWMechanics
         float damage = 0.f;
         if (validVictim)
         {
-            if (attacker == getPlayer())
-                MWBase::Environment::get().getWindowManager()->setEnemy(victim);
-
             int skillValue = static_cast<int>(attacker.getClass().getSkill(attacker, weaponSkill));
 
             if (Misc::Rng::roll0to99(world->getPrng()) >= getHitChance(attacker, victim, skillValue))

@@ -92,6 +92,9 @@ table.freeze(borderTextures.Caption)
 
 return table.freeze({
     StatBar = 'textures/menu_bar_gray.dds',
+    HandToHand = 'icons/k/stealth_handtohand.dds',
+    WerewolfHand = 'icons/k/tx_werewolf_hand.dds',
+    Sneak = 'icons/k/stealth_sneak.dds',
     StatIcons = table.freeze({
         Health = 'icons/k/health.dds',
         Magicka = 'icons/k/magicka.dds',

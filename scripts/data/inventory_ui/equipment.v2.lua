@@ -4,6 +4,8 @@ local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controlle
 local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
 local shared = MapController.new()
 local hud = HUD.new(shared)
+-- Leave room for two rows even when the extra HUD test items require a scrollbar.
+Services.InventoryViewService:SetWindowBounds('Inventory', 0, 0, 0.6, 0.6)
 local controller = Controller.new(shared)
 local windows = controller.Windows
 local doll = windows.Doll
@@ -19,6 +21,45 @@ controller:Mount()
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 local records = Numidium.Morrowind.Records
 local changes = {}
+local left = hud.BottomLeft
+local magicChanges = 0
+Services.CombatService.SelectedMagicChanged:Connect(function()
+    magicChanges += 1
+end)
+
+local function FindStack(id)
+    for _, item in actor.Inventory:GetItems() do
+        if item.Record.RecordId == id then
+            return item
+        end
+    end
+
+    error('Missing test item ' .. id)
+end
+
+local function CheckHudWidget(widget, x, bottom, width, height)
+    local position = widget.AbsolutePosition
+    local size = widget.AbsoluteSize
+
+    assert(widget.Visible and position.X == x and position.Y == Numidium.UI.Root.AbsoluteSize.Y - bottom
+        and size.X == width and size.Y == height,
+        widget.Name .. ' at ' .. position.X .. ',' .. position.Y .. ' size ' .. size.X .. 'x' .. size.Y)
+end
+
+local function CheckHud()
+    local bars = left.Vitals.Bars
+    CheckHudWidget(bars.Health.Root, 12, 53, 65, 12)
+    CheckHudWidget(bars.Magicka.Root, 12, 38, 65, 12)
+    CheckHudWidget(bars.Fatigue.Root, 12, 23, 65, 12)
+    CheckHudWidget(left.Weapon.Root, 81, 53, 36, 42)
+    CheckHudWidget(left.Magic.Root, 121, 53, 36, 42)
+    CheckHudWidget(left.Weapon.Slot.Status.Root, 81, 17, 36, 6)
+    CheckHudWidget(left.Magic.Slot.Status.Root, 121, 17, 36, 6)
+    assert(bars.Health.Current == math.floor(actor.Morrowind.Stats.Health.Current))
+    assert(left.Weapon.Slot.Icon.Source == 'icons/k/stealth_handtohand.dds')
+    assert(left.Magic.Slot.Icon.Source == '' and left.Magic.Slot.Status.Current == 0)
+    assert(not left.Sneak.Root.Visible and not left.Enemy.Root.Visible)
+end
 
 local function CheckSounds(record, family)
     local up = ItemSounds.GetPickupSound(record)
@@ -117,6 +158,7 @@ Services.RunService.PreRender:Connect(function()
         list:FocusFirst()
     elseif frame == 38 then
         local stats, magic, map = windows.Panels[1], windows.Panels[2], windows.Panels[3].Map
+        CheckHud()
         assert(hud.Root.Visible and hud.Minimap.Root.Visible and hud.Effects.Frame.Visible)
         assert(hud.Minimap.Canvas.Controller == map.Controller and not hud.Minimap.Canvas.Pending)
         assert(hud.Minimap.Canvas.MarkerLayer:FindFirstChildByName('DoorMarker'), 'Missing HUD door markers')
@@ -165,10 +207,17 @@ Services.RunService.PreRender:Connect(function()
         assert(#magic.Buttons == 0, 'Magic search left ' .. #magic.Buttons .. ' entries')
         assert(magic.Selected and magic.Selected.Item.Record.RecordId == 'ring_keley', 'Selection lost during search')
         assert(magic.Window.Heading.Text == magic.Selected.Name)
+        assert(magicChanges == 1 and left.Magic.Item == magic.Selected.Item)
+        local status = left.Magic.Slot.Status
+        local charge = magic.Selected.Item.Record.Enchantment.Charge
+        assert(status.Maximum == charge and status.Current == charge,
+            'Ring charge ' .. status.Current .. '/' .. status.Maximum .. ' raw ' .. magic.Selected.Item.Charge)
+        assert(left.Selection.Root.Visible and left.Selection.Root.Text == magic.Selected.Name)
         magic.Filter.Text = ''
         Services.CombatService:SelectMagic(nil)
         windows.Panels[3]:ToggleView()
     elseif frame == 46 then
+        assert(magicChanges == 2 and left.Magic.Slot.Status.Current == 0)
         local map = windows.Panels[3].Map
         assert(not map.World and map.State and map.Width > 0)
         Services.MapService:SetNote(map.State.X, map.State.Y, 'Test note')
@@ -241,6 +290,10 @@ Services.RunService.PreRender:Connect(function()
         error('No shirt in the test inventory')
     elseif frame == 270 then
         assert(actor.Equipment:GetItem('Shirt'), 'Could not equip the shirt while paused')
+        Services.CombatService:SelectMagic(nil, FindStack('sc_hellfire'))
+    elseif frame == 280 then
+        assert(left.Magic.Item == FindStack('sc_hellfire'))
+        assert(left.Magic.Slot.Status.Current == 1 and left.Magic.Slot.Status.Maximum == 1)
         windows.Panels[2]:Cycle(actor, -1)
     elseif frame == 310 then
         local selected = windows.Panels[2].Selected
@@ -248,6 +301,55 @@ Services.RunService.PreRender:Connect(function()
             'Reverse cycling should select the enchanted ring')
         assert(selected.Item.EquippedSlot, 'Selecting a wearable magic item should equip it')
         controller:Close()
-        print('EQUIPMENT_PASSED')
+        Services.InventoryViewService:SetPinned(true, 'Stats')
+        Services.CombatService:SelectMagic('voice of the emperor')
+    elseif frame == 325 then
+        assert(not left.Vitals.Root.Visible)
+        CheckHudWidget(left.Weapon.Root, 12, 53, 36, 42)
+        CheckHudWidget(left.Magic.Root, 52, 53, 36, 42)
+        assert(left.Magic.Spell and left.Magic.Spell.Type == Numidium.Morrowind.Enum.SpellType.Power)
+        assert(left.Magic.Slot.Status.Current == 1 and left.Magic.Slot.Icon.Source ~= '')
+
+        Services.InventoryViewService:SetPinned(false, 'Stats')
+        Services.CombatService:SelectMagic('fire bite')
+    elseif frame == 342 then
+        assert(left.Magic.Spell and left.Magic.Slot.Status.Maximum == 100)
+        assert(left.Magic.Slot.Status.Current >= 0 and left.Magic.Slot.Status.Current <= 100)
+        assert(string.find(left.Magic.Slot.Icon.Source, '/b_', 1, true), left.Magic.Slot.Icon.Source)
+        Services.CombatService:SelectMagic(nil)
+
+        assert(Services.InventoryService:Request('Use', FindStack('iron dagger'), 1, nil, 'CarriedRight'))
+    elseif frame == 367 then
+        local item = assert(actor.Equipment:GetItem('CarriedRight'))
+        assert(left.Weapon.Item == item and left.Weapon.Slot.Status.Maximum == item.Record.Health)
+        assert(left.Weapon.Slot.Status.Current == item.Condition, 'Dagger condition changed')
+        assert(left.Selection.Root.Text == item.Name, 'Unexpected weapon label ' .. left.Selection.Root.Text)
+        assert(left.Magic.Slot.Icon.Source == '' and left.Magic.Slot.Status.Current == 0)
+
+        left.Enemy:OnOutcome(actor, 'Miss', 75)
+        left.Enemy:Update(0)
+        assert(left.Enemy.Root.Visible and left.Enemy.Bar.Current == 75)
+        left.Enemy:OnOutcome(actor, 'HealthChanged', 40)
+        left.Enemy:Update(left.Enemy.Duration + 1)
+        assert(not left.Enemy.Root.Visible and left.Enemy.Bar.Current == 40)
+        assert(Services.InventoryService:Request('Unequip', item, 1, nil, 'CarriedRight'))
+    elseif frame == 378 or frame == 400 then
+        assert(not left.Weapon.Item and left.Weapon.Slot.Status.Current == 0)
+        local tool = FindStack(if frame == 378 then 'pick_apprentice_01' else 'probe_apprentice_01')
+        assert(Services.InventoryService:Request('Use', tool, 1, nil, 'CarriedRight'))
+    elseif frame == 389 or frame == 411 then
+        local tool = FindStack(if frame == 389 then 'pick_apprentice_01' else 'probe_apprentice_01')
+        local status = left.Weapon.Slot.Status
+        assert(actor.Equipment:GetItem('CarriedRight') == tool, 'Did not equip ' .. tool.Name)
+        assert(left.Weapon.Item == tool, 'Stale weapon slot for ' .. tool.Name)
+        assert(status.Maximum == tool.Record.Uses and status.Current == tool.Condition,
+            tool.Name .. ' shows ' .. status.Current .. '/' .. status.Maximum .. ' expected '
+                .. tool.Condition .. '/' .. tostring(tool.Record.Uses))
+
+        if frame == 389 then
+            assert(Services.InventoryService:Request('Unequip', tool, 1, nil, 'CarriedRight'))
+        else
+            print('EQUIPMENT_PASSED')
+        end
     end
 end)

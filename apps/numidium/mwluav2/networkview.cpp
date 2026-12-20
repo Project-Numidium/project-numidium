@@ -975,13 +975,6 @@ namespace LuaV2
         };
         updatePlayerAppearance(world, flags);
         updateMenuAccess(flags);
-        const auto sneak = flags.find("SneakUndetected");
-        const bool visible = sneak != flags.end() && sneak->second == Value(true);
-        if (mSneakVisible != visible)
-        {
-            env.getWindowManager()->setSneakVisibility(visible);
-            mSneakVisible = visible;
-        }
         if (mSession.isSinglePlayer() && world.getTimeManager()->isPaused())
         {
             endAttack(true);

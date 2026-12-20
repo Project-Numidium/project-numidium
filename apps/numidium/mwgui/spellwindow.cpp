@@ -71,8 +71,6 @@ namespace MWGui
     void SpellWindow::onPinToggled()
     {
         Settings::windows().mSpellsPin.set(mPinned);
-
-        MWBase::Environment::get().getWindowManager()->setSpellVisibility(!mPinned);
     }
 
     void SpellWindow::onTitleDoubleClicked()
@@ -223,8 +221,7 @@ namespace MWGui
         MWWorld::Ptr player = MWMechanics::getPlayer();
         MWWorld::InventoryStore& store = player.getClass().getInventoryStore(player);
         store.setSelectedEnchantItem(store.end());
-        MWBase::Environment::get().getWindowManager()->setSelectedSpell(
-            spellId, int(MWMechanics::getSpellSuccessChance(spellId, player)));
+        MWBase::Environment::get().getWindowManager()->setSelectedSpell(spellId);
 
         updateSpells();
     }

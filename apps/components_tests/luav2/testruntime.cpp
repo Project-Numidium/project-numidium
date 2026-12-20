@@ -614,7 +614,7 @@ namespace
             { ScriptKind::Client, "tooltips.v2.lua", readSource(tests / "tooltips.v2.lua"), "test" },
         };
         const std::string services = "local Numidium = require('tooltip_services')\n";
-        for (const std::string path : { "item_properties.lua", "ownership.lua", "ui/spell_effect.lua",
+        for (const std::string path : { "magic_rules.lua", "item_properties.lua", "ownership.lua", "ui/spell_effect.lua",
                  "cell_names.lua", "ui/tooltips/debug.lua", "ui/tooltips/description.lua", "ui/inventory/feedback.lua",
                  "ui/tooltips/item.lua", "ui/tooltips/magic.lua", "ui/tooltips/view.lua", "ui/tooltips/world.lua",
                  "ui/components/image.lua", "ui/components/stat_bar.lua", "ui/components/label.lua" })

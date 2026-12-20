@@ -179,7 +179,6 @@ namespace MWMechanics
         float mTimerUpdateHeadTrack = 0;
         float mTimerUpdateEquippedLight = 0;
         float mTimerUpdateHello = 0;
-        float mSneakTimer = 0; // Times update of sneak icon
         float mSneakSkillTimer = 0; // Times sneak skill progress from "avoid notice"
 
         void updateVisibility(const MWWorld::Ptr& ptr, CharacterController& ctrl) const;

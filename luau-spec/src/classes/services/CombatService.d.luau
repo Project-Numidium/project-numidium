@@ -18,6 +18,8 @@ export type CombatService = {
     ForgetSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
     --- CLIENT selected cast source. Pass nil to clear, or an item instead of a spell.
     SelectMagic: ((self: CombatService, spell: string?, item: Item?) -> ())?,
+    --- CLIENT. Fires when the selected source changes or is cleared.
+    SelectedMagicChanged: Signal<>?,
     --- Returns the selected source ID and whether it refers to an inventory item.
     GetSelectedMagic: ((self: CombatService) -> (string?, boolean?))?,
     --- SERVER only. An optional target steers aim. Collision determines what is actually hit.

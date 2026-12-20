@@ -166,7 +166,7 @@ namespace LuaV2
                     return false;
                 if (action == "Recharge")
                 {
-                    const auto maximum = maxCharge(first);
+                    const int maximum = request.mAmount > 0 ? request.mAmount : maxCharge(first);
                     if (stack.mCharge < 0 || stack.mCharge >= maximum)
                         return false;
                     stack.mCharge = std::min(float(maximum), stack.mCharge + soul->second);

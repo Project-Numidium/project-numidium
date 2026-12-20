@@ -1,4 +1,4 @@
--- Shared by the SERVER cast check and the CLIENT spell list.
+-- Shared by SERVER casting and crafting, CLIENT spell lists, tooltips and the HUD.
 local Rules = {}
 
 local function Setting(records, id, fallback)
@@ -50,7 +50,7 @@ local function Evaluate(records, spell, stats)
                 magnitude = (math.max(1, effect.Min or 0) + math.max(1, effect.Max or 0)) / 2
             end
 
-            total += scale * (0.1 * magnitude * duration + area)
+            total += math.max(0, scale * (0.1 * magnitude * duration + area))
         end
     end
 
@@ -66,6 +66,32 @@ function Rules.EnchantmentCost(records, enchantment)
     return total
 end
 
+-- Cast once, when strikes, when used and constant effect, in TES3 record order.
+local chargeMultipliers = {
+    [0] = 'iMagicItemChargeOnce',
+    'iMagicItemChargeStrike',
+    'iMagicItemChargeUse',
+    'iMagicItemChargeConst',
+}
+
+function Rules.MaximumCharge(records, enchantment)
+    if not bit32.btest(enchantment.Flags, 1) then
+        return enchantment.Charge
+    end
+
+    local cost = Rules.EnchantmentCost(records, enchantment)
+    return math.round(cost) * Setting(records, chargeMultipliers[enchantment.Type], 1)
+end
+
+function Rules.ItemCharge(records, enchantment, charge)
+    local maximum = Rules.MaximumCharge(records, enchantment)
+    return if charge < 0 then maximum else charge, maximum
+end
+
+function Rules.PowerAvailable(used, date)
+    return not used or date.DaysPassed * 24 + date.Hour >= used + 24
+end
+
 function Rules.Spell(records, spell, stats, sound, starting)
     local total, school = Evaluate(records, spell, stats)
     local cost = if bit32.btest(spell.Flags, 1) then math.round(total) else spell.Cost
@@ -74,7 +100,8 @@ function Rules.Spell(records, spell, stats, sound, starting)
 
     if not starting then
         local fatigue = stats.Fatigue
-        local ratio = (fatigue.Current or 0) / math.max(1, fatigue.Maximum or 1)
+        local maximum = fatigue.Maximum or 0
+        local ratio = if maximum < 1 then 1 else math.max(0, (fatigue.Current or 0) / maximum)
 
         chance *= Setting(records, 'fFatigueBase', 1.25) - Setting(records, 'fFatigueMult', 0.5) * (1 - ratio)
     end
@@ -84,6 +111,21 @@ function Rules.Spell(records, spell, stats, sound, starting)
     end
 
     return cost, math.clamp(chance, 0, 100), school
+end
+
+function Rules.CastChance(records, actor, spell)
+    local stats = actor.Morrowind.Stats
+    local cost, chance, school = Rules.Spell(records, spell, stats, actor:GetAttribute('Sound'))
+    local freeCast = actor:GetAttribute('GodMode') == true
+    local silenced = (actor:GetAttribute('Silence') or 0) > 0
+
+    if freeCast then
+        chance = 100
+    elseif silenced or cost > (stats.Magicka.Current or 0) then
+        chance = 0
+    end
+
+    return cost, chance, school
 end
 
 function Rules.Charge(cost, skill)
