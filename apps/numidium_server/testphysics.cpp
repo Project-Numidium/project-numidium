@@ -14,6 +14,10 @@
 #include <components/network/worldprotocol.hpp>
 #include <components/physics/characterworld.hpp>
 #include <components/resource/collisionshape.hpp>
+#include <components/resource/collisionshapemanager.hpp>
+
+#include <osg/Geometry>
+#include <osg/MatrixTransform>
 #include <components/sqlite3/db.hpp>
 
 #include <algorithm>
@@ -40,6 +44,49 @@ namespace
     {
         if (!condition)
             throw std::runtime_error(message);
+    }
+
+    void verifySceneCollision()
+    {
+        const VFS::Path::NormalizedView name("meshes/scene.osg");
+        osg::ref_ptr<osg::Group> root = new osg::Group;
+        require(!Resource::loadSceneCollision(*root, name), "Empty scene produced a body");
+        osg::ref_ptr<osg::Geometry> triangle = new osg::Geometry;
+        osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array;
+        vertices->push_back({ -2, -2, 0 });
+        vertices->push_back({ 2, -2, 0 });
+        vertices->push_back({ 0, 2, 0 });
+        triangle->setVertexArray(vertices);
+        triangle->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
+        root->addChild(triangle);
+        osg::ref_ptr<osg::MatrixTransform> authored = new osg::MatrixTransform;
+        authored->setName("Collision");
+        authored->setNodeMask(0);
+        authored->setMatrix(osg::Matrixd::translate(0, 0, 5));
+        root->addChild(authored);
+
+        const auto check = [&](float z) {
+            const auto shape = Resource::loadSceneCollision(*root, name);
+            if (!shape || !shape->mRoot)
+                throw std::runtime_error("No scene collision geometry at expected Z " + std::to_string(z));
+            if (shape->mCollisionBox.mCenter.z() != z)
+                throw std::runtime_error("Scene collision center expected Z " + std::to_string(z)
+                    + ", got " + std::to_string(shape->mCollisionBox.mCenter.z()));
+            const auto& mesh = *std::get<std::shared_ptr<const Physics::TriangleMesh>>(*shape->mRoot);
+            require(mesh.mTriangles.size() == 1 && mesh.mVertices.size() == 3 && mesh.mVertices[0].z() == z,
+                "Scene collision triangle selection changed");
+            Physics::Scene scene({ { 1, shape, {} } });
+            auto hit = scene.rayCast({ 0, 0, 10 }, { 0, 0, -10 });
+            require(hit && std::abs(hit->mPosition.mZ - z) < 0.001f, "Incorrect transformed scene collision");
+        };
+        check(0);
+        root->removeChild(triangle);
+        authored->addChild(triangle);
+        // The legacy visitor traverses hidden collision geometry, but OSG's
+        // computeLocalToWorld skips masked transforms on the selected path.
+        check(0);
+        authored->setNodeMask(~0u);
+        check(5);
     }
 
     void verifyCollisionGeometry()
@@ -1105,6 +1152,7 @@ void verifyPhysics()
     verifyCharacterSupport();
     verifySceneQueries();
     verifyCollisionGeometry();
+    verifySceneCollision();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();

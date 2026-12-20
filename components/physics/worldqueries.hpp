@@ -7,6 +7,15 @@
 
 namespace Physics
 {
+    struct BodyContact
+    {
+        std::uint32_t mOther;
+        Point mOnSelf;
+        Point mOnOther;
+        Point mNormal; // From the tested body toward the other body.
+        bool mMeshSurface;
+    };
+
     // The development entry points select one provider for all physical world casts.
     struct WorldQueries
     {
@@ -16,7 +25,9 @@ namespace Physics
         virtual void remove(BodyHandle handle) = 0;
         virtual void setEnabled(BodyHandle handle, bool enabled) = 0;
         virtual void setTransform(BodyHandle handle, const Transform& transform) = 0;
-        virtual std::optional<Hit> cast(const Query& query, const Box* box = nullptr) const = 0;
+        virtual std::optional<Hit> cast(const Query& query, const Box* box = nullptr,
+            Layer mask = Layer::All) const = 0;
+        virtual std::vector<BodyContact> bodyContacts(BodyHandle body, const BodyFilter& filter) const = 0;
         virtual std::uint32_t placement(BodyHandle handle) const = 0;
         virtual std::vector<Contact> contacts(Point center, const QueryShape& shape,
             const BodyFilter& filter) const = 0;

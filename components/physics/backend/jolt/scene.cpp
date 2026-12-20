@@ -377,6 +377,45 @@ namespace Physics::Jolt
         return collector.HadHit();
     }
 
+    std::vector<BodyContact> Scene::bodyContacts(BodyHandle handle, const BodyFilter& filter) const
+    {
+        const auto& system = mImpl->mSystem;
+        JPH::TransformedShape shape;
+        {
+            // Never nest a body read lock inside the broadphase query.
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), mImpl->get(handle).mId);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost contact query body");
+            shape = lock.GetBody().GetTransformedShape();
+        }
+
+        const auto base = shape.mShapePositionCOM;
+        const Query probe{ point(base), point(base), 0, 0, true, false, &filter };
+        const QueryFilter others{ Layer::All, handle };
+        const Impl::Filter accept(*mImpl, probe, others, true);
+        JPH::CollideShapeSettings settings;
+        settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+        JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+        system.GetNarrowPhaseQuery().CollideShape(shape.mShape, shape.GetShapeScale(),
+            shape.GetCenterOfMassTransform(), settings, base, collector, {}, {}, accept);
+        std::vector<BodyContact> results;
+        for (const auto& contact : collector.mHits)
+        {
+            if (contact.mPenetrationDepth < 0)
+                continue;
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), contact.mBodyID2);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost body during contact query");
+            const auto index = static_cast<std::uint32_t>(lock.GetBody().GetUserData());
+            JPH::SubShapeID remainder;
+            const auto* leaf = shape.mShape->GetLeafShape(contact.mSubShapeID1, remainder);
+            results.push_back({ mImpl->mBodies.at(index).mPlacement, point(base + contact.mContactPointOn1),
+                point(base + contact.mContactPointOn2), point(contact.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisZ())),
+                leaf && leaf->GetSubType() == JPH::EShapeSubType::Mesh });
+        }
+        return results;
+    }
+
     std::vector<Contact> Scene::contacts(Point center, const QueryShape& shape, const BodyFilter& filter) const
     {
         const auto base = position(center);

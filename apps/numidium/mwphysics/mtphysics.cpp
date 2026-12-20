@@ -1,5 +1,7 @@
 #include "mtphysics.hpp"
 
+#include <components/physics/worldqueries.hpp>
+
 #include <cassert>
 #include <functional>
 #include <mutex>
@@ -396,11 +398,13 @@ namespace MWPhysics
         std::mutex mHasJobMutex;
     };
 
-    PhysicsTaskScheduler::PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld)
+    PhysicsTaskScheduler::PhysicsTaskScheduler(
+        float physicsDt, btCollisionWorld* collisionWorld, const Physics::WorldQueries* queries)
         : mDefaultPhysicsDt(physicsDt)
         , mPhysicsDt(physicsDt)
         , mTimeAccum(0.f)
         , mCollisionWorld(collisionWorld)
+        , mQueries(queries)
         , mLockingPolicy(detectLockingPolicy())
         , mNumThreads(getNumThreads(mLockingPolicy))
         , mNumJobs(0)
@@ -753,6 +757,16 @@ namespace MWPhysics
 
     bool PhysicsTaskScheduler::hasLineOfSight(const Actor* actor1, const Actor* actor2)
     {
+        if (mQueries)
+        {
+            const auto eyes = [](const Actor& actor) {
+                auto p = actor.getCollisionObjectPosition();
+                p.z() += actor.getHalfExtents().z() * 0.9f;
+                return Physics::Point{ p.x(), p.y(), p.z() };
+            };
+            constexpr auto mask = Physics::Layer::World | Physics::Layer::Door | Physics::Layer::Terrain;
+            return !mQueries->cast({ eyes(*actor1), eyes(*actor2) }, nullptr, mask);
+        }
         btVector3 pos1 = Misc::Convert::toBullet(
             actor1->getCollisionObjectPosition() + osg::Vec3f(0, 0, actor1->getHalfExtents().z() * 0.9f)); // eye level
         btVector3 pos2 = Misc::Convert::toBullet(

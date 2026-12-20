@@ -1,3 +1,5 @@
+#include <apps/numidium/mwphysics/clientqueries.hpp>
+#include <apps/numidium/mwphysics/occupancy.hpp>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/network/content.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
@@ -8,10 +10,124 @@
 #include <iostream>
 #include <stdexcept>
 
+namespace
+{
+    void verifyClientQueries()
+    {
+        using namespace MWPhysics;
+        using namespace Physics;
+        Occupancy proxy{ {}, { 2, 1.9, 4 } };
+        if (proxy.intersects({ 3, 0, 0 }, 1) || !proxy.intersects({ 2.99, 0, 0 }, 1))
+            throw std::runtime_error("Incorrect initial actor occupancy boundary");
+        proxy.update({ 10, 0, 0 }, {}, { 2, 1.9, 4 });
+        if (!proxy.intersects({ 13.01, 0, 0 }, 1) || proxy.intersects({ 13.021, 0, 0 }, 1)
+            || !proxy.intersects({ 12, 1.9, 4 }, 0.01) || proxy.intersects({ 13, 2.9, 0 }, 1))
+            throw std::runtime_error("Actor occupancy lost proxy padding or corner distance");
+        proxy.update({ 10, 0, 0 }, osg::Quat(0.5, osg::Vec3d(0, 0, 1)), { 2, 1.9, 4 });
+        if (!proxy.intersects({ 13.686, 0, 0 }, 1) || proxy.intersects({ 13.687, 0, 0 }, 1))
+            throw std::runtime_error("Incorrect rotated actor occupancy");
+
+        ClientQueries<int> client(WorldQueries::create("client-fixture"));
+        int player = 1, actor = 2, wall = 3, door = 4, camera = 5, visual = 6, projectile = 7;
+        Resource::CollisionShape shape;
+        shape.mRoot = Box{ { 1, 8, 8 } };
+        const int objects = CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile;
+        const int actors = CollisionType_World | CollisionType_HeightMap | CollisionType_Actor | CollisionType_Projectile;
+        const auto first = client.add(wall, CollisionType_World, objects, shape, { { 24, 0, 0 } });
+        client.add(door, CollisionType_Door, objects, shape, { { 16, 0, 0 } });
+        client.add(camera, CollisionType_CameraOnly, objects, shape, { { 12, 0, 0 } });
+        client.add(visual, CollisionType_VisualOnly, objects, shape, { { 10, 0, 0 } });
+        client.sync(player, CollisionType_Actor, actors, { { 4, 0, 0 } }, { 1, 1, 4 }, true);
+        client.sync(actor, CollisionType_Actor, actors, { { 8, 0, 0 } }, { 1, 1, 4 });
+        client.sync(projectile, CollisionType_Projectile, CollisionType_AnyPhysical, { { 2, 0, 0 } }, { 0.5f, 0, 0 });
+        const Query ray{ {}, { 30, 0, 0 } };
+        const int* owner = nullptr;
+        const auto check = [&](int mask, int group, const int* expected, const ClientQueries<int>::Filter& accept = {}) {
+            auto hit = client.cast(ray, mask, group, accept, owner);
+            if (hit.has_value() != bool(expected) || owner != expected || (hit && (hit->mBody || hit->mBodyId)))
+                throw std::runtime_error("Client placement, mask or identity mismatch");
+        };
+        const auto ignoreSelf = [&](const int* candidate, int) { return candidate != &player; };
+        check(CollisionType_Default, 0xff, &player);
+        check(CollisionType_Default, 0xff, &actor, ignoreSelf);
+        check(CollisionType_Default & ~CollisionType_Actor, 0xff, &door);
+        check(CollisionType_Default, 0xff, &door, [](const int*, int group) { return group != CollisionType_Actor; });
+        check(CollisionType_CameraOnly | CollisionType_World, 0xff, &camera);
+        check(CollisionType_CameraOnly | CollisionType_VisualOnly, 0xff, &visual);
+        check(CollisionType_Projectile, CollisionType_Actor, &projectile);
+        check(CollisionType_World, CollisionType_World, nullptr);
+        client.sync(actor, CollisionType_Actor, CollisionType_World, { { 8, 0, 0 } }, { 1, 1, 4 });
+        check(CollisionType_Actor, CollisionType_Actor, nullptr, ignoreSelf);
+        check(CollisionType_Actor, 0xff, &actor, ignoreSelf);
+        client.sync(actor, CollisionType_Actor, actors, { { 9, 10, 0 } }, { 2, 2, 4 });
+        check(CollisionType_Default, 0xff, &door, ignoreSelf);
+        client.move(door, { { 32, 0, 0 } });
+        wall = 8;
+        check(CollisionType_Default, 0xff, &wall, ignoreSelf);
+        client.replace(wall, shape, { { 18, 0, 0 } }, 2);
+        const auto hit = client.cast({ {}, { 30, 0, 0 }, 1 }, CollisionType_World, 0xff, {}, owner);
+        if (owner != &wall || !hit || std::abs(hit->mFraction * 30 - 15) > 0.1f)
+            throw std::runtime_error("Scaled client placement did not move");
+        client.remove(wall);
+        check(CollisionType_World, 0xff, nullptr);
+        if (client.add(wall, CollisionType_World, objects, shape, { { 18, 0, 0 } }) == first)
+            throw std::runtime_error("Recycled a client placement ID");
+
+        // With the actor at +X the convex callback uses the actor's -X face.
+        // A mesh door instead reports its own +X face. Door rotation depends on the sign.
+        const auto checkDoor = [&](bool mesh, bool expected) {
+            int count = 0;
+            client.contacts(door, CollisionType_Actor, CollisionType_Door,
+                [&](const int& other, Point point, Point normal) {
+                    if (&other != &actor || std::abs(point.mX - (mesh ? 41.f : 40.5f)) > 0.1f
+                        || (mesh ? normal.mX < 0.99f : normal.mX > -0.99f))
+                        throw std::runtime_error("Incorrect door contact orientation");
+                    ++count;
+                });
+            if ((count != 0) != expected)
+                throw std::runtime_error("Incorrect door blocker");
+        };
+        client.move(door, { { 40, 0, 0 } });
+        client.sync(actor, CollisionType_Actor, actors | CollisionType_Door, { { 42.5f, 0, 0 } }, { 2, 2, 4 }, true);
+        checkDoor(false, true);
+        auto face = std::make_shared<TriangleMesh>();
+        face->mVertices = { { 1, -4, -5 }, { 1, 4, -5 }, { 1, -4, 5 }, { 1, 4, 5 } };
+        face->mTriangles = { { 0, 1, 2 }, { 2, 1, 3 } };
+        Resource::CollisionShape detail;
+        detail.mChildren.push_back({ face });
+        client.replace(door, detail, { { 40, 0, 0 } }, 1);
+        checkDoor(true, true);
+        client.sync(actor, CollisionType_Actor, CollisionType_World, { { 42.5f, 0, 0 } }, { 2, 2, 4 }, true);
+        checkDoor(true, false);
+        client.remove(actor);
+        checkDoor(true, false);
+        if (client.world().cast({ {}, { 15, 0, 0 } }, nullptr, Layer::World | Layer::Terrain | Layer::Door)
+            || !client.world().cast(ray, nullptr, Layer::World))
+            throw std::runtime_error("Line of sight included an actor or excluded a blocker");
+
+        const auto water = [&](float start, float end, float radius, float expected) {
+            const auto result = client.cast({ { 0, 0, start }, { 2, 0, end }, radius }, CollisionType_Water,
+                CollisionType_Actor, {}, owner, 0.f);
+            if (owner || (expected < 0 ? result.has_value()
+                                       : !result || std::abs(result->mFraction - expected) > 1e-6f))
+                throw std::runtime_error("Incorrect client water crossing");
+        };
+        water(10, -15, 0, 0.4f);
+        water(-10, 15, 0, 0.4f);
+        water(0, 15, 0, -1);
+        water(10, -15, 2, 0.32f);
+        water(-10, 15, 2, -1);
+        water(-1, -15, 2, 0);
+        water(2, 15, 2, -1);
+        water(1, 1, 2, -1);
+    }
+}
+
 void verifyJoltRuntime()
 {
     using namespace Physics;
     Jolt::enableWorldQueries();
+    verifyClientQueries();
     const Occupant actor{ { 20, 0, 0 }, { 4, 20 } };
     const Query rayToActor{ { 0, 0, 10 }, { 40, 0, 10 } };
     for (float radius : { 0.f, 2.f })

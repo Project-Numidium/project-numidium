@@ -4,9 +4,16 @@
 #include "collisionshape.hpp"
 #include "resourcemanager.hpp"
 
+namespace osg
+{
+    class Node;
+}
+
 namespace Resource
 {
     class NifFileManager;
+
+    std::shared_ptr<const CollisionShape> loadSceneCollision(osg::Node& node, VFS::Path::NormalizedView name);
 
     // Content-local cache. The geometry and its animation bindings outlive the parsed NIF.
     class CollisionShapeManager final : public ResourceManager<std::shared_ptr<const CollisionShape>>

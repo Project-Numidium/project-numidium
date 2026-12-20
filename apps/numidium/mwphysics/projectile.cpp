@@ -15,6 +15,7 @@ namespace MWPhysics
     Projectile::Projectile(const MWWorld::Ptr& caster, const osg::Vec3f& position, float radius,
         PhysicsTaskScheduler* scheduler, PhysicsSystem* physicssystem)
         : PtrHolder(MWWorld::Ptr(), position)
+        , mRadius(radius)
         , mHitWater(false)
         , mActive(true)
         , mHitTarget(nullptr)
@@ -54,7 +55,15 @@ namespace MWPhysics
         std::scoped_lock lock(mMutex);
         auto& trans = mCollisionObject->getWorldTransform();
         trans.setOrigin(Misc::Convert::toBullet(mPosition));
+        mQueryPosition = { static_cast<float>(mPosition.x()), static_cast<float>(mPosition.y()),
+            static_cast<float>(mPosition.z()) };
         mCollisionObject->setWorldTransform(trans);
+    }
+
+    Physics::Point Projectile::queryPosition() const
+    {
+        std::scoped_lock lock(mMutex);
+        return mQueryPosition;
     }
 
     void Projectile::hit(const btCollisionObject* target, btVector3 pos, btVector3 normal)

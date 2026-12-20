@@ -111,6 +111,8 @@ namespace MWPhysics
                 mRotation = baseNode->getAttitude();
         }
 
+        // Registration precedes the first position update. The initial proxy is unscaled at the origin.
+        mOccupancy.mHalf = mOriginalHalfExtents;
         addCollisionMask(getCollisionMask());
         updateCollisionObjectPositionUnsafe();
     }
@@ -181,6 +183,15 @@ namespace MWPhysics
     {
         std::scoped_lock lock(mPositionMutex);
         updateCollisionObjectPositionUnsafe();
+        const auto& p = mQueryPose.mPosition;
+        const auto half = osg::componentMultiply(osg::Vec3d(mOriginalHalfExtents), osg::Vec3d(mScale));
+        mOccupancy.update({ p.mX, p.mY, p.mZ }, mRotation, half);
+    }
+
+    bool Actor::occupies(const osg::Vec3f& point, float radius) const
+    {
+        std::scoped_lock lock(mPositionMutex);
+        return mOccupancy.intersects(point, radius);
     }
 
     void Actor::updateCollisionObjectPositionUnsafe()
@@ -191,7 +202,18 @@ namespace MWPhysics
         auto& trans = mCollisionObject->getWorldTransform();
         trans.setOrigin(Misc::Convert::toBullet(newPosition));
         trans.setRotation(Misc::Convert::toBullet(mRotation));
+        // Publish the same simulation pose as the broadphase, never the interpolated render pose.
+        mQueryPose = { { newPosition.x(), newPosition.y(), newPosition.z() },
+            { static_cast<float>(mRotation.x()), static_cast<float>(mRotation.y()),
+                static_cast<float>(mRotation.z()), static_cast<float>(mRotation.w()) } };
+        mQueryHalfExtents = { mHalfExtents.x(), mHalfExtents.y(), mHalfExtents.z() };
         mCollisionObject->setWorldTransform(trans);
+    }
+
+    std::pair<Physics::Transform, Physics::Point> Actor::queryState() const
+    {
+        std::scoped_lock lock(mPositionMutex);
+        return { mQueryPose, mQueryHalfExtents };
     }
 
     osg::Vec3f Actor::getCollisionObjectPosition() const

@@ -314,3 +314,9 @@ Resume with the unresolved stair and seam probes and radius-8 initial contacts. 
 See [the server dependency audit, commands and test results](physics-server-isolation.md) and [the contact sensitivity results](physics-contact-decision.md). Both Jolt server executables now link zero Bullet objects. The isolated server configuration also excludes the SDK at configure and compile time. Private New Game and resume, both loopback sessions, the frozen control and the focused Linux executable passed. Desktop physics still links Bullet, and strict parity remains blocked. Keep the default unchanged.
 
 Resume with local placement identities and actor coverage for filtered graphical queries. Keep client terrain separate from server terrain and preserve both comparison suites. Do not substitute unfiltered casts or introduce a fallback.
+
+## Phase 7e - graphical placement identities and actor filtering
+
+See [the client query audit, fixtures, commands and remaining work](physics-client-queries.md). The graphical provider now resolves placement owners, applies both collision masks, and handles filtered rays, spheres, contacts, bounds and line of sight. The isolated server tests also exercise the graphical query adapter. Strict movement, targeting, upstream and terrain comparisons still fail in the recorded cases. The desktop still links Bullet. Neither the default nor the solver changed.
+
+Resume with worker-safe actor sweep fixtures and synchronized per-step placement views before changing movement dispatch. Preserve projectile notifications, support identities and the two existing terrain behaviors.

@@ -4,7 +4,10 @@
 #include <memory>
 #include <mutex>
 
+#include "occupancy.hpp"
 #include "ptrholder.hpp"
+
+#include <components/physics/types.hpp>
 
 #include <components/detournavigator/collisionshapetype.hpp>
 
@@ -65,6 +68,9 @@ namespace MWPhysics
         void setSimulationPosition(const osg::Vec3f& position);
 
         void updateCollisionObjectPosition();
+        int getCollisionMask() const;
+        bool occupies(const osg::Vec3f& point, float radius) const;
+        std::pair<Physics::Transform, Physics::Point> queryState() const;
 
         /**
          * Returns the half extents of the collision body (scaled according to collision scale)
@@ -153,7 +159,6 @@ namespace MWPhysics
         /// Removes then re-adds the collision object to the dynamics world
         void updateCollisionMask();
         void addCollisionMask(int collisionMask);
-        int getCollisionMask() const;
 
         /// Returns the mesh translation, scaled and rotated as necessary
         osg::Vec3f getScaledMeshTranslation() const;
@@ -178,6 +183,9 @@ namespace MWPhysics
         osg::Vec3f mPositionOffset;
         bool mSkipSimulation = true;
         mutable std::mutex mPositionMutex;
+        Physics::Transform mQueryPose;
+        Physics::Point mQueryHalfExtents;
+        Occupancy mOccupancy;
 
         unsigned int mStuckFrames;
         osg::Vec3f mLastStuckPosition;

@@ -1,4 +1,5 @@
 #include "physicssystem.hpp"
+#include "clientqueries.hpp"
 
 #include "../mwrender/bulletdebugdraw.hpp"
 
@@ -107,7 +108,8 @@ namespace MWPhysics
         , mDebugDrawer(std::make_unique<MWRender::DebugDrawer>(debugRoot))
         , mGetNodeTransformRelativeToBase(std::move(getNodeTransformRelativeToBase))
     {
-        mQueries = Physics::WorldQueries::create("client");
+        if (auto provider = Physics::WorldQueries::create("client"))
+            mQueries = std::make_unique<ClientQueries<PtrHolder>>(std::move(provider));
         mResourceSystem->addResourceManager(mShapeManager.get());
 
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
@@ -133,7 +135,8 @@ namespace MWPhysics
             }
         }
 
-        mTaskScheduler = std::make_unique<PhysicsTaskScheduler>(mPhysicsDt, mCollisionWorld.get());
+        mTaskScheduler = std::make_unique<PhysicsTaskScheduler>(
+            mPhysicsDt, mCollisionWorld.get(), mQueries ? &mQueries->world() : nullptr);
     }
 
     PhysicsSystem::~PhysicsSystem()
@@ -195,6 +198,49 @@ namespace MWPhysics
         return true;
     }
 
+    namespace
+    {
+        Physics::Point clientPoint(const osg::Vec3f& p)
+        {
+            return { p.x(), p.y(), p.z() };
+        }
+
+        RayCastingResult clientResult(const std::optional<Physics::Hit>& hit, const PtrHolder* owner)
+        {
+            RayCastingResult result;
+            if (hit)
+            {
+                result.mHit = true;
+                result.mHitPos.set(hit->mPosition.mX, hit->mPosition.mY, hit->mPosition.mZ);
+                result.mHitNormal.set(hit->mNormal.mX, hit->mNormal.mY, hit->mNormal.mZ);
+                if (owner)
+                    result.mHitObject = owner->getPtr();
+            }
+            return result;
+        }
+    }
+
+    void PhysicsSystem::syncQueryBodies(int mask) const
+    {
+        // Snapshot each worker-owned pose before entering the query provider. The provider's
+        // filter only reads registrations and never acquires a simulation lock.
+        if (mask & CollisionType_Actor)
+        {
+            for (const auto& [ref, actor] : mActors)
+            {
+                const auto [pose, half] = actor->queryState();
+                mQueries->sync(*actor, CollisionType_Actor, actor->getCollisionMask(), pose, half,
+                    actor->getCollisionShapeType() == DetourNavigator::CollisionShapeType::Cylinder);
+            }
+        }
+        if (mask & CollisionType_Projectile)
+        {
+            for (const auto& [id, projectile] : mProjectiles)
+                mQueries->sync(*projectile, CollisionType_Projectile, CollisionType_AnyPhysical,
+                    { projectile->queryPosition() }, { projectile->radius(), 0, 0 });
+        }
+    }
+
     RayCastingResult PhysicsSystem::castRay(const osg::Vec3f& from, const osg::Vec3f& to,
         const std::vector<MWWorld::ConstPtr>& ignore, const std::vector<MWWorld::Ptr>& targets, int mask,
         int group) const
@@ -204,6 +250,33 @@ namespace MWPhysics
             RayCastingResult result;
             result.mHit = false;
             return result;
+        }
+        if (mQueries)
+        {
+            syncQueryBodies(mask);
+            std::vector<const PtrHolder*> ignored;
+            std::vector<const PtrHolder*> selected;
+            for (const auto& ptr : ignore)
+            {
+                if (ptr.isEmpty())
+                    continue;
+                if (const auto* actor = getActor(ptr))
+                    ignored.push_back(actor);
+                else if (const auto* object = getObject(ptr))
+                    ignored.push_back(object);
+            }
+            for (const auto& target : targets)
+                if (const auto* actor = getActor(target))
+                    selected.push_back(actor);
+            const auto accept = [&](const PtrHolder* owner, int type) {
+                return std::ranges::find(ignored, owner) == ignored.end()
+                    && (type != CollisionType_Actor || selected.empty()
+                        || std::ranges::find(selected, owner) != selected.end());
+            };
+            const PtrHolder* owner = nullptr;
+            const auto hit = mQueries->cast({ clientPoint(from), clientPoint(to) }, mask, group, accept, owner,
+                mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
+            return clientResult(hit, owner);
         }
         btVector3 btFrom = Misc::Convert::toBullet(from);
         btVector3 btTo = Misc::Convert::toBullet(to);
@@ -258,6 +331,18 @@ namespace MWPhysics
     std::optional<Physics::Hit> PhysicsSystem::castFiltered(
         const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const
     {
+        if (mQueries)
+        {
+            syncQueryBodies(mask);
+            const auto accept = [&](const PtrHolder* owner, int) {
+                return !filter || filter(owner ? owner->getPtr() : MWWorld::Ptr{});
+            };
+            const PtrHolder* owner = nullptr;
+            auto hit = mQueries->cast(query, mask, 0xff, accept, owner);
+            if (hit && !query.mOverlap)
+                object = owner ? owner->getPtr() : MWWorld::Ptr{};
+            return hit;
+        }
         const auto ptr = [](const btCollisionObject& body) {
             const auto* holder = static_cast<const PtrHolder*>(body.getUserPointer());
             return holder ? holder->getPtr() : MWWorld::Ptr{};
@@ -278,9 +363,10 @@ namespace MWPhysics
         const int mask = CollisionType_World | CollisionType_Door | CollisionType_HeightMap;
         if (mQueries)
         {
-            auto hit = mQueries->cast(query);
-            if (hit)
-                hit->mBody = {};
+            const PtrHolder* owner = nullptr;
+            auto hit = mQueries->cast(query, mask, 0xff, {}, owner);
+            if (hit && !query.mOverlap)
+                hit->mBodyId = std::numeric_limits<std::uint32_t>::max();
             return hit;
         }
         return Physics::cast(*mTaskScheduler, query, mask);
@@ -289,6 +375,14 @@ namespace MWPhysics
     RayCastingResult PhysicsSystem::castSphere(
         const osg::Vec3f& from, const osg::Vec3f& to, float radius, int mask, int group) const
     {
+        if (mQueries)
+        {
+            syncQueryBodies(mask);
+            const PtrHolder* owner = nullptr;
+            const auto hit = mQueries->cast({ clientPoint(from), clientPoint(to), radius }, mask, group, {}, owner,
+                mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
+            return clientResult(hit, owner);
+        }
         btCollisionWorld::ClosestConvexResultCallback callback(
             Misc::Convert::toBullet(from), Misc::Convert::toBullet(to));
         callback.m_collisionFilterGroup = group;
@@ -368,6 +462,11 @@ namespace MWPhysics
         const Object* physobject = getObject(object);
         if (!physobject)
             return osg::BoundingBox();
+        if (mQueries)
+        {
+            const auto [low, high] = mQueries->bounds(*physobject);
+            return osg::BoundingBox(low.mX, low.mY, low.mZ, high.mX, high.mY, high.mZ);
+        }
         btVector3 min, max;
         mTaskScheduler->getAabb(physobject->getCollisionObject(), min, max);
         return osg::BoundingBox(Misc::Convert::toOsg(min), Misc::Convert::toOsg(max));
@@ -385,14 +484,22 @@ namespace MWPhysics
     std::vector<ContactPoint> PhysicsSystem::getCollisionsPoints(
         const MWWorld::ConstPtr& ptr, int collisionGroup, int collisionMask) const
     {
-        btCollisionObject* me = nullptr;
-
         auto found = mObjects.find(ptr.mRef);
-        if (found != mObjects.end())
-            me = found->second->getCollisionObject();
-        else
+        if (found == mObjects.end())
             return {};
 
+        if (mQueries)
+        {
+            syncQueryBodies(collisionMask);
+            std::vector<ContactPoint> result;
+            mQueries->contacts(*found->second, collisionMask, collisionGroup,
+                [&](const PtrHolder& other, Physics::Point point, Physics::Point normal) {
+                    result.push_back({ other.getPtr(), { point.mX, point.mY, point.mZ },
+                        { normal.mX, normal.mY, normal.mZ } });
+                });
+            return result;
+        }
+        auto* me = found->second->getCollisionObject();
         ContactTestResultCallback resultCallback(me);
         resultCallback.m_collisionFilterGroup = collisionGroup;
         resultCallback.m_collisionFilterMask = collisionMask;
@@ -426,7 +533,7 @@ namespace MWPhysics
             const auto count = static_cast<std::uint32_t>(verts);
             Resource::Heightfield field{ count, count, static_cast<float>(size) / (verts - 1),
                 std::vector<float>(heights, heights + static_cast<std::ptrdiff_t>(verts) * verts), true };
-            mQueryTerrain[{ x, y }] = mQueries->addClientTerrain(field,
+            mQueryTerrain[{ x, y }] = mQueries->world().addClientTerrain(field,
                 { { static_cast<float>(x) * size, static_cast<float>(y) * size, 0 } });
         }
         mHeightFields[std::make_pair(x, y)] = std::make_unique<HeightField>(
@@ -438,7 +545,7 @@ namespace MWPhysics
         if (auto found = mQueryTerrain.find({ x, y }); found != mQueryTerrain.end())
         {
             for (const auto handle : found->second)
-                mQueries->remove(handle);
+                mQueries->world().remove(handle);
             mQueryTerrain.erase(found);
         }
         HeightFieldMap::iterator heightfield = mHeightFields.find(std::make_pair(x, y));
@@ -483,12 +590,11 @@ namespace MWPhysics
         }
 
         auto obj = std::make_shared<Object>(ptr, shapeInstance, rotation, collisionType, mTaskScheduler.get());
-        mObjects.emplace(ptr.mRef, obj);
-        if (mQueries && (collisionType == CollisionType_World || collisionType == CollisionType_Door))
-        {
-            mQueryObjects[obj.get()].second = collisionType == CollisionType_Door;
-            updateQueryObject(*obj, true);
-        }
+        if (!mObjects.emplace(ptr.mRef, obj).second)
+            return;
+        if (mQueries)
+            mQueries->add(*obj, collisionType, CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile,
+                obj->queryGeometry(), obj->queryTransform(), ptr.getCellRef().getScale());
 
         if (obj->isAnimated())
             mAnimatedObjects.emplace(obj.get(), false);
@@ -496,38 +602,26 @@ namespace MWPhysics
 
     void PhysicsSystem::updateQueryObject(Object& object, bool rebuild)
     {
-        const auto it = mQueryObjects.find(&object);
-        if (it == mQueryObjects.end())
-            return;
-        auto& [handle, door] = it->second;
-        if (!rebuild)
-        {
-            mQueries->setTransform(handle, object.queryTransform());
-            return;
-        }
-        if (handle)
-            mQueries->remove(handle);
-        // Graphical placements have no authoritative ID. Preserve the local sentinel.
-        handle = mQueries->add(std::numeric_limits<std::uint32_t>::max(), object.queryGeometry(),
-            object.queryTransform(), object.getPtr().getCellRef().getScale(),
-            door ? Physics::Layer::Door : Physics::Layer::World);
+        if (rebuild)
+            mQueries->replace(object, object.queryGeometry(), object.queryTransform(), object.getPtr().getCellRef().getScale());
+        else
+            mQueries->move(object, object.queryTransform());
     }
 
     void PhysicsSystem::remove(const MWWorld::Ptr& ptr)
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
-            if (auto it = mQueryObjects.find(foundObject->second.get()); it != mQueryObjects.end())
-            {
-                mQueries->remove(it->second.first);
-                mQueryObjects.erase(it);
-            }
+            if (mQueries)
+                mQueries->remove(*foundObject->second);
             mAnimatedObjects.erase(foundObject->second.get());
 
             mObjects.erase(foundObject);
         }
         else if (auto foundActor = mActors.find(ptr.mRef); foundActor != mActors.end())
         {
+            if (mQueries)
+                mQueries->remove(*foundActor->second);
             mActors.erase(foundActor);
         }
     }
@@ -536,7 +630,11 @@ namespace MWPhysics
     {
         ProjectileMap::iterator foundProjectile = mProjectiles.find(projectileId);
         if (foundProjectile != mProjectiles.end())
+        {
+            if (mQueries)
+                mQueries->remove(*foundProjectile->second);
             mProjectiles.erase(foundProjectile);
+        }
     }
 
     void PhysicsSystem::updatePtr(const MWWorld::Ptr& old, const MWWorld::Ptr& updated)
@@ -941,6 +1039,14 @@ namespace MWPhysics
     bool PhysicsSystem::isAreaOccupiedByOtherActor(
         const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, const float radius) const
     {
+        if (mQueries)
+        {
+            for (const auto& [ref, other] : mActors)
+                if (ref != actor && (other->getCollisionMask() & CollisionType_AnyPhysical)
+                    && other->occupies(position, radius))
+                    return true;
+            return false;
+        }
         const btCollisionObject* ignoredObject = nullptr;
         if (const auto it = mActors.find(actor); it != mActors.end())
             ignoredObject = it->second->getCollisionObject();

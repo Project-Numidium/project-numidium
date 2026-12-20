@@ -17,6 +17,11 @@
 #include "physicssystem.hpp"
 #include "ptrholder.hpp"
 
+namespace Physics
+{
+    struct WorldQueries;
+}
+
 namespace Misc
 {
     class Barrier;
@@ -34,7 +39,7 @@ namespace MWPhysics
     class PhysicsTaskScheduler
     {
     public:
-        PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld);
+        PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld, const Physics::WorldQueries* queries);
         ~PhysicsTaskScheduler();
 
         /// @brief move actors taking into account desired movements and collisions
@@ -93,6 +98,7 @@ namespace MWPhysics
         float mPhysicsDt;
         float mTimeAccum;
         btCollisionWorld* mCollisionWorld;
+        const Physics::WorldQueries* mQueries;
         std::vector<LOSRequest> mLOSCache;
         std::set<std::weak_ptr<PtrHolder>, std::owner_less<std::weak_ptr<PtrHolder>>> mUpdateAabb;
 

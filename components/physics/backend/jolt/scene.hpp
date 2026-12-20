@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_BACKEND_JOLT_SCENE_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_BACKEND_JOLT_SCENE_HPP
 
-#include <components/resource/collisionshape.hpp>
+#include <components/physics/worldqueries.hpp>
 
 namespace Physics::Jolt
 {
@@ -25,6 +25,7 @@ namespace Physics::Jolt
         void setEnabled(BodyHandle handle, bool enabled);
         std::optional<Hit> cast(const Query& query, const QueryFilter& filter = {}, const Box* box = nullptr) const;
         std::vector<Contact> contacts(Point center, const QueryShape& shape, const BodyFilter& filter) const;
+        std::vector<BodyContact> bodyContacts(BodyHandle handle, const BodyFilter& filter) const;
         bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const;
         Bounds bounds(BodyHandle handle) const;
         std::vector<std::uint32_t> candidates(Point from, Point to) const;

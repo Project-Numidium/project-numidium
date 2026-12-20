@@ -25,11 +25,6 @@
 #include "object.hpp"
 #include "raycasting.hpp"
 
-namespace Physics
-{
-    struct WorldQueries;
-}
-
 namespace Resource
 {
     class BulletShapeManager;
@@ -52,6 +47,8 @@ namespace ESMTerrain
 
 namespace MWPhysics
 {
+    template <class Owner>
+    class ClientQueries;
     class HeightField;
     class Actor;
     class PhysicsTaskScheduler;
@@ -308,6 +305,7 @@ namespace MWPhysics
         std::unique_ptr<btDefaultCollisionConfiguration> mCollisionConfiguration;
         std::unique_ptr<btCollisionDispatcher> mDispatcher;
         std::unique_ptr<btCollisionWorld> mCollisionWorld;
+        std::unique_ptr<ClientQueries<PtrHolder>> mQueries;
         std::unique_ptr<PhysicsTaskScheduler> mTaskScheduler;
 
         std::unique_ptr<Resource::BulletShapeManager> mShapeManager;
@@ -315,8 +313,7 @@ namespace MWPhysics
 
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
         ObjectMap mObjects;
-        std::unique_ptr<Physics::WorldQueries> mQueries;
-        std::map<const Object*, std::pair<Physics::BodyHandle, bool>> mQueryObjects;
+        void syncQueryBodies(int mask) const;
         std::map<std::pair<int, int>, std::array<Physics::BodyHandle, 2>> mQueryTerrain;
         void updateQueryObject(Object& object, bool rebuild);
 

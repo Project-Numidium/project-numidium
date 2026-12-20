@@ -3,17 +3,7 @@
 
 #include <cstring>
 
-#include <osg/Drawable>
-#include <osg/NodeVisitor>
-#include <osg/Transform>
-#include <osg/TriangleFunctor>
-
-#include <BulletCollision/CollisionShapes/btTriangleMesh.h>
-
-#include <components/misc/convert.hpp>
-#include <components/misc/osguservalues.hpp>
 #include <components/misc/pathhelpers.hpp>
-#include <components/sceneutil/visitor.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/pathutil.hpp>
 
@@ -27,75 +17,6 @@
 
 namespace Resource
 {
-
-    struct GetTriangleFunctor
-    {
-        GetTriangleFunctor()
-            : mTriMesh(nullptr)
-        {
-        }
-
-        void setTriMesh(btTriangleMesh* triMesh) { mTriMesh = triMesh; }
-
-        void setMatrix(const osg::Matrixf& matrix) { mMatrix = matrix; }
-
-        void inline operator()(const osg::Vec3& v1, const osg::Vec3& v2, const osg::Vec3& v3,
-            bool /*temp*/ = false) // Note: unused temp argument left here for OSG versions less than 3.5.6
-        {
-            if (mTriMesh)
-                mTriMesh->addTriangle(Misc::Convert::toBullet(mMatrix.preMult(v1)),
-                    Misc::Convert::toBullet(mMatrix.preMult(v2)), Misc::Convert::toBullet(mMatrix.preMult(v3)));
-        }
-
-        btTriangleMesh* mTriMesh;
-        osg::Matrixf mMatrix;
-    };
-
-    /// Creates a BulletShape out of a Node hierarchy.
-    class NodeToShapeVisitor : public osg::NodeVisitor
-    {
-    public:
-        NodeToShapeVisitor()
-            : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
-            , mTriangleMesh(nullptr)
-        {
-        }
-
-        void apply(osg::Drawable& drawable) override
-        {
-            if (!mTriangleMesh)
-                mTriangleMesh.reset(new btTriangleMesh);
-
-            osg::Matrixf worldMat = osg::computeLocalToWorld(getNodePath());
-            osg::TriangleFunctor<GetTriangleFunctor> functor;
-            functor.setTriMesh(mTriangleMesh.get());
-            functor.setMatrix(worldMat);
-            drawable.accept(functor);
-        }
-
-        std::shared_ptr<BulletShape> getShape()
-        {
-            if (!mTriangleMesh || mTriangleMesh->getNumTriangles() == 0)
-                return std::shared_ptr<BulletShape>();
-
-            auto shape = std::make_shared<BulletShape>();
-
-            auto triangleMeshShape = std::make_unique<TriangleMeshShape>(mTriangleMesh.release(), true);
-            btVector3 aabbMin = triangleMeshShape->getLocalAabbMin();
-            btVector3 aabbMax = triangleMeshShape->getLocalAabbMax();
-            shape->mCollisionBox.mExtents[0] = static_cast<float>(aabbMax[0] - aabbMin[0]) / 2.0f;
-            shape->mCollisionBox.mExtents[1] = static_cast<float>(aabbMax[1] - aabbMin[1]) / 2.0f;
-            shape->mCollisionBox.mExtents[2] = static_cast<float>(aabbMax[2] - aabbMin[2]) / 2.0f;
-            shape->mCollisionBox.mCenter = osg::Vec3f(static_cast<float>(aabbMax[0] + aabbMin[0]) / 2.0f,
-                static_cast<float>(aabbMax[1] + aabbMin[1]) / 2.0f, static_cast<float>(aabbMax[2] + aabbMin[2]) / 2.0f);
-            shape->mCollisionShape.reset(triangleMeshShape.release());
-
-            return shape;
-        }
-
-    private:
-        std::unique_ptr<btTriangleMesh> mTriangleMesh;
-    };
 
     BulletShapeManager::BulletShapeManager(
         const VFS::Manager* vfs, SceneManager* sceneMgr, NifFileManager* nifFileManager, double expiryDelay)
@@ -127,42 +48,11 @@ namespace Resource
         }
         else
         {
-            // TODO: support .bullet shape files
-
-            osg::ref_ptr<const osg::Node> constNode(mSceneManager->getTemplate(name));
-            // const-trickery required because there is no const version of NodeVisitor
-            osg::ref_ptr<osg::Node> node(const_cast<osg::Node*>(constNode.get()));
-
-            // Check first if there's a custom collision node
-            unsigned int visitAllNodesMask = 0xffffffff;
-            SceneUtil::FindByNameVisitor nameFinder("Collision");
-            nameFinder.setTraversalMask(visitAllNodesMask);
-            nameFinder.setNodeMaskOverride(visitAllNodesMask);
-            node->accept(nameFinder);
-            if (nameFinder.mFoundNode)
-            {
-                NodeToShapeVisitor visitor;
-                visitor.setTraversalMask(visitAllNodesMask);
-                visitor.setNodeMaskOverride(visitAllNodesMask);
-                nameFinder.mFoundNode->accept(visitor);
-                shape = visitor.getShape();
-            }
-
-            // Generate a collision shape from the mesh
+            osg::ref_ptr<const osg::Node> node(mSceneManager->getTemplate(name));
+            // OSG has no const visitor interface. The collision importer only reads the node.
+            shape = NifBullet::buildShape(loadSceneCollision(*const_cast<osg::Node*>(node.get()), name));
             if (!shape)
-            {
-                NodeToShapeVisitor visitor;
-                node->accept(visitor);
-                shape = visitor.getShape();
-                if (!shape)
-                    return std::shared_ptr<BulletShape>();
-            }
-
-            if (shape != nullptr)
-            {
-                shape->mFileName = name;
-                constNode->getUserValue(Misc::OsgUserValues::sFileHash, shape->mFileHash);
-            }
+                return {};
         }
 
         mCache->addEntryToObjectCache(name.value(), shape);

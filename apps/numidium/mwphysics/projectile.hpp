@@ -9,6 +9,8 @@
 
 #include "ptrholder.hpp"
 
+#include <components/physics/types.hpp>
+
 class btCollisionObject;
 class btCollisionShape;
 class btConvexShape;
@@ -29,6 +31,9 @@ namespace MWPhysics
         Projectile(const MWWorld::Ptr& caster, const osg::Vec3f& position, float radius,
             PhysicsTaskScheduler* scheduler, PhysicsSystem* physicssystem);
         ~Projectile() override;
+
+        Physics::Point queryPosition() const;
+        float radius() const { return mRadius; }
 
         btConvexShape* getConvexShape() const { return mConvexShape; }
 
@@ -58,6 +63,8 @@ namespace MWPhysics
         std::unique_ptr<btCollisionShape> mShape;
         btConvexShape* mConvexShape;
 
+        Physics::Point mQueryPosition;
+        const float mRadius;
         bool mHitWater;
         std::atomic<bool> mActive;
         MWWorld::Ptr mCaster;

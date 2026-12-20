@@ -131,10 +131,16 @@ namespace Physics::Jolt
                 return mScene.overlaps(handle, pose, actor);
             }
 
-            std::optional<Hit> cast(const Query& query, const Box* box) const override
+            std::vector<BodyContact> bodyContacts(BodyHandle body, const BodyFilter& filter) const override
             {
                 std::lock_guard lock(mMutex);
-                auto hit = mScene.cast(query, {}, box);
+                return mScene.bodyContacts(body, filter);
+            }
+
+            std::optional<Hit> cast(const Query& query, const Box* box, Layer mask) const override
+            {
+                std::lock_guard lock(mMutex);
+                auto hit = mScene.cast(query, { mask }, box);
                 if (!mReportedCast || (hit && !mReportedHit) || (query.mCylinder && hit && !mReportedCylinder))
                 {
                     Log(Debug::Info) << "Jolt " << mOwner << " world queries bodies=" << mBodies
