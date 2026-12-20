@@ -44,6 +44,7 @@ void verifyTerrainParity(const char* config);
 void verifyPhysicsInteractions();
 void verifyStreaming(Network::Content::Config config);
 void verifyCombatRules();
+void verifyGameplayContacts(const char* config);
 void verifyInventory(const Network::Content::Config& config);
 void verifyInterior(const Network::Content::Config& config);
 void verifyDialogue(const Network::Content::Config& config);
@@ -2419,6 +2420,11 @@ int main(int argc, char** argv)
 {
     try
     {
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gameplay-contacts")
+        {
+            verifyGameplayContacts(argc == 3 ? argv[2] : nullptr);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--chargen")
         {
             verifyIntroduction(argv[2], false);
