@@ -62,10 +62,8 @@ end
 
 function Startup.StartWorldUI()
     local ActivationSounds = require('scripts.numidium-v2.morrowind.activation_sounds')
-    local MapMarkers = require('scripts.numidium-v2.morrowind.map_markers')
 
     ActivationSounds.Mount()
-    MapMarkers.Mount()
 
     if Numidium.Services.AnimationService then
         local AnimationController = require('scripts.numidium-v2.morrowind.animation_controller')

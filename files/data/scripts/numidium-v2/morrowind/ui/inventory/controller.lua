@@ -365,6 +365,16 @@ function InventoryController:OnResolved(result)
 end
 
 function InventoryController:CancelOrClose()
+    for _, panel in self.Windows.Panels do
+        if panel.Editor and panel.Editor.Close() then
+            return
+        end
+
+        if panel.Confirmation and panel.Confirmation:Close() then
+            return
+        end
+    end
+
     if self.Selection or self.Quantity.Selection then
         self:CancelSelection()
     else
@@ -406,6 +416,11 @@ function InventoryController:OnGamepadButton(event)
     elseif event.ButtonName == 'x' and self.Selection then
         self:ApplySelection('Use')
     elseif event.ButtonName == 'leftshoulder' or event.ButtonName == 'rightshoulder' then
+        if not self.Container then
+            self.Windows:CyclePanel(if event.ButtonName == 'rightshoulder' then 1 else -1)
+            return
+        end
+
         local useContainer = self.Container and event.ButtonName == 'rightshoulder'
         local list = if useContainer then self.Windows.Container else self.Windows.Player
 
@@ -418,6 +433,16 @@ function InventoryController:OnGamepadButton(event)
 end
 
 function InventoryController:Hide()
+    for _, panel in self.Windows.Panels do
+        panel.Tooltip:Hide()
+
+        if panel.Editor then
+            panel.Editor.Close()
+        elseif panel.Confirmation then
+            panel.Confirmation:Close()
+        end
+    end
+
     self:CancelSelection()
     self.WasInteractive = false
     self.Windows.Root.Visible = false
@@ -463,7 +488,7 @@ function InventoryController:Update(dt)
     end
 
     local interactive = mode == 'Inventory' or self.Requested or self.Container ~= nil
-    local pinned = mode == 'None' and InventoryViewService:IsPinned()
+    local pinned = mode == 'None' and windows:HasPinnedPanel()
 
     if mode == 'Blocked' or not actor or not actor.Inventory or not actor.Equipment or not (interactive or pinned) then
         if windows.Root.Visible then
@@ -488,7 +513,7 @@ function InventoryController:Update(dt)
 
     windows.Root.Visible = true
     windows.Root.Enabled = interactive
-    windows:Update(actor, self.Container)
+    windows:Update(actor, self.Container, dt)
 
     if interactive and mode ~= 'Inventory' and not self.Capture then
         self.Capture = Services.UIService:CaptureInput(windows.Root, {Pause = true})

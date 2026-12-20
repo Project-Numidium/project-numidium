@@ -29,8 +29,12 @@ function Windows.new()
     self.Container = ItemList.new()
     self.Doll = PaperDoll.new()
 
+    self.Panels = {}
     self:CreatePlayerWindow()
     self:CreateContainerWindow()
+    self:AddPanel('Stats', require('scripts.numidium-v2.morrowind.ui.inventory.stats'), 406, 340)
+    self:AddPanel('Magic', require('scripts.numidium-v2.morrowind.ui.inventory.magic'), 290, 178)
+    self:AddPanel('Map', require('scripts.numidium-v2.morrowind.ui.inventory.map'), 212, 160)
 
     return self
 end
@@ -67,8 +71,100 @@ function Windows:RestoreLayout(hasContainer)
 
     RestoreBounds(self.PlayerWindow.Root, name, 340, 190)
 
+    for _, panel in self.Panels do
+        RestoreBounds(panel.Window.Root, panel.Name, panel.MinimumWidth, panel.MinimumHeight)
+    end
+
     if hasContainer then
         RestoreBounds(self.ContainerWindow.Root, 'Container', 255, 140)
+    end
+end
+
+local function EnableStacking(root)
+    -- An overlay gives the entire window its own draw order, including text and child panels.
+    root.Overlay = true
+    root.PointerDown:Connect(function() root:BringToFront() end)
+end
+
+function Windows:BindCaption(window, name)
+    EnableStacking(window.Root)
+    local caption = window.Root:FindFirstDescendantByName('Caption')
+
+    caption.PointerDown:Connect(function(event)
+        if event.ButtonName == 'Left' and event.Clicks == 2 then
+            window.CancelDrag()
+            InventoryViewService:ToggleMaximized(name or self.LayoutName)
+            self.Width = nil
+        end
+    end)
+
+    window.PinnedChanged:Connect(function(pinned)
+        InventoryViewService:SetPinned(pinned, name)
+    end)
+end
+
+function Windows:AddPanel(name, component, width, height)
+    local window = UI.Morrowind.TitledWindow.new('', {
+        Pinnable = true,
+        Pinned = InventoryViewService:IsPinned(name),
+        MinimumWidth = width,
+        MinimumHeight = height,
+        OnBoundsChanged = function(...) SaveBounds(name, ...) end,
+    })
+
+    window.Root.Name = name
+    window.Root.Parent = self.Root
+    self:BindCaption(window, name)
+
+    local panel = component.new(window)
+    panel.Window = window
+    panel.Name = name
+    panel.MinimumWidth = width
+    panel.MinimumHeight = height
+    table.insert(self.Panels, panel)
+end
+
+function Windows:HasPinnedPanel()
+    if InventoryViewService:IsPinned() then
+        return true
+    end
+
+    for _, panel in self.Panels do
+        if InventoryViewService:IsPinned(panel.Name) then
+            return true
+        end
+    end
+
+    return false
+end
+
+function Windows:CyclePanel(direction)
+    local targets = {}
+
+    if self.PlayerWindow.Root.Visible then
+        table.insert(targets, self.PlayerWindow.Root)
+    end
+
+    for _, panel in self.Panels do
+        if panel.Window.Root.Visible then
+            table.insert(targets, panel.Window.Root)
+        end
+    end
+
+    if #targets == 0 then
+        return
+    end
+
+    self.ActivePanel = ((self.ActivePanel or 1) - 1 + direction) % #targets + 1
+    local root = targets[self.ActivePanel]
+
+    root:BringToFront()
+
+    if root == self.PlayerWindow.Root then
+        self.Player:FocusFirst()
+    else
+        root.Selectable = true
+        root:Focus()
     end
 end
 
@@ -86,9 +182,7 @@ function Windows:CreatePlayerWindow()
     root.Name = 'Inventory'
     root.Parent = self.Root
 
-    window.PinnedChanged:Connect(function(pinned)
-        InventoryViewService:SetPinned(pinned)
-    end)
+    self:BindCaption(window)
 
     local body = Layout.Grid(root:FindFirstDescendantByName('InnerContent'),
         {GridTrack.Pixels(152), GridTrack.Fraction(1)}, {GridTrack.Fraction(1)}, UI.Insets.new(6, 6, 6, 6))
@@ -210,6 +304,7 @@ function Windows:CreateContainerWindow()
     local root = window.Root
 
     self.ContainerWindow = window
+    EnableStacking(root)
     root.Name = 'Container'
     root.Visible = false
     root.Parent = self.Root
@@ -229,12 +324,40 @@ function Windows:CreateContainerWindow()
     self.Close = Controls.CreateButton(buttons, Translate('Close'))
 end
 
-function Windows:Update(actor, container)
+function Windows:Update(actor, container, dt)
     local inventory = actor.Inventory
     local gear = actor.Equipment
 
     self:RestoreLayout(container ~= nil)
-    self.PlayerWindow.SetPinned(InventoryViewService:IsPinned())
+    local interactive = self.Root.Enabled
+    local pinned = InventoryViewService:IsPinned()
+
+    self.PlayerWindow.SetPinned(pinned)
+    self.PlayerWindow.Root.Visible = container ~= nil or (InventoryViewService:IsVisible('Inventory') and (interactive or pinned))
+
+    for _, panel in self.Panels do
+        local isPinned = InventoryViewService:IsPinned(panel.Name)
+        local visible = not container and InventoryViewService:IsVisible(panel.Name) and (interactive or isPinned)
+
+        if panel.Window.Root.Visible and not visible then
+            panel.Tooltip:Hide()
+        end
+
+        panel.Window.SetPinned(isPinned)
+        panel.Window.Root.Visible = visible
+
+        if visible then
+            panel:Update(actor, dt)
+        end
+    end
+
+    self.ContainerWindow.Root.Visible = container ~= nil
+
+    if not self.PlayerWindow.Root.Visible then
+        self.Doll:Release()
+        return
+    end
+
     self:UpdatePortraitWidth()
     self.Player:Update(inventory)
     self.Doll:Update(gear)
@@ -271,8 +394,6 @@ function Windows:Update(actor, container)
     if self.Armor.Text ~= caption then
         self.Armor.Text = caption
     end
-
-    self.ContainerWindow.Root.Visible = container ~= nil
 
     if container then
         self.Container:Update(container)

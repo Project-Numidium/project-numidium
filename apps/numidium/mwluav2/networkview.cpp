@@ -9,6 +9,8 @@
 #include "../mwbase/world.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwinput/actions.hpp"
+#include "../mwgui/windowmanagerimp.hpp"
+#include "../mwrender/maprenderer.hpp"
 #include "../mwmechanics/movement.hpp"
 #include "../mwphysics/raycasting.hpp"
 #include "../mwrender/animation.hpp"
@@ -207,6 +209,10 @@ namespace LuaV2
 
     void NetworkView::beginGameplay(Client& client)
     {
+        const auto& identity = *mSession.assignment();
+        auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
+        windows.mapRenderer().openAtlas(mSession.userData() / "maps" / identity.mWorld.toString()
+            / (identity.mCharacter.toString() + ".sqlite3"));
         client.ui().mMultiplayer = !mSession.isSinglePlayer();
         client.startWorldUi(mWorld, mSession.assignment()->mCharacter.toString(),
             [this](const ObjectState& object) { return resolve(object); }, mPresentation);
@@ -865,7 +871,7 @@ namespace LuaV2
         mWorld->mPredictedAttack = mWorld->mCombatRequests.back();
     }
 
-    void NetworkView::updateCombat(Client& client, bool enabled, std::span<const int> presses)
+    void NetworkView::updateCombat(Client& client, bool enabled)
     {
         const auto& actions = client.controls().actions();
         // A forced return to the relaxed stance must still work when actions are disabled.
@@ -883,18 +889,6 @@ namespace LuaV2
         if (!actions->mStance.empty())
             mStance = actions->mStance;
 
-        const auto& spells = mWorld->mSpells;
-        if (!spells.empty())
-        {
-            mSpellIndex %= spells.size();
-            for (int action : presses)
-            {
-                if (action == MWInput::A_CycleSpellRight)
-                    mSpellIndex = (mSpellIndex + 1) % spells.size();
-                if (action == MWInput::A_CycleSpellLeft)
-                    mSpellIndex = (mSpellIndex + spells.size() - 1) % spells.size();
-            }
-        }
         if (mStance == "Weapon")
         {
             if (!mUsingWeapon && (actions->mUse || actions->mUsePressed) && mWorld->mCombatRequests.size() < 8)
@@ -911,9 +905,10 @@ namespace LuaV2
         endAttack(true);
         if (!actions->mUse || mWorld->mCombatRequests.size() >= 8)
             return;
-        if (mStance == "Spell" && !spells.empty())
+        if (mStance == "Spell" && !mWorld->mSelectedMagic.empty())
             mWorld->mCombatRequests.push_back(
-                { ++mWorld->mNextCombatRequest, CombatAction::Cast, spells[mSpellIndex] });
+                { ++mWorld->mNextCombatRequest, mWorld->mSelectedItem ? CombatAction::Enchantment : CombatAction::Cast,
+                    mWorld->mSelectedMagic });
     }
 
     void NetworkView::activateFocus()
@@ -1023,7 +1018,7 @@ namespace LuaV2
             if (connection.travelPending())
                 return;
         }
-        if (state.mEnabled && (mAllowedMenus & MWGui::GW_Inventory)
+        if (state.mEnabled && mAllowedMenus != MWGui::GW_None
             && std::ranges::find(presses, MWInput::A_Inventory) != presses.end())
             client.ui().mInventoryRequested = true;
         state.mSneaking = mSneaking;
@@ -1048,8 +1043,8 @@ namespace LuaV2
         state.mFightingEnabled = !disabled("PlayerFightingDisabled");
         state.mStance = mStance;
         state.mInStance = mStance != "Nothing";
-        auto input = client.controls().sample(state, presses).value_or(Movement{});
-        updateCombat(client, state.mEnabled, presses);
+        auto input = client.controls().sample(state, presses, client.ui().mWorldInput.get()).value_or(Movement{});
+        updateCombat(client, state.mEnabled);
         if (const auto scripted = mSession.takeMovementRequest())
             mScripted = scripted;
         if (mScripted)

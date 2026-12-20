@@ -21,6 +21,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/lua/sharedvalues.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/luav2/signal.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "../../mwbase/environment.hpp"
@@ -657,6 +658,7 @@ namespace LuaV2
         mInventoryEnabled = false;
         mDialoguesEnabled = false;
         mInventoryRequested = false;
+        mWorldInput.reset();
         mWorldScope.reset();
         std::erase_if(mScreens, [](const auto& screen) {
             if (!screen->mContext.mApplication)

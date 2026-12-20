@@ -11,6 +11,7 @@ namespace LuaV2
     constexpr char sTargeting[] = R"luau(@targeting_source@)luau";
     constexpr char sRespawn[] = R"luau(@respawn_source@)luau";
     constexpr char sCombat[] = R"luau(@combat_source@)luau";
+    constexpr char sMagicRules[] = R"luau(@magic_rules_source@)luau";
     constexpr char sMagic[] = R"luau(@magic_source@)luau";
     constexpr char sProgression[] = R"luau(@progression_source@)luau";
     constexpr char sTimeRules[] = R"luau(@TES3_TIME_SOURCE@)luau";

@@ -21,11 +21,12 @@ namespace LuaV2
         int enable(lua_State* lua);
         int getMode(lua_State* lua);
         int close(lua_State* lua);
+        int isVisible(lua_State* lua);
+        int toggleMaximized(lua_State* lua);
         int isPinned(lua_State* lua);
         int setPinned(lua_State* lua);
         int getWindowBounds(lua_State* lua);
         int setWindowBounds(lua_State* lua);
-        int addMapMarker(lua_State* lua);
         int resolveIcon(lua_State* lua);
         int getArmorRating(lua_State* lua);
     }
@@ -38,12 +39,13 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &ui);
         setFunction<getMode>(lua, "GetMode", 1);
         setFunction<close>(lua, "Close");
+        setFunction<isVisible>(lua, "IsVisible");
+        setFunction<toggleMaximized>(lua, "ToggleMaximized");
         setFunction<isPinned>(lua, "IsPinned");
         setFunction<setPinned>(lua, "SetPinned");
         setFunction<getWindowBounds>(lua, "GetWindowBounds");
         setFunction<setWindowBounds>(lua, "SetWindowBounds");
         setFunction<getArmorRating>(lua, "GetArmorRating");
-        setFunction<addMapMarker>(lua, "AddMapMarker");
         setFunction<resolveIcon>(lua, "ResolveIcon");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "InventoryViewService");
@@ -54,13 +56,6 @@ namespace LuaV2
         MWGui::WindowManager& windows()
         {
             return static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
-        }
-
-        int addMapMarker(lua_State* lua)
-        {
-            windows().addVisitedLocation(
-                std::string(checkString(lua, 2)), checkInteger<int>(lua, 3), checkInteger<int>(lua, 4));
-            return 0;
         }
 
         int enable(lua_State* lua)
@@ -75,9 +70,9 @@ namespace LuaV2
             auto& ui = *static_cast<UiRuntime*>(lua_touserdata(lua, lua_upvalueindex(1)));
             const auto& manager = windows();
             const bool requested = std::exchange(ui.mInventoryRequested, false);
-            if (!manager.isAllowed(MWGui::GW_Inventory))
+            if (!manager.isAllowed(MWGui::GW_ALL))
                 lua_pushliteral(lua, "Disabled");
-            else if (manager.getMode() == MWGui::GM_Inventory && manager.inventoryModeVisible())
+            else if (manager.getMode() == MWGui::GM_Inventory)
                 lua_pushliteral(lua, "Inventory");
             else if (manager.isNativeGuiMode())
                 lua_pushliteral(lua, "Blocked");
@@ -95,20 +90,53 @@ namespace LuaV2
             return 0;
         }
 
+        struct Panel
+        {
+            MWGui::GuiWindow flag;
+            Settings::SettingValue<bool>& pinned;
+        };
+
+        Panel panel(lua_State* lua, int index)
+        {
+            const auto name = lua_isnoneornil(lua, index) ? std::string_view("Inventory") : checkString(lua, index);
+            auto& settings = Settings::windows();
+            if (name == "Stats")
+                return { MWGui::GW_Stats, settings.mStatsPin };
+            if (name == "Magic")
+                return { MWGui::GW_Magic, settings.mSpellsPin };
+            if (name == "Map")
+                return { MWGui::GW_Map, settings.mMapPin };
+            if (name == "Inventory")
+                return { MWGui::GW_Inventory, settings.mInventoryPin };
+            throw std::invalid_argument("Unknown panel");
+        }
+
+        int isVisible(lua_State* lua)
+        {
+            lua_pushboolean(lua, windows().panelVisible(panel(lua, 2).flag));
+            return 1;
+        }
+
         int isPinned(lua_State* lua)
         {
-            lua_pushboolean(lua, Settings::windows().mInventoryPin.get());
+            lua_pushboolean(lua, panel(lua, 2).pinned.get());
             return 1;
         }
 
         int setPinned(lua_State* lua)
         {
-            Settings::windows().mInventoryPin.set(checkBoolean(lua, 2));
+            panel(lua, 3).pinned.set(checkBoolean(lua, 2));
             return 0;
         }
 
         MWGui::WindowSettingValues windowSettings(std::string_view name)
         {
+            if (name == "Stats")
+                return MWGui::makeStatsWindowSettingValues();
+            if (name == "Magic")
+                return MWGui::makeSpellsWindowSettingValues();
+            if (name == "Map")
+                return MWGui::makeMapWindowSettingValues();
             if (name == "Inventory")
                 return MWGui::makeInventoryWindowSettingValues();
             if (name == "InventoryContainer")
@@ -116,6 +144,13 @@ namespace LuaV2
             if (name == "Container")
                 return MWGui::makeContainerWindowSettingValues();
             throw std::invalid_argument("Unknown inventory window");
+        }
+
+        int toggleMaximized(lua_State* lua)
+        {
+            auto& flag = windowSettings(checkString(lua, 2)).mIsMaximized;
+            flag.set(!flag.get());
+            return 0;
         }
 
         int getWindowBounds(lua_State* lua)

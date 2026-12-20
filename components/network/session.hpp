@@ -61,6 +61,7 @@ namespace Network
             const std::vector<char>& jpeg, int limit);
         std::vector<char> screenshot(const PlayRequest& request);
         bool deleteSnapshot(const PlayRequest& request);
+        const std::filesystem::path& userData() const { return mUserData; }
         AccountId account() const { return loadOrCreateAccountId(mUserData); }
         bool isSinglePlayer() const { return mSinglePlayer; }
         void join(std::string_view address, std::uint16_t port, bool chooseCharacter = false, std::string invite = {});

@@ -116,6 +116,27 @@ namespace LuaV2
             {
                 copy("FactionRanks", "FactionRanks");
                 copy("Expelled", "Expelled");
+                copy("Reputation", "Reputation");
+                copy("SkillIncreases", "SkillIncreases");
+                copy("PowerUses", "PowerUses");
+                for (const auto& [key, fields] : actor->mMechanics)
+                {
+                    if (!key.starts_with("Effect"))
+                        continue;
+                    auto& effect = object.mViewerData[key];
+                    for (const auto* field : { "Id", "Stat", "Power", "Remaining", "Source" })
+                        if (const auto it = fields.find(field); it != fields.end())
+                            effect.emplace(field, it->second);
+                }
+                const auto selected = actor->mMechanics.find("MWClass");
+                if (selected != actor->mMechanics.end() && selected->second.contains("Custom"))
+                {
+                    auto& profile = object.mViewerData["MWClass"];
+                    for (const auto& [key, value] : selected->second)
+                        if (key == "Description" || key == "Specialization" || key == "Custom"
+                            || key.starts_with("Major") || key.starts_with("Minor") || key.starts_with("Attribute"))
+                            profile.emplace(key, value);
+                }
             }
             if (object.mStack && object.mRecord.starts_with("record:"))
                 copy("Stolen/" + Misc::StringUtils::lowerCase(object.mRecord.substr(7)), "Stolen");

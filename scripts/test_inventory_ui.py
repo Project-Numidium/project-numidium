@@ -38,8 +38,10 @@ def write_chargen_prompt(profile, scenario):
                 "steel crossbow", "iron throwing knife",
             )
         ),
+        "map": 'EnableInventoryMenu\nEnableMapMenu\nShowMap "Balmora"',
         "equipment": (
-            'EnableInventoryMenu\nPlayer->AddItem "iron_helmet" 1\nPlayer->AddItem "iron dagger" 1\n'
+            'EnableInventoryMenu\nEnableStatsMenu\nEnableMagicMenu\nEnableMapMenu\n'
+            'Player->AddItem "ring_keley" 1\nPlayer->AddItem "iron_helmet" 1\nPlayer->AddItem "iron dagger" 1\n'
             'Player->AddItem "expensive_shirt_01" 1\n'
             'Player->AddItem "bk_firmament" 1\nPlayer->AddItem "ingred_bread_01" 3'
         ),
@@ -83,7 +85,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
     death_session = scenario in ("private_death", "host_death")
-    private = scenario in ("pause", "private_review", "equipment", "weapons")
+    private = scenario in ("pause", "private_review", "equipment", "weapons", "map")
     network = death_session or private or chargen or scenario in (
         "network", "exterior", "singleplayer", "skipmenu", "multiplayer", "reader", "locations", "dialogue"
     )
@@ -107,11 +109,13 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
         (entry / "pause.v2.lua").write_text("", encoding="utf-8")
     elif private:
         startup = (fixture / "private.v2.lua").read_text(encoding="utf-8")
+        if scenario == "map":
+            startup = startup.replace("Balmora, Guild of Mages", "Esm3ExteriorCell:-2:-9")
         if scenario == "weapons":
             startup = startup.replace("frames == 490", "frames == 950")
             shutil.copyfile(fixture / "weapon_controls.v2.lua", entry / "controls.v2.lua")
         (entry / "startup.v2.lua").write_text(startup, encoding="utf-8")
-        if scenario in ("pause", "equipment", "weapons"):
+        if scenario in ("pause", "equipment", "weapons", "map"):
             shutil.copyfile(fixture / f"{scenario}.v2.lua", entry / "world_ui.v2.lua")
         else:
             review = (fixture / "review.v2.lua").read_text(encoding="utf-8")
@@ -286,7 +290,7 @@ end)
         print(game.stdout)
         raise SystemExit("Inventory UI test failed")
     print(marker if scenario != "skipmenu" else "SKIP_MENU_PASSED")
-    if chargen or scenario == "singleplayer":
+    if chargen or scenario in ("singleplayer", "map"):
         replay = subprocess.run(
             [binary, "--replace=config", "--config", profile], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace", timeout=90,
@@ -315,6 +319,7 @@ if __name__ == "__main__":
     parser.add_argument("--death", action="store_true", help="Test private death and hosted respawns")
     parser.add_argument("--pause", action="store_true", help="Test private pauses and uninterrupted hosting")
     parser.add_argument("--weapons", action="store_true", help="Check drawn weapon poses with the stock animations")
+    parser.add_argument("--map", action="store_true", help="Check map exploration, discovery and resume")
     parser.add_argument("--equipment", action="store_true", help="Check inventory layout and paper doll interaction")
     parser.add_argument("--reader", action="store_true", help="Test illustrated books and scrolls")
     args = parser.parse_args()
@@ -341,6 +346,8 @@ if __name__ == "__main__":
         scenarios = ("private_death", "host_death", "death")
     if args.weapons:
         scenarios = ("weapons",)
+    if args.map:
+        scenarios = ("map",)
     if args.equipment:
         scenarios = ("equipment",)
     if args.reader:

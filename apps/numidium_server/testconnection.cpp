@@ -2372,6 +2372,8 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 source.registerNamespace({ { Persistence::Domain::Game, "simulation" }, 1 });
                 writeInventories(source, world);
                 writeSimulation(source, world);
+                if (!actor->mMechanics.contains("StartingMagic"))
+                    throw std::runtime_error("Starting magic was not initialized after character generation");
                 const auto character = exportCharacter(source, world, *account);
 
                 auto targetDb = Sqlite3::makeDb(":memory:", "PRAGMA foreign_keys=ON;");

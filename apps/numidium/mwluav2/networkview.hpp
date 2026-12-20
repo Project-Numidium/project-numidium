@@ -100,10 +100,9 @@ namespace LuaV2
         bool mLocalGrounded = false;
         std::optional<Movement> mScripted;
         std::string mStance = "Nothing";
-        std::size_t mSpellIndex = 0;
         bool mUsingWeapon = false;
         void endAttack(bool cancel);
-        void updateCombat(Client& client, bool enabled, std::span<const int> presses);
+        void updateCombat(Client& client, bool enabled);
         bool mSneaking = false;
     };
 }

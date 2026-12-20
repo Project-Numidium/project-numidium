@@ -10335,7 +10335,18 @@
           }
         }
       ],
-      "methods": [],
+      "methods": [
+        {
+          "name": "BringToFront",
+          "source": {
+            "file": "src/classes/Frame.d.luau",
+            "line": 4
+          },
+          "description": "Raises an overlay and its children together for drawing and hit testing.",
+          "parameters": [],
+          "returns": []
+        }
+      ],
       "functions": [],
       "events": [],
       "source": {
@@ -12932,7 +12943,7 @@
           }
         },
         {
-          "name": "FactionId",
+          "name": "ActiveEffects",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 6
@@ -12941,13 +12952,55 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Primitive",
-              "name": "string"
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Id",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Stat",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Power",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Remaining",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Source",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    }
+                  }
+                ]
+              }
             }
           }
         },
         {
-          "name": "FactionRank",
+          "name": "PowerUses",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 7
@@ -12956,13 +13009,23 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Primitive",
-              "name": "number"
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
             }
           }
         },
         {
-          "name": "RaceId",
+          "name": "CustomClass",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 8
@@ -12971,13 +13034,13 @@
           "type": {
             "kind": "Optional",
             "value": {
-              "kind": "Primitive",
-              "name": "string"
+              "kind": "Reference",
+              "name": "MorrowindCustomClass"
             }
           }
         },
         {
-          "name": "ClassId",
+          "name": "BirthSignId",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 9
@@ -12992,10 +13055,126 @@
           }
         },
         {
-          "name": "BaseDisposition",
+          "name": "Reputation",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
             "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Bounty",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "SkillIncreases",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 13
+          },
+          "description": "Skill increases since the last level, by governing attribute. Owner and SERVER only.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "FactionId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "FactionRank",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "RaceId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 16
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "ClassId",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 17
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          }
+        },
+        {
+          "name": "BaseDisposition",
+          "source": {
+            "file": "src/classes/MorrowindActor.d.luau",
+            "line": 18
           },
           "readOnly": true,
           "type": {
@@ -13007,7 +13186,7 @@
           "name": "ServiceFlags",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
-            "line": 11
+            "line": 19
           },
           "readOnly": true,
           "type": {
@@ -13019,7 +13198,7 @@
           "name": "OffersTravel",
           "source": {
             "file": "src/classes/MorrowindActor.d.luau",
-            "line": 12
+            "line": 20
           },
           "readOnly": true,
           "type": {
@@ -19624,10 +19803,136 @@
           }
         },
         {
+          "name": "ForgetSpell",
+          "source": {
+            "file": "src/classes/services/CombatService.d.luau",
+            "line": 18
+          },
+          "description": "SERVER only. Removes a learned spell and returns whether the spellbook changed.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "CombatService"
+                  }
+                },
+                {
+                  "name": "actor",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "Actor"
+                  }
+                },
+                {
+                  "name": "spell",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "SpellRecord"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Primitive",
+                  "name": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "SelectMagic",
+          "source": {
+            "file": "src/classes/services/CombatService.d.luau",
+            "line": 20
+          },
+          "description": "CLIENT selected cast source. Pass nil to clear, or an item instead of a spell.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "CombatService"
+                  }
+                },
+                {
+                  "name": "spell",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                },
+                {
+                  "name": "item",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "Item"
+                    }
+                  }
+                }
+              ],
+              "returns": []
+            }
+          }
+        },
+        {
+          "name": "GetSelectedMagic",
+          "source": {
+            "file": "src/classes/services/CombatService.d.luau",
+            "line": 22
+          },
+          "description": "Returns the selected source ID and whether it refers to an inventory item.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Function",
+              "parameters": [
+                {
+                  "name": "self",
+                  "type": {
+                    "kind": "Reference",
+                    "name": "CombatService"
+                  }
+                }
+              ],
+              "returns": [
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Primitive",
+                    "name": "string"
+                  }
+                },
+                {
+                  "kind": "Optional",
+                  "value": {
+                    "kind": "Primitive",
+                    "name": "boolean"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "BeginAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 19
+            "line": 25
           },
           "description": "SERVER only. An optional target steers aim. Collision determines what is actually hit.\nA true result means the action began. It can still miss or be resisted.",
           "type": {
@@ -19673,7 +19978,7 @@
           "name": "ReleaseAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 20
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -19718,7 +20023,7 @@
           "name": "CancelAttack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 21
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -19753,7 +20058,7 @@
           "name": "Attack",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 22
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -19798,7 +20103,7 @@
           "name": "Cast",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 23
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -19850,7 +20155,7 @@
           "name": "UseEnchantment",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 24
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -19902,7 +20207,7 @@
           "name": "SetDifficulty",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 25
+            "line": 31
           },
           "type": {
             "kind": "Optional",
@@ -19932,7 +20237,7 @@
           "name": "UseSkill",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 26
+            "line": 32
           },
           "type": {
             "kind": "Optional",
@@ -19984,7 +20289,7 @@
           "name": "ServeJail",
           "source": {
             "file": "src/classes/services/CombatService.d.luau",
-            "line": 27
+            "line": 33
           },
           "type": {
             "kind": "Optional",
@@ -21874,12 +22179,62 @@
           "returns": []
         },
         {
-          "name": "IsPinned",
+          "name": "IsVisible",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
             "line": 6
           },
-          "parameters": [],
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "ToggleMaximized",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 7
+          },
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "IsPinned",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 8
+          },
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            }
+          ],
           "returns": [
             {
               "kind": "Primitive",
@@ -21891,7 +22246,7 @@
           "name": "SetPinned",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 7
+            "line": 9
           },
           "parameters": [
             {
@@ -21899,6 +22254,16 @@
               "type": {
                 "kind": "Primitive",
                 "name": "boolean"
+              }
+            },
+            {
+              "name": "window",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
               }
             }
           ],
@@ -21908,7 +22273,7 @@
           "name": "GetWindowBounds",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 9
+            "line": 11
           },
           "description": "Position and size as fractions of the viewport, in x, y, width, height order.",
           "parameters": [
@@ -21928,6 +22293,18 @@
                   {
                     "kind": "Literal",
                     "value": "Container"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Stats"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Magic"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Map"
                   }
                 ]
               }
@@ -21956,7 +22333,7 @@
           "name": "SetWindowBounds",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 10
+            "line": 12
           },
           "parameters": [
             {
@@ -21975,6 +22352,18 @@
                   {
                     "kind": "Literal",
                     "value": "Container"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Stats"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Magic"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Map"
                   }
                 ]
               }
@@ -22014,7 +22403,7 @@
           "name": "GetArmorRating",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 11
+            "line": 13
           },
           "parameters": [],
           "returns": [
@@ -22023,38 +22412,6 @@
               "name": "number"
             }
           ]
-        },
-        {
-          "name": "AddMapMarker",
-          "source": {
-            "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 13
-          },
-          "description": "Adds a location label to the world map without exploring the terrain.",
-          "parameters": [
-            {
-              "name": "name",
-              "type": {
-                "kind": "Primitive",
-                "name": "string"
-              }
-            },
-            {
-              "name": "gridX",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            },
-            {
-              "name": "gridY",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            }
-          ],
-          "returns": []
         },
         {
           "name": "ResolveIcon",
@@ -22732,6 +23089,585 @@
         "line": 2
       },
       "description": "SERVER only. Handlers run synchronously inside the original script."
+    },
+    {
+      "name": "MapService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "Configure",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 4
+          },
+          "description": "Initialize the world image once per session. The palette is a 256 by 1 texture.",
+          "parameters": [
+            {
+              "name": "palette",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "pixelsPerTile",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetState",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 5
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "CellName",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Exterior",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "GridX",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
+                    "name": "GridY",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
+                    "name": "Revision",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Left",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Right",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Top",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Bottom",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "TileSize",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "TileWorldSize",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "X",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Y",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "WorldX",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "WorldY",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Heading",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Fog",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "AllowZoom",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetTile",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 11
+          },
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ImageResource"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ImageResource"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetWorldImage",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 12
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ImageResource"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "ImageResource"
+              }
+            }
+          ]
+        },
+        {
+          "name": "ProjectLocal",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 14
+          },
+          "description": "Convert horizontal world coordinates into local tile coordinates, including interior rotation.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ]
+        },
+        {
+          "name": "RevealArea",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 16
+          },
+          "description": "Reveal a disc on loaded local tiles. The radius is in tiles.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "radius",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetFogOpacity",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 18
+          },
+          "description": "Zero is fully revealed. One is opaque or unavailable.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          ]
+        },
+        {
+          "name": "ExploreTile",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 20
+          },
+          "description": "Copy an exterior tile to the world overlay. Returns false while the tile is unavailable.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "AddLocation",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 21
+          },
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "gridX",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "gridY",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "SetLocalMarkers",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 23
+          },
+          "description": "Publish visible marker positions to other local views, including the minimap.",
+          "parameters": [
+            {
+              "name": "markers",
+              "type": {
+                "kind": "Array",
+                "element": {
+                  "kind": "Table",
+                  "fields": [
+                    {
+                      "name": "Name",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "string"
+                      }
+                    },
+                    {
+                      "name": "X",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    },
+                    {
+                      "name": "Y",
+                      "type": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetLocations",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 24
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "X",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Y",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetNotes",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 25
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "X",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Y",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SetNote",
+          "source": {
+            "file": "src/classes/services/MapService.d.luau",
+            "line": 27
+          },
+          "description": "An empty string deletes a local note.",
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "text",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/MapService.d.luau",
+        "line": 2
+      },
+      "description": "World CLIENT. Local coordinates are north-up tiles. World image coordinates are pixels."
     },
     {
       "name": "MenuService",
@@ -24328,7 +25264,7 @@
             "file": "src/classes/services/PlayerControlService.d.luau",
             "line": 7
           },
-          "description": "Runs after device input and before camera adjustment and simulation.",
+          "description": "Application and world CLIENT. Runs after device input and before simulation.",
           "type": {
             "kind": "Reference",
             "name": "Signal",
@@ -32860,10 +33796,24 @@
           }
         },
         {
-          "name": "InventoryViewService",
+          "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
             "line": 19
+          },
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "MapService"
+            }
+          }
+        },
+        {
+          "name": "InventoryViewService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -32877,7 +33827,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -32891,7 +33841,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 21
+            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -32905,7 +33855,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 22
+            "line": 23
           },
           "type": {
             "kind": "Optional",
@@ -32919,7 +33869,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 23
+            "line": 24
           },
           "type": {
             "kind": "Optional",
@@ -32933,7 +33883,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 24
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -32947,7 +33897,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Reference",
@@ -32958,7 +33908,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 27
+            "line": 28
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -32973,7 +33923,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 28
+            "line": 29
           },
           "type": {
             "kind": "Reference",
@@ -32984,7 +33934,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 29
+            "line": 30
           },
           "type": {
             "kind": "Reference",
@@ -32995,7 +33945,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 31
+            "line": 32
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -33010,7 +33960,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 32
+            "line": 33
           },
           "type": {
             "kind": "Reference",
@@ -33021,7 +33971,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 33
+            "line": 34
           },
           "type": {
             "kind": "Reference",
@@ -33032,7 +33982,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 34
+            "line": 35
           },
           "type": {
             "kind": "Optional",
@@ -33046,7 +33996,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 35
+            "line": 36
           },
           "type": {
             "kind": "Reference",
@@ -33057,7 +34007,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 36
+            "line": 37
           },
           "type": {
             "kind": "Reference",
@@ -33068,7 +34018,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 38
+            "line": 39
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -33083,7 +34033,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 39
+            "line": 40
           },
           "type": {
             "kind": "Optional",
@@ -33097,7 +34047,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 41
+            "line": 42
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -33112,7 +34062,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 43
+            "line": 44
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -33127,7 +34077,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 44
+            "line": 45
           },
           "type": {
             "kind": "Optional",
@@ -33141,7 +34091,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 46
           },
           "type": {
             "kind": "Reference",
@@ -33152,7 +34102,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 46
+            "line": 47
           },
           "type": {
             "kind": "Reference",
@@ -33163,7 +34113,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 47
+            "line": 48
           },
           "type": {
             "kind": "Optional",
@@ -33177,7 +34127,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 49
+            "line": 50
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

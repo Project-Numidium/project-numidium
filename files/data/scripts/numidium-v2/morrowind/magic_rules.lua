@@ -1,0 +1,147 @@
+-- Shared by the SERVER cast check and the CLIENT spell list.
+local Rules = {}
+
+local function Setting(records, id, fallback)
+    local record = records.GameSettings:Get(id)
+    return if record then record.Value else fallback
+end
+
+local function Value(group, key)
+    local stat = group[key]
+    return if stat then stat.Modified or stat.Base or 0 else 0
+end
+
+local function Evaluate(records, spell, stats)
+    local enchantment = not stats
+    local school = 'Mysticism'
+    local lowest = math.huge
+    local total = 0
+    local multiplier = Setting(records, 'fEffectCostMult', 1)
+
+    for _, effect in spell.Effects do
+        local data = records.MagicEffects:Get(effect.EffectId)
+
+        if data then
+            local id = data.SchoolId
+            local key = string.upper(string.sub(id, 1, 1)) .. string.lower(string.sub(id, 2))
+            local duration = effect.Duration or 0
+            local magnitude = ((effect.Min or 0) + (effect.Max or 0)) / 2
+            local scale = data.BaseCost * multiplier * (if effect.Range == 2 then 1.5 else 1)
+
+            if not bit32.btest(data.Flags, 0x1000) then
+                duration = math.max(1, duration)
+            end
+
+            local area = (effect.Area or 0) * 0.05
+            local difficulty = 2 * (if stats then Value(stats.Skills, key) else 0) - scale * (0.1 * magnitude * duration + area)
+
+            if difficulty < lowest then
+                lowest = difficulty
+                school = key
+            end
+
+            if bit32.btest(data.Flags, 4) then
+                duration = 1
+            end
+
+            if bit32.btest(data.Flags, 8) then
+                magnitude = 1
+            elseif not enchantment then
+                magnitude = (math.max(1, effect.Min or 0) + math.max(1, effect.Max or 0)) / 2
+            end
+
+            total += scale * (0.1 * magnitude * duration + area)
+        end
+    end
+
+    return total, school
+end
+
+function Rules.EnchantmentCost(records, enchantment)
+    if not bit32.btest(enchantment.Flags, 1) then
+        return enchantment.Cost
+    end
+
+    local total = Evaluate(records, enchantment)
+    return total
+end
+
+function Rules.Spell(records, spell, stats, sound, starting)
+    local total, school = Evaluate(records, spell, stats)
+    local cost = if bit32.btest(spell.Flags, 1) then math.round(total) else spell.Cost
+    local chance = 2 * Value(stats.Skills, school) + Value(stats.Attributes, 'Willpower') / 5
+        + Value(stats.Attributes, 'Luck') / 10 - cost - (sound or 0)
+
+    if not starting then
+        local fatigue = stats.Fatigue
+        local ratio = (fatigue.Current or 0) / math.max(1, fatigue.Maximum or 1)
+
+        chance *= Setting(records, 'fFatigueBase', 1.25) - Setting(records, 'fFatigueMult', 0.5) * (1 - ratio)
+    end
+
+    if bit32.btest(spell.Flags, 4) then
+        chance = 100
+    end
+
+    return cost, math.clamp(chance, 0, 100), school
+end
+
+function Rules.Charge(cost, skill)
+    return math.max(1, math.floor(cost - cost / 100 * (skill - 10)))
+end
+
+function Rules.Inherited(records, actor)
+    local character = actor.Morrowind
+    local result = {}
+
+    if character then
+        local race = character.RaceId and records.Races:Get(character.RaceId)
+        local sign = character.BirthSignId and records.BirthSigns:Get(character.BirthSignId)
+
+        for _, source in {race, sign} do
+            for _, id in source.Spells do
+                result[string.lower(id)] = true
+            end
+        end
+    end
+
+    return result
+end
+
+function Rules.StartingSpells(records, stats, inherited)
+    local limit = Setting(records, 'iAutoPCSpellMax', 10)
+    local minimum = Setting(records, 'fAutoPCSpellChance', 30)
+    local required = Setting(records, 'iAutoSpellAttSkillMin', 10)
+    local mana = Value(stats.Attributes, 'Intelligence') * Setting(records, 'fPCbaseMagickaMult', 1)
+    local choices = {}
+
+    for _, spell in records.Spells:GetAll() do
+        if spell.Type ~= 0 or not bit32.btest(spell.Flags, 2) or inherited[string.lower(spell.RecordId)] then
+            continue
+        end
+
+        local cost, chance = Rules.Spell(records, spell, stats, 0, true)
+        local eligible = cost <= mana and chance >= minimum
+
+        for _, effect in spell.Effects do
+            local skill = effect.SkillId and stats.Skills[effect.SkillId]
+            local attribute = effect.AttributeId and stats.Attributes[effect.AttributeId]
+
+            if (skill and skill.Base < required) or (attribute and attribute.Base < required) then
+                eligible = false
+            end
+        end
+
+        if eligible then
+            table.insert(choices, {Spell = spell, Cost = cost})
+        end
+    end
+
+    table.sort(choices, function(a, b)
+        return if a.Cost == b.Cost then a.Spell.RecordId < b.Spell.RecordId else a.Cost > b.Cost
+    end)
+
+    return choices, math.min(limit, #choices)
+end
+
+return table.freeze(Rules)

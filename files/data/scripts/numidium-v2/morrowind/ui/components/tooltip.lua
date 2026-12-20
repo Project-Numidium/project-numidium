@@ -46,6 +46,7 @@ function Tooltip:Show(anchor, immediate)
     self.Elapsed = 0
 
     if immediate then
+        self.Root:BringToFront()
         self.Root.Visible = true
         self:FollowPointer()
     end
@@ -80,6 +81,7 @@ function Tooltip:Update(dt)
             end
         end
 
+        self.Root:BringToFront()
         self.Root.Visible = true
     end
 
@@ -110,6 +112,7 @@ function Tooltip:PlaceAbove(top)
     end
 
     if not self.Root.Visible then
+        self.Root:BringToFront()
         self.Root.Visible = true
     end
 end

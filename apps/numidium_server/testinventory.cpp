@@ -1052,6 +1052,9 @@ void verifyInventory(const Network::Content::Config& config)
             local combat = Numidium.Services.CombatService
             assert(combat:LearnSpell(player.Actor, learned))
             assert(not combat:LearnSpell(player.Actor, learned))
+            assert(combat:ForgetSpell(player.Actor, learned))
+            assert(not combat:ForgetSpell(player.Actor, learned))
+            assert(combat:LearnSpell(player.Actor, learned))
 
             local magic = catalog.Enchantments:CreateDraft()
             magic.Charge = 30

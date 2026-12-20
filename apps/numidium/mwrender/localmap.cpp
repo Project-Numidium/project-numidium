@@ -1,4 +1,6 @@
 #include "localmap.hpp"
+#include "atlas.hpp"
+#include <format>
 
 #include <cstdint>
 
@@ -79,7 +81,6 @@ namespace MWRender
         , mMapResolution(static_cast<int>(
               Settings::map().mLocalMapResolution * MWBase::Environment::get().getWindowManager()->getScalingFactor()))
         , mMapWorldSize(Constants::CellSizeInUnits)
-        , mCellDistance(Constants::CellGridRadius)
         , mAngle(0.f)
         , mInterior(false)
     {
@@ -103,8 +104,25 @@ namespace MWRender
             std::sin(angle) * (point.x() - center.x()) + std::cos(angle) * (point.y() - center.y()) + center.y());
     }
 
+    void LocalMap::restoreTile(MapSegment& segment, int x, int y)
+    {
+        if (!mAtlas || !segment.mFogOfWarImage)
+            return;
+        segment.mTileKey = std::format("{}:{},{}", mLayer, x, y);
+        mAtlas->restoreTile(segment.mTileKey, *segment.mFogOfWarImage);
+    }
+
+    void LocalMap::setAtlas(Atlas* atlas, std::string_view interior)
+    {
+        mAtlas = atlas;
+        mLayer = interior.empty() ? "exterior" : "interior:" + std::string(interior);
+        for (auto& [coords, segment] : mInterior ? mInteriorSegments : mExteriorSegments)
+            restoreTile(segment, coords.first, coords.second);
+    }
+
     void LocalMap::clear()
     {
+        setMarkers({});
         mExteriorSegments.clear();
         mInteriorSegments.clear();
     }
@@ -264,6 +282,7 @@ namespace MWRender
     void LocalMap::requestExteriorMap(const MWWorld::CellStore* cell, MapSegment& segment)
     {
         mInterior = false;
+        mLayer = "exterior";
 
         const int x = cell->getCell()->getGridX();
         const int y = cell->getCell()->getGridY();
@@ -282,6 +301,7 @@ namespace MWRender
             segment.loadFogOfWar(cell->getFog()->mFogTextures.back());
         else
             segment.initFogOfWar();
+        restoreTile(segment, cell->getCell()->getGridX(), cell->getCell()->getGridY());
     }
 
     static osg::Vec2f getNorthVector(const MWWorld::CellStore* cell)
@@ -311,6 +331,7 @@ namespace MWRender
             return;
 
         mInterior = true;
+        mLayer = "interior:" + std::string(cell->getCell()->getNameId());
         mExteriorSegments.clear();
 
         mBounds = bounds;
@@ -431,6 +452,7 @@ namespace MWRender
                     }
                     if (!loaded)
                         segment.initFogOfWar();
+                    restoreTile(segment, x, y);
                 }
             }
         }
@@ -458,23 +480,13 @@ namespace MWRender
         return pos;
     }
 
-    bool LocalMap::isPositionExplored(float nX, float nY, int x, int y)
+    void LocalMap::setMarkers(std::vector<Marker> markers)
     {
-        auto& segments(mInterior ? mInteriorSegments : mExteriorSegments);
-        const MapSegment& segment = segments[std::make_pair(x, y)];
-        if (!segment.mFogOfWarImage)
-            return false;
-
-        nX = std::clamp(nX, 0.f, 1.f);
-        nY = std::clamp(nY, 0.f, 1.f);
-
-        int texU = static_cast<int>((sFogOfWarResolution - 1) * nX);
-        int texV = static_cast<int>((sFogOfWarResolution - 1) * nY);
-
-        const std::uint32_t clr
-            = reinterpret_cast<const uint32_t*>(segment.mFogOfWarImage->data())[texV * sFogOfWarResolution + texU];
-        uint8_t alpha = (clr >> 24);
-        return alpha < 200;
+        if (mMarkers != markers)
+        {
+            mMarkers = std::move(markers);
+            ++mMarkerRevision;
+        }
     }
 
     osg::Group* LocalMap::getRoot()
@@ -506,48 +518,46 @@ namespace MWRender
             u = std::abs((pos.x() - (mMapWorldSize * x)) / mMapWorldSize);
             v = 1.0f - std::abs((pos.y() - (mMapWorldSize * y)) / mMapWorldSize);
         }
+    }
 
-        // explore radius (squared)
-        const float exploreRadius = 0.17f * (sFogOfWarResolution - 1); // explore radius from 0 to sFogOfWarResolution-1
-        const float sqrExploreRadius = square(exploreRadius);
-        const float exploreRadiusUV = exploreRadius / sFogOfWarResolution; // explore radius from 0 to 1 (UV space)
+    float LocalMap::fogOpacity(float mapX, float mapY) const
+    {
+        const int x = static_cast<int>(std::floor(mapX));
+        const int y = static_cast<int>(std::floor(mapY));
+        const auto& segments = mInterior ? mInteriorSegments : mExteriorSegments;
+        const auto it = segments.find({ x, y });
+        if (it == segments.end() || !it->second.mFogOfWarImage)
+            return 1.f;
+        const int u = static_cast<int>((mapX - x) * (sFogOfWarResolution - 1));
+        const int v = static_cast<int>((1.f - (mapY - y)) * (sFogOfWarResolution - 1));
+        return it->second.mFogOfWarImage->data(u, v)[3] / 255.f;
+    }
 
-        // change the affected fog of war textures (in a 3x3 grid around the player)
-        for (int mx = -mCellDistance; mx <= mCellDistance; ++mx)
+    void LocalMap::revealArea(float mapX, float mapY, float radius)
+    {
+        const float sqrExploreRadius = square(radius * (sFogOfWarResolution - 1));
+        auto& segments = mInterior ? mInteriorSegments : mExteriorSegments;
+        for (int x = static_cast<int>(std::floor(mapX - radius)); x <= std::floor(mapX + radius); ++x)
         {
-            for (int my = -mCellDistance; my <= mCellDistance; ++my)
+            for (int y = static_cast<int>(std::floor(mapY - radius)); y <= std::floor(mapY + radius); ++y)
             {
-                // is this texture affected at all?
-                bool affected = false;
-                if (mx == 0 && my == 0) // the player is always in the center of the 3x3 grid
-                    affected = true;
-                else
-                {
-                    bool affectsX = (mx > 0) ? (u + exploreRadiusUV > 1) : (u - exploreRadiusUV < 0);
-                    bool affectsY = (my > 0) ? (v + exploreRadiusUV > 1) : (v - exploreRadiusUV < 0);
-                    affected = (affectsX && (my == 0)) || (affectsY && mx == 0) || (affectsX && affectsY);
-                }
-
-                if (!affected)
+                const auto it = segments.find({ x, y });
+                if (it == segments.end())
                     continue;
-
-                int texX = x + mx;
-                int texY = y + my * -1;
-
-                auto& segments(mInterior ? mInteriorSegments : mExteriorSegments);
-                MapSegment& segment = segments[std::make_pair(texX, texY)];
-
+                MapSegment& segment = it->second;
                 if (!segment.mFogOfWarImage || !segment.mMapTexture)
                     continue;
 
+                const float u = mapX - x;
+                const float v = 1.f - (mapY - y);
                 std::uint32_t* data = reinterpret_cast<std::uint32_t*>(segment.mFogOfWarImage->data());
                 bool changed = false;
                 for (int texV = 0; texV < sFogOfWarResolution; ++texV)
                 {
                     for (int texU = 0; texU < sFogOfWarResolution; ++texU)
                     {
-                        float sqrDist = square((texU + mx * (sFogOfWarResolution - 1)) - u * (sFogOfWarResolution - 1))
-                            + square((texV + my * (sFogOfWarResolution - 1)) - v * (sFogOfWarResolution - 1));
+                        const float sqrDist = square(texU - u * (sFogOfWarResolution - 1))
+                            + square(texV - v * (sFogOfWarResolution - 1));
 
                         const std::uint8_t alpha = std::min<std::uint8_t>(*data >> 24,
                             static_cast<std::uint8_t>(std::clamp(sqrDist / sqrExploreRadius, 0.f, 1.f) * 255));
@@ -566,6 +576,8 @@ namespace MWRender
                 {
                     segment.mHasFogState = true;
                     segment.mFogOfWarImage->dirty();
+                    if (mAtlas)
+                        mAtlas->changeTile(segment.mTileKey, *segment.mFogOfWarImage);
                 }
             }
         }

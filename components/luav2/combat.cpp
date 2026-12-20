@@ -30,6 +30,9 @@ namespace LuaV2
         int requestEnchantment(lua_State* lua);
         int getSpells(lua_State* lua);
         int learnSpell(lua_State* lua);
+        int forgetSpell(lua_State* lua);
+        int selectMagic(lua_State* lua);
+        int selectedMagic(lua_State* lua);
         int recordId(lua_State* lua);
         int stats(lua_State* lua);
         int save(lua_State* lua);
@@ -84,11 +87,17 @@ namespace LuaV2
                 setFunction<requestEnchantment>(lua, "RequestEnchantment", 1);
                 lua_pushlightuserdata(lua, &view);
                 setFunction<getSpells>(lua, "GetSpells", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<selectMagic>(lua, "SelectMagic", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<selectedMagic>(lua, "GetSelectedMagic", 1);
                 return;
             }
 
             lua_pushlightuserdata(lua, &view);
             setFunction<learnSpell>(lua, "LearnSpell", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<forgetSpell>(lua, "ForgetSpell", 1);
             view.world().mCombatEnabled = true;
             loadText(lua, sCombat, "morrowind/combat.lua");
             lua_pushvalue(lua, -2);
@@ -126,7 +135,11 @@ namespace LuaV2
             loadText(lua, sProgression, "morrowind/progression.lua");
             call(lua, 0, 1);
             loadText(lua, sMagic, "morrowind/magic.lua");
+            MorrowindRecords::pushCollections(lua, view);
+            MorrowindRecords::pushEnums(lua);
+            loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
             call(lua, 0, 1);
+            call(lua, 3, 1);
             native.push(lua);
             lua_getfield(lua, -1, "Settings");
             lua_remove(lua, -2);
@@ -253,7 +266,34 @@ namespace LuaV2
         int requestCast(lua_State* lua) { return request(lua, CombatAction::Cast); }
         int requestEnchantment(lua_State* lua) { return request(lua, CombatAction::Enchantment); }
 
-        int learnSpell(lua_State* lua)
+        int selectMagic(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            std::string source;
+            const bool item = !lua_isnoneornil(lua, 3);
+            if (item)
+                source = checkObject(lua, 3, view)->mState.mId;
+            else if (!lua_isnoneornil(lua, 2))
+                source = checkString(lua, 2);
+            if (source.size() > 384)
+                throw std::invalid_argument("Invalid cast source");
+            world.mSelectedMagic = std::move(source);
+            world.mSelectedItem = item;
+            return 0;
+        }
+
+        int selectedMagic(lua_State* lua)
+        {
+            auto& world = bindings(lua).world();
+            if (world.mSelectedMagic.empty())
+                return 0;
+            pushString(lua, world.mSelectedMagic);
+            lua_pushboolean(lua, world.mSelectedItem);
+            return 2;
+        }
+
+        int setKnown(lua_State* lua, bool learn)
         {
             auto& view = bindings(lua);
             auto& world = view.world();
@@ -264,18 +304,26 @@ namespace LuaV2
             const auto& id = spell->mDefinition->mId;
             const auto bag = world.find("inventory:" + actor->mState.mId);
             auto* inventory = world.mInventorySystem;
-            if (!bag || !inventory || !inventory->catalog().mSpells.contains(id) || inventory->knowsSpell(bag, id))
+            if (!bag || !inventory || (!inventory->catalog().mMagic.contains("spell:" + id) && !inventory->catalog().mSpells.contains(id))
+                || inventory->knowsSpell(bag, id) == learn)
             {
                 lua_pushboolean(lua, false);
                 return 1;
             }
-            bag->mPrivate["Spell:" + id] = true;
+            const auto player = inventory->catalog().mActors.find("record:player");
+            if (!learn && (player == inventory->catalog().mActors.end() || !player->second.mSpells.contains(id)))
+                bag->mPrivate.erase("Spell:" + id);
+            else
+                bag->mPrivate["Spell:" + id] = learn;
             auto state = bag->mState;
             ++state.mRevision;
             world.put(std::move(state));
             lua_pushboolean(lua, true);
             return 1;
         }
+
+        int learnSpell(lua_State* lua) { return setKnown(lua, true); }
+        int forgetSpell(lua_State* lua) { return setKnown(lua, false); }
 
         int getSpells(lua_State* lua)
         {
@@ -353,7 +401,8 @@ namespace LuaV2
             }
             if (name == "Progress")
                 view.world().invalidateStats(node);
-            if (name == "FactionRanks" || name == "Expelled")
+            if ((name.starts_with("Effect") && lua_toboolean(lua, 4)) || name == "PowerUses"
+                || name == "FactionRanks" || name == "Expelled" || name == "SkillIncreases" || name == "Reputation")
                 view.world().refresh("player:" + std::to_string(node->mState.mNetworkId));
             if (name.starts_with("Stolen/"))
             {
@@ -432,7 +481,11 @@ namespace LuaV2
             const auto specialization = catalog.mSkillUse.find("Specialization:" + skill);
             lua_pushnumber(lua, it == catalog.mSkillUse.end() ? 1 : it->second);
             lua_pushnumber(lua, specialization == catalog.mSkillUse.end() ? -1 : specialization->second);
-            return 2;
+            const auto governing = catalog.mGoverningAttributes.find(skill);
+            if (governing == catalog.mGoverningAttributes.end())
+                return 2;
+            pushString(lua, governing->second);
+            return 3;
         }
 
         int visible(lua_State* lua)
@@ -531,11 +584,11 @@ namespace LuaV2
             return spells;
         if (const auto it = catalog().mActors.find("record:player"); it != catalog().mActors.end())
             for (const auto& id : it->second.mSpells)
-                if (catalog().mSpells.contains(id))
+                if (!bag->mPrivate.contains("Spell:" + id) && knowsSpell(bag, id))
                     spells.push_back(id);
         for (const auto& [key, value] : bag->mPrivate)
         {
-            if (key.starts_with("Spell:"))
+            if (key.starts_with("Spell:") && knowsSpell(bag, key.substr(6)))
                 spells.push_back(key.substr(6));
         }
         return spells;

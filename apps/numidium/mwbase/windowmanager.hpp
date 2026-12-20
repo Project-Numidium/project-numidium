@@ -381,8 +381,6 @@ namespace MWBase
         virtual void onDeleteCustomData(const MWWorld::Ptr& ptr) = 0;
         virtual void forceLootMode(const MWWorld::Ptr& ptr) = 0;
 
-        virtual void asyncPrepareSaveMap() = 0;
-
         /// Use the next drawn frame as the background of the in-game loading screen that follows it
         virtual void copyNextFrameToLoadingScreen() = 0;
 

@@ -222,4 +222,6 @@ function Magic.DescribeSpell(spell, skills)
     return description
 end
 
+Magic.DescribeEffect = DescribeEffect
+
 return table.freeze(Magic)

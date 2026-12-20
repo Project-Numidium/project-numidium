@@ -284,6 +284,8 @@ namespace LuaV2
         std::vector<std::pair<ObjectPtr, CombatRequest>> mCombatInputs;
         std::vector<std::pair<ObjectPtr, std::string>> mConsumables;
         std::vector<std::string> mSpells;
+        std::string mSelectedMagic;
+        bool mSelectedItem = false;
         bool mCombatEnabled = false;
         std::optional<CombatRequest> mPredictedAttack;
 

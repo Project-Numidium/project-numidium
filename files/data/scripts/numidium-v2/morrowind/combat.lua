@@ -23,7 +23,7 @@ function Combat.new()
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
     self.Attacks = Attacks.new(self, SimulationService)
     self.Targeting = Targeting.new(Native)
-    self.Magic = Magic.new(self)
+    self.Magic = Magic.new(self, CombatService)
     self.Progression = Progression.new(Native, settings)
     self.Difficulty = 0
     self.Actors = {}
@@ -850,6 +850,10 @@ function Combat:Step(delta, commands)
             if object.ClassName == 'Actor' then
                 if object:GetAttribute('Stance') == 'Weapon' and not Attacks.CanReadyWeapon(object) then
                     object:SetAttribute('Stance', 'Nothing', true)
+                end
+
+                if think then
+                    self.Magic:InitializeSpellbook(object)
                 end
 
                 table.insert(self.Players, object)

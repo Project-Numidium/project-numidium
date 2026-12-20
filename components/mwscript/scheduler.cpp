@@ -67,6 +67,7 @@ namespace MWScriptServer
                     state.mMorrowind->mClass = std::get<std::string>(value);
             }
             world.put(std::move(state));
+            world.refresh(player->mState.mId);
         }
     }
 

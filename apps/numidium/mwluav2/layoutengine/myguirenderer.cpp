@@ -76,7 +76,9 @@ namespace LuaV2
                     node.mOverlay ? MyGUI::WidgetStyle::Overlapped : MyGUI::WidgetStyle::Child);
             node.mWidget->setVisible(node.mVisible);
             node.mWidget->setAlpha(node.mOpacity);
-            node.mWidget->setDepth(-node.mZIndex);
+            // MyGUI maintains the depth of raised overlays as part of its pointer picking order.
+            if (!node.mOverlay || node.mZIndex != 0)
+                node.mWidget->setDepth(-node.mZIndex);
             node.mWidget->setRotation(static_cast<float>(std::fmod(node.mRotation, 360.) * (std::numbers::pi / 180.)));
             if (node.mKind == WidgetKind::ImageLabel)
                 node.mWidget->setColour(toGuiRgb(node.mColorTint));
@@ -342,6 +344,14 @@ namespace LuaV2
                 else if (node.mPlaybackState == "Playing" && !node.mVideo->isPaused())
                     node.mVideo->pause();
                 node.mVideo->setVisible(node.mPlaybackState == "Playing");
+            }
+            if (std::exchange(node.mRaiseRequested, false) && node.mOverlay)
+            {
+                // Match mouse activation for touch, keyboard and controller navigation.
+                auto* layer = node.mWidget->getLayerNode();
+                if (layer && layer->getParent())
+                    layer->getParent()->upChildItemNode(layer);
+                parent.mWidget->_forcePick(node.mWidget);
             }
             if (std::exchange(node.mFocusRequested, false) && node.mWidget->getNeedKeyFocus()
                 && node.mWidget->getInheritedVisible() && node.mWidget->getInheritedEnabled())

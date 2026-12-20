@@ -3,7 +3,7 @@
 
 #include <memory>
 
-#include "mapwindow.hpp"
+#include "minimap.hpp"
 #include "spellicons.hpp"
 #include "statswatcher.hpp"
 
@@ -115,7 +115,7 @@ namespace MWGui
 
         // LocalMapBase
         void customMarkerCreated(MyGUI::Widget* marker) override;
-        void doorMarkerCreated(MyGUI::Widget* marker) override;
+        void markerCreated(MyGUI::Widget* marker) override;
 
         void updateEnemyHealthBar();
 

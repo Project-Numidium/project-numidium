@@ -14,6 +14,12 @@ export type CombatService = {
     RequestEnchantment: ((self: CombatService, item: Item) -> number)?,
     --- SERVER only. Adds a castable spell to a player actor's spellbook. Returns false if already known.
     LearnSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- SERVER only. Removes a learned spell and returns whether the spellbook changed.
+    ForgetSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- CLIENT selected cast source. Pass nil to clear, or an item instead of a spell.
+    SelectMagic: ((self: CombatService, spell: string?, item: Item?) -> ())?,
+    --- Returns the selected source ID and whether it refers to an inventory item.
+    GetSelectedMagic: ((self: CombatService) -> (string?, boolean?))?,
     --- SERVER only. An optional target steers aim. Collision determines what is actually hit.
     --- A true result means the action began. It can still miss or be resisted.
     BeginAttack: ((self: CombatService, actor: Actor, attackType: string?) -> boolean)?,

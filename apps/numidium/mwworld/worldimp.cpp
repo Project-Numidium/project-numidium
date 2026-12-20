@@ -1851,41 +1851,6 @@ namespace MWWorld
         return mWeatherManager->getRegionChances(regionid);
     }
 
-    struct GetDoorMarkerVisitor
-    {
-        std::vector<World::DoorMarker>& mOut;
-
-        bool operator()(const MWWorld::Ptr& ptr)
-        {
-            MWWorld::LiveCellRef<ESM::Door>& ref = *static_cast<MWWorld::LiveCellRef<ESM::Door>*>(ptr.getBase());
-
-            if (!ref.mData.isEnabled() || ref.isDeleted())
-                return true;
-
-            if (ref.mRef.getTeleport())
-            {
-                World::DoorMarker newMarker;
-                newMarker.name = MWClass::Door::getDestination(ref);
-                if (newMarker.name.empty())
-                    return true;
-                newMarker.dest = ref.mRef.getDestCell();
-
-                ESM::Position pos = ref.mData.getPosition();
-
-                newMarker.x = pos.pos[0];
-                newMarker.y = pos.pos[1];
-                mOut.push_back(std::move(newMarker));
-            }
-            return true;
-        }
-    };
-
-    void World::getDoorMarkers(CellStore& cell, std::vector<World::DoorMarker>& out)
-    {
-        GetDoorMarkerVisitor visitor{ out };
-        cell.forEachType<ESM::Door>(visitor);
-    }
-
     void World::setWaterHeight(const float height)
     {
         mPhysics->setWaterHeight(height);

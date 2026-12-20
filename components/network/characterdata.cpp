@@ -52,7 +52,7 @@ namespace Network
         }
 
         // Character fields share groups with per-world data, including bounty and menu locks.
-        constexpr const char* characterGroups[] = { "MWClass", "BaseStats", "Progress", "Vitals", "MWProfile" };
+        constexpr const char* characterGroups[] = { "MWClass", "BaseStats", "Progress", "Vitals", "MWProfile", "SkillIncreases", "StartingMagic" };
 
         bool isCharacterField(std::string_view groupName, std::string_view key)
         {
@@ -123,6 +123,11 @@ namespace Network
                             static_cast<void>(std::get<bool>(field.mData));
                         else if (text(fields, name).size() > 256)
                             throw std::runtime_error("Invalid profile field");
+                    }
+                    else if (key == "StartingMagic")
+                    {
+                        if (name != "Granted" || !std::holds_alternative<bool>(field.mData))
+                            throw std::runtime_error("Invalid starting magic flag");
                     }
                     else if (key == "MWClass")
                     {
@@ -267,7 +272,8 @@ namespace Network
                 const auto source = "record:" + key.substr(6);
                 if (definitions.mStates.contains(source)
                         ? definitions.mStates.at(source).mRecordData->mCollection != "Spells"
-                        : !world.inventory().catalog().mSpells.contains(key.substr(6)))
+                        : !world.inventory().catalog().mSpells.contains(key.substr(6))
+                            && !world.inventory().catalog().mMagic.contains("spell:" + key.substr(6)))
                     throw std::runtime_error("Missing spell definition");
                 services["Spell:" + definitions.resolve(source).substr(7)] = value;
             }

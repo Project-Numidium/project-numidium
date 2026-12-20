@@ -23,7 +23,7 @@
 
 #include "charactercreation.hpp"
 #include "draganddrop.hpp"
-#include "mapwindow.hpp"
+#include "minimap.hpp"
 #include "messagebox.hpp"
 #include "settings.hpp"
 #include "scriptdialog.hpp"
@@ -54,6 +54,7 @@ namespace MyGUI
 namespace MWRender
 {
     class LocalMap;
+    class MapRenderer;
 }
 
 namespace MWWorld
@@ -99,7 +100,6 @@ namespace Gui
 namespace MWGui
 {
     class HUD;
-    class MapWindow;
     class StatsWindow;
     class InventoryWindow;
     struct JournalWindow;
@@ -151,6 +151,8 @@ namespace MWGui
         ScriptDialog scriptDialog() const;
         bool queueDialogChoice(std::uint64_t revision, std::size_t index, int hours);
         bool inventoryModeVisible() const;
+        MWRender::MapRenderer& mapRenderer() const { return *mMapRenderer; }
+        bool panelVisible(GuiWindow panel) const { return (mShown & mAllowed & ~mForceHidden & panel) != 0; }
 
         Loading::Listener* getLoadingScreen() override;
 
@@ -411,7 +413,6 @@ namespace MWGui
         void onDeleteCustomData(const MWWorld::Ptr& ptr) override;
         void forceLootMode(const MWWorld::Ptr& ptr) override;
 
-        void asyncPrepareSaveMap() override;
 
         void copyNextFrameToLoadingScreen() override;
 
@@ -467,8 +468,8 @@ namespace MWGui
         CustomMarkerCollection mCustomMarkers;
 
         HUD* mHud;
-        MapWindow* mMap;
         std::unique_ptr<MWRender::LocalMap> mLocalMapRender;
+        std::unique_ptr<MWRender::MapRenderer> mMapRenderer;
         std::unique_ptr<ToolTips> mToolTips;
         StatsWindow* mStatsWindow;
         std::unique_ptr<MessageBoxManager> mMessageBoxManager;

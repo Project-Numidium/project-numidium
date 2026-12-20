@@ -32,11 +32,13 @@ namespace LuaV2
         }
     }
 
-    void PlayerControlService::registerWorldService(lua_State* lua, WorldBindings& view)
+    void PlayerControlService::registerWorldService(lua_State* lua, WorldBindings& view, RuntimeSignal& step)
     {
         lua_newtable(lua);
         lua_pushlightuserdata(lua, &view);
         setFunction<getFocusObject>(lua, "GetFocusObject", 1);
+        step.push(lua);
+        lua_setfield(lua, -2, "InputStep");
         view.mFocusChanged.push(lua);
         lua_setfield(lua, -2, "FocusChanged");
         lua_setreadonly(lua, -1, true);
@@ -193,14 +195,15 @@ namespace LuaV2
         return std::ranges::find(mPresses, id) != mPresses.end();
     }
 
-    std::optional<Movement> PlayerControlService::sample(const ControlState& state, std::span<const int> presses)
+    std::optional<Movement> PlayerControlService::sample(const ControlState& state, std::span<const int> presses,
+            RuntimeSignal* worldInput)
     {
         mRequest.reset();
         mActions.reset();
         mPresses = presses;
         mState = &state;
         mSampling = true;
-        mInputStep.emit([&](lua_State* lua) {
+        const auto pushState = [&](lua_State* lua) {
             const auto flag = [&](const char* name, bool value) {
                 lua_pushboolean(lua, value);
                 lua_setfield(lua, -2, name);
@@ -271,7 +274,10 @@ namespace LuaV2
             lua_pushnumber(lua, state.mSession);
             lua_setfield(lua, -2, "Session");
             lua_setreadonly(lua, -1, true);
-        });
+        };
+        mInputStep.emit(pushState);
+        if (worldInput)
+            worldInput->emit(pushState);
         mState = nullptr;
         mSampling = false;
         mPresses = {};

@@ -24,6 +24,7 @@ namespace LuaV2
 {
     class Client;
     class Runtime;
+    class RuntimeSignal;
     class Bindings;
     class UserInput;
     class UiService;
@@ -50,6 +51,7 @@ namespace LuaV2
         bool pauseRequested() const;
         void endWorld();
         bool mMultiplayer = false;
+        std::unique_ptr<RuntimeSignal> mWorldInput;
         bool mInventoryEnabled = false;
         bool mDialoguesEnabled = false;
         bool mInventoryRequested = false;

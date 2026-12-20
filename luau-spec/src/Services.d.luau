@@ -16,6 +16,7 @@ export type Services = {
     InteractionService: InteractionService?,
     InventoryService: InventoryService?,
     InteractionViewService: InteractionViewService?,
+    MapService: MapService?,
     InventoryViewService: InventoryViewService?,
     MorrowindCharacterService: MorrowindCharacterService?,
     RenderTextureService: RenderTextureService?,

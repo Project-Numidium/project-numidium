@@ -62,6 +62,7 @@ function MessageModal:Open(initialFocus, restoreFocus)
     end
 
     self.Root.Visible = true
+    self.Root:BringToFront()
 
     self.InputCapture = Numidium.Services.UIService:CaptureInput(self.Root, {
         InitialFocus = initialFocus,

@@ -121,13 +121,6 @@ namespace MWBase
         ///< not implemented
 
     public:
-        struct DoorMarker
-        {
-            std::string name;
-            float x, y; // world position
-            ESM::RefId dest;
-        };
-
         World() {}
 
         virtual ~World() = default;
@@ -171,9 +164,6 @@ namespace MWBase
         virtual bool isCellQuasiExterior() const = 0;
 
         virtual const std::set<MWWorld::CellStore*, std::less<>>& getActiveCells() const = 0;
-
-        virtual void getDoorMarkers(MWWorld::CellStore& cell, std::vector<DoorMarker>& out) = 0;
-        ///< get a list of teleport door markers for a given cell, to be displayed on the local map
 
         virtual void setGlobalInt(MWWorld::GlobalVariableName name, int value) = 0;
         ///< Set value independently from real type.

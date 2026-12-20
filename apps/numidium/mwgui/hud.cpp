@@ -630,7 +630,7 @@ namespace MWGui
         marker->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onMapClicked);
     }
 
-    void HUD::doorMarkerCreated(MyGUI::Widget* marker)
+    void HUD::markerCreated(MyGUI::Widget* marker)
     {
         marker->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onMapClicked);
     }

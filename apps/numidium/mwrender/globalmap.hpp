@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <osg/ref_ptr>
@@ -43,7 +44,7 @@ namespace MWRender
         GlobalMap(osg::Group* root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue);
         ~GlobalMap();
 
-        void render();
+        void render(std::string_view palette, int pixelsPerCell);
 
         int getWidth() const { return mWidth; }
         int getHeight() const { return mHeight; }
@@ -80,8 +81,10 @@ namespace MWRender
         void ensureLoaded();
 
         void asyncWritePng();
+        bool overlayPending() const { return !mPendingImageDest.empty(); }
 
     private:
+        int mPixelsPerCell = 0;
         struct WritePng;
 
         /**

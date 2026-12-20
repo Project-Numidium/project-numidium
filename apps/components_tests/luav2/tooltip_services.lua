@@ -2,6 +2,7 @@
 local function Widget()
     return {
         AbsoluteSize = {X = 800, Y = 100},
+        BringToFront = function(self) self.Raised = true end,
         Destroy = function(self) self.Destroyed = true end,
     }
 end
@@ -45,6 +46,7 @@ local ui = {
     Root = Widget(),
     LayoutVector = {new = Vector},
     Insets = {new = Vector},
+    Frame = {new = Widget},
     Flex = {new = Widget},
     Grid = {new = Widget},
     GridTrack = {Fraction = Widget},

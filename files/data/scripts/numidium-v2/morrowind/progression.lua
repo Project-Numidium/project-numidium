@@ -86,6 +86,15 @@ function Progression:AddExperience(actor, skill, amount, fromUse)
             return false
         end
 
+        local _, _, governing = self.Native.Gain(actor, skill)
+
+        if governing then
+            local increases = self.Native.Load(actor, 'SkillIncreases')
+            increases[governing] = (increases[governing] or 0) + ranks
+
+            self.Native.Save(actor, 'SkillIncreases', increases, true)
+        end
+
         local major = stats['Major' .. skill]
         local minor = stats['Minor' .. skill]
 

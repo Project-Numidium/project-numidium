@@ -68,6 +68,13 @@ Services.RunService.PreRender:Connect(function()
     if frame == 5 then
         controller.Requested = true
     elseif frame == 9 then
+        for _, panel in windows.Panels do
+            assert(panel.Window.Root.Visible, panel.Name .. ' is hidden')
+            assert(panel.Tooltip.Root.Parent == windows.Root, 'Tooltips must extend outside their windows')
+            assert(panel.Window.Root.Overlay, panel.Name .. ' must isolate its text and backgrounds')
+            assert(panel.Window.Root.AbsoluteSize.X >= panel.MinimumWidth, panel.Name .. ' too narrow')
+        end
+
         local window = windows.PlayerWindow
         local pin = assert(window.Root:FindFirstDescendantByName('Pin'))
         local center = window.Heading.AbsolutePosition.X + window.Heading.AbsoluteSize.X / 2
@@ -103,6 +110,60 @@ Services.RunService.PreRender:Connect(function()
     elseif frame == 34 then
         windows.Search.Text = ''
         list:FocusFirst()
+    elseif frame == 38 then
+        local stats, magic, map = windows.Panels[1], windows.Panels[2], windows.Panels[3]
+        assert(stats.Window.Heading.Text == actor.Name)
+        assert(stats.Values.Strength.Field.Text ~= '' and stats.Values.Block.Field.Text ~= '')
+        assert(stats.Scroll.Content.AbsoluteSize.Y > 0)
+        assert(map.Width and map.Width > 0 and map.Arrow.Visible and not map.World, 'Missing local map')
+        local state = assert(Services.MapService:GetState())
+        local x, y = Services.MapService:ProjectLocal(actor.Position.X, actor.Position.Y)
+        assert(math.abs(x - state.X) < 0.02 and math.abs(y - state.Y) < 0.02, 'Incorrect interior projection')
+        assert(Services.MapService:GetFogOpacity(x, y) < 0.1, 'Player area still covered by fog')
+        assert(next(map.Controller.Doors), 'No replicated doors available')
+        assert(windows.PlayerWindow.Root.Overlay and windows.ContainerWindow.Root.Overlay)
+        assert(map.Images.AbsoluteSize.X > 0 and map.Images.AbsoluteSize.Y > 0, 'Map canvas collapsed')
+        map:ToggleView()
+        local ring
+
+        for _, entry in magic.Buttons do
+            if entry.Item and entry.Item.Record.RecordId == 'ring_keley' then
+                ring = entry
+            end
+        end
+
+        assert(ring and string.find(ring.Button.Label.Text, '/'), 'Missing magic item')
+        magic.Filter.Text = 'no_such_spell_xyz'
+        Services.CombatService:SelectMagic(nil, ring.Item)
+    elseif frame == 41 then
+        local magic, map = windows.Panels[2], windows.Panels[3]
+        assert(map.World and map.Width > 32 and map.Height > 32, 'Missing world texture')
+        assert(#magic.Buttons == 0, 'Magic search left ' .. #magic.Buttons .. ' entries')
+        assert(magic.Selected and magic.Selected.Item.Record.RecordId == 'ring_keley', 'Selection lost during search')
+        assert(magic.Window.Heading.Text == magic.Selected.Name)
+        magic.Filter.Text = ''
+        Services.CombatService:SelectMagic(nil)
+        map:ToggleView()
+    elseif frame == 46 then
+        local map = windows.Panels[3]
+        assert(not map.World and map.State and map.Width > 0)
+        Services.MapService:SetNote(map.State.X, map.State.Y, 'Test note')
+        local found
+
+        for _, marker in Services.MapService:GetNotes() do
+            if marker.Name == 'Test note' then
+                found = marker
+            end
+        end
+
+        assert(found, 'Missing map annotation')
+        Services.MapService:SetNote(found.X, found.Y, '')
+        windows:CyclePanel(1)
+        windows:CyclePanel(1)
+    elseif frame == 48 then
+        assert(Services.UIService:GetFocusedWidget() == windows.Panels[2].Window.Root,
+            'Cycling did not focus the raised magic window')
+        windows.PlayerWindow.Root:BringToFront()
     elseif frame == 50 then
         assert(placeholder.Visible, 'Empty search hint did not return on blur')
         local helmet = assert(actor.Equipment:GetItem('Helmet'), 'Equip request failed')
@@ -156,6 +217,12 @@ Services.RunService.PreRender:Connect(function()
         error('No shirt in the test inventory')
     elseif frame == 270 then
         assert(actor.Equipment:GetItem('Shirt'), 'Could not equip the shirt while paused')
+        windows.Panels[2]:Cycle(actor, -1)
+    elseif frame == 310 then
+        local selected = windows.Panels[2].Selected
+        assert(selected and selected.Item and selected.Item.Record.RecordId == 'ring_keley',
+            'Reverse cycling should select the enchanted ring')
+        assert(selected.Item.EquippedSlot, 'Selecting a wearable magic item should equip it')
         controller:Close()
         print('EQUIPMENT_PASSED')
     end

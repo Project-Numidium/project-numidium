@@ -129,7 +129,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/music.lua
     scripts/numidium-v2/morrowind/combat_feedback.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
-    scripts/numidium-v2/morrowind/map_markers.lua
+    scripts/numidium-v2/morrowind/magic_rules.lua
+    scripts/numidium-v2/morrowind/map_controller.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
     scripts/numidium-v2/morrowind/item_properties.lua
     scripts/numidium-v2/morrowind/ownership.lua
@@ -177,6 +178,11 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/quantity.lua
     scripts/numidium-v2/morrowind/ui/inventory/feedback.lua
     scripts/numidium-v2/morrowind/ui/inventory/paper_doll.lua
+    scripts/numidium-v2/morrowind/ui/inventory/panel_layout.lua
+    scripts/numidium-v2/morrowind/ui/inventory/stats.lua
+    scripts/numidium-v2/morrowind/ui/inventory/active_effects.lua
+    scripts/numidium-v2/morrowind/ui/inventory/magic.lua
+    scripts/numidium-v2/morrowind/ui/inventory/map.lua
     scripts/numidium-v2/morrowind/ui/inventory/windows.lua
     scripts/numidium-v2/morrowind/ui/components/border.lua
     scripts/numidium-v2/morrowind/ui/components/box.lua
@@ -327,7 +333,6 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_layers.xml
     mygui/numidium_lua.xml
     mygui/numidium_list.skin.xml
-    mygui/numidium_map_window.layout
     mygui/numidium_map_window.skin.xml
     mygui/numidium_messagebox.layout
     mygui/numidium_pointer.xml
@@ -364,7 +369,6 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_recharge_dialog.layout
     mygui/numidium_screen_fader.layout
     mygui/numidium_screen_fader_hit.layout
-    mygui/numidium_edit_note.layout
     mygui/numidium_debug_window.layout
     mygui/numidium_debug_window.skin.xml
     mygui/numidium_postprocessor_hud.layout

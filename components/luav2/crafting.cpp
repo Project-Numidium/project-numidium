@@ -40,9 +40,13 @@ namespace LuaV2
     bool InventorySystem::knowsSpell(const ObjectPtr& bag, const std::string& spell) const
     {
         const auto player = catalog().mActors.find("record:player");
-        return catalog().mSpells.contains(spell)
-            && ((player != catalog().mActors.end() && player->second.mSpells.contains(spell))
-                || bag->mPrivate.contains("Spell:" + spell));
+        const auto entry = catalog().mMagic.find("spell:" + spell);
+        if (entry == catalog().mMagic.end() && !catalog().mSpells.contains(spell))
+            return false;
+        if (const auto it = bag->mPrivate.find("Spell:" + spell); it != bag->mPrivate.end())
+            return std::get_if<bool>(&it->second) && std::get<bool>(it->second);
+        return catalog().mSpells.contains(spell) && player != catalog().mActors.end()
+            && player->second.mSpells.contains(spell);
     }
 
     int InventorySystem::maxCharge(const ObjectPtr& item) const

@@ -192,6 +192,7 @@ namespace MWRender
             mBaseTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             mBaseTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
             mBaseTexture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
+            mBaseTexture->setTextureSize(mWidth, mHeight);
             mBaseTexture->setImage(image);
             mBaseTexture->setResizeNonPowerOfTwoHint(false);
 
@@ -275,6 +276,8 @@ namespace MWRender
 
     GlobalMap::~GlobalMap()
     {
+        while (mRoot->getNumParents())
+            mRoot->getParent(0)->removeChild(mRoot);
         for (auto& camera : mCamerasPendingRemoval)
             removeCamera(camera);
         for (auto& camera : mActiveCameras)
@@ -284,8 +287,9 @@ namespace MWRender
             mWorkItem->waitTillDone();
     }
 
-    void GlobalMap::render()
+    void GlobalMap::render(std::string_view palette, int pixelsPerCell)
     {
+        mPixelsPerCell = pixelsPerCell;
         const MWWorld::ESMStore& esmStore = *MWBase::Environment::get().getESMStore();
 
         // get the size of the world
@@ -302,13 +306,13 @@ namespace MWRender
                 mMaxY = it->getGridY();
         }
 
-        const int cellSize = Settings::map().mGlobalMapCellSize;
+        const int cellSize = mPixelsPerCell;
 
         mWidth = cellSize * (mMaxX - mMinX + 1);
         mHeight = cellSize * (mMaxY - mMinY + 1);
 
         // Load color LUT texture
-        constexpr VFS::Path::NormalizedView colorLutPath("textures/numidium_map_color_palette.dds");
+        const VFS::Path::Normalized colorLutPath(palette);
         auto resourceSystem = MWBase::Environment::get().getResourceSystem();
         osg::ref_ptr<osg::Image> colorLut = resourceSystem->getImageManager()->getImage(colorLutPath);
 
@@ -425,7 +429,7 @@ namespace MWRender
         if (!localMapTexture)
             return;
 
-        const int cellSize = Settings::map().mGlobalMapCellSize;
+        const int cellSize = mPixelsPerCell;
         const int originX = (cellX - mMinX) * cellSize;
         // +1 because we want the top left corner of the cell, not the bottom left
         const int originY = (cellY - mMinY + 1) * cellSize;
@@ -535,7 +539,7 @@ namespace MWRender
         // If cell bounds of the currently loaded content and the loaded savegame do not match,
         // we need to resize source/dest boxes to accommodate
         // This means nonexisting cells will be dropped silently
-        const int cellImageSizeDst = Settings::map().mGlobalMapCellSize;
+        const int cellImageSizeDst = mPixelsPerCell;
 
         // Completely off-screen? -> no need to blit anything
         if (bounds.mMaxX < mMinX || bounds.mMaxY < mMinY || bounds.mMinX > mMaxX || bounds.mMinY > mMaxY)

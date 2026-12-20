@@ -28,7 +28,7 @@
 #include "../mwworld/esmstore.hpp"
 
 #include "inventorywindow.hpp"
-#include "mapwindow.hpp"
+#include "minimap.hpp"
 
 #include "itemmodel.hpp"
 
@@ -160,18 +160,12 @@ namespace MWGui
                     return;
                 }
 
-                // special handling for markers on the local map: the tooltip should only be visible
-                // if the marker is not hidden due to the fog of war.
                 if (type == "MapMarker")
                 {
                     LocalMapBase::MarkerUserData data = *focus->getUserData<LocalMapBase::MarkerUserData>();
 
-                    if (!data.isPositionExplored())
-                        return;
-
                     ToolTipInfo info;
                     info.text = data.caption;
-                    info.notes = data.notes;
                     tooltipSize = createToolTip(info);
                 }
                 else if (type == "ItemPtr")

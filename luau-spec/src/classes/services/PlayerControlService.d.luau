@@ -3,7 +3,7 @@ export type PlayerControlService = {
     GetFocusObject: (self: PlayerControlService) -> WorldObject?,
     --- Fires when the reference changes, including nil when focus clears.
     FocusChanged: Signal<WorldObject?>,
-    --- Runs after device input and before camera adjustment and simulation.
+    --- Application and world CLIENT. Runs after device input and before simulation.
     InputStep: Signal<ControlState>,
     --- Native single-player actions. A held spell uses a single press.
     RequestActions: (self: PlayerControlService, actions: ControlActions) -> (),

@@ -20,7 +20,7 @@ source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${
 add_numidium_dir (mwrender
     actors objects renderingmanager animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
-    bulletdebugdraw globalmap characterpreview camera localmap water terrainstorage ripplesimulation
+    bulletdebugdraw atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
     postprocessor pingpongcull luminancecalculator pingpongcanvas transparentpass opaqueblit waterawaretransparentbin precipitationocclusion ripples
     actorutil distortion animationpriority bonegroup blendmask animblendcontroller texturereport
@@ -34,7 +34,7 @@ add_numidium_dir (mwinput
 add_numidium_dir (mwgui
     layout textinput widgets race class birth review windowmanagerimp console dialogue
     windowbase statswindow messagebox journalwindow charactercreation
-    mapwindow windowpinnablebase tooltips scrollwindow bookwindow resourceskin
+    minimap windowpinnablebase tooltips scrollwindow bookwindow resourceskin
     formatting inventorywindow container hud countdialog tradewindow
     confirmationdialog alchemywindow referenceinterface spellwindow quickkeysmenu
     itemselection spellbuyingwindow loadingscreen levelupdialog waitdialog spellcreationdialog
@@ -123,7 +123,7 @@ add_numidium_dir (mwluav2
     )
 
 add_numidium_dir (mwluav2/classes/services
-    cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice playercontrolservice l10nservice loadingservice menuservice networkservice
+    cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice mapservice playercontrolservice l10nservice loadingservice menuservice networkservice
     characterreview morrowindcharacterservice renderservice rendertextureservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
     uiservice userinput userinputservice vfsservice
     )

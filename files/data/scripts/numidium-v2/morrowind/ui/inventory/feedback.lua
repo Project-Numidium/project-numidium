@@ -13,7 +13,12 @@ Feedback.__index = Feedback
 function Feedback.new(parent)
     local self = setmetatable({}, Feedback)
 
-    self.Icon = Image.new(UI.Root, '', LayoutVector.new(0, 32, 0, 32))
+    self.DragLayer = UI.Frame.new()
+    self.DragLayer.Overlay = true
+    self.DragLayer.Size = LayoutVector.new(1, 0, 1, 0)
+    self.DragLayer.Parent = UI.Root
+
+    self.Icon = Image.new(self.DragLayer, '', LayoutVector.new(0, 32, 0, 32))
     self.Icon.Name = 'DragIcon'
     self.Icon.ZIndex = 41
     self.Icon.Visible = false
@@ -129,6 +134,10 @@ function Feedback:Update(dt)
 end
 
 function Feedback:Drag(icon)
+    if icon then
+        self.DragLayer:BringToFront()
+    end
+
     self.Icon.Visible = icon ~= nil
     self.Icon.Source = icon
     self:ShowItem(nil)

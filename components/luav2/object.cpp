@@ -5,6 +5,7 @@
 #include "worldbindings.hpp"
 #include "recordservice.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace LuaV2
@@ -161,6 +162,40 @@ namespace LuaV2
             lua_setreadonly(lua, -1, true);
         }
 
+        void pushCustomClass(lua_State* lua, const std::map<std::string, Attributes>& groups, const std::string& name)
+        {
+            const auto it = groups.find("MWClass");
+            if (it == groups.end() || !it->second.contains("Custom"))
+            {
+                lua_pushnil(lua);
+                return;
+            }
+            const auto& fields = it->second;
+            lua_newtable(lua);
+            pushString(lua, name);
+            lua_setfield(lua, -2, "Name");
+            pushAttribute(lua, fields.at("Description"));
+            lua_setfield(lua, -2, "Description");
+            static constexpr const char* specializations[]{ "Combat", "Magic", "Stealth" };
+            const auto spec = std::get<double>(fields.at("Specialization"));
+            pushString(lua, specializations[static_cast<int>(std::clamp(spec, 0., 2.))]);
+            lua_setfield(lua, -2, "Specialization");
+            const auto list = [&](const char* field, std::string prefix, int count) {
+                lua_createtable(lua, count, 0);
+                for (int i = 0; i < count; ++i)
+                {
+                    pushAttribute(lua, fields.at(prefix + std::to_string(i)));
+                    lua_rawseti(lua, -2, i + 1);
+                }
+                lua_setreadonly(lua, -1, true);
+                lua_setfield(lua, -2, field);
+            };
+            list("FavoriteAttributes", "Attribute", 2);
+            list("MajorSkills", "Major", 5);
+            list("MinorSkills", "Minor", 5);
+            lua_setreadonly(lua, -1, true);
+        }
+
         int actorProperty(lua_State* lua)
         {
             const auto& [view, actor] = *static_cast<Object*>(luaL_checkudata(lua, 1, actorType));
@@ -170,16 +205,47 @@ namespace LuaV2
             const auto key = checkString(lua, 2);
             if (key == "Stats")
                 view->pushStat(lua, actor, "Stats");
-            else if (key == "FactionRanks" || key == "Expelled")
+            else if (key == "BirthSignId" || key == "Bounty")
             {
-                const auto* group = key == "FactionRanks" ? "FactionRanks" : "Expelled";
-                const auto player = view->world().find(view->mLocalPlayer);
-                if (view->world().authority())
-                    pushFields(lua, actor->mMechanics, group);
-                else if (player && player->mState.mActor == actor->mState.mId)
-                    pushFields(lua, player->mState.mViewerData, group);
+                const auto it = actor->mState.mAttributes.find(key == "Bounty" ? "Bounty" : "BirthSign");
+                if (it != actor->mState.mAttributes.end())
+                    pushAttribute(lua, it->second);
                 else
                     lua_pushnil(lua);
+            }
+            else if (key == "FactionRanks" || key == "Expelled" || key == "CustomClass"
+                || key == "ActiveEffects" || key == "PowerUses" || key == "SkillIncreases" || key == "Reputation")
+            {
+                const auto player = view->world().find(view->mLocalPlayer);
+                if (!view->world().authority() && (!player || player->mState.mActor != actor->mState.mId))
+                {
+                    lua_pushnil(lua);
+                    return 1;
+                }
+                const auto& groups = view->world().authority() ? actor->mMechanics : player->mState.mViewerData;
+                if (key == "ActiveEffects")
+                {
+                    lua_newtable(lua);
+                    int index = 0;
+                    for (const auto& [group, values] : groups)
+                        if (group.starts_with("Effect"))
+                        {
+                            pushFields(lua, groups, group.c_str());
+                            lua_rawseti(lua, -2, ++index);
+                        }
+                }
+                else if (key == "CustomClass")
+                    pushCustomClass(lua, groups, data.mClass);
+                else if (key == "Reputation")
+                {
+                    const auto group = groups.find("Reputation");
+                    if (group != groups.end() && group->second.contains("Value"))
+                        pushAttribute(lua, group->second.at("Value"));
+                    else
+                        lua_pushnumber(lua, 0);
+                }
+                else
+                    pushFields(lua, groups, std::string(key).c_str());
             }
             else if (key == "FactionId" && !data.mFaction.empty())
                 pushString(lua, data.mFaction);

@@ -2,6 +2,8 @@
 #define GAME_RENDER_LOCALMAP_H
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <map>
 #include <memory>
 #include <set>
@@ -38,6 +40,7 @@ namespace osg
 
 namespace MWRender
 {
+    class Atlas;
     class LocalMapRenderToTexture;
 
     ///
@@ -86,6 +89,10 @@ namespace MWRender
          * @remarks This is used to draw a "fog of war" effect
          * to hide areas on the map the player has not discovered yet.
          */
+        void revealArea(float mapX, float mapY, float radius);
+        float fogOpacity(float mapX, float mapY) const;
+        int tileWorldSize() const { return mMapWorldSize; }
+
         void updatePlayer(const osg::Vec3f& position, const osg::Quat& orientation, float& u, float& v, int& x, int& y,
             osg::Vec3f& direction);
 
@@ -102,14 +109,21 @@ namespace MWRender
 
         osg::Vec2f interiorMapToWorldPosition(float nX, float nY, int x, int y) const;
 
-        /**
-         * Check if a given position is explored by the player (i.e. not obscured by fog of war)
-         */
-        bool isPositionExplored(float nX, float nY, int x, int y);
+        struct Marker
+        {
+            std::string mName;
+            float mX, mY;
+            bool operator==(const Marker&) const = default;
+        };
+
+        void setMarkers(std::vector<Marker> markers);
+        const auto& markers() const { return mMarkers; }
+        unsigned markerRevision() const { return mMarkerRevision; }
 
         osg::Group* getRoot();
 
         MyGUI::IntRect getInteriorGrid() const;
+        void setAtlas(Atlas* atlas, std::string_view interior);
 
     private:
         osg::ref_ptr<osg::Group> mRoot;
@@ -138,6 +152,7 @@ namespace MWRender
             void createFogOfWarTexture();
 
             std::uint8_t mLastRenderNeighbourFlags = 0;
+            std::string mTileKey;
             bool mHasFogState = false;
             osg::ref_ptr<osg::Texture2D> mMapTexture;
             osg::ref_ptr<osg::Texture2D> mFogOfWarTexture;
@@ -148,6 +163,11 @@ namespace MWRender
         SegmentMap mExteriorSegments;
         SegmentMap mInteriorSegments;
 
+        std::vector<Marker> mMarkers;
+        unsigned mMarkerRevision = 0;
+        Atlas* mAtlas = nullptr;
+        std::string mLayer;
+        void restoreTile(MapSegment& segment, int x, int y);
         int mMapResolution;
 
         // the dynamic texture is a bottleneck, so don't set this too high
@@ -156,7 +176,6 @@ namespace MWRender
         // size of a map segment (for exteriors, 1 cell)
         int mMapWorldSize;
 
-        int mCellDistance;
 
         float mAngle;
         const osg::Vec2f rotatePoint(const osg::Vec2f& point, const osg::Vec2f& center, const float angle) const;

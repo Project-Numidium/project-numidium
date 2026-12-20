@@ -225,3 +225,8 @@ feedback:Update(0.1)
 assert(feedback.Tooltip.Background.ColorTint == '#000000')
 feedback:ShowItem(nil)
 assert(not chest.Changed.Handler and not dagger.Changed.Handler)
+
+feedback:Drag('test.dds')
+assert(feedback.DragLayer.Overlay and feedback.DragLayer.Raised and feedback.Icon.Visible)
+feedback:Drag(nil)
+assert(not feedback.Icon.Visible)

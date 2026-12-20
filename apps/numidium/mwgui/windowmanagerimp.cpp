@@ -66,6 +66,7 @@
 #include "../mwbase/world.hpp"
 
 #include "../mwrender/localmap.hpp"
+#include "../mwrender/maprenderer.hpp"
 #include "../mwrender/renderingmanager.hpp"
 #include "../mwrender/vismask.hpp"
 
@@ -167,7 +168,6 @@ namespace MWGui
         , mConsoleOnlyScripts(consoleOnlyScripts)
         , mCurrentModals()
         , mHud(nullptr)
-        , mMap(nullptr)
         , mStatsWindow(nullptr)
         , mConsole(nullptr)
         , mDialogueWindow(nullptr)
@@ -364,6 +364,8 @@ namespace MWGui
 
     bool WindowManager::inventoryModeVisible() const
     {
+        if (showsScriptInventory())
+            return panelVisible(GW_ALL);
         if (Settings::gui().mControllerMenus)
         {
             const auto index = mActiveControllerWindows.at(GM_Inventory);
@@ -390,11 +392,7 @@ namespace MWGui
         mWindows.push_back(std::move(recharge));
 
         mLocalMapRender = MWBase::Environment::get().getWorld()->getRenderingManager()->createLocalMap();
-        auto map = std::make_unique<MapWindow>(mCustomMarkers, mDragAndDrop.get(), mLocalMapRender.get(), mWorkQueue);
-        mMap = map.get();
-        mWindows.push_back(std::move(map));
-        mMap->renderGlobalMap();
-        trackWindow(mMap, makeMapWindowSettingValues());
+        mMapRenderer = std::make_unique<MWRender::MapRenderer>(*mLocalMapRender, mWorkQueue);
 
         auto statsWindow = std::make_unique<StatsWindow>(mDragAndDrop.get());
         mStatsWindow = statsWindow.get();
@@ -410,8 +408,8 @@ namespace MWGui
         mWindows.push_back(std::move(spellWindow));
         trackWindow(mSpellWindow, makeSpellsWindowSettingValues());
 
-        mGuiModeStates[GM_Inventory] = GuiModeState({ mMap, mInventoryWindow, mSpellWindow, mStatsWindow });
-        mGuiModeStates[GM_None] = GuiModeState({ mMap, mInventoryWindow, mSpellWindow, mStatsWindow });
+        mGuiModeStates[GM_Inventory] = GuiModeState({ mInventoryWindow, mSpellWindow, mStatsWindow });
+        mGuiModeStates[GM_None] = GuiModeState({ mInventoryWindow, mSpellWindow, mStatsWindow });
 
         auto tradeWindow = std::make_unique<TradeWindow>();
         mTradeWindow = tradeWindow.get();
@@ -694,7 +692,7 @@ namespace MWGui
         bool loading = (getMode() == GM_Loading || getMode() == GM_LoadingWallpaper);
 
         // Restore the startup loading masks before the world renderer sets its own camera mask.
-        if (!mMap)
+        if (!mMapRenderer)
         {
             enableScene(!loading);
             return;
@@ -724,19 +722,23 @@ namespace MWGui
             setKeyFocusWidget(nullptr);
 
         // Icons of forced hidden windows are displayed
-        setMinimapVisibility((mAllowed & GW_Map) && (!mMap->pinned() || (mForceHidden & GW_Map)));
+        const bool scripted = showsScriptInventory();
+        const auto& settings = Settings::windows();
+        const bool mapPinned = settings.mMapPin.get();
+        const bool spellsPinned = scripted ? settings.mSpellsPin.get() : mSpellWindow->pinned();
+        const bool statsPinned = scripted ? settings.mStatsPin.get() : mStatsWindow->pinned();
+        setMinimapVisibility((mAllowed & GW_Map) && (!mapPinned || (mForceHidden & GW_Map)));
         const bool pinned = showsScriptInventory() ? Settings::windows().mInventoryPin.get() : mInventoryWindow->pinned();
         setWeaponVisibility((mAllowed & GW_Inventory) && (!pinned || (mForceHidden & GW_Inventory)));
-        setSpellVisibility((mAllowed & GW_Magic) && (!mSpellWindow->pinned() || (mForceHidden & GW_Magic)));
-        setHMSVisibility((mAllowed & GW_Stats) && (!mStatsWindow->pinned() || (mForceHidden & GW_Stats)));
+        setSpellVisibility((mAllowed & GW_Magic) && (!spellsPinned || (mForceHidden & GW_Magic)));
+        setHMSVisibility((mAllowed & GW_Stats) && (!statsPinned || (mForceHidden & GW_Stats)));
 
         mInventoryWindow->setGuiMode(getMode());
 
         if (mGuiModes.empty())
         {
             // Pinned windows need a live player even when no native window is open.
-            const bool showPinned = showWorld && !isConsoleMode();
-            mMap->setVisible(showPinned && mMap->pinned() && !(mForceHidden & GW_Map) && (mAllowed & GW_Map));
+            const bool showPinned = showWorld && !scripted && !isConsoleMode();
             mStatsWindow->setVisible(
                 showPinned && mStatsWindow->pinned() && !(mForceHidden & GW_Stats) && (mAllowed & GW_Stats));
             mInventoryWindow->setVisible(showPinned && !showsScriptInventory() && mInventoryWindow->pinned()
@@ -755,7 +757,6 @@ namespace MWGui
         }
         else if (getMode() != GM_Inventory)
         {
-            mMap->setVisible(false);
             mStatsWindow->setVisible(false);
             mSpellWindow->setVisible(false);
             mHud->setDrowningBarVisible(false);
@@ -773,8 +774,7 @@ namespace MWGui
             // This is controlled both by what windows the
             // user has opened/closed (the 'shown' variable) and by what
             // windows we are allowed to show (the 'allowed' var.)
-            int eff = mShown & mAllowed & ~mForceHidden;
-            mMap->setVisible(eff & GW_Map);
+            int eff = scripted ? 0 : mShown & mAllowed & ~mForceHidden;
             mInventoryWindow->setVisible(!showsScriptInventory() && (eff & GW_Inventory));
             mSpellWindow->setVisible(eff & GW_Magic);
             mStatsWindow->setVisible(eff & GW_Stats);
@@ -941,8 +941,7 @@ namespace MWGui
         }
         // else: need to know the current grid center, call setActiveMap from changeCell
 
-        mMap->setPlayerDir(playerdirection.x(), playerdirection.y());
-        mMap->setPlayerPos(x, y, u, v);
+        mMapRenderer->update({ x + u, y + 1.f - v }, { playerdirection.x(), playerdirection.y() });
         mHud->setPlayerDir(playerdirection.x(), playerdirection.y());
         mHud->setPlayerPos(x, y, u, v);
     }
@@ -966,9 +965,7 @@ namespace MWGui
 
             if (scriptDialogRevision())
                 return nullptr;
-            // The script handles input for this page. Its native widget stays hidden.
-            if (mode == GM_Inventory && showsScriptInventory() && inventoryModeVisible()
-                && state.mWindows[activeIndex] == mInventoryWindow)
+            if (mode == GM_Inventory && showsScriptInventory())
                 return nullptr;
 
             // If the active window is no longer visible, find the next visible window.
@@ -987,6 +984,8 @@ namespace MWGui
             return;
 
         GuiMode mode = mGuiModes.back();
+        if (mode == GM_Inventory && showsScriptInventory())
+            return;
         size_t winCount = mGuiModeStates[mode].mWindows.size();
 
         size_t activeIndex = 0;
@@ -1000,8 +999,7 @@ namespace MWGui
             {
                 activeIndex = wrap(activeIndex, winCount, delta);
                 const auto* window = mGuiModeStates[mode].mWindows[activeIndex];
-                if (window->isVisible() || (mode == GM_Inventory && window == mInventoryWindow
-                        && showsScriptInventory() && (mShown & mAllowed & ~mForceHidden & GW_Inventory)))
+                if (window->isVisible())
                     break;
             }
         }
@@ -1024,7 +1022,7 @@ namespace MWGui
             if (i != mActiveControllerWindows[mode])
                 mGuiModeStates[mode].mWindows[i]->setActiveControllerWindow(false);
         }
-        if (winCount > 0 && !(mode == GM_Inventory && showsScriptInventory() && inventoryModeVisible()))
+        if (winCount > 0 && !(mode == GM_Inventory && showsScriptInventory()))
             mGuiModeStates[mode].mWindows[mActiveControllerWindows[mode]]->setActiveControllerWindow(true);
     }
 
@@ -1074,7 +1072,7 @@ namespace MWGui
             GuiModeState& state = mGuiModeStates[mGuiModes.back()];
             for (WindowBase* window : state.mWindows)
             {
-                if (window == mInventoryWindow && getMode() == GM_Inventory && showsScriptInventory())
+                if (getMode() == GM_Inventory && showsScriptInventory())
                     continue;
                 window->onFrame(frameDuration);
             }
@@ -1185,36 +1183,19 @@ namespace MWGui
 
     void WindowManager::changeCell(const MWWorld::CellStore* cell)
     {
-        mMap->requestMapRender(cell);
-
-        std::string name{ MWBase::Environment::get().getWorld()->getCellName(cell) };
-
-        mMap->setCellName(name);
-        mHud->setCellName(name);
-        auto cellCommon = cell->getCell();
-
-        if (cellCommon->isExterior())
-        {
-            if (!cellCommon->getNameId().empty())
-                mMap->addVisitedLocation(name, cellCommon->getGridX(), cellCommon->getGridY());
-
-            mMap->cellExplored(cellCommon->getGridX(), cellCommon->getGridY());
-        }
-        else
-        {
-            osg::Vec3f worldPos;
-            if (!MWBase::Environment::get().getWorld()->findInteriorPositionInWorldSpace(cell, worldPos))
-                worldPos = MWBase::Environment::get().getWorld()->getPlayer().getLastKnownExteriorPosition();
-            else
-                MWBase::Environment::get().getWorld()->getPlayer().setLastKnownExteriorPosition(worldPos);
-            mMap->setGlobalMapPlayerPosition(worldPos.x(), worldPos.y());
-        }
+        mLocalMapRender->requestMap(cell);
+        auto& world = *MWBase::Environment::get().getWorld();
+        mHud->setCellName(std::string(world.getCellName(cell)));
+        const auto* cellCommon = cell->getCell();
+        osg::Vec3f worldPos;
+        if (!cellCommon->isExterior() && world.findInteriorPositionInWorldSpace(cell, worldPos))
+            world.getPlayer().setLastKnownExteriorPosition(worldPos);
         setActiveMap(*cellCommon);
     }
 
     void WindowManager::setActiveMap(const MWWorld::Cell& cell)
     {
-        mMap->setActiveCell(cell);
+        mMapRenderer->setCell(cell);
         mHud->setActiveCell(cell);
     }
 
@@ -1235,7 +1216,7 @@ namespace MWGui
 
     bool WindowManager::toggleFogOfWar()
     {
-        mMap->toggleFogOfWar();
+        mMapRenderer->toggleFog();
         return mHud->toggleFogOfWar();
     }
 
@@ -1930,7 +1911,7 @@ namespace MWGui
 
     void WindowManager::addVisitedLocation(const std::string& name, int x, int y)
     {
-        mMap->addVisitedLocation(name, x, y);
+        mMapRenderer->visit(x, y, name);
     }
 
     const Translation::Storage& WindowManager::getTranslationDataStorage() const
@@ -2152,6 +2133,8 @@ namespace MWGui
             window->setDisabledByLua(false);
         }
 
+        if (mMapRenderer)
+            mMapRenderer->clear();
         if (mLocalMapRender)
             mLocalMapRender->clear();
 
@@ -2171,9 +2154,8 @@ namespace MWGui
         updateVisible();
     }
 
-    void WindowManager::write(ESM::ESMWriter& writer, Loading::Listener& progress)
+    void WindowManager::write(ESM::ESMWriter& writer, Loading::Listener&)
     {
-        mMap->write(writer, progress);
 
         mQuickKeysMenu->write(writer);
 
@@ -2194,9 +2176,7 @@ namespace MWGui
 
     void WindowManager::readRecord(ESM::ESMReader& reader, uint32_t type)
     {
-        if (type == ESM::REC_GMAP)
-            mMap->readRecord(reader, type);
-        else if (type == ESM::REC_KEYS)
+        if (type == ESM::REC_KEYS)
             mQuickKeysMenu->readRecord(reader, type);
         else if (type == ESM::REC_ASPL)
         {
@@ -2215,8 +2195,7 @@ namespace MWGui
 
     size_t WindowManager::countSavedGameRecords() const
     {
-        return 1 // Global map
-            + 1 // QuickKeysMenu
+        return 1 // QuickKeysMenu
             + mCustomMarkers.size() + (!mSelectedSpell.empty() ? 1 : 0);
     }
 
@@ -2383,7 +2362,6 @@ namespace MWGui
         {
             // In controller mode, don't hide any menus and only allow pinning the map.
             mInventoryWindow->setPinned(false);
-            mMap->setPinned(Settings::windows().mMapPin);
             mSpellWindow->setPinned(false);
             mStatsWindow->setPinned(false);
             return;
@@ -2393,7 +2371,6 @@ namespace MWGui
         if (Settings::windows().mInventoryHidden)
             mShown = (GuiWindow)(mShown ^ GW_Inventory);
 
-        mMap->setPinned(Settings::windows().mMapPin);
         if (Settings::windows().mMapHidden)
             mShown = (GuiWindow)(mShown ^ GW_Map);
 
@@ -2414,7 +2391,7 @@ namespace MWGui
                 mInventoryWindow->setPinned(true);
                 break;
             case GW_Map:
-                mMap->setPinned(true);
+                Settings::windows().mMapPin.set(true);
                 break;
             case GW_Magic:
                 mSpellWindow->setPinned(true);
@@ -2764,11 +2741,6 @@ namespace MWGui
             window->onDeleteCustomData(ptr);
     }
 
-    void WindowManager::asyncPrepareSaveMap()
-    {
-        mMap->asyncPrepareSaveMap();
-    }
-
     void WindowManager::copyNextFrameToLoadingScreen()
     {
         mLoadingScreen->copyNextFrame();
@@ -2801,8 +2773,6 @@ namespace MWGui
         std::vector<std::string_view> res;
         if (mode == GM_Inventory)
         {
-            if (mAllowed & GW_Map)
-                res.push_back(mMap->getWindowIdForLua());
             if (mAllowed & GW_Inventory)
                 res.push_back(mInventoryWindow->getWindowIdForLua());
             if (mAllowed & GW_Magic)

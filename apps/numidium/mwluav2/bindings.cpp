@@ -7,6 +7,7 @@
 #include "classes/services/fontservice.hpp"
 #include "classes/services/inputactionservice.hpp"
 #include "classes/services/inventoryviewservice.hpp"
+#include "classes/services/mapservice.hpp"
 #include "classes/services/interactionviewservice.hpp"
 #include "classes/services/l10nservice.hpp"
 #include "classes/services/loadingservice.hpp"
@@ -31,6 +32,7 @@
 #include <components/lua/binding.hpp>
 #include <components/luav2/datatypes/math.hpp>
 #include <components/luav2/runtime.hpp>
+#include <components/luav2/signal.hpp>
 #include <components/luav2/physicsservice.hpp>
 
 namespace LuaV2
@@ -99,8 +101,10 @@ namespace LuaV2
             scope.copyWorldServices(lua);
             registerMorrowindCharacterService(lua, screen, scope);
             registerInventoryViewService(lua, runtime);
+            registerMapService(lua);
             registerInteractionViewService(lua, runtime);
-            PlayerControlService::registerWorldService(lua, *scope.worldBindings());
+            runtime.mWorldInput = std::make_unique<RuntimeSignal>();
+            PlayerControlService::registerWorldService(lua, *scope.worldBindings(), *runtime.mWorldInput);
         }
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "Services");

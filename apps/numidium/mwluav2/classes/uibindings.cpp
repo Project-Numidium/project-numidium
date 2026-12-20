@@ -227,6 +227,15 @@ namespace LuaV2
             return 0;
         }
 
+        int bringToFront(lua_State* state)
+        {
+            auto& node = *handle<std::shared_ptr<WidgetNode>>(state, 1, nodeType);
+            if (node.mDestroyed || node.mKind != WidgetKind::Frame || !node.mOverlay)
+                throw std::runtime_error("Expected a live overlay frame");
+            node.mRaiseRequested = true;
+            return 0;
+        }
+
         int focusWidget(lua_State* state)
         {
             auto& button = *handle<std::shared_ptr<WidgetNode>>(state, 1, nodeType);
@@ -263,6 +272,11 @@ namespace LuaV2
                 if (!signal)
                     signal = std::make_shared<Signal>();
                 pushUserdata(lua, signalType, SignalHandle{ node.mScreen, signal });
+                return 1;
+            }
+            if (key == "BringToFront" && node.mKind == WidgetKind::Frame)
+            {
+                pushFunction<bringToFront>(lua);
                 return 1;
             }
             if (key == "Focus" && node.mKind != WidgetKind::Root)

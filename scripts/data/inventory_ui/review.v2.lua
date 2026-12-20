@@ -13,6 +13,29 @@ local initialTime
 local private = false
 
 if actor:GetAttribute('BirthSign') == 'moonshadow sign' and actor:GetAttribute('Class') == 'bard' then
+    local restored = false
+
+    for _, marker in Services.MapService:GetNotes() do
+        if marker.Name == 'Review checkpoint' then
+            restored = true
+            break
+        end
+    end
+
+    assert(restored, 'Map annotation did not survive a world resume')
+    local Windows = require('scripts.numidium-v2.morrowind.ui.inventory.windows')
+    local windows = Windows.new()
+    local stats, magic = windows.Panels[1], windows.Panels[2]
+
+    stats:Update(actor)
+    magic:Update(actor)
+
+    assert(stats.Class.Text == 'Bard' and stats.Race.Text == 'Dark Elf')
+    assert(stats.Values.Speechcraft.Field.Text == '35', stats.Values.Speechcraft.Field.Text)
+    assert(magic.Effects.Groups['Resist Fire'], 'Missing active racial ability')
+    local resist = magic.Effects.Groups['Resist Fire']
+    assert(resist.Icon and resist.Description, 'Missing active effect details')
+
     print('RESUMED_WORLD')
     print('REVIEW_PASSED')
     return
@@ -72,6 +95,8 @@ Services.RunService.PreRender:Connect(function()
     if not page then
         if submitted then
             assert(not CharacterService:GetCharacterReview())
+            local state = assert(Services.MapService:GetState())
+            Services.MapService:SetNote(state.X, state.Y, 'Review checkpoint')
             print('REVIEW_PASSED')
             submitted = false
         end

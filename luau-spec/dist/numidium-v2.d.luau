@@ -1058,6 +1058,8 @@ end
 -- src/classes/Frame.d.luau
 declare extern type Frame extends Widget with
     Overlay: boolean
+    --- Raises an overlay and its children together for drawing and hit testing.
+    function BringToFront(self): ()
 end
 
 -- src/classes/GameSettingRecord.d.luau
@@ -1335,6 +1337,14 @@ declare extern type MorrowindActor with
     --- Available on SERVER and for the local CLIENT actor. Keys are lowercase faction IDs.
     read FactionRanks: { [string]: number }?
     read Expelled: { [string]: boolean }?
+    read ActiveEffects: { { Id: string, Stat: string, Power: number, Remaining: number, Source: string? } }?
+    read PowerUses: { [string]: number }?
+    read CustomClass: MorrowindCustomClass?
+    read BirthSignId: string?
+    read Reputation: number?
+    read Bounty: number?
+    --- Skill increases since the last level, by governing attribute. Owner and SERVER only.
+    read SkillIncreases: { [string]: number }?
     read FactionId: string?
     read FactionRank: number?
     read RaceId: string?
@@ -2028,6 +2038,12 @@ export type CombatService = {
     RequestEnchantment: ((self: CombatService, item: Item) -> number)?,
     --- SERVER only. Adds a castable spell to a player actor's spellbook. Returns false if already known.
     LearnSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- SERVER only. Removes a learned spell and returns whether the spellbook changed.
+    ForgetSpell: ((self: CombatService, actor: Actor, spell: SpellRecord) -> boolean)?,
+    --- CLIENT selected cast source. Pass nil to clear, or an item instead of a spell.
+    SelectMagic: ((self: CombatService, spell: string?, item: Item?) -> ())?,
+    --- Returns the selected source ID and whether it refers to an inventory item.
+    GetSelectedMagic: ((self: CombatService) -> (string?, boolean?))?,
     --- SERVER only. An optional target steers aim. Collision determines what is actually hit.
     --- A true result means the action began. It can still miss or be resisted.
     BeginAttack: ((self: CombatService, actor: Actor, attackType: string?) -> boolean)?,
@@ -2154,14 +2170,14 @@ export type InventoryViewService = {
     Enable: (self: InventoryViewService) -> (),
     GetMode: (self: InventoryViewService) -> ("Inventory" | "Blocked" | "Requested" | "None" | "Disabled"),
     Close: (self: InventoryViewService) -> (),
-    IsPinned: (self: InventoryViewService) -> boolean,
-    SetPinned: (self: InventoryViewService, pinned: boolean) -> (),
+    IsVisible: (self: InventoryViewService, window: string) -> boolean,
+    ToggleMaximized: (self: InventoryViewService, window: string) -> (),
+    IsPinned: (self: InventoryViewService, window: string?) -> boolean,
+    SetPinned: (self: InventoryViewService, pinned: boolean, window: string?) -> (),
     --- Position and size as fractions of the viewport, in x, y, width, height order.
-    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container") -> (number, number, number, number),
-    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container", x: number, y: number, width: number, height: number) -> (),
+    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map") -> (number, number, number, number),
+    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map", x: number, y: number, width: number, height: number) -> (),
     GetArmorRating: (self: InventoryViewService) -> number,
-    --- Adds a location label to the world map without exploring the terrain.
-    AddMapMarker: (self: InventoryViewService, name: string, gridX: number, gridY: number) -> (),
     ResolveIcon: (self: InventoryViewService, icon: string) -> string,
 }
 
@@ -2218,6 +2234,36 @@ export type MWScriptService = {
     SetCharacterGlobal: (self: MWScriptService, actor: Actor, name: string, value: number) -> (),
     SetGlobalScope: (self: MWScriptService, name: string, scope: "World" | "Session" | "Character") -> (),
     SetScriptScope: (self: MWScriptService, name: string, scope: "World" | "Session" | "Character" | "Object" | "CharacterObject") -> (),
+}
+
+-- src/classes/services/MapService.d.luau
+--- World CLIENT. Local coordinates are north-up tiles. World image coordinates are pixels.
+export type MapService = {
+    --- Initialize the world image once per session. The palette is a 256 by 1 texture.
+    Configure: (self: MapService, palette: string, pixelsPerTile: number?) -> (),
+    GetState: (self: MapService) -> {
+        Name: string, CellName: string, Exterior: boolean, GridX: number?, GridY: number?,
+        Revision: number, Left: number, Right: number, Top: number, Bottom: number,
+        TileSize: number, TileWorldSize: number, X: number, Y: number, WorldX: number, WorldY: number,
+        Heading: number, Fog: boolean, AllowZoom: boolean,
+    }?,
+    GetTile: (self: MapService, x: number, y: number) -> (ImageResource?, ImageResource?),
+    GetWorldImage: (self: MapService) -> (ImageResource?, ImageResource?),
+    --- Convert horizontal world coordinates into local tile coordinates, including interior rotation.
+    ProjectLocal: (self: MapService, x: number, y: number) -> (number?, number?),
+    --- Reveal a disc on loaded local tiles. The radius is in tiles.
+    RevealArea: (self: MapService, x: number, y: number, radius: number) -> (),
+    --- Zero is fully revealed. One is opaque or unavailable.
+    GetFogOpacity: (self: MapService, x: number, y: number) -> number,
+    --- Copy an exterior tile to the world overlay. Returns false while the tile is unavailable.
+    ExploreTile: (self: MapService, x: number, y: number) -> boolean,
+    AddLocation: (self: MapService, name: string, gridX: number, gridY: number) -> (),
+    --- Publish visible marker positions to other local views, including the minimap.
+    SetLocalMarkers: (self: MapService, markers: { { Name: string, X: number, Y: number } }) -> (),
+    GetLocations: (self: MapService) -> { { Name: string, X: number, Y: number } },
+    GetNotes: (self: MapService) -> { { Name: string, X: number, Y: number } },
+    --- An empty string deletes a local note.
+    SetNote: (self: MapService, x: number, y: number, text: string) -> (),
 }
 
 -- src/classes/services/MenuService.d.luau
@@ -2366,7 +2412,7 @@ export type PlayerControlService = {
     GetFocusObject: (self: PlayerControlService) -> WorldObject?,
     --- Fires when the reference changes, including nil when focus clears.
     FocusChanged: Signal<WorldObject?>,
-    --- Runs after device input and before camera adjustment and simulation.
+    --- Application and world CLIENT. Runs after device input and before simulation.
     InputStep: Signal<ControlState>,
     --- Native single-player actions. A held spell uses a single press.
     RequestActions: (self: PlayerControlService, actions: ControlActions) -> (),
@@ -3044,6 +3090,7 @@ export type Services = {
     InteractionService: InteractionService?,
     InventoryService: InventoryService?,
     InteractionViewService: InteractionViewService?,
+    MapService: MapService?,
     InventoryViewService: InventoryViewService?,
     MorrowindCharacterService: MorrowindCharacterService?,
     RenderTextureService: RenderTextureService?,

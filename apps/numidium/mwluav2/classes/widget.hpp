@@ -153,6 +153,7 @@ namespace LuaV2
         double mRotation = 0;
         float mOpacity = 1.f;
         bool mOverlay = false;
+        bool mRaiseRequested = false;
         int mZIndex = 0;
         bool mDirty = true;
         bool mDestroyed = false;

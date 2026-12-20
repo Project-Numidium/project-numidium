@@ -1,3 +1,4 @@
+local Records, Enum, Rules = ...
 local Magic = {}
 Magic.__index = Magic
 
@@ -8,12 +9,149 @@ local vitalEffects = {
     AbsorbHealth = 'Health', AbsorbFatigue = 'Fatigue', AbsorbMagicka = 'Magicka',
 }
 
-function Magic.new(combat)
+function Magic.new(combat, service)
     local self = setmetatable({}, Magic)
     self.Combat = combat
     self.Native = combat.Native
+    self.Service = service
+    self.Initialized = setmetatable({}, {__mode = 'k'})
+
+    local forget = self.Native.ReplicationService:CreateEvent('Numidium.ForgetSpell')
+    forget.OnServerEvent:Connect(function(player, id)
+        if not player.Actor or type(id) ~= 'string' or id == '' then
+            return
+        end
+
+        local spell = Records.Spells:Get(id)
+
+        if spell and spell.Type == Enum.SpellType.Spell
+            and not Rules.Inherited(Records, player.Actor)[string.lower(spell.RecordId)] then
+            service:ForgetSpell(player.Actor, spell)
+        end
+    end)
 
     return self
+end
+
+local function AbilityBonuses(inherited)
+    local bonuses = {}
+
+    for id in inherited do
+        local spell = Records.Spells:Get(id)
+
+        if not spell or spell.Type ~= Enum.SpellType.Ability then
+            continue
+        end
+
+        for _, effect in spell.Effects do
+            local key = effect.EffectId
+            local amount = effect.Min or 0
+
+            if key == 'FortifyAttribute' or key == 'DrainAttribute' then
+                key = effect.AttributeId
+                amount *= if effect.EffectId == 'DrainAttribute' then -1 else 1
+            elseif key == 'FortifySkill' or key == 'DrainSkill' then
+                key = effect.SkillId
+                amount *= if effect.EffectId == 'DrainSkill' then -1 else 1
+            end
+
+            if key and key ~= '' then
+                bonuses[key] = (bonuses[key] or 0) + amount
+            end
+        end
+    end
+
+    return bonuses
+end
+
+function Magic:ApplyAbilities(actor, inherited, restored)
+    local stats = actor.Morrowind.Stats
+    local attributes = stats.Attributes
+    local bonus = AbilityBonuses(inherited)
+    local base = Records.GameSettings:Get('fPCbaseMagickaMult')
+    local multiplier = (if base then base.Value else 1) + (bonus.FortifyMaximumMagicka or 0) / 10
+
+    if not attributes.Strength or not attributes.Endurance then
+        return
+    end
+
+    for id, amount in bonus do
+        local stat = attributes[id] or stats.Skills[id]
+
+        if stat then
+            actor:SetAttribute(id, stat.Modified + amount, true)
+        elseif string.match(id, '^Resist') or string.match(id, '^Weakness') or id == 'SpellAbsorption' or id == 'Reflect' then
+            actor:SetAttribute(id, (actor:GetAttribute(id) or 0) + amount, true)
+        end
+    end
+
+    local values = {
+        Health = math.floor((attributes.Strength.Base + attributes.Endurance.Base) / 2),
+        Magicka = math.floor(attributes.Intelligence.Modified * multiplier),
+        Fatigue = attributes.Strength.Modified + attributes.Endurance.Modified
+            + attributes.Agility.Modified + attributes.Willpower.Modified,
+    }
+
+    for name, value in values do
+        local maximum = math.max(1, value + (bonus['Fortify' .. name] or 0) - (bonus['Drain' .. name] or 0))
+        local current = if restored then math.min(maximum, actor:GetAttribute(name)) else maximum
+
+        actor:SetAttribute('Max' .. name, maximum, true)
+        actor:SetAttribute(name, current, name ~= 'Fatigue')
+    end
+
+    self.Combat:SaveVitals(actor, true)
+end
+
+function Magic:InitializeSpellbook(actor)
+    if self.Initialized[actor] or not actor.Inventory or not actor:GetAttribute('BirthSign')
+        or actor:GetAttribute('InventoryMenuEnabled') == false then
+        return
+    end
+
+    if not actor.Morrowind then
+        return
+    end
+
+    local inherited = Rules.Inherited(Records, actor)
+    local previous = self.Native.Load(actor, 'StartingMagic')
+    if previous.Granted then
+        self:ApplyAbilities(actor, inherited, true)
+        self.Initialized[actor] = true
+        return
+    end
+
+    for id in inherited do
+        local spell = Records.Spells:Get(id)
+
+        if spell and (spell.Type == Enum.SpellType.Power or spell.Type == Enum.SpellType.Spell) then
+            self.Service:LearnSpell(actor, spell)
+        end
+    end
+
+    local starting, count = Rules.StartingSpells(Records, actor.Morrowind.Stats, inherited)
+
+    for index = 1, count do
+        self.Service:LearnSpell(actor, starting[index].Spell)
+    end
+
+    self:ApplyAbilities(actor, inherited, false)
+    self.Initialized[actor] = true
+    self.Native.Save(actor, 'StartingMagic', {Granted = true}, true)
+end
+
+function Magic:UsePower(actor, id)
+    local date = self.Native.TimeService:GetTime()
+    local now = date.DaysPassed * 24 + date.Hour
+    local uses = self.Native.Load(actor, 'PowerUses')
+
+    if uses[id] and now < uses[id] + 24 then
+        return false
+    end
+
+    uses[id] = now
+    self.Native.Save(actor, 'PowerUses', uses, true)
+    return true
 end
 
 function Magic:ApplyLock(caster, target, effect, magnitude)
@@ -206,6 +344,7 @@ function Magic:Launch(actor, target, source, action)
         local high = math.clamp(effect.Max, low, 100000)
 
         effect.Power = math.max(1, math.random(low, high))
+        effect.Source = source.Name
 
         if effect.Range == 0 or action == 'Consume' then
             self:Impact(actor, actor, effect)
@@ -248,32 +387,62 @@ function Magic:Cast(actor, target, action, id)
     local cost = math.clamp(source.Cost, 0, 1000000)
 
     if action == 'Cast' then
-        if actor:GetAttribute('Magicka') < cost or (actor:GetAttribute('Silence') or 0) > 0 then
-            return false
-        end
-
-        combat:Change(actor, 'Magicka', -cost, actor)
+        local spell = Records.Spells:Get(id)
         local chance = 2 * combat:Stat(actor, school) + combat:Stat(actor, 'Willpower') / 5
             + combat:Stat(actor, 'Luck') / 10 - cost - (actor:GetAttribute('Sound') or 0)
 
-        if math.random(100) > chance then
-            combat:Notify(actor, 'Failed')
-            return true
+        if spell and actor.Morrowind then
+            source.Name = spell.Name
+            cost, chance, school = Rules.Spell(Records, spell, actor.Morrowind.Stats, actor:GetAttribute('Sound'))
+            source.Cost = cost
         end
 
-        combat.Progression:Use(actor, school, 1)
+        if (actor:GetAttribute('Silence') or 0) > 0 then
+            return false
+        end
+
+        if source.Type == Enum.SpellType.Power then
+            if not self:UsePower(actor, id) then
+                return false
+            end
+        else
+            if source.Type ~= Enum.SpellType.Spell or actor:GetAttribute('Magicka') < cost then
+                return false
+            end
+
+            combat:Change(actor, 'Magicka', -cost, actor)
+
+            if math.random() * 100 >= chance then
+                combat:Notify(actor, 'Failed')
+                return true
+            end
+
+            combat.Progression:Use(actor, school, 1)
+        end
     elseif action == 'Enchantment' then
         if source.Type ~= 2 and source.Type ~= 0 then
             return false
         end
 
-        local charge = if source.Type == 0 then 0 else math.max(1, math.floor(cost))
+        source.Name = source.Item.Name
+        local skill = actor:GetAttribute('Enchant') or self.Native.Stats(actor).Enchant or 10
+        local enchantment = source.Item.Record and source.Item.Record.Enchantment
+
+        if enchantment then
+            cost = Rules.EnchantmentCost(Records, enchantment)
+        end
+
+        local charge = if source.Type == 0 then 0 else Rules.Charge(cost, skill)
 
         if not self.Native.Spend(source.Item, 0, charge, source.Type == 0) then
             return false
         end
 
         combat.Progression:Use(actor, 'Enchant', 1)
+    end
+
+    if source.Item and not source.Name then
+        source.Name = source.Item.Name
     end
 
     self:Launch(actor, touched or target, source, action)
