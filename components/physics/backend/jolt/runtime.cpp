@@ -18,6 +18,7 @@ namespace Physics::Jolt
             Scene mScene;
             const char* mOwner;
             mutable bool mReportedCast = false;
+            mutable bool mReportedSweep = false;
             mutable bool mReportedHit = false;
             mutable bool mReportedCylinder = false;
             mutable std::mutex mMutex;
@@ -131,10 +132,23 @@ namespace Physics::Jolt
                 return mScene.overlaps(handle, pose, actor);
             }
 
-            std::vector<BodyContact> bodyContacts(BodyHandle body, const BodyFilter& filter) const override
+            std::vector<Hit> sweepBody(BodyHandle body, Point from, Point to, const BodyFilter& filter) const override
             {
                 std::lock_guard lock(mMutex);
-                return mScene.bodyContacts(body, filter);
+                auto results = mScene.sweepBody(body, from, to, filter);
+                if (!mReportedSweep && !results.empty())
+                {
+                    Log(Debug::Info) << "Jolt " << mOwner << " oriented sweep candidates=" << results.size();
+                    mReportedSweep = true;
+                }
+                return results;
+            }
+
+            std::vector<BodyContact> bodyContacts(
+                BodyHandle body, const BodyFilter& filter, std::optional<Point> at) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.bodyContacts(body, filter, at);
             }
 
             std::optional<Hit> cast(const Query& query, const Box* box, Layer mask) const override
@@ -154,11 +168,14 @@ namespace Physics::Jolt
         };
     }
 
+    std::unique_ptr<WorldQueries> createWorldQueries(const char* owner)
+    {
+        return std::make_unique<Provider>(owner);
+    }
+
     void enableWorldQueries()
     {
-        WorldQueries::sCreate = [](const char* owner) -> std::unique_ptr<WorldQueries> {
-            return std::make_unique<Provider>(owner);
-        };
+        WorldQueries::sCreate = createWorldQueries;
         std::clog << "Experimental Jolt world queries enabled.\n";
     }
 }

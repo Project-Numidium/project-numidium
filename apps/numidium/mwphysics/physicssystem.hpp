@@ -49,6 +49,8 @@ namespace MWPhysics
 {
     template <class Owner>
     class ClientQueries;
+    template <class Owner>
+    class WorkerQueries;
     class HeightField;
     class Actor;
     class PhysicsTaskScheduler;
@@ -82,6 +84,9 @@ namespace MWPhysics
         osg::Vec3f mPosition;
         osg::Vec3f mInertia;
         const btCollisionObject* mStandingOn;
+        const PtrHolder* mOwner = nullptr;
+        const WorkerQueries<PtrHolder>* mStep = nullptr;
+        Physics::BodyHandle mStandingPlacement{};
         bool mIsOnGround;
         bool mIsOnSlope;
         bool mWalkingOnWater;
@@ -112,6 +117,7 @@ namespace MWPhysics
         const btCollisionObject* mCaster;
         const btCollisionObject* mCollisionObject;
         Projectile* mProjectile;
+        const WorkerQueries<PtrHolder>* mStep = nullptr;
     };
 
     struct WorldFrameData
@@ -178,6 +184,7 @@ namespace MWPhysics
         const Object* getObject(const MWWorld::ConstPtr& ptr) const;
 
         Projectile* getProjectile(int projectileId) const;
+        MWWorld::Ptr placementPtr(std::uint32_t placement) const;
 
         // Object or Actor
         void remove(const MWWorld::Ptr& ptr);
@@ -314,6 +321,7 @@ namespace MWPhysics
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
         ObjectMap mObjects;
         void syncQueryBodies(int mask) const;
+        std::unique_ptr<WorkerQueries<PtrHolder>> queryStep() const;
         std::map<std::pair<int, int>, std::array<Physics::BodyHandle, 2>> mQueryTerrain;
         void updateQueryObject(Object& object, bool rebuild);
 

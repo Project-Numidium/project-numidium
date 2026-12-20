@@ -14,6 +14,7 @@ namespace Physics
         Point mOnOther;
         Point mNormal; // From the tested body toward the other body.
         bool mMeshSurface;
+        float mDepth;
     };
 
     // The development entry points select one provider for all physical world casts.
@@ -27,7 +28,9 @@ namespace Physics
         virtual void setTransform(BodyHandle handle, const Transform& transform) = 0;
         virtual std::optional<Hit> cast(const Query& query, const Box* box = nullptr,
             Layer mask = Layer::All) const = 0;
-        virtual std::vector<BodyContact> bodyContacts(BodyHandle body, const BodyFilter& filter) const = 0;
+        virtual std::vector<Hit> sweepBody(BodyHandle body, Point from, Point to, const BodyFilter& filter) const = 0;
+        virtual std::vector<BodyContact> bodyContacts(
+            BodyHandle body, const BodyFilter& filter, std::optional<Point> at = {}) const = 0;
         virtual std::uint32_t placement(BodyHandle handle) const = 0;
         virtual std::vector<Contact> contacts(Point center, const QueryShape& shape,
             const BodyFilter& filter) const = 0;

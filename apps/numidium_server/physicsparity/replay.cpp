@@ -6,6 +6,13 @@
 #include <apps/openmw/mwphysics/trace.h>
 #include <apps/openmw/mwphysics/closestnotmerayresultcallback.hpp>
 #elif defined(NUMIDIUM_NATIVE)
+#include <Luau/Compiler.h>
+#include <lua.h>
+#include <lualib.h>
+
+#include <fstream>
+#include <iterator>
+
 #include <apps/numidium/mwphysics/closestnotmerayresultcallback.hpp>
 #include <apps/numidium/mwphysics/movementsolver.hpp>
 #include <apps/numidium/mwphysics/physicssystem.hpp>
@@ -20,6 +27,11 @@
 #else
 #include <components/physics/cast.hpp>
 #include <components/physics/characterworld.hpp>
+#endif
+
+#ifdef NUMIDIUM_WORKER_REPLAY
+#include <apps/numidium/mwphysics/workerqueries.hpp>
+#include <components/physics/backend/jolt/runtime.hpp>
 #endif
 
 #ifndef NUMIDIUM_JOLT_REPLAY
@@ -396,6 +408,209 @@ namespace
             || (name == "wall" && (actor.mPosition.x() > 30.1f || actor.mPosition.y() < 100)))
             throw std::runtime_error("Physics scenario failed: " + std::string(name));
     }
+
+#if defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE) || defined(NUMIDIUM_JOLT_REPLAY)
+#if defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE)
+#ifdef NUMIDIUM_WORKER_REPLAY
+    // Drive the same ActorWorld dispatch as the graphical scheduler without a TES3
+    // world, native collision object, rendering loop or changes to the live game.
+    void workerSolver(bool crossing)
+    {
+        using namespace MWPhysics;
+        const WorldFrameData world(Vec{});
+        std::cout << std::setprecision(9) << "startY,tick,x,y,z,ground,GetStandingPC_A,GetStandingPC_B\n";
+        for (float y : { -32.f, -0.125f, 0.f, 0.125f, 32.f })
+        {
+            if (crossing && y != 0)
+                continue;
+            PtrHolder player({}, {}), a({}, {}), b({}, {});
+            ClientQueries<PtrHolder> registry(Physics::Jolt::createWorldQueries("solver-fixture"));
+            Resource::CollisionShape shape;
+            const float size = crossing ? 512.f : 32.f;
+            const float seam = crossing ? 62.f : 0.f;
+            shape.mRoot = Physics::Box{ { crossing ? 512.f : 64.f, size, 4 } };
+            registry.add(a, CollisionType_World, CollisionType_Actor, shape, { { 0, seam - size, -4 } });
+            registry.add(b, CollisionType_World, CollisionType_Actor, shape, { { 0, seam + size, -4 } });
+            registry.sync(player, CollisionType_Actor, CollisionType_World, { { 0, y, 61 } }, { 16, 16, 60 }, true);
+            WorkerQueries<PtrHolder> step(registry, {});
+            ActorFrameData actor(nullptr, true, false, std::numeric_limits<float>::lowest());
+            actor.mOwner = &player;
+            actor.mStep = &step;
+            actor.mPosition = { 0, y, 1 };
+            for (int tick = 0; tick < (crossing ? 120 : 3); ++tick)
+            {
+                actor.mStandingPlacement = {};
+                actor.mMovement = { 0, crossing ? 100.f : 0.f, 0 };
+                step.publish(player, { { actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z() + 60 } });
+                MovementSolver::move(actor, dt, nullptr, world);
+                const auto* owner = step.owner(actor.mStandingPlacement);
+                if (!actor.mIsOnGround || (owner != &a && owner != &b)
+                    || registry.resolve(actor.mStandingPlacement.mIndex) != owner)
+                    throw std::runtime_error("Missing worker standing placement");
+                const auto& p = actor.mPosition;
+                std::cout << y << ',' << tick << ',' << p.x() << ',' << p.y() << ',' << p.z() << ','
+                          << actor.mIsOnGround << ',' << (owner == &a) << ',' << (owner == &b) << '\n';
+            }
+            if (!crossing && y == -32)
+            {
+                actor.mPosition = { 0, y, -4 };
+                actor.mMovement = { 0, 90, 0 };
+                MovementSolver::unstuck(actor, nullptr);
+                if (!(actor.mPosition.z() >= 0))
+                    throw std::runtime_error("Worker failed to recover from the floor");
+            }
+        }
+    }
+#endif
+
+    void workerControl()
+    {
+        for (const std::string_view name : { "self", "toward", "away", "ignored", "rotated", "support" })
+        {
+            Fixture fixture;
+            const bool box = name == "rotated";
+            std::unique_ptr<btConvexShape> shape;
+            if (box)
+                shape = std::make_unique<btBoxShape>(btVector3(1, 3, 4));
+            else
+                shape = std::make_unique<btCylinderShapeZ>(btVector3(2, 2, 4));
+            shape->setMargin(0.001);
+            const auto rotation = btQuaternion(btVector3(0, 0, 1), box ? std::numbers::pi / 2 : 0.);
+            auto& me = fixture.add(100, std::move(shape), { 0, 0, 5 }, rotation, MWPhysics::CollisionType_Actor);
+            if (name == "toward" || name == "away" || name == "ignored")
+            {
+                auto& other = fixture.add(3, std::make_unique<btCylinderShapeZ>(btVector3(2, 2, 4)), { 3, 0, 5 },
+                    btQuaternion::getIdentity(), MWPhysics::CollisionType_Actor);
+                if (name == "ignored")
+                    other.getBroadphaseHandle()->m_collisionFilterMask = MWPhysics::CollisionType_World;
+            }
+            fixture.box(1, { 10, 0, 5 }, { 1, 12, 10 });
+            fixture.box(2, { 0, 0, -2 }, { 32, 32, 2 });
+            MWPhysics::ActorTracer trace;
+            const Vec end = name == "support" ? Vec(0, 0, -59) : Vec(name == "away" ? -20.f : 20.f, 0, 5);
+            trace.doTrace(&me, { 0, 0, 5 }, end, &fixture.mWorld, name == "support");
+            const int id = trace.mHitObject ? trace.mHitObject->getUserIndex() : 0;
+            std::cout << name << ',' << id << ',' << trace.mFraction << ',' << trace.mEndPos.x() << ','
+                      << trace.mEndPos.z() << ',' << trace.mPlaneNormal.x() << ',' << trace.mPlaneNormal.z() << '\n';
+        }
+    }
+#endif
+
+    // Query both named placements after the move. A separate support ray is not
+    // the actor's standing identity. Neither observer can affect the next tick.
+    void standingSeam([[maybe_unused]] const char* module)
+    {
+#ifdef NUMIDIUM_NATIVE
+        std::unique_ptr<lua_State, decltype(&lua_close)> state(luaL_newstate(), lua_close);
+        auto* lua = state.get();
+        if (module)
+        {
+            std::ifstream file(module);
+            if (!file)
+                throw std::runtime_error("Cannot open MWScript queries module");
+            const std::string source((std::istreambuf_iterator<char>(file)), {});
+            luaL_openlibs(lua);
+            luaL_sandbox(lua);
+            luaL_sandboxthread(lua);
+            const auto bytecode = Luau::compile("local register = (function()\n" + source + R"(
+end)()
+local service = {}
+function service:RegisterFunction(name, callback)
+    self[name] = callback
+end
+register(service)
+local vector = {}
+function vector.__sub(a, b)
+    return { Magnitude = math.sqrt((a.X - b.X)^2 + (a.Y - b.Y)^2 + (a.Z - b.Z)^2) }
+end
+local function at(x, y, z)
+    return { Parent = "cell", Position = setmetatable({ X = x, Y = y, Z = z }, vector) }
+end
+local a, b = at(0, -32, -4), at(0, 32, -4)
+return function(x, y, z)
+    local player = at(x, y, z)
+    local function flag(target)
+        return service.GetStandingPC({
+            Target = target, Actor = player,
+            Resolve = function(_, id)
+                assert(id == "player")
+                return player
+            end,
+        })
+    end
+    return flag(a), flag(b)
+end
+)");
+            if (luau_load(lua, "=standing", bytecode.data(), bytecode.size(), 0) || lua_pcall(lua, 0, 1, 0))
+                throw std::runtime_error(lua_tostring(lua, -1));
+        }
+#endif
+        std::cout << std::setprecision(9) << "startY,tick,x,y,z,ground,GetStandingPC_A,GetStandingPC_B";
+        if (module)
+            std::cout << ",v2_A,v2_B";
+        std::cout << '\n';
+        for (float y : { -32.f, -0.125f, 0.f, 0.125f, 32.f })
+        {
+            Fixture fixture;
+            const auto& a = fixture.box(1, { 0, -32, -4 }, { 64, 32, 4 });
+            const auto& b = fixture.box(2, { 0, 32, -4 }, { 64, 32, 4 });
+#ifdef NUMIDIUM_JOLT_REPLAY
+            Physics::CharacterSettings settings;
+            settings.mExtraSteps = true;
+            Physics::CharacterMotion actor;
+            actor.mIsOnGround = true;
+            actor.mSwimLevel = std::numeric_limits<float>::lowest();
+            const Physics::Cast cast = [&](const Physics::Query& query) { return fixture.cast(query); };
+            const Physics::SweepWorld world(cast, settings, {});
+#else
+            auto shape = std::make_unique<btCylinderShapeZ>(btVector3(16, 16, 60));
+            shape->setMargin(0.001);
+            auto& hull = fixture.add(100, std::move(shape), { 0, y, 61 }, btQuaternion::getIdentity(),
+                MWPhysics::CollisionType_Actor);
+            MWPhysics::ActorFrameData actor(&hull, true, false, std::numeric_limits<float>::lowest());
+            const MWPhysics::WorldFrameData world(Vec{});
+#endif
+            actor.mPosition = { 0, y, 1 };
+            for (int tick = 0; tick < 3; ++tick)
+            {
+                actor.mStandingOn = {};
+#ifdef NUMIDIUM_JOLT_REPLAY
+                Physics::moveCharacter(world, settings, actor, {}, dt);
+                const bool onA = actor.mStandingOn == a;
+                const bool onB = actor.mStandingOn == b;
+#else
+                hull.getWorldTransform().setOrigin({ actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z() + 60 });
+                fixture.mWorld.updateSingleAabb(&hull);
+                actor.mMovement = {};
+                MWPhysics::MovementSolver::move(actor, dt, &fixture.mWorld, world);
+                const bool onA = actor.mStandingOn == &a;
+                const bool onB = actor.mStandingOn == &b;
+#endif
+                const auto& p = actor.mPosition;
+                std::cout << y << ',' << tick << ',' << p.x() << ',' << p.y() << ',' << p.z() << ','
+                          << actor.mIsOnGround << ',' << onA << ',' << onB;
+#ifdef NUMIDIUM_NATIVE
+                if (module)
+                {
+                    lua_pushvalue(lua, 1);
+                    lua_pushnumber(lua, p.x());
+                    lua_pushnumber(lua, p.y());
+                    lua_pushnumber(lua, p.z());
+                    if (lua_pcall(lua, 3, 2, 0))
+                        throw std::runtime_error(lua_tostring(lua, -1));
+                    if (!lua_isboolean(lua, -2) || !lua_isboolean(lua, -1))
+                        throw std::runtime_error("Missing GetStandingPC flags");
+                    std::cout << ',' << lua_toboolean(lua, -2) << ',' << lua_toboolean(lua, -1);
+                    lua_pop(lua, 2);
+                }
+#endif
+                std::cout << '\n';
+                if (!actor.mIsOnGround || onA == onB || (y == -32 && !onA) || (y == 32 && !onB))
+                    throw std::runtime_error("Invalid standing placement");
+            }
+        }
+    }
+#endif
 }
 
 static void runScenarios(bool trace, bool diagnoseMargin)
@@ -458,6 +673,7 @@ int main()
 int compareJoltCell(const char* config);
 int compareJoltProbes(const char* config);
 void verifyJoltPrediction();
+void traceWorkerStanding();
 void verifyJoltQueries();
 void verifyJoltRuntime();
 void verifyPhysics();
@@ -469,6 +685,16 @@ int main(int argc, char** argv)
     try
     {
         verifyJoltQueries();
+        if (argc == 2 && std::string_view(argv[1]) == "--standing-worker")
+        {
+            traceWorkerStanding();
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--standing")
+        {
+            standingSeam(nullptr);
+            return 0;
+        }
         if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--physics")
         {
             Physics::Jolt::enableWorldQueries();
@@ -519,6 +745,30 @@ int main(int argc, char** argv)
         if (argc == 2 && std::string_view(argv[1]) == "--interactions")
         {
             interactions(true);
+            return 0;
+        }
+#ifdef NUMIDIUM_WORKER_REPLAY
+        if (argc == 2 && (std::string_view(argv[1]) == "--worker-solver" || std::string_view(argv[1]) == "--crossing"))
+        {
+            workerSolver(std::string_view(argv[1]) == "--crossing");
+            return 0;
+        }
+#endif
+        if (argc == 2 && std::string_view(argv[1]) == "--worker")
+        {
+            workerControl();
+            return 0;
+        }
+#ifdef NUMIDIUM_NATIVE
+        if (argc == 3 && std::string_view(argv[1]) == "--standing-v2")
+        {
+            standingSeam(argv[2]);
+            return 0;
+        }
+#endif
+        if (argc == 2 && std::string_view(argv[1]) == "--standing")
+        {
+            standingSeam(nullptr);
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--extra-motion")

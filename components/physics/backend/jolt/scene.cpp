@@ -14,6 +14,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -377,7 +378,58 @@ namespace Physics::Jolt
         return collector.HadHit();
     }
 
-    std::vector<BodyContact> Scene::bodyContacts(BodyHandle handle, const BodyFilter& filter) const
+    std::vector<Hit> Scene::sweepBody(
+        BodyHandle handle, Point from, Point to, const BodyFilter& filter) const
+    {
+        if (from == to)
+            return {};
+        const auto& system = mImpl->mSystem;
+        JPH::TransformedShape hull;
+        {
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), mImpl->get(handle).mId);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost body during sweep");
+            hull = lock.GetBody().GetTransformedShape();
+        }
+        // Keep the registered hull's orientation and scale. The solver supplies the
+        // center of each probe independently of the simulation pose.
+        const auto start = position(from);
+        const JPH::Vec3 motion(position(to) - start);
+        const auto transform = JPH::RMat44::sRotationTranslation(hull.mShapeRotation, start);
+        const auto sweep = JPH::RShapeCast::sFromWorldTransform(hull.mShape, hull.GetShapeScale(), transform, motion);
+        const Query probe{ from, to, 0, 0, false, false, &filter };
+        const QueryFilter others{ Layer::All, handle };
+        const Impl::Filter accept(*mImpl, probe, others, true);
+        JPH::ShapeCastSettings settings;
+        settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+        settings.mUseShrunkenShapeAndConvexRadius = true;
+        settings.mReturnDeepestPoint = false;
+        // Overlap rejection and projectile notifications need candidates beyond the first hit.
+        JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
+        system.GetNarrowPhaseQuery().CastShape(sweep, settings, start, collector, {}, {}, accept);
+        std::vector<Hit> results;
+        results.reserve(collector.mHits.size());
+        for (const auto& hit : collector.mHits)
+        {
+            if (hit.mFraction >= 1)
+                continue;
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), hit.mBodyID2);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost candidate during sweep");
+            const auto index = static_cast<std::uint32_t>(lock.GetBody().GetUserData());
+            const auto& entry = mImpl->mBodies.at(index);
+            results.push_back({ point(start + hit.mContactPointOn2),
+                point(-hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero())), hit.mFraction, entry.mPlacement,
+                { index, entry.mGeneration } });
+        }
+        std::stable_sort(results.begin(), results.end(), [](const Hit& a, const Hit& b) {
+            return a.mFraction < b.mFraction;
+        });
+        return results;
+    }
+
+    std::vector<BodyContact> Scene::bodyContacts(
+        BodyHandle handle, const BodyFilter& filter, std::optional<Point> at) const
     {
         const auto& system = mImpl->mSystem;
         JPH::TransformedShape shape;
@@ -389,6 +441,8 @@ namespace Physics::Jolt
             shape = lock.GetBody().GetTransformedShape();
         }
 
+        if (at)
+            shape.SetWorldTransform(position(*at), shape.mShapeRotation, shape.GetShapeScale());
         const auto base = shape.mShapePositionCOM;
         const Query probe{ point(base), point(base), 0, 0, true, false, &filter };
         const QueryFilter others{ Layer::All, handle };
@@ -411,7 +465,7 @@ namespace Physics::Jolt
             const auto* leaf = shape.mShape->GetLeafShape(contact.mSubShapeID1, remainder);
             results.push_back({ mImpl->mBodies.at(index).mPlacement, point(base + contact.mContactPointOn1),
                 point(base + contact.mContactPointOn2), point(contact.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisZ())),
-                leaf && leaf->GetSubType() == JPH::EShapeSubType::Mesh });
+                leaf && leaf->GetSubType() == JPH::EShapeSubType::Mesh, contact.mPenetrationDepth });
         }
         return results;
     }

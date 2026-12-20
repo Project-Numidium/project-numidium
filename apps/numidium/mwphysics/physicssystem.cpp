@@ -1,5 +1,6 @@
 #include "physicssystem.hpp"
 #include "clientqueries.hpp"
+#include "workerqueries.hpp"
 
 #include "../mwrender/bulletdebugdraw.hpp"
 
@@ -109,7 +110,8 @@ namespace MWPhysics
         , mGetNodeTransformRelativeToBase(std::move(getNodeTransformRelativeToBase))
     {
         if (auto provider = Physics::WorldQueries::create("client"))
-            mQueries = std::make_unique<ClientQueries<PtrHolder>>(std::move(provider));
+            mQueries = std::make_unique<ClientQueries<PtrHolder>>(
+                std::move(provider), [this] { mTaskScheduler->waitForWorkers(); });
         mResourceSystem->addResourceManager(mShapeManager.get());
 
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
@@ -136,7 +138,7 @@ namespace MWPhysics
         }
 
         mTaskScheduler = std::make_unique<PhysicsTaskScheduler>(
-            mPhysicsDt, mCollisionWorld.get(), mQueries ? &mQueries->world() : nullptr);
+            mPhysicsDt, mCollisionWorld.get(), mQueries.get());
     }
 
     PhysicsSystem::~PhysicsSystem()
@@ -218,6 +220,16 @@ namespace MWPhysics
             }
             return result;
         }
+    }
+
+    std::unique_ptr<WorkerQueries<PtrHolder>> PhysicsSystem::queryStep() const
+    {
+        if (!mQueries)
+            return {};
+        mTaskScheduler->waitForWorkers();
+        syncQueryBodies(CollisionType_Actor | CollisionType_Projectile);
+        return std::make_unique<WorkerQueries<PtrHolder>>(
+            *mQueries, mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
     }
 
     void PhysicsSystem::syncQueryBodies(int mask) const
@@ -428,7 +440,11 @@ namespace MWPhysics
     bool PhysicsSystem::canMoveToWaterSurface(const MWWorld::ConstPtr& actor, const float waterlevel)
     {
         const auto* physactor = getActor(actor);
-        return physactor && physactor->canMoveToWaterSurface(waterlevel, mCollisionWorld.get());
+        if (!physactor)
+            return false;
+        if (auto step = queryStep())
+            return MovementSolver::canReachWater(*physactor, waterlevel, *step);
+        return physactor->canMoveToWaterSurface(waterlevel, mCollisionWorld.get());
     }
 
     osg::Vec3f PhysicsSystem::getHalfExtents(const MWWorld::ConstPtr& actor) const
@@ -521,7 +537,8 @@ namespace MWPhysics
         ActorMap::iterator found = mActors.find(ptr.mRef);
         if (found == mActors.end())
             return ptr.getRefData().getPosition().asVec3();
-        return MovementSolver::traceDown(ptr, position, found->second.get(), mCollisionWorld.get(), maxHeight);
+        return MovementSolver::traceDown(
+            ptr, position, found->second.get(), mCollisionWorld.get(), maxHeight, queryStep().get());
     }
 
     void PhysicsSystem::addHeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
@@ -533,6 +550,7 @@ namespace MWPhysics
             const auto count = static_cast<std::uint32_t>(verts);
             Resource::Heightfield field{ count, count, static_cast<float>(size) / (verts - 1),
                 std::vector<float>(heights, heights + static_cast<std::ptrdiff_t>(verts) * verts), true };
+            mTaskScheduler->waitForWorkers();
             mQueryTerrain[{ x, y }] = mQueries->world().addClientTerrain(field,
                 { { static_cast<float>(x) * size, static_cast<float>(y) * size, 0 } });
         }
@@ -544,6 +562,7 @@ namespace MWPhysics
     {
         if (auto found = mQueryTerrain.find({ x, y }); found != mQueryTerrain.end())
         {
+            mTaskScheduler->waitForWorkers();
             for (const auto handle : found->second)
                 mQueries->world().remove(handle);
             mQueryTerrain.erase(found);
@@ -679,6 +698,12 @@ namespace MWPhysics
         if (found != mObjects.end())
             return found->second.get();
         return nullptr;
+    }
+
+    MWWorld::Ptr PhysicsSystem::placementPtr(std::uint32_t placement) const
+    {
+        const auto* owner = mQueries->resolve(placement);
+        return owner ? owner->getPtr() : MWWorld::Ptr{};
     }
 
     Projectile* PhysicsSystem::getProjectile(int projectileId) const
@@ -910,6 +935,8 @@ namespace MWPhysics
         {
             std::vector<Simulation>& simulations = mSimulations[mSimulationsCounter++ % mSimulations.size()];
             prepareSimulation(mTimeAccum >= mPhysicsDt, simulations);
+            if (mQueries)
+                mTaskScheduler->setStep(queryStep());
             // modifies mTimeAccum
             mTaskScheduler->applyQueuedMovements(mTimeAccum, simulations, statsEpoch, frameNumber, stats);
         }
@@ -1083,6 +1110,7 @@ namespace MWPhysics
         Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer)
         : mPosition()
         , mStandingOn(nullptr)
+        , mOwner(&actor)
         , mIsOnGround(actor.getOnGround())
         , mIsOnSlope(actor.getOnSlope())
         , mWalkingOnWater(false)

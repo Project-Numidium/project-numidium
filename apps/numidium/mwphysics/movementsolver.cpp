@@ -21,6 +21,7 @@
 #include "projectile.hpp"
 #include "projectileconvexcallback.hpp"
 #include "trace.h"
+#include "workerqueries.hpp"
 
 #include <boost/container/small_vector.hpp>
 
@@ -37,6 +38,17 @@ namespace MWPhysics
 
     namespace
     {
+        Physics::CharacterHit traceActor(const WorkerQueries<PtrHolder>& step, const PtrHolder& actor,
+            const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false, bool ground = false)
+        {
+            return step.trace(actor, from, to, shortTrace, ground,
+                [&](const PtrHolder& owner, const osg::Vec3f& p, const osg::Vec3f& n) {
+                    auto& projectile = static_cast<Projectile&>(const_cast<PtrHolder&>(owner));
+                    if (projectile.isActive() && projectile.acceptsOwner(&actor))
+                        projectile.hitPlacement(step.placement(actor), p, n);
+                });
+        }
+
         class ActorWorld final : public Physics::CharacterWorld
         {
         public:
@@ -69,6 +81,8 @@ namespace MWPhysics
 
             Physics::CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace) const override
             {
+                if (mActor.mStep)
+                    return traceActor(*mActor.mStep, *mActor.mOwner, from, to, shortTrace);
                 ActorTracer hit;
                 hit.doTrace(mActor.mCollisionObject, from, to, mWorld, shortTrace);
                 const auto* object = hit.mHitObject;
@@ -78,7 +92,8 @@ namespace MWPhysics
 
             void contact(const Physics::CharacterHit& hit) const override
             {
-                auto* holder = static_cast<PtrHolder*>(resolve(hit.mObject)->getUserPointer());
+                auto* holder = mActor.mStep ? const_cast<PtrHolder*>(mActor.mStep->owner(hit.mObject))
+                                            : static_cast<PtrHolder*>(resolve(hit.mObject)->getUserPointer());
                 if (auto* object = dynamic_cast<Object*>(holder))
                     object->addCollision(mActor.mIsPlayer ? ScriptedCollisionType_Player : ScriptedCollisionType_Actor);
             }
@@ -93,8 +108,13 @@ namespace MWPhysics
         class ContactCollectionCallback : public btCollisionWorld::ContactResultCallback
         {
         public:
-            explicit ContactCollectionCallback(const btCollisionObject& me, const osg::Vec3f& velocity)
+            explicit ContactCollectionCallback(const osg::Vec3f& velocity)
                 : mVelocity(Misc::Convert::toBullet(velocity))
+            {
+            }
+
+            ContactCollectionCallback(const btCollisionObject& me, const osg::Vec3f& velocity)
+                : ContactCollectionCallback(velocity)
             {
                 m_collisionFilterGroup = me.getBroadphaseHandle()->m_collisionFilterGroup;
                 m_collisionFilterMask = me.getBroadphaseHandle()->m_collisionFilterMask & ~CollisionType_Projectile;
@@ -106,19 +126,24 @@ namespace MWPhysics
             {
                 if (isActor(colObj0Wrap->getCollisionObject()) && isActor(colObj1Wrap->getCollisionObject()))
                     return 0.0;
+                return accumulate(contact.m_normalWorldOnB, contact.m_distance1);
+            }
+
+            btScalar accumulate(const btVector3& normal, btScalar distance)
+            {
                 // ignore overlap if we're moving in the same direction as it would push us out (don't change this to
                 // >=, that would break detection when not moving)
-                if (contact.m_normalWorldOnB.dot(mVelocity) > 0.0)
+                if (normal.dot(mVelocity) > 0.0)
                     return 0.0;
-                auto delta = contact.m_normalWorldOnB * -contact.m_distance1;
+                auto delta = normal * -distance;
                 mContactSum += delta;
                 mMaxX = std::max(std::abs(delta.x()), mMaxX);
                 mMaxY = std::max(std::abs(delta.y()), mMaxY);
                 mMaxZ = std::max(std::abs(delta.z()), mMaxZ);
-                if (contact.m_distance1 < mDistance)
+                if (distance < mDistance)
                 {
-                    mDistance = contact.m_distance1;
-                    mNormal = contact.m_normalWorldOnB;
+                    mDistance = distance;
+                    mNormal = normal;
                     mDelta = delta;
                     return mDistance;
                 }
@@ -141,39 +166,70 @@ namespace MWPhysics
         };
     }
 
+    bool MovementSolver::canReachWater(const Actor& actor, float level, const WorkerQueries<PtrHolder>& step)
+    {
+        const float half = actor.getHalfExtents().z();
+        const osg::Vec3f p = actor.getPosition();
+        return traceActor(step, actor, { p.x(), p.y(), p.z() + half }, { p.x(), p.y(), level + half }).mFraction >= 1;
+    }
+
     osg::Vec3f MovementSolver::traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, Actor* actor,
-        btCollisionWorld* collisionWorld, float maxHeight)
+        btCollisionWorld* collisionWorld, float maxHeight, const WorkerQueries<PtrHolder>* step)
     {
         osg::Vec3f offset = actor->getCollisionObjectPosition() - ptr.getRefData().getPosition().asVec3();
 
-        ActorTracer tracer;
-        tracer.findGround(actor, position + offset, position + offset - osg::Vec3f(0, 0, maxHeight), collisionWorld);
+        const auto from = position + offset;
+        const auto to = from - osg::Vec3f(0, 0, maxHeight);
+        Physics::CharacterHit tracer;
+        if (step)
+            tracer = traceActor(*step, *actor, from, to, false, true);
+        else
+        {
+            ActorTracer probe;
+            probe.findGround(actor, from, to, collisionWorld);
+            tracer.mFraction = probe.mFraction;
+            tracer.mEndPos = probe.mEndPos;
+            tracer.mPlaneNormal = probe.mPlaneNormal;
+        }
         if (tracer.mFraction >= 1.0f)
         {
             actor->setOnGround(false);
             return position;
         }
-
         actor->setOnGround(true);
 
-        // Check if we actually found a valid spawn point (use an infinitely thin ray this time).
-        // Required for some broken door destinations in Morrowind.esm, where the spawn point
-        // intersects with other geometry if the actor's base is taken into account
-        btVector3 from = Misc::Convert::toBullet(position);
-        btVector3 to = from - btVector3(0, 0, maxHeight);
-
-        btCollisionWorld::ClosestRayResultCallback resultCallback1(from, to);
-        resultCallback1.m_collisionFilterGroup = CollisionType_AnyPhysical;
-        resultCallback1.m_collisionFilterMask = CollisionType_World | CollisionType_HeightMap;
-
-        collisionWorld->rayTest(from, to, resultCallback1);
-
-        if (resultCallback1.hasHit()
-            && ((Misc::Convert::toOsg(resultCallback1.m_hitPointWorld) - tracer.mEndPos + offset).length2() > 35 * 35
-                || !isWalkableSlope(tracer.mPlaneNormal)))
+        // Verify broken door destinations with the original feet ray and layer mask.
+        bool hit = false;
+        osg::Vec3f point, normal;
+        if (step)
         {
-            actor->setOnSlope(!isWalkableSlope(resultCallback1.m_hitNormalWorld));
-            return Misc::Convert::toOsg(resultCallback1.m_hitPointWorld) + osg::Vec3f(0.f, 0.f, sGroundOffset);
+            if (const auto ray = step->groundRay({ position.x(), position.y(), position.z() },
+                    { position.x(), position.y(), position.z() - maxHeight }))
+            {
+                point.set(ray->mPosition.mX, ray->mPosition.mY, ray->mPosition.mZ);
+                normal.set(ray->mNormal.mX, ray->mNormal.mY, ray->mNormal.mZ);
+                hit = true;
+            }
+        }
+        else
+        {
+            const auto a = Misc::Convert::toBullet(position);
+            const auto b = a - btVector3(0, 0, maxHeight);
+            btCollisionWorld::ClosestRayResultCallback ray(a, b);
+            ray.m_collisionFilterGroup = CollisionType_AnyPhysical;
+            ray.m_collisionFilterMask = CollisionType_World | CollisionType_HeightMap;
+            collisionWorld->rayTest(a, b, ray);
+            if (ray.hasHit())
+            {
+                point = Misc::Convert::toOsg(ray.m_hitPointWorld);
+                normal = Misc::Convert::toOsg(ray.m_hitNormalWorld);
+                hit = true;
+            }
+        }
+        if (hit && ((point - tracer.mEndPos + offset).length2() > 35 * 35 || !isWalkableSlope(tracer.mPlaneNormal)))
+        {
+            actor->setOnSlope(!isWalkableSlope(normal));
+            return point + osg::Vec3f(0.f, 0.f, sGroundOffset);
         }
 
         actor->setOnSlope(!isWalkableSlope(tracer.mPlaneNormal));
@@ -210,7 +266,7 @@ namespace MWPhysics
             .mIsAquatic = actor.mIsAquatic,
             .mWaterlevel = actor.mWaterlevel,
             .mStuck = actor.mStuckFrames > 0,
-            .mStandingOn = world.handle(actor.mStandingOn) };
+            .mStandingOn = actor.mStep ? actor.mStandingPlacement : world.handle(actor.mStandingOn) };
 
         // Inert actors can be instructed to float to the surface.
         const bool floating = actor.mMovement.z() > 0 && actor.mInert && actor.mPosition.z() < actor.mSwimLevel;
@@ -230,7 +286,10 @@ namespace MWPhysics
         Physics::moveCharacter(world, settings, motion, velocity, time);
         actor.mPosition = motion.mPosition;
         actor.mInertia = motion.mInertia;
-        actor.mStandingOn = world.resolve(motion.mStandingOn);
+        if (actor.mStep)
+            actor.mStandingPlacement = motion.mStandingOn;
+        else
+            actor.mStandingOn = world.resolve(motion.mStandingOn);
         actor.mIsOnGround = motion.mIsOnGround;
         actor.mIsOnSlope = motion.mIsOnSlope;
         actor.mWalkingOnWater = motion.mWalkingOnWater;
@@ -238,6 +297,31 @@ namespace MWPhysics
 
     void MovementSolver::move(ProjectileFrameData& projectile, float time, const btCollisionWorld* collisionWorld)
     {
+        if (const auto* step = projectile.mStep)
+        {
+            auto& source = *projectile.mProjectile;
+            const auto end = projectile.mPosition + projectile.mMovement * time;
+            const auto hit = step->projectile(source, source.casterOwner(), projectile.mPosition, end);
+            // The native callback selects the closest non-caster before checking target eligibility.
+            if (hit)
+            {
+                bool valid = true;
+                if (hit->mGroup == CollisionType_Actor)
+                    valid = source.acceptsOwner(hit->mOwner);
+                else if (hit->mGroup == CollisionType_Projectile)
+                {
+                    auto& other = static_cast<Projectile&>(const_cast<PtrHolder&>(*hit->mOwner));
+                    valid = source.acceptsOwner(other.casterOwner());
+                    if (valid)
+                        other.hitPlacement(step->placement(source), hit->mPoint, hit->mNormal);
+                }
+                if (valid)
+                    source.hitPlacement(hit->mPlacement, hit->mPoint, hit->mNormal, hit->mGroup == CollisionType_Water);
+            }
+            projectile.mPosition = hit && !source.isActive() ? hit->mPoint : end;
+            return;
+        }
+
         btVector3 btFrom = Misc::Convert::toBullet(projectile.mPosition);
         btVector3 btTo = Misc::Convert::toBullet(projectile.mPosition + projectile.mMovement * time);
 
@@ -307,11 +391,19 @@ namespace MWPhysics
         // we need to replicate part of the collision box's transform process from scratch
         osg::Vec3f refPosition = tempPosition + verticalHalfExtent;
         osg::Vec3f goodPosition = refPosition;
-        const btTransform oldTransform = actor.mCollisionObject->getWorldTransform();
+        const btTransform oldTransform = actor.mStep ? btTransform::getIdentity() : actor.mCollisionObject->getWorldTransform();
         btTransform newTransform = oldTransform;
 
         auto gatherContacts = [&](btVector3 newOffset) -> ContactCollectionCallback {
             goodPosition = refPosition + Misc::Convert::toOsg(addMarginToDelta(newOffset));
+            if (actor.mStep)
+            {
+                ContactCollectionCallback callback(velocity);
+                actor.mStep->penetration(*actor.mOwner, goodPosition, [&](const osg::Vec3f& normal, float depth) {
+                    callback.accumulate(Misc::Convert::toBullet(normal), -depth);
+                });
+                return callback;
+            }
             newTransform.setOrigin(Misc::Convert::toBullet(goodPosition));
             actor.mCollisionObject->setWorldTransform(newTransform);
 
@@ -366,7 +458,8 @@ namespace MWPhysics
             actor.mLastStuckPosition = { 0, 0, 0 };
         }
 
-        actor.mCollisionObject->setWorldTransform(oldTransform);
+        if (!actor.mStep)
+            actor.mCollisionObject->setWorldTransform(oldTransform);
         actor.mPosition = tempPosition;
     }
 }

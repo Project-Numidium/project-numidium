@@ -4,6 +4,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include <LinearMath/btVector3.h>
 
@@ -56,6 +57,10 @@ namespace MWPhysics
         void setValidTargets(const std::vector<MWWorld::Ptr>& targets);
         bool isValidTarget(const btCollisionObject* target) const;
 
+        const PtrHolder* casterOwner() const;
+        bool acceptsOwner(const PtrHolder* target) const;
+        void hitPlacement(std::uint32_t placement, const osg::Vec3f& point, const osg::Vec3f& normal, bool water = false);
+
         btVector3 getHitPosition() const { return mHitPosition; }
         btVector3 getHitNormal() const { return mHitNormal; }
 
@@ -69,11 +74,13 @@ namespace MWPhysics
         std::atomic<bool> mActive;
         MWWorld::Ptr mCaster;
         const btCollisionObject* mCasterColObj;
+        const PtrHolder* mCasterOwner = nullptr;
+        std::optional<std::uint32_t> mHitPlacement;
         const btCollisionObject* mHitTarget;
         btVector3 mHitPosition;
         btVector3 mHitNormal;
 
-        std::vector<const btCollisionObject*> mValidTargets;
+        std::vector<std::pair<const PtrHolder*, const btCollisionObject*>> mValidTargets;
 
         mutable std::mutex mMutex;
 

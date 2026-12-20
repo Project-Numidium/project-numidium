@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <memory>
 
 #include <BulletCollision/CollisionShapes/btSphereShape.h>
@@ -76,9 +77,24 @@ namespace MWPhysics
         mHitNormal = normal;
     }
 
+    void Projectile::hitPlacement(
+        std::uint32_t placement, const osg::Vec3f& point, const osg::Vec3f& normal, bool water)
+    {
+        std::scoped_lock lock(mMutex);
+        if (!mActive.load(std::memory_order_relaxed))
+            return;
+        mHitPlacement = placement;
+        mHitWater = water;
+        mHitPosition = Misc::Convert::toBullet(point);
+        mHitNormal = Misc::Convert::toBullet(normal);
+        mActive.store(false, std::memory_order_release);
+    }
+
     MWWorld::Ptr Projectile::getTarget() const
     {
         assert(!mActive);
+        if (mHitPlacement)
+            return mPhysics->placementPtr(*mHitPlacement);
         auto* target = static_cast<PtrHolder*>(mHitTarget->getUserPointer());
         return target ? target->getPtr() : MWWorld::Ptr();
     }
@@ -90,16 +106,26 @@ namespace MWPhysics
 
     void Projectile::setCaster(const MWWorld::Ptr& caster)
     {
+        const PtrHolder* owner = mPhysics->getActor(caster);
+        if (!owner)
+            owner = mPhysics->getObject(caster);
+        std::scoped_lock lock(mMutex);
         mCaster = caster;
-        mCasterColObj = [this, &caster]() -> const btCollisionObject* {
-            const Actor* actor = mPhysics->getActor(caster);
-            if (actor)
-                return actor->getCollisionObject();
-            const Object* object = mPhysics->getObject(caster);
-            if (object)
-                return object->getCollisionObject();
-            return nullptr;
-        }();
+        mCasterOwner = owner;
+        mCasterColObj = owner ? owner->getCollisionObject() : nullptr;
+    }
+
+    const PtrHolder* Projectile::casterOwner() const
+    {
+        std::scoped_lock lock(mMutex);
+        return mCasterOwner;
+    }
+
+    bool Projectile::acceptsOwner(const PtrHolder* target) const
+    {
+        std::scoped_lock lock(mMutex);
+        return target != mCasterOwner && (mValidTargets.empty()
+            || std::ranges::any_of(mValidTargets, [target](const auto& entry) { return target == entry.first; }));
     }
 
     void Projectile::setValidTargets(const std::vector<MWWorld::Ptr>& targets)
@@ -110,7 +136,7 @@ namespace MWPhysics
         {
             const auto* physicActor = mPhysics->getActor(ptr);
             if (physicActor)
-                mValidTargets.push_back(physicActor->getCollisionObject());
+                mValidTargets.emplace_back(physicActor, physicActor->getCollisionObject());
         }
     }
 
@@ -125,7 +151,7 @@ namespace MWPhysics
             return true;
 
         return std::any_of(mValidTargets.begin(), mValidTargets.end(),
-            [target](const btCollisionObject* actor) { return target == actor; });
+            [target](const auto& entry) { return target == entry.second; });
     }
 
 }

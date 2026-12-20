@@ -1,5 +1,6 @@
 #include <apps/numidium/mwphysics/clientqueries.hpp>
 #include <apps/numidium/mwphysics/occupancy.hpp>
+#include <apps/numidium/mwphysics/workerqueries.hpp>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/network/content.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
@@ -7,11 +8,109 @@
 #include <components/physics/scene.hpp>
 
 #include <cmath>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 
 namespace
 {
+    void verifyWorkerQueries()
+    {
+        using namespace MWPhysics;
+        using namespace Physics;
+        using Vec = osg::Vec3f;
+        ClientQueries<int> registry(WorldQueries::create("worker-fixture"));
+        int actor = 1, other = 2, wall = 3, floor = 4, projectile = 5, box = 6;
+        Resource::CollisionShape shape;
+        shape.mRoot = Box{ { 1, 12, 10 } };
+        registry.add(wall, CollisionType_World, CollisionType_Actor | CollisionType_Projectile, shape, { { 10, 0, 5 } });
+        shape.mRoot = Box{ { 32, 32, 2 } };
+        registry.add(floor, CollisionType_World, CollisionType_Actor, shape, { { 0, 0, -2 } });
+        registry.sync(actor, CollisionType_Actor, CollisionType_AnyPhysical, { { 0, 0, 5 } }, { 2, 2, 4 }, true);
+        const Vec start(0, 0, 5), end(20, 0, 5);
+        const auto silent = [](const int&, Vec, Vec) { throw std::runtime_error("Unexpected projectile"); };
+        const auto check = [&](const WorkerQueries<int>& step, const int& me, Vec to, const int* target,
+                               float fraction, bool ground = false) {
+            const auto hit = step.trace(me, start, to, ground, ground, silent);
+            if (step.owner(hit.mObject) != target || std::abs(hit.mFraction - fraction) * (to - start).length() > 0.1f
+                || (target && (ground ? hit.mPlaneNormal.z() < 0.99f : hit.mPlaneNormal.x() > -0.99f)))
+                throw std::runtime_error("Worker sweep expected " + std::to_string(target ? *target : 0)
+                    + " at " + std::to_string(fraction) + ", got "
+                    + std::to_string(hit.mObject && step.owner(hit.mObject) ? *step.owner(hit.mObject) : 0)
+                    + " at " + std::to_string(hit.mFraction));
+            return hit.mObject;
+        };
+
+        WorkerQueries<int> first(registry, {});
+        check(first, actor, end, &wall, 0.35f);
+        const auto support = check(first, actor, { 0, 0, -59 }, &floor, 1.f / 64, true);
+        if (registry.resolve(support.mIndex) != &floor)
+            throw std::runtime_error("Lost standing placement");
+        int contacts = 0;
+        first.penetration(actor, { 0, 0, 3 }, [&](Vec normal, float depth) {
+            if (normal.z() < 0.99f || std::abs(depth - 1) > 0.1f)
+                throw std::runtime_error("Incorrect hypothetical penetration");
+            ++contacts;
+        });
+        if (!contacts)
+            throw std::runtime_error("Missing penetration");
+        check(first, actor, end, &wall, 0.35f);
+
+        registry.sync(other, CollisionType_Actor, CollisionType_AnyPhysical, { { 3, 0, 5 } }, { 2, 2, 4 }, true);
+        WorkerQueries<int> pair(registry, {});
+        check(pair, actor, end, &other, 0);
+        check(pair, actor, { -20, 0, 5 }, nullptr, 1);
+        if (pair.owner(pair.trace(actor, start, end, false, true, silent).mObject) != &wall)
+            throw std::runtime_error("Actor exclusion clipped wall");
+        registry.sync(other, CollisionType_Actor, CollisionType_World, { { 3, 0, 5 } }, { 2, 2, 4 }, true);
+        WorkerQueries<int> ignored(registry, {});
+        check(ignored, actor, end, &wall, 0.35f);
+        registry.remove(other);
+        registry.sync(box, CollisionType_Actor, CollisionType_World,
+            { { 0, 0, 5 }, { 0, 0, 0.70710678f, 0.70710678f } }, { 1, 3, 4 });
+        WorkerQueries<int> rotated(registry, {});
+        check(rotated, box, end, &wall, 0.3f);
+        registry.remove(box);
+        registry.sync(projectile, CollisionType_Projectile, CollisionType_AnyPhysical, { { 4, 0, 5 } }, { 0.5f, 0, 0 });
+        WorkerQueries<int> crossing(registry, 0.f);
+        int notifications = 0;
+        const auto blocker = crossing.trace(actor, start, end, false, false, [&](const int& owner, Vec, Vec) {
+            if (&owner != &projectile)
+                throw std::runtime_error("Wrong projectile owner");
+            ++notifications;
+        });
+        if (notifications != 1 || crossing.owner(blocker.mObject) != &wall)
+            throw std::runtime_error("Projectile blocked actor or missed notification");
+        const auto impact = crossing.projectile(projectile, &actor, { -8, 0, 5 }, end);
+        const auto actorHit = crossing.projectile(projectile, nullptr, { -8, 0, 5 }, end);
+        const auto surface = crossing.projectile(projectile, &actor, { 4, 0, 5 }, { 4, 0, -5 });
+        if (!impact || impact->mOwner != &wall || std::abs(impact->mPoint.x() - 9) > 0.1f
+            || !actorHit || actorHit->mOwner != &actor || !surface || surface->mGroup != CollisionType_Water
+            || crossing.projectile(projectile, &actor, start, start))
+            throw std::runtime_error("Worker projectile self, caster, water or wall filter changed");
+        // Other jobs share this read-only step until the barrier publishes new poses.
+        std::array<std::future<void>, 4> readers;
+        for (auto& reader : readers)
+            reader = std::async(std::launch::async, [&] {
+                for (int i = 0; i < 32; ++i)
+                {
+                    check(crossing, actor, { 0, 0, 20 }, nullptr, 1);
+                    const auto next = crossing.projectile(projectile, &actor, { -8, 0, 5 }, end);
+                    if (!next || next->mOwner != &wall)
+                        throw std::runtime_error("Lost projectile candidate during concurrent sweeps");
+                }
+            });
+        for (auto& reader : readers)
+            reader.get();
+        crossing.publish(projectile, { { 15, 0, 5 } });
+        check(crossing, actor, end, &wall, 0.35f);
+        registry.remove(floor);
+        WorkerQueries<int> water(registry, 0.f);
+        if (registry.resolve(support.mIndex) || !water.trace(actor, start, { 0, 0, -59 }, true, false, silent).mWater
+            || water.trace(actor, start, { 0, 0, 20 }, false, false, silent).mObject)
+            throw std::runtime_error("Removed support or water departure failed");
+    }
+
     void verifyClientQueries()
     {
         using namespace MWPhysics;
@@ -27,6 +126,7 @@ namespace
         if (!proxy.intersects({ 13.686, 0, 0 }, 1) || proxy.intersects({ 13.687, 0, 0 }, 1))
             throw std::runtime_error("Incorrect rotated actor occupancy");
 
+        verifyWorkerQueries();
         ClientQueries<int> client(WorldQueries::create("client-fixture"));
         int player = 1, actor = 2, wall = 3, door = 4, camera = 5, visual = 6, projectile = 7;
         Resource::CollisionShape shape;

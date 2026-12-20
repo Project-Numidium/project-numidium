@@ -25,7 +25,9 @@ namespace Physics::Jolt
         void setEnabled(BodyHandle handle, bool enabled);
         std::optional<Hit> cast(const Query& query, const QueryFilter& filter = {}, const Box* box = nullptr) const;
         std::vector<Contact> contacts(Point center, const QueryShape& shape, const BodyFilter& filter) const;
-        std::vector<BodyContact> bodyContacts(BodyHandle handle, const BodyFilter& filter) const;
+        std::vector<Hit> sweepBody(BodyHandle handle, Point from, Point to, const BodyFilter& filter) const;
+        std::vector<BodyContact> bodyContacts(
+            BodyHandle handle, const BodyFilter& filter, std::optional<Point> at = {}) const;
         bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const;
         Bounds bounds(BodyHandle handle) const;
         std::vector<std::uint32_t> candidates(Point from, Point to) const;

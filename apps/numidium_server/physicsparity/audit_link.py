@@ -4,7 +4,63 @@ import argparse
 from collections import Counter
 from pathlib import Path
 import re
+import struct
 import subprocess
+
+
+def externals(path):
+    """Read undefined externals from MSVC COFF objects, including /bigobj."""
+    data = path.read_bytes()
+    big = data[:4] == b"\0\0\xff\xff"
+    size = 20 if big else 18
+    start, count = struct.unpack_from("<II", data, 48 if big else 8)
+    if not start or not count:
+        raise ValueError(f"Missing COFF symbols in {path}")
+    strings = start + count * size
+    pos = start
+    while pos < strings:
+        storage, aux = struct.unpack_from("BB", data, pos + size - 2)
+        section, = struct.unpack_from("<i" if big else "<h", data, pos + 12)
+        if storage == 2 and section == 0:
+            inline, offset = struct.unpack_from("<II", data, pos)
+            if inline:
+                yield data[pos:pos + 8].rstrip(b"\0")
+            else:
+                begin = strings + offset
+                yield data[begin:data.index(b"\0", begin)]
+        pos += (1 + aux) * size
+
+
+def report_consumers(root, link_map):
+    """Attribute potential direct references, including code the linker can discard."""
+    paths = {}
+    for library, directory in (("components", "components"), ("numidium-network", "components/network"),
+                               ("numidium-lib", "apps/numidium")):
+        objects = root.parent / directory / (library + ".dir") / root.name
+        for obj in objects.rglob("*.obj"):
+            key = library + ":" + obj.name.lower()
+            paths.setdefault(key, []).append(obj)
+    modules, symbols = set(), set()
+    with link_map.open("rb") as stream:
+        for line in stream:
+            row = line.split()
+            if len(row) < 4:
+                continue
+            member = row[-1].decode(errors="replace").lower()
+            if member.startswith(("bulletcollision:", "linearmath:")):
+                symbols.add(row[1])
+            if member in paths:
+                modules.add(member)
+    if not modules:
+        raise ValueError("No matching engine objects in this build")
+    print(len(modules), "mapped engine member names,", sum(len(paths[m]) for m in modules), "object candidates")
+    for member in sorted(modules):
+        # MSVC maps omit the directory. Inspect every candidate with that basename.
+        for path in sorted(paths[member]):
+            references = symbols.intersection(externals(path))
+            if references:
+                label = member if len(paths[member]) == 1 else str(path.relative_to(root.parent))
+                print(label, len(references), "references to mapped Bullet symbols")
 
 
 def audit(binary, link_map, dumpbin, isolated):
@@ -76,5 +132,8 @@ if __name__ == "__main__":
     parser.add_argument("link_map", type=Path)
     parser.add_argument("--dumpbin", default="dumpbin")
     parser.add_argument("--isolated", action="store_true", help="Require a clean build with no Bullet inputs")
+    parser.add_argument("--consumers", action="store_true", help="Inspect mapped MSVC engine objects for Bullet references")
     args = parser.parse_args()
     audit(args.binary.resolve(strict=True), args.link_map, args.dumpbin, args.isolated)
+    if args.consumers:
+        report_consumers(args.binary.resolve().parent, args.link_map)

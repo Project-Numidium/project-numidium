@@ -39,7 +39,7 @@ namespace MWPhysics
     class PhysicsTaskScheduler
     {
     public:
-        PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld, const Physics::WorldQueries* queries);
+        PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld, ClientQueries<PtrHolder>* queries);
         ~PhysicsTaskScheduler();
 
         /// @brief move actors taking into account desired movements and collisions
@@ -51,6 +51,9 @@ namespace MWPhysics
             Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats);
 
         void resetSimulation(const ActorMap& actors);
+        void waitForWorkers();
+        void setStep(std::unique_ptr<WorkerQueries<PtrHolder>> step);
+        const PtrHolder* standingOwner(std::uint32_t id) const;
 
         // Thread safe wrappers
         void rayTest(const btVector3& rayFromWorld, const btVector3& rayToWorld,
@@ -87,7 +90,7 @@ namespace MWPhysics
         void afterPostStep();
         void afterPostSim();
         void syncWithMainThread();
-        void waitForWorkers();
+
         void prepareWork(float& timeAccum, std::vector<Simulation>& simulations,
             Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats);
 
@@ -98,7 +101,8 @@ namespace MWPhysics
         float mPhysicsDt;
         float mTimeAccum;
         btCollisionWorld* mCollisionWorld;
-        const Physics::WorldQueries* mQueries;
+        ClientQueries<PtrHolder>* mQueries;
+        std::unique_ptr<WorkerQueries<PtrHolder>> mStep;
         std::vector<LOSRequest> mLOSCache;
         std::set<std::weak_ptr<PtrHolder>, std::owner_less<std::weak_ptr<PtrHolder>>> mUpdateAabb;
 

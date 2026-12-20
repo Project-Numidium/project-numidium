@@ -1,4 +1,5 @@
 #include "mtphysics.hpp"
+#include "workerqueries.hpp"
 
 #include <components/physics/worldqueries.hpp>
 
@@ -167,6 +168,7 @@ namespace
 
         struct InitPosition
         {
+            const MWPhysics::WorkerQueries<MWPhysics::PtrHolder>* mStep;
             const btCollisionWorld* mCollisionWorld;
             void operator()(MWPhysics::ActorSimulation& sim) const
             {
@@ -175,9 +177,11 @@ namespace
                     return;
                 auto& [actor, frameDataRef] = *locked;
                 auto& frameData = frameDataRef.get();
+                frameData.mStep = mStep;
                 frameData.mPosition = actor->applyOffsetChange();
                 if (frameData.mWaterCollision && frameData.mPosition.z() < frameData.mWaterlevel
-                    && actor->canMoveToWaterSurface(frameData.mWaterlevel, mCollisionWorld))
+                    && (mStep ? MWPhysics::MovementSolver::canReachWater(*actor, frameData.mWaterlevel, *mStep)
+                              : actor->canMoveToWaterSurface(frameData.mWaterlevel, mCollisionWorld)))
                 {
                     const auto offset = osg::Vec3f(0, 0, frameData.mWaterlevel - frameData.mPosition.z());
                     MWBase::Environment::get().getWorld()->moveObjectBy(actor->getPtr(), offset, false);
@@ -191,7 +195,11 @@ namespace
                 frameData.mStuckFrames = actor->getStuckFrames();
                 frameData.mLastStuckPosition = actor->getLastStuckPosition();
             }
-            void operator()(MWPhysics::ProjectileSimulation& /*sim*/) const {}
+            void operator()(MWPhysics::ProjectileSimulation& sim) const
+            {
+                if (auto job = sim.lock())
+                    job->second.get().mStep = mStep;
+            }
         };
 
         struct PreStep
@@ -274,7 +282,12 @@ namespace
                 if (mAdvanceSimulation)
                 {
                     MWWorld::Ptr standingOn;
-                    if (frameData.mStandingOn != nullptr)
+                    if (frameData.mStandingPlacement)
+                    {
+                        if (const auto* owner = scheduler->standingOwner(frameData.mStandingPlacement.mIndex))
+                            standingOn = owner->getPtr();
+                    }
+                    else if (frameData.mStandingOn != nullptr)
                     {
                         auto* const ptrHolder
                             = static_cast<MWPhysics::PtrHolder*>(scheduler->getUserPointer(frameData.mStandingOn));
@@ -348,8 +361,7 @@ namespace MWPhysics
         void waitForWorkers()
         {
             std::unique_lock lock(mWorkersDoneMutex);
-            if (mFrameCounter != mWorkersFrameCounter)
-                mWorkersDone.wait(lock);
+            mWorkersDone.wait(lock, [&] { return mFrameCounter == mWorkersFrameCounter; });
         }
 
         void wakeUpWorkers()
@@ -399,7 +411,7 @@ namespace MWPhysics
     };
 
     PhysicsTaskScheduler::PhysicsTaskScheduler(
-        float physicsDt, btCollisionWorld* collisionWorld, const Physics::WorldQueries* queries)
+        float physicsDt, btCollisionWorld* collisionWorld, ClientQueries<PtrHolder>* queries)
         : mDefaultPhysicsDt(physicsDt)
         , mPhysicsDt(physicsDt)
         , mTimeAccum(0.f)
@@ -498,6 +510,17 @@ namespace MWPhysics
         return std::make_tuple(numSteps, actualDelta);
     }
 
+    void PhysicsTaskScheduler::setStep(std::unique_ptr<WorkerQueries<PtrHolder>> step)
+    {
+        waitForWorkers();
+        mStep = std::move(step);
+    }
+
+    const PtrHolder* PhysicsTaskScheduler::standingOwner(std::uint32_t id) const
+    {
+        return mQueries->resolve(id);
+    }
+
     void PhysicsTaskScheduler::applyQueuedMovements(float& timeAccum, std::vector<Simulation>& simulations,
         Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats)
     {
@@ -533,7 +556,7 @@ namespace MWPhysics
         timeAccum -= numSteps * newDelta;
 
         // init
-        const Visitors::InitPosition vis{ mCollisionWorld };
+        const Visitors::InitPosition vis{ mStep.get(), mCollisionWorld };
         for (auto& sim : simulations)
         {
             std::visit(vis, sim);
@@ -765,7 +788,7 @@ namespace MWPhysics
                 return Physics::Point{ p.x(), p.y(), p.z() };
             };
             constexpr auto mask = Physics::Layer::World | Physics::Layer::Door | Physics::Layer::Terrain;
-            return !mQueries->cast({ eyes(*actor1), eyes(*actor2) }, nullptr, mask);
+            return !mQueries->world().cast({ eyes(*actor1), eyes(*actor2) }, nullptr, mask);
         }
         btVector3 pos1 = Misc::Convert::toBullet(
             actor1->getCollisionObjectPosition() + osg::Vec3f(0, 0, actor1->getHalfExtents().z() * 0.9f)); // eye level
@@ -853,6 +876,24 @@ namespace MWPhysics
         updateAabbs();
         if (!mRemainingSteps)
             return;
+        // Workers are still at the pre-step barrier. Publish the simulation poses
+        // together, before any job can run a sweep or gather penetration contacts.
+        if (mStep)
+        {
+            for (auto& sim : *mSimulations)
+            {
+                std::visit([this](auto& job) {
+                    if (auto locked = job.lock())
+                    {
+                        auto& owner = *locked->first;
+                        if constexpr (std::is_same_v<std::decay_t<decltype(owner)>, Actor>)
+                            mStep->publish(owner, owner.queryState().first);
+                        else
+                            mStep->publish(owner, { owner.queryPosition() });
+                    }
+                }, sim);
+            }
+        }
         const Visitors::PreStep impl{ mCollisionWorld };
         const Visitors::WithLockedPtr<Visitors::PreStep, MaybeExclusiveLock> vis{ impl, mCollisionWorldMutex,
             mLockingPolicy };

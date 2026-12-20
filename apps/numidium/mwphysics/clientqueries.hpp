@@ -18,6 +18,8 @@ namespace MWPhysics
     template <class Owner>
     class ClientQueries
     {
+        template <class>
+        friend class WorkerQueries;
         static constexpr auto sAnonymous = std::numeric_limits<std::uint32_t>::max();
 
         struct Placement
@@ -28,12 +30,20 @@ namespace MWPhysics
             Physics::BodyHandle mBody;
             Physics::Transform mPose;
             Physics::Point mExtents;
+            bool mRefresh = false;
         };
 
         std::unique_ptr<Physics::WorldQueries> mWorld;
         std::map<const Owner*, std::uint32_t> mIndex;
         std::map<std::uint32_t, Placement> mPlacements;
         std::uint32_t mNext = 0;
+        std::function<void()> mJoin;
+
+        void join() const
+        {
+            if (mJoin)
+                mJoin();
+        }
 
         static Physics::Layer layer(int group)
         {
@@ -68,8 +78,9 @@ namespace MWPhysics
         }
 
     public:
-        explicit ClientQueries(std::unique_ptr<Physics::WorldQueries> provider)
+        explicit ClientQueries(std::unique_ptr<Physics::WorldQueries> provider, std::function<void()> join = {})
             : mWorld(std::move(provider))
+            , mJoin(std::move(join))
         {
             if (!mWorld)
                 throw std::invalid_argument("Missing client query provider");
@@ -77,10 +88,17 @@ namespace MWPhysics
 
         Physics::WorldQueries& world() { return *mWorld; }
 
+        const Owner* resolve(std::uint32_t placement) const
+        {
+            const auto found = mPlacements.find(placement);
+            return found == mPlacements.end() ? nullptr : found->second.mOwner;
+        }
+
         std::uint32_t add(const Owner& owner, int group, int mask, const Resource::CollisionShape& shape,
             const Physics::Transform& pose, float scale = 1, Physics::Point extents = {})
         {
-            if (mNext == sAnonymous)
+            join();
+            if (mNext >= sAnonymous - 1)
                 throw std::overflow_error("Client placement IDs exhausted");
             if (mIndex.contains(&owner))
                 throw std::logic_error("Duplicate client placement");
@@ -93,6 +111,7 @@ namespace MWPhysics
 
         void remove(const Owner& owner)
         {
+            join();
             const auto it = mIndex.find(&owner);
             if (it == mIndex.end())
                 return;
@@ -103,6 +122,7 @@ namespace MWPhysics
 
         void replace(const Owner& owner, const Resource::CollisionShape& shape, const Physics::Transform& pose, float scale)
         {
+            join();
             const auto id = mIndex.at(&owner);
             auto& entry = mPlacements.at(id);
             const auto body = mWorld->add(id, shape, pose, scale, layer(entry.mGroup));
@@ -113,10 +133,13 @@ namespace MWPhysics
 
         void move(const Owner& owner, const Physics::Transform& pose)
         {
+            join();
             auto& entry = mPlacements.at(mIndex.at(&owner));
-            if (entry.mPose.mPosition != pose.mPosition || !std::ranges::equal(entry.mPose.mRotation, pose.mRotation))
+            if (entry.mRefresh || entry.mPose.mPosition != pose.mPosition
+                || !std::ranges::equal(entry.mPose.mRotation, pose.mRotation))
             {
                 mWorld->setTransform(entry.mBody, pose);
+                entry.mRefresh = false;
                 entry.mPose = pose;
             }
         }
@@ -124,6 +147,7 @@ namespace MWPhysics
         void sync(const Owner& owner, int group, int mask, const Physics::Transform& pose, Physics::Point half,
             bool cylinder = false)
         {
+            join();
             const auto it = mIndex.find(&owner);
             if (it != mIndex.end())
             {

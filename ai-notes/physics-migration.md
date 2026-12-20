@@ -319,4 +319,8 @@ Resume with local placement identities and actor coverage for filtered graphical
 
 See [the client query audit, fixtures, commands and remaining work](physics-client-queries.md). The graphical provider now resolves placement owners, applies both collision masks, and handles filtered rays, spheres, contacts, bounds and line of sight. The isolated server tests also exercise the graphical query adapter. Strict movement, targeting, upstream and terrain comparisons still fail in the recorded cases. The desktop still links Bullet. Neither the default nor the solver changed.
 
-Resume with worker-safe actor sweep fixtures and synchronized per-step placement views before changing movement dispatch. Preserve projectile notifications, support identities and the two existing terrain behaviors.
+## Phase 7f - graphical worker dispatch and passive seam traces
+
+See [worker queries, standing observations, linkage and reproduction](physics-worker-queries.md). The opt-in adapter now handles oriented actor sweeps, overlap recovery, water, standing placement resolution and projectile contacts. Both Jolt solvers still choose a different floor from the pinned controls on six moving seam ticks. A separate v2 proximity check reports both floors on nine stationary samples. Both checks remain strict. The desktop still links Bullet and the control remains the default.
+
+Resume with the separation of native body ownership from PtrHolder and the desktop library split described in that note. Preserve the shared solver, rug coverage and both existing terrain behaviors.

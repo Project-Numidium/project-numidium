@@ -1,5 +1,8 @@
 #include "prediction.hpp"
 
+#include <apps/numidium/mwphysics/workerqueries.hpp>
+#include <components/physics/backend/jolt/runtime.hpp>
+
 #include <components/esmloader/interiordoor.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/network/content.hpp>
@@ -37,6 +40,48 @@ namespace
         {
             for (const auto& body : geometry)
                 mJolt.add(body.mId, *body.mShape, body.mTransform, body.mLayer, body.mScale);
+        }
+    };
+
+    // Exercise the graphical worker path independently of both pre-existing probes.
+    class WorkerWorld final : public CharacterWorld
+    {
+        const std::uint32_t mPlayer = 0;
+        MWPhysics::ClientQueries<std::uint32_t> mRegistry{ Jolt::createWorldQueries("worker-probe") };
+        std::unique_ptr<MWPhysics::WorkerQueries<std::uint32_t>> mStep;
+
+    public:
+        WorkerWorld(const Geometry& geometry, Point start)
+        {
+            for (const auto& body : geometry)
+                mRegistry.add(body.mId, MWPhysics::CollisionType_World, MWPhysics::CollisionType_Actor,
+                    *body.mShape, body.mTransform, body.mScale);
+            mRegistry.sync(mPlayer, MWPhysics::CollisionType_Actor, MWPhysics::CollisionType_World,
+                { start }, { 16, 16, 60 }, true);
+            mStep = std::make_unique<MWPhysics::WorkerQueries<std::uint32_t>>(mRegistry, std::nullopt);
+        }
+
+        CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const override
+        {
+            return mStep->trace(mPlayer, from, to, shortTrace, false, [](auto&, auto, auto) {
+                throw std::runtime_error("Unexpected projectile in worker probe");
+            });
+        }
+
+        std::uint32_t placement(BodyHandle handle) const { return *mStep->owner(handle); }
+
+        bool check(const Query& q, const std::optional<Hit>& expected) const
+        {
+            const osg::Vec3f from(q.mFrom.mX, q.mFrom.mY, q.mFrom.mZ);
+            const osg::Vec3f to(q.mTo.mX, q.mTo.mY, q.mTo.mZ);
+            auto result = sweep(from, to);
+            if (expected ? result.mObject && placement(result.mObject) == expected->mBodyId
+                        && std::abs(result.mFraction - expected->mFraction) * (to - from).length() <= 0.1f
+                         : !result.mObject)
+                return true;
+            std::cout << "FAIL worker sweep fraction=" << result.mFraction << " expected="
+                      << (expected ? expected->mFraction : 1) << '\n';
+            return false;
         }
     };
 
@@ -92,10 +137,34 @@ namespace
         };
         const auto a = run(worlds.mBullet, "Bullet");
         const auto b = run(worlds.mJolt, "Jolt");
+        std::optional<WorkerWorld> worker;
+        CharacterMotion graphical;
+        CharacterSettings settings;
+        if (std::string_view(name).starts_with("rug-"))
+        {
+            worker.emplace(geometry, Point{ feet.x(), feet.y(), feet.z() + 60 });
+            settings.mExtraSteps = true;
+            graphical.mPosition = feet;
+            graphical.mIsOnGround = true;
+        }
         for (std::size_t i = 0; i < a.size(); ++i)
         {
             const auto& left = a[i];
             const auto& right = b[i];
+            if (worker)
+            {
+                graphical.mStandingOn = {};
+                moveCharacter(*worker, settings, graphical, characterVelocity(graphical, input, 0, 0), 1.f / 60);
+                if (!((left.mPosition - graphical.mPosition).length() <= 0.1f)
+                    || left.mIsOnGround != graphical.mIsOnGround || left.mIsOnSlope != graphical.mIsOnSlope
+                    || bool(left.mStandingOn) != bool(graphical.mStandingOn)
+                    || (left.mStandingOn
+                        && worlds.mBullet.placement(left.mStandingOn) != worker->placement(graphical.mStandingOn)))
+                {
+                    std::cout << "FAIL worker " << name << " tick=" << i << '\n';
+                    return false;
+                }
+            }
             if (!((left.mPosition - right.mPosition).length() <= 0.1f)
                 || left.mIsOnGround != right.mIsOnGround || left.mIsOnSlope != right.mIsOnSlope
                 || bool(left.mStandingOn) != bool(right.mStandingOn)
@@ -194,12 +263,15 @@ namespace
                 std::cout << "Placement " << body.mId << ' ' << body.mShape->mFileName << '\n';
                 const Point start{ -467, -298.409882f, -189.709869f };
                 bool pass = true;
+                const Geometry rug{ body };
+                const WorkerWorld worker(rug, start);
                 for (Point end : { Point{ -467, -302.25528f, start.mZ }, Point{ start.mX, start.mY, start.mZ + 2 },
                          Point{ start.mX, start.mY, start.mZ + 34 }, Point{ start.mX, start.mY, start.mZ + 0.4f },
                          Point{ start.mX, start.mY, start.mZ - 64 } })
                 {
                     const Query query{ start, end, 16, 120, false, true };
                     const auto a = trace(worlds.mBullet, query);
+                    pass &= worker.check(query, a);
                     const auto b = trace(worlds.mJolt, query);
                     const float distance = std::hypot(end.mY - start.mY, end.mZ - start.mZ);
                     if (a.has_value() != b.has_value()
@@ -209,12 +281,14 @@ namespace
                 const Query approach{ { start.mX, start.mY, start.mZ + 10 }, { start.mX, start.mY, start.mZ - 20 },
                     16, 120, false, true };
                 const auto a = trace(worlds.mBullet, approach);
+                pass &= worker.check(approach, a);
                 const auto b = trace(worlds.mJolt, approach);
                 pass = pass && a && b && std::abs(a->mFraction - b->mFraction) * 30 <= 0.1f;
                 const auto check = [&](const char* name, const Geometry& geometry, Query query,
                                        std::optional<std::uint32_t> expected) {
                     Worlds pair(geometry);
                     const auto left = trace(pair.mBullet, query);
+                    pass &= WorkerWorld(geometry, query.mFrom).check(query, left);
                     const auto right = trace(pair.mJolt, query);
                     const auto length = std::hypot(query.mTo.mX - query.mFrom.mX,
                         query.mTo.mY - query.mFrom.mY, query.mTo.mZ - query.mFrom.mZ);
@@ -267,6 +341,30 @@ namespace
         const bool chair = probe(119628, 119628, 119507);
         const bool pillar = probe(481437, 481431, 481434);
         return chair && pillar;
+    }
+}
+
+void traceWorkerStanding()
+{
+    std::cout << std::setprecision(9) << "startY,tick,x,y,z,ground,GetStandingPC_A,GetStandingPC_B\n";
+    for (float y : { -32.f, -0.125f, 0.f, 0.125f, 32.f })
+    {
+        const Geometry geometry{ box(1, { 0, -32, -4 }, { 64, 32, 4 }), box(2, { 0, 32, -4 }, { 64, 32, 4 }) };
+        WorkerWorld worker(geometry, { 0, y, 61 });
+        CharacterSettings settings;
+        settings.mExtraSteps = true;
+        CharacterMotion actor;
+        actor.mIsOnGround = true;
+        actor.mPosition = { 0, y, 1 };
+        for (int tick = 0; tick < 3; ++tick)
+        {
+            actor.mStandingOn = {};
+            moveCharacter(worker, settings, actor, {}, 1.f / 60);
+            const auto id = actor.mStandingOn ? worker.placement(actor.mStandingOn) : 0;
+            const auto& p = actor.mPosition;
+            std::cout << y << ',' << tick << ',' << p.x() << ',' << p.y() << ',' << p.z() << ','
+                      << actor.mIsOnGround << ',' << (id == 1) << ',' << (id == 2) << '\n';
+        }
     }
 }
 
