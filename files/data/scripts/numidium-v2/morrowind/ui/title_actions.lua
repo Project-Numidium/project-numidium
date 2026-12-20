@@ -8,9 +8,7 @@ function TitleActions.new(showCredits)
 
     actions.NewGame = MenuButton.new(actions, 'NewGame')
     actions.Load, actions.LoadRow = MenuButton.new(actions, 'LoadGame')
-    if Numidium.Services.NetworkService then
-        actions.Multiplayer = MenuButton.new(actions, 'Multiplayer')
-    end
+    actions.Multiplayer = MenuButton.new(actions, 'Multiplayer')
     actions.Options = MenuButton.new(actions, 'Options')
 
     if showCredits then

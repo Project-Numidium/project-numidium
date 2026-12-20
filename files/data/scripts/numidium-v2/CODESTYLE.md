@@ -61,7 +61,9 @@ end
 - Select the game in `game.lua` using `ContentService.HasFile`. The title and pause
   entry points run in separate environments. Each requires the same selector and
   starts only its own screen. Load dialogs on demand.
-- A game's startup module provides `StartTitle()` and `Dialogs`. If no game matches,
+- A game's startup module provides `Initialize()`, `StartTitle()` and `Dialogs`.
+  Configure the starting cell in `Initialize()` at EngineReady so skipping the
+  title still starts a SERVER session. If no game matches,
   return `false` from `game.lua`. Only `startup.v2.lua` reports the error. Other entry
   points return before creating widgets or connecting events.
 - Application CLIENT scripts start with the VFS and UI available. Select the game

@@ -65,14 +65,13 @@ namespace Network
         mAdditionalCells = std::move(additionalCells);
     }
 
-    bool Session::newGame(const std::string& overrideCell, bool bypass, std::optional<std::string> name)
+    void Session::newGame(const std::string& overrideCell, bool bypass, std::optional<std::string> name)
     {
-        if (mStartingCell.empty())
-            return false;
+        if (mStartingCell.empty() && overrideCell.empty())
+            throw std::runtime_error("No starting cell was configured by the game");
         singlePlayer(overrideCell.empty() ? mStartingCell : overrideCell, {}, {}, name.value_or(""));
         mInitializeCharacter = !bypass && overrideCell.empty();
         mEnterWorld = !name;
-        return true;
     }
 
     void Session::singlePlayer(std::string cell, std::optional<WorldId> worldId,

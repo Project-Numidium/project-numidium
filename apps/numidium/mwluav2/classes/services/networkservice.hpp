@@ -36,7 +36,6 @@ namespace LuaV2
             const ClientRaycast& raycast);
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
         std::string objectId(const MWWorld::Ptr& object) const;
-        bool active() const;
         struct LoadProgress
         {
             const char* mLabel;
@@ -44,7 +43,7 @@ namespace LuaV2
             std::string mFile{};
         };
         std::optional<LoadProgress> worldLoadProgress() const;
-        bool newGame(const std::string& overrideCell, bool bypass = false);
+        void newGame(const std::string& overrideCell, bool bypass = false);
         bool enteringWorld() const;
         bool blocksLook() const;
         bool pauseRequested(const UiRuntime& ui) const;

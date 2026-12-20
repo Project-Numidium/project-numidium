@@ -47,6 +47,91 @@ namespace
         stream << text;
     }
 
+    void verifyPrivateWorlds()
+    {
+        using namespace LuaV2;
+        Runtime application(Role::Client, std::make_shared<Bundle>());
+        application.start();
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mSources = {
+            { ScriptKind::Server, "server.v2.lua", R"(
+                local session = Numidium.Services.MultiplayerService
+                local run = Numidium.Services.RunService
+                assert(session.IsPrivate and run.Role == 'Server' and Numidium.UI == nil)
+                session.PlayerJoined:Connect(function(id) print('join ' .. id) end)
+                session.PlayerLeft:Connect(function(id) print('leave ' .. id) end)
+                run.Heartbeat:Connect(function(dt)
+                    assert(dt == 0.125)
+                    print('step')
+                end)
+                run.Stopping:Connect(function() print('server stop') end)
+            )",
+                "test" },
+            { ScriptKind::Client, "client.v2.lua", R"(
+                local session = Numidium.Services.MultiplayerService
+                local run = Numidium.Services.RunService
+                assert(session.IsPrivate and run.Role == 'Client' and not run.Heartbeat)
+                print('assignment ' .. session.WorldId .. ' ' .. session.CharacterId)
+                run.PreRender:Connect(function() print('render') end)
+                run.Stopping:Connect(function() print('client stop') end)
+            )",
+                "test" },
+        };
+
+        std::ostringstream output;
+        struct RestoreOutput
+        {
+            std::streambuf* mPrevious;
+            ~RestoreOutput() { std::cout.rdbuf(mPrevious); }
+        } restore{ std::cout.rdbuf(output.rdbuf()) };
+
+        WorldSession world({}, 1, {}, bundle);
+        const auto characterId = CharacterId::generate();
+        world.startObjects();
+        {
+            SessionScripts loading(world, SessionMode::Private);
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            world.startObjects();
+            SessionScripts server(world, SessionMode::Private);
+            server.playerJoined(characterId);
+            {
+                auto replica = std::make_shared<LuaV2::World>();
+                replica->put({ .mId = "simulation", .mName = "Simulation" });
+                SessionScripts client(bundle, world.identity().mId, characterId, &application, SessionMode::Private, replica);
+                server.step(0.125);
+                client.step(0.125);
+                client.step(0.125); // Presentation continues during pause.
+            }
+            server.playerLeft(characterId);
+        }
+        application.step(1);
+
+        std::string_view log = output.view();
+        const auto expect = [&](std::string_view message) {
+            const auto next = log.find("[Luau ");
+            if (next == std::string_view::npos || !log.substr(next).starts_with(message))
+                throw std::runtime_error("Expected " + std::string(message) + " in " + output.str());
+            log.remove_prefix(next + message.size());
+        };
+        expect("[Luau Server] server stop");
+        const auto character = characterId.toString();
+        for (int i = 0; i < 2; ++i)
+        {
+            expect("[Luau Server] join " + character);
+            expect("[Luau Client] assignment " + world.identity().mId.toString() + " " + character);
+            expect("[Luau Server] step");
+            expect("[Luau Client] render");
+            expect("[Luau Client] render");
+            expect("[Luau Client] client stop");
+            expect("[Luau Server] leave " + character);
+            expect("[Luau Server] server stop");
+        }
+        if (log.find("[Luau ") != std::string_view::npos)
+            throw std::runtime_error("A retired private scope still received events");
+    }
+
     void verifyServerMWScript()
     {
         using namespace LuaV2;
@@ -252,6 +337,7 @@ void verifyMultiplayerScripts(Network::Content::Config config)
 {
     using namespace Network;
     using Event = Session::Event::Type;
+    verifyPrivateWorlds();
     verifyServerMWScript();
 
     const std::filesystem::path root = "network-test-scripts";
@@ -545,4 +631,12 @@ SHARED: scripts/shared.lua
         output.expect("[Luau Server] stopped\t" + world->toString() + "\tServer");
         output.expect("[Luau Client] stopped\t" + world->toString() + "\tClient");
     }
+
+    // A failed SERVER entry must never admit the client or switch to a different simulation.
+    writeFile(root / "scripts/server.v2.lua", "error('server startup rejected')");
+    session.setStartingCell(config.mCell);
+    session.newGame({});
+    waitForEvent(session, Event::ConnectionFailed);
+    if (session.isConnected() || session.isConnecting() || session.assignment() || session.isSinglePlayer())
+        throw std::runtime_error("Failed SERVER startup left a playable world");
 }

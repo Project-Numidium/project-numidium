@@ -381,14 +381,9 @@ namespace MWLua
         lua_newtable(lua);
         addWeatherType<false>(lua);
 
-        Native::bind(lua, "changeWeather", [](std::string_view regionId, Native::Value value) {
-            ESM::RefId region = ESM::RefId::deserializeText(regionId);
-            MWBase::Environment::get().getESMStore()->get<ESM::Region>().find(region);
-            const auto* weather = readNativeRecord<Weather>(value.lua, value.index);
-            if (!weather)
-                throw std::runtime_error("Expected a weather record");
-            MWBase::Environment::get().getWorld()->changeWeather(region, weather->mId);
-        });
+        Native::setFunction<+[](lua_State*) -> int {
+            throw std::runtime_error("Weather changes require the SERVER WeatherService");
+        }>(lua, "changeWeather");
 
         pushRecordStore<MWWorld::WeatherStore, MWWorld::Weather>(
             lua, MWBase::Environment::get().getWorld()->getAllWeather(), "Weather");

@@ -24,7 +24,7 @@ local dialogue = Dialogue.new()
 
 dialogue:Mount()
 assert(Services.InteractionService:GetCurrent() == nil)
-assert(Services.TimeService == nil)
+assert(Services.TimeService:GetTime().SimulationSeconds >= 0)
 assert(Services.InteractionViewService:GetPage() == nil)
 assert(not Services.InteractionViewService:Choose(0, 0))
 assert(actor.Morrowind and actor.Encumbrance ~= nil)
@@ -37,6 +37,19 @@ local function FindItem(record)
     end
 
     error('Missing test item ' .. record)
+end
+
+-- Taking a split stack back does not implicitly merge the two SERVER objects.
+local function CountItems(record)
+    local count = 0
+
+    for _, item in actor.Inventory:GetItems() do
+        if item.Record.RecordId == record then
+            count += item.Count
+        end
+    end
+
+    return count
 end
 
 local function FindCrate()
@@ -162,12 +175,14 @@ Services.RunService.PreRender:Connect(function()
         assert(not actor.Equipment:GetItem('Helmet'))
         assert(Services.InventoryService:Request('Open', FindCrate()))
     elseif frame == 16 then
+        -- Ignore the initial AddItem events from the SERVER setup script.
+        table.clear(acquired)
         TestTransfer()
     elseif frame == 19 then
         TestTakeAll()
     elseif frame == 22 then
         assert(not controller.Container and not controller.Windows.Root.Visible)
-        assert(FindItem('ingred_bread_01').Count == 3)
+        assert(CountItems('ingred_bread_01') == 3)
         assert(#transfers == 1 and not transfers[1].Acquired and transfers[1].Items[1].Count == 1)
         assert(#acquired == 1 and acquired[1].Action == 'TakeAll')
         assert(acquired[1].Items[1].Record.RecordId == 'ingred_bread_01')
@@ -186,7 +201,7 @@ Services.RunService.PreRender:Connect(function()
         -- An independent CLIENT request invalidates a selection before pointer release.
         assert(Services.InventoryService:Request('Drop', bread, 1))
     elseif frame == 28 then
-        assert(FindItem('ingred_bread_01').Count == 2)
+        assert(CountItems('ingred_bread_01') == 2)
         assert(#transfers == 2 and transfers[2].Action == 'Drop' and transfers[2].Items[1].Count == 1)
         assert(ItemSounds.GetDropSound(transfers[2].Items[1].Record) == 'Item Ingredient Down')
         assert(not controller.Selection and not controller.Feedback.Icon.Visible)

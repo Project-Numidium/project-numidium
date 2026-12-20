@@ -2,7 +2,6 @@
 
 #include "mwluav2/client.hpp"
 #include "mwluav2/classes/services/loadingservice.hpp"
-#include "mwluav2/privateworld.hpp"
 #include "mwgui/loadingscreen.hpp"
 
 #include <algorithm>
@@ -414,19 +413,6 @@ namespace
     }
 }
 
-void NUMIDIUM::Engine::executeLocalScripts()
-{
-    MWWorld::LocalScripts& localScripts = mWorld->getLocalScripts();
-
-    localScripts.startIteration();
-    std::pair<ESM::RefId, MWWorld::Ptr> script;
-    while (localScripts.getNext(script))
-    {
-        MWScript::InterpreterContext interpreterContext(&script.second.getRefData().getLocals(), script.second);
-        mScriptManager->run(script.first, interpreterContext);
-    }
-}
-
 bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
 {
     const osg::Timer* const timer = osg::Timer::instance();
@@ -445,9 +431,9 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
         // Input handling can run Lua (the menu key does), so the state
         // must not be collected from this point on.
         mLuaWorker->finishGc();
-        mLuaManager->setNetworkWorld(mClient->network().enteringWorld() || mStateManager->inNetworkWorld());
+        mLuaManager->setWorldSessionActive(mClient->network().enteringWorld() || mStateManager->hasWorldSession());
         mClient->network().syncWorld(*mStateManager, *mClient);
-        mInputManager->setNetworkWorld(mStateManager->inNetworkWorld());
+        mInputManager->setWorldSessionActive(mStateManager->hasWorldSession());
 
         // update input
         {
@@ -478,98 +464,41 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
 
         {
             ScopedProfile<UserStatsType::LuaSyncUpdate> profile(statsEpoch, frameNumber, frameStats);
-            // Should be called after input manager update and before any change to the game world.
-            // It applies to the game world queued changes from the previous frame.
             mClient->dispatchInput();
             const auto actions = mInputManager->takeActions();
-            if (mPrivateWorld->started() || mStateManager->inNetworkWorld())
+            if (mStateManager->hasWorldSession())
             {
                 LuaV2::ControlState state;
                 mLuaManager->readControlPreferences(state);
                 const bool alwaysRun = state.mAlwaysRun;
-                if (mStateManager->inNetworkWorld())
-                    mClient->network().updateInput(state, actions, *mClient);
-                else
-                    mPrivateWorld->updateInput(state, actions);
+                mClient->network().updateInput(state, actions, *mClient);
                 if (state.mAlwaysRun != alwaysRun)
                     mLuaManager->setAlwaysRun(state.mAlwaysRun);
             }
-            if (!mStateManager->inNetworkWorld())
+            else
                 mLuaManager->synchronizedUpdate();
         }
 
         // update game state
         {
             ScopedProfile<UserStatsType::State> profile(statsEpoch, frameNumber, frameStats);
-            const bool wasNetworkWorld = mStateManager->inNetworkWorld();
+            const bool hadWorldSession = mStateManager->hasWorldSession();
             mStateManager->update();
+            if (mSkipMenu && !mStartupScript.empty() && mStateManager->getState() == MWBase::StateManager::State_Running)
+                mWindowManager->executeInConsole(std::exchange(mStartupScript, {}));
             // Returning to the title unloads actor models during this update. Retire world callbacks
             // before PreRender can access the old scene for one more frame.
-            if (wasNetworkWorld && !mStateManager->inNetworkWorld())
+            if (hadWorldSession && !mStateManager->hasWorldSession())
                 mClient->network().syncWorld(*mStateManager, *mClient);
         }
 
-        mPrivateWorld->processActivations();
-        bool paused = mWorld->getTimeManager()->isPaused();
-
-        {
-            ScopedProfile<UserStatsType::Script> profile(statsEpoch, frameNumber, frameStats);
-
-            if (!mStateManager->inNetworkWorld() && mStateManager->getState() != MWBase::StateManager::State_NoGame)
-            {
-                if (!paused || !mWindowManager->isUiInputCaptured())
-                {
-                    if (mWorld->getScriptsEnabled())
-                    {
-                        // local scripts
-                        executeLocalScripts();
-
-                        // global scripts
-                        mScriptManager->getGlobalScripts().run();
-                    }
-
-                    mWorld->getWorldScene().markCellAsUnchanged();
-                }
-
-                if (!paused)
-                {
-                    double hours = (frametime * mWorld->getTimeManager()->getGameTimeScale()) / 3600.0;
-                    mWorld->advanceTime(hours, true);
-                    mWorld->rechargeItems(frametime, true);
-                }
-            }
-        }
-
-        // update mechanics
+        // The SERVER advances gameplay and physics. Keep client animation and
+        // visibility current even while the local simulation is paused.
+        const bool paused = mWorld->getTimeManager()->isPaused();
+        if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
         {
             ScopedProfile<UserStatsType::Mechanics> profile(statsEpoch, frameNumber, frameStats);
-
-            if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
-            {
-                const bool serverWorld = mStateManager->inNetworkWorld();
-                mMechanicsManager->update(frametime, paused || serverWorld);
-                // Cell insertion tests range against the old player position during a teleport.
-                // Server simulation skips native AI, but the client still needs the visibility pass.
-                if (serverWorld)
-                    mMechanicsManager->refreshActorVisibility();
-            }
-
-            if (mStateManager->getState() == MWBase::StateManager::State_Running)
-            {
-                MWWorld::Ptr player = mWorld->getPlayerPtr();
-                if (!paused && !mStateManager->inNetworkWorld() && player.getClass().getCreatureStats(player).isDead())
-                    mStateManager->endGame();
-            }
-        }
-
-        // update physics
-        {
-            ScopedProfile<UserStatsType::Physics> profile(statsEpoch, frameNumber, frameStats);
-
-            if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
-            {
-                mWorld->updatePhysics(frametime, paused || mStateManager->inNetworkWorld(), statsEpoch, frameNumber, frameStats);
-            }
+            mMechanicsManager->updatePresentation(frametime);
         }
 
         // update world
@@ -579,8 +508,6 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
             if (mStateManager->getState() != MWBase::StateManager::State_NoGame)
             {
                 mWorld->update(frametime, paused);
-                if (!paused && mStateManager->getState() == MWBase::StateManager::State_Running)
-                    mPrivateWorld->afterSimulation(frametime);
             }
         }
 
@@ -632,17 +559,15 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
         focus = mWorld->updateFocusObject();
     }
 
-    // Run CLIENT on the main thread before rendering and the legacy gameplay update.
-    mPrivateWorld->preRender(frametime);
     mClient->preRender(frametime, focus);
 
     // if there is a separate Lua thread, it starts the update now
-    if (!mStateManager->inNetworkWorld())
+    if (!mStateManager->hasWorldSession())
         mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
 
     mViewer->renderingTraversals();
 
-    if (!mStateManager->inNetworkWorld())
+    if (!mStateManager->hasWorldSession())
         mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
 
     // The Lua state is unused until the next frame starts: the worker collects
@@ -697,8 +622,6 @@ NUMIDIUM::Engine::~Engine()
     mScreenCaptureHandler = nullptr;
 
     mLuaWorker = nullptr;
-    if (mPrivateWorld)
-        mPrivateWorld->stop();
     mMechanicsManager = nullptr;
     mDialogueManager = nullptr;
     mJournal = nullptr;
@@ -706,7 +629,6 @@ NUMIDIUM::Engine::~Engine()
     {
         mStateManager->setStateChangedCallback({});
         mStateManager->setDeathFinishedCallback({});
-        mStateManager->setStartServerWorld({});
     }
     mClient = nullptr;
     mWindowManager = nullptr;
@@ -716,7 +638,6 @@ NUMIDIUM::Engine::~Engine()
     mSoundManager = nullptr;
     mInputManager = nullptr;
     mStateManager = nullptr;
-    mPrivateWorld = nullptr;
     mLuaManager = nullptr;
     mL10nManager = nullptr;
 
@@ -1058,13 +979,12 @@ void NUMIDIUM::Engine::prepareEngine()
     mL10nManager->setPreferredLocales(Settings::general().mPreferredLocales, Settings::general().mGmstOverridesL10n);
     mEnvironment.setL10nManager(*mL10nManager);
 
-    mPrivateWorld = std::make_unique<LuaV2::PrivateWorld>(*mClient, *mVFS, mFileCollections, mContentFiles);
-    mStateManager = std::make_unique<MWState::StateManager>(*mPrivateWorld);
+    mStateManager = std::make_unique<MWState::StateManager>(
+        [this](bool bypass) { mClient->network().newGame(mCellName, bypass); });
     mEnvironment.setStateManager(*mStateManager);
 
-    mLuaManager = std::make_unique<MWLua::LuaManager>(mVFS.get(), mResDir / "lua_libs", mPrivateWorld.get());
+    mLuaManager = std::make_unique<MWLua::LuaManager>(mVFS.get(), mResDir / "lua_libs");
     mEnvironment.setLuaManager(*mLuaManager);
-    mStateManager->setStartServerWorld([this](bool bypass) { return mClient->network().newGame(mCellName, bypass); });
     mStateManager->setStateChangedCallback([this] {
         mWindowManager->updateVisible();
         mClient->ui().notifyStateChanged();
@@ -1161,7 +1081,7 @@ void NUMIDIUM::Engine::prepareEngine()
 
     // The loading UI reads the content list while loadData runs on a worker thread.
     mWorld = std::make_unique<MWWorld::World>(
-        mResourceSystem.get(), mActivationDistanceOverride, mCellName, mCfgMgr.getUserDataPath(), mContentFiles);
+        mResourceSystem.get(), mActivationDistanceOverride, mCfgMgr.getUserDataPath(), mContentFiles);
     mEnvironment.setWorld(*mWorld);
     mEnvironment.setWorldModel(mWorld->getWorldModel());
     mEnvironment.setESMStore(mWorld->getStore());
@@ -1348,11 +1268,6 @@ void NUMIDIUM::Engine::go()
         mStateManager->newGame(!mNewGame);
     }
 
-    if (!mStartupScript.empty() && mStateManager->getState() == MWState::StateManager::State_Running)
-    {
-        mWindowManager->executeInConsole(mStartupScript);
-    }
-
     // Start the main rendering loop
     MWWorld::DateTimeManager& timeManager = *mWorld->getTimeManager();
     Misc::FrameRateLimiter frameRateLimiter = Misc::makeFrameRateLimiter(mEnvironment.getFrameRateLimit());
@@ -1374,7 +1289,7 @@ void NUMIDIUM::Engine::go()
             continue;
         }
         timeManager.updateIsPaused(
-            mPrivateWorld->uiPauseRequested() || mClient->network().pauseRequested(mClient->ui()));
+            mClient->network().pauseRequested(mClient->ui()));
         if (!timeManager.isPaused())
         {
             timeManager.setSimulationTime(timeManager.getSimulationTime() + dt);

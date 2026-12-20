@@ -39,8 +39,7 @@ namespace MWMechanics
         void dropObjects(const MWWorld::CellStore* cellStore);
         ///< Deregister all objects in the given cell.
 
-        void update(float duration, bool paused);
-        ///< Update object animations
+        void updateContainerAnimations(float duration);
 
         bool onOpen(const MWWorld::Ptr& ptr);
         void onClose(const MWWorld::Ptr& ptr);

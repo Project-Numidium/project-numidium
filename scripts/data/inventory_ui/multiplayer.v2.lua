@@ -1,13 +1,14 @@
 local Services = Numidium.Services
 local Menu = Services.MenuService
 local Network = Services.NetworkService
-local TitleScreen = require('scripts.numidium-v2.morrowind.ui.title_screen')
-local title = TitleScreen.new()
+local game = require('scripts.numidium-v2.game')
 local frame = 0
 local played = false
 local connectingFrames = 0
 
-title:Mount()
+game.Initialize()
+local title = game.StartTitle()
+
 title.Started = true
 title:ShowTitle()
 

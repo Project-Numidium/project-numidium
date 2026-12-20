@@ -283,7 +283,7 @@ namespace MWMechanics
         mObjects.dropObjects(cellStore);
     }
 
-    void MechanicsManager::update(float duration, bool paused)
+    void MechanicsManager::updatePresentation(float duration)
     {
         // Note: we should do it here since game mechanics and world updates use these values
         MWWorld::Ptr ptr = getPlayer();
@@ -321,8 +321,9 @@ namespace MWMechanics
             mActors.addActor(ptr, true);
         }
 
-        mActors.update(duration, paused);
-        mObjects.update(duration, paused);
+        // A teleport can insert actors before the player has reached the destination.
+        mActors.refreshVisibility();
+        mObjects.updateContainerAnimations(duration);
     }
 
     void MechanicsManager::processChangedSettings(const Settings::CategorySettingVector& changed)
@@ -335,8 +336,7 @@ namespace MWMechanics
                 if (state != MWBase::StateManager::State_Running)
                     continue;
 
-                // Update mechanics for new processing range immediately
-                update(0.f, false);
+                mActors.refreshVisibility();
             }
         }
     }

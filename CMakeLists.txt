@@ -25,7 +25,7 @@ option(NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries
 
 # Apps and tools
 option(BUILD_NUMIDIUM             "Build Numidium" ON)
-option(BUILD_NUMIDIUM_SERVER      "Build the headless server and enable shared world simulation in Numidium" ${BUILD_NUMIDIUM})
+option(BUILD_NUMIDIUM_SERVER      "Build the standalone headless server executable" ${BUILD_NUMIDIUM})
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
 option(BUILD_MWINIIMPORTER      "Build MWiniImporter" ON)
@@ -716,7 +716,7 @@ if (BUILD_TESTING)
     add_subdirectory(apps/components_tests/luav2)
 endif()
 
-if (BUILD_NUMIDIUM_SERVER)
+if (BUILD_NUMIDIUM OR BUILD_NUMIDIUM_TESTS OR BUILD_NUMIDIUM_SERVER)
     block(SCOPE_FOR VARIABLES)
         set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
         find_package(GameNetworkingSockets CONFIG REQUIRED)
@@ -730,6 +730,9 @@ if (BUILD_NUMIDIUM_SERVER)
         set(NUMIDIUM_NETWORK_BACKEND GameNetworkingSockets::shared)
     endif()
     add_subdirectory(components/network)
+endif()
+
+if (BUILD_NUMIDIUM_SERVER)
     add_subdirectory(apps/numidium_server)
 endif()
 

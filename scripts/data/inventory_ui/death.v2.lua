@@ -7,6 +7,7 @@ local frames = 0
 local stage = 'Death'
 
 menu:Mount()
+Services.NetworkService:StartSinglePlayer("Balmora, Caius Cosades' House")
 
 local function TestFrame()
     frames += 1

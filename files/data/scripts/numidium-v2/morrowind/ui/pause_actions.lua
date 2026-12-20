@@ -21,8 +21,7 @@ function PauseActions.new(menu)
     self.Root.GridAlignSelf = Alignment.Center
 
     local network = Services.NetworkService
-    local connected = network and network:IsConnected()
-    self.Multiplayer = connected and network:GetSessionInfo() ~= nil
+    self.Multiplayer = network:GetSessionInfo() ~= nil
 
     if MenuService.IsGameRunning() then
         self:Add('ReturnGame', function() menu:Resume() end)
@@ -32,17 +31,13 @@ function PauseActions.new(menu)
         self:Add('Multiplayer', function() menu:OpenSession() end)
     end
 
-    if connected then
-        self:Add('ReturnToTitle', function() menu:ReturnToTitle() end)
-    else
-        self:Add('NewGame', function() menu:ConfirmNewGame() end)
-    end
+    self:Add('ReturnToTitle', function() menu:ReturnToTitle() end)
 
-    if connected and Services.SaveService:CanSnapshot() then
+    if Services.SaveService:CanSnapshot() then
         self:Add('SaveGame', function() menu:OpenSave() end)
     end
 
-    if connected and not self.Multiplayer then
+    if not self.Multiplayer then
         self:Add('LoadGame', function() menu:OpenLoad() end)
     end
 

@@ -219,15 +219,11 @@ namespace LuaV2
             lua_setfield(lua, -2, "Activated");
         });
         mPresentation = presentation;
-        if (presentation)
-        {
-            presentation->attach(*scope, view);
-            view.mPushAnimator = [presentation](lua_State* lua, const ObjectPtr& actor) {
-                presentation->pushAnimator(lua, actor);
-            };
-        }
-        if (replica->find("simulation"))
-            registerSimulation(*scope, view, Role::Client, !mUi.mMultiplayer);
+        presentation->attach(*scope, view);
+        view.mPushAnimator = [presentation](lua_State* lua, const ObjectPtr& actor) {
+            presentation->pushAnimator(lua, actor);
+        };
+        registerSimulation(*scope, view, Role::Client, !mUi.mMultiplayer);
         try
         {
             Bindings::startClient(*entry, *scope, *this, false);
@@ -277,7 +273,7 @@ namespace LuaV2
                     ObjectPtr target;
                     if (!focus.isEmpty())
                     {
-                        const auto id = mNetwork.active() ? mNetwork.objectId(focus) : focus.getCellRef().getRefNum().toString();
+                        const auto id = mNetwork.objectId(focus);
                         target = view.world().find(id);
                     }
                     view.setFocus(target);

@@ -115,7 +115,7 @@ namespace MWInput
         void executeAction(int action) override;
 
         std::vector<int> takeActions();
-        void setNetworkWorld(bool active) { mNetworkWorld = active; }
+        void setWorldSessionActive(bool active) { mHasWorldSession = active; }
         using LookHandler = std::function<osg::Vec2f(osg::Vec2f, osg::Vec2f)>;
         void setLookHandler(LookHandler handler) { mLookHandler = std::move(handler); }
 
@@ -123,7 +123,7 @@ namespace MWInput
 
     private:
         void applyLook(osg::Vec2f delta, osg::Vec2f gyro);
-        bool mNetworkWorld = false;
+        bool mHasWorldSession = false;
         std::vector<int> mActions;
         LookHandler mLookHandler;
         bool mControlsDisabled;

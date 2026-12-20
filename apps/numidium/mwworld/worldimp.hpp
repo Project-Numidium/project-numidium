@@ -114,14 +114,11 @@ namespace MWWorld
         bool mSky;
         bool mGodMode;
         bool mScriptsEnabled;
-        bool mDiscardMovements;
         const std::vector<std::string> mContentFiles;
 
         std::filesystem::path mUserDataPath;
 
         int mActivationDistanceOverride;
-
-        std::string mStartCell;
 
         float mSwimHeightScale;
 
@@ -140,14 +137,13 @@ namespace MWWorld
         std::map<MWWorld::Ptr, MWWorld::DoorState> mDoorStates;
         ///< only holds doors that are currently moving. 1 = opening, 2 = closing
 
-        uint32_t mRandomSeed{};
         bool mIdsRebuilt{};
 
         // not implemented
         World(const World&) = delete;
         World& operator=(const World&) = delete;
 
-        void updateWeather(float duration, bool paused = false);
+        void updateWeather(bool paused);
 
         void initObjectInCell(const Ptr& ptr, CellStore& cell, bool adjustPos);
         Ptr moveObjectToCell(const Ptr& ptr, CellStore* cell, ESM::Position pos, bool adjustPos);
@@ -162,13 +158,6 @@ namespace MWWorld
         void PCDropped(const Ptr& item);
 
         bool rotateDoor(const Ptr door, DoorState state, float duration);
-
-        void processDoors(float duration);
-        ///< Run physics simulation and modify \a world accordingly.
-
-        void doPhysics(
-            float duration, Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats);
-        ///< Run physics simulation and modify \a world accordingly.
 
         void updateNavigator();
 
@@ -199,7 +188,7 @@ namespace MWWorld
         void addContainerScripts(const Ptr& reference, CellStore* cell) override;
         void removeContainerScripts(const Ptr& reference) override;
 
-        World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride, const std::string& startCell,
+        World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride,
             const std::filesystem::path& userDataPath, const std::vector<std::string>& contentFiles);
 
         void loadData(const Files::Collections& fileCollections, const std::vector<std::string>& groundcoverFiles,
@@ -213,9 +202,6 @@ namespace MWWorld
         virtual ~World();
 
         void setRandomSeed(uint32_t seed) override;
-
-        void startNewGame(bool bypass) override;
-        ///< \param bypass Bypass regular game start.
 
         void clear() override;
 
@@ -316,8 +302,6 @@ namespace MWWorld
         bool toggleSky() override;
         ///< \return Resulting mode
 
-        void changeWeather(ESM::RefId region, ESM::RefId id) override;
-
         MWWorld::WeatherStore& getAllWeather() const override;
 
         int getCurrentWeatherScriptId() const override;
@@ -336,9 +320,6 @@ namespace MWWorld
         std::vector<MWWorld::Moon> getCurrentMoons() const override;
 
         void setMoonColour(bool red) override;
-
-        void modRegion(ESM::RefId regionid, const std::map<ESM::RefId, uint8_t>& chances) override;
-        const std::map<ESM::RefId, uint8_t>& getRegionWeatherChances(ESM::RefId regionid) const override;
 
         void changeToInteriorCell(const std::string_view cellName, const ESM::Position& position, bool adjustPlayerPos,
             bool changeEvent = true) override;
@@ -419,8 +400,6 @@ namespace MWWorld
         ///< \return Resulting mode
 
         void update(float duration, bool paused);
-        void updatePhysics(float duration, bool paused, Misc::FrameClock::time_point statsEpoch,
-            unsigned int frameNumber, Misc::FrameStats& stats);
 
         MWWorld::Ptr updateFocusObject();
         osg::BoundingBox getObjectBounds(const MWWorld::Ptr& object) const;

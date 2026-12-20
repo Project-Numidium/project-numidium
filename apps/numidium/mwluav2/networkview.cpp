@@ -151,7 +151,7 @@ namespace LuaV2
         if (files.size() != session.content().size() + mContentOffset)
             throw std::runtime_error("Client and session content indices disagree");
 
-        state.prepareNetworkWorld(cell->mState.mName, transform(mAccepted));
+        state.prepareWorldSession(cell->mState.mName, transform(mAccepted));
         auto& world = *MWBase::Environment::get().getWorld();
         mPlayerPrototype = *world.getPlayerPtr().get<ESM::NPC>()->mBase;
         mPlayerPrototype.mId = {};

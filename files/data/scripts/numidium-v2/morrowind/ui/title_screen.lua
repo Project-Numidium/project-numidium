@@ -14,12 +14,9 @@ local media = table.freeze({
     Credits = 'video/mw_credits.bik',
 })
 
--- New characters spawn in Seyda Neen.
-local startingCell = 'Esm3ExteriorCell:-2:-9'
-
 local TitleScreen = {}
 
-function TitleScreen.new()
+function TitleScreen.new(startingCell)
     local actions = TitleActions.new(VFSService.FileExists(media.Credits))
     return TitleMenu.new(actions, Dialogs, media, startingCell)
 end

@@ -1,4 +1,5 @@
 local Startup = {}
+local startingCell = 'Esm3ExteriorCell:-2:-9'
 Startup.Dialogs = require('scripts.numidium-v2.morrowind.ui.dialogs')
 
 function Startup.StartLoading()
@@ -129,11 +130,16 @@ function Startup.StartPauseMenu()
     menu:Mount()
 end
 
+function Startup.Initialize()
+    Numidium.Services.NetworkService:SetStartingCell(startingCell)
+end
+
 function Startup.StartTitle()
     local TitleScreen = require('scripts.numidium-v2.morrowind.ui.title_screen')
-    local title = TitleScreen.new()
+    local title = TitleScreen.new(startingCell)
 
     title:Mount()
+    return title
 end
 
 return table.freeze(Startup)

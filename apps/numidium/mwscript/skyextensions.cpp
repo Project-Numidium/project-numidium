@@ -76,57 +76,6 @@ namespace MWScript
             }
         };
 
-        class OpChangeWeather : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                ESM::RefId region = ESM::RefId::stringRefId(runtime.getStringLiteral(runtime[0].mInteger));
-                runtime.pop();
-
-                Interpreter::Type_Integer id = runtime[0].mInteger;
-                runtime.pop();
-
-                const ESM::Region* reg = MWBase::Environment::get().getESMStore()->get<ESM::Region>().search(region);
-                if (reg)
-                    MWBase::Environment::get().getWorld()->changeWeather(region, ESM::Weather::indexToRefId(id));
-                else
-                    runtime.getContext().report("Warning: Region \"" + region.getRefIdString() + "\" was not found");
-            }
-        };
-
-        class OpModRegion : public Interpreter::Opcode1
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime, unsigned int arg0) override
-            {
-                std::string_view region{ runtime.getStringLiteral(runtime[0].mInteger) };
-                runtime.pop();
-
-                std::map<ESM::RefId, uint8_t> chances;
-                for (int i = 0; i < ESM::Weather::Length; ++i)
-                {
-                    ESM::RefId id = ESM::Weather::indexToRefId(i);
-                    uint8_t chance = 0;
-                    if (arg0 > 0)
-                    {
-                        chance = static_cast<uint8_t>(std::clamp(runtime[0].mInteger, 0, 100));
-                        runtime.pop();
-                        arg0--;
-                    }
-                    chances.emplace(id, chance);
-                }
-                // pop junk arguments
-                while (arg0 > 0)
-                {
-                    runtime.pop();
-                    arg0--;
-                }
-
-                MWBase::Environment::get().getWorld()->modRegion(ESM::RefId::stringRefId(region), chances);
-            }
-        };
-
         void installOpcodes(Interpreter::Interpreter& interpreter)
         {
             interpreter.installSegment5<OpToggleSky>(Compiler::Sky::opcodeToggleSky);
@@ -135,8 +84,6 @@ namespace MWScript
             interpreter.installSegment5<OpGetMasserPhase>(Compiler::Sky::opcodeGetMasserPhase);
             interpreter.installSegment5<OpGetSecundaPhase>(Compiler::Sky::opcodeGetSecundaPhase);
             interpreter.installSegment5<OpGetCurrentWeather>(Compiler::Sky::opcodeGetCurrentWeather);
-            interpreter.installSegment5<OpChangeWeather>(Compiler::Sky::opcodeChangeWeather);
-            interpreter.installSegment3<OpModRegion>(Compiler::Sky::opcodeModRegion);
         }
     }
 }

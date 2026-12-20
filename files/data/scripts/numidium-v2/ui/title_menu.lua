@@ -45,36 +45,32 @@ function TitleMenu:Mount()
 
     self:RefreshWorlds()
 
-    if NetworkService then
-        NetworkService:SetStartingCell(self.StartingCell)
-
-        if self.Actions.Multiplayer then
-            local Multiplayer = require('scripts.numidium-v2.ui.multiplayer')
-            self.Multiplayer = Multiplayer.new(self)
-        end
-        NetworkService.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
-        NetworkService.ConnectionFailed:Connect(function(reason)
-            if self.Multiplayer and self.Multiplayer:OnDisconnect(reason) then
-                return
-            end
-
-            self:RestoreTitle()
-            self.Version.Text = reason
-            print('World could not start', reason)
-        end)
-        NetworkService.Disconnected:Connect(function(reason)
-            if self.Multiplayer then
-                self.Multiplayer:OnDisconnect(reason)
-            end
-
-            if self.PreparingNewGame then
-                self:RestoreTitle()
-            end
-
-            self.StartingGame = false
-            self:RefreshWorlds()
-        end)
+    if self.Actions.Multiplayer then
+        local Multiplayer = require('scripts.numidium-v2.ui.multiplayer')
+        self.Multiplayer = Multiplayer.new(self)
     end
+    NetworkService.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
+    NetworkService.ConnectionFailed:Connect(function(reason)
+        if self.Multiplayer and self.Multiplayer:OnDisconnect(reason) then
+            return
+        end
+
+        self:RestoreTitle()
+        self.Version.Text = reason
+        print('World could not start', reason)
+    end)
+    NetworkService.Disconnected:Connect(function(reason)
+        if self.Multiplayer then
+            self.Multiplayer:OnDisconnect(reason)
+        end
+
+        if self.PreparingNewGame then
+            self:RestoreTitle()
+        end
+
+        self.StartingGame = false
+        self:RefreshWorlds()
+    end)
 
     self.Connections = {
         Frame = Numidium.Events.OnFrame:Connect(function() self:OnFrame() end),
@@ -246,11 +242,6 @@ function TitleMenu:OnNewGame()
         return
     end
 
-    if not NetworkService then
-        self:PrepareGame()
-        return
-    end
-
     self.WorldNameDialog = self.Dialogs.CreateWorldNameDialog(self.Root, function(name)
         self.WorldNameDialog = nil
         self:PrepareGame(name)
@@ -267,12 +258,8 @@ function TitleMenu:PrepareGame(name)
     self.Version.Text = MenuService.GetVersion()
     self.Video.Source = ''
 
-    if NetworkService then
-        self.PreparingNewGame = true
-        NetworkService:PrepareNewGame(name)
-    else
-        self:PlayNewGameIntro()
-    end
+    self.PreparingNewGame = true
+    NetworkService:PrepareNewGame(name)
 end
 
 function TitleMenu:PlayNewGameIntro()
@@ -290,11 +277,7 @@ function TitleMenu:OnWorldPrepared()
 end
 
 function TitleMenu:StartNewGame()
-    if NetworkService then
-        NetworkService:EnterWorld()
-    else
-        MenuService.NewGame()
-    end
+    NetworkService:EnterWorld()
 end
 
 function TitleMenu:RestoreTitle()
@@ -305,7 +288,7 @@ function TitleMenu:RestoreTitle()
 end
 
 function TitleMenu:RefreshWorlds()
-    self.Worlds = if NetworkService then Numidium.Services.SaveService:GetWorlds() else {}
+    self.Worlds = Numidium.Services.SaveService:GetWorlds()
     self.HasSaves = #self.Worlds > 0
 end
 

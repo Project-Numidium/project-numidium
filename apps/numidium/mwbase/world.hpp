@@ -128,9 +128,6 @@ namespace MWBase
         virtual void setRandomSeed(uint32_t seed) = 0;
         ///< \param seed The seed used when starting a new game.
 
-        virtual void startNewGame(bool bypass) = 0;
-        ///< \param bypass Bypass regular game start.
-
         virtual void clear() = 0;
 
         virtual size_t countSavedGameRecords() const = 0;
@@ -215,8 +212,6 @@ namespace MWBase
         virtual bool toggleSky() = 0;
         ///< \return Resulting mode
 
-        virtual void changeWeather(ESM::RefId region, ESM::RefId id) = 0;
-
         virtual MWWorld::WeatherStore& getAllWeather() const = 0;
 
         virtual int getCurrentWeatherScriptId() const = 0;
@@ -238,9 +233,6 @@ namespace MWBase
         virtual std::vector<MWWorld::Moon> getCurrentMoons() const = 0;
 
         virtual void setMoonColour(bool red) = 0;
-
-        virtual void modRegion(ESM::RefId regionid, const std::map<ESM::RefId, uint8_t>& chances) = 0;
-        virtual const std::map<ESM::RefId, uint8_t>& getRegionWeatherChances(ESM::RefId regionid) const = 0;
 
         virtual void changeToInteriorCell(
             std::string_view cellName, const ESM::Position& position, bool adjustPlayerPos, bool changeEvent = true)

@@ -907,7 +907,27 @@ namespace
             throw std::runtime_error("Timed out waiting for embedded session");
         };
 
-        session.singlePlayer(config.mCell, {}, {}, "Bitter Coast");
+        try
+        {
+            session.newGame({});
+            throw std::logic_error("Started a game without a configured starting cell");
+        }
+        catch (const std::runtime_error& error)
+        {
+            if (std::string_view(error.what()).find("starting cell") == std::string_view::npos
+                || session.isConnecting() || session.isSinglePlayer())
+                throw;
+        }
+
+        session.newGame(config.mCell, true);
+        expect(Type::Connected);
+        if (!session.isSinglePlayer() || !session.enteringWorld())
+            throw std::runtime_error("Explicit start did not enter an embedded world");
+        session.disconnect();
+        expect(Type::Disconnected);
+
+        session.setStartingCell(config.mCell);
+        session.newGame({}, false, "Bitter Coast");
         expect(Type::Connected);
         session.enterWorld();
         const auto initial = session.advanceLocal(1.0 / 144, { .mRight = 1, .mRun = true });

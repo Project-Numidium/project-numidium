@@ -119,7 +119,7 @@ add_numidium_dir (mwbase
 # Main executable
 
 add_numidium_dir (mwluav2
-    activation actorpresentation bindings bindingcontext client contentpreparation privateworld worldadapter inventoryadapter
+    actorpresentation bindings bindingcontext client contentpreparation inventoryadapter networkview
     )
 
 add_numidium_dir (mwluav2/classes/services
@@ -150,13 +150,8 @@ add_library(numidium-lib STATIC
     ${NUMIDIUM_SOURCES}
 )
 
-if (BUILD_NUMIDIUM_SERVER)
-    target_link_libraries(numidium-lib numidium-network)
-    target_sources(numidium-lib PRIVATE mwluav2/networkview.cpp mwluav2/networkview.hpp
-        mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
-    set_source_files_properties(mwluav2/classes/services/networkservice.cpp
-        PROPERTIES COMPILE_DEFINITIONS NUMIDIUM_NETWORK_ENABLED)
-endif()
+target_link_libraries(numidium-lib numidium-network)
+target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
 
 if (MSVC)
     # these TUs take a lot of memory for codegen

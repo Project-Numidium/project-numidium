@@ -34,7 +34,6 @@ namespace LuaV2
         ~Client();
 
         Runtime& runtime() { return mRuntime; }
-        bool networkActive() const { return mNetwork.active(); }
         Physics::Cast& cast() { return mCast; }
         ClientRaycast& raycast() { return mRaycast; }
         CameraService& camera() { return mCamera; }
@@ -52,7 +51,7 @@ namespace LuaV2
         void finishWorldLoading();
         void startWorldUi(std::shared_ptr<World> replica, const std::string& character,
             std::function<MWWorld::Ptr(const ObjectState&)> resolve,
-            const std::shared_ptr<ActorPresentation>& presentation = {});
+            const std::shared_ptr<ActorPresentation>& presentation);
         void dispatchInput();
         void updateNetwork(float dt);
         void preRender(float dt, const MWWorld::Ptr& focus);

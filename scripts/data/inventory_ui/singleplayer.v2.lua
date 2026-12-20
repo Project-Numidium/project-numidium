@@ -6,9 +6,12 @@ local introFrames = 0
 local prepared = false
 local checkedCamera = false
 local snapshotSaved = false
-local title = require('scripts.numidium-v2.morrowind.ui.title_screen').new()
+local game = require('scripts.numidium-v2.game')
 local worlds = network:GetSinglePlayerWorlds()
-title:Mount()
+
+game.Initialize()
+local title = game.StartTitle()
+
 title.Started = true
 
 network.ConnectionFailed:Connect(function(reason)

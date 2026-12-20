@@ -70,6 +70,8 @@ namespace Network
     SessionScripts::SessionScripts(const WorldSession& world, SessionMode mode)
         : mObjects(world.graph())
     {
+        if (!mObjects)
+            throw std::logic_error("Cannot start a SERVER runtime without a world graph");
         mRuntime.emplace(LuaV2::Role::Server, world.scripts() ? world.scripts() : std::make_shared<LuaV2::Bundle>());
         if (const auto& interior = world.interior())
         {
@@ -89,15 +91,8 @@ namespace Network
             });
         }
         start(world.identity().mId, {}, mode, world.interior() ? &world.interior()->mScripts : nullptr);
-    }
-
-    SessionScripts::SessionScripts(
-        std::shared_ptr<const LuaV2::Bundle> scripts, WorldId world, std::shared_ptr<LuaV2::World> objects)
-        : mObjects(std::move(objects))
-    {
-        // The native world already prepared its content before store setup.
-        mRuntime.emplace(LuaV2::Role::Server, std::move(scripts));
-        start(world, {}, SessionMode::Private);
+        if (!mObjects->mSimulate)
+            throw std::logic_error("SERVER simulation failed to initialize");
     }
 
     SessionScripts::SessionScripts(std::shared_ptr<const LuaV2::Bundle> scripts, WorldId world, CharacterId local,

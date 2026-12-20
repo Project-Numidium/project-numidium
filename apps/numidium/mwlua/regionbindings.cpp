@@ -46,34 +46,16 @@ namespace MWLua
             pushUserdata(lua, soundRefType, record);
         }
 
-        int setProbability(lua_State* lua)
+        int rejectWeatherMutation(lua_State*)
         {
-            const auto& region = checkRecord<ESM::Region>(lua, regionType);
-            const auto id = ESM::RefId::deserializeText(LuaUtil::Binding::checkString(lua, 2));
-            const auto value = LuaUtil::Binding::checkNumber(lua, 3);
-            if (!(value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max())
-                || std::trunc(value) != value)
-                throw std::runtime_error("Expected an integer probability");
-            auto& world = *MWBase::Environment::get().getWorld();
-            const auto* weather = world.getAllWeather().find(id);
-            auto chances = world.getRegionWeatherChances(region.mId);
-            chances[weather->mId] = static_cast<std::uint8_t>(std::clamp<lua_Number>(value, 0, 100));
-            world.modRegion(region.mId, chances);
-            return 0;
-        }
-
-        int resetProbability(lua_State* lua)
-        {
-            const auto& region = checkRecord<ESM::Region>(lua, regionType);
-            MWBase::Environment::get().getWorld()->modRegion(region.mId, region.mData.mProbabilities);
-            return 0;
+            throw std::runtime_error("Regional weather is controlled by the SERVER WeatherService");
         }
 
         void pushWeatherProbabilities(lua_State* lua, const ESM::Region& region)
         {
             lua_newtable(lua);
             const auto& world = *MWBase::Environment::get().getWorld();
-            const auto& chances = world.getRegionWeatherChances(region.mId);
+            const auto& chances = region.mData.mProbabilities;
             for (const auto* weather : world.getAllWeather())
             {
                 const auto found = chances.find(weather->mId);
@@ -102,8 +84,8 @@ namespace MWLua
                 return 1;
             }>(lua, "__tostring");
             lua_createtable(lua, 0, 2);
-            setFunction<setProbability>(lua, "setProbability");
-            setFunction<resetProbability>(lua, "resetProbability");
+            setFunction<rejectWeatherMutation>(lua, "setProbability");
+            setFunction<rejectWeatherMutation>(lua, "resetProbability");
             setFunction<+[](lua_State* state) -> int {
                 const auto& region = checkRecord<ESM::Region>(state, regionType);
                 const auto key = checkString(state, 2);

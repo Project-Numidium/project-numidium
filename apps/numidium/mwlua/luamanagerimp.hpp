@@ -28,7 +28,6 @@
 
 namespace LuaV2
 {
-    class PrivateWorld;
     struct ControlState;
 }
 
@@ -47,8 +46,7 @@ namespace MWLua
     class LuaManager : public MWBase::LuaManager
     {
     public:
-        LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir,
-            LuaV2::PrivateWorld* privateWorld = nullptr);
+        LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir);
         LuaManager(const LuaManager&) = delete;
         LuaManager(LuaManager&&) = delete;
         ~LuaManager();
@@ -57,7 +55,7 @@ namespace MWLua
         void initPreLoad();
         void readControlPreferences(LuaV2::ControlState& state);
         void setAlwaysRun(bool value);
-        void setNetworkWorld(bool active) { mNetworkWorld = active; }
+        void setWorldSessionActive(bool active) { mHasWorldSession = active; }
         void contentFilesLoaded() override;
         void initPostLoad();
 
@@ -221,8 +219,7 @@ namespace MWLua
         bool mReloadAllScriptsRequested = false;
         bool mRunningSynchronizedUpdates = false;
         LuaUtil::ScriptsConfiguration mConfiguration;
-        bool mNetworkWorld = false;
-        LuaV2::PrivateWorld* mPrivateWorld;
+        bool mHasWorldSession = false;
         LuaUtil::LuaState mLua;
         LuaUi::ResourceManager mUiResourceManager;
         Packages mLocalPackages;

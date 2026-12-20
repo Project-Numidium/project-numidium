@@ -20,12 +20,16 @@ def write_chargen_prompt(profile, scenario):
     def record(tag, value):
         return struct.pack("<4sIII", tag, len(value), 0, 0) + value
 
-    count = 2 if scenario == "presets" else 1
+    count = 2 if scenario in ("presets", "inventory") else 1
     header = subrecord(b"HEDR", struct.pack("<fI32s256sI", 1.3, 0, b"", b"", count))
     header += subrecord(b"MAST", b"Morrowind.esm\0") + subrecord(b"DATA", bytes(8))
     script = subrecord(b"SCHD", struct.pack("<32s5I", b"Main", 0, 0, 0, 0, 0))
     command = {
         "reader": 'Player->AddItem "bk_firmament" 1',
+        "inventory": (
+            'EnableInventoryMenu\nPlayer->AddItem "ingred_bread_01" 3\n'
+            'Player->AddItem "iron_helmet" 1'
+        ),
         # Grant the heavy weapons after the moving attack so the test actor can walk.
         "weapons": (
             'short ticks\nset ticks to ticks + 1\nif (ticks == 1)\nEnableInventoryMenu\n'
@@ -60,13 +64,16 @@ def write_chargen_prompt(profile, scenario):
             'Journal "A1_1_FindSpymaster" 1\nJournal "A1_1_FindSpymaster" 1\n'
             'MessageBox "Test bottom notification"\nMessageBox "Test pause" "Ok"'
         ),
-        "death": (
-            "short ticks\nset CharGenState to -1\nset ticks to ticks + 1\n"
-            "if (ticks < 100)\nreturn\nendif\nPlayer->SetHealth 0"
-        ),
     }.get(scenario, "EnableClassMenu")
     script += subrecord(b"SCTX", f"begin Main\n{command}\nStopScript Main\nend Main\n".encode())
     plugin = record(b"TES3", header) + record(b"SCPT", script)
+    if scenario == "inventory":
+        # Place the crate beside the entry on SERVER. A console-spawned reference is local to the renderer.
+        cell = subrecord(b"NAME", b"Balmora, Caius Cosades' House\0")
+        cell += subrecord(b"DATA", struct.pack("<3i", 1, 0, 0))
+        cell += subrecord(b"FRMR", struct.pack("<I", 1)) + subrecord(b"NAME", b"crate_02\0")
+        cell += subrecord(b"DATA", struct.pack("<6f", 173, -263, 70, 0, 0, 0))
+        plugin += record(b"CELL", cell)
     if scenario == "presets":
         # A playable plugin class with no matching levelup texture.
         custom = subrecord(b"NAME", b"test_scout\0") + subrecord(b"FNAM", b"Z-Test Scout\0")
@@ -104,28 +111,32 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
     fixture = Path(__file__).parent / "data/inventory_ui"
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
-    death_session = scenario in ("private_death", "host_death")
+    death_session = scenario in ("private_death", "host_death", "death")
     private = scenario in ("pause", "private_review", "equipment", "weapons", "map")
-    network = death_session or private or chargen or scenario in (
-        "network", "exterior", "singleplayer", "skipmenu", "multiplayer", "reader", "locations", "dialogue"
-    )
-    if chargen or private or scenario in ("reader", "death"):
+    console_start = scenario in ("inventory", "greeting", "rest")
+    plugin = ""
+    if chargen or private or scenario in ("reader", "inventory"):
         write_chargen_prompt(profile, scenario)
-    if death_session:
+        plugin = "content=chargen-test.naddon\n"
+    if death_session or scenario == "rest":
         folder = profile / "data"
         folder.mkdir()
-        (folder / "death.nscripts").write_text("SERVER: death_server.v2.lua\n", encoding="utf-8")
-        shutil.copyfile(fixture / "death_server.v2.lua", folder / "death_server.v2.lua")
-        shutil.copyfile(fixture / "death_controls.v2.lua", entry / "controls.v2.lua")
-        shutil.copyfile(fixture / "death_world.v2.lua", entry / "world_ui.v2.lua")
-        startup = (fixture / "death_session.v2.lua").read_text(encoding="utf-8")
-        (entry / "startup.v2.lua").write_text(
-            startup.replace("local hosted = false", f"local hosted = {str(scenario == 'host_death').lower()}"),
-            encoding="utf-8")
-        (entry / "pause.v2.lua").write_text("", encoding="utf-8")
-    elif scenario == "death":
-        # Leave server world selection unset to check that death without a session has no save prompt.
-        shutil.copyfile(fixture / "death.v2.lua", entry / "startup.v2.lua")
+        name = "death" if death_session else "rest"
+        (folder / f"{name}.nscripts").write_text(f"SERVER: {name}_server.v2.lua\n", encoding="utf-8")
+        shutil.copyfile(fixture / f"{name}_server.v2.lua", folder / f"{name}_server.v2.lua")
+        plugin = f"content={name}.nscripts\n"
+
+    if death_session:
+        if scenario == "death":
+            # A fresh private world without a snapshot should open the pause menu directly.
+            shutil.copyfile(fixture / "death.v2.lua", entry / "startup.v2.lua")
+        else:
+            shutil.copyfile(fixture / "death_controls.v2.lua", entry / "controls.v2.lua")
+            shutil.copyfile(fixture / "death_world.v2.lua", entry / "world_ui.v2.lua")
+            startup = (fixture / "death_session.v2.lua").read_text(encoding="utf-8")
+            (entry / "startup.v2.lua").write_text(
+                startup.replace("local hosted = false", f"local hosted = {str(scenario == 'host_death').lower()}"),
+                encoding="utf-8")
         (entry / "pause.v2.lua").write_text("", encoding="utf-8")
     elif private:
         startup = (fixture / "private.v2.lua").read_text(encoding="utf-8")
@@ -147,7 +158,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
         shutil.copyfile(fixture / "review.v2.lua", entry / "world_ui.v2.lua")
     elif scenario in ("multiplayer", "locations", "dialogue"):
         shutil.copyfile(fixture / f"{scenario}.v2.lua", entry / "startup.v2.lua")
-    elif network:
+    elif not console_start:
         host = (fixture / "host.v2.lua").read_text(encoding="utf-8")
         if scenario == "reader":
             host = host.replace("frames == 270", "frames == 660")
@@ -191,28 +202,16 @@ end)
     if scenario != "skipmenu":
         prefix = (fixture / "lifecycle.v2.lua").read_text(encoding="utf-8") if scenario == "singleplayer" else ""
         on_ready(entry / "startup.v2.lua", prefix)
-    if death_session or scenario in ("network", "weapons"):
+    if scenario in ("private_death", "host_death", "network", "weapons"):
         on_ready(entry / "controls.v2.lua")
 
     commands = profile / "spawn.txt"
-    commands.write_text(
-        'PlaceAtPC "crate_02" 1 40 0\n'
-        'player->AddItem "ingred_bread_01" 3\n'
-        'player->AddItem "iron_helmet" 1\n'
-        'MessageBox "Native notification test"\n',
-        encoding="utf-8",
-    )
-    if scenario == "greeting":
-        commands.write_text('"Caius Cosades"->ForceGreeting\n', encoding="utf-8")
-    elif scenario == "rest":
-        commands.write_text("EnableRest\nShowRestMenu\n", encoding="utf-8")
-    start = "start=Balmora, Caius Cosades' House\n" if scenario != "inventory" else ""
-    if network:
-        start = ""
-        commands.write_text("", encoding="utf-8")
-    plugin = "content=chargen-test.naddon\n" if chargen or private or scenario in ("reader", "death") else ""
-    if death_session:
-        plugin = "content=death.nscripts\n"
+    commands.write_text({
+        "inventory": 'MessageBox "Native notification test"\n',
+        "greeting": '"Caius Cosades"->ForceGreeting\n',
+        "rest": "EnableRest\nShowRestMenu\n",
+    }.get(scenario, ""), encoding="utf-8")
+    start = "start=Balmora, Caius Cosades' House\n" if console_start else ""
     questions = ""
     if scenario == "interview":
         config = (binary.parent / "numidium.cfg").read_text(encoding="utf-8")
@@ -226,7 +225,7 @@ end)
     movie_setting = f"fallback=Movies_Company_Logo,{company_movie}\n" if company_movie else ""
 
     (profile / "numidium.cfg").write_text(
-        f'skip-menu={int(not network or scenario == "skipmenu")}\nno-grab=1\n'
+        f'skip-menu={int(console_start or scenario == "skipmenu")}\nno-grab=1\n'
         f'{start}'
         f'user-data="{profile.as_posix()}/userdata"\n'
         f'data-local="{profile.as_posix()}/data"\n'
@@ -268,7 +267,9 @@ end)
             print(game.stdout)
             raise SystemExit("Unexpected startup movie playback or missing-file handling")
     if death_session:
-        expected = ["FULL_BODY_DEATH", "PLAYER_DEATH_EVENT"]
+        expected = ["PLAYER_DEATH_EVENT"]
+        if scenario != "death":
+            expected.append("FULL_BODY_DEATH")
         if scenario == "host_death":
             expected.extend(["SHIP_RESPAWN", "JAIL_MARKER_RESPAWN"])
         if any(message not in game.stdout for message in expected) or "DEATH_SESSION_FAILED" in game.stdout:

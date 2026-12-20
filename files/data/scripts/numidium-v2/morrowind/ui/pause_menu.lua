@@ -37,7 +37,7 @@ function PauseMenu:Mount()
 
     UIService.NativeCloseBlocked:Connect(function() self:Open(true) end)
     Services.PlayerControlService.InputStep:Connect(function(state)
-        self.Dying = state.Dead and NetworkService and not NetworkService:GetSessionInfo()
+        self.Dying = state.Dead and not NetworkService:GetSessionInfo()
     end)
 
     RunService.PlayerDeathAnimationFinished:Connect(function() self:OnDeathFinished() end)
@@ -50,7 +50,7 @@ function PauseMenu:Mount()
     end)
 
     RunService.WorldEntered:Connect(function()
-        if NetworkService and NetworkService:GetInviteCode() and self:Open() then
+        if NetworkService:GetInviteCode() and self:Open() then
             self:OpenSession()
         end
     end)
@@ -133,7 +133,7 @@ function PauseMenu:ReloadAfterDeath(slot)
 end
 
 function PauseMenu:OfferLastSave()
-    if not NetworkService or not NetworkService:IsConnected() or NetworkService:GetSessionInfo() then
+    if not NetworkService:IsConnected() or NetworkService:GetSessionInfo() then
         return
     end
 
@@ -279,10 +279,6 @@ function PauseMenu:ReturnToTitle()
     else
         MenuService.ReturnToTitle()
     end
-end
-
-function PauseMenu:ConfirmNewGame()
-    self.Confirmation:Open(LocalizeEngine('NewGameConfirmation'), MenuService.NewGame, UIService:GetFocusedWidget())
 end
 
 function PauseMenu:ConfirmQuit()

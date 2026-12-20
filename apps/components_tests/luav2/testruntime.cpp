@@ -1,10 +1,10 @@
+#include <components/luav2/activation.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/content.hpp>
 #include <components/luav2/runtime.hpp>
 #include <components/luav2/physicsservice.hpp>
 #include <components/luav2/signal.hpp>
 #include <components/luav2/worldbindings.hpp>
-#include <components/network/privatesession.hpp>
 #include <components/sceneutil/viewportprojection.hpp>
 #include <components/vfs/filesystemarchive.hpp>
 #include <components/vfs/manager.hpp>
@@ -447,85 +447,6 @@ namespace
             throw std::runtime_error("Object identity survived a lifetime change");
     }
 
-    void verifyPrivateWorlds()
-    {
-        Runtime application(Role::Client, std::make_shared<Bundle>());
-        application.start();
-        const Network::PrivateIdentity identity;
-        auto bundle = std::make_shared<Bundle>();
-        bundle->mSources = {
-            { ScriptKind::Server, "server.v2.lua", R"(
-                local session = Numidium.Services.MultiplayerService
-                local run = Numidium.Services.RunService
-                assert(session.IsPrivate and run.Role == 'Server' and Numidium.UI == nil)
-                session.PlayerJoined:Connect(function(id) print('join ' .. id) end)
-                session.PlayerLeft:Connect(function(id) print('leave ' .. id) end)
-                run.Heartbeat:Connect(function(dt)
-                    assert(dt == 0.125)
-                    print('step')
-                end)
-                run.Stopping:Connect(function() print('server stop') end)
-            )",
-                "test" },
-            { ScriptKind::Client, "client.v2.lua", R"(
-                local session = Numidium.Services.MultiplayerService
-                local run = Numidium.Services.RunService
-                assert(session.IsPrivate and run.Role == 'Client' and not run.Heartbeat)
-                print('assignment ' .. session.WorldId .. ' ' .. session.CharacterId)
-                run.PreRender:Connect(function() print('render') end)
-                run.Stopping:Connect(function() print('client stop') end)
-            )",
-                "test" },
-        };
-
-        std::ostringstream output;
-        struct RestoreOutput
-        {
-            std::streambuf* mPrevious;
-            ~RestoreOutput() { std::cout.rdbuf(mPrevious); }
-        } restore{ std::cout.rdbuf(output.rdbuf()) };
-
-        // An interrupted restore has no player, frames or client scope.
-        {
-            Network::PrivateSession loading(application, bundle, identity);
-            loading.afterSimulation(1);
-            loading.preRender(1);
-        }
-        for (int i = 0; i < 2; ++i)
-        {
-            Network::PrivateSession session(application, bundle, identity);
-            session.worldReady();
-            expectFailure([&] { session.worldReady(); }, "already admitted");
-            session.afterSimulation(0.125);
-            session.preRender(0.125);
-            session.preRender(0.125); // Only presentation continues during pause.
-        }
-        application.step(1);
-
-        std::string_view log = output.view();
-        const auto expect = [&](std::string_view message) {
-            const auto next = log.find("[Luau ");
-            if (next == std::string_view::npos || !log.substr(next).starts_with(message))
-                throw std::runtime_error("Expected " + std::string(message) + " in " + output.str());
-            log.remove_prefix(next + message.size());
-        };
-        expect("[Luau Server] server stop");
-        const auto character = identity.mCharacter.toString();
-        for (int i = 0; i < 2; ++i)
-        {
-            expect("[Luau Server] join " + character);
-            expect("[Luau Client] assignment " + identity.mWorld.toString() + " " + character);
-            expect("[Luau Server] step");
-            expect("[Luau Client] render");
-            expect("[Luau Client] render");
-            expect("[Luau Client] client stop");
-            expect("[Luau Server] leave " + character);
-            expect("[Luau Server] server stop");
-        }
-        if (log.find("[Luau ") != std::string_view::npos)
-            throw std::runtime_error("A retired private scope still received events");
-    }
-
     void verifyContent()
     {
         for (const auto role : { Role::Client, Role::Server })
@@ -718,7 +639,6 @@ int main(int argc, char** argv)
         verifyActorQueries();
         verifyClientRays();
         verifyObjectLifetimes();
-        verifyPrivateWorlds();
         verifyContent();
         verifyVirtualFiles();
         verifyFailedStart("error('startup failed')", "startup failed");

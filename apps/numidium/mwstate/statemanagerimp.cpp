@@ -1,6 +1,5 @@
 #include "statemanagerimp.hpp"
 
-#include <sstream>
 #include <stdexcept>
 
 #include <components/debug/debuglog.hpp>
@@ -15,17 +14,13 @@
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
-#include "../mwluav2/privateworld.hpp"
 #include "../mwrender/camera.hpp"
-
-#include "../mwscript/globalscripts.hpp"
 
 void MWState::StateManager::cleanup(bool force)
 {
     mReturnToTitle = false;
-    mPrivateWorld.stop();
-    const bool hadNetworkWorld = std::exchange(mNetworkWorld, false);
-    if (mState != State_NoGame || hadNetworkWorld || force)
+    const bool hadWorldSession = std::exchange(mHasWorldSession, false);
+    if (mState != State_NoGame || hadWorldSession || force)
     {
         MWBase::Environment::get().getSoundManager()->clear();
         MWBase::Environment::get().getDialogueManager()->clear();
@@ -48,11 +43,13 @@ void MWState::StateManager::cleanup(bool force)
     }
 }
 
-MWState::StateManager::StateManager(LuaV2::PrivateWorld& privateWorld)
+MWState::StateManager::StateManager(std::function<void(bool)> startServerWorld)
     : mQuitRequest(false)
     , mState(State_NoGame)
-    , mPrivateWorld(privateWorld)
+    , mStartServerWorld(std::move(startServerWorld))
 {
+    if (!mStartServerWorld)
+        throw std::invalid_argument("A world session starter is required");
 }
 
 void MWState::StateManager::requestQuit()
@@ -76,15 +73,15 @@ MWState::StateManager::State MWState::StateManager::getState() const
     return mState;
 }
 
-void MWState::StateManager::prepareNetworkWorld(std::string_view cell, const ESM::Position& position)
+void MWState::StateManager::prepareWorldSession(std::string_view cell, const ESM::Position& position)
 {
     if (mState != State_NoGame || mNewGameRequest)
-        throw std::logic_error("Cannot attach multiplayer while changing worlds");
+        throw std::logic_error("Cannot attach a session while changing worlds");
 
     const auto& env = MWBase::Environment::get();
     auto& world = *env.getWorld();
     cleanup();
-    mNetworkWorld = true;
+    mHasWorldSession = true;
     try
     {
         world.setupPlayer();
@@ -101,9 +98,9 @@ void MWState::StateManager::prepareNetworkWorld(std::string_view cell, const ESM
     }
 }
 
-void MWState::StateManager::beginNetworkGameplay()
+void MWState::StateManager::beginGameplay()
 {
-    if (!mNetworkWorld || mState != State_NoGame)
+    if (!mHasWorldSession || mState != State_NoGame)
         throw std::logic_error("No prepared world to enter");
 
     mState = State_Running;
@@ -114,64 +111,33 @@ void MWState::StateManager::beginNetworkGameplay()
 
 void MWState::StateManager::newGame(bool bypass)
 {
-    if (mNetworkWorld)
+    if (mHasWorldSession)
         return;
     cleanup();
-    if (mStartServerWorld && mStartServerWorld(bypass))
-        return;
-
-    if (!bypass)
-        MWBase::Environment::get().getWindowManager()->setNewGame(true);
-
-    try
-    {
-        Log(Debug::Info) << "Starting a new game";
-        mPrivateWorld.begin();
-        MWBase::Environment::get().getScriptManager()->getGlobalScripts().addStartup();
-        MWBase::Environment::get().getWorld()->startNewGame(bypass);
-
-        mState = State_Running;
-        mPrivateWorld.worldReady();
-        MWBase::Environment::get().getLuaManager()->gameLoaded();
-        if (mOnStateChanged)
-            mOnStateChanged();
-
-        MWBase::Environment::get().getWindowManager()->fadeScreenOut(0);
-        MWBase::Environment::get().getWindowManager()->fadeScreenIn(1);
-    }
-    catch (std::exception& e)
-    {
-        std::stringstream error;
-        error << "Failed to start new game: " << e.what();
-
-        Log(Debug::Error) << error.str();
-        cleanup(true);
-
-        std::vector<std::string> buttons;
-        buttons.emplace_back("#{Interface:OK}");
-        MWBase::Environment::get().getWindowManager()->interactiveMessageBox(error.str(), buttons);
-    }
+    mStartServerWorld(bypass);
 }
 
 void MWState::StateManager::endGame()
 {
+    if (!mHasWorldSession || mState != State_Running)
+        return;
     mState = State_Ended;
-    MWBase::Environment::get().getLuaManager()->gameEnded();
     if (mOnStateChanged)
         mOnStateChanged();
 }
 
 void MWState::StateManager::resumeGame()
 {
+    if (!mHasWorldSession || mState != State_Ended)
+        return;
     mState = State_Running;
-    MWBase::Environment::get().getLuaManager()->gameLoaded();
     if (mOnStateChanged)
         mOnStateChanged();
 }
 
 void MWState::StateManager::update()
 {
-    if (mNetworkWorld)
+    if (mHasWorldSession)
         mNewGameRequest.reset();
 
     // Unload outside the requesting CLIENT callback. An explicit world change takes priority.
@@ -183,7 +149,7 @@ void MWState::StateManager::update()
 
     if (mNewGameRequest.has_value())
     {
-        newGame(mNewGameRequest->mBypass);
-        mNewGameRequest = std::nullopt;
+        const auto request = std::exchange(mNewGameRequest, std::nullopt);
+        newGame(request->mBypass);
     }
 }

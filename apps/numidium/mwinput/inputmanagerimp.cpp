@@ -358,7 +358,7 @@ namespace MWInput
         const auto windows = MWBase::Environment::get().getWindowManager();
         if (!windows->isUiInputCaptured() && !windows->isConsoleMode() && !MyGUI::InputManager::getInstance().isModalAny())
             mActions.push_back(action);
-        if (mNetworkWorld && action != A_GameMenu && action != A_Screenshot)
+        if (mHasWorldSession && action != A_GameMenu && action != A_Screenshot)
         {
             resetIdleTime();
             return;

@@ -18,22 +18,9 @@
 
 #include "../mwrender/skyutil.hpp"
 
-namespace ESM
-{
-    struct Region;
-    struct RegionWeatherState;
-    class ESMWriter;
-    class ESMReader;
-}
-
 namespace MWRender
 {
     class RenderingManager;
-}
-
-namespace Loading
-{
-    class Listener;
 }
 
 namespace Fallback
@@ -242,21 +229,8 @@ namespace MWWorld
         // Note: For Weather Blight, there is a "Disease Chance" (=0.1) setting. But according to MWSFD this feature
         // is broken in the vanilla game and was disabled.
 
-        float transitionDelta() const;
-        float cloudBlendFactor(const float transitionRatio) const;
-
-        float calculateThunder(const float transitionRatio, const float elapsedSeconds, const bool isPaused);
-
         void blank();
 
-    private:
-        float mFlashBrightness;
-
-        void flashDecrement(const float elapsedSeconds);
-        float thunderChance(const float transitionRatio, const float elapsedSeconds) const;
-        void lightningAndThunder(void);
-
-    public:
         // Is this an ash storm / blight storm? If so, the following will happen:
         // - The particles and clouds will be oriented so they appear to come from the Red Mountain.
         // - Characters will animate their hand to protect eyes from the storm when looking in its direction (idlestorm
@@ -266,32 +240,6 @@ namespace MWWorld
         bool mRipplesEnabled;
         bool mUseTorches;
         bool mOcclusionEnabled;
-    };
-
-    class WeatherStore;
-
-    /// A class for storing a region's weather.
-    class RegionWeather
-    {
-    public:
-        explicit RegionWeather(const ESM::Region& region);
-        explicit RegionWeather(const ESM::RegionWeatherState& state);
-
-        operator ESM::RegionWeatherState() const;
-
-        void setChances(const std::map<ESM::RefId, uint8_t>& chances, const WeatherStore& store);
-        const std::map<ESM::RefId, uint8_t>& getChances() const { return mChances; }
-        uint8_t getChance(ESM::RefId weather) const;
-
-        void setWeather(ESM::RefId weatherID);
-
-        ESM::RefId getWeather(const WeatherStore& store);
-
-    private:
-        ESM::RefId mWeather;
-        std::map<ESM::RefId, uint8_t> mChances;
-
-        void chooseNewWeather(const WeatherStore& store);
     };
 
     /// A class that acts as a model for the moons.
@@ -407,28 +355,10 @@ namespace MWWorld
     class WeatherManager
     {
     public:
-        // Have to pass fallback and Store, can't use singleton since World isn't fully constructed yet at the time
-        WeatherManager(
-            MWRender::RenderingManager& rendering, MWWorld::ESMStore& store, MWWorld::WeatherStore& weatherStore);
+        WeatherManager(MWRender::RenderingManager& rendering, WeatherStore& weatherStore);
         ~WeatherManager();
 
-        /**
-         * Change the weather in the specified region by id of the weather
-         * @param region that should be changed
-         * @param ID of the weather setting to shift to
-         */
-        void changeWeather(ESM::RefId regionID, ESM::RefId weatherID);
-        void modRegion(ESM::RefId regionID, const std::map<ESM::RefId, uint8_t>& chances);
-        const std::map<ESM::RefId, uint8_t>& getRegionChances(ESM::RefId regionID) const;
-        void playerTeleported(const ESM::RefId& playerRegion, bool isExterior);
-
-        /**
-         * Per-frame update
-         * @param duration
-         * @param paused
-         */
-        void update(float duration, bool paused, const TimeStamp& time, bool isExterior);
-
+        void update(bool paused, const TimeStamp& time, bool isExterior);
         void stopSounds();
 
         float getWindSpeed() const;
@@ -436,8 +366,6 @@ namespace MWWorld
 
         /// Are we in an ash or blight storm?
         bool isInStorm() const;
-
-        void advanceTime(double hours, bool incremental);
 
         const Weather* getWeather() { return mWeatherStore->search(mCurrentWeather); }
 
@@ -453,14 +381,9 @@ namespace MWWorld
 
         std::vector<Moon> getCurrentMoons(const TimeStamp& time) const;
 
-        void write(ESM::ESMWriter& writer, Loading::Listener& progress) const;
-
-        bool readRecord(ESM::ESMReader& reader, uint32_t type);
-
         void clear();
 
     private:
-        MWWorld::ESMStore& mStore;
         MWRender::RenderingManager& mRendering;
         float mSunriseTime;
         float mSunsetTime;
@@ -472,8 +395,6 @@ namespace MWWorld
 
         // fading of night skydome
         TimeOfDayInterpolator<float> mNightFade;
-
-        float mHoursBetweenWeatherChanges;
 
         // underwater fog not really related to weather, but we handle it here because it's convenient
         TimeOfDayInterpolator<float> mUnderwaterFog;
@@ -488,35 +409,17 @@ namespace MWWorld
         bool mIsStorm;
         bool mUseTorches;
 
-        ESM::RefId mCurrentRegion;
-        float mTimePassed;
-        bool mFastForward;
-        float mWeatherUpdateTime;
         float mTransitionFactor;
         NightDayMode mNightDayMode;
         ESM::RefId mCurrentWeather;
         ESM::RefId mNextWeather;
-        ESM::RefId mQueuedWeather;
-        std::map<ESM::RefId, RegionWeather> mRegions;
 
         MWBase::Sound* mAmbientSound{ nullptr };
         ESM::RefId mPlayingAmbientSoundID;
         MWBase::Sound* mRainSound{ nullptr };
         ESM::RefId mPlayingRainSoundID;
 
-        void importRegions();
-
-        void regionalWeatherChanged(const ESM::RefId& regionID, RegionWeather& region);
-        bool updateWeatherTime();
-        bool updateWeatherRegion(const ESM::RefId& playerRegion);
-        void updateWeatherTransitions(const float elapsedRealSeconds);
-        void forceWeather(ESM::RefId weatherID);
-
-        bool inTransition() const;
-        void addWeatherTransition(ESM::RefId weatherID);
-
-        MWRender::WeatherResult calculateWeatherResult(
-            const float gameHour, const float elapsedSeconds, const bool isPaused) const;
+        MWRender::WeatherResult calculateWeatherResult(const WeatherPresentation& frame, float gameHour) const;
         MWRender::WeatherResult calculateResult(const Weather& weather, const float gameHour) const;
         MWRender::WeatherResult calculateTransitionResult(
             const Weather& currentWeather, const Weather& nextWeather, const float factor, const float gameHour) const;

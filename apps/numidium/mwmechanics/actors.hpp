@@ -76,9 +76,6 @@ namespace MWMechanics
 
         void refreshVisibility();
 
-        void update(float duration, bool paused);
-        ///< Update actor stats and store desired velocity vectors in \a movement
-
         void updateActor(const MWWorld::Ptr& ptr, float duration) const;
         ///< This function is normally called automatically during the update process, but it can
         /// also be called explicitly at any time to force an update.
@@ -176,9 +173,6 @@ namespace MWMechanics
         std::map<const MWWorld::LiveCellRefBase*, std::list<Actor>::iterator> mIndex;
         // We should add a delay between summoned creature death and its corpse despawning
         float mTimerDisposeSummonsCorpses = 0.2f;
-        float mTimerUpdateHeadTrack = 0;
-        float mTimerUpdateEquippedLight = 0;
-        float mTimerUpdateHello = 0;
         float mSneakSkillTimer = 0; // Times sneak skill progress from "avoid notice"
 
         void updateVisibility(const MWWorld::Ptr& ptr, CharacterController& ctrl) const;

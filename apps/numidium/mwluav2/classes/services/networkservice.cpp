@@ -1,6 +1,5 @@
 #include "networkservice.hpp"
 
-#ifdef NUMIDIUM_NETWORK_ENABLED
 #include "worldsaves.hpp"
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/statemanager.hpp"
@@ -12,6 +11,7 @@
 #include "../../networkview.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/esm/position.hpp>
 #include <components/files/collections.hpp>
 #include <components/files/conversion.hpp>
 #include <components/misc/pathhelpers.hpp>
@@ -67,6 +67,7 @@ namespace LuaV2
         WorldSaves mSaves{ mSession };
         std::unique_ptr<NetworkView> mView;
         std::optional<std::string> mPendingWorldName;
+        std::optional<Network::Session::Event> mStartupFailure;
         bool mNotifyPrepared = false;
         unsigned mSessionId = 0;
         std::vector<std::weak_ptr<UiRuntime::Screen>> mScreens;
@@ -104,7 +105,7 @@ namespace LuaV2
     void NetworkService::registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen)
     {
         if (!mImpl)
-            return;
+            throw std::logic_error("Cannot register services before session initialization");
         mImpl->mScreens.emplace_back(screen);
         mImpl->mSaves.registerService(lua, screen);
         auto& context = getBindingContext(*screen);
@@ -185,7 +186,7 @@ namespace LuaV2
         void requireTitle()
         {
             if (MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_NoGame)
-                throw std::logic_error("Leave the private world before starting multiplayer");
+                throw std::logic_error("Leave the current world before starting another session");
         }
 
         int prepareNewGame(lua_State* lua)
@@ -504,9 +505,29 @@ namespace LuaV2
         }
     }
 
-    bool NetworkService::newGame(const std::string& overrideCell, bool bypass)
+    void NetworkService::newGame(const std::string& overrideCell, bool bypass)
     {
-        return mImpl && mImpl->mSession.newGame(overrideCell, bypass, std::exchange(mImpl->mPendingWorldName, std::nullopt));
+        if (!mImpl)
+            throw std::logic_error("Cannot start a world before session initialization");
+        try
+        {
+            auto name = std::exchange(mImpl->mPendingWorldName, std::nullopt);
+            std::string cell = overrideCell;
+            if (!cell.empty())
+            {
+                // Resolve named exteriors and command-line grid coordinates to a content ID.
+                ESM::Position unused{};
+                const auto id = MWBase::Environment::get().getWorld()->findExteriorPosition(cell, unused);
+                if (!id.empty())
+                    cell = id.serializeText();
+            }
+            mImpl->mSession.newGame(cell, bypass, std::move(name));
+        }
+        catch (const std::exception& error)
+        {
+            // Deliver synchronous startup errors through the same CLIENT signal as content load failures.
+            mImpl->mStartupFailure = Network::Session::Event{ Network::Session::Event::Type::ConnectionFailed, error.what() };
+        }
     }
 
     std::optional<NetworkService::LoadProgress> NetworkService::worldLoadProgress() const
@@ -552,11 +573,6 @@ namespace LuaV2
         return {};
     }
 
-    bool NetworkService::active() const
-    {
-        return mImpl && (mImpl->mSession.isConnecting() || mImpl->mSession.isConnected());
-    }
-
     bool NetworkService::enteringWorld() const
     {
         return mImpl && (mImpl->mSession.enteringWorld() || mImpl->mSession.waitingForEntry());
@@ -581,14 +597,14 @@ namespace LuaV2
         if (!mImpl)
             return;
         auto& session = mImpl->mSession;
-        mImpl->mSaves.update(!mImpl->mView && !state.inNetworkWorld());
-        if (mImpl->mView && (!state.inNetworkWorld() || !enteringWorld()))
+        mImpl->mSaves.update(!mImpl->mView && !state.hasWorldSession());
+        if (mImpl->mView && (!state.hasWorldSession() || !enteringWorld()))
         {
             mImpl->mNotifyPrepared = false;
             mImpl->mView.reset();
             client.endWorldUi();
             session.disconnect();
-            if (state.inNetworkWorld())
+            if (state.hasWorldSession())
                 state.requestReturnToTitle();
             return;
         }
@@ -623,15 +639,15 @@ namespace LuaV2
             }
             if (session.enteringWorld())
             {
-                state.beginNetworkGameplay();
+                state.beginGameplay();
                 mImpl->mView->beginGameplay(client);
             }
         }
         catch (const std::exception& error)
         {
-            Log(Debug::Error) << "Multiplayer scene: " << error.what();
+            Log(Debug::Error) << "World scene: " << error.what();
             session.disconnect(error.what());
-            if (state.inNetworkWorld())
+            if (state.hasWorldSession())
                 state.requestReturnToTitle();
         }
     }
@@ -653,7 +669,7 @@ namespace LuaV2
         }
         catch (const std::exception& error)
         {
-            Log(Debug::Error) << "Multiplayer update: " << error.what();
+            Log(Debug::Error) << "World update: " << error.what();
             mImpl->mSession.disconnect(error.what());
         }
     }
@@ -663,7 +679,8 @@ namespace LuaV2
         if (!mImpl)
             return;
         const bool paused = mImpl->mView && MWBase::Environment::get().getWorld()->getTimeManager()->isPaused();
-        const auto event = mImpl->mSession.poll(dt, paused);
+        const auto event = mImpl->mStartupFailure ? std::exchange(mImpl->mStartupFailure, std::nullopt)
+                                                  : mImpl->mSession.poll(dt, paused);
         // PreRender sees the new equipment revision this frame, even when the inventory pauses the world.
         if (mImpl->mView && mImpl->mSession.enteringWorld())
             mImpl->mView->updatePlayerEquipment();
@@ -671,6 +688,8 @@ namespace LuaV2
             return;
 
         using Type = Network::Session::Event::Type;
+        if (event->mType == Type::ConnectionFailed)
+            Log(Debug::Error) << "World startup failed: " << event->mReason;
         std::erase_if(mImpl->mScreens, [](const auto& entry) { return entry.expired(); });
         const auto screens = mImpl->mScreens;
         for (const auto& entry : screens)
@@ -700,37 +719,3 @@ namespace LuaV2
         }
     }
 }
-#else
-namespace LuaV2
-{
-    struct NetworkService::Impl
-    {
-    };
-    NetworkService::NetworkService() = default;
-    NetworkService::~NetworkService() = default;
-    void NetworkService::initialize(const Files::Collections&, const std::vector<std::string>&,
-        const std::filesystem::path&, Runtime&, const VFS::Manager&, const ClientRaycast&)
-    {
-    }
-    std::string NetworkService::objectId(const MWWorld::Ptr&) const { return {}; }
-    void NetworkService::registerService(lua_State*, const std::shared_ptr<UiRuntime::Screen>&) {}
-    bool NetworkService::newGame(const std::string&, bool)
-    {
-        return false;
-    }
-    bool NetworkService::active() const
-    {
-        return false;
-    }
-    bool NetworkService::enteringWorld() const
-    {
-        return false;
-    }
-    std::optional<NetworkService::LoadProgress> NetworkService::worldLoadProgress() const { return {}; }
-    bool NetworkService::blocksLook() const { return false; }
-    bool NetworkService::pauseRequested(const UiRuntime&) const { return false; }
-    void NetworkService::syncWorld(MWState::StateManager&, Client&) {}
-    void NetworkService::updateInput(ControlState&, std::span<const int>, Client&) {}
-    void NetworkService::update(lua_State*, float) {}
-}
-#endif

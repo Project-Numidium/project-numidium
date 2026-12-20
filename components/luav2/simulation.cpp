@@ -58,9 +58,9 @@ namespace LuaV2
     void registerSimulation(Runtime& runtime, WorldBindings& view, Role role, bool privateWorld)
     {
         auto& world = view.world();
-        const bool simulatedWorld = world.find("simulation") != nullptr;
-        if (!simulatedWorld && role == Role::Client)
-            return;
+        const auto simulationState = world.find("simulation");
+        if (!simulationState)
+            throw std::logic_error("A world session requires the SERVER simulation state");
         RegistryRef advance;
         runtime.registerService(role, "TimeService", [&](lua_State* lua) {
             if (role == Role::Server)
@@ -95,11 +95,9 @@ namespace LuaV2
                 lua_pushlightuserdata(lua, privateWorld ? &world : nullptr);
                 setFunction<requestPause>(lua, "Pause", 1);
             }
-            if (!simulatedWorld)
-                return;
             loadText(lua, sCalendar, "morrowind/calendar.lua");
             lua_pushvalue(lua, -2);
-            view.push(lua, world.find("simulation"));
+            view.push(lua, simulationState);
             lua_pushboolean(lua, role == Role::Server);
             lua_pushlightuserdata(lua, &view);
             pushFunction<approveTime>(lua, 1);
@@ -108,8 +106,6 @@ namespace LuaV2
                 advance = RegistryRef(lua, -1);
             lua_pop(lua, 1);
         });
-        if (!simulatedWorld)
-            return;
         const auto weatherStep = registerWeatherService(runtime, view, role);
         RegistryRef simulation;
         RegistryRef native;
@@ -133,7 +129,7 @@ namespace LuaV2
             loadText(lua, sSimulation, "morrowind/simulation.lua");
             lua_pushvalue(lua, -2);
             advance.push(lua);
-            view.push(lua, world.find("simulation"));
+            view.push(lua, simulationState);
             lua_newtable(lua);
             lua_pushlightuserdata(lua, &view);
             setFunction<getActive>(lua, "Active", 1);

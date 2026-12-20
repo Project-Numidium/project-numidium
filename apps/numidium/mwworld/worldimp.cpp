@@ -199,7 +199,7 @@ namespace MWWorld
             mRendering->setSkyEnabled(false);
     }
 
-    World::World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride, const std::string& startCell,
+    World::World(Resource::ResourceSystem* resourceSystem, int activationDistanceOverride,
         const std::filesystem::path& userDataPath, const std::vector<std::string>& contentFiles)
         : mResourceSystem(resourceSystem)
         , mLocalScripts(mStore)
@@ -209,11 +209,9 @@ namespace MWWorld
         , mSky(true)
         , mGodMode(false)
         , mScriptsEnabled(true)
-        , mDiscardMovements(true)
         , mContentFiles(contentFiles)
         , mUserDataPath(userDataPath)
         , mActivationDistanceOverride(activationDistanceOverride)
-        , mStartCell(startCell)
         , mSwimHeightScale(0.f)
         , mDistanceToFocusObject(-1.f)
         , mTeleportEnabled(true)
@@ -288,7 +286,7 @@ namespace MWWorld
         mProjectileManager = std::make_unique<ProjectileManager>(
             mRendering->getLightRoot()->asGroup(), mResourceSystem, mRendering.get(), mPhysics.get());
 
-        mWeatherManager = std::make_unique<MWWorld::WeatherManager>(*mRendering, mStore, *mWeatherStore);
+        mWeatherManager = std::make_unique<MWWorld::WeatherManager>(*mRendering, *mWeatherStore);
         mRendering->preloadCommonAssets(*mWeatherStore.get());
 
         mWorldScene = std::make_unique<Scene>(*this, *mRendering.get(), mPhysics.get(), *mNavigator);
@@ -298,83 +296,6 @@ namespace MWWorld
     {
         mGlobalVariables.fill(mStore);
         mTimeManager->setup(mGlobalVariables);
-    }
-
-    void World::startNewGame(bool bypass)
-    {
-        mGoToJail = false;
-        mLevitationEnabled = true;
-        mTeleportEnabled = true;
-
-        mGodMode = false;
-        mScriptsEnabled = true;
-        mSky = true;
-
-        // Rebuild player
-        setupPlayer();
-
-        renderPlayer();
-        mRendering->getCamera()->reset();
-
-        // we don't want old weather to persist on a new game
-        // Note that if reset later, the initial ChangeWeather that the chargen script calls will be lost.
-        mWeatherManager->clear();
-
-        if (!bypass)
-        {
-            // set new game mark
-            mGlobalVariables[Globals::sCharGenState].setInteger(1);
-        }
-        else
-            mGlobalVariables[Globals::sCharGenState].setInteger(-1);
-
-        MWBase::Environment::get().getLuaManager()->newGameStarted();
-
-        if (bypass && !mStartCell.empty())
-        {
-            ESM::Position pos;
-            ESM::RefId cellId = findExteriorPosition(mStartCell, pos);
-            if (!cellId.empty())
-            {
-                changeToCell(cellId, pos, true);
-                adjustPosition(getPlayerPtr(), false);
-            }
-            else
-            {
-                findInteriorPosition(mStartCell, pos);
-                changeToInteriorCell(mStartCell, pos, true);
-            }
-        }
-        else
-        {
-            for (int i = 0; i < 5; ++i)
-                MWBase::Environment::get().getScriptManager()->getGlobalScripts().run();
-            if (!getPlayerPtr().isInCell())
-            {
-                ESM::Position pos;
-                const int cellSize = Constants::CellSizeInUnits;
-                pos.pos[0] = cellSize / 2;
-                pos.pos[1] = cellSize / 2;
-                pos.pos[2] = 0;
-                pos.rot[0] = 0;
-                pos.rot[1] = 0;
-                pos.rot[2] = 0;
-
-                ESM::ExteriorCellLocation exteriorCellPos = ESM::positionToExteriorCellLocation(pos.pos[0], pos.pos[1]);
-                ESM::RefId cellId = ESM::RefId::esm3ExteriorCell(exteriorCellPos.mX, exteriorCellPos.mY);
-                mWorldScene->changeToExteriorCell(cellId, pos, true);
-            }
-        }
-
-        // enable collision
-        if (!mPhysics->toggleCollisionMode())
-            mPhysics->toggleCollisionMode();
-
-        MWBase::Environment::get().getWindowManager()->updatePlayer();
-        mTimeManager->setup(mGlobalVariables);
-
-        // Initial seed.
-        mPrng.seed(mRandomSeed);
     }
 
     void World::clear()
@@ -413,7 +334,6 @@ namespace MWWorld
         return mWorldModel.countSavedGameRecords() + mStore.countSavedGameRecords()
             + mGlobalVariables.countSavedGameRecords() + mProjectileManager->countSavedGameRecords()
             + 1 // player record
-            + 1 // weather record
             + 1 // levitation/teleport enabled state
             + 1 // camera
             + 1; // random state.
@@ -441,7 +361,6 @@ namespace MWWorld
         mWorldModel.write(writer, progress); // the player's cell needs to be loaded before the player
         mPlayer->write(writer, progress);
         mGlobalVariables.write(writer, progress);
-        mWeatherManager->write(writer, progress);
         mProjectileManager->write(writer, progress);
 
         writer.startRecord(ESM::REC_ENAB);
@@ -493,7 +412,7 @@ namespace MWWorld
                 break;
             default:
                 if (!mStore.readRecord(reader, type) && !mGlobalVariables.readRecord(reader, type)
-                    && !mWeatherManager->readRecord(reader, type) && !mProjectileManager->readRecord(reader, type))
+                    && !mProjectileManager->readRecord(reader, type))
                 {
                     throw std::runtime_error("unknown record in saved game");
                 }
@@ -531,7 +450,7 @@ namespace MWWorld
 
     void World::setRandomSeed(uint32_t seed)
     {
-        mRandomSeed = seed;
+        mPrng.seed(seed);
     }
 
     void World::useDeathCamera()
@@ -825,14 +744,12 @@ namespace MWWorld
             rechargeItems(duration, false);
         }
 
-        mWeatherManager->advanceTime(hours, incremental);
         mTimeManager->advanceTime(hours, mGlobalVariables);
 
         if (!incremental)
         {
             mRendering->notifyWorldSpaceChanged();
             mProjectileManager->clear();
-            mDiscardMovements = true;
         }
     }
 
@@ -872,7 +789,6 @@ namespace MWWorld
         const std::string_view cellName, const ESM::Position& position, bool adjustPlayerPos, bool changeEvent)
     {
         mPhysics->clearQueuedMovement();
-        mDiscardMovements = true;
 
         if (changeEvent && mCurrentWorldSpace != cellName)
         {
@@ -895,7 +811,6 @@ namespace MWWorld
         bool exteriorCell = destinationCell->isExterior();
 
         mPhysics->clearQueuedMovement();
-        mDiscardMovements = true;
 
         if (changeEvent && mCurrentWorldSpace != destinationCell->getNameId())
         {
@@ -1396,17 +1311,6 @@ namespace MWWorld
         mPhysics->updateAnimatedCollisionShape(ptr);
     }
 
-    void World::doPhysics(
-        float duration, Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats)
-    {
-        processDoors(duration);
-        mProjectileManager->update(duration);
-        mPhysics->stepSimulation(duration, mDiscardMovements, statsEpoch, frameNumber, stats);
-        mProjectileManager->processHits();
-        mDiscardMovements = false;
-        mPhysics->moveActors();
-    }
-
     void World::updateNavigator()
     {
         auto navigatorUpdateGuard = mNavigator->makeUpdateGuard();
@@ -1513,35 +1417,6 @@ namespace MWWorld
         return reached;
     }
 
-    void World::processDoors(float duration)
-    {
-        auto it = mDoorStates.begin();
-        while (it != mDoorStates.end())
-        {
-            if (!mWorldScene->isCellActive(*it->first.getCell()) || !it->first.getRefData().getBaseNode())
-            {
-                // The door is no longer in an active cell, or it was disabled.
-                // Erase from mDoorStates, since we no longer need to move it.
-                // Once we load the door's cell again (or re-enable the door), Door::insertObject will reinsert to
-                // mDoorStates.
-                mDoorStates.erase(it++);
-            }
-            else
-            {
-                bool reached = rotateDoor(it->first, it->second, duration);
-
-                if (reached)
-                {
-                    // Mark as non-moving
-                    it->first.getClass().setDoorState(it->first, MWWorld::DoorState::Idle);
-                    mDoorStates.erase(it++);
-                }
-                else
-                    ++it;
-            }
-        }
-    }
-
     void World::setActorCollisionMode(const MWWorld::Ptr& ptr, bool internal, bool external)
     {
         MWPhysics::Actor* physicActor = mPhysics->getActor(ptr);
@@ -1594,7 +1469,7 @@ namespace MWWorld
         if (mPlayerInJail && !mGoToJail && !MWBase::Environment::get().getWindowManager()->containsMode(MWGui::GM_Jail))
             mPlayerInJail = false;
 
-        updateWeather(duration, paused);
+        updateWeather(paused);
 
         updateNavigator();
 
@@ -1620,22 +1495,6 @@ namespace MWWorld
             mNavigator->wait(DetourNavigator::WaitConditionType::requiredTilesPresent,
                 MWBase::Environment::get().getWindowManager()->getLoadingScreen());
             mWorldScene->resetCellLoaded();
-        }
-    }
-
-    void World::updatePhysics(float duration, bool paused, Misc::FrameClock::time_point statsEpoch,
-        unsigned int frameNumber, Misc::FrameStats& stats)
-    {
-        if (!paused)
-        {
-            doPhysics(duration, statsEpoch, frameNumber, stats);
-        }
-        else
-        {
-            // zero the async stats if we are paused
-            stats.setAttribute(frameNumber, "physicsworker_time_begin", 0);
-            stats.setAttribute(frameNumber, "physicsworker_time_taken", 0);
-            stats.setAttribute(frameNumber, "physicsworker_time_end", 0);
         }
     }
 
@@ -1834,21 +1693,6 @@ namespace MWWorld
     unsigned int World::getNightDayMode() const
     {
         return mWeatherManager->getNightDayMode();
-    }
-
-    void World::changeWeather(ESM::RefId region, ESM::RefId id)
-    {
-        mWeatherManager->changeWeather(region, id);
-    }
-
-    void World::modRegion(ESM::RefId regionid, const std::map<ESM::RefId, uint8_t>& chances)
-    {
-        mWeatherManager->modRegion(regionid, chances);
-    }
-
-    const std::map<ESM::RefId, uint8_t>& World::getRegionWeatherChances(ESM::RefId regionid) const
-    {
-        return mWeatherManager->getRegionChances(regionid);
     }
 
     void World::setWaterHeight(const float height)
@@ -3309,19 +3153,14 @@ namespace MWWorld
         action.execute(ptr);
     }
 
-    void World::updateWeather(float duration, bool paused)
+    void World::updateWeather(bool paused)
     {
-        bool isExterior = isCellExterior() || isCellQuasiExterior();
         if (mPlayer->wasTeleported())
-        {
             mPlayer->setTeleported(false);
 
-            const ESM::RefId& playerRegion = getPlayerPtr().getCell()->getCell()->getRegion();
-            mWeatherManager->playerTeleported(playerRegion, isExterior);
-        }
-
-        const TimeStamp time = mTimeManager->getRenderingTimeStamp();
-        mWeatherManager->update(duration, paused, time, isExterior);
+        if (mWeatherStore->mPresentation && !mWeatherManager->getWeather())
+            adjustSky();
+        mWeatherManager->update(paused, mTimeManager->getRenderingTimeStamp(), isCellExterior() || isCellQuasiExterior());
     }
 
     float World::feetToGameUnits(float feet)

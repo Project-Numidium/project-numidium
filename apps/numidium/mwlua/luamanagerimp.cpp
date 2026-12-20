@@ -1,6 +1,5 @@
 #include "luamanagerimp.hpp"
 #include "nativefunction.hpp"
-#include "../mwluav2/privateworld.hpp"
 #include "../mwluav2/classes/services/playercontrolservice.hpp"
 
 #include <cassert>
@@ -112,10 +111,8 @@ namespace MWLua
             .mLogMemoryUsage = Settings::lua().mLogMemoryUsage };
     }
 
-    LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir,
-        LuaV2::PrivateWorld* privateWorld)
-        : mPrivateWorld(privateWorld)
-        , mLua(vfs, &mConfiguration, createLuaStateSettings())
+    LuaManager::LuaManager(const VFS::Manager* vfs, const std::filesystem::path& libsDir)
+        : mLua(vfs, &mConfiguration, createLuaStateSettings())
     {
         Log(Debug::Info) << "Lua version: " << LuaUtil::getLuaVersion();
         mLua.addInternalLibSearchPath(libsDir);
@@ -254,7 +251,7 @@ namespace MWLua
 
     void LuaManager::update()
     {
-        if (mNetworkWorld || mPlayer.isEmpty())
+        if (mHasWorldSession || mPlayer.isEmpty())
             return; // The game is not started yet.
 
         MWWorld::Ptr newPlayerPtr = MWBase::Environment::get().getWorld()->getPlayerPtr();
@@ -353,7 +350,7 @@ namespace MWLua
 
     void LuaManager::questUpdated(const ESM::RefId& questId, int stage)
     {
-        if (mNetworkWorld || mPlayer.isEmpty())
+        if (mHasWorldSession || mPlayer.isEmpty())
             return; // The game is not started yet.
         PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
         if (playerScripts)
@@ -564,7 +561,7 @@ namespace MWLua
         mObjectLists.objectAddedToScene(ptr);
         mObjectLists.setPlayer(ptr);
         mPlayer = ptr;
-        if (mNetworkWorld)
+        if (mHasWorldSession)
             return;
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
         if (!localScripts)
@@ -733,19 +730,20 @@ namespace MWLua
         });
     }
 
-    bool LuaManager::allowTimePassage(std::string_view source)
+    // Only the SERVER can advance simulation time or authorize rest.
+    bool LuaManager::allowTimePassage(std::string_view)
     {
-        return !mNetworkWorld && (!mPrivateWorld || mPrivateWorld->allowTimePassage(source));
+        return false;
     }
 
     bool LuaManager::allowRest()
     {
-        return !mNetworkWorld && (!mPrivateWorld || mPrivateWorld->allowRest());
+        return false;
     }
 
     bool LuaManager::objectActivated(const MWWorld::Ptr& object, const MWWorld::Ptr& actor, ActivationSource source)
     {
-        if (mPrivateWorld && mPrivateWorld->requestActivation(object, actor, source))
+        if (mHasWorldSession)
             return true;
         if (source == ActivationSource::MWScript)
             return false;
@@ -899,7 +897,7 @@ namespace MWLua
     void LuaManager::objectAddedToScene(const MWWorld::Ptr& ptr)
     {
         mObjectLists.objectAddedToScene(ptr); // assigns generated RefNum if it is not set yet.
-        if (mNetworkWorld)
+        if (mHasWorldSession)
             return;
         mEngineEvents.addToQueue(EngineEvents::OnActive{ getId(ptr) });
 
@@ -934,7 +932,7 @@ namespace MWLua
 
     void LuaManager::inputEvent(const InputEvent& event)
     {
-        if (mNetworkWorld)
+        if (mHasWorldSession)
             return;
         if (!MyGUI::InputManager::getInstance().isModalAny()
             && !MWBase::Environment::get().getWindowManager()->isConsoleMode())
@@ -949,14 +947,12 @@ namespace MWLua
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
         if (localScripts)
             return localScripts->getActorControls();
-        if (mPrivateWorld && ptr == mPlayer)
-            return &mPrivateWorld->controls();
         return nullptr;
     }
 
     void LuaManager::addCustomLocalScript(const MWWorld::Ptr& ptr, int scriptId, std::string_view initData)
     {
-        if (mNetworkWorld)
+        if (mHasWorldSession)
             return;
         LocalScripts* localScripts = ptr.getRefData().getLuaScripts();
         if (!localScripts)
@@ -1057,7 +1053,7 @@ namespace MWLua
 
     void LuaManager::loadLocalScripts(const MWWorld::Ptr& ptr, const ESM::LuaScripts& data)
     {
-        if (mNetworkWorld || data.mScripts.empty())
+        if (mHasWorldSession || data.mScripts.empty())
         {
             if (ptr.getRefData().getLuaScripts())
                 ptr.getRefData().setLuaScripts(nullptr);

@@ -55,30 +55,22 @@ namespace MWMechanics
         }
     }
 
-    void Objects::update(float duration, bool paused)
+    void Objects::updateContainerAnimations(float duration)
     {
-        if (!paused)
-        {
-            for (CharacterController& object : mObjects)
-                object.update(duration);
-        }
-        else
-        {
-            // We still should play container opening animation in the Container GUI mode.
-            MWGui::GuiMode mode = MWBase::Environment::get().getWindowManager()->getMode();
-            if (mode != MWGui::GM_Container)
-                return;
+        // We still should play container opening animation in the Container GUI mode.
+        MWGui::GuiMode mode = MWBase::Environment::get().getWindowManager()->getMode();
+        if (mode != MWGui::GM_Container)
+            return;
 
-            for (CharacterController& object : mObjects)
+        for (CharacterController& object : mObjects)
+        {
+            if (object.getPtr().getType() != ESM::Container::sRecordId)
+                continue;
+
+            if (object.isAnimPlaying("containeropen"))
             {
-                if (object.getPtr().getType() != ESM::Container::sRecordId)
-                    continue;
-
-                if (object.isAnimPlaying("containeropen"))
-                {
-                    object.update(duration);
-                    MWBase::Environment::get().getWorld()->updateAnimatedCollisionShape(object.getPtr());
-                }
+                object.update(duration);
+                MWBase::Environment::get().getWorld()->updateAnimatedCollisionShape(object.getPtr());
             }
         }
     }

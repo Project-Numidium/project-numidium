@@ -7,11 +7,6 @@
 
 #include <components/misc/rng.hpp>
 
-#include <components/esm3/esmreader.hpp>
-#include <components/esm3/esmwriter.hpp>
-#include <components/esm3/loadregn.hpp>
-#include <components/esm3/weatherstate.hpp>
-
 #include "../mwbase/environment.hpp"
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/world.hpp"
@@ -138,75 +133,6 @@ namespace MWWorld
         return direction;
     }
 
-    float Weather::transitionDelta() const
-    {
-        // Transition Delta describes how quickly transitioning to the weather in question will take, in Hz. Note that
-        // the measurement is in real time, not in-game time.
-        return mTransitionDelta;
-    }
-
-    float Weather::cloudBlendFactor(const float transitionRatio) const
-    {
-        // Clouds Maximum Percent affects how quickly the sky transitions from one sky texture to the next.
-        return transitionRatio / mCloudsMaximumPercent;
-    }
-
-    float Weather::calculateThunder(const float transitionRatio, const float elapsedSeconds, const bool isPaused)
-    {
-        // When paused, the flash brightness remains the same and no new strikes can occur.
-        if (!isPaused)
-        {
-            // Morrowind doesn't appear to do any calculations unless the transition ratio is higher than the Thunder
-            // Threshold.
-            if (transitionRatio >= mThunderThreshold && mThunderFrequency > 0.0f)
-            {
-                flashDecrement(elapsedSeconds);
-                auto& prng = MWBase::Environment::get().getWorld()->getPrng();
-                if (Misc::Rng::rollProbability(prng) <= thunderChance(transitionRatio, elapsedSeconds))
-                {
-                    lightningAndThunder();
-                }
-            }
-            else
-            {
-                mFlashBrightness = 0.0f;
-            }
-        }
-
-        return mFlashBrightness;
-    }
-
-    inline void Weather::flashDecrement(const float elapsedSeconds)
-    {
-        // The Flash Decrement is measured in whole units per second. This means that if the flash brightness was
-        // currently 1.0, then it should take approximately 0.25 seconds to decay to 0.0 (the minimum).
-        float decrement = mFlashDecrement * elapsedSeconds;
-        mFlashBrightness = decrement > mFlashBrightness ? 0.0f : mFlashBrightness - decrement;
-    }
-
-    inline float Weather::thunderChance(const float transitionRatio, const float elapsedSeconds) const
-    {
-        // This formula is reversed from the observation that with Thunder Frequency set to 1, there are roughly 10
-        // strikes per minute. It doesn't appear to be tied to in game time as Timescale doesn't affect it. Various
-        // values of Thunder Frequency seem to change the average number of strikes in a linear fashion.. During a
-        // transition, it appears to scaled based on how far past it is past the Thunder Threshold.
-        float scaleFactor = (transitionRatio - mThunderThreshold) / (1.0f - mThunderThreshold);
-        return ((mThunderFrequency * 10.0f) / 60.0f) * elapsedSeconds * scaleFactor;
-    }
-
-    inline void Weather::lightningAndThunder(void)
-    {
-        // Morrowind seems to vary the intensity of the brightness based on which of the four sound IDs it selects.
-        // They appear to go from 0 (brightest, closest) to 3 (faintest, farthest). The value of 0.25 per distance
-        // was derived by setting the Flash Decrement to 0.1 and measuring how long each value took to decay to 0.
-        // TODO: Determine the distribution of each distance to see if it's evenly weighted.
-        auto& prng = MWBase::Environment::get().getWorld()->getPrng();
-        unsigned int distance = Misc::Rng::rollDice(4, prng);
-        // Flash brightness appears additive, since if multiple strikes occur, it takes longer for it to decay to 0.
-        mFlashBrightness += 1 - (distance * 0.25f);
-        MWBase::Environment::get().getSoundManager()->playSound(mThunderSoundID[distance], 1.0, 1.0);
-    }
-
     void Weather::blank()
     {
         mName.clear();
@@ -242,90 +168,10 @@ namespace MWWorld
         mThunderFrequency = {};
         mThunderThreshold = {};
         mFlashDecrement = {};
-        mFlashBrightness = {};
         mIsStorm = {};
         mRipplesEnabled = {};
         mUseTorches = true;
         mOcclusionEnabled = {};
-    }
-
-    RegionWeather::RegionWeather(const ESM::Region& region)
-        : mChances(region.mData.mProbabilities)
-    {
-    }
-
-    RegionWeather::RegionWeather(const ESM::RegionWeatherState& state)
-        : mWeather(state.mWeather)
-        , mChances(state.mChances)
-    {
-    }
-
-    RegionWeather::operator ESM::RegionWeatherState() const
-    {
-        ESM::RegionWeatherState state = { mWeather, mChances };
-
-        return state;
-    }
-
-    void RegionWeather::setChances(const std::map<ESM::RefId, uint8_t>& chances, const WeatherStore& store)
-    {
-        mChances = chances;
-
-        // Regional weather no longer supports the current type, select a new weather pattern.
-        if (getChance(mWeather) == 0)
-        {
-            chooseNewWeather(store);
-        }
-    }
-
-    uint8_t RegionWeather::getChance(ESM::RefId weather) const
-    {
-        const auto found = mChances.find(weather);
-        if (found != mChances.end())
-            return found->second;
-        return 0;
-    }
-
-    void RegionWeather::setWeather(ESM::RefId weatherID)
-    {
-        mWeather = weatherID;
-    }
-
-    ESM::RefId RegionWeather::getWeather(const WeatherStore& store)
-    {
-        // If the region weather was already set (by ChangeWeather, or by a previous call) then just return that value.
-        // Note that the region weather will be expired periodically when the weather update timer expires.
-        if (mWeather.empty())
-        {
-            chooseNewWeather(store);
-        }
-
-        return mWeather;
-    }
-
-    void RegionWeather::chooseNewWeather(const WeatherStore& store)
-    {
-        // All probabilities must add to 100 (responsibility of the user).
-        // If chances A and B has values 30 and 70 then by generating 100 numbers 1..100, 30% will be lesser or equal 30
-        // and 70% will be greater than 30 (in theory).
-        auto& prng = MWBase::Environment::get().getWorld()->getPrng();
-        unsigned int chance = Misc::Rng::rollDice(100u, prng) + 1u; // 1..100
-        unsigned int sum = 0;
-        for (const Weather* weather : store)
-        {
-            sum += getChance(weather->mId);
-            if (chance <= sum)
-            {
-                mWeather = weather->mId;
-                return;
-            }
-        }
-
-        // if we hit this path then the chances don't add to 100, choose a default weather instead
-        if (store.getSize() > 0)
-            mWeather = store.at(0)->mId;
-        else
-            mWeather = {};
     }
 
     MoonModel::MoonModel(float fadeInStart, float fadeInFinish, float fadeOutStart, float fadeOutFinish,
@@ -678,17 +524,14 @@ namespace MWWorld
         return { makeMoon("Masser", mMasser, time), makeMoon("Secunda", mSecunda, time) };
     }
 
-    WeatherManager::WeatherManager(
-        MWRender::RenderingManager& rendering, MWWorld::ESMStore& store, MWWorld::WeatherStore& weatherStore)
-        : mStore(store)
-        , mRendering(rendering)
+    WeatherManager::WeatherManager(MWRender::RenderingManager& rendering, WeatherStore& weatherStore)
+        : mRendering(rendering)
         , mSunriseTime(Fallback::Map::getFloat("Weather_Sunrise_Time"))
         , mSunsetTime(Fallback::Map::getFloat("Weather_Sunset_Time"))
         , mSunriseDuration(Fallback::Map::getFloat("Weather_Sunrise_Duration"))
         , mSunsetDuration(Fallback::Map::getFloat("Weather_Sunset_Duration"))
         , mSunPreSunsetTime(Fallback::Map::getFloat("Weather_Sun_Pre-Sunset_Time"))
         , mNightFade(0, 0, 0, 1)
-        , mHoursBetweenWeatherChanges(Fallback::Map::getFloat("Weather_Hours_Between_Weather_Changes"))
         , mUnderwaterFog(Fallback::Map::getFloat("Water_UnderwaterSunriseFog"),
               Fallback::Map::getFloat("Water_UnderwaterDayFog"), Fallback::Map::getFloat("Water_UnderwaterSunsetFog"),
               Fallback::Map::getFloat("Water_UnderwaterNightFog"))
@@ -700,13 +543,8 @@ namespace MWWorld
         , mNextWindSpeed(0.f)
         , mIsStorm(false)
         , mUseTorches(true)
-        , mCurrentRegion()
-        , mTimePassed(0)
-        , mFastForward(false)
-        , mWeatherUpdateTime(mHoursBetweenWeatherChanges)
         , mTransitionFactor(0)
         , mNightDayMode(Default)
-        , mRegions()
     {
         mTimeSettings.mNightStart = mSunsetTime + mSunsetDuration;
         mTimeSettings.mNightEnd = mSunriseTime;
@@ -731,80 +569,11 @@ namespace MWWorld
         mTimeSettings.mSunriseTransitions["Stars"] = starSetting;
 
         mWeatherStore->reset();
-
-        importRegions();
-
-        forceWeather(ESM::Weather::indexToRefId(0));
     }
 
     WeatherManager::~WeatherManager()
     {
         stopSounds();
-    }
-
-    void WeatherManager::changeWeather(ESM::RefId regionID, ESM::RefId weatherID)
-    {
-        if (mWeatherStore->mPresentation)
-            return;
-        // In Morrowind, this seems to have the following behavior, when applied to the current region:
-        // - When there is no transition in progress, start transitioning to the new weather.
-        // - If there is a transition in progress, queue up the transition and process it when the current one
-        // completes.
-        // - If there is a transition in progress, and a queued transition, overwrite the queued transition.
-        // - If multiple calls to ChangeWeather are made while paused (console up), only the last call will be used,
-        //   meaning that if there was no transition in progress, only the last ChangeWeather will be processed.
-        // If the region isn't current, Morrowind will store the new weather for the region in question.
-
-        if (const Weather* weather = mWeatherStore->search(weatherID))
-        {
-            auto rIt = mRegions.find(regionID);
-            if (rIt != mRegions.end())
-            {
-                rIt->second.setWeather(weather->mId);
-                regionalWeatherChanged(rIt->first, rIt->second);
-            }
-        }
-    }
-
-    void WeatherManager::modRegion(ESM::RefId regionID, const std::map<ESM::RefId, uint8_t>& chances)
-    {
-        if (mWeatherStore->mPresentation)
-            return;
-        // Sets the region's probability for various weather patterns. Note that this appears to be saved permanently.
-        // In Morrowind, this seems to have the following behavior when applied to the current region:
-        // - If the region supports the current weather, no change in current weather occurs.
-        // - If the region no longer supports the current weather, and there is no transition in progress, begin to
-        //   transition to a new supported weather type.
-        // - If the region no longer supports the current weather, and there is a transition in progress, queue a
-        //   transition to a new supported weather type.
-
-        auto it = mRegions.find(regionID);
-        if (it != mRegions.end())
-        {
-            it->second.setChances(chances, *mWeatherStore);
-            regionalWeatherChanged(it->first, it->second);
-        }
-    }
-
-    const std::map<ESM::RefId, uint8_t>& WeatherManager::getRegionChances(ESM::RefId regionID) const
-    {
-        return mRegions.at(regionID).getChances();
-    }
-
-    void WeatherManager::playerTeleported(const ESM::RefId& playerRegion, bool isExterior)
-    {
-        if (mWeatherStore->mPresentation)
-            return;
-        // If the player teleports to an outdoors cell in a new region (for instance, by travelling), the weather needs
-        // to be changed immediately, and any transitions for the previous region discarded.
-        {
-            auto it = mRegions.find(playerRegion);
-            if (it != mRegions.end() && playerRegion != mCurrentRegion)
-            {
-                mCurrentRegion = playerRegion;
-                forceWeather(it->second.getWeather(*mWeatherStore));
-            }
-        }
     }
 
     float WeatherManager::calculateWindSpeed(const Weather& weather, float currentSpeed) const
@@ -823,30 +592,19 @@ namespace MWWorld
         return currentSpeed;
     }
 
-    void WeatherManager::update(float duration, bool paused, const TimeStamp& time, bool isExterior)
+    void WeatherManager::update(bool paused, const TimeStamp& time, bool isExterior)
     {
-        MWWorld::ConstPtr player = MWMechanics::getPlayer();
-
-        if (const auto& frame = mWeatherStore->mPresentation)
+        const auto& frame = mWeatherStore->mPresentation;
+        if (!frame)
         {
-            mCurrentWeather = frame->mCurrent;
-            mNextWeather = frame->mNext;
-            mTransitionFactor = mNextWeather.empty() ? 0.f : 1.f - frame->mBlend;
+            // No CLIENT presentation yet. Never invent a forecast during scene startup.
+            mRendering.setSkyEnabled(false);
+            stopSounds();
+            return;
         }
-        else if (!paused || mFastForward)
-        {
-            // Add new transitions when either the player's current external region changes.
-            if (updateWeatherTime() || updateWeatherRegion(player.getCell()->getCell()->getRegion()))
-            {
-                auto it = mRegions.find(mCurrentRegion);
-                if (it != mRegions.end())
-                {
-                    addWeatherTransition(it->second.getWeather(*mWeatherStore));
-                }
-            }
-
-            updateWeatherTransitions(duration);
-        }
+        mCurrentWeather = frame->mCurrent;
+        mNextWeather = frame->mNext;
+        mTransitionFactor = mNextWeather.empty() ? 0.f : 1.f - frame->mBlend;
 
         bool isDay = time.getHour() >= mSunriseTime && time.getHour() <= mTimeSettings.mNightStart;
         if (isExterior && !isDay)
@@ -872,7 +630,7 @@ namespace MWWorld
             return;
         }
 
-        const MWRender::WeatherResult result = calculateWeatherResult(time.getHour(), duration, paused);
+        const MWRender::WeatherResult result = calculateWeatherResult(*frame, time.getHour());
 
         if (!paused)
         {
@@ -995,19 +753,6 @@ namespace MWWorld
             mRainSound = nullptr;
         }
         mPlayingRainSoundID = ESM::RefId();
-
-        const auto stopThunder = [&](ESM::RefId weatherId) {
-            const Weather* weather = mWeatherStore->search(weatherId);
-            if (!weather)
-                return;
-            const ConstPtr target;
-            for (const ESM::RefId& soundId : weather->mThunderSoundID)
-                if (!soundId.empty() && sndMgr->getSoundPlaying(target, soundId))
-                    sndMgr->stopSound3D(target, soundId);
-        };
-        stopThunder(mCurrentWeather);
-        if (inTransition())
-            stopThunder(mNextWeather);
     }
 
     float WeatherManager::getWindSpeed() const
@@ -1018,16 +763,6 @@ namespace MWWorld
     bool WeatherManager::isInStorm() const
     {
         return mIsStorm;
-    }
-
-    void WeatherManager::advanceTime(double hours, bool incremental)
-    {
-        // In Morrowind, when the player sleeps/waits, serves jail time, travels, or trains, all weather transitions are
-        // immediately applied, regardless of whatever transition time might have been remaining.
-        if (mWeatherStore->mPresentation)
-            return;
-        mTimePassed += static_cast<float>(hours);
-        mFastForward = !incremental ? true : mFastForward;
     }
 
     NightDayMode WeatherManager::getNightDayMode() const
@@ -1069,252 +804,36 @@ namespace MWWorld
         return currentWeather->mGlareView;
     }
 
-    void WeatherManager::write(ESM::ESMWriter& writer, Loading::Listener& progress) const
-    {
-        ESM::WeatherState state;
-        state.mCurrentRegion = mCurrentRegion;
-        state.mTimePassed = mTimePassed;
-        state.mFastForward = mFastForward;
-        state.mWeatherUpdateTime = mWeatherUpdateTime;
-        state.mTransitionFactor = mTransitionFactor;
-        state.mCurrentWeather = mCurrentWeather;
-        state.mNextWeather = mNextWeather;
-        state.mQueuedWeather = mQueuedWeather;
-
-        auto it = mRegions.begin();
-        for (; it != mRegions.end(); ++it)
-        {
-            state.mRegions.insert(std::make_pair(it->first, it->second));
-        }
-
-        writer.startRecord(ESM::REC_WTHR);
-        state.save(writer);
-        writer.endRecord(ESM::REC_WTHR);
-    }
-
-    bool WeatherManager::readRecord(ESM::ESMReader& reader, uint32_t type)
-    {
-        if (ESM::REC_WTHR == type)
-        {
-            ESM::WeatherState state;
-            state.load(reader);
-
-            std::swap(mCurrentRegion, state.mCurrentRegion);
-            mTimePassed = state.mTimePassed;
-            mFastForward = state.mFastForward;
-            mWeatherUpdateTime = state.mWeatherUpdateTime;
-            mTransitionFactor = state.mTransitionFactor;
-            mCurrentWeather = state.mCurrentWeather;
-            mNextWeather = state.mNextWeather;
-            mQueuedWeather = state.mQueuedWeather;
-
-            mRegions.clear();
-            importRegions();
-
-            for (auto it = state.mRegions.begin(); it != state.mRegions.end(); ++it)
-            {
-                auto found = mRegions.find(it->first);
-                if (found != mRegions.end())
-                {
-                    found->second = RegionWeather(it->second);
-                }
-            }
-            if (!mWeatherStore->search(mCurrentWeather))
-                mWeatherUpdateTime = 0.0f;
-
-            return true;
-        }
-
-        return false;
-    }
-
     void WeatherManager::clear()
     {
         stopSounds();
-
-        mCurrentRegion = ESM::RefId();
-        mTimePassed = 0.0f;
-        mWeatherUpdateTime = 0.0f;
+        mCurrentWeather = {};
+        mNextWeather = {};
+        mTransitionFactor = 0.f;
         mWindSpeed = 0.f;
         mCurrentWindSpeed = 0.f;
         mNextWindSpeed = 0.f;
         mIsStorm = false;
         mUseTorches = true;
-        mFastForward = false;
         mNightDayMode = Default;
-        forceWeather(ESM::Weather::indexToRefId(0));
-        mRegions.clear();
-        importRegions();
         mWeatherStore->reset();
     }
 
-    inline void WeatherManager::importRegions()
-    {
-        for (const ESM::Region& region : mStore.get<ESM::Region>())
-        {
-            mRegions.insert(std::make_pair(region.mId, RegionWeather(region)));
-        }
-    }
-
-    inline void WeatherManager::regionalWeatherChanged(const ESM::RefId& regionID, RegionWeather& region)
-    {
-        // If the region is current, then add a weather transition for it.
-        MWWorld::ConstPtr player = MWMechanics::getPlayer();
-        if (player.isInCell())
-        {
-            if (regionID == mCurrentRegion)
-            {
-                addWeatherTransition(region.getWeather(*mWeatherStore));
-            }
-        }
-    }
-
-    inline bool WeatherManager::updateWeatherTime()
-    {
-        mWeatherUpdateTime -= mTimePassed;
-        mTimePassed = 0.0f;
-        if (mWeatherUpdateTime <= 0.0f)
-        {
-            // Expire all regional weather, so that any call to getWeather() will return a new weather ID.
-            auto it = mRegions.begin();
-            for (; it != mRegions.end(); ++it)
-            {
-                it->second.setWeather({});
-            }
-
-            mWeatherUpdateTime += mHoursBetweenWeatherChanges;
-
-            return true;
-        }
-
-        return false;
-    }
-
-    inline bool WeatherManager::updateWeatherRegion(const ESM::RefId& playerRegion)
-    {
-        if (!playerRegion.empty() && playerRegion != mCurrentRegion)
-        {
-            mCurrentRegion = playerRegion;
-
-            return true;
-        }
-
-        return false;
-    }
-
-    inline void WeatherManager::updateWeatherTransitions(const float elapsedRealSeconds)
-    {
-        // When a player chooses to train, wait, or serves jail time, any transitions will be fast forwarded to the last
-        // weather type set, regardless of the remaining transition time.
-        const Weather* next = mWeatherStore->search(mNextWeather);
-        if (!mFastForward && next != nullptr)
-        {
-            const float delta = next->transitionDelta();
-            mTransitionFactor -= elapsedRealSeconds * delta;
-            if (mTransitionFactor <= 0.0f)
-            {
-                mCurrentWeather = mNextWeather;
-                mNextWeather = mQueuedWeather;
-                mQueuedWeather = {};
-
-                // We may have begun processing the queued transition, so we need to apply the remaining time towards
-                // it.
-                next = mWeatherStore->search(mNextWeather);
-                if (next != nullptr)
-                {
-                    const float newDelta = next->transitionDelta();
-                    const float remainingSeconds = -(mTransitionFactor / delta);
-                    mTransitionFactor = 1.0f - (remainingSeconds * newDelta);
-                }
-                else
-                {
-                    mTransitionFactor = 0.0f;
-                }
-            }
-        }
-        else
-        {
-            if (!mQueuedWeather.empty() && mWeatherStore->search(mQueuedWeather))
-            {
-                mCurrentWeather = mQueuedWeather;
-            }
-            else if (next != nullptr)
-            {
-                mCurrentWeather = mNextWeather;
-            }
-
-            mNextWeather = {};
-            mQueuedWeather = {};
-            mFastForward = false;
-        }
-    }
-
-    inline void WeatherManager::forceWeather(ESM::RefId weatherID)
-    {
-        mTransitionFactor = 0.0f;
-        mCurrentWeather = weatherID;
-        mNextWeather = {};
-        mQueuedWeather = {};
-    }
-
-    inline bool WeatherManager::inTransition() const
-    {
-        return !mNextWeather.empty();
-    }
-
-    inline void WeatherManager::addWeatherTransition(ESM::RefId weatherID)
-    {
-        // In order to work like ChangeWeather expects, this method begins transitioning to the new weather immediately
-        // if no transition is in progress, otherwise it queues it to be transitioned.
-
-        if (!inTransition() && (weatherID != mCurrentWeather))
-        {
-            mNextWeather = weatherID;
-            mTransitionFactor = 1.0f;
-        }
-        else if (inTransition() && (weatherID != mNextWeather))
-        {
-            mQueuedWeather = weatherID;
-        }
-        if (mTransitionFactor > 0.f && !mWeatherStore->search(mCurrentWeather))
-            mTransitionFactor = 0.f;
-    }
-
     MWRender::WeatherResult WeatherManager::calculateWeatherResult(
-        const float gameHour, const float elapsedSeconds, const bool isPaused) const
+        const WeatherPresentation& frame, float gameHour) const
     {
-        MWRender::WeatherResult result;
-        float flash = 0.0f;
-        Weather* current = mWeatherStore->search(mCurrentWeather);
-        if (current == nullptr)
-            return result;
-        if (Weather* next = mWeatherStore->search(mNextWeather))
-        {
-            result = calculateTransitionResult(*current, *next, 1 - mTransitionFactor, gameHour);
-            if (!mWeatherStore->mPresentation)
-                flash = current->calculateThunder(mTransitionFactor, elapsedSeconds, isPaused)
-                    + next->calculateThunder(1 - mTransitionFactor, elapsedSeconds, isPaused);
-        }
-        else
-        {
-            result = calculateResult(*current, gameHour);
-            if (!mWeatherStore->mPresentation)
-                flash = current->calculateThunder(1.0f, elapsedSeconds, isPaused);
-        }
-        if (const auto& frame = mWeatherStore->mPresentation)
-        {
-            result.mStormDirection = frame->mDirection;
-            result.mNextStormDirection = frame->mNextDirection;
-            result.mStormParticleDirection = frame->mUseNextEffects ? frame->mNextDirection : frame->mDirection;
-            result.mWeather = frame->mUseNextEffects ? mWeatherStore->find(mNextWeather) : current;
-            result.mPrecipitationAlpha = frame->mIntensity;
-            result.mAmbientSoundVolume = frame->mIntensity;
-            result.mCloudBlendFactor = frame->mCloudBlend;
-            flash = frame->mFlash;
-        }
-
-        osg::Vec4f flashColor(flash, flash, flash, 0.0f);
-
+        const auto* current = mWeatherStore->find(frame.mCurrent);
+        const auto* next = mWeatherStore->search(frame.mNext);
+        auto result = next ? calculateTransitionResult(*current, *next, frame.mBlend, gameHour)
+                           : calculateResult(*current, gameHour);
+        result.mStormDirection = frame.mDirection;
+        result.mNextStormDirection = frame.mNextDirection;
+        result.mStormParticleDirection = frame.mUseNextEffects ? frame.mNextDirection : frame.mDirection;
+        result.mWeather = frame.mUseNextEffects && next ? next : current;
+        result.mPrecipitationAlpha = frame.mIntensity;
+        result.mAmbientSoundVolume = frame.mIntensity;
+        result.mCloudBlendFactor = frame.mCloudBlend;
+        const osg::Vec4f flashColor(frame.mFlash, frame.mFlash, frame.mFlash, 0.0f);
         result.mFogColor += flashColor;
         result.mAmbientColor += flashColor;
         result.mSunColor += flashColor;
@@ -1407,7 +926,6 @@ namespace MWWorld
 
         result.mCloudTexture = current.mCloudTexture;
         result.mNextCloudTexture = other.mCloudTexture;
-        result.mCloudBlendFactor = nextWeather.cloudBlendFactor(factor);
 
         result.mFogColor = lerp(current.mFogColor, other.mFogColor, factor);
         result.mSunColor = lerp(current.mSunColor, other.mSunColor, factor);
@@ -1429,28 +947,6 @@ namespace MWWorld
         result.mNightFade = lerp(current.mNightFade, other.mNightFade, factor);
 
         result.mNight = current.mNight;
-
-        if (mWeatherStore->mPresentation)
-            return result;
-
-        float threshold = nextWeather.mRainThreshold;
-        if (threshold <= 0.f)
-            threshold = 0.5f;
-
-        if (factor < threshold)
-        {
-            result.mStormParticleDirection = current.mStormParticleDirection;
-            result.mWeather = current.mWeather;
-            result.mAmbientSoundVolume = 1.f - factor / threshold;
-            result.mPrecipitationAlpha = result.mAmbientSoundVolume;
-        }
-        else
-        {
-            result.mStormParticleDirection = other.mStormParticleDirection;
-            result.mWeather = other.mWeather;
-            result.mAmbientSoundVolume = (factor - threshold) / (1 - threshold);
-            result.mPrecipitationAlpha = result.mAmbientSoundVolume;
-        }
         return result;
     }
 }

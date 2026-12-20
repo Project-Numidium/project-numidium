@@ -50,7 +50,7 @@ namespace Network
         const std::string& failureCode() const { return mFailureCode; }
         void setNormaliseRaceSpeed(bool normalise) { mNormaliseRaceSpeed = normalise; }
         void setStartingCell(std::string cell) { mStartingCell = std::move(cell); }
-        bool newGame(const std::string& overrideCell, bool bypass = false, std::optional<std::string> name = {});
+        void newGame(const std::string& overrideCell, bool bypass = false, std::optional<std::string> name = {});
         void singlePlayer(std::string cell, std::optional<WorldId> worldId, std::vector<std::string> additionalCells,
             std::string name = {});
         std::vector<WorldId> singlePlayerWorlds() const;

@@ -31,8 +31,6 @@ namespace Network
     {
     public:
         explicit SessionScripts(const WorldSession& world, SessionMode mode = SessionMode::Multiplayer);
-        SessionScripts(
-            std::shared_ptr<const LuaV2::Bundle> scripts, WorldId world, std::shared_ptr<LuaV2::World> objects);
         SessionScripts(std::shared_ptr<const LuaV2::Bundle> scripts, WorldId world, CharacterId local,
             LuaV2::Runtime* application, SessionMode mode, std::shared_ptr<LuaV2::World> objects);
 

@@ -247,11 +247,11 @@ namespace
 
     void verifyScriptInventory(const Content::Config& config)
     {
-        auto world = fixture(config);
+        auto scripts = recordFixture();
+        auto world = fixture(config, false, scripts);
         world.startObjects();
         const auto player = world.createCharacter(AccountId::generate(), "Tester");
         world.addPlayer(*player);
-        auto scripts = recordFixture();
         scripts->mSources.push_back({ ScriptKind::Server, "scripts/inventory.v2.lua", R"(
             local services = Numidium.Services
             local catalog = Numidium.Morrowind.Records
@@ -416,7 +416,7 @@ namespace
             assert(copy.Name == "Green Hat" and copy.Weight == 1 and clone.Revision == 2)
             assert(clone == copy.Record and clone.Value == 14 and base.Value == 10 and base.Weight == 4)
         )" });
-        SessionScripts server(scripts, world.identity().mId, world.graph());
+        SessionScripts server(world, SessionMode::Private);
         require(server.world().mTimePassage("Travel") && !server.world().mTimePassage("Training")
                 && server.world().mRestAction("Rest"),
             "Private time passage or disconnect policy failed");

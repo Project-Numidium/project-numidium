@@ -67,7 +67,7 @@ copy_resource_file("lua/util.lua" "${NUMIDIUM_RESOURCES_ROOT}" "resources/lua_li
 
 # Local worlds use the same player admission and scripts without a socket backend.
 add_component_dir (network
-    identity playerroster privatesession sessionscripts
+    identity playerroster sessionscripts
     )
 
 add_component_dir (navigation

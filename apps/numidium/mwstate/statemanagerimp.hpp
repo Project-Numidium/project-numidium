@@ -10,11 +10,6 @@
 
 namespace ESM { struct Position; }
 
-namespace LuaV2
-{
-    class PrivateWorld;
-}
-
 namespace MWState
 {
     class StateManager : public MWBase::StateManager
@@ -29,22 +24,20 @@ namespace MWState
         bool mReturnToTitle = false;
         std::optional<NewGameRequest> mNewGameRequest;
         State mState;
-        bool mNetworkWorld = false;
+        bool mHasWorldSession = false;
         std::function<void()> mOnStateChanged;
         std::function<void()> mOnPlayerDeathFinished;
-        std::function<bool(bool)> mStartServerWorld;
-        LuaV2::PrivateWorld& mPrivateWorld;
+        const std::function<void(bool)> mStartServerWorld;
 
         void cleanup(bool force = false);
 
     public:
-        explicit StateManager(LuaV2::PrivateWorld& privateWorld);
+        explicit StateManager(std::function<void(bool)> startServerWorld);
 
-        void beginNetworkGameplay();
-        void prepareNetworkWorld(std::string_view cell, const ESM::Position& position);
-        bool inNetworkWorld() const { return mNetworkWorld; }
+        void beginGameplay();
+        void prepareWorldSession(std::string_view cell, const ESM::Position& position);
+        bool hasWorldSession() const { return mHasWorldSession; }
 
-        void setStartServerWorld(std::function<bool(bool)> callback) { mStartServerWorld = std::move(callback); }
         void setStateChangedCallback(std::function<void()> callback) { mOnStateChanged = std::move(callback); }
 
         void requestQuit() override;
@@ -54,7 +47,7 @@ namespace MWState
         void setDeathFinishedCallback(std::function<void()> callback) { mOnPlayerDeathFinished = std::move(callback); }
         void playerDeathAnimationFinished() override;
 
-        void requestReturnToTitle() override { mReturnToTitle = mNetworkWorld || mState != State_NoGame; }
+        void requestReturnToTitle() override { mReturnToTitle = mHasWorldSession || mState != State_NoGame; }
 
         void requestNewGame(bool bypass) override { mNewGameRequest = NewGameRequest{ .mBypass = bypass }; }
 
