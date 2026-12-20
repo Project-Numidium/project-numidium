@@ -23,7 +23,8 @@ namespace Network
     void writeCharacter(const std::filesystem::path& root, WorldId world, const CharacterSave& save,
         std::string_view expectedContent = {});
     CharacterSave exportCharacter(Persistence::Store store, const WorldSession& world, const ActivePlayer& player);
-    void importCharacter(Persistence::Store store, WorldSession& world, const CharacterSave& save);
+    void importCharacter(Persistence::Store store, WorldSession& world, const CharacterSave& save,
+        sqlite3* staging = nullptr);
 }
 
 #endif

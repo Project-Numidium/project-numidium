@@ -690,6 +690,7 @@ namespace
         expectFailure(resume, Content::loadWorld(Content::readConfig("server-changed.cfg")));
         expectFailure(resume, Content::loadWorld(Content::readConfig("server-reordered.cfg")));
 
+        const auto beforeStart = std::chrono::steady_clock::now();
         server.emplace(transport, config.mPort, Content::loadWorld(config), resume);
         expectFailure(resume, content);
         const auto account = loadOrCreateAccountId(embedded);
@@ -710,6 +711,19 @@ namespace
                 return client.door() == opened;
             },
             "Door did not open in the resumed world");
+        const auto now = std::chrono::steady_clock::now();
+        if (!readCharacters(server->store().database(), account).empty()
+            || server->saveIfDue(beforeStart + std::chrono::seconds(299))
+            || !server->saveIfDue(now + std::chrono::minutes(5))
+            || server->saveIfDue(now + std::chrono::minutes(5)))
+            throw std::runtime_error("Incorrect multiplayer save interval");
+
+        client.send(makeActivation({ opened.mId, opened.mRevision, 2 }));
+        waitFor(transport, server, [&] {
+            client.poll();
+            return !client.door()->mOpen;
+        }, "Door did not close before quitting");
+        // Quitting must save the character without replacing the checkpoint's open door.
         server.reset();
 
         if (!std::filesystem::is_regular_file(dedicated / relative / "previous.sqlite3"))
@@ -786,6 +800,7 @@ namespace
             return guest.door()->mOpen && second.door() == guest.door();
         }, "Encrypted gameplay did not replicate");
 
+        server->saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval);
         auto local = server->characterSave(*second.actorId());
         server.reset();
         save.mConfig.mPortableCharacters = true;
@@ -806,8 +821,17 @@ namespace
         visitor.useCharacter(local.mId, local.mData);
         waitFor(transport, server, [&] {
             visitor.poll();
-            return visitor.connected() && !visitor.takeCharacterUpdate().empty();
-        }, "Portable character did not synchronize over TLS");
+            return visitor.connected();
+        }, "Portable character did not join over TLS");
+        if (!visitor.takeCharacterUpdate().empty())
+            throw std::runtime_error("Admission saved a portable character");
+        visitor.send(makePacket(MessageType::Leave));
+        waitFor(transport, server, [&] {
+            visitor.poll();
+            return visitor.leaveConfirmed();
+        }, "Missing portable character quit acknowledgement");
+        if (visitor.takeCharacterUpdate().empty())
+            throw std::runtime_error("Missing final portable character over TLS");
         if (visitor.assignment()->mCharacter != local.mId)
             throw std::runtime_error("Guest resumed the wrong character");
         std::cout << "Verified TLS, invite rotation, private rosters, local characters and restart.\n";
@@ -893,6 +917,8 @@ namespace
         const auto firstPlayer = session.assignment().value();
         const auto worldId = firstPlayer.mWorld;
         const auto profileId = firstPlayer.mCharacter;
+        if (std::filesystem::exists(session.privateDirectory(worldId)))
+            throw std::runtime_error("Private movement created a save");
         const auto containsProfile = [&](Network::CharacterId id) {
             return std::ranges::any_of(session.profiles(worldId), [&](const auto& entry) { return entry.mId == id; });
         };
@@ -912,9 +938,17 @@ namespace
         expect(Type::Disconnected);
         session.play({ worldId, {}, "Second", {} });
         expect(Type::Connected);
-        const auto secondId = session.assignment()->mCharacter;
+        auto secondId = session.assignment()->mCharacter;
         if (secondId == profileId || !containsProfile(profileId) || !containsProfile(secondId))
             throw std::runtime_error("Failed to create second private character");
+        session.disconnect();
+        expect(Type::Disconnected);
+        if (containsProfile(secondId))
+            throw std::runtime_error("Leaving a private game saved an unsaved character");
+        session.play({ worldId, {}, "Second", {} });
+        expect(Type::Connected);
+        secondId = session.assignment()->mCharacter;
+        session.saveSnapshot("Second player", "Manual", {}, {}, 1);
         session.disconnect();
         expect(Type::Disconnected);
         session.play({ worldId, profileId, {}, {} });
@@ -943,7 +977,7 @@ namespace
             Network::writeCharacter("network-test-profile", source, character);
         };
         const auto expectLevel = [&](Network::CharacterId id, double level) {
-            session.saveCharacter();
+            session.saveSnapshot("Manual checkpoint", "Manual", {}, {}, 1);
             const auto profiles = session.profiles(worldId);
             const auto found = std::ranges::find(profiles, id, &Network::CharacterSummary::mId);
             if (session.assignment()->mCharacter != id || found == profiles.end() || found->mLevel != level)
@@ -982,6 +1016,7 @@ namespace
         session.singlePlayer(config.mCell, {}, {});
         expect(Type::Connected);
         const auto otherWorld = session.assignment()->mWorld;
+        session.saveSnapshot("Another world", "Manual", {}, {}, 1);
         session.disconnect();
         expect(Type::Disconnected);
         session.play({ otherWorld, secondId, {}, {} });

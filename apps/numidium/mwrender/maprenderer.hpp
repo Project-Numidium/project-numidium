@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -23,7 +24,8 @@ namespace MWRender
         MapRenderer(LocalMap& local, std::shared_ptr<SceneUtil::WorkQueue> queue);
         ~MapRenderer();
 
-        void openAtlas(const std::filesystem::path& file);
+        void openAtlas(const std::filesystem::path& file, bool multiplayer);
+        void saveAtlas() { flush(true); }
         void configure(std::string_view palette, int pixelsPerCell);
         void clear();
         void setCell(const MWWorld::Cell& cell);
@@ -52,5 +54,7 @@ namespace MWRender
         osg::Vec2f mDirection;
         unsigned mRevision = 0;
         bool mFog = true;
+        bool mMultiplayer = false;
+        std::chrono::steady_clock::time_point mNextSave{};
     };
 }

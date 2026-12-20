@@ -7,6 +7,7 @@
 #include "../mwworld/cellstore.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/network/server.hpp>
 
 #include <osg/Group>
 
@@ -23,13 +24,15 @@ namespace MWRender
         clear();
     }
 
-    void MapRenderer::openAtlas(const std::filesystem::path& file)
+    void MapRenderer::openAtlas(const std::filesystem::path& file, bool multiplayer)
     {
         if (mAtlas)
             clear();
         try
         {
             mAtlas = std::make_unique<Atlas>(file);
+            mMultiplayer = multiplayer;
+            mNextSave = std::chrono::steady_clock::now() + Network::multiplayerSaveInterval;
             mLocal.setAtlas(mAtlas.get(), mCell && !mCell->isExterior() ? mCell->getNameId() : std::string_view{});
         }
         catch (const std::exception& e)
@@ -77,7 +80,8 @@ namespace MWRender
 
     void MapRenderer::clear()
     {
-        flush(true);
+        if (mMultiplayer)
+            saveAtlas();
         mLocal.setAtlas(nullptr, {});
         mAtlas.reset();
         mWorld.reset();
@@ -101,7 +105,14 @@ namespace MWRender
         mDirection = direction;
         if (mWorld)
             mWorld->cleanupCameras();
-        flush(false);
+        const auto now = std::chrono::steady_clock::now();
+        if (mMultiplayer && now >= mNextSave)
+        {
+            mNextSave += Network::multiplayerSaveInterval * (1 + (now - mNextSave) / Network::multiplayerSaveInterval);
+            saveAtlas();
+        }
+        else
+            flush(false);
     }
 
     void MapRenderer::explore(int x, int y)

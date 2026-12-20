@@ -1219,6 +1219,7 @@ void verifyInventory(const Network::Content::Config& config)
         first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = sequence }));
         both([&] { return !owner->mResults.empty(); });
         require(!owner->mResults.back().mApplied, "Replay accepted");
+        require(server.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval), "Missing inventory save");
         portable = server.characterSave(*first.actorId());
     }
     {
@@ -1247,6 +1248,29 @@ void verifyInventory(const Network::Content::Config& config)
     // A different world must rebuild the learned spell and the hat's enchantment without the old world's IDs.
     save.mConfig.mWorldId.reset();
     save.mConfig.mPortableCharacters = true;
+    // A player can quit before the first checkpoint with new gear, spells and enchantments.
+    {
+        Server early(transport, config.mPort, fixture(config, false, scripts), save);
+        save.mConfig.mWorldId = early.worldId();
+        Client leaving(transport, config.mPort, hello, true);
+        leaving.world()->mRecords = scripts->mRecords;
+        wait(early, leaving, nullptr, [&] { return leaving.choosingCharacter(); });
+        leaving.useCharacter(portable->mId, portable->mData);
+        wait(early, leaving, nullptr, [&] { return leaving.connected(); });
+        leaving.send(makePacket(MessageType::Leave));
+        wait(early, leaving, nullptr, [&] { return leaving.leaveConfirmed(); });
+        require(!leaving.takeCharacterUpdate().empty(), "Missing portable character on early quit");
+    }
+    {
+        Server resumed(transport, config.mPort, fixture(config, false, scripts), save);
+        Client joined(transport, config.mPort, hello);
+        joined.world()->mRecords = scripts->mRecords;
+        wait(resumed, joined, nullptr, [&] { return joined.connected(); });
+        const auto actor = "actor:" + std::to_string(*joined.actorId());
+        require(joined.assignment()->mCharacter == portable->mId && joined.world()->equipped(actor, "Helmet"),
+            "Early quit lost the character or generated equipment");
+    }
+    save.mConfig.mWorldId.reset();
     Server destination(transport, config.mPort, fixture(config, false, scripts), save);
     Client visitor(transport, config.mPort, hello, true);
     visitor.world()->mRecords = scripts->mRecords;
@@ -1262,5 +1286,7 @@ void verifyInventory(const Network::Content::Config& config)
     require(std::ranges::any_of(graph.mDynamicRecords, [](const auto& entry) {
         return entry.second->mState.mName == "Private hat" && !entry.first.starts_with("record:private:");
     }), "Generated gear was not remapped");
+    require(visitor.takeCharacterUpdate().empty(), "Portable character saved on admission");
+    destination.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval);
     wait(destination, visitor, nullptr, [&] { return !visitor.takeCharacterUpdate().empty(); });
 }

@@ -167,16 +167,28 @@ namespace Network
         writeRow(*mDatabase, "DELETE FROM pending_profiles WHERE character=?", id.toString());
     }
 
-    void WorldStore::publishRestore()
+    void WorldStore::publishPrivateSave()
     {
+        if (mPrivatePath.empty())
+            throw std::logic_error("Expected a private world");
         if (!mOriginal)
-            return;
-        Persistence::executeSql(*mDatabase, "DROP TABLE slot");
-        Persistence::copyDatabase(*mDatabase, *mOriginal);
-        mDatabase = std::move(mOriginal);
+        {
+            auto staging = mPrivatePath;
+            staging += ".pending";
+            Persistence::backupDatabase(*mDatabase, staging);
+            std::filesystem::rename(staging, mPrivatePath);
+            mOriginal = Persistence::openDatabase(mPrivatePath);
+        }
+        else
+        {
+            if (!mBackedUp)
+                Persistence::backupDatabase(*mOriginal, mPrivatePath.parent_path() / "previous.sqlite3");
+            Persistence::copyDatabase(*mDatabase, *mOriginal);
+        }
+        mBackedUp = true;
     }
 
-    WorldStore::WorldStore(const WorldSave& save, WorldSession& world)
+    WorldStore::WorldStore(const WorldSave& save, WorldSession& world, bool privateGame)
     {
         if (save.mUserData.empty() || save.mConfig.mContent.empty() || save.mConfig.mCell.empty()
             || !world.players().empty())
@@ -195,22 +207,32 @@ namespace Network
             if (!std::filesystem::is_regular_file(path))
                 throw std::runtime_error("Multiplayer world does not exist: " + id.toString());
         }
-        else if (!std::filesystem::create_directories(directory))
+        else if (privateGame ? std::filesystem::exists(directory) : !std::filesystem::create_directories(directory))
             throw std::runtime_error("Multiplayer world already exists: " + id.toString());
 
-        mDatabase = Persistence::openDatabase(path);
+        if (privateGame)
+        {
+            mPrivatePath = path;
+            mDatabase = Sqlite3::makeDb(":memory:", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
+            if (save.mConfig.mWorldId)
+            {
+                mOriginal = Persistence::openDatabase(path);
+                if (!save.mRestore)
+                    Persistence::copyDatabase(*mOriginal, *mDatabase);
+            }
+        }
+        else
+            mDatabase = Persistence::openDatabase(path);
         if (save.mRestore)
         {
             const auto& request = *save.mRestore;
-            if (!save.mOwner || request.mWorld != id || !request.mCharacter || !request.mSnapshot
+            if (!privateGame || !save.mOwner || request.mWorld != id || !request.mCharacter || !request.mSnapshot
                 || !std::filesystem::is_regular_file(directory / "singleplayer") || save.mConfig.mCopyPrivate)
                 throw std::invalid_argument("Invalid private snapshot request");
             auto source = readSave(snapshotPath(directory, *request.mSnapshot));
             checkSnapshot(*source, id, *save.mOwner, *request.mCharacter);
-            // Keep the live writer locked and untouched until admission succeeds.
-            mOriginal = std::move(mDatabase);
-            mDatabase = Sqlite3::makeDb("", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
             Persistence::copyDatabase(*source, *mDatabase);
+            executeSql(*mDatabase, "DROP TABLE slot");
         }
         if (save.mConfig.mWorldId)
         {
@@ -242,8 +264,8 @@ namespace Network
                 std::filesystem::rename(staging, target);
                 mDatabase = Persistence::openDatabase(target / "world.sqlite3");
             }
-            else
-                Persistence::backupDatabase(mOriginal ? *mOriginal : *mDatabase, directory / "previous.sqlite3");
+            else if (!privateGame)
+                Persistence::backupDatabase(*mDatabase, directory / "previous.sqlite3");
             if (version < formatVersion)
                 migrate(restored, version);
             world = std::move(restored);
@@ -423,13 +445,25 @@ namespace Network
         }
     }
 
-    void WorldStore::saveRoster(const WorldSession& world, AccountId account)
+    void WorldStore::replaceRoster(const WorldSession& world, AccountId account)
     {
-        // Slot zero is the default. Reorder only this account's bounded list, atomically.
-        Sqlite3::Transaction transaction(*mDatabase);
         Sqlite3::Statement remove(*mDatabase, Query{ "DELETE FROM characters WHERE account = ?" });
         Sqlite3::execute(*mDatabase, remove, account.toString());
         insertRoster(world, account);
+    }
+
+    void WorldStore::saveRoster(const WorldSession& world, AccountId account)
+    {
+        Sqlite3::Transaction transaction(*mDatabase);
+        replaceRoster(world, account);
+        transaction.commit();
+    }
+
+    void WorldStore::savePlayer(const WorldSession& world, const ActivePlayer& player)
+    {
+        Sqlite3::Transaction transaction(*mDatabase);
+        replaceRoster(world, player.mAccount);
+        writePlayer(data(), world, player);
         transaction.commit();
     }
 
@@ -442,6 +476,14 @@ namespace Network
 
         // A paid trip and its fare must survive a restart together.
         Sqlite3::Transaction transaction(*mDatabase);
+        if (checkpoint)
+        {
+            // Replication consumes changedPositions long before the next checkpoint.
+            for (const auto& [account, roster] : world.identity().mCharacters)
+                replaceRoster(world, account);
+            if (world.door().mId)
+                updateDoor(world.door());
+        }
         if (inventory)
             writeInventories(data(), world);
         if (simulation)

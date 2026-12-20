@@ -12,7 +12,6 @@ local Confirmation = require('scripts.numidium-v2.morrowind.ui.components.confir
 local Dialogs = require('scripts.numidium-v2.morrowind.ui.dialogs')
 local PauseActions = require('scripts.numidium-v2.morrowind.ui.pause_actions')
 
-local autosaveInterval = 600
 local PauseMenu = {}
 PauseMenu.__index = PauseMenu
 
@@ -51,7 +50,6 @@ function PauseMenu:Mount()
     end)
 
     RunService.WorldEntered:Connect(function()
-        self.AutosaveTime = 0
         if NetworkService and NetworkService:GetInviteCode() and self:Open() then
             self:OpenSession()
         end
@@ -159,16 +157,6 @@ function PauseMenu:OfferLastSave()
 end
 
 function PauseMenu:Update(dt)
-    if self.AutosaveTime and NetworkService and not self.Dying and not self.Root.Visible and not UIService:IsInputCaptured()
-        and Services.SaveService:CanSnapshot() then
-        self.AutosaveTime += dt
-
-        if self.AutosaveTime >= autosaveInterval then
-            self.AutosaveTime = 0
-            Services.SaveService:SaveSnapshot(LocalizeMenu('AutoSnapshot'), 'Auto')
-        end
-    end
-
     if self.DeathPending and self:Open(true) then
         self.DeathPending = false
         self:OfferLastSave()

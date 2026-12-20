@@ -684,12 +684,13 @@ namespace
                 && clock->mState.mAttributes.at("Seconds") == LuaV2::Value(0.5),
             "Routine clock and random updates should advance without forcing a save");
         runtime.step(0.25);
-        require(graph.mSimulationDirty && std::get<double>(clock->mState.mAttributes.at("Hour")) > 9.5,
+        require(graph.mRestSaveRequested && graph.mSimulationDirty
+                && std::get<double>(clock->mState.mAttributes.at("Hour")) > 9.5,
             "Explicit time passage did not request a save");
         graph.mSimulationDirty = false;
         for (int i = 0; i < 17; ++i)
             runtime.step(0.25);
-        require(graph.mSimulationDirty, "Missed the five-second simulation checkpoint");
+        require(!graph.mSimulationDirty, "Routine clock updates forced a five-second checkpoint");
         graph.mSimulationDirty = false;
         runtime.step(0.25);
         require(!graph.mSimulationDirty, "Routine updates forced a save after the checkpoint");

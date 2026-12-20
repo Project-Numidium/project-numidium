@@ -3,9 +3,12 @@
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/world.hpp"
+#include "../../../mwgui/windowmanagerimp.hpp"
+#include "../../../mwrender/maprenderer.hpp"
 #include "../../datatypes/imageresource.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/l10n/manager.hpp>
 #include <components/misc/timeconvert.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/settings/values.hpp>
@@ -320,6 +323,11 @@ namespace LuaV2
                 Log(Debug::Error) << "Restart world: " << error.what();
             }
         }
+        if (available() && mSession.takeRestSaveRequest() && Settings::saves().mAutosave)
+        {
+            const auto description = MWBase::Environment::get().getL10nManager()->getMessage("LuaV2Title", "AutoSnapshot");
+            mSave = PendingSave{ description, "Auto", {}, std::make_shared<Result>(Result::Pending) };
+        }
         if (!mSave)
             return;
         auto save = std::exchange(mSave, {});
@@ -333,6 +341,8 @@ namespace LuaV2
             const auto jpeg = MWBase::Environment::get().getWorld()->screenshot(518, 266);
             const int limit = save->mKind == "Quick" ? Settings::saves().mMaxQuicksaves.get() : 1;
             mSession.saveSnapshot(save->mDescription, save->mKind, save->mOverwrite, jpeg, limit);
+            auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
+            windows.mapRenderer().saveAtlas();
             *save->mResult = Result::Saved;
         }
         catch (const std::exception& error)

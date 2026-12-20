@@ -158,6 +158,12 @@ namespace Network
             };
             auto state = world.inventory().prototype(text("record"));
             state.mId = text("id");
+            // A character can be newer than the world it rejoins. A stack transferred
+            // since the world checkpoint must not alias a live placement.
+            if (const auto existing = world.graph()->find(state.mId);
+                gear && existing && existing->mState.mStack && existing->mState.mRecord == state.mRecord
+                && existing->mState.mParent != "inventory:" + gear->mParent)
+                state.mId = "stack:" + std::to_string(world.inventory().nextId()++);
             state.mParent = gear ? "inventory:" + gear->mParent : text("parent");
             if (state.mParent.starts_with("cell:") && !world.graph()->find(state.mParent))
                 state.mParent = resolveCell(world, state.mParent);
@@ -432,19 +438,18 @@ namespace Network
             return roots;
         }
 
-        void restoreRecords(Persistence::Store& store, WorldSession& world)
+        void readRecords(Persistence::Store& store, WorldSession& world, const Persistence::Key& origin,
+            std::map<std::string, Map>& rows, std::set<std::string>& roots)
         {
-            const auto count = store.read(schema, recordsKey);
+            const auto count = store.read(schema, origin);
             if (!count)
                 return;
             const auto pages = std::get<std::int64_t>(count->mData);
             if (pages < 0 || pages > 4096 / pageSize || !world.graph()->mRecords)
                 throw std::runtime_error("Invalid runtime record catalog");
-            auto roots = savedRecordRoots(store);
-            std::map<std::string, Map> rows;
             for (std::int64_t i = 0; i < pages; ++i)
             {
-                auto page = recordsKey;
+                auto page = origin;
                 page.mName += "." + std::to_string(i);
                 const auto entries = store.read(schema, page);
                 if (!entries)
@@ -453,13 +458,36 @@ namespace Network
                 {
                     const auto& row = std::get<Map>(entry.mData);
                     const auto key = "record:" + std::get<std::string>(row.at("id").mData);
-                    if (!rows.emplace(key, row).second)
+                    if (!rows.emplace(key, row).second && origin.mScope == Scope::World)
                         throw std::runtime_error("Duplicate runtime record");
                     if (!row.contains("generated") || !std::get<bool>(row.at("generated").mData))
                         roots.insert(key);
                 }
             }
+        }
 
+        void restoreRecords(Persistence::Store& store, WorldSession& world)
+        {
+            std::map<std::string, Map> rows;
+            std::set<std::string> roots;
+            readRecords(store, world, recordsKey, rows, roots);
+            auto& inventory = world.inventory();
+            for (const auto& key : store.keys(schema))
+            {
+                if (key.mScope != Scope::Character || key.mName != "counters")
+                    continue;
+                // A departing character can own new stacks and definitions ahead of the world clock.
+                const auto saved = store.read(schema, key).value();
+                const auto& counters = std::get<Array>(saved.mData);
+                inventory.nextId() = std::max<std::uint64_t>(
+                    inventory.nextId(), std::get<std::int64_t>(counters.at(0).mData));
+                inventory.nextRecordId() = std::max<std::uint64_t>(
+                    inventory.nextRecordId(), std::get<std::int64_t>(counters.at(1).mData));
+                readRecords(store, world, { Scope::Character, key.mSubject, "records" }, rows, roots);
+            }
+            if (rows.empty())
+                return;
+            roots.merge(savedRecordRoots(store));
             // Item definitions refer to enchantments. Magic effects and item templates are content records.
             for (const auto& [key, row] : rows)
             {
@@ -493,7 +521,6 @@ namespace Network
                             draft.mEffects.push_back(readAttributes(effect));
                     const bool generated = row.contains("generated") && std::get<bool>(row.at("generated").mData);
                     const bool editable = !row.contains("editable") || std::get<bool>(row.at("editable").mData);
-                    auto& inventory = world.inventory();
                     inventory.publishRecord(inventory.restoreRecord(
                         std::move(draft), generated, editable, static_cast<std::uint32_t>(revision)));
                 }
@@ -517,9 +544,11 @@ namespace Network
         if (!value)
             return;
         const auto& data = std::get<Map>(value->mData);
+        auto& inventorySystem = world.inventory();
         if (data.contains("nextRecord"))
-            world.inventory().nextRecordId() = std::get<std::int64_t>(data.at("nextRecord").mData);
-        world.inventory().nextId() = std::get<std::int64_t>(data.at("next").mData);
+            inventorySystem.nextRecordId() = std::max<std::uint64_t>(
+                inventorySystem.nextRecordId(), std::get<std::int64_t>(data.at("nextRecord").mData));
+        inventorySystem.nextId() = std::max<std::uint64_t>(inventorySystem.nextId(), std::get<std::int64_t>(data.at("next").mData));
         auto& graph = *world.graph();
         // Only replace placements that were part of the saved simulation. Newly added cells
         // must retain their original loose items, even if another cell was already looted.
@@ -584,6 +613,70 @@ namespace Network
         saveStacks(store, { Scope::Character, character.toString(), "items" }, items);
     }
 
+    static void writeRecords(Persistence::Store& store, const WorldSession& world,
+        const Persistence::Key& target, const std::set<std::string>* used = nullptr)
+    {
+        if (!world.graph()->mDynamicRecords.empty() || store.read(schema, target))
+        {
+            Array records;
+            for (const auto& [key, node] : world.graph()->mDynamicRecords)
+            {
+                if (used && !used->contains(key))
+                    continue;
+                const auto& state = node->mState;
+                Map row;
+                row["id"] = Value{ key.substr(7) };
+                row["source"] = Value{ state.mRecord.empty() ? std::string{} : state.mRecord.substr(7) };
+                row["collection"] = Value{ state.mRecordData->mCollection };
+                row["generated"] = Value{ state.mRecordData->mGenerated };
+                row["editable"] = Value{ state.mRecordData->mMutable };
+                Array effects;
+                for (const auto& effect : state.mRecordData->mEffects)
+                    effects.push_back(attributes(effect));
+                row["effects"] = Value{ std::move(effects) };
+                row["revision"] = Value{ std::int64_t(state.mRevision) };
+                row["fields"] = attributes(state.mAttributes);
+                records.emplace_back(std::move(row));
+            }
+            saveStacks(store, target, records);
+        }
+    }
+
+    void writePlayer(Persistence::Store store, const WorldSession& world, const ActivePlayer& player)
+    {
+        const auto actor = "actor:" + std::to_string(player.mActor.mId);
+        const auto inventory = "inventory:" + actor;
+        const auto subject = player.mCharacter.toString();
+        Array items;
+        std::set<std::string> used;
+        for (const auto& [id, node] : world.graph()->objects())
+        {
+            if (!node->mState.mStack || node->mState.mParent != inventory)
+                continue;
+            items.push_back(saveStack(*node, true));
+            used.insert(node->mState.mRecord);
+            const auto& records = world.graph()->mDynamicRecords;
+            if (auto it = records.find(node->mState.mRecord); it != records.end())
+            {
+                const auto& fields = it->second->mState.mAttributes;
+                if (const auto enchantment = fields.find("EnchantmentId"); enchantment != fields.end())
+                    used.insert("record:" + std::get<std::string>(enchantment->second));
+            }
+        }
+        const auto& services = world.graph()->find(inventory)->mPrivate;
+        for (const auto& [field, value] : services)
+            if (field.starts_with("Spell:"))
+                used.insert("record:" + field.substr(6));
+
+        saveCharacterStacks(store, player.mCharacter, items);
+        store.write(schema, { Scope::Character, subject, "services" }, serviceData(services));
+        store.write(simulation, { Scope::Character, subject, "mechanics" }, mechanics(*world.graph()->find(actor)));
+        writeRecords(store, world, { Scope::Character, subject, "records" }, &used);
+        store.write(schema, { Scope::Character, subject, "counters" },
+            Value{ Array{ Value{ std::int64_t(world.inventory().nextId()) },
+                Value{ std::int64_t(world.inventory().nextRecordId()) } } });
+    }
+
     void writeInventories(Persistence::Store store, const WorldSession& world)
     {
         std::map<std::string, Array> characters;
@@ -617,28 +710,12 @@ namespace Network
         data["merchants"] = Value{ std::move(merchants) };
         data["resolved"] = Value{ std::move(resolved) };
 
-        if (!world.graph()->mDynamicRecords.empty() || store.read(schema, recordsKey))
-        {
-            Array records;
-            for (const auto& [key, node] : world.graph()->mDynamicRecords)
-            {
-                const auto& state = node->mState;
-                Map row;
-                row["id"] = Value{ key.substr(7) };
-                row["source"] = Value{ state.mRecord.empty() ? std::string{} : state.mRecord.substr(7) };
-                row["collection"] = Value{ state.mRecordData->mCollection };
-                row["generated"] = Value{ state.mRecordData->mGenerated };
-                row["editable"] = Value{ state.mRecordData->mMutable };
-                Array effects;
-                for (const auto& effect : state.mRecordData->mEffects)
-                    effects.push_back(attributes(effect));
-                row["effects"] = Value{ std::move(effects) };
-                row["revision"] = Value{ std::int64_t(state.mRevision) };
-                row["fields"] = attributes(state.mAttributes);
-                records.emplace_back(std::move(row));
-            }
-            saveStacks(store, recordsKey, records);
-        }
+        writeRecords(store, world, recordsKey);
+        // The checkpoint now includes all generated records and ID reservations, even for offline players.
+        for (const auto& key : store.keys(schema))
+            if (key.mScope == Scope::Character && (key.mName == "counters" || key.mName == "records"
+                    || key.mName.starts_with("records.")))
+                store.erase(schema, key);
         store.write(schema, worldKey, Value{ std::move(data) });
         saveStacks(store, { Scope::World, {}, "items" }, items);
         for (const auto& [actor, player] : world.players())

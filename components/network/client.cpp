@@ -206,6 +206,8 @@ namespace Network
                     throw ConnectionClosed("Expected server welcome");
                 mConnected = true;
             }
+            else if (mConnected && mUsingPortable && isPacket(bytes, MessageType::Leave))
+                mLeaveConfirmed = true;
             else if (mConnected && mUsingPortable && bytes.size() > headerSize + uuidSize
                 && isPacket(bytes.first(headerSize), MessageType::PortableCharacter))
             {
@@ -320,6 +322,7 @@ namespace Network
         std::string mPortableContent;
         bool mUsingPortable = false;
         std::vector<std::byte> mCharacterUpdate;
+        bool mLeaveConfirmed = false;
         std::optional<CharacterId> mRequestedCharacter;
         bool mRequestPending = false;
         static constexpr auto responseTimeout = std::chrono::seconds(10);
@@ -449,6 +452,11 @@ namespace Network
     std::vector<std::byte> Client::takeCharacterUpdate()
     {
         return std::exchange(mImpl->mCharacterUpdate, {});
+    }
+
+    bool Client::leaveConfirmed() const
+    {
+        return mImpl->mLeaveConfirmed;
     }
 
     void Client::selectCharacter(CharacterId id)

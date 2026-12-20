@@ -212,7 +212,7 @@ namespace LuaV2
         const auto& identity = *mSession.assignment();
         auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
         windows.mapRenderer().openAtlas(mSession.userData() / "maps" / identity.mWorld.toString()
-            / (identity.mCharacter.toString() + ".sqlite3"));
+            / (identity.mCharacter.toString() + ".sqlite3"), !mSession.isSinglePlayer());
         client.ui().mMultiplayer = !mSession.isSinglePlayer();
         client.startWorldUi(mWorld, mSession.assignment()->mCharacter.toString(),
             [this](const ObjectState& object) { return resolve(object); }, mPresentation);

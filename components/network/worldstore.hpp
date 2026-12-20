@@ -44,13 +44,13 @@ namespace Network
     std::vector<WorldSummary> listWorlds(const std::filesystem::path& userData,
         const std::vector<std::filesystem::path>& content, std::optional<ActiveWorldDatabase> active = {});
 
-    // One writer per world. Commit each permanent change before announcing it to clients.
+    // One writer per world. Private sessions edit a working copy until an explicit save.
     class WorldStore
     {
     public:
-        WorldStore(const WorldSave& save, WorldSession& world);
+        WorldStore(const WorldSave& save, WorldSession& world, bool privateGame = false);
 
-        void publishRestore();
+        void publishPrivateSave();
         bool needsCharacterRefresh(CharacterId id) const;
         void markCharacterCurrent(CharacterId id);
         sqlite3& database() { return *mDatabase; }
@@ -58,6 +58,7 @@ namespace Network
         Persistence::Store data() & { return Persistence::Store(*mDatabase); }
 
         void saveRoster(const WorldSession& world, AccountId account);
+        void savePlayer(const WorldSession& world, const ActivePlayer& player);
         void saveChanges(const WorldSession& world, bool checkpoint = false);
         void updateDoor(DoorState door);
 
@@ -66,10 +67,13 @@ namespace Network
         WorldSession restore(const WorldSession& content, const Content::Config& config, std::int64_t& version) const;
         void migrate(const WorldSession& world, std::int64_t version);
         void insertRoster(const WorldSession& world, AccountId account);
+        void replaceRoster(const WorldSession& world, AccountId account);
         DoorState readDoor(std::uint32_t expectedId) const;
 
         Sqlite3::Db mDatabase;
         Sqlite3::Db mOriginal;
+        std::filesystem::path mPrivatePath;
+        bool mBackedUp = false;
         std::string mName;
     };
 }

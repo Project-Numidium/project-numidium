@@ -37,6 +37,7 @@ namespace Network
         InventoryTransaction = 25,
         CharacterPolicy = 26,
         PortableCharacter = 27,
+        Leave = 28,
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;

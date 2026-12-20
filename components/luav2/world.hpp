@@ -279,6 +279,7 @@ namespace LuaV2
         std::vector<Crossing> mCrossings;
         std::vector<std::string> mAnimationMarkers;
         bool mSimulationDirty = false;
+        bool mRestSaveRequested = false;
         std::uint32_t mNextCombatRequest = 0;
         std::deque<CombatRequest> mCombatRequests;
         std::vector<std::pair<ObjectPtr, CombatRequest>> mCombatInputs;

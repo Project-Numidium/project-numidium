@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace osg
@@ -41,10 +42,14 @@ namespace MWRender
         void setNote(std::string_view layer, double x, double y, std::string_view text);
 
     private:
+        std::filesystem::path mPath;
         Sqlite3::Db mDb;
+        std::map<std::pair<int, int>, std::string> mNewLocations;
+        std::map<std::tuple<std::string, double, double>, std::string> mNotes;
         std::map<std::pair<int, int>, std::string> mLocations;
         std::map<std::string, std::vector<std::byte>> mPending;
+        bool mNew = false;
         bool mWorldDirty = false;
-        std::chrono::steady_clock::time_point mNextWrite = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        std::chrono::steady_clock::time_point mNextEncode{};
     };
 }

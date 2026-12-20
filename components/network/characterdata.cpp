@@ -218,7 +218,10 @@ namespace Network
                 used.insert("record:" + key.substr(6));
 
         Map definitions;
-        const auto records = readPages(store, { Scope::World, {}, "records" });
+        const Persistence::Key extra{ Scope::Character, character.toString(), "records" };
+        const auto records = store.read(inventory, extra)
+            ? readPages(store, extra)
+            : readPages(store, { Scope::World, {}, "records" });
         for (const auto& entry : records)
         {
             const auto& row = std::get<Map>(entry.mData);
@@ -246,21 +249,21 @@ namespace Network
         return { character, name, Persistence::serialize(Value{ std::move(data) }) };
     }
 
-    void importCharacter(Persistence::Store store, WorldSession& world, const CharacterSave& save)
+    void importCharacter(Persistence::Store existing, WorldSession& world, const CharacterSave& save, sqlite3* staging)
     {
         auto payload = Persistence::deserialize(save.mData);
         auto& data = std::get<Map>(payload.mData);
         if (std::get<std::int64_t>(data.at("version").mData) != 1 || text(data, "content") != characterContent(world)
             || !validCharacterName(text(data, "name")))
             throw std::runtime_error("Incompatible portable character");
-        auto mechanics = readMap(store, simulation, save.mId, "mechanics");
+        auto mechanics = readMap(existing, simulation, save.mId, "mechanics");
         auto groups = portableGroups(group(data, "mechanics"));
         checkMechanics(groups);
         replaceCharacterFields(mechanics, groups);
 
         Definitions definitions;
         definitions.prepare(world, group(data, "records"));
-        auto services = readMap(store, inventory, save.mId, "services");
+        auto services = readMap(existing, inventory, save.mId, "services");
         std::erase_if(services,
             [](const auto& entry) { return entry.first.starts_with("Skill:") || entry.first.starts_with("Spell:"); });
         for (const auto& [key, value] : group(data, "services"))
@@ -304,6 +307,13 @@ namespace Network
             item["private"] = item["attributes"] = Value{ Map{} };
         }
 
+        auto store = staging ? Persistence::Store(*staging) : existing;
+        if (staging)
+        {
+            store.createSchema();
+            store.registerNamespace(inventory);
+            store.registerNamespace(simulation);
+        }
         auto transaction = store.transaction();
         const auto subject = save.mId.toString();
         store.write(simulation, { Scope::Character, subject, "mechanics" }, Value{ std::move(mechanics) });

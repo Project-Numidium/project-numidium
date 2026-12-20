@@ -4,6 +4,7 @@
 #include "worldstore.hpp"
 #include "charactersave.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -11,6 +12,8 @@
 
 namespace Network
 {
+    inline constexpr auto multiplayerSaveInterval = std::chrono::minutes(5);
+
     // Initialize once per process and keep alive until all listeners and connections are closed.
     // Drive callbacks and server operations from the same thread.
     class Transport
@@ -50,7 +53,10 @@ namespace Network
 
         // Private worlds are driven by the rendered frame. Only the local player's pose bypasses replication.
         LocalPose advanceLocal(double seconds, std::optional<LuaV2::Movement> input, std::uint32_t travel, bool paused);
+        bool saveIfDue(std::chrono::steady_clock::time_point now);
+        bool takeRestSaveRequest();
         void checkpoint();
+        void saveCharactersOnExit();
         WorldStore& store();
         CharacterSave characterSave(ActorId actor);
 

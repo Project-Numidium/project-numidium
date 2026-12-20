@@ -10,6 +10,7 @@
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <thread>
 #include <utility>
 
 namespace Network
@@ -101,6 +102,8 @@ namespace Network
     std::filesystem::path Session::privateDirectory(WorldId world) const
     {
         const auto directory = mUserData / "multiplayer" / "worlds" / world.toString();
+        if (mSinglePlayer && mServer && mServer->worldId() == world)
+            return directory;
         if (!std::filesystem::is_regular_file(directory / "singleplayer"))
             throw std::runtime_error("Expected a private game");
         return directory;
@@ -158,8 +161,10 @@ namespace Network
         if (!mConnected || !mSinglePlayer || !mServer || mDisconnectReason)
             throw std::logic_error("Snapshots require an active private world");
         const auto player = assignment().value();
-        saveCharacter();
-        auto& db = mServer->store().database();
+        mServer->checkpoint();
+        auto character = mServer->characterSave(player.mActor);
+        auto& store = mServer->store();
+        auto& db = store.database();
         const auto graph = mClient->world();
         const auto number = [](const auto& object, const char* field) {
             if (object && object->mState.mAttributes.contains(field))
@@ -169,7 +174,25 @@ namespace Network
         };
         savePreview(db, player.mCharacter, jpeg, number(graph->find("actor:" + std::to_string(player.mActor)), "MaxHealth"),
             number(graph->find("simulation"), "Seconds"));
-        return createSnapshot(db, privateDirectory(player.mWorld), account(), player.mCharacter, name, kind, overwrite, limit);
+        const auto directory = privateDirectory(player.mWorld);
+        if (!mWorldId)
+        {
+            std::filesystem::create_directories(directory);
+            std::ofstream file(directory / "singleplayer");
+            file << std::quoted(mCell) << '\n';
+            for (const auto& cell : mAdditionalCells)
+                file << std::quoted(cell) << '\n';
+            file.close();
+            if (!file)
+                throw std::runtime_error("Could not save single-player world configuration");
+            mWorldId = player.mWorld;
+        }
+        const auto id = createSnapshot(db, directory, account(), player.mCharacter, name, kind, overwrite, limit);
+        writeCharacter(mUserData, player.mWorld, character);
+        if (store.needsCharacterRefresh(player.mCharacter))
+            store.markCharacterCurrent(player.mCharacter);
+        store.publishPrivateSave();
+        return id;
     }
 
     std::vector<char> Session::screenshot(const PlayRequest& request)
@@ -369,29 +392,44 @@ namespace Network
     {
         if (!mServer || mSinglePlayer || !mConnected || mDisconnectReason)
             throw std::logic_error("No active hosted world");
-        mServer->checkpoint();
+        mServer->saveCharactersOnExit();
         disconnect();
     }
 
-    void Session::saveCharacter()
+    void Session::receiveCharacter()
     {
-        if (!mConnected || !assignment() || !mServer)
+        auto data = mClient->takeCharacterUpdate();
+        if (data.empty())
             return;
-        const auto current = *assignment();
-        writeCharacter(mUserData, current.mWorld, mServer->characterSave(current.mActor));
-        if (mSinglePlayer && mServer->store().needsCharacterRefresh(current.mCharacter))
-            mServer->store().markCharacterCurrent(current.mCharacter);
+        const auto current = mClient->assignment().value();
+        writeCharacter(mUserData, current.mWorld, { current.mCharacter, {}, std::move(data) },
+            mClient->portableContent());
     }
 
     void Session::close()
     {
-        try
+        if (mPortableGuest && mConnected && mClient && mClient->connected())
         {
-            saveCharacter();
-        }
-        catch (const std::exception& error)
-        {
-            Log(Debug::Error) << "Could not save local character: " << error.what();
+            try
+            {
+                // The server owns the final state. Bound the wait in case the connection was lost.
+                mClient->send(makePacket(MessageType::Leave));
+                const auto deadline = std::chrono::steady_clock::now() + 2s;
+                while (!mClient->leaveConfirmed() && std::chrono::steady_clock::now() < deadline)
+                {
+                    mTransport->poll();
+                    mClient->poll();
+                    if (!mClient->leaveConfirmed())
+                        std::this_thread::sleep_for(2ms);
+                }
+                receiveCharacter();
+                if (!mClient->leaveConfirmed())
+                    Log(Debug::Warning) << "Timed out waiting for final portable character";
+            }
+            catch (const std::exception& e)
+            {
+                Log(Debug::Error) << "Could not receive final portable character: " << e.what();
+            }
         }
         mPortableGuest = false;
         mClientRuntime.reset();
@@ -517,15 +555,7 @@ namespace Network
                 mServer->poll();
             mClient->poll();
             if (mPortableGuest && mClient->connected())
-            {
-                auto data = mClient->takeCharacterUpdate();
-                if (!data.empty())
-                {
-                    const auto current = mClient->assignment().value();
-                    writeCharacter(mUserData, current.mWorld, { current.mCharacter, {}, std::move(data) },
-                        mClient->portableContent());
-                }
-            }
+                receiveCharacter();
             if (waitingForEntry())
                 return {};
             if (mClient->choosingCharacter() && mSelection != Selection::Choosing)
@@ -554,19 +584,6 @@ namespace Network
                 mClient->world()->mClientRaycast = mClientRaycast;
                 mClientRuntime.emplace(std::move(mScripts), assignment->mWorld, assignment->mCharacter, mApplication,
                     mSinglePlayer ? SessionMode::Private : SessionMode::Multiplayer, mClient->world());
-                if (mSinglePlayer && !mWorldId)
-                {
-                    const auto directory = mUserData / "multiplayer" / "worlds" / assignment->mWorld.toString();
-                    std::ofstream file(directory / "singleplayer");
-                    file << std::quoted(mCell) << '\n';
-                    for (const auto& cell : mAdditionalCells)
-                        file << std::quoted(cell) << '\n';
-                    file.close();
-                    if (!file)
-                        throw std::runtime_error("Could not save single-player world configuration");
-                }
-                if (mPlayRequest && mPlayRequest->mSnapshot)
-                    mServer->store().publishRestore();
                 mConnected = true;
                 return Event{ Event::Type::Connected, {} };
             }

@@ -131,6 +131,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
         startup = (fixture / "private.v2.lua").read_text(encoding="utf-8")
         if scenario == "map":
             startup = startup.replace("Balmora, Guild of Mages", "Esm3ExteriorCell:-2:-9")
+            startup = startup.replace("local saveMap = false", "local saveMap = true")
         if scenario == "weapons":
             startup = startup.replace("frames == 490", "frames == 950")
             shutil.copyfile(fixture / "weapon_controls.v2.lua", entry / "controls.v2.lua")

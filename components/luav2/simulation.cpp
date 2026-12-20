@@ -194,7 +194,7 @@ namespace LuaV2
             world.mPlaceActors = [&view] { placePendingActors(view); };
             view.mStepSimulation = RegistryRef(lua, -1);
             lua_pop(lua, 1);
-            world.mSimulate = [&view, &marker, &world, checkpoint = 0.0](double seconds) mutable {
+            world.mSimulate = [&view, &marker, &world](double seconds) {
                 view.mMovedActors.clear();
                 view.mCellActors.clear();
                 if (view.mNavigationTiles)
@@ -213,17 +213,6 @@ namespace LuaV2
                 }
                 stepCombat(view, seconds);
                 stepIdleActors(view, static_cast<float>(seconds));
-                const auto& attributes = world.find("simulation")->mState.mAttributes;
-                const auto it = attributes.find("Seconds");
-                if (it != attributes.end())
-                {
-                    const auto* current = std::get_if<double>(&it->second);
-                    if (current && *current >= checkpoint + 5)
-                    {
-                        checkpoint = *current;
-                        world.mSimulationDirty = true;
-                    }
-                }
                 auto markers = std::exchange(world.mAnimationMarkers, {});
                 for (const auto& id : markers)
                     marker.emit(std::string_view(id));
@@ -396,10 +385,14 @@ namespace LuaV2
         int approveTime(lua_State* lua)
         {
             auto& world = bindings(lua).world();
-            const bool approved = !world.mEvaluating && world.mTimePassage && world.mTimePassage(checkString(lua, 1));
-            // Explicit time jumps must be saved even if they only change the fractional hour.
+            const auto source = checkString(lua, 1);
+            const bool approved = !world.mEvaluating && world.mTimePassage && world.mTimePassage(source);
             if (approved)
+            {
                 world.mSimulationDirty = true;
+                if (source == "Rest")
+                    world.mRestSaveRequested = true;
+            }
             lua_pushboolean(lua, approved);
             return 1;
         }
