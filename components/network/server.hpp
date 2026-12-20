@@ -2,7 +2,6 @@
 #define NUMIDIUM_NETWORK_SERVER_H
 
 #include "worldstore.hpp"
-#include "charactersave.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -58,7 +57,6 @@ namespace Network
         void checkpoint();
         void saveCharactersOnExit();
         WorldStore& store();
-        CharacterSave characterSave(ActorId actor);
 
     private:
         struct Impl;

@@ -1,5 +1,15 @@
 local Dialogs = {}
 
+function Dialogs.CreateWorldNameDialog(parent, accept, cancel)
+    local NameDialog = require('scripts.numidium-v2.morrowind.ui.multiplayer.dialogs')
+    local dialog = NameDialog.new(parent)
+
+    dialog:Name('NewGame', 'WorldNameHint', 'MPWorldName', 'CreateWorld', accept)
+    dialog.OnCancel = cancel
+
+    return dialog
+end
+
 function Dialogs.CreateMultiplayer(controller)
     local Menu = require('scripts.numidium-v2.morrowind.ui.multiplayer.menu')
     return Menu.new(controller)

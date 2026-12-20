@@ -73,8 +73,8 @@ function PauseMenu:OnGamepadButtonDown(event)
         self:Toggle()
     elseif event.ButtonName == 'b' and self.Root.Visible then
         self:Back()
-    elseif event.ButtonName == 'y' and self.Dialog and self.Dialog.OpenCharacterPicker then
-        self.Dialog.OpenCharacterPicker()
+    elseif event.ButtonName == 'y' and self.Dialog and self.Dialog.OpenWorldPicker then
+        self.Dialog.OpenWorldPicker()
     end
 end
 
@@ -125,8 +125,7 @@ function PauseMenu:OnDeathFinished()
 end
 
 function PauseMenu:ReloadAfterDeath(slot)
-    -- Restore both halves of the snapshot, including the character's living state.
-    local success, reason = SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id, nil, true)
+    local success, reason = SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id)
 
     if not success then
         self.Confirmation:Open(LocalizeMenu(reason or 'SaveNotFound'), nil, UIService:GetFocusedWidget())

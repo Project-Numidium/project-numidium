@@ -2,15 +2,12 @@
 #include <components/luav2/bundle.hpp>
 
 #include "actorprotocol.hpp"
-#include "charactersave.hpp"
 #include <components/debug/debuglog.hpp>
-#include <components/misc/strings/conversion.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
-#include <thread>
 #include <utility>
 
 namespace Network
@@ -51,8 +48,7 @@ namespace Network
     }
 
     void Session::host(std::uint16_t port, std::string cell, std::optional<WorldId> worldId, bool chooseCharacter,
-        std::vector<std::string> additionalCells, std::string bindAddress, std::string name, bool copyPrivate,
-        bool portableCharacters)
+        std::vector<std::string> additionalCells, std::string bindAddress, std::string name, bool copyPrivate)
     {
         if (copyPrivate && (!worldId || !validCharacterName(name)))
             throw std::invalid_argument("Choose a private world and a name for its copy");
@@ -65,23 +61,25 @@ namespace Network
         mBindAddress = std::move(bindAddress);
         mWorldName = std::move(name);
         mCopyPrivate = copyPrivate;
-        mPortableCharacters = portableCharacters;
         mWorldId = worldId;
         mAdditionalCells = std::move(additionalCells);
     }
 
-    bool Session::newGame(const std::string& overrideCell, bool bypass, bool waitForEntry)
+    bool Session::newGame(const std::string& overrideCell, bool bypass, std::optional<std::string> name)
     {
         if (mStartingCell.empty())
             return false;
-        singlePlayer(overrideCell.empty() ? mStartingCell : overrideCell, {}, {});
+        singlePlayer(overrideCell.empty() ? mStartingCell : overrideCell, {}, {}, name.value_or(""));
         mInitializeCharacter = !bypass && overrideCell.empty();
-        mEnterWorld = !waitForEntry;
+        mEnterWorld = !name;
         return true;
     }
 
-    void Session::singlePlayer(std::string cell, std::optional<WorldId> worldId, std::vector<std::string> additionalCells)
+    void Session::singlePlayer(std::string cell, std::optional<WorldId> worldId,
+        std::vector<std::string> additionalCells, std::string name)
     {
+        if (!name.empty() && (worldId || !validCharacterName(name)))
+            throw std::invalid_argument("Expected a valid name for a new world");
         if (worldId)
         {
             std::ifstream input(mUserData / "multiplayer" / "worlds" / worldId->toString() / "singleplayer");
@@ -94,6 +92,7 @@ namespace Network
         if (cell.empty())
             throw std::invalid_argument("A starting cell is required");
         start(0, std::move(cell), false, true);
+        mWorldName = std::move(name);
         mWorldId = worldId;
         mAdditionalCells = std::move(additionalCells);
         mEnterWorld = true;
@@ -119,7 +118,7 @@ namespace Network
         return listWorlds(mUserData, mContent);
     }
 
-    std::vector<CharacterSummary> Session::profiles(WorldId world, bool* canCreate)
+    std::vector<CharacterSummary> Session::profiles(WorldId world)
     {
         const auto directory = privateDirectory(world);
         Sqlite3::Db file;
@@ -127,31 +126,8 @@ namespace Network
             file = readSave(directory / "world.sqlite3");
         auto& db = file ? *file : mServer->store().database();
         auto list = readCharacters(db, account());
-        const bool full = list.size() >= maxCharacters;
-        if (canCreate)
-            *canCreate = !full;
-        auto content = characterContent(db);
-        // Pre-catalogue worlds did not store the client-visible content digest.
-        if (content.empty() && std::filesystem::is_regular_file(mUserData / "multiplayer" / "characters.sqlite3"))
-        {
-            const auto fingerprint = Content::fingerprint(mContent);
-            content = Misc::StringUtils::toHex({ reinterpret_cast<const char*>(fingerprint.data()), fingerprint.size() });
-        }
-        for (auto& profile : savedCharacters(mUserData, content))
-        {
-            auto found = std::ranges::find(list, profile.mId, &CharacterSummary::mId);
-            if (found == list.end())
-            {
-                if (!full)
-                    list.push_back(std::move(profile));
-            }
-            else if (!assignment() || assignment()->mCharacter != profile.mId)
-            {
-                found->mName = profile.mName;
-                found->mClass = profile.mClass;
-                found->mLevel = profile.mLevel;
-            }
-        }
+        if (list.size() != 1)
+            return {};
         return list;
     }
 
@@ -162,7 +138,6 @@ namespace Network
             throw std::logic_error("Snapshots require an active private world");
         const auto player = assignment().value();
         mServer->checkpoint();
-        auto character = mServer->characterSave(player.mActor);
         auto& store = mServer->store();
         auto& db = store.database();
         const auto graph = mClient->world();
@@ -188,9 +163,6 @@ namespace Network
             mWorldId = player.mWorld;
         }
         const auto id = createSnapshot(db, directory, account(), player.mCharacter, name, kind, overwrite, limit);
-        writeCharacter(mUserData, player.mWorld, character);
-        if (store.needsCharacterRefresh(player.mCharacter))
-            store.markCharacterCurrent(player.mCharacter);
         store.publishPrivateSave();
         return id;
     }
@@ -198,7 +170,7 @@ namespace Network
     std::vector<char> Session::screenshot(const PlayRequest& request)
     {
         const auto directory = privateDirectory(request.mWorld);
-        const auto character = request.mCharacter.value();
+        const auto character = request.mCharacter;
         if (request.mSnapshot)
         {
             auto source = readSave(snapshotPath(directory, *request.mSnapshot));
@@ -216,20 +188,13 @@ namespace Network
     bool Session::deleteSnapshot(const PlayRequest& request)
     {
         const auto file = snapshotPath(privateDirectory(request.mWorld), request.mSnapshot.value());
-        checkSnapshot(*readSave(file), request.mWorld, account(), request.mCharacter.value());
+        checkSnapshot(*readSave(file), request.mWorld, account(), request.mCharacter);
         return std::filesystem::remove(file);
     }
 
     void Session::play(PlayRequest request)
     {
-        if (request.mRestoreCharacter && !request.mSnapshot)
-            throw std::invalid_argument("Restoring a character requires a snapshot");
-        if (request.mCharacter.has_value() != request.mNewName.empty()
-            || (!request.mCharacter && !validCharacterName(request.mNewName)))
-            throw std::invalid_argument("Expected one character or a new character name");
-
         singlePlayer({}, request.mWorld, {});
-        mInitializeCharacter = !request.mCharacter;
         mSelection = Selection::WaitingForList;
         mPlayRequest = std::move(request);
     }
@@ -285,23 +250,7 @@ namespace Network
         const auto roster = mClient->characters();
         if (canCreate)
             *canCreate = roster.size() < maxCharacters;
-        std::vector<Character> list(roster.begin(), roster.end());
-        if (mClient->choosingCharacter())
-            for (const auto& profile : savedCharacters(mUserData, mClient->portableContent()))
-            {
-                const auto it = std::ranges::find(list, profile.mId, &Character::mId);
-                if (it == list.end())
-                {
-                    if (roster.size() < maxCharacters)
-                        list.push_back({ profile.mId, profile.mName, true });
-                }
-                else
-                {
-                    it->mName = profile.mName;
-                    it->mPortable = true;
-                }
-            }
-        return list;
+        return { roster.begin(), roster.end() };
     }
 
     Client& Session::selectingClient()
@@ -319,25 +268,7 @@ namespace Network
 
     void Session::selectCharacter(CharacterId id)
     {
-        auto& client = selectingClient();
-        const bool historical = mPlayRequest && mPlayRequest->mRestoreCharacter;
-        const auto profile = historical || client.portableContent().empty()
-            ? std::nullopt : savedCharacter(mUserData, id, client.portableContent());
-        const bool refresh = mSinglePlayer && mServer && mServer->store().needsCharacterRefresh(id);
-        if (refresh && !profile)
-            throw std::runtime_error("Latest character save unavailable for this world");
-        const auto roster = client.characters();
-        const bool resume = !refresh && profile && mServer && profile->mSource == mServer->worldId()
-            && std::ranges::find(roster, id, &Character::mId) != roster.end();
-        if (profile && !resume)
-        {
-            if (profile->mData.size() > maxCharacterBytes)
-                throw std::runtime_error("Character exceeds transfer size");
-            client.useCharacter(id, profile->mData);
-            mPortableGuest = !mServer;
-        }
-        else
-            client.selectCharacter(id);
+        selectingClient().selectCharacter(id);
         mSelection = Selection::WaitingForAssignment;
     }
 
@@ -396,42 +327,8 @@ namespace Network
         disconnect();
     }
 
-    void Session::receiveCharacter()
-    {
-        auto data = mClient->takeCharacterUpdate();
-        if (data.empty())
-            return;
-        const auto current = mClient->assignment().value();
-        writeCharacter(mUserData, current.mWorld, { current.mCharacter, {}, std::move(data) },
-            mClient->portableContent());
-    }
-
     void Session::close()
     {
-        if (mPortableGuest && mConnected && mClient && mClient->connected())
-        {
-            try
-            {
-                // The server owns the final state. Bound the wait in case the connection was lost.
-                mClient->send(makePacket(MessageType::Leave));
-                const auto deadline = std::chrono::steady_clock::now() + 2s;
-                while (!mClient->leaveConfirmed() && std::chrono::steady_clock::now() < deadline)
-                {
-                    mTransport->poll();
-                    mClient->poll();
-                    if (!mClient->leaveConfirmed())
-                        std::this_thread::sleep_for(2ms);
-                }
-                receiveCharacter();
-                if (!mClient->leaveConfirmed())
-                    Log(Debug::Warning) << "Timed out waiting for final portable character";
-            }
-            catch (const std::exception& e)
-            {
-                Log(Debug::Error) << "Could not receive final portable character: " << e.what();
-            }
-        }
-        mPortableGuest = false;
         mClientRuntime.reset();
         mScripts.reset();
         mClient.reset();
@@ -451,7 +348,6 @@ namespace Network
         mAddress.clear();
         mWorldName.clear();
         mCopyPrivate = false;
-        mPortableCharacters = false;
         mInitializeCharacter = false;
         mBindAddress = "127.0.0.1";
         // Destroying a running async future would block the game thread.
@@ -490,14 +386,12 @@ namespace Network
         {
             WorldSave save{ mUserData, { mContent, mCell, mPort, mWorldId, {}, {}, mAdditionalCells } };
             save.mInitializeCharacter = mInitializeCharacter;
-            if (mPlayRequest && mPlayRequest->mSnapshot)
-            {
-                save.mRestore = mPlayRequest;
+            if (mSinglePlayer || mCopyPrivate)
                 save.mOwner = content.mAccount;
-            }
+            if (mPlayRequest && mPlayRequest->mSnapshot)
+                save.mRestore = mPlayRequest;
             save.mConfig.mWorldName = mWorldName;
             save.mConfig.mCopyPrivate = mCopyPrivate;
-            save.mConfig.mPortableCharacters = mPortableCharacters;
             mServer.emplace(*mTransport, mPort, std::move(content.mWorld), std::move(save), mSinglePlayer, mBindAddress);
         }
         mLoadStatus->store({ Content::LoadStage::Player });
@@ -554,8 +448,6 @@ namespace Network
             else if (mServer)
                 mServer->poll();
             mClient->poll();
-            if (mPortableGuest && mClient->connected())
-                receiveCharacter();
             if (waitingForEntry())
                 return {};
             if (mClient->choosingCharacter() && mSelection != Selection::Choosing)
@@ -565,10 +457,7 @@ namespace Network
                 {
                     if (rejected)
                         throw std::runtime_error("Character selection rejected");
-                    if (mPlayRequest->mCharacter)
-                        selectCharacter(*mPlayRequest->mCharacter);
-                    else
-                        createCharacter(mPlayRequest->mNewName);
+                    selectCharacter(mPlayRequest->mCharacter);
                     return {};
                 }
                 mSelection = Selection::Choosing;

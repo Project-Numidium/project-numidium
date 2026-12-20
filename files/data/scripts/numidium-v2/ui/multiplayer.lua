@@ -57,12 +57,12 @@ function Multiplayer:Start(method, ...)
     end
 end
 
-function Multiplayer:Host(address, port, world, name, portableCharacters)
+function Multiplayer:Host(address, port, world, name)
     local cell = if world then world.StartingCell else self.StartingCell
     local copy = world ~= nil and world.IsPrivate
     local title = if world and not copy then world.Name else name
 
-    self:Start(Network.Host, port, cell, world and world.Id, true, address, title, copy, portableCharacters)
+    self:Start(Network.Host, port, cell, world and world.Id, true, address, title, copy)
 end
 
 function Multiplayer:Join(address, port, invite)
@@ -86,7 +86,7 @@ function Multiplayer:OnRoster()
 
     if previous then
         for _, character in Network:GetCharacters() do
-            if character.Id == previous and not character.IsPortable then
+            if character.Id == previous then
                 self:Play(previous)
                 return
             end

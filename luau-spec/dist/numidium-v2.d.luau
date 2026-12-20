@@ -1551,8 +1551,6 @@ export type NetworkCharacter = {
     Name: string,
     --- True for the character used when joining automatically.
     IsDefault: boolean,
-    --- Selecting this character uses a compatible local save.
-    IsPortable: boolean,
 }
 
 -- src/classes/NetworkSession.d.luau
@@ -2342,9 +2340,9 @@ export type NetworkService = {
     --- Register the game's default starting area for new games, including --skip-menu.
     SetStartingCell: (self: NetworkService, cell: string) -> (),
     --- Load a new private world. Wait for WorldPrepared before playing an intro or calling EnterWorld.
-    PrepareNewGame: (self: NetworkService) -> (),
+    PrepareNewGame: (self: NetworkService, name: string) -> (),
     --- Open a world locally with no listener. Resuming uses the saved position. Extra cells are optional preloads.
-    StartSinglePlayer: (self: NetworkService, cell: string | {string}, worldId: string?) -> (),
+    StartSinglePlayer: (self: NetworkService, cell: string | {string}, worldId: string?, name: string?) -> (),
     --- Locally created worlds, most recently saved first.
     GetSinglePlayerWorlds: (self: NetworkService) -> {string},
     --- Start a local server with the game's ordered content and connect this client to it.
@@ -2352,7 +2350,8 @@ export type NetworkService = {
     --- Omit worldId to create a new world. Pass a saved UUID to resume it with matching content and cell.
     --- Pass true for chooseCharacter to wait for CharactersReady instead of resuming the default or creating Player.
     --- Defaults to localhost. Supply a LAN IP or 0.0.0.0 to accept players with an invite.
-    Host: (self: NetworkService, port: number, cell: string | {string}, worldId: string?, chooseCharacter: boolean?, bindAddress: string?, name: string?, copyPrivate: boolean?, portableCharacters: boolean?) -> (),
+    --- Private worlds require copyPrivate and a new name. The hosted copy has its own character roster.
+    Host: (self: NetworkService, port: number, cell: string | {string}, worldId: string?, chooseCharacter: boolean?, bindAddress: string?, name: string?, copyPrivate: boolean?) -> (),
     --- Local private and hosted worlds. LastPlayed is a Unix timestamp. An empty Status means available.
     GetWorlds: (self: NetworkService) -> {NetworkWorld},
     GetListenAddresses: (self: NetworkService) -> {string},
@@ -2361,7 +2360,7 @@ export type NetworkService = {
     GetWorldName: (self: NetworkService) -> string,
     GetSessionInfo: (self: NetworkService) -> NetworkSession?,
     GetFailureCode: (self: NetworkService) -> string,
-    --- Saves synchronously before scheduling shutdown. A save error leaves the host active.
+    --- Saves characters before shutdown. World checkpoints stay on the five-minute schedule. A save error leaves the host active.
     SaveAndEnd: (self: NetworkService) -> (),
     CopyInviteCode: (self: NetworkService) -> boolean,
     --- The private invite for this hosting session. Nil for local games and guests. Never log this value.
@@ -2525,13 +2524,11 @@ export type RunService = {
 -- src/classes/services/SaveService.d.luau
 export type SaveService = {
     GetWorlds: (self: SaveService) -> { SavedWorld },
-    GetWorldCharacters: (self: SaveService, world: string) -> ({ WorldCharacter }, boolean),
+    GetWorldCharacters: (self: SaveService, world: string) -> { WorldCharacter },
     GetSnapshots: (self: SaveService, world: string, character: string) -> { WorldSnapshot },
     GetWorldScreenshot: (self: SaveService, world: string, character: string, snapshot: string?) -> ImageResource?,
-    --- A snapshot restores world state and the character's location. By default the latest character save is used.
-    --- @param restoreCharacter Set true only to replace the selected character's progress with the snapshot version.
-    PlayWorld: (self: SaveService, world: string, character: string?, snapshot: string?, newName: string?,
-        restoreCharacter: boolean?) -> (boolean, string?),
+    --- Restore the world and its only character together. Omit snapshot to resume the latest save.
+    PlayWorld: (self: SaveService, world: string, character: string, snapshot: string?) -> (boolean, string?),
     CanSnapshot: (self: SaveService) -> boolean,
     SaveSnapshot: (self: SaveService, name: string, kind: "Manual" | "Quick" | "Auto", overwrite: string?) -> (SaveRequest | false, string?),
     DeleteSnapshot: (self: SaveService, world: string, character: string, snapshot: string) -> (boolean, string?),
@@ -2643,7 +2640,6 @@ export type SimulationService = {
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
-    SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),

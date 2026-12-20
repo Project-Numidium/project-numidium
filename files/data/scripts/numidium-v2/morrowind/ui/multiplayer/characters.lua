@@ -16,17 +16,11 @@ function Characters.new(menu)
 
     Controls.CreateLabel(body, NetworkService:GetWorldName())
 
-    self.Portable = {}
     local roster, canCreate = NetworkService:GetCharacters()
     local column, scroll = Controls.CreateList(body, math.max(1, #roster))
 
     for index, character in roster do
         local suffix = if character.IsDefault then Localize('MPLast') else nil
-        if character.IsPortable then
-            suffix = Localize('MPLocalCharacter')
-            self.Portable[character.Id] = true
-        end
-
         local item = Controls.CreateItem(column, scroll, 'Character' .. index, character.Name, suffix)
         self.Rows[character.Id] = item
 
@@ -76,10 +70,7 @@ end
 function Characters:PlaySelected()
     local id = self.Selected
 
-    if self.Portable[id] and not NetworkService:IsHosting() then
-        self.Menu.Dialogs:Confirm('MPLocalCharacter', Localize('MPSharedHint'), 'MPPlay',
-            function() self.Menu.Controller:Play(id) end)
-    elseif id then
+    if id then
         self.Menu.Controller:Play(id)
     end
 end

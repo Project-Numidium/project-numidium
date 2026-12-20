@@ -65,27 +65,14 @@ namespace Network
         return std::ranges::any_of(mPlayers, [&](const auto& entry) { return entry.second.mAccount == account; });
     }
 
-    bool PlayerRoster::canAdmit(AccountId account, CharacterId id) const
-    {
-        if (hasPlayer(account))
-            return false;
-        for (const auto& [owner, roster] : mIdentity.mCharacters)
-            if (std::ranges::find(roster, id, &Character::mId) != roster.end())
-                return owner == account;
-        return characters(account).size() < maxCharacters;
-    }
-
-    const ActivePlayer* PlayerRoster::createCharacter(AccountId account, std::string_view name,
-        std::optional<CharacterId> portable)
+    const ActivePlayer* PlayerRoster::createCharacter(AccountId account, std::string_view name)
     {
         const auto& existing = characters(account);
         if (hasPlayer(account) || existing.size() >= maxCharacters || !validCharacterName(name)
             || std::ranges::find(existing, name, &Character::mName) != existing.end())
             return nullptr;
 
-        const auto id = portable.value_or(CharacterId::generate());
-        if (portable && (!canAdmit(account, id) || mIdentity.mPositions.contains(id)))
-            return nullptr;
+        const auto id = CharacterId::generate();
         auto& roster = mIdentity.mCharacters[account];
         roster.insert(roster.begin(), Character{ id, std::string(name) });
         return spawn(account, id);

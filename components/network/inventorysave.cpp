@@ -109,7 +109,7 @@ namespace Network
                 float(std::get<double>(data.at(2).mData)) };
         }
 
-        Value saveStack(const LuaV2::Node& node, bool portable)
+        Value saveStack(const LuaV2::Node& node, bool characterItem)
         {
             const auto& state = node.mState;
             const auto& stack = *state.mStack;
@@ -117,7 +117,7 @@ namespace Network
             data["id"] = Value{ state.mId };
             data["record"] = Value{ state.mRecord };
             data["revision"] = Value{ std::int64_t(state.mRevision) };
-            if (!portable)
+            if (!characterItem)
             {
                 data["parent"] = Value{ state.mParent };
                 data["position"] = point(state.mPosition);
@@ -700,8 +700,8 @@ namespace Network
             if (!state.mStack)
                 return;
             auto it = characters.find(state.mParent);
-            const bool portable = it != characters.end();
-            (portable ? it->second : items).push_back(saveStack(*node, portable));
+            const bool characterItem = it != characters.end();
+            (characterItem ? it->second : items).push_back(saveStack(*node, characterItem));
         });
         Map data;
         data["nextRecord"] = Value{ std::int64_t(world.inventory().nextRecordId()) };

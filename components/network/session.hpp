@@ -40,8 +40,7 @@ namespace Network
         ~Session();
         void host(std::uint16_t port, std::string cell, std::optional<WorldId> worldId = {},
             bool chooseCharacter = false, std::vector<std::string> additionalCells = {},
-            std::string bindAddress = "127.0.0.1", std::string name = {}, bool copyPrivate = false,
-            bool portableCharacters = false);
+            std::string bindAddress = "127.0.0.1", std::string name = {}, bool copyPrivate = false);
         std::vector<WorldSummary> worlds();
         const auto& content() const { return mContent; }
         const std::string& address() const { return isHosting() ? mBindAddress : mAddress; }
@@ -51,10 +50,11 @@ namespace Network
         const std::string& failureCode() const { return mFailureCode; }
         void setNormaliseRaceSpeed(bool normalise) { mNormaliseRaceSpeed = normalise; }
         void setStartingCell(std::string cell) { mStartingCell = std::move(cell); }
-        bool newGame(const std::string& overrideCell, bool bypass = false, bool waitForEntry = false);
-        void singlePlayer(std::string cell, std::optional<WorldId> worldId, std::vector<std::string> additionalCells);
+        bool newGame(const std::string& overrideCell, bool bypass = false, std::optional<std::string> name = {});
+        void singlePlayer(std::string cell, std::optional<WorldId> worldId, std::vector<std::string> additionalCells,
+            std::string name = {});
         std::vector<WorldId> singlePlayerWorlds() const;
-        std::vector<CharacterSummary> profiles(WorldId world, bool* canCreate = nullptr);
+        std::vector<CharacterSummary> profiles(WorldId world);
         std::filesystem::path privateDirectory(WorldId world) const;
         void play(PlayRequest request);
         SnapshotId saveSnapshot(std::string_view name, std::string_view kind, std::optional<SnapshotId> overwrite,
@@ -108,7 +108,6 @@ namespace Network
         void start(std::uint16_t port, std::string cell, bool chooseCharacter, bool singlePlayer = false);
         Client& selectingClient();
         void prepareConnection();
-        void receiveCharacter();
         void close();
 
         std::vector<std::filesystem::path> mContent;
@@ -122,8 +121,6 @@ namespace Network
         std::string mWorldName;
         bool mInitializeCharacter = false;
         bool mCopyPrivate = false;
-        bool mPortableCharacters = false;
-        bool mPortableGuest = false;
         bool mNormaliseRaceSpeed = false;
         std::vector<std::string> mAdditionalCells;
         std::string mStartingCell;

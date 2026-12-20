@@ -2,7 +2,6 @@ local UI = Numidium.UI
 local MorrowindUI = UI.Morrowind
 local Services = Numidium.Services
 local SaveService = Services.SaveService
-local MenuService = Services.MenuService
 local LocalizeEngine = Services.L10NService.GetContext('NumidiumEngine')
 local LocalizeInterface = Services.L10NService.GetContext('Interface')
 local LocalizeMenu = Services.L10NService.GetContext('LuaV2Title')
@@ -12,10 +11,9 @@ local SaveList = require('scripts.numidium-v2.morrowind.ui.save_games.list')
 local SavePreview = require('scripts.numidium-v2.morrowind.ui.save_games.preview')
 local Confirmation = require('scripts.numidium-v2.morrowind.ui.components.confirmation')
 local DialogControls = require('scripts.numidium-v2.morrowind.ui.save_games.controls')
-
-local NameDialog = require('scripts.numidium-v2.morrowind.ui.multiplayer.dialogs')
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Network = Services.NetworkService
+
 local LoadDialog = {}
 LoadDialog.__index = LoadDialog
 
@@ -33,12 +31,8 @@ function LoadDialog.new()
 
     self.Content = self.Root:FindFirstDescendantByName('InnerContent')
 
-    local header, body, footer = DialogControls.CreateLayout(self.Content, 54)
+    local header, body, footer = DialogControls.CreateLayout(self.Content)
     self.Header = header
-    self.Names = NameDialog.new(self.Root)
-
-    self.NewCharacter = DialogControls.CreateButton(footer, 'NewCharacter', LocalizeMenu('MPNewCharacter'))
-    self.NewCharacter.Activated:Connect(function() self:NewProfile() end)
 
     local preview = SavePreview.new()
     preview.Root.GridColumn = 2
@@ -55,8 +49,6 @@ function LoadDialog.new()
     self.Cancel = DialogControls.CreateButton(footer, 'CancelLoad', LocalizeInterface('Cancel'), 74)
     self.Modal = Confirmation.new(self.Window.Root, self.Content, self.Window.CancelDrag)
 
-    self:CreateRestorePrompt()
-
     self.IsClosed = false
 
     self.List = SaveList.new()
@@ -69,8 +61,7 @@ function LoadDialog.new()
         self.LoadButton.SetEnabled(slot ~= nil)
         self.DeleteButton.SetEnabled(slot ~= nil and slot.Kind ~= 'Current')
 
-        local character = self.Characters[self.CharacterIndex]
-        preview:ShowSlot(slot, character and character.PlayerName)
+        preview:ShowSlot(slot, self.Character and self.Character.PlayerName)
     end)
     self.Cancel.Activated:Connect(function() self:Close() end)
     self.LoadButton.Activated:Connect(function() self:LoadSelected() end)
@@ -82,21 +73,21 @@ function LoadDialog.new()
         Open = function() self:Open() end,
         Close = function(restoreFocus) return self:Close(restoreFocus) end,
         Back = function() self:Back() end,
-        OpenCharacterPicker = function() self:OpenCharacterPicker() end,
+        OpenWorldPicker = function() self:OpenWorldPicker() end,
     })
 end
 
 function LoadDialog:Back()
-    if self:CloseRestorePrompt() or self.Names:Back() or self.Modal:Close() or self.Dropdown.Close(true) then
+    if self.Modal:Close() or self.Dropdown.Close(true) then
         return
     end
 
     self:Close()
 end
 
-function LoadDialog:OpenCharacterPicker()
-    if not self.RestoreSlot and not self.Names.Modal and not self.Modal:IsOpen() then
-        self.Picker.Open()
+function LoadDialog:OpenWorldPicker()
+    if not self.Modal:IsOpen() then
+        self.WorldPicker.Open()
     end
 end
 
@@ -106,8 +97,6 @@ function LoadDialog:Close(restoreFocus)
     end
 
     self.IsClosed = true
-    self:CloseRestorePrompt()
-    self.Names:Close()
     if self.InputCapture then
         self.InputCapture:Release()
         self.InputCapture = nil
@@ -124,72 +113,23 @@ function LoadDialog:DeleteSelected()
         return
     end
 
-    local character = self.Characters[self.CharacterIndex].Id
-
     self.Modal:Open(LocalizeEngine('DeleteGameConfirmation'), function()
-        self:DeleteSlot(slot, character, index)
+        self:DeleteSlot(slot, index)
     end, self.List.GetSelectedWidget())
 end
 
-function LoadDialog:DeleteSlot(slot, character, index)
+function LoadDialog:DeleteSlot(slot, index)
     local success, reason = SaveService:DeleteSnapshot(slot.WorldId, slot.CharacterId, slot.Id)
 
-    self:RefreshCharacters(character, index)
+    self:RefreshSlots(index)
 
     if not success then
         self.Modal:Open(LocalizeMenu(reason), nil, self.Cancel.Root)
     end
 end
 
-function LoadDialog:CreateRestorePrompt()
-    self.RestorePrompt = MorrowindUI.MessageModal.new(self.Root, {
-        Width = 444, Height = 176, Background = self.Content,
-    })
-
-    local body = Layout.Column(self.RestorePrompt.Content, 6, UI.Insets.new(12, 6, 12, 8))
-    local message = MorrowindUI.Label.new(body, LocalizeMenu('RestoreWorld'), LayoutVector.new(1, 0, 0, 52))
-
-    message.TextWrapped = true
-    message.TextAlignH = Numidium.Enum.Alignment.Center
-    message.TextAlignV = Numidium.Enum.Alignment.Center
-
-    self.UseLatest = DialogControls.CreateButton(body, 'LoadLatestCharacter', LocalizeMenu('LoadLatestCharacter'), 0)
-    self.UseLatest.Activated:Connect(function() self:ChooseCharacterVersion(false) end)
-
-    local historical = DialogControls.CreateButton(body, 'LoadSavedCharacter', LocalizeMenu('LoadSavedCharacter'), 0)
-    historical.Activated:Connect(function() self:ChooseCharacterVersion(true) end)
-
-    local cancel = DialogControls.CreateButton(body, 'CancelRestore', LocalizeInterface('Cancel'), 0)
-    cancel.Activated:Connect(function() self:CloseRestorePrompt() end)
-end
-
-function LoadDialog:CloseRestorePrompt()
-    if not self.RestoreSlot then
-        return false
-    end
-
-    self.RestoreSlot = nil
-    return self.RestorePrompt.Close()
-end
-
-function LoadDialog:ChooseCharacterVersion(restoreCharacter)
-    local slot = self.RestoreSlot
-
-    if not self:CloseRestorePrompt() then
-        return
-    end
-
-    if restoreCharacter then
-        self.Modal:Open(LocalizeMenu('ConfirmCharacterRollback'), function()
-            self:RequestLoad(slot, true)
-        end, self.List.GetSelectedWidget())
-    else
-        self:RequestLoad(slot, false)
-    end
-end
-
-function LoadDialog:RequestLoad(slot, restoreCharacter)
-    local success, reason = SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id, slot.NewName, restoreCharacter)
+function LoadDialog:RequestLoad(slot)
+    local success, reason = SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id)
 
     if success then
         self:Close(false)
@@ -205,22 +145,11 @@ function LoadDialog:LoadSelected()
         return
     end
 
-    if slot.Id then
-        self.Window.CancelDrag()
-        self.RestoreSlot = slot
-        self.RestorePrompt.Open(self.UseLatest.Root, self.List.GetSelectedWidget())
-    elseif MenuService.IsGameRunning() then
-        self.Modal:Open(LocalizeEngine('LoadGameConfirmation'), function() self:RequestLoad(slot) end, self.List.GetSelectedWidget())
-    else
-        self:RequestLoad(slot)
-    end
+    self:RequestLoad(slot)
 end
 
-function LoadDialog:SelectCharacter(index, initialSlot)
-    self.CharacterIndex = index
-
-    local character = self.Characters[index]
-
+function LoadDialog:RefreshSlots(initialSlot)
+    local character = self.Character
     local slots = {}
 
     if character then
@@ -233,17 +162,17 @@ function LoadDialog:SelectCharacter(index, initialSlot)
     self.List.SetSlots(slots, math.min(initialSlot or 1, #slots))
 
     if #slots == 0 then
-        local button = if self.World then self.NewCharacter else self.Cancel
-        button.Root:Focus()
+        self.Cancel.Root:Focus()
     end
 end
 
-function LoadDialog:RefreshCharacters(previous, initialSlot)
-    if self.PickerHost then
-        self.PickerRow:Destroy()
-        self.PickerHost:Destroy()
-    end
+function LoadDialog:SelectWorld(world)
+    self.Character = if world then SaveService:GetWorldCharacters(world.Id)[1] else nil
+    self.World = world
+    self:RefreshSlots()
+end
 
+function LoadDialog:BuildWorldPicker()
     self.PickerRow = Layout.Column(self.Header, 6)
     self.PickerHost = UI.Frame.new()
     self.PickerHost.Size = LayoutVector.new(1, 0, 1, 0)
@@ -257,63 +186,8 @@ function LoadDialog:RefreshCharacters(previous, initialSlot)
             = not open, not open and hasSlot, not open and hasSlot and slot.Kind ~= 'Current', not open
     end)
 
-    self:BuildWorldPicker()
-    self.Characters = {}
-
-    local canCreate = false
-
-    if self.World then
-        self.Characters, canCreate = SaveService:GetWorldCharacters(self.World.Id)
-    end
-
-    self.NewCharacter.SetEnabled(canCreate)
-
     local choices = {}
-    local selected = math.min(self.CharacterIndex or 1, #self.Characters)
-
-    for index, character in self.Characters do
-        local name = character.PlayerName
-
-        if character.Level then
-            local class = if character.ClassName and character.ClassName ~= '' then ' ' .. character.ClassName else ''
-
-            name = string.format('%s (%s %s%s)', name, LocalizeEngine('Level'), tostring(character.Level), class)
-        end
-
-        choices[index] = {Name = 'Character' .. index, Value = index, Label = name}
-
-        if character.Id == previous then
-            selected = index
-        end
-    end
-
-    self.Picker = self.Dropdown.Add({
-        Name = 'CharacterPicker', Parent = self.PickerRow, Choices = choices, Size = LayoutVector.new(1, 0, 0, 24),
-        Select = function(index)
-            self.Picker.SetValue(index)
-            self:SelectCharacter(index)
-        end,
-    })
-
-    self.Picker.SetValue(selected, LocalizeEngine('SelectCharacter'))
-    self:SelectCharacter(selected, initialSlot)
-end
-
-function LoadDialog:NewProfile()
-    self.Names:Name('MPNewCharacter', 'NewProfileHint', 'MPName', 'MPCreatePlay', function(name)
-        local slot = {WorldId = self.World.Id, NewName = name}
-
-        if MenuService.IsGameRunning() then
-            self.Modal:Open(LocalizeEngine('LoadGameConfirmation'), function() self:RequestLoad(slot) end, self.NewCharacter.Root)
-        else
-            self:RequestLoad(slot)
-        end
-    end)
-end
-
-function LoadDialog:BuildWorldPicker()
-    local choices = {}
-    local selected = self.World or self.Worlds[1]
+    local selected = self.Worlds[1]
 
     for index, world in self.Worlds do
         local label = world.Name
@@ -324,22 +198,21 @@ function LoadDialog:BuildWorldPicker()
 
         table.insert(choices, {Name = 'World' .. index, Value = index, Label = label})
 
-        if not self.World and world.Id == Network:GetWorldId() then
+        if world.Id == Network:GetWorldId() then
             selected = world
         end
     end
 
-    self.World = selected
     self.WorldPicker = self.Dropdown.Add({
         Name = 'WorldPicker', Parent = self.PickerRow, Choices = choices, Size = LayoutVector.new(1, 0, 0, 24),
         Select = function(index)
-            self.World = self.Worlds[index]
-            self.CharacterIndex = 1
-            self:RefreshCharacters()
+            self.WorldPicker.SetValue(index)
+            self:SelectWorld(self.Worlds[index])
         end,
     })
 
     self.WorldPicker.SetValue(if selected then table.find(self.Worlds, selected) else nil, LocalizeMenu('World'))
+    self:SelectWorld(selected)
 end
 
 function LoadDialog:Open()
@@ -350,7 +223,7 @@ function LoadDialog:Open()
     self.Worlds = SaveService:GetWorlds()
 
     self.Window.FitViewport()
-    self:RefreshCharacters()
+    self:BuildWorldPicker()
     self.InputCapture = Services.UIService:CaptureInput(self.Root)
 end
 

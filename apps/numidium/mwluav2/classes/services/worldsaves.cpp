@@ -55,9 +55,7 @@ namespace LuaV2
 
         Network::PlayRequest request(lua_State* lua)
         {
-            Network::PlayRequest result{ uuid<Network::WorldId>(lua, 2), {}, {}, {} };
-            if (!lua_isnoneornil(lua, 3))
-                result.mCharacter = uuid<Network::CharacterId>(lua, 3);
+            Network::PlayRequest result{ uuid<Network::WorldId>(lua, 2), uuid<Network::CharacterId>(lua, 3), {} };
             if (!lua_isnoneornil(lua, 4))
                 result.mSnapshot = uuid<Network::SnapshotId>(lua, 4);
             return result;
@@ -165,8 +163,7 @@ namespace LuaV2
         auto& session = self(lua).mSession;
         lua_newtable(lua);
         int index = 0;
-        bool canCreate = false;
-        for (const auto& character : session.profiles(id, &canCreate))
+        for (const auto& character : session.profiles(id))
         {
             lua_newtable(lua);
             text(lua, "Id", character.mId.toString());
@@ -175,8 +172,7 @@ namespace LuaV2
             lua_setfield(lua, -2, "Current");
             lua_rawseti(lua, -2, ++index);
         }
-        lua_pushboolean(lua, canCreate);
-        return 2;
+        return 1;
     }
 
     int WorldSaves::slots(lua_State* lua)
@@ -224,17 +220,16 @@ namespace LuaV2
             || (session.isConnected() && !session.isSinglePlayer()))
             return failed(lua, "SaveBusy");
         auto game = request(lua);
-        if (!lua_isnoneornil(lua, 5))
-            game.mNewName = checkString(lua, 5);
-        game.mRestoreCharacter = !lua_isnoneornil(lua, 6) && checkBoolean(lua, 6);
-        if (game.mRestoreCharacter && !game.mSnapshot)
-            return failed(lua, "SaveNotFound");
         try
         {
+            // Validate the destination before leaving the running game.
+            const auto profiles = session.profiles(game.mWorld);
+            if (profiles.size() != 1 || profiles.front().mId != game.mCharacter)
+                return failed(lua, "SaveNotFound");
             if (game.mSnapshot)
                 Network::checkSnapshot(
                     *Network::readSave(Network::snapshotPath(session.privateDirectory(game.mWorld), *game.mSnapshot)),
-                    game.mWorld, session.account(), game.mCharacter.value());
+                    game.mWorld, session.account(), game.mCharacter);
             if (session.isConnected())
             {
                 saves.mLoad = std::move(game);

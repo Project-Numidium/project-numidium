@@ -51,8 +51,6 @@ namespace Network
         WorldStore(const WorldSave& save, WorldSession& world, bool privateGame = false);
 
         void publishPrivateSave();
-        bool needsCharacterRefresh(CharacterId id) const;
-        void markCharacterCurrent(CharacterId id);
         sqlite3& database() { return *mDatabase; }
         const std::string& name() const { return mName; }
         Persistence::Store data() & { return Persistence::Store(*mDatabase); }

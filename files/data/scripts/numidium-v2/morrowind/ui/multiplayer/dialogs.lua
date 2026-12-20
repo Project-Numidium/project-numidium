@@ -80,12 +80,18 @@ function Dialogs:Confirm(title, message, action, confirm, cancel, back)
 end
 
 function Dialogs:Name(title, hint, label, action, accept, initial)
-    local body = self:Create(title, 174)
-    Controls.CreateLabel(body, Localize(hint))
-
+    local body = self:Create(title, 204)
     local row = Controls.CreateRow(body)
+
     Controls.CreateLabel(row, Localize(label), 102)
     self.NameField = Controls.CreateField(row, 'NameEntry', initial or '')
+
+    local description = Controls.CreateLabel(body, Localize(hint))
+    description.Name = hint
+    description.TextWrapped = true
+    description.TextAlignH = Numidium.Enum.Alignment.Center
+    description.FlexGrow = 1
+
     self.Error = Controls.CreateLabel(body, '')
 
     local actions = self:Actions(body)

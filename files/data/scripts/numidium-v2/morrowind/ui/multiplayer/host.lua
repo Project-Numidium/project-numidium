@@ -28,11 +28,6 @@ function Host.new(parent, menu)
     self.Content = Controls.CreateLabel(details, '')
     self.LastPlayed = Controls.CreateLabel(details, '')
     self.View = Controls.CreateButton(details, 'MPFiles', function() menu:ShowFiles(self.View.Root) end)
-    self.PortableCharacters = false
-    self.Portable = Controls.CreateButton(details, 'MPPortableOff', function()
-        self.PortableCharacters = not self.PortableCharacters
-        self.Portable.Label.Text = Localize(if self.PortableCharacters then 'MPPortableOn' else 'MPPortableOff')
-    end)
 
     Controls.OnSubmit(self.Name, function() self:Submit() end)
 
@@ -167,9 +162,9 @@ function Host:Submit()
         local copyName = world.Name .. Localize('MPCopySuffix')
 
         self.Menu.Dialogs:Name('MPHostCopy', 'MPCopyHint', 'MPWorldName', 'MPCreateHost',
-            function(name) self.Menu.Controller:Host(address, port, world, name, self.PortableCharacters) end, if #copyName <= 64 then copyName else '')
+            function(name) self.Menu.Controller:Host(address, port, world, name) end, if #copyName <= 64 then copyName else '')
     else
-        self.Menu.Controller:Host(address, port, world, self.Name.Text, self.PortableCharacters)
+        self.Menu.Controller:Host(address, port, world, self.Name.Text)
     end
 end
 

@@ -6,16 +6,6 @@
 
 namespace Network
 {
-    inline auto characterPacket(CharacterId id, std::span<const std::byte> data)
-    {
-        const auto header = makePacket(MessageType::PortableCharacter);
-        std::vector<std::uint8_t> packet(header.begin(), header.end());
-        packet.insert(packet.end(), id.bytes().begin(), id.bytes().end());
-        const auto* start = reinterpret_cast<const std::uint8_t*>(data.data());
-        packet.insert(packet.end(), start, start + data.size());
-        return packet;
-    }
-
     inline auto makeSelectCharacter(CharacterId id)
     {
         auto packet = makePacket<headerSize + uuidSize>(MessageType::SelectCharacter);

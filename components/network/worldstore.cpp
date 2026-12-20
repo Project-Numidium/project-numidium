@@ -1,6 +1,5 @@
 #include "worldstore.hpp"
 #include "inventorysave.hpp"
-#include "charactersave.hpp"
 
 #include <components/esmloader/interiordoor.hpp>
 #include <components/files/conversion.hpp>
@@ -154,19 +153,6 @@ namespace Network
         return result;
     }
 
-    bool WorldStore::needsCharacterRefresh(CharacterId id) const
-    {
-        Sqlite3::Statement query(*mDatabase, Query{ "SELECT 1 FROM pending_profiles WHERE character=?" });
-        const auto key = id.toString();
-        Sqlite3::prepare(*mDatabase, query, key);
-        return Sqlite3::executeStep(*mDatabase, query);
-    }
-
-    void WorldStore::markCharacterCurrent(CharacterId id)
-    {
-        writeRow(*mDatabase, "DELETE FROM pending_profiles WHERE character=?", id.toString());
-    }
-
     void WorldStore::publishPrivateSave()
     {
         if (mPrivatePath.empty())
@@ -196,7 +182,7 @@ namespace Network
 
         if (!save.mConfig.mWorldName.empty() && !validCharacterName(save.mConfig.mWorldName))
             throw std::invalid_argument("Invalid world name");
-        if (save.mConfig.mCopyPrivate && (!save.mConfig.mWorldId || save.mConfig.mWorldName.empty()))
+        if (save.mConfig.mCopyPrivate && (privateGame || !save.mConfig.mWorldId || save.mConfig.mWorldName.empty()))
             throw std::invalid_argument("Choose a private world and a name for its copy");
 
         const auto id = save.mConfig.mWorldId.value_or(world.identity().mId);
@@ -205,7 +191,10 @@ namespace Network
         if (save.mConfig.mWorldId)
         {
             if (!std::filesystem::is_regular_file(path))
-                throw std::runtime_error("Multiplayer world does not exist: " + id.toString());
+                throw std::runtime_error("World does not exist: " + id.toString());
+            const bool sourcePrivate = std::filesystem::is_regular_file(directory / "singleplayer");
+            if (sourcePrivate != (privateGame || save.mConfig.mCopyPrivate))
+                throw std::invalid_argument("Private worlds must be copied before hosting");
         }
         else if (privateGame ? std::filesystem::exists(directory) : !std::filesystem::create_directories(directory))
             throw std::runtime_error("Multiplayer world already exists: " + id.toString());
@@ -226,11 +215,10 @@ namespace Network
         if (save.mRestore)
         {
             const auto& request = *save.mRestore;
-            if (!privateGame || !save.mOwner || request.mWorld != id || !request.mCharacter || !request.mSnapshot
-                || !std::filesystem::is_regular_file(directory / "singleplayer") || save.mConfig.mCopyPrivate)
+            if (!privateGame || !save.mConfig.mWorldId || !save.mOwner || request.mWorld != id || !request.mSnapshot)
                 throw std::invalid_argument("Invalid private snapshot request");
             auto source = readSave(snapshotPath(directory, *request.mSnapshot));
-            checkSnapshot(*source, id, *save.mOwner, *request.mCharacter);
+            checkSnapshot(*source, id, *save.mOwner, request.mCharacter);
             Persistence::copyDatabase(*source, *mDatabase);
             executeSql(*mDatabase, "DROP TABLE slot");
         }
@@ -240,10 +228,15 @@ namespace Network
             auto restored = restore(world, save.mConfig, version);
             if (version >= 3)
                 data().validate();
+            if (privateGame || save.mConfig.mCopyPrivate)
+            {
+                const auto& roster = restored.identity().mCharacters;
+                if (roster.size() != 1 || roster.begin()->second.size() != 1
+                    || (save.mOwner && roster.begin()->first != *save.mOwner))
+                    throw std::runtime_error("Expected a private world with one character belonging to this account");
+            }
             if (save.mConfig.mCopyPrivate)
             {
-                if (!std::filesystem::is_regular_file(directory / "singleplayer"))
-                    throw std::invalid_argument("Only private worlds can be copied");
                 // Validate the source first. Publish a new directory only after the cloned save is complete.
                 auto copy = save.mConfig;
                 copy.mWorldId = WorldId::generate();
@@ -257,6 +250,15 @@ namespace Network
                     Sqlite3::Transaction transaction(*mDatabase);
                     writeRow(*mDatabase, "UPDATE world SET id = ?", copy.mWorldId->toString());
                     setName(*mDatabase, copy.mWorldName);
+                    // Private admission uses a placeholder until the player names their character in game.
+                    if (version >= 3)
+                    {
+                        const auto owner = restored.identity().mCharacters.begin()->first;
+                        const auto profiles = readCharacters(*mDatabase, owner);
+                        if (profiles.size() == 1 && validCharacterName(profiles.front().mName))
+                            writeRow(*mDatabase, "UPDATE characters SET name = ? WHERE character = ?",
+                                profiles.front().mName, profiles.front().mId.toString());
+                    }
                     transaction.commit();
                 }
                 restored = restore(world, copy, version);
@@ -273,23 +275,6 @@ namespace Network
         else
             create(world, save.mConfig);
         initializeMetadata(*mDatabase, save.mConfig.mWorldId ? 0 : saveTime());
-        executeSql(*mDatabase, "CREATE TABLE IF NOT EXISTS pending_profiles(character TEXT PRIMARY KEY)");
-        if (save.mRestore)
-        {
-            // A restored roster contains historical copies even for characters whose most recent
-            // world is this one. Each must rejoin with their own save before that copy can be trusted.
-            executeSql(*mDatabase, "DELETE FROM pending_profiles");
-            Sqlite3::Statement pending(*mDatabase,
-                Query{ "INSERT INTO pending_profiles SELECT character FROM characters WHERE account=?" });
-            Sqlite3::execute(*mDatabase, pending, save.mOwner->toString());
-            if (save.mRestore->mRestoreCharacter)
-                markCharacterCurrent(save.mRestore->mCharacter.value());
-        }
-        if (characterContent(*mDatabase).empty())
-        {
-            executeSql(*mDatabase, "CREATE TABLE IF NOT EXISTS compatibility(fingerprint TEXT)");
-            writeRow(*mDatabase, "INSERT INTO compatibility VALUES(?)", characterContent(world));
-        }
         mName = displayName(*mDatabase, save.mConfig.mCell, world.identity().mId);
     }
 

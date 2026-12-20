@@ -25,6 +25,7 @@ end)
 
 network.WorldPrepared:Connect(function()
     assert(not worlds[1] and not prepared)
+    assert(network:GetWorldName() == 'The Bitter Coast')
     assert(network:IsConnected() and not services.MenuService.IsGameRunning())
     prepared = true
     print('NEW_GAME_PREPARED')
@@ -43,17 +44,37 @@ services.RunService.PreRender:Connect(function()
 
     if frames == 2 then
         if worlds[1] then
+            assert(services.SaveService:GetWorlds()[1].Name == 'The Bitter Coast')
             title:OpenLoadDialog()
+            local root = title.LoadWindow.Root
+
+            assert(root:FindFirstDescendantByName('WorldPicker'))
+            assert(not root:FindFirstDescendantByName('CharacterPicker'))
+            assert(not root:FindFirstDescendantByName('NewCharacter'))
             title.LoadWindow.Back()
             local characters = services.SaveService:GetWorldCharacters(worlds[1])
             local snapshots = services.SaveService:GetSnapshots(worlds[1], characters[1].Id)
-            assert(snapshots[1].Description == 'Prison ship')
+            assert(#characters == 1 and snapshots[1].Description == 'Prison ship')
             assert(services.SaveService:PlayWorld(worlds[1], characters[1].Id, snapshots[1].Id))
         else
-            print('NEW_GAME_REQUESTED')
+            title:OnNewGame()
+            local prompt = assert(title.WorldNameDialog)
+            prompt.Accept:FireActivated({})
+            assert(prompt.Error.Text ~= '' and not network:IsConnecting())
+            assert(title:CloseActiveDialog() and not title.WorldNameDialog)
             title:OnNewGame()
         end
-    elseif frames == 3 and not worlds[1] then
+    elseif frames == 4 and not worlds[1] then
+        local prompt = assert(title.WorldNameDialog)
+        local hint = assert(prompt.Modal.Root:FindFirstDescendantByName('WorldNameHint'))
+
+        assert(hint.TextWrapped and hint.AbsoluteSize.Y >= 40)
+        assert(hint.AbsolutePosition.Y >= prompt.NameField.AbsolutePosition.Y + prompt.NameField.AbsoluteSize.Y)
+        assert(not network:IsConnecting() and not network:IsConnected() and not title.StartingGame)
+        prompt.NameField.Text = 'The Bitter Coast'
+        print('NEW_GAME_REQUESTED')
+        prompt.Accept:FireActivated({})
+    elseif frames == 5 and not worlds[1] then
         print('NEW_GAME_NEXT_FRAME')
     elseif title.AfterVideo then
         assert(prepared and not checkedCamera)

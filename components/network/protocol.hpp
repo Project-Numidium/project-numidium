@@ -35,13 +35,10 @@ namespace Network
         TravelStarting = 23,
         SpeechFinished = 24,
         InventoryTransaction = 25,
-        CharacterPolicy = 26,
-        PortableCharacter = 27,
-        Leave = 28,
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;
-    inline constexpr std::uint16_t protocolVersion = 39;
+    inline constexpr std::uint16_t protocolVersion = 40;
     inline constexpr std::size_t headerSize = 7;
 
     template <std::size_t Size = headerSize>

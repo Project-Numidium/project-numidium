@@ -90,8 +90,6 @@ namespace Network
             Clock::time_point mWindowStart = Clock::now();
             unsigned mWindowPackets = 0;
 
-            bool mPortable = false;
-            bool mLeaving = false;
 
             bool allowPacket(std::size_t size)
             {
@@ -102,7 +100,7 @@ namespace Network
                     mWindowPackets = 0;
                 }
                 // Allow TLS handshakes and bursts of inputs after a network stall.
-                return size <= (mDeadline && mAccount ? maxCharacterBytes + 4096 : 16384) && ++mWindowPackets <= 256;
+                return size <= 16384 && ++mWindowPackets <= 256;
             }
 
             bool mLocalHost = false;
@@ -132,7 +130,6 @@ namespace Network
             : mSockets(*SteamNetworkingSockets())
             , mWorld(std::move(world))
             , mSinglePlayer(singlePlayer)
-            , mUserData(save ? save->mUserData : std::filesystem::path{})
         {
             if (!singlePlayer)
             {
@@ -169,7 +166,6 @@ namespace Network
                 if (mWorld)
                 {
                     mWorld->startObjects();
-                    mWorld->graph()->mPortableCharacters = save && save->mConfig.mPortableCharacters;
                     mWorld->graph()->mNewGame = save && save->mInitializeCharacter;
                     if (mStore)
                         restoreInventories(mStore->data(), *mWorld);
@@ -197,7 +193,7 @@ namespace Network
             if (mRuntime)
             {
                 for (const auto& [connection, peer] : mPeers)
-                    saveDepartingPlayer(connection, peer);
+                    saveDepartingPlayer(peer);
                 dispatchDepartures();
                 for (const auto& [id, player] : mWorld->players())
                 {
@@ -336,23 +332,12 @@ namespace Network
             const auto peer = mPeers.find(connection);
             if (peer == mPeers.end())
                 return;
-            if (peer->second.mLeaving)
-                return;
             if (peer->second.mDeadline)
             {
                 if (peer->second.mAccount)
                     chooseCharacter(connection, peer->second, bytes);
                 else
                     admit(connection, peer->second, bytes);
-                return;
-            }
-            if (peer->second.mPortable && !peer->second.mLocalHost && isPacket(bytes, MessageType::Leave))
-            {
-                // Retire the actor immediately. Keep the connection briefly for the final reliable response.
-                auto& leaving = peer->second;
-                leaving.mLeaving = true;
-                depart(connection, leaving);
-                leaving.mDeadline = Clock::now() + handshakeTimeout;
                 return;
             }
             if (mWorld && peer->second.mActor && isPacket(bytes, MessageType::SpeechFinished, headerSize + sizeof(std::uint32_t)))
@@ -464,11 +449,6 @@ namespace Network
 
             peer.mAccount = account;
             peer.mDeadline = Clock::now() + std::chrono::minutes(2);
-            if (mStore && (peer.mLocalHost || mWorld->graph()->mPortableCharacters))
-            {
-                if (!send(connection, makePacket(MessageType::CharacterPolicy)))
-                    return disconnect(connection, 0, "Could not send character policy");
-            }
             if (!send(connection, makeCharacterList(mWorld->characters(*account), mStore ? mStore->name() : std::string{})))
                 disconnect(connection, 0, "Could not send character list");
         }
@@ -487,41 +467,14 @@ namespace Network
             {
                 return disconnect(connection, invalidRequest, e.what());
             }
-            Sqlite3::Db imported;
             const ActivePlayer* player = nullptr;
-            if (bytes.size() > headerSize + uuidSize && isPacket(bytes.first(headerSize), MessageType::PortableCharacter))
-            {
-                const auto id = CharacterId::fromBytes(bytes.subspan(headerSize, uuidSize));
-                const auto data = std::as_bytes(bytes.subspan(headerSize + uuidSize));
-                if (!id || !mStore || (!peer.mLocalHost && !mWorld->graph()->mPortableCharacters)
-                    || !mWorld->canAdmit(account, *id) || data.size() > maxCharacterBytes)
-                    return disconnect(connection, invalidRequest, "Portable character not permitted");
-                try
-                {
-                    const auto payload = Persistence::deserialize(data);
-                    const auto& fields = std::get<Persistence::Value::Map>(payload.mData);
-                    auto name = std::get<std::string>(fields.at("name").mData);
-                    if (std::ranges::find(roster, name, &Character::mName) != roster.end())
-                        name = id->toString();
-                    // A portable import must not change the on-disk profile before admission or a save.
-                    if (!mSinglePlayer)
-                        imported = Sqlite3::makeDb(":memory:", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
-                    importCharacter(mStore->data(), *mWorld, { *id, name, { data.begin(), data.end() } }, imported.get());
-                    player = mWorld->selectCharacter(account, *id);
-                    if (!player)
-                        player = mWorld->createCharacter(account, name, *id);
-                    peer.mPortable = player != nullptr;
-                }
-                catch (const std::exception& e)
-                {
-                    Log(Debug::Warning) << "Character admission: " << e.what();
-                    return disconnect(connection, invalidRequest, "Invalid or incompatible character");
-                }
-            }
-            else if (const auto id = readSelectCharacter(bytes))
+            if (const auto id = readSelectCharacter(bytes))
                 player = mWorld->selectCharacter(account, *id);
             else if (const auto name = readCreateCharacter(bytes))
-                player = mWorld->createCharacter(account, *name);
+            {
+                if (!mSinglePlayer || mWorld->identity().mCharacters.empty())
+                    player = mWorld->createCharacter(account, *name);
+            }
             else
                 return disconnect(connection, invalidRequest, "Expected character selection");
 
@@ -534,10 +487,10 @@ namespace Network
 
             if (mSinglePlayer && mStore && previous != player->mCharacter)
                 mStore->saveRoster(*mWorld, account);
-            spawnPlayer(connection, peer, *player, imported.get());
+            spawnPlayer(connection, peer, *player);
         }
 
-        void spawnPlayer(HSteamNetConnection connection, Peer& peer, const ActivePlayer& player, sqlite3* imported)
+        void spawnPlayer(HSteamNetConnection connection, Peer& peer, const ActivePlayer& player)
         {
             const auto actor = player.mActor.mId;
             peer.mActor = actor;
@@ -545,8 +498,7 @@ namespace Network
             mWorld->addPlayer(player, !mStore);
             if (peer.mLocalHost)
                 mWorld->graph()->setAttribute(mWorld->graph()->find("player:" + std::to_string(actor)), "SessionHost", true, true);
-            if (mStore && !restoreCharacterInventory(
-                    imported ? Persistence::Store(*imported) : mStore->data(), *mWorld, player))
+            if (mStore && !restoreCharacterInventory(mStore->data(), *mWorld, player))
                 mWorld->inventory().addActor("actor:" + std::to_string(actor), "record:player", true);
             mRuntime->initializePlayer(player.mCharacter);
             peer.mRegion = mWorld->identity().mPositions.at(player.mCharacter).mCell;
@@ -949,36 +901,20 @@ namespace Network
                 == k_EResultOK;
         }
 
-        void publishCharacter(HSteamNetConnection connection, const Peer& peer)
-        {
-            if (peer.mDeadline || !peer.mActor || (!peer.mLocalHost && !peer.mPortable))
-                return;
-            const auto& player = mWorld->players().at(*peer.mActor);
-            auto save = exportCharacter(mStore->data(), *mWorld, player);
-            if (peer.mLocalHost)
-                writeCharacter(mUserData, mWorld->identity().mId, save);
-            else if (save.mData.size() > maxCharacterBytes
-                || !send(connection, characterPacket(player.mCharacter, save.mData))
-                || (peer.mLeaving && !send(connection, makePacket(MessageType::Leave))))
-                throw std::runtime_error("Could not transfer portable character");
-        }
-
-        void saveCharacter(HSteamNetConnection connection, const Peer& peer)
+        void saveCharacter(const Peer& peer)
         {
             if (mSinglePlayer || !mStore || peer.mDeadline || !peer.mActor)
                 return;
             mStore->savePlayer(*mWorld, mWorld->players().at(*peer.mActor));
-            if (peer.mLocalHost || peer.mLeaving)
-                publishCharacter(connection, peer);
         }
 
-        void saveDepartingPlayer(HSteamNetConnection connection, const Peer& peer)
+        void saveDepartingPlayer(const Peer& peer)
         {
             if (mSavedOnExit)
                 return;
             try
             {
-                saveCharacter(connection, peer);
+                saveCharacter(peer);
             }
             catch (const std::exception& e)
             {
@@ -986,32 +922,25 @@ namespace Network
             }
         }
 
-        void depart(HSteamNetConnection connection, Peer& peer)
-        {
-            if (!peer.mActor)
-                return;
-            const auto actor = *peer.mActor;
-            saveDepartingPlayer(connection, peer);
-            if (!peer.mDeadline)
-                mDepartures.push_back(mWorld->players().at(actor).mCharacter);
-            mWorld->inventory().leave("actor:" + std::to_string(actor));
-            mWorld->removePlayer(actor);
-            mWorld->graph()->removePlayer("player:" + std::to_string(actor));
-            peer.mActor.reset();
-        }
-
         void disconnect(HSteamNetConnection connection, int reason, const char* message)
         {
             mSockets.CloseConnection(connection, reason, message, false);
-            if (auto peer = mPeers.extract(connection))
-                depart(connection, peer.mapped());
+            if (auto peer = mPeers.extract(connection); peer && peer.mapped().mActor)
+            {
+                const auto actor = *peer.mapped().mActor;
+                saveDepartingPlayer(peer.mapped());
+                if (!peer.mapped().mDeadline)
+                    mDepartures.push_back(mWorld->players().at(actor).mCharacter);
+                mWorld->inventory().leave("actor:" + std::to_string(actor));
+                mWorld->removePlayer(actor);
+                mWorld->graph()->removePlayer("player:" + std::to_string(actor));
+            }
         }
 
         ISteamNetworkingSockets& mSockets;
         std::optional<WorldSession> mWorld;
         bool mSinglePlayer;
         bool mSavedOnExit = false;
-        std::filesystem::path mUserData;
         Clock::time_point mNextSave = Clock::now() + multiplayerSaveInterval;
         std::optional<ListenerCredentials> mCredentials;
         std::optional<WorldStore> mStore;
@@ -1076,11 +1005,6 @@ namespace Network
         return mImpl->mWorld->identity().mId;
     }
 
-    CharacterSave Server::characterSave(ActorId actor)
-    {
-        return exportCharacter(store().data(), *mImpl->mWorld, mImpl->mWorld->players().at(actor));
-    }
-
     WorldStore& Server::store()
     {
         if (!mImpl->mStore)
@@ -1100,7 +1024,7 @@ namespace Network
     {
         // The host menu can show an error and retry while the session is still running.
         for (const auto& [connection, peer] : mImpl->mPeers)
-            mImpl->saveCharacter(connection, peer);
+            mImpl->saveCharacter(peer);
         mImpl->mSavedOnExit = true;
     }
 
@@ -1118,17 +1042,6 @@ namespace Network
         // Skip missed intervals after a stall. Never retry disk errors on every frame.
         next += multiplayerSaveInterval * (1 + (now - next) / multiplayerSaveInterval);
         checkpoint();
-        for (const auto& [connection, peer] : mImpl->mPeers)
-        {
-            try
-            {
-                mImpl->publishCharacter(connection, peer);
-            }
-            catch (const std::exception& e)
-            {
-                Log(Debug::Error) << "Could not publish character: " << e.what();
-            }
-        }
         return true;
     }
 

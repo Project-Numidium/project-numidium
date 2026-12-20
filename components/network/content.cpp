@@ -138,7 +138,6 @@ namespace Network::Content
             "exterior-radius", bpo::value<unsigned>()->default_value(1))(
             "normalise-race-speed", bpo::value<bool>()->default_value(false))(
             "world-name", bpo::value<std::string>()->default_value(""))(
-            "portable-characters", bpo::value<bool>()->default_value(false))(
             "bind", bpo::value<std::string>()->default_value("127.0.0.1"))(
             "port", bpo::value<unsigned>()->default_value(25565))("world", bpo::value<std::string>());
         auto stream = Files::openBinaryInputFileStream(path);
@@ -174,7 +173,6 @@ namespace Network::Content
         const auto& cells = values["cell"].as<std::vector<std::string>>();
         config.mCell = cells.front();
         config.mWorldName = values["world-name"].as<std::string>();
-        config.mPortableCharacters = values["portable-characters"].as<bool>();
         config.mBindAddress = values["bind"].as<std::string>();
         config.mExteriorRadius = values["exterior-radius"].as<unsigned>();
         config.mNormaliseRaceSpeed = values["normalise-race-speed"].as<bool>();

@@ -788,8 +788,8 @@ namespace
             second.poll();
             return second.choosingCharacter();
         }, "Second guest could not select a character");
-        if (!second.characters().empty() || !second.portableContent().empty())
-            throw std::runtime_error("Remote accounts shared a roster or allowed local characters by default");
+        if (!second.characters().empty())
+            throw std::runtime_error("Remote accounts shared a roster");
         second.createCharacter("Guest");
         waitFor(transport, server, [&] { return admitted(second); }, "Second guest could not enter the world");
         const auto door = guest.door().value();
@@ -801,9 +801,8 @@ namespace
         }, "Encrypted gameplay did not replicate");
 
         server->saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval);
-        auto local = server->characterSave(*second.actorId());
+        const auto secondId = second.assignment()->mCharacter;
         server.reset();
-        save.mConfig.mPortableCharacters = true;
         save.mConfig.mWorldId = worldId;
         server.emplace(transport, config.mPort, Content::loadWorld(config), save, false, "0.0.0.0");
         rejected(endpoint, hello, "TLS authentication failed. Check the server invite code.");
@@ -818,23 +817,18 @@ namespace
             visitor.poll();
             return visitor.choosingCharacter();
         }, "Missing guest character options");
-        visitor.useCharacter(local.mId, local.mData);
+        if (visitor.characters().size() != 1 || visitor.characters().front().mId != secondId)
+            throw std::runtime_error("Unexpected character on the guest roster");
+        visitor.selectCharacter(character);
         waitFor(transport, server, [&] {
             visitor.poll();
-            return visitor.connected();
-        }, "Portable character did not join over TLS");
-        if (!visitor.takeCharacterUpdate().empty())
-            throw std::runtime_error("Admission saved a portable character");
-        visitor.send(makePacket(MessageType::Leave));
-        waitFor(transport, server, [&] {
-            visitor.poll();
-            return visitor.leaveConfirmed();
-        }, "Missing portable character quit acknowledgement");
-        if (visitor.takeCharacterUpdate().empty())
-            throw std::runtime_error("Missing final portable character over TLS");
-        if (visitor.assignment()->mCharacter != local.mId)
-            throw std::runtime_error("Guest resumed the wrong character");
-        std::cout << "Verified TLS, invite rotation, private rosters, local characters and restart.\n";
+            return visitor.choosingCharacter();
+        }, "Guest could select another account's character");
+        visitor.selectCharacter(secondId);
+        waitFor(transport, server, [&] { return admitted(visitor); }, "Guest could not resume its own character");
+        if (visitor.assignment()->mCharacter != secondId || !visitor.door()->mOpen)
+            throw std::runtime_error("Joining changed the multiplayer world");
+        std::cout << "Verified TLS, invite rotation, world rosters and restart.\n";
     }
 
     void verifyWorldCopy(Network::Content::Config config)
@@ -859,6 +853,14 @@ namespace
         };
         const auto before = read();
         config.mWorldId = id;
+        try
+        {
+            WorldStore forbidden({ root, config }, original);
+            throw std::runtime_error("Hosted the original private world in place");
+        }
+        catch (const std::invalid_argument&)
+        {
+        }
         config.mCopyPrivate = true;
         config.mWorldName = "Online";
         auto clone = Content::loadWorld(config);
@@ -905,7 +907,7 @@ namespace
             throw std::runtime_error("Timed out waiting for embedded session");
         };
 
-        session.singlePlayer(config.mCell, {}, {});
+        session.singlePlayer(config.mCell, {}, {}, "Bitter Coast");
         expect(Type::Connected);
         session.enterWorld();
         const auto initial = session.advanceLocal(1.0 / 144, { .mRight = 1, .mRun = true });
@@ -919,12 +921,11 @@ namespace
         const auto profileId = firstPlayer.mCharacter;
         if (std::filesystem::exists(session.privateDirectory(worldId)))
             throw std::runtime_error("Private movement created a save");
-        const auto containsProfile = [&](Network::CharacterId id) {
-            return std::ranges::any_of(session.profiles(worldId), [&](const auto& entry) { return entry.mId == id; });
-        };
+        if (session.worldName() != "Bitter Coast")
+            throw std::runtime_error("Private world name lost during creation");
         const std::vector<char> preview{ 'j', 'p', 'g' };
         const auto slot = session.saveSnapshot("Arrival", "Manual", {}, preview, 1);
-        if (session.screenshot({ worldId, profileId, {}, slot }) != preview)
+        if (session.screenshot({ worldId, profileId, slot }) != preview)
             throw std::runtime_error("Lost snapshot preview");
         session.saveSnapshot("Revised", "Manual", slot, preview, 1);
         session.saveSnapshot("Quick 1", "Quick", {}, {}, 1);
@@ -936,95 +937,65 @@ namespace
             throw std::runtime_error("Snapshot rotation or overwrite failed");
         session.disconnect();
         expect(Type::Disconnected);
-        session.play({ worldId, {}, "Second", {} });
+        // Only the current save has finished naming the character. Loading the earlier slot must
+        // restore its own character data without editing the latest save.
+        {
+            auto db = Persistence::openDatabase(session.privateDirectory(worldId) / "world.sqlite3");
+            Persistence::Store data(*db);
+            const Persistence::Schema simulation{ { Persistence::Domain::Game, "simulation" }, 1 };
+            const Persistence::Key key{ Persistence::Scope::Character, profileId.toString(), "mechanics" };
+            auto mechanics = data.read(simulation, key).value();
+            auto& groups = std::get<Persistence::Value::Map>(mechanics.mData);
+            groups["MWProfile"] = Persistence::Value{ Persistence::Value::Map{
+                { "Name", Persistence::Value{ std::string("Velyn") } } } };
+            data.write(simulation, key, mechanics);
+        }
+        session.play({ worldId, profileId, slot });
         expect(Type::Connected);
-        auto secondId = session.assignment()->mCharacter;
-        if (secondId == profileId || !containsProfile(profileId) || !containsProfile(secondId))
-            throw std::runtime_error("Failed to create second private character");
+        if (session.worldName() != "Bitter Coast" || session.assignment()->mCharacter != profileId
+            || session.profiles(worldId).size() != 1 || session.profiles(worldId).front().mName == "Velyn"
+            || session.screenshot({ worldId, profileId, {} }) != preview)
+            throw std::runtime_error("Private snapshot did not restore the world and its character");
         session.disconnect();
         expect(Type::Disconnected);
-        if (containsProfile(secondId))
-            throw std::runtime_error("Leaving a private game saved an unsaved character");
-        session.play({ worldId, {}, "Second", {} });
+        session.play({ worldId, profileId, {} });
         expect(Type::Connected);
-        secondId = session.assignment()->mCharacter;
-        session.saveSnapshot("Second player", "Manual", {}, {}, 1);
-        session.disconnect();
-        expect(Type::Disconnected);
-        session.play({ worldId, profileId, {}, {} });
-        expect(Type::Connected);
-        if (session.assignment()->mCharacter != profileId)
-            throw std::runtime_error("Private game ignored the selected character");
-        const auto bothCharacters = session.saveSnapshot("Two characters", "Manual", {}, preview, 1);
-        session.disconnect();
-        expect(Type::Disconnected);
-        session.play({ worldId, secondId, {}, slot });
-        expect(Type::ConnectionFailed);
-        if (!containsProfile(profileId) || !containsProfile(secondId))
-            throw std::runtime_error("Failed restore changed the live game");
-        // Simulate levels earned independently since the snapshot. One character last
-        // played in a different world, the other last played in this world.
-        const auto content = Network::characterContent(*Network::readSave(session.privateDirectory(worldId) / "world.sqlite3"));
-        const auto advance = [&](Network::CharacterId id, Network::WorldId source, double level) {
-            using Value = Persistence::Value;
-            auto character = Network::savedCharacter("network-test-profile", id, content).value();
-            auto payload = Persistence::deserialize(character.mData);
-            auto& fields = std::get<Value::Map>(payload.mData);
-            fields["level"] = Value{ level };
-            auto& groups = std::get<Value::Map>(fields.at("mechanics").mData);
-            groups["Vitals"] = Value{ Value::Map{ { "Level", Value{ level } } } };
-            character.mData = Persistence::serialize(payload);
-            Network::writeCharacter("network-test-profile", source, character);
-        };
-        const auto expectLevel = [&](Network::CharacterId id, double level) {
-            session.saveSnapshot("Manual checkpoint", "Manual", {}, {}, 1);
-            const auto profiles = session.profiles(worldId);
-            const auto found = std::ranges::find(profiles, id, &Network::CharacterSummary::mId);
-            if (session.assignment()->mCharacter != id || found == profiles.end() || found->mLevel != level)
-                throw std::runtime_error("Restored the wrong version of the character");
-        };
-        advance(profileId, Network::WorldId::generate(), 12);
-        advance(secondId, worldId, 7);
-        session.play({ worldId, profileId, {}, bothCharacters });
-        expect(Type::Connected);
-        expectLevel(profileId, 12);
-        session.disconnect();
-        expect(Type::Disconnected);
-        session.play({ worldId, secondId, {}, {} });
-        expect(Type::Connected);
-        expectLevel(secondId, 7);
+        if (!session.screenshot({ worldId, profileId, {} }).empty() || session.profiles(worldId).at(0).mName != "Velyn")
+            throw std::runtime_error("Loading without saving overwrote the latest private checkpoint");
         session.disconnect();
         expect(Type::Disconnected);
 
-        session.play({ worldId, profileId, {}, slot });
+        session.singlePlayer(config.mCell, {}, {}, "Second world");
         expect(Type::Connected);
-        expectLevel(profileId, 12);
-        session.disconnect();
-        expect(Type::Disconnected);
-        session.play({ worldId, profileId, {}, slot, true });
-        expect(Type::Connected);
-        expectLevel(profileId, 1);
-        if (!containsProfile(secondId) || !session.deleteSnapshot({ worldId, profileId, {}, slot }))
-            throw std::runtime_error("Did not restore the whole world or delete the selected snapshot");
-        session.disconnect();
-        expect(Type::Disconnected);
-
-        const auto restored = Network::readSave(session.privateDirectory(worldId) / "world.sqlite3");
-        if (Network::readCharacters(*restored, session.account()).size() != 1)
-            throw std::runtime_error("Restoring a snapshot did not restore the original world roster");
-
-        session.singlePlayer(config.mCell, {}, {});
-        expect(Type::Connected);
-        const auto otherWorld = session.assignment()->mWorld;
+        const auto other = session.assignment().value();
         session.saveSnapshot("Another world", "Manual", {}, {}, 1);
         session.disconnect();
         expect(Type::Disconnected);
-        session.play({ otherWorld, secondId, {}, {} });
+        if (other.mCharacter == profileId || session.profiles(worldId).size() != 1
+            || session.profiles(other.mWorld).size() != 1 || session.profiles(other.mWorld).front().mId != other.mCharacter)
+            throw std::runtime_error("Single-player worlds shared a character");
+        session.play({ other.mWorld, profileId, {} });
+        expect(Type::ConnectionFailed);
+        session.play({ worldId, other.mCharacter, slot });
+        expect(Type::ConnectionFailed);
+        session.play({ other.mWorld, other.mCharacter, slot });
+        expect(Type::ConnectionFailed);
+        session.host(config.mPort, config.mCell, worldId, false, {}, "127.0.0.1", "Online copy", true);
         expect(Type::Connected);
-        if (session.assignment()->mCharacter != secondId || session.assignment()->mWorld != otherWorld)
-            throw std::runtime_error("Could not play the same character in another world");
-        session.disconnect();
+        const auto copy = session.assignment().value();
+        if (copy.mWorld == worldId || copy.mCharacter != profileId || session.worldName() != "Online copy"
+            || std::filesystem::exists(session.userData() / "multiplayer" / "worlds" / copy.mWorld.toString() / "snapshots"))
+            throw std::runtime_error("Hosting did not create a separate world with one current character");
+        session.saveAndDisconnect();
         expect(Type::Disconnected);
+        {
+            const auto db = Network::readSave(
+                session.userData() / "multiplayer" / "worlds" / copy.mWorld.toString() / "world.sqlite3");
+            if (Network::readCharacters(*db, session.account()).at(0).mName != "Velyn")
+                throw std::runtime_error("Hosted copy lost the saved character name");
+        }
+        if (!session.deleteSnapshot({ worldId, profileId, slot }))
+            throw std::runtime_error("Could not delete a private snapshot after hosting the copy");
 
         session.host(config.mPort, config.mCell, Network::WorldId::generate());
         expect(Type::ConnectionFailed);
@@ -2409,30 +2380,11 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 writeSimulation(source, world);
                 if (!actor->mMechanics.contains("StartingMagic"))
                     throw std::runtime_error("Starting magic was not initialized after character generation");
-                const auto character = exportCharacter(source, world, *account);
-
-                auto targetDb = Sqlite3::makeDb(":memory:", "PRAGMA foreign_keys=ON;");
-                Persistence::Store target(*targetDb);
-                target.createSchema();
-                auto destination = Content::loadWorld(config);
-                destination.startObjects();
-                restoreInventories(target, destination);
-                importCharacter(target, destination, character);
-                const auto* visitor = destination.createCharacter(account->mAccount, character.mName, character.mId);
-                if (!visitor)
-                    throw std::runtime_error("Could not admit the generated character");
-                destination.addPlayer(*visitor, false);
-                if (!restoreCharacterInventory(target, destination, *visitor))
-                    throw std::runtime_error("Missing character inventory");
-                const auto copy = destination.graph()->find("actor:" + std::to_string(visitor->mActor.mId));
-                for (const auto* field : { "Name", "Race", "Class", "BirthSign", "Head", "Hair", "Female" })
-                    if (actor->mMechanics.at("MWProfile").at(field) != copy->mMechanics.at("MWProfile").at(field))
-                        throw std::runtime_error("Character appearance or identity changed across worlds");
-                if (copy->mMechanics.contains("MWPrompt") || copy->mMechanics["Vitals"].contains("Bounty")
-                    || destination.graph()->totalWeight("inventory:" + copy->mState.mId)
-                        != graph->totalWeight("inventory:" + actor->mState.mId))
-                    throw std::runtime_error("Portable character carried world state or lost inventory");
-                std::cout << "Restored the generated Morrowind character in a fresh world.\n";
+                const auto saved = source.read({ { Persistence::Domain::Game, "simulation" }, 1 },
+                    { Persistence::Scope::Character, account->mCharacter.toString(), "mechanics" });
+                if (!saved || !std::get<Persistence::Value::Map>(saved->mData).contains("MWProfile"))
+                    throw std::runtime_error("Missing generated character in its world");
+                std::cout << "Saved the generated Morrowind character in its own world.\n";
                 return;
             }
         }

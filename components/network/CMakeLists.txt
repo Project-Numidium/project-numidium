@@ -8,9 +8,6 @@ add_library(numidium-network STATIC
     prediction.cpp
     prediction.hpp
     presentationclock.hpp
-    characterdata.cpp
-    charactersave.cpp
-    charactersave.hpp
     campaign.cpp
     campaign.hpp
     character.hpp

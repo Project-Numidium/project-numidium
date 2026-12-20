@@ -12,11 +12,8 @@ namespace Network
     struct PlayRequest
     {
         WorldId mWorld;
-        std::optional<CharacterId> mCharacter;
-        std::string mNewName;
+        CharacterId mCharacter;
         std::optional<SnapshotId> mSnapshot;
-        // A snapshot normally supplies only world state. Rolling back the character requires explicit consent.
-        bool mRestoreCharacter = false;
     };
 
     struct CharacterSummary

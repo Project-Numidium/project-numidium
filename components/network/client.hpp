@@ -55,11 +55,6 @@ namespace Network
         std::span<const Character> characters() const;
         void createCharacter(std::string_view name);
         void selectCharacter(CharacterId id);
-        const std::string& portableContent() const;
-        void useCharacter(CharacterId id, std::span<const std::byte> bytes);
-        std::vector<std::byte> takeCharacterUpdate();
-        bool leaveConfirmed() const;
-
         bool requestActivation(std::string_view target, LuaV2::InteractionFocus focus = {});
         void travelStarting(std::uint32_t sequence);
         bool travelPending() const;

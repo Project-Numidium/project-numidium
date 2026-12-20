@@ -1108,7 +1108,7 @@ void verifyInventory(const Network::Content::Config& config)
         throw std::runtime_error("Inventory replication timed out");
     };
     std::string hatId;
-    std::optional<CharacterSave> portable;
+    std::optional<CharacterId> original;
     {
         Server server(transport, config.mPort, world, save);
         save.mConfig.mWorldId = server.worldId();
@@ -1220,7 +1220,7 @@ void verifyInventory(const Network::Content::Config& config)
         both([&] { return !owner->mResults.empty(); });
         require(!owner->mResults.back().mApplied, "Replay accepted");
         require(server.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval), "Missing inventory save");
-        portable = server.characterSave(*first.actorId());
+        original = first.assignment()->mCharacter;
     }
     {
         Server server(transport, config.mPort, world, save);
@@ -1245,21 +1245,22 @@ void verifyInventory(const Network::Content::Config& config)
         require(graph.find("inventory:chest") && graph.totalWeight("inventory:chest") == 0, "Empty chest rerolled");
     }
 
-    // A different world must rebuild the learned spell and the hat's enchantment without the old world's IDs.
+    // Even on the same account, a fresh world cannot admit a character from another world.
     save.mConfig.mWorldId.reset();
-    save.mConfig.mPortableCharacters = true;
-    // A player can quit before the first checkpoint with new gear, spells and enchantments.
+    std::optional<CharacterId> created;
     {
         Server early(transport, config.mPort, fixture(config, false, scripts), save);
         save.mConfig.mWorldId = early.worldId();
         Client leaving(transport, config.mPort, hello, true);
         leaving.world()->mRecords = scripts->mRecords;
         wait(early, leaving, nullptr, [&] { return leaving.choosingCharacter(); });
-        leaving.useCharacter(portable->mId, portable->mData);
+        require(leaving.characters().empty(), "New world exposed a character from a different world");
+        leaving.selectCharacter(*original);
+        wait(early, leaving, nullptr, [&] { return leaving.choosingCharacter(); });
+        leaving.createCharacter("Walker");
         wait(early, leaving, nullptr, [&] { return leaving.connected(); });
-        leaving.send(makePacket(MessageType::Leave));
-        wait(early, leaving, nullptr, [&] { return leaving.leaveConfirmed(); });
-        require(!leaving.takeCharacterUpdate().empty(), "Missing portable character on early quit");
+        created = leaving.assignment()->mCharacter;
+        require(created != original, "Reused the character from the original world");
     }
     {
         Server resumed(transport, config.mPort, fixture(config, false, scripts), save);
@@ -1267,26 +1268,8 @@ void verifyInventory(const Network::Content::Config& config)
         joined.world()->mRecords = scripts->mRecords;
         wait(resumed, joined, nullptr, [&] { return joined.connected(); });
         const auto actor = "actor:" + std::to_string(*joined.actorId());
-        require(joined.assignment()->mCharacter == portable->mId && joined.world()->equipped(actor, "Helmet"),
+        require(joined.assignment()->mCharacter == created
+                && findItem(*joined.world(), "inventory:" + actor, "Private hat"),
             "Early quit lost the character or generated equipment");
     }
-    save.mConfig.mWorldId.reset();
-    Server destination(transport, config.mPort, fixture(config, false, scripts), save);
-    Client visitor(transport, config.mPort, hello, true);
-    visitor.world()->mRecords = scripts->mRecords;
-    wait(destination, visitor, nullptr, [&] { return visitor.choosingCharacter(); });
-    require(!visitor.portableContent().empty(), "Opt-in server did not advertise local characters");
-    visitor.useCharacter(portable->mId, portable->mData);
-    wait(destination, visitor, nullptr, [&] { return visitor.connected() || visitor.choosingCharacter(); });
-    require(visitor.connected() && visitor.assignment()->mCharacter == portable->mId, "Character import rejected");
-    const auto actor = "actor:" + std::to_string(*visitor.actorId());
-    auto& graph = *visitor.world();
-    require(graph.equipped(actor, "Helmet") && graph.totalWeight("inventory:" + actor) == 7,
-        "Lost equipped items across worlds");
-    require(std::ranges::any_of(graph.mDynamicRecords, [](const auto& entry) {
-        return entry.second->mState.mName == "Private hat" && !entry.first.starts_with("record:private:");
-    }), "Generated gear was not remapped");
-    require(visitor.takeCharacterUpdate().empty(), "Portable character saved on admission");
-    destination.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval);
-    wait(destination, visitor, nullptr, [&] { return !visitor.takeCharacterUpdate().empty(); });
 }

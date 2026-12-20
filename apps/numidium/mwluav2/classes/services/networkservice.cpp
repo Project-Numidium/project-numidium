@@ -66,7 +66,7 @@ namespace LuaV2
         Network::Session mSession;
         WorldSaves mSaves{ mSession };
         std::unique_ptr<NetworkView> mView;
-        bool mPrepareNewGame = false;
+        std::optional<std::string> mPendingWorldName;
         bool mNotifyPrepared = false;
         unsigned mSessionId = 0;
         std::vector<std::weak_ptr<UiRuntime::Screen>> mScreens;
@@ -129,7 +129,7 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &session);
         setFunction<singlePlayer>(lua, "StartSinglePlayer", 1);
         lua_pushlightuserdata(lua, &session);
-        lua_pushlightuserdata(lua, &mImpl->mPrepareNewGame);
+        lua_pushlightuserdata(lua, &mImpl->mPendingWorldName);
         setFunction<prepareNewGame>(lua, "PrepareNewGame", 2);
         lua_pushlightuserdata(lua, &session);
         setFunction<setStartingCell>(lua, "SetStartingCell", 1);
@@ -191,11 +191,14 @@ namespace LuaV2
         int prepareNewGame(lua_State* lua)
         {
             requireTitle();
-            auto& pending = *static_cast<bool*>(lua_touserdata(lua, lua_upvalueindex(2)));
+            auto& pending = *static_cast<std::optional<std::string>*>(lua_touserdata(lua, lua_upvalueindex(2)));
             if (pending || session(lua).isConnecting() || session(lua).isConnected())
                 throw std::logic_error("A session is already active");
+            const auto name = checkString(lua, 2);
+            if (!Network::validCharacterName(name))
+                throw std::invalid_argument("Invalid world name");
+            pending = name;
             MWBase::Environment::get().getStateManager()->requestNewGame(false);
-            pending = true;
             return 0;
         }
 
@@ -258,14 +261,14 @@ namespace LuaV2
             else
                 spawn = checkString(lua, cells);
             if (local)
-                session(lua).singlePlayer(std::move(spawn), worldId, std::move(additional));
+                session(lua).singlePlayer(std::move(spawn), worldId, std::move(additional),
+                    lua_isnoneornil(lua, 4) ? std::string{} : std::string(checkString(lua, 4)));
             else
                 session(lua).host(checkInteger<std::uint16_t>(lua, 2), std::move(spawn), worldId,
                     !lua_isnoneornil(lua, 5) && checkBoolean(lua, 5), std::move(additional),
                     lua_isnoneornil(lua, 6) ? "127.0.0.1" : std::string(checkString(lua, 6)),
                     lua_isnoneornil(lua, 7) ? std::string{} : std::string(checkString(lua, 7)),
-                    !lua_isnoneornil(lua, 8) && checkBoolean(lua, 8),
-                    !lua_isnoneornil(lua, 9) && checkBoolean(lua, 9));
+                    !lua_isnoneornil(lua, 8) && checkBoolean(lua, 8));
             return 0;
         }
 
@@ -437,15 +440,13 @@ namespace LuaV2
             int index = 0;
             for (const auto& character : characters)
             {
-                lua_createtable(lua, 0, 4);
+                lua_createtable(lua, 0, 3);
                 pushString(lua, character.mId.toString());
                 lua_setfield(lua, -2, "Id");
                 pushString(lua, character.mName);
                 lua_setfield(lua, -2, "Name");
                 lua_pushboolean(lua, index == 0);
                 lua_setfield(lua, -2, "IsDefault");
-                lua_pushboolean(lua, character.mPortable);
-                lua_setfield(lua, -2, "IsPortable");
                 lua_setreadonly(lua, -1, true);
                 lua_rawseti(lua, -2, ++index);
             }
@@ -505,7 +506,7 @@ namespace LuaV2
 
     bool NetworkService::newGame(const std::string& overrideCell, bool bypass)
     {
-        return mImpl && mImpl->mSession.newGame(overrideCell, bypass, std::exchange(mImpl->mPrepareNewGame, false));
+        return mImpl && mImpl->mSession.newGame(overrideCell, bypass, std::exchange(mImpl->mPendingWorldName, std::nullopt));
     }
 
     std::optional<NetworkService::LoadProgress> NetworkService::worldLoadProgress() const
@@ -513,7 +514,7 @@ namespace LuaV2
         if (!mImpl)
             return {};
         const auto& session = mImpl->mSession;
-        if (mImpl->mPrepareNewGame)
+        if (mImpl->mPendingWorldName)
             return LoadProgress{ "#{NumidiumEngine:LoadingContent}", 0 };
         if (!session.isSinglePlayer())
             return {};

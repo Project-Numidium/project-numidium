@@ -3,7 +3,6 @@ export type SimulationService = {
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
-    SetPortableCharactersEnabled: (self: SimulationService, enabled: boolean) -> (),
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),

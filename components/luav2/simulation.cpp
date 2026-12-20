@@ -32,7 +32,6 @@ namespace LuaV2
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
         int setCellPinned(lua_State* lua);
-        int setPortableCharacters(lua_State* lua);
         int voice(lua_State* lua);
         int turnTowards(lua_State* lua);
         int move(lua_State* lua);
@@ -116,8 +115,6 @@ namespace LuaV2
             auto& marker = runtime.createSignal();
             marker.push(lua);
             lua_setfield(lua, -2, "AnimationMarker");
-            lua_pushlightuserdata(lua, &view);
-            setFunction<setPortableCharacters>(lua, "SetPortableCharactersEnabled", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
             lua_pushlightuserdata(lua, &view);
@@ -226,12 +223,6 @@ namespace LuaV2
         WorldBindings& bindings(lua_State* lua)
         {
             return *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
-        }
-
-        int setPortableCharacters(lua_State* lua)
-        {
-            bindings(lua).world().mPortableCharacters = checkBoolean(lua, 2);
-            return 0;
         }
 
         bool simulated(Kind kind)

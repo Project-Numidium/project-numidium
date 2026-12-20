@@ -1,6 +1,4 @@
 #include "client.hpp"
-#include "charactersave.hpp"
-#include <components/misc/strings/conversion.hpp>
 #include "endpoint.hpp"
 #include "securechannel.hpp"
 #include "interactionprotocol.hpp"
@@ -28,8 +26,6 @@ namespace Network
         Impl(std::uint16_t port, Hello hello, bool chooseCharacter, std::uint32_t local, const Destination& destination)
             : mSockets(*SteamNetworkingSockets())
             , mHello(hello)
-            , mContent(Misc::StringUtils::toHex({ reinterpret_cast<const char*>(hello.data() + headerSize),
-                  ContentFingerprint{}.size() }))
             , mManualSelection(chooseCharacter)
             , mExpectsWorld(!matchesContent(hello, ContentFingerprint{}))
         {
@@ -146,11 +142,6 @@ namespace Network
         {
             if (!mRoster)
             {
-                if (isPacket(bytes, MessageType::CharacterPolicy) && mPortableContent.empty())
-                {
-                    mPortableContent = mContent;
-                    return;
-                }
                 mRoster = readCharacterList(bytes, &mWorldName);
                 if (!mRoster)
                     throw ConnectionClosed("Expected a character list");
@@ -175,7 +166,6 @@ namespace Network
             {
                 if (!mManualSelection)
                     throw ConnectionClosed("Server rejected default character");
-                mUsingPortable = false;
                 mRequestPending = false;
                 return;
             }
@@ -205,18 +195,6 @@ namespace Network
                 if (!isPacket(bytes, MessageType::Welcome))
                     throw ConnectionClosed("Expected server welcome");
                 mConnected = true;
-            }
-            else if (mConnected && mUsingPortable && isPacket(bytes, MessageType::Leave))
-                mLeaveConfirmed = true;
-            else if (mConnected && mUsingPortable && bytes.size() > headerSize + uuidSize
-                && isPacket(bytes.first(headerSize), MessageType::PortableCharacter))
-            {
-                if (CharacterId::fromBytes(bytes.subspan(headerSize, uuidSize)) != mAssignment->mCharacter)
-                    throw ConnectionClosed("Mismatched portable character");
-                const auto data = std::as_bytes(bytes.subspan(headerSize + uuidSize));
-                if (data.size() > maxCharacterBytes)
-                    throw ConnectionClosed("Character update exceeds size limit");
-                mCharacterUpdate.assign(data.begin(), data.end());
             }
             else if (mPendingCells && isPacket(bytes, MessageType::SnapshotEnd))
             {
@@ -314,15 +292,10 @@ namespace Network
         std::optional<Hello> mHello;
         bool mHandshakeStarted = false;
         std::unique_ptr<SecureChannel> mChannel;
-        const std::string mContent;
         const bool mManualSelection;
         const bool mExpectsWorld;
         std::string mWorldName;
         std::optional<CharacterList> mRoster;
-        std::string mPortableContent;
-        bool mUsingPortable = false;
-        std::vector<std::byte> mCharacterUpdate;
-        bool mLeaveConfirmed = false;
         std::optional<CharacterId> mRequestedCharacter;
         bool mRequestPending = false;
         static constexpr auto responseTimeout = std::chrono::seconds(10);
@@ -434,29 +407,6 @@ namespace Network
         if (!validCharacterName(name))
             throw std::invalid_argument("Expected a printable UTF-8 character name of 1-64 bytes without outer spaces");
         mImpl->requestCharacter(makeCreateCharacter(name));
-    }
-
-    const std::string& Client::portableContent() const
-    {
-        return mImpl->mPortableContent;
-    }
-
-    void Client::useCharacter(CharacterId id, std::span<const std::byte> bytes)
-    {
-        if (mImpl->mPortableContent.empty())
-            throw std::logic_error("Server does not allow portable characters");
-        mImpl->requestCharacter(characterPacket(id, bytes), id);
-        mImpl->mUsingPortable = true;
-    }
-
-    std::vector<std::byte> Client::takeCharacterUpdate()
-    {
-        return std::exchange(mImpl->mCharacterUpdate, {});
-    }
-
-    bool Client::leaveConfirmed() const
-    {
-        return mImpl->mLeaveConfirmed;
     }
 
     void Client::selectCharacter(CharacterId id)

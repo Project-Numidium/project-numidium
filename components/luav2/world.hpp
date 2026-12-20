@@ -238,7 +238,6 @@ namespace LuaV2
         bool mInventoryDirty = false;
         bool mNativeItemUse = false;
         bool mNewGame = false;
-        bool mPortableCharacters = false;
         std::function<bool(const ObjectPtr&, const ObjectPtr&)> mScriptActivation;
         std::function<void(const ObjectPtr&, const InteractionChoice&)> mScriptResponse;
         std::uint32_t mNextInventoryRequest = 0;

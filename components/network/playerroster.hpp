@@ -42,8 +42,7 @@ namespace Network
         explicit PlayerRoster(WorldIdentity identity = {});
         const WorldIdentity& identity() const { return mIdentity; }
         const CharacterList& characters(AccountId account) const;
-        const ActivePlayer* createCharacter(AccountId account, std::string_view name, std::optional<CharacterId> portable = {});
-        bool canAdmit(AccountId account, CharacterId id) const;
+        const ActivePlayer* createCharacter(AccountId account, std::string_view name);
         const ActivePlayer* selectCharacter(AccountId account, CharacterId character);
         void removePlayer(ActorId id);
         const std::map<ActorId, ActivePlayer>& players() const { return mPlayers; }

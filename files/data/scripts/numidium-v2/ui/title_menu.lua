@@ -242,10 +242,25 @@ function TitleMenu:OnCreditsFinished()
 end
 
 function TitleMenu:OnNewGame()
-    if self.StartingGame then
+    if self.StartingGame or self.WorldNameDialog then
         return
     end
 
+    if not NetworkService then
+        self:PrepareGame()
+        return
+    end
+
+    self.WorldNameDialog = self.Dialogs.CreateWorldNameDialog(self.Root, function(name)
+        self.WorldNameDialog = nil
+        self:PrepareGame(name)
+    end, function()
+        self.WorldNameDialog = nil
+        self.Actions.NewGame.Root:Focus()
+    end)
+end
+
+function TitleMenu:PrepareGame(name)
     MenuService.StopMusic()
     self.StartingGame = true
     self.Actions.Root.Visible = false
@@ -254,7 +269,7 @@ function TitleMenu:OnNewGame()
 
     if NetworkService then
         self.PreparingNewGame = true
-        NetworkService:PrepareNewGame()
+        NetworkService:PrepareNewGame(name)
     else
         self:PlayNewGameIntro()
     end
@@ -334,6 +349,10 @@ function TitleMenu:OnOptionsClosed(restoreFocus)
 end
 
 function TitleMenu:CloseActiveDialog()
+    if self.WorldNameDialog then
+        return self.WorldNameDialog:Back()
+    end
+
     if self.Multiplayer and self.Multiplayer.View then
         self.Multiplayer.View:Back()
         return true
@@ -365,8 +384,8 @@ function TitleMenu:OnGamepadButtonDown(event)
 
     if event.ButtonName == 'b' or event.ButtonName == 'start' then
         self:CloseActiveDialog()
-    elseif event.ButtonName == 'y' and self.LoadWindow and self.LoadWindow.OpenCharacterPicker then
-        self.LoadWindow.OpenCharacterPicker()
+    elseif event.ButtonName == 'y' and self.LoadWindow and self.LoadWindow.OpenWorldPicker then
+        self.LoadWindow.OpenWorldPicker()
     end
 end
 
@@ -382,6 +401,11 @@ end
 function TitleMenu:Hide()
     if not self.Root.Visible then
         return
+    end
+
+    if self.WorldNameDialog then
+        self.WorldNameDialog:Close()
+        self.WorldNameDialog = nil
     end
 
     if self.LoadWindow then
