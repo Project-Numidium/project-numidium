@@ -323,4 +323,6 @@ See [the client query audit, fixtures, commands and remaining work](physics-clie
 
 See [worker queries, standing observations, linkage and reproduction](physics-worker-queries.md). The opt-in adapter now handles oriented actor sweeps, overlap recovery, water, standing placement resolution and projectile contacts. Both Jolt solvers still choose a different floor from the pinned controls on six moving seam ticks. A separate v2 proximity check reports both floors on nine stationary samples. Both checks remain strict. The desktop still links Bullet and the control remains the default.
 
-Resume with the separation of native body ownership from PtrHolder and the desktop library split described in that note. Preserve the shared solver, rug coverage and both existing terrain behaviors.
+## Phase 7g - isolated Jolt game and dedicated server
+
+The [isolated desktop checkpoint](physics-isolated-desktop.md) covers batches 1–6, the clean Windows link and input audit, real gameplay runs, focused Linux tests and the remaining parity gate. Use NUMIDIUM_JOLT_ONLY_DESKTOP in a separate build for both standard entry points. The original comparison build remains available separately. The moving seam, stair cadence and three radius-eight disagreements still block cutover. Retain strict checks, both terrain policies and the existing v2 script baseline.
