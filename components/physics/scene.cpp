@@ -5,6 +5,7 @@
 #include <components/detournavigator/recastmeshbuilder.hpp>
 
 #include <components/resource/bulletshape.hpp>
+#include <components/nifbullet/bulletnifloader.hpp>
 
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcher.h>
@@ -140,6 +141,22 @@ namespace Physics
         std::vector<std::uint32_t> mPlacements;
         InteractionMeshLoader mLoadMesh;
 
+        // A native source holds its immutable geometry alive. Placements share the acceleration structure,
+        // but get independent scale and animated child transforms.
+        std::map<const Resource::CollisionShape*, std::weak_ptr<const Resource::BulletShape>> mNative;
+
+        std::shared_ptr<const Resource::BulletShape> build(const std::shared_ptr<const Resource::CollisionShape>& source)
+        {
+            if (!source)
+                return {};
+            auto& entry = mNative[source.get()];
+            if (auto cached = entry.lock())
+                return cached;
+            auto native = NifBullet::buildShape(source);
+            entry = native;
+            return native;
+        }
+
         // A movement hull may span openings such as shelves. Refine only actual blockers.
         const btCollisionShape* interactionShape(Instance& body)
         {
@@ -147,7 +164,7 @@ namespace Physics
                 return body.mObject.getCollisionShape();
             if (!body.mInteractionMesh)
             {
-                auto mesh = mLoadMesh(*body.mShape->getSource());
+                auto mesh = build(mLoadMesh(*body.mShape->mGeometry));
                 const auto& scale = body.mObject.getCollisionShape()->getLocalScaling();
                 if (mesh && scale != btVector3(1, 1, 1))
                 {
@@ -237,7 +254,7 @@ namespace Physics
         mImpl->mNeighbours = std::move(neighbours);
         for (const auto& body : geometry)
         {
-            if (!body.mShape || !body.mShape->mCollisionShape || !(body.mScale > 0 && body.mScale <= 1e4f))
+            if (!body.mShape || !body.mShape->hasCollision() || !(body.mScale > 0 && body.mScale <= 1e4f))
                 throw std::invalid_argument("Invalid collision shape or scale");
             auto [it, inserted] = mImpl->mBodies.try_emplace(body.mId);
             if (!inserted)
@@ -246,7 +263,7 @@ namespace Physics
             instance.mHandle = { static_cast<std::uint32_t>(mImpl->mPlacements.size()), mImpl->mGeneration };
             mImpl->mPlacements.push_back(body.mId);
             instance.mLayer = body.mLayer;
-            instance.mShape = Resource::makeInstance(body.mShape);
+            instance.mShape = Resource::makeInstance(mImpl->build(body.mShape));
             instance.mShape->setLocalScaling({ body.mScale, body.mScale, body.mScale });
             instance.mObject.setUserIndex(static_cast<int>(body.mId));
             instance.mObject.setCollisionShape(instance.mShape->mCollisionShape.get());
@@ -398,6 +415,16 @@ namespace Physics
         auto below = center;
         below.mZ -= distance;
         return shapeCast(center, below, shape, filter);
+    }
+
+    Scene::LocalBounds Scene::localBounds(const std::shared_ptr<const Resource::CollisionShape>& shape)
+    {
+        if (!shape || !shape->hasCollision())
+            throw std::invalid_argument("Missing collision geometry");
+        const auto native = NifBullet::buildShape(shape);
+        btVector3 low, high;
+        native->mCollisionShape->getAabb(btTransform::getIdentity(), low, high);
+        return { fromBullet((low + high) * 0.5f), fromBullet((high - low) * 0.5f), fromBullet(low) };
     }
 
     std::optional<Bounds> Scene::getBounds(BodyHandle body) const

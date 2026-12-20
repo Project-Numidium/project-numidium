@@ -75,7 +75,7 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    cast character characterworld kinematic query scene scenequery types
+    cast character characterworld kinematic query scene scenequery trianglemesh types
     )
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
@@ -228,7 +228,7 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager bulletshapemanager bulletshape niffilemanager objectcache resourcesystem
+    scenemanager keyframemanager imagemanager animblendrulesmanager bulletshapemanager bulletshape collisionshape collisionshapemanager niffilemanager objectcache resourcesystem
     resourcemanager stats animation foreachbulletobject errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
     )
 
@@ -246,7 +246,7 @@ add_component_dir (sceneutil
     )
 
 add_component_dir (nif
-    base controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (nifosg

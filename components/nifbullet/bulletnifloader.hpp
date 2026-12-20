@@ -1,77 +1,20 @@
 #ifndef NUMIDIUM_COMPONENTS_NIFBULLET_BULLETNIFLOADER_HPP
 #define NUMIDIUM_COMPONENTS_NIFBULLET_BULLETNIFLOADER_HPP
 
-#include <cassert>
-#include <map>
-#include <memory>
-#include <set>
-#include <string>
-
-#include <osg/BoundingBox>
-
-#include <BulletCollision/CollisionShapes/btCompoundShape.h>
-
-#include <components/debug/debuglog.hpp>
 #include <components/nif/niffile.hpp>
 #include <components/resource/bulletshape.hpp>
 
-class btTriangleMesh;
-class btCompoundShape;
-class btCollisionShape;
-
-namespace Nif
-{
-    struct NiAVObject;
-    struct NiNode;
-    struct Parent;
-}
-
 namespace NifBullet
 {
+    std::shared_ptr<Resource::BulletShape> buildShape(std::shared_ptr<const Resource::CollisionShape> source);
 
-    /**
-     *Load bulletShape from NIF files.
-     */
+    // Compatibility adapter while native tools and diagnostics still use Bullet shapes.
     class BulletNifLoader
     {
     public:
-        void warn(const std::string& msg) { Log(Debug::Warning) << "NIFLoader: Warn: " << msg; }
-
-        [[noreturn]] void fail(const std::string& msg)
-        {
-            Log(Debug::Error) << "NIFLoader: Fail: " << msg;
-            abort();
-        }
-
         std::shared_ptr<Resource::BulletShape> load(Nif::FileView file);
-        // Only needed when a dedicated collision node replaces the visible triangles.
         std::shared_ptr<Resource::BulletShape> loadInteractionMesh(Nif::FileView file);
         std::shared_ptr<Resource::BulletShape> loadVisualMesh(Nif::FileView file);
-
-    private:
-        bool findBoundingBox(const Nif::NiAVObject& node);
-
-        struct HandleNodeArgs
-        {
-            bool mHasMarkers{ false };
-            bool mHasTriMarkers{ false };
-            bool mAnimated{ false };
-            bool mGenerateCollision{ false };
-            bool mVisibleOnly{ false };
-            bool mAvoid{ false };
-            const Nif::NiNode* mCollisionNode{ nullptr };
-        };
-
-        void handleRoot(Nif::FileView nif, const Nif::NiAVObject& node, HandleNodeArgs args);
-        void handleNode(const Nif::NiAVObject& node, const Nif::Parent* parent, HandleNodeArgs args);
-        void handleGeometry(const Nif::NiAVObject& nifNode, const Nif::Parent* parent, HandleNodeArgs args);
-
-        std::unique_ptr<btCompoundShape, Resource::DeleteCollisionShape> mCompoundShape;
-        std::unique_ptr<btCompoundShape, Resource::DeleteCollisionShape> mAvoidCompoundShape;
-
-        std::shared_ptr<Resource::BulletShape> mShape;
     };
-
 }
-
 #endif

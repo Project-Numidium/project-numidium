@@ -4,7 +4,11 @@
 #include <string>
 
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <BulletCollision/CollisionShapes/btCapsuleShape.h>
 #include <BulletCollision/CollisionShapes/btCompoundShape.h>
+#include <BulletCollision/CollisionShapes/btConvexHullShape.h>
+#include <BulletCollision/CollisionShapes/btCylinderShape.h>
+#include <BulletCollision/CollisionShapes/btSphereShape.h>
 #include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 #include <BulletCollision/CollisionShapes/btScaledBvhTriangleMeshShape.h>
 
@@ -52,6 +56,19 @@ namespace Resource
                 return CollisionShapePtr(new btBoxShape(*boxshape));
             }
 
+            if (shape->getShapeType() == SPHERE_SHAPE_PROXYTYPE)
+                return CollisionShapePtr(new btSphereShape(static_cast<const btSphereShape&>(*shape)));
+            if (shape->getShapeType() == CAPSULE_SHAPE_PROXYTYPE)
+                return CollisionShapePtr(new btCapsuleShape(static_cast<const btCapsuleShape&>(*shape)));
+            if (shape->getShapeType() == CYLINDER_SHAPE_PROXYTYPE)
+            {
+                if (const auto* upright = dynamic_cast<const btCylinderShapeZ*>(shape))
+                    return CollisionShapePtr(new btCylinderShapeZ(*upright));
+                throw std::logic_error("Expected a Z-up cylinder");
+            }
+            if (shape->getShapeType() == CONVEX_HULL_SHAPE_PROXYTYPE)
+                return CollisionShapePtr(new btConvexHullShape(static_cast<const btConvexHullShape&>(*shape)));
+
             if (shape->getShapeType() == TERRAIN_SHAPE_PROXYTYPE)
                 return CollisionShapePtr(
                     new btHeightfieldTerrainShape(static_cast<const btHeightfieldTerrainShape&>(*shape)));
@@ -79,7 +96,8 @@ namespace Resource
     }
 
     BulletShape::BulletShape(const BulletShape& other)
-        : mCollisionShape(duplicateCollisionShape(other.mCollisionShape.get()))
+        : mGeometry(other.mGeometry)
+        , mCollisionShape(duplicateCollisionShape(other.mCollisionShape.get()))
         , mAvoidCollisionShape(duplicateCollisionShape(other.mAvoidCollisionShape.get()))
         , mCollisionBox(other.mCollisionBox)
         , mAnimatedShapes(other.mAnimatedShapes)

@@ -7,8 +7,7 @@
 #include <components/network/sessionscripts.hpp>
 
 #include <components/physics/scene.hpp>
-#include <components/resource/bulletshape.hpp>
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <components/resource/collisionshape.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -75,8 +74,8 @@ namespace
 
     Physics::Body box(unsigned id, Physics::Point center)
     {
-        auto shape = std::make_shared<Resource::BulletShape>();
-        shape->mCollisionShape.reset(new btBoxShape({ 6, 6, 70 }));
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = Physics::Box{ { 6, 6, 70 } };
         return { id, std::move(shape), { center } };
     }
 

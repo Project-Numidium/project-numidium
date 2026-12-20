@@ -20,7 +20,7 @@ namespace ESM
 
 namespace Resource
 {
-    struct BulletShape;
+    struct CollisionShape;
 }
 
 namespace Physics
@@ -28,7 +28,7 @@ namespace Physics
     struct Body
     {
         std::uint32_t mId;
-        std::shared_ptr<const Resource::BulletShape> mShape;
+        std::shared_ptr<const Resource::CollisionShape> mShape;
         Transform mTransform;
         float mScale = 1;
         Layer mLayer = Layer::World;
@@ -36,7 +36,7 @@ namespace Physics
 
     using Geometry = std::vector<Body>;
     using InteractionMeshLoader
-        = std::function<std::shared_ptr<const Resource::BulletShape>(const Resource::BulletShape&)>;
+        = std::function<std::shared_ptr<const Resource::CollisionShape>(const Resource::CollisionShape&)>;
 
     // Geometry can be shared. Broadphase state and transforms belong to one simulation.
     class Scene
@@ -61,6 +61,13 @@ namespace Physics
         bool contactTest(Point center, const QueryShape& shape, BodyHandle body) const;
         std::vector<Contact> getContacts(Point center, const QueryShape& shape, const QueryFilter& filter = {}) const;
         std::optional<Bounds> getBounds(BodyHandle body) const;
+        struct LocalBounds
+        {
+            Point mCenter;
+            Point mHalfExtents;
+            Point mMin;
+        };
+        static LocalBounds localBounds(const std::shared_ptr<const Resource::CollisionShape>& shape);
 
         // Compatibility entry point for shared gameplay, prediction and Luau.
         std::optional<Hit> cast(const Query& query) const;

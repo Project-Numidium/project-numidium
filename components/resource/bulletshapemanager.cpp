@@ -102,7 +102,7 @@ namespace Resource
         : ResourceManager(vfs, expiryDelay)
         , mInstanceCache(std::make_unique<MultiObjectCache<std::shared_ptr<BulletShapeInstance>>>())
         , mSceneManager(sceneMgr)
-        , mNifFileManager(nifFileManager)
+        , mGeometry(vfs, *nifFileManager, expiryDelay)
     {
     }
 
@@ -118,8 +118,7 @@ namespace Resource
         const std::string_view ext = Misc::getFileExtension(name.value());
         if (ext == "nif")
         {
-            NifBullet::BulletNifLoader loader;
-            shape = loader.load(*mNifFileManager->get(name));
+            shape = NifBullet::buildShape(mGeometry.getShape(name));
         }
         else if (ext == "spt")
         {
@@ -198,6 +197,8 @@ namespace Resource
         ResourceManager<std::shared_ptr<const BulletShape>>::updateCache(referenceTime);
 
         mInstanceCache->removeUnreferencedObjectsInCache();
+        mGeometry.setExpiryDelay(getExpiryDelay());
+        mGeometry.updateCache(referenceTime);
     }
 
     void BulletShapeManager::clearCache()
@@ -205,10 +206,12 @@ namespace Resource
         ResourceManager<std::shared_ptr<const BulletShape>>::clearCache();
 
         mInstanceCache->clear();
+        mGeometry.clearCache();
     }
 
     void BulletShapeManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
     {
+        mGeometry.reportStats(frameNumber, stats);
         Resource::reportStats("Shape", frameNumber, mCache->getStats(), *stats);
         Resource::reportStats("Shape Instance", frameNumber, mInstanceCache->getStats(), *stats);
     }

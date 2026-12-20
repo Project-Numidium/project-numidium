@@ -11,11 +11,8 @@
 #include <components/network/sessionscripts.hpp>
 #include <components/network/worldprotocol.hpp>
 #include <components/physics/characterworld.hpp>
-#include <components/resource/bulletshape.hpp>
+#include <components/resource/collisionshape.hpp>
 #include <components/sqlite3/db.hpp>
-
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
-#include <BulletCollision/CollisionShapes/btTriangleMesh.h>
 
 #include <algorithm>
 #include <chrono>
@@ -30,10 +27,10 @@ namespace
 {
     using namespace Network;
 
-    Physics::Body box(unsigned id, Physics::Point center, const btVector3& halfExtents)
+    Physics::Body box(unsigned id, Physics::Point center, Physics::Point halfExtents)
     {
-        auto shape = std::make_shared<Resource::BulletShape>();
-        shape->mCollisionShape.reset(new btBoxShape(halfExtents));
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = Physics::Box{ halfExtents };
         return { id, std::move(shape), { center } };
     }
 
@@ -41,6 +38,48 @@ namespace
     {
         if (!condition)
             throw std::runtime_error(message);
+    }
+
+    void verifyCollisionGeometry()
+    {
+        using namespace Physics;
+        const Resource::Heightfield land{ 3, 2, 8, { 0, 0, 0, 0, 4, 0 }, true };
+        const auto mesh = land.triangulate();
+        require(mesh.mTriangles == decltype(mesh.mTriangles){ { 0, 1, 4 }, { 0, 4, 3 }, { 1, 2, 4 }, { 2, 5, 4 } },
+            "Terrain diagonal order changed");
+        auto terrain = std::make_shared<Resource::CollisionShape>();
+        terrain->mRoot = land;
+        Scene terrainScene({ { 1, terrain, {} } });
+        for (float x : { 4.f, 12.f })
+        {
+            const auto hit = terrainScene.rayCast({ x, 4, 10 }, { x, 4, -10 });
+            require(hit && std::abs(hit->mPosition.mZ - 2) < 0.0001f, "Terrain surface changed");
+        }
+
+        const auto check = [](Resource::CollisionChild::Shape shape, float top) {
+            auto geometry = std::make_shared<Resource::CollisionShape>();
+            geometry->mRoot = std::move(shape);
+            Scene scene({ { 3, geometry, {} }, { 4, geometry, { { 20, 0, 0 } }, 2 } });
+            const auto first = scene.getBounds(scene.handle(3));
+            const auto second = scene.getBounds(scene.handle(4));
+            require(first && second && std::abs(first->mMax.mZ - top) < 0.0001f
+                    && std::abs(second->mMax.mZ - 2 * top) < 0.0001f,
+                "Instance scaling changed primitive height or axis");
+        };
+        check(Sphere{ 2 }, 2);
+        check(Box{ { 2, 3, 4 } }, 4);
+        check(Capsule{ 2, 10 }, 5);
+        check(Cylinder{ 2, 10 }, 5);
+
+        auto source = std::make_shared<Physics::TriangleMesh>();
+        source->mVertices = { { 0, 0, 0 }, { 4, 0, 0 }, { 0, 4, 0 } };
+        source->mTriangles.push_back({ 0, 1, 2 });
+        auto compound = std::make_shared<Resource::CollisionShape>();
+        compound->mChildren.push_back({ source, osg::Matrixf::scale(-1, 1, 1), { 2, 1, 1 }, 42 });
+        compound->mAnimatedShapes.emplace(42, 0);
+        Scene scene({ { 5, compound, {} } });
+        require(scene.rayCast({ -5, 1, 10 }, { -5, 1, -10 }) && !scene.rayCast({ 5, 1, 10 }, { 5, 1, -10 }),
+            "Reflected child transform lost its scale or orientation");
     }
 
     void verifySceneQueries()
@@ -90,10 +129,11 @@ namespace
                 && (!inside || (inside->mFraction == original->mFraction && inside->mNormal == original->mNormal)),
             "Initial penetration behavior changed");
 
-        auto mesh = std::make_unique<btTriangleMesh>();
-        mesh->addTriangle({ -4, -4, 0 }, { 4, -4, 0 }, { 0, 4, 0 });
-        auto shape = std::make_shared<Resource::BulletShape>();
-        shape->mCollisionShape.reset(new Resource::TriangleMeshShape(mesh.release(), true));
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        mesh->mVertices = { { -4, -4, 0 }, { 4, -4, 0 }, { 0, 4, 0 } };
+        mesh->mTriangles.push_back({ 0, 1, 2 });
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = std::move(mesh);
         Scene triangle({ { 3, shape, {} } });
         const auto front = triangle.rayCast(from, to);
         const auto back = triangle.rayCast(to, from);
@@ -156,8 +196,8 @@ namespace
     void verifyInteractionMeshCache()
     {
         unsigned loads = 0;
-        std::weak_ptr<const Resource::BulletShape> lastMesh;
-        const auto load = [&](const Resource::BulletShape& body) -> std::shared_ptr<const Resource::BulletShape> {
+        std::weak_ptr<const Resource::CollisionShape> lastMesh;
+        const auto load = [&](const Resource::CollisionShape& body) -> std::shared_ptr<const Resource::CollisionShape> {
             ++loads;
             if (body.mFileName.value() == "meshes/wall.nif")
                 return {};
@@ -167,9 +207,9 @@ namespace
         };
         const auto cached = EsmLoader::cacheInteractionMeshes(load);
         const auto makeCell = [](const char* path) {
-            auto source = std::make_shared<Resource::BulletShape>();
+            auto source = std::make_shared<Resource::CollisionShape>();
             source->mFileName = VFS::Path::Normalized(path);
-            source->mCollisionShape.reset(new btBoxShape({ 1, 4, 1 }));
+            source->mRoot = Physics::Box{ { 1, 4, 1 } };
             Physics::Geometry geometry;
             for (unsigned i = 1; i <= 100; ++i)
                 geometry.push_back({ i, source, { { 0, i * 20.f, 0 } }, i % 2 == 0 ? 2.f : 1.f });
@@ -1108,6 +1148,7 @@ void verifyPhysics()
     verifyPhysicsParity(false);
     verifyBodyHandles();
     verifySceneQueries();
+    verifyCollisionGeometry();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();

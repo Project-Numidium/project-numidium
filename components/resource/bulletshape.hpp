@@ -9,7 +9,7 @@
 #include <BulletCollision/CollisionShapes/btBvhTriangleMeshShape.h>
 #include <BulletCollision/CollisionShapes/btScaledBvhTriangleMeshShape.h>
 
-#include <components/vfs/pathutil.hpp>
+#include "collisionshape.hpp"
 
 class btCollisionShape;
 
@@ -27,21 +27,9 @@ namespace Resource
 
     using CollisionShapePtr = std::unique_ptr<btCollisionShape, DeleteCollisionShape>;
 
-    struct CollisionBox
-    {
-        osg::Vec3f mExtents;
-        osg::Vec3f mCenter;
-    };
-
-    enum class VisualCollisionType
-    {
-        None,
-        Default,
-        Camera
-    };
-
     struct BulletShape
     {
+        std::shared_ptr<const CollisionShape> mGeometry;
         CollisionShapePtr mCollisionShape;
         CollisionShapePtr mAvoidCollisionShape;
 

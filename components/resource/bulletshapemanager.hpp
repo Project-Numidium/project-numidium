@@ -8,6 +8,7 @@
 #include <components/vfs/pathutil.hpp>
 
 #include "bulletshape.hpp"
+#include "collisionshapemanager.hpp"
 #include "multiobjectcache.hpp"
 #include "resourcemanager.hpp"
 
@@ -53,7 +54,7 @@ namespace Resource
 
         std::unique_ptr<MultiObjectCache<std::shared_ptr<BulletShapeInstance>>> mInstanceCache;
         SceneManager* mSceneManager;
-        NifFileManager* mNifFileManager;
+        CollisionShapeManager mGeometry;
     };
 
 }

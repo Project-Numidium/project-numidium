@@ -2,13 +2,17 @@
 #define NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 
 #include <array>
+#include <memory>
 #include <unordered_map>
 
 #include <osg/Plane>
 
 #include "base.hpp"
 
-class btCollisionShape;
+namespace Physics
+{
+    struct TriangleMesh;
+}
 
 namespace Nif
 {
@@ -151,9 +155,9 @@ namespace Nif
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
 
-        virtual std::unique_ptr<btCollisionShape> getCollisionShape() const
+        virtual std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const
         {
-            throw std::runtime_error("NiGeometry::getCollisionShape() called on base class");
+            throw std::runtime_error("NiGeometry::getCollisionMesh() called on base class");
         }
     };
 
@@ -164,7 +168,7 @@ namespace Nif
 
     struct NiTriShape : NiTriBasedGeom
     {
-        std::unique_ptr<btCollisionShape> getCollisionShape() const override;
+        std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const override;
     };
 
     struct BSSegmentedTriShape : NiTriShape
@@ -185,17 +189,17 @@ namespace Nif
 
     struct NiTriStrips : NiTriBasedGeom
     {
-        std::unique_ptr<btCollisionShape> getCollisionShape() const override;
+        std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const override;
     };
 
     struct NiLines : NiTriBasedGeom
     {
-        std::unique_ptr<btCollisionShape> getCollisionShape() const override;
+        std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const override;
     };
 
     struct NiParticles : NiGeometry
     {
-        std::unique_ptr<btCollisionShape> getCollisionShape() const override;
+        std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const override;
     };
 
     struct BSLODTriShape : NiTriShape
@@ -407,7 +411,7 @@ namespace Nif
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
 
-        std::unique_ptr<btCollisionShape> getCollisionShape() const;
+        std::shared_ptr<const Physics::TriangleMesh> getCollisionMesh() const;
     };
 
     struct BSDynamicTriShape : BSTriShape
