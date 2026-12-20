@@ -18,6 +18,7 @@ Philosophy behind the code of this repository is that it is API-focused and not 
 Usage of GPT Dot (or similar in other harnesses if available) is encouraged only when a thorough and detailed plan is available, otherwise use individual conversation workflows for your LLM agent/harness.
 
 * Version: 1.0.0
+* Discord: [Project Numiodium Discord](https://discord.gg/qCm29MdqUr)
 * License: GPLv3 (see [LICENSE](https://gitlab.com/house-aeternus/project-numidium/-/raw/main/LICENSE) for more information)
 
 Font Licenses:

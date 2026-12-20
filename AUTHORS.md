@@ -1,14 +1,21 @@
 Contributors
 ============
 
-The OpenMW project was started in 2008 by Nicolay Korslund.
-In the course of years many people have contributed to the project.
+Project Numidium began as a fork of OpenMW  which was 
+started in 2008 by Nicolay Korslund. Many people have contributed
+to OpenMW before Numidium forked it. The authors of such contributions
+remain in this file as well as the Numidium contributors.
 
-If you feel your name is missing from this list, please add it to `AUTHORS.md`.
+Project Numidium Programmers
+----------------------------
 
+    Garet Cole Green (nox7) - Project leader 2026-present
 
-Programmers
------------
+    stilldreamin
+    Hishikia
+
+OpenMW Programmers
+------------------
 
     Alexey Dobrokhotov (Capo) - Project leader 2025-present
     Bret Curtis (psi29a) - Project leader 2019-2025
@@ -283,8 +290,8 @@ Documentation
     sir_herrbatka
     David Nagy (zuzaman)
 
-Packagers
----------
+OpenMW Packagers
+----------------
 
     Alexander Olofsson (Ananace) - Windows and Flatpak
     Alexey Sokolov (DarthGandalf) - Gentoo Linux
@@ -297,8 +304,8 @@ Packagers
     Sandy Carter (bwrsandman) - Arch Linux
     Sarah Sunday (ssunday) - MacOS
 
-Public Relations and Translations
----------------------------------
+OpenMW Public Relations and Translations
+----------------------------------------
 
     Artem Kotsynyak (greye) - Russian News Writer
     Dawid Lakomy (Vedyimyn) - Polish News Writer
@@ -319,15 +326,15 @@ Public Relations and Translations
     spyboot - German Translator
     Tom Koenderink (Okulo) - English News Writer
 
-Website
--------
+OpenMW Website
+--------------
 
     Lukasz Gromanowski (Lgro) - Website Administrator
     Ryan Sardonic (Wry) - Wiki Editor
     sir_herrbatka - Forum Administrator
 
-Formula Research
-----------------
+OpenMW Formula Research
+-----------------------
 
     Hrnchamd
     Epsilon
@@ -339,8 +346,8 @@ Formula Research
     natirips
     Sadler
 
-Artwork
--------
+OpenMW Artwork
+--------------
 
     Necrod - OpenMW Logo
     Mickey Lyle (raevol) - Wordpress Theme
