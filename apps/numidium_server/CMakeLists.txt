@@ -9,11 +9,13 @@ endif()
 
 if (NUMIDIUM_BUILD_JOLT_TESTS)
     numidium_add_executable(numidium-physics-jolt physicsparity/replay.cpp
-        physicsparity/joltcell.cpp physicsparity/joltprobes.cpp)
+        physicsparity/joltcell.cpp physicsparity/joltprobes.cpp physicsparity/terrain.cpp testphysics.cpp)
+    target_include_directories(numidium-physics-jolt PRIVATE ${BULLET_INCLUDE_DIRS})
     target_compile_definitions(numidium-physics-jolt PRIVATE NUMIDIUM_JOLT_REPLAY)
     target_link_libraries(numidium-physics-jolt PRIVATE components numidium-jolt numidium-network)
     if (BUILD_TESTING)
         add_test(NAME numidium-jolt-runtime COMMAND numidium-physics-jolt --runtime)
+        add_test(NAME numidium-jolt-server-physics COMMAND numidium-physics-jolt --physics)
     endif()
 endif()
 

@@ -11,7 +11,7 @@
 void verifyJoltRuntime()
 {
     using namespace Physics;
-    Jolt::enableStaticQueries();
+    Jolt::enableWorldQueries();
     auto shape = std::make_shared<Resource::CollisionShape>();
     shape->mRoot = Box{ { 32, 32, 2 } };
     Scene world({ { 1, shape, { { 0, 0, 20 } } }, { 2, shape, {}, 1, Layer::Terrain },
@@ -23,6 +23,22 @@ void verifyJoltRuntime()
             throw std::runtime_error("Wrong placement or leaked backend handle");
     };
     check(3);
+    const auto door = world.handle(3);
+    const Point probe{ 0, 0, 42.5f };
+    const auto contacts = world.getContacts(probe, Sphere{ 1 });
+    if (contacts.empty() || contacts.front().mBody != door || contacts.front().mNormal.mZ < 0.99f
+        || std::abs(contacts.front().mDepth - 0.5f) > 0.0001f || !world.contactTest(probe, Sphere{ 1 }, door)
+        || world.getBounds(door).value().mMax.mZ != 42)
+        throw std::runtime_error("Jolt contact or bounds mismatch");
+    if (world.shapeCast(ray.mFrom, ray.mTo, Box{ { 1, 1, 1 } }).value().mBody != door
+        || world.findSupport(ray.mFrom, Cylinder{ 1, 4 }, 16).value().mBody != door)
+        throw std::runtime_error("Jolt hull missed the door");
+    const Occupant occupant{ { 0, 0, 35 }, { 1, 10 } };
+    if (!world.overlaps(3, { { 0, 0, 40 } }, occupant) || world.overlaps(3, { { 60, 0, 40 } }, occupant)
+        || world.canReachBody(ray.mFrom, 3, 9) != true || world.canReachBody(ray.mFrom, 3, 6) != false
+        || world.canReachBody(ray.mFrom, 1, 35) != false)
+        throw std::runtime_error("Jolt proposed pose or reach mismatch");
+    check(3);
     const BodyFilter noDoor = [](std::uint32_t id) { return id != 3; };
     ray.mFilter = &noDoor;
     check(1);
@@ -31,6 +47,8 @@ void verifyJoltRuntime()
     check(2);
     ray.mFilter = nullptr;
     world.setEnabled(3, false);
+    if (world.contactTest(probe, Sphere{ 1 }, door) || world.getBounds(door).value().mMax.mZ != 42)
+        throw std::runtime_error("Disabled query body lost bounds or still participates");
     check(1);
     world.setTransform(1, { { 100, 0, 20 } });
     check(2);
@@ -40,6 +58,21 @@ void verifyJoltRuntime()
     check(2);
     world.setEnabled(3, true);
     check(3);
+
+    auto detail = std::make_shared<Resource::CollisionShape>();
+    detail->mRoot = Box{ { 1, 1, 2 } };
+    Scene visual({ { 4, shape }, { 5, shape, { { 5, 0, 20 } } } }, {}, {},
+        [detail](const Resource::CollisionShape&) { return detail; });
+    if (visual.cast(ray).value().mBodyId != 5 || visual.castInteraction(ray.mFrom, ray.mTo).value().mBodyId != 4
+        || !visual.hasInteractionLineOfSight(ray.mFrom, ray.mTo, 4))
+        throw std::runtime_error("Visual opening blocked by the physical proxy");
+    visual.setTransform(5, { { 0, 0, 20 } });
+    if (visual.castInteraction(ray.mFrom, ray.mTo).value().mBodyId != 5
+        || visual.hasInteractionLineOfSight(ray.mFrom, ray.mTo, 4))
+        throw std::runtime_error("Moved visual mesh did not block the opening");
+    visual.setEnabled(5, false);
+    if (visual.castInteraction(ray.mFrom, ray.mTo).value().mBodyId != 4)
+        throw std::runtime_error("Disabled visual mesh still blocks interaction");
 }
 
 void verifyJoltQueries()

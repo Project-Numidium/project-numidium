@@ -215,7 +215,7 @@ int runApplication(int argc, char* argv[])
 {
     Platform::init();
 #ifdef NUMIDIUM_JOLT_RUNTIME
-    Physics::Jolt::enableStaticQueries();
+    Physics::Jolt::enableWorldQueries();
 #endif
 
 #ifdef __APPLE__

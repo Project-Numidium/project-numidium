@@ -3,6 +3,10 @@
 #include <components/network/content.hpp>
 #include <components/network/worldsession.hpp>
 #include <components/physics/cast.hpp>
+#ifdef NUMIDIUM_JOLT_REPLAY
+#include <components/physics/backend/jolt/runtime.hpp>
+#include <components/physics/worldqueries.hpp>
+#endif
 #include <components/physics/scene.hpp>
 #include <components/resource/collisionshape.hpp>
 
@@ -123,6 +127,14 @@ void verifyTerrainParity(const char* config)
     btScaledBvhTriangleMeshShape scaled(&base, { 1, 1, 1 });
     Fixture original(scaled, { offset.mX, offset.mY, 0 });
     Physics::Scene server(geometry);
+#ifdef NUMIDIUM_JOLT_REPLAY
+    // Keep the original two controls and their strict disagreement below.
+    Physics::Jolt::enableWorldQueries();
+    auto desktop = Physics::WorldQueries::create("client");
+    desktop->addClientTerrain({ side, side, step, heights, true }, { offset });
+    Physics::Scene dedicated(geometry);
+    int changes = 0;
+#endif
     int regressions = 0;
     int mismatches = 0;
     const int first = config ? 0 : 30;
@@ -130,6 +142,10 @@ void verifyTerrainParity(const char* config)
     for (const auto radius : { 0.f, 8.f })
     {
         int differences = 0;
+#ifdef NUMIDIUM_JOLT_REPLAY
+        int desktopChanges = 0;
+        int dedicatedChanges = 0;
+#endif
         float worst = 0;
         for (int x = first; x < end; ++x)
             for (int y = first; y < end; ++y)
@@ -140,6 +156,13 @@ void verifyTerrainParity(const char* config)
                 const auto native = client.cast(query);
                 const auto before = original.cast(query);
                 const auto current = server.cast(query).value();
+#ifdef NUMIDIUM_JOLT_REPLAY
+                const auto differs = [&](const Physics::Hit& reference, const std::optional<Physics::Hit>& result) {
+                    return !result || !(std::abs(reference.mFraction - result->mFraction) * (from.mZ - to.mZ) <= 0.1f);
+                };
+                desktopChanges += differs(native, desktop->cast(query));
+                dedicatedChanges += differs(before, dedicated.cast(query));
+#endif
                 if (before.mPosition != current.mPosition || before.mNormal != current.mNormal
                     || before.mFraction != current.mFraction || before.mBodyId != current.mBodyId)
                     ++regressions;
@@ -155,8 +178,17 @@ void verifyTerrainParity(const char* config)
         std::cout << "radius=" << radius << " differences=" << differences << "/" << (end - first) * (end - first)
                   << " maxDistanceError=" << worst << '\n';
         mismatches += differences;
+#ifdef NUMIDIUM_JOLT_REPLAY
+        std::cout << "Jolt radius=" << radius << " changed client=" << desktopChanges
+                  << " changed server=" << dedicatedChanges << '\n';
+        changes += desktopChanges + dedicatedChanges;
+#endif
     }
     std::cout << "Server regressions=" << regressions << " original client/server mismatches=" << mismatches << '\n';
+#ifdef NUMIDIUM_JOLT_REPLAY
+    if (changes)
+        throw std::runtime_error("Jolt terrain differs from the corresponding control");
+#endif
     if (regressions)
         throw std::runtime_error("Terrain differs from the original server");
     if (mismatches)

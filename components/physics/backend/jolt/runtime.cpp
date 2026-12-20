@@ -3,23 +3,24 @@
 #include "scene.hpp"
 
 #include <components/debug/debuglog.hpp>
-#include <components/physics/staticqueries.hpp>
+#include <components/physics/worldqueries.hpp>
 
 #include <iostream>
-#include <stdexcept>
+#include <limits>
+#include <mutex>
 
 namespace Physics::Jolt
 {
     namespace
     {
-        class Provider final : public StaticQueries
+        class Provider final : public WorldQueries
         {
             Scene mScene;
             const char* mOwner;
             mutable bool mReportedCast = false;
             mutable bool mReportedHit = false;
             mutable bool mReportedCylinder = false;
-            bool mReportedFull = false;
+            mutable std::mutex mMutex;
             std::size_t mBodies = 0;
 
         public:
@@ -29,41 +30,114 @@ namespace Physics::Jolt
             }
 
             BodyHandle add(std::uint32_t placement, const Resource::CollisionShape& shape,
-                const Transform& transform, float scale) override
+                const Transform& transform, float scale, Layer layer) override
             {
-                if (mBodies >= Scene::sCapacity)
-                {
-                    if (!mReportedFull)
-                        Log(Debug::Warning) << "Jolt " << mOwner << " at capacity, keeping overflow bodies on Bullet";
-                    mReportedFull = true;
-                    return {};
-                }
+                std::lock_guard lock(mMutex);
+                const auto handle = mScene.add(placement, shape, transform, layer, scale);
+                ++mBodies;
+                return handle;
+            }
+
+            std::array<BodyHandle, 2> addClientTerrain(
+                const Resource::Heightfield& field, const Transform& transform) override
+            {
+                // Diamond subdivision uses opposite diagonals in the SDK's ray traversal.
+                auto mesh = std::make_shared<TriangleMesh>(field.triangulate());
+                for (std::uint32_t y = 0; y + 1 < field.mRows; ++y)
+                    for (std::uint32_t x = 0; x + 1 < field.mColumns; ++x)
+                    {
+                        const auto a = x + y * field.mColumns;
+                        const auto b = a + 1;
+                        const auto c = b + field.mColumns;
+                        const auto d = a + field.mColumns;
+                        const auto i = 2 * (x + y * (field.mColumns - 1));
+                        if ((x + y) % 2)
+                        {
+                            mesh->mTriangles[i] = { a, b, c };
+                            mesh->mTriangles[i + 1] = { a, c, d };
+                        }
+                        else
+                        {
+                            mesh->mTriangles[i] = { a, b, d };
+                            mesh->mTriangles[i + 1] = { b, c, d };
+                        }
+                    }
+                Resource::CollisionShape rays;
+                rays.mRoot = std::move(mesh);
+                Resource::CollisionShape hulls;
+                hulls.mRoot = field;
+                constexpr auto id = std::numeric_limits<std::uint32_t>::max();
+                std::lock_guard lock(mMutex);
+                const auto first = mScene.add(id, hulls, transform, Layer::Terrain, 1, Scene::Usage::Hulls);
                 try
                 {
-                    auto handle = mScene.add(placement, shape, transform, Layer::World, scale);
-                    ++mBodies;
-                    return handle;
+                    const auto second = mScene.add(id, rays, transform, Layer::Terrain, 1, Scene::Usage::Rays);
+                    mBodies += 2;
+                    return { first, second };
                 }
-                catch (const std::invalid_argument& e)
+                catch (...)
                 {
-                    Log(Debug::Warning) << "Jolt " << mOwner << " keeping " << shape.mFileName
-                                        << " on Bullet: " << e.what();
-                    return {};
+                    mScene.remove(first);
+                    throw;
                 }
+            }
+
+            void setTransform(BodyHandle handle, const Transform& transform) override
+            {
+                std::lock_guard lock(mMutex);
+                mScene.setTransform(handle, transform);
+            }
+
+            void setEnabled(BodyHandle handle, bool enabled) override
+            {
+                std::lock_guard lock(mMutex);
+                mScene.setEnabled(handle, enabled);
             }
 
             void remove(BodyHandle handle) override
             {
+                std::lock_guard lock(mMutex);
                 mScene.remove(handle);
                 --mBodies;
             }
 
-            std::optional<Hit> cast(const Query& query) const override
+            std::uint32_t placement(BodyHandle handle) const override
             {
-                auto hit = mScene.cast(query);
+                std::lock_guard lock(mMutex);
+                return mScene.placement(handle);
+            }
+
+            std::vector<std::uint32_t> candidates(Point from, Point to) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.candidates(from, to);
+            }
+
+            Bounds bounds(BodyHandle handle) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.bounds(handle);
+            }
+
+            std::vector<Contact> contacts(Point center, const QueryShape& shape, const BodyFilter& filter) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.contacts(center, shape, filter);
+            }
+
+            bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.overlaps(handle, pose, actor);
+            }
+
+            std::optional<Hit> cast(const Query& query, const Box* box) const override
+            {
+                std::lock_guard lock(mMutex);
+                auto hit = mScene.cast(query, {}, box);
                 if (!mReportedCast || (hit && !mReportedHit) || (query.mCylinder && hit && !mReportedCylinder))
                 {
-                    Log(Debug::Info) << "Jolt " << mOwner << " static queries bodies=" << mBodies
+                    Log(Debug::Info) << "Jolt " << mOwner << " world queries bodies=" << mBodies
                                      << " cylinder=" << query.mCylinder << " hit=" << bool(hit);
                     mReportedCast = true;
                     mReportedHit |= bool(hit);
@@ -74,11 +148,11 @@ namespace Physics::Jolt
         };
     }
 
-    void enableStaticQueries()
+    void enableWorldQueries()
     {
-        StaticQueries::sCreate = [](const char* owner) -> std::unique_ptr<StaticQueries> {
+        WorldQueries::sCreate = [](const char* owner) -> std::unique_ptr<WorldQueries> {
             return std::make_unique<Provider>(owner);
         };
-        std::clog << "Experimental Jolt static queries enabled. Bullet retains terrain and mutable collision.\n";
+        std::clog << "Experimental Jolt world queries enabled.\n";
     }
 }

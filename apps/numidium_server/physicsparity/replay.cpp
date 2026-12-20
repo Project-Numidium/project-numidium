@@ -11,6 +11,8 @@
 #include <apps/numidium/mwphysics/physicssystem.hpp>
 #include <apps/numidium/mwphysics/trace.h>
 #elif defined(NUMIDIUM_JOLT_REPLAY)
+#include <components/network/content.hpp>
+#include <components/physics/backend/jolt/runtime.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
 #include <components/physics/characterworld.hpp>
 #include <osg/Quat>
@@ -438,12 +440,29 @@ int compareJoltProbes(const char* config);
 void verifyJoltPrediction();
 void verifyJoltQueries();
 void verifyJoltRuntime();
+void verifyPhysics();
+void verifyInterior(const Network::Content::Config& config);
+void verifyTerrainParity(const char* config);
 
 int main(int argc, char** argv)
 {
     try
     {
         verifyJoltQueries();
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--physics")
+        {
+            Physics::Jolt::enableWorldQueries();
+            if (argc == 2)
+                verifyPhysics();
+            else
+                verifyInterior(Network::Content::readConfig(argv[2]));
+            return 0;
+        }
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--terrain")
+        {
+            verifyTerrainParity(argc == 3 ? argv[2] : nullptr);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--runtime")
         {
             verifyJoltRuntime();
@@ -463,7 +482,7 @@ int main(int argc, char** argv)
         else if (argc == 1)
             runScenarios(true, false);
         else
-            throw std::invalid_argument("Expected no arguments, --interactions, --prediction, --runtime, --probes [CONFIG] or --cell CONFIG");
+            throw std::invalid_argument("Expected no arguments, --interactions, --prediction, --runtime, --physics [CONFIG], --terrain [CONFIG], --probes [CONFIG] or --cell CONFIG");
         return 0;
     }
     catch (const std::exception& e)
@@ -510,6 +529,9 @@ void verifyPhysicsInteractions()
     interactions(true);
 }
 
+#endif
+
+#if !defined(OPENMW_REFERENCE) && !defined(NUMIDIUM_NATIVE)
 void verifyPhysicsParity(bool trace)
 {
     interactions(false);

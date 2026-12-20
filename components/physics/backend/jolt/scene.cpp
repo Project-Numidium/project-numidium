@@ -73,6 +73,7 @@ namespace Physics::Jolt
             std::uint32_t mPlacement;
             Layer mLayer;
             std::uint64_t mGeneration;
+            Usage mUsage;
         };
 
         std::vector<std::uint32_t> mFree;
@@ -92,7 +93,8 @@ namespace Physics::Jolt
             {
                 if (body.mId.IsInvalid())
                     continue;
-                bodies.RemoveBody(body.mId);
+                if (bodies.IsAdded(body.mId))
+                    bodies.RemoveBody(body.mId);
                 bodies.DestroyBody(body.mId);
             }
         }
@@ -112,6 +114,7 @@ namespace Physics::Jolt
             const Impl& mScene;
             const Query& mQuery;
             const QueryFilter& mFilter;
+            const bool mHull;
             mutable std::optional<Hit> mFace;
 
             // A vertical hull wholly over a horizontal box face has an exact time of impact.
@@ -149,10 +152,11 @@ namespace Physics::Jolt
                 return true;
             }
 
-            Filter(const Impl& scene, const Query& query, const QueryFilter& filter)
+            Filter(const Impl& scene, const Query& query, const QueryFilter& filter, bool hull)
                 : mScene(scene)
                 , mQuery(query)
                 , mFilter(filter)
+                , mHull(hull)
             {
             }
 
@@ -160,6 +164,9 @@ namespace Physics::Jolt
             {
                 const auto index = static_cast<std::uint32_t>(body.GetUserData());
                 const Entry& entry = mScene.mBodies.at(index);
+                if ((entry.mUsage == Usage::Rays && mHull)
+                    || (entry.mUsage == Usage::Hulls && !mHull))
+                    return false;
                 const BodyHandle handle{ index, entry.mGeneration };
                 return mFilter.accepts(entry.mLayer, handle, entry.mPlacement)
                     && (!mQuery.mFilter || !*mQuery.mFilter || (*mQuery.mFilter)(entry.mPlacement))
@@ -177,7 +184,7 @@ namespace Physics::Jolt
     Scene::~Scene() = default;
 
     BodyHandle Scene::add(std::uint32_t placementId, const Resource::CollisionShape& source,
-        const Transform& transform, Layer layer, float scale)
+        const Transform& transform, Layer layer, float scale, Usage usage)
     {
         const auto& q = transform.mRotation;
         if (!(scale > 0 && scale <= 1e4f))
@@ -200,7 +207,7 @@ namespace Physics::Jolt
         if (append)
             mImpl->mBodies.emplace_back();
         auto& entry = mImpl->mBodies[index];
-        entry = { {}, placementId, layer, allocateBodyGeneration() };
+        entry = { {}, placementId, layer, allocateBodyGeneration(), usage };
         entry.mId = mImpl->mSystem.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
         if (entry.mId.IsInvalid())
         {
@@ -213,14 +220,37 @@ namespace Physics::Jolt
         return { index, entry.mGeneration };
     }
 
+    void Scene::setEnabled(BodyHandle handle, bool enabled)
+    {
+        const auto id = mImpl->get(handle).mId;
+        auto& bodies = mImpl->mSystem.GetBodyInterface();
+        if (bodies.IsAdded(id) == enabled)
+            return;
+        if (enabled)
+            bodies.AddBody(id, JPH::EActivation::DontActivate);
+        else
+            bodies.RemoveBody(id);
+    }
+
     void Scene::remove(BodyHandle handle)
     {
         const auto id = mImpl->get(handle).mId;
         auto& bodies = mImpl->mSystem.GetBodyInterface();
-        bodies.RemoveBody(id);
+        if (bodies.IsAdded(id))
+            bodies.RemoveBody(id);
         bodies.DestroyBody(id);
         mImpl->mBodies[handle.mIndex].mId = JPH::BodyID();
         mImpl->mFree.push_back(handle.mIndex);
+    }
+
+    void Scene::setTransform(BodyHandle handle, const Transform& transform)
+    {
+        const auto& q = transform.mRotation;
+        const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
+        if (!rotation.IsNormalized())
+            throw std::invalid_argument("Invalid physics rotation");
+        mImpl->mSystem.GetBodyInterface().SetPositionAndRotation(
+            mImpl->get(handle).mId, position(transform.mPosition), rotation, JPH::EActivation::DontActivate);
     }
 
     void Scene::move(BodyHandle handle, Point p)
@@ -233,7 +263,91 @@ namespace Physics::Jolt
         return mImpl->get(handle).mPlacement;
     }
 
-    std::optional<Hit> Scene::cast(const Query& query, const QueryFilter& filter) const
+    std::vector<std::uint32_t> Scene::candidates(Point from, Point to) const
+    {
+        const JPH::Vec3 a(position(from)), b(position(to));
+        const JPH::AABox bounds(JPH::Vec3::sMin(a, b), JPH::Vec3::sMax(a, b));
+        const auto& system = mImpl->mSystem;
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> collector;
+        system.GetBroadPhaseQuery().CollideAABox(bounds, collector);
+        std::vector<std::uint32_t> placements;
+        placements.reserve(collector.mHits.size());
+        for (const auto id : collector.mHits)
+        {
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), id);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost visual candidate");
+            placements.push_back(mImpl->mBodies.at(lock.GetBody().GetUserData()).mPlacement);
+        }
+        return placements;
+    }
+
+    Bounds Scene::bounds(BodyHandle handle) const
+    {
+        JPH::BodyLockRead lock(mImpl->mSystem.GetBodyLockInterface(), mImpl->get(handle).mId);
+        if (!lock.Succeeded())
+            throw std::logic_error("Lost world query body");
+        const auto& bounds = lock.GetBody().GetWorldSpaceBounds();
+        return { point(bounds.mMin), point(bounds.mMax) };
+    }
+
+    bool Scene::overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const
+    {
+        const auto [r, h] = actor.mBounds;
+        const Point center{ actor.mFeet.mX, actor.mFeet.mY, actor.mFeet.mZ + h / 2 };
+        const auto base = position(center);
+        const auto hull = queryHull({ center, center, r, h, true, true });
+        JPH::BodyLockRead lock(mImpl->mSystem.GetBodyLockInterface(), mImpl->get(handle).mId);
+        if (!lock.Succeeded())
+            throw std::logic_error("Lost world query body");
+        auto candidate = lock.GetBody().GetTransformedShape();
+        const auto& q = pose.mRotation;
+        const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
+        if (!rotation.IsNormalized())
+            throw std::invalid_argument("Invalid overlap rotation");
+        candidate.SetWorldTransform(position(pose.mPosition), rotation, JPH::Vec3::sOne());
+        auto transform = JPH::RMat44::sTranslation(base);
+        transform.SetAxisY(JPH::Vec3::sAxisZ());
+        transform.SetAxisZ(-JPH::Vec3::sAxisY());
+        JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> collector;
+        JPH::CollideShapeSettings settings;
+        settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+        candidate.CollideShape(hull, JPH::Vec3::sOne(), transform, settings, base, collector);
+        return collector.HadHit();
+    }
+
+    std::vector<Contact> Scene::contacts(Point center, const QueryShape& shape, const BodyFilter& filter) const
+    {
+        const auto base = position(center);
+        Resource::CollisionShape source;
+        std::visit([&](const auto& value) { source.mRoot = value; }, shape);
+        const auto hull = buildShape(source);
+        const Query query{ center, center, 0, 0, true, false, &filter };
+        const QueryFilter all;
+        const Impl::Filter accept(*mImpl, query, all, true);
+        JPH::CollideShapeSettings settings;
+        settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+        JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+        const auto& system = mImpl->mSystem;
+        system.GetNarrowPhaseQuery().CollideShape(hull, JPH::Vec3::sOne(), JPH::RMat44::sTranslation(base),
+            settings, base, collector, {}, {}, accept);
+        std::vector<Contact> results;
+        for (const auto& contact : collector.mHits)
+        {
+            if (contact.mPenetrationDepth < 0)
+                continue;
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), contact.mBodyID2);
+            if (!lock.Succeeded())
+                throw std::logic_error("Lost body during overlap");
+            const auto index = static_cast<std::uint32_t>(lock.GetBody().GetUserData());
+            results.push_back({ { index, mImpl->mBodies.at(index).mGeneration },
+                point(base + contact.mContactPointOn2), point(-contact.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisZ())),
+                contact.mPenetrationDepth });
+        }
+        return results;
+    }
+
+    std::optional<Hit> Scene::cast(const Query& query, const QueryFilter& filter, const Box* box) const
     {
         if (query.mVisual)
             throw std::invalid_argument("The comparison scene only supports physical queries");
@@ -247,7 +361,7 @@ namespace Physics::Jolt
         if (!query.mOverlap && start == end)
             return {};
 
-        const Impl::Filter accept(*mImpl, query, filter);
+        const Impl::Filter accept(*mImpl, query, filter, box || r > 0);
         const auto& system = mImpl->mSystem;
         const auto& world = system.GetNarrowPhaseQuery();
         const JPH::Vec3 delta(end - start);
@@ -271,7 +385,7 @@ namespace Physics::Jolt
             }
             return Hit{ p, normal, fraction, mImpl->mBodies.at(index).mPlacement, { index, mImpl->mBodies[index].mGeneration } };
         };
-        if (r == 0)
+        if (!box && r == 0)
         {
             const JPH::RRayCast ray(start, delta);
             JPH::RayCastSettings settings;
@@ -294,7 +408,10 @@ namespace Physics::Jolt
                 { index, mImpl->mBodies[index].mGeneration } };
         }
 
-        const auto shape = queryHull(query);
+        Resource::CollisionShape source;
+        if (box)
+            source.mRoot = *box;
+        const auto shape = box ? buildShape(source) : queryHull(query);
         auto transform = JPH::RMat44::sTranslation(start);
         if (query.mCylinder || h > 2 * r)
         {
@@ -346,7 +463,7 @@ namespace Physics::Jolt
         collector.mHalfHeight = query.mCylinder ? h / 2 : 0;
         collector.mWalkable = std::cos(query.mMaxSlope * std::numbers::pi_v<float> / 180);
         collector.mTolerance = settings.mCollisionTolerance;
-        collector.mSphere = !query.mCylinder && h <= 2 * r;
+        collector.mSphere = !box && !query.mCylinder && h <= 2 * r;
         world.CastShape(sweep, settings, start, collector, {}, {}, accept);
         if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))
             return accept.mFace;

@@ -6,6 +6,7 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
 #include <components/resource/bulletshape.hpp>
+#include <components/resource/collisionshape.hpp>
 #include <components/physics/backend/bullet/navigation.hpp>
 #include <LinearMath/btAabbUtil2.h>
 
@@ -37,6 +38,23 @@ namespace MWPhysics
     Object::~Object()
     {
         mTaskScheduler->removeCollisionObject(mCollisionObject.get());
+    }
+
+    Physics::Transform Object::queryTransform() const
+    {
+        std::lock_guard lock(mPositionMutex);
+        return { { mPosition.x(), mPosition.y(), mPosition.z() },
+            { static_cast<float>(mRotation.x()), static_cast<float>(mRotation.y()),
+                static_cast<float>(mRotation.z()), static_cast<float>(mRotation.w()) } };
+    }
+
+    const Resource::CollisionShape& Object::queryGeometry()
+    {
+        if (!mShapeInstance->mGeometry)
+            throw std::runtime_error("Missing world query geometry");
+        if (!mAnimatedGeometry && isAnimated())
+            mAnimatedGeometry = std::make_shared<Resource::CollisionShape>(*mShapeInstance->mGeometry);
+        return mAnimatedGeometry ? *mAnimatedGeometry : *mShapeInstance->mGeometry;
     }
 
     Physics::NavigationInstance Object::navigationInstance() const
@@ -175,6 +193,12 @@ namespace MWPhysics
             osg::Matrixf matrix = *nodeTransform;
             btVector3 scale = Misc::Convert::toBullet(matrix.getScale());
             matrix.orthoNormalize(matrix);
+            if (mAnimatedGeometry)
+            {
+                auto& child = mAnimatedGeometry->mChildren.at(shapeIndex);
+                child.mTransform = matrix;
+                child.mScale = nodeTransform->getScale();
+            }
 
             btTransform transform;
             transform.setOrigin(Misc::Convert::toBullet(matrix.getTrans()) * compound->getLocalScaling());

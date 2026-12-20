@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,9 +25,9 @@
 #include "object.hpp"
 #include "raycasting.hpp"
 
-namespace Physics::Bullet
+namespace Physics
 {
-    class Partition;
+    struct WorldQueries;
 }
 
 namespace Resource
@@ -314,7 +315,10 @@ namespace MWPhysics
 
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
         ObjectMap mObjects;
-        std::unique_ptr<Physics::Bullet::Partition> mStaticQueries;
+        std::unique_ptr<Physics::WorldQueries> mQueries;
+        std::map<const Object*, std::pair<Physics::BodyHandle, bool>> mQueryObjects;
+        std::map<std::pair<int, int>, std::array<Physics::BodyHandle, 2>> mQueryTerrain;
+        void updateQueryObject(Object& object, bool rebuild);
 
         std::map<Object*, bool> mAnimatedObjects; // stores pointers to elements in mObjects
 

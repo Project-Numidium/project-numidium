@@ -21,12 +21,12 @@ def verify(name, output):
     if name != "dedicated":
         (directory / f"{name}.log").write_text(output, encoding="utf-8")
     if args.bullet:
-        if "static queries bodies=" in output or "Experimental Jolt" in output:
+        if "world queries bodies=" in output or "Experimental Jolt" in output:
             raise RuntimeError(f"{name}: control unexpectedly enabled Jolt")
         print(name, "Bullet control")
         return
     owner = "client" if name == "network" else "server"
-    hits = re.findall(rf"Jolt {owner} static queries bodies=([1-9][0-9]*) cylinder=1 hit=1", output)
+    hits = re.findall(rf"Jolt {owner} world queries bodies=([1-9][0-9]*) cylinder=1 hit=1", output)
     if not hits:
         raise RuntimeError(f"{name}: missing {owner} Jolt cylinder hit")
     print(name, owner, "Jolt cylinder hits in scenes with body counts", hits)

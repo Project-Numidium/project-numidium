@@ -4,6 +4,6 @@
 namespace Physics::Jolt
 {
     // Called by the dedicated opt-in entry points before any scene or worker starts.
-    void enableStaticQueries();
+    void enableWorldQueries();
 }
 #endif

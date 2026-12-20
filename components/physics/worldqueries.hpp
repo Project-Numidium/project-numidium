@@ -1,0 +1,40 @@
+#ifndef NUMIDIUM_COMPONENTS_PHYSICS_WORLDQUERIES_HPP
+#define NUMIDIUM_COMPONENTS_PHYSICS_WORLDQUERIES_HPP
+
+#include <components/resource/collisionshape.hpp>
+
+#include <array>
+
+namespace Physics
+{
+    // The development entry points select one provider for all physical world casts.
+    struct WorldQueries
+    {
+        virtual ~WorldQueries() = default;
+        virtual BodyHandle add(std::uint32_t placement, const Resource::CollisionShape& shape,
+            const Transform& transform, float scale, Layer layer) = 0;
+        virtual void remove(BodyHandle handle) = 0;
+        virtual void setEnabled(BodyHandle handle, bool enabled) = 0;
+        virtual void setTransform(BodyHandle handle, const Transform& transform) = 0;
+        virtual std::optional<Hit> cast(const Query& query, const Box* box = nullptr) const = 0;
+        virtual std::uint32_t placement(BodyHandle handle) const = 0;
+        virtual std::vector<Contact> contacts(Point center, const QueryShape& shape,
+            const BodyFilter& filter) const = 0;
+        virtual bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const = 0;
+        virtual Bounds bounds(BodyHandle handle) const = 0;
+        virtual std::vector<std::uint32_t> candidates(Point from, Point to) const = 0;
+
+        // The legacy desktop terrain has distinct ray and sweep triangulations.
+        virtual std::array<BodyHandle, 2> addClientTerrain(
+            const Resource::Heightfield& field, const Transform& transform) = 0;
+
+        using Factory = std::unique_ptr<WorldQueries> (*)(const char* owner);
+        static inline Factory sCreate = nullptr;
+
+        static std::unique_ptr<WorldQueries> create(const char* owner)
+        {
+            return sCreate ? sCreate(owner) : nullptr;
+        }
+    };
+}
+#endif

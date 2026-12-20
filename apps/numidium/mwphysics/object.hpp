@@ -11,10 +11,12 @@
 #include <LinearMath/btTransform.h>
 #include <osg/Matrixf>
 #include <components/physics/navigation.hpp>
+#include <components/physics/types.hpp>
 
 namespace Resource
 {
     class BulletShapeInstance;
+    struct CollisionShape;
 }
 
 namespace MWPhysics
@@ -40,6 +42,8 @@ namespace MWPhysics
         ~Object() override;
 
         Physics::NavigationInstance navigationInstance() const;
+        Physics::Transform queryTransform() const;
+        const Resource::CollisionShape& queryGeometry();
         osg::Matrixd navigationPose() const;
         bool hasPhysicalCollision() const;
         float lowestPoint() const;
@@ -63,6 +67,7 @@ namespace MWPhysics
 
     private:
         std::shared_ptr<Resource::BulletShapeInstance> mShapeInstance;
+        std::shared_ptr<Resource::CollisionShape> mAnimatedGeometry;
         bool mSolid;
         btVector3 mScale;
         osg::Vec3f mPosition;

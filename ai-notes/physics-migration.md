@@ -259,3 +259,52 @@ g++ -std=c++20 -fsyntax-only -x c++ -DBT_USE_DOUBLE_PRECISION -I../.. -I./sdk/us
 No full Linux application link or launch. WSL lacks CMake and the configured development dependencies, the Docker Desktop Linux engine was unavailable, and the repository workflow needs a push or PR. No CI publication or remote operation was attempted.
 
 Resume with the Guild probe and the live loopback animation gate after a contact decision. Preserve both terrain baselines and all strict comparisons. Bullet remains the default.
+
+## Phase 7c — departing support and one Jolt world-query provider
+
+The later decision rules out Bullet runtime fallback. It supersedes the former partition, exact-tie retry and any suggested fallback in earlier sections. Starting from a0f41a125a, commit 00bf633462 fixes only departure from initial walkable support. See [contact decisions and remaining failures](physics-contact-decision.md).
+
+### Scope and evidence
+
+- The Jolt collector checks each candidate before updating its closest hit. It uses the existing cast collision tolerance and the caller's walkable slope, with no widening of the acceptance thresholds. Overlaps retain their own path. The custom character solver is unchanged.
+- The experimental executables now use a single Jolt provider per physical query world. Unrecognized geometry and capacity failures propagate instead of silently switching engines. Server ray, sphere, capsule, cylinder and box casts, support, contacts, bounds, live transforms, disable/enable, proposed door poses, reach, line of sight and lazy visual detail queries use Jolt. The original cache test caught premature source release. Retaining the neutral mesh with each candidate restored the weak cache contract.
+- Client prediction now sends all castWorld queries to Jolt, including registered doors, changing transforms, animated NIF children and streamed terrain. Client terrain keeps the SDK's distinct ray and hull diagonals. The server keeps its original geometry. Both the old and new strict terrain reports exit 1. Neither original disagreement was waived.
+- The private ship test passed New Game, save and resume. The dedicated loopback route passed with Jolt cylinder hits in both processes (client 119 bodies, server 117). The old failure now produces walkforward, runback, NETWORK_PASSED and ANIMATION_PASSED. The final profile is ai-tests/jolt-runtime-qzspgu0e. Earlier successful runs include jolt-runtime-lbh2zkqq, jolt-runtime-jlzffto8 and jolt-runtime-lo11nzzr. Existing guild script diagnostics also appeared in the Bullet control.
+- The Guild probe passed the four original departures, approach and downward contact, far-edge preservation, wall in both orders, jump, ceiling, landing, overlap and 70-tick walks off and onto the rug. The final Y/Z agree at -438.409882/-256.709869 and -280/-248.709869 respectively. The ten synthetic prediction runs had zero corrections. The real session did not measure correction frequency, WAN delay or multiple simultaneous clients.
+- CTest passed 14/14 on the opt-in build. The unmodified synthetic server physics suite now runs through Jolt as an extra test. Installed server checks at both locations passed the jump and landing assertions, then exited 1 on the existing headwind check. All 12 interaction targets and all 313 placement rays matched in the original comparison. The movement comparison remains at 22/24, including passing steep slopes, blocked doorway and corner. Stairs at tick 24, seam identity and three radius-8 targets remain failures in ai-tests/physics-jolt-novsmj5v. The horizontal stair obstruction and sphere cases are outside the approved departure rule.
+- With --terrain the Jolt ray and radius-8 cast hit/distance checks had zero new differences from their own respective controls at all four synthetic centers and 4,096 installed centers. The original controls still disagree on four synthetic and 2,420 installed rays. These measurements do not certify all normals or off-center contacts.
+
+### Reproduction
+
+Use the Phase 7b opt-in configure and build commands, then run the following from the checkout root. Replace scratch paths with the new artifact directories printed by the two Python runs. The Jolt terrain and installed physics checks, the original movement probes, the two radius-8 cell probes and differential.py intentionally still report the failures above.
+
+```powershell
+$data = 'C:\Steam\steamapps\common\Morrowind\Data Files'
+$tests = 'apps/numidium_server/physicsparity'
+ctest --preset relwithdebinfo --output-on-failure
+python -B "$tests/runtime_smoke.py" --data $data
+python -B "$tests/differential.py" --data $data
+Push-Location ai-tests/physics-tests
+$exe = '../../build/msvc2026-x64/RelWithDebInfo/numidium-physics-jolt.exe'
+& $exe --runtime
+& $exe --prediction
+& $exe --physics
+& $exe --probes
+& $exe --probes ../jolt-runtime-qzspgu0e/server.cfg
+& $exe --terrain
+& $exe --terrain ../physics-jolt-novsmj5v/seyda.cfg
+foreach ($cell in 'census','seyda') {
+    & $exe --probes "../physics-jolt-novsmj5v/$cell.cfg"
+    & $exe --physics "../physics-jolt-novsmj5v/$cell.cfg"
+}
+Pop-Location
+cmake --build ai-tests/openmw-build --config RelWithDebInfo --target openmw-physics-reference --parallel 2
+```
+
+Then use the Phase 7b default checks, including restoring both switches to OFF. Logs are under ai-tests/physics-tests/jf-* and jfinal-ctest.log. The default CTest suite passed 12/12. The frozen baseline passed in physics-baseline-72r9hi0_. The strict upstream run in physics-baseline-66pziyjo exited 1 with the existing stairs, seam and storm differences. The default terrain logs matched the original saved reports exactly after sorting and have zero server regressions. The Bullet control passed New Game, resume and the dedicated animation run in jolt-runtime-ub8h9om_. Both Jolt options are OFF in the shared preset cache.
+
+### What still prevents a Bullet-free build
+
+These are development binaries. The shared scene still constructs the legacy world for existing consumers, including navigation. Static local bounds, actor casts, legacy graphical actor collision, camera/projectile paths, filtered client queries, native shape resources and tooling still have Bullet dependencies. No fallback is used to answer a failed Jolt movement query. The server's visual refinement uses Jolt and graphical visual picking still uses the renderer. The Linux object compile from Phase 7b passed again for the three Jolt files. Omit the obsolete partition header check. No standalone application build, link or run with Bullet absent has passed.
+
+Resume with the unresolved stair and seam probes and radius-8 initial contacts. No change to the remaining gameplay policy, no Jolt default, no Bullet removal and no Oblivion expansion while these gates are open.

@@ -2,7 +2,8 @@
 
 #include "../mwrender/bulletdebugdraw.hpp"
 
-#include <components/physics/backend/bullet/partition.hpp>
+#include <components/physics/cast.hpp>
+#include <components/physics/worldqueries.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -106,7 +107,7 @@ namespace MWPhysics
         , mDebugDrawer(std::make_unique<MWRender::DebugDrawer>(debugRoot))
         , mGetNodeTransformRelativeToBase(std::move(getNodeTransformRelativeToBase))
     {
-        mStaticQueries = Physics::Bullet::Partition::create("client");
+        mQueries = Physics::WorldQueries::create("client");
         mResourceSystem->addResourceManager(mShapeManager.get());
 
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
@@ -275,8 +276,13 @@ namespace MWPhysics
     std::optional<Physics::Hit> PhysicsSystem::castWorld(const Physics::Query& query) const
     {
         const int mask = CollisionType_World | CollisionType_Door | CollisionType_HeightMap;
-        if (mStaticQueries)
-            return mStaticQueries->cast(*mTaskScheduler, query, mask);
+        if (mQueries)
+        {
+            auto hit = mQueries->cast(query);
+            if (hit)
+                hit->mBody = {};
+            return hit;
+        }
         return Physics::cast(*mTaskScheduler, query, mask);
     }
 
@@ -414,12 +420,27 @@ namespace MWPhysics
     void PhysicsSystem::addHeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
         std::shared_ptr<const ESMTerrain::LandObject> holdObject)
     {
+        if (mQueries)
+        {
+            removeHeightField(x, y);
+            const auto count = static_cast<std::uint32_t>(verts);
+            Resource::Heightfield field{ count, count, static_cast<float>(size) / (verts - 1),
+                std::vector<float>(heights, heights + static_cast<std::ptrdiff_t>(verts) * verts), true };
+            mQueryTerrain[{ x, y }] = mQueries->addClientTerrain(field,
+                { { static_cast<float>(x) * size, static_cast<float>(y) * size, 0 } });
+        }
         mHeightFields[std::make_pair(x, y)] = std::make_unique<HeightField>(
             heights, x, y, size, verts, minH, maxH, std::move(holdObject), mTaskScheduler.get());
     }
 
     void PhysicsSystem::removeHeightField(int x, int y)
     {
+        if (auto found = mQueryTerrain.find({ x, y }); found != mQueryTerrain.end())
+        {
+            for (const auto handle : found->second)
+                mQueries->remove(handle);
+            mQueryTerrain.erase(found);
+        }
         HeightFieldMap::iterator heightfield = mHeightFields.find(std::make_pair(x, y));
         if (heightfield != mHeightFields.end())
             mHeightFields.erase(heightfield);
@@ -463,25 +484,44 @@ namespace MWPhysics
 
         auto obj = std::make_shared<Object>(ptr, shapeInstance, rotation, collisionType, mTaskScheduler.get());
         mObjects.emplace(ptr.mRef, obj);
-        if (mStaticQueries && collisionType == CollisionType_World && !obj->isAnimated() && shapeInstance->mGeometry)
+        if (mQueries && (collisionType == CollisionType_World || collisionType == CollisionType_Door))
         {
-            const auto position = ptr.getRefData().getPosition().asVec3();
-            const Physics::Transform pose{ { position.x(), position.y(), position.z() },
-                { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()),
-                    static_cast<float>(rotation.z()), static_cast<float>(rotation.w()) } };
-            mStaticQueries->add(*obj->getCollisionObject(), *shapeInstance->mGeometry, pose, ptr.getCellRef().getScale());
+            mQueryObjects[obj.get()].second = collisionType == CollisionType_Door;
+            updateQueryObject(*obj, true);
         }
 
         if (obj->isAnimated())
             mAnimatedObjects.emplace(obj.get(), false);
     }
 
+    void PhysicsSystem::updateQueryObject(Object& object, bool rebuild)
+    {
+        const auto it = mQueryObjects.find(&object);
+        if (it == mQueryObjects.end())
+            return;
+        auto& [handle, door] = it->second;
+        if (!rebuild)
+        {
+            mQueries->setTransform(handle, object.queryTransform());
+            return;
+        }
+        if (handle)
+            mQueries->remove(handle);
+        // Graphical placements have no authoritative ID. Preserve the local sentinel.
+        handle = mQueries->add(std::numeric_limits<std::uint32_t>::max(), object.queryGeometry(),
+            object.queryTransform(), object.getPtr().getCellRef().getScale(),
+            door ? Physics::Layer::Door : Physics::Layer::World);
+    }
+
     void PhysicsSystem::remove(const MWWorld::Ptr& ptr)
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
-            if (mStaticQueries)
-                mStaticQueries->remove(*foundObject->second->getCollisionObject());
+            if (auto it = mQueryObjects.find(foundObject->second.get()); it != mQueryObjects.end())
+            {
+                mQueries->remove(it->second.first);
+                mQueryObjects.erase(it);
+            }
             mAnimatedObjects.erase(foundObject->second.get());
 
             mObjects.erase(foundObject);
@@ -556,9 +596,9 @@ namespace MWPhysics
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
             float scale = ptr.getCellRef().getScale();
-            if (mStaticQueries)
-                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->setScale(scale);
+            if (mQueries)
+                updateQueryObject(*foundObject->second, true);
             mTaskScheduler->updateSingleAabb(foundObject->second);
         }
         else if (auto foundActor = mActors.find(ptr.mRef); foundActor != mActors.end())
@@ -572,9 +612,9 @@ namespace MWPhysics
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
-            if (mStaticQueries)
-                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->setRotation(rotate);
+            if (mQueries)
+                updateQueryObject(*foundObject->second, false);
             mTaskScheduler->updateSingleAabb(foundObject->second, immediate);
         }
         else if (auto foundActor = mActors.find(ptr.mRef); foundActor != mActors.end())
@@ -591,9 +631,9 @@ namespace MWPhysics
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
-            if (mStaticQueries)
-                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->updatePosition();
+            if (mQueries)
+                updateQueryObject(*foundObject->second, false);
             mTaskScheduler->updateSingleAabb(foundObject->second);
         }
         else if (auto foundActor = mActors.find(ptr.mRef); foundActor != mActors.end())
@@ -746,6 +786,8 @@ namespace MWPhysics
             {
                 auto obj = mObjects.find(animatedObject->getPtr().mRef);
                 assert(obj != mObjects.end());
+                if (mQueries)
+                    updateQueryObject(*obj->second, true);
                 mTaskScheduler->updateSingleAabb(obj->second);
                 changed = true;
             }
@@ -804,7 +846,11 @@ namespace MWPhysics
         ObjectMap::iterator found = mObjects.find(object.mRef);
         if (found != mObjects.end())
             if (found->second->animateCollisionShapes(mGetNodeTransformRelativeToBase))
+            {
+                if (mQueries)
+                    updateQueryObject(*found->second, true);
                 mTaskScheduler->updateSingleAabb(found->second);
+            }
     }
 
     void PhysicsSystem::debugDraw()

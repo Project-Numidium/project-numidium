@@ -105,7 +105,7 @@ int main(int argc, char** argv)
             config.mBindAddress = *bindOverride;
         const auto port = portOverride.value_or(config.mPort);
 #ifdef NUMIDIUM_JOLT_RUNTIME
-        Physics::Jolt::enableStaticQueries();
+        Physics::Jolt::enableWorldQueries();
 #endif
         std::optional<Network::WorldSave> save;
         std::optional<Network::WorldSession> world;
