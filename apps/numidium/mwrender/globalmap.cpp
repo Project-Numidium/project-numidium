@@ -35,6 +35,9 @@
 #include "localmap.hpp"
 #include "vismask.hpp"
 
+#include <exception>
+#include <utility>
+
 namespace
 {
 
@@ -237,13 +240,24 @@ namespace MWRender
     {
         osg::ref_ptr<const osg::Image> mOverlayImage;
         std::vector<char> mImageData;
+        std::exception_ptr mError;
 
         explicit WritePng(osg::ref_ptr<const osg::Image> overlayImage)
             : mOverlayImage(std::move(overlayImage))
         {
         }
 
-        void doWork() override { mImageData = writePng(*mOverlayImage); }
+        void doWork() override
+        {
+            try
+            {
+                mImageData = writePng(*mOverlayImage);
+            }
+            catch (...)
+            {
+                mError = std::current_exception();
+            }
+        }
     };
 
     GlobalMap::GlobalMap(osg::Group* root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue)
@@ -456,7 +470,7 @@ namespace MWRender
         requestOverlayTextureUpdate(0, 0, mWidth, mHeight, osg::ref_ptr<osg::Texture2D>(), true, false);
     }
 
-    void GlobalMap::write(ESM::GlobalMap& map)
+    void GlobalMap::write(ESM::GlobalMap& map, bool refresh)
     {
         ensureLoaded();
 
@@ -465,12 +479,16 @@ namespace MWRender
         map.mBounds.mMinY = mMinY;
         map.mBounds.mMaxY = mMaxY;
 
-        if (mWritePng != nullptr)
+        if (auto job = std::exchange(mWritePng, nullptr))
         {
-            mWritePng->waitTillDone();
-            map.mImageData = std::move(mWritePng->mImageData);
-            mWritePng = nullptr;
-            return;
+            job->waitTillDone();
+            if (!refresh)
+            {
+                if (job->mError)
+                    std::rethrow_exception(job->mError);
+                map.mImageData = std::move(job->mImageData);
+                return;
+            }
         }
 
         map.mImageData = writePng(*mOverlayImage);
@@ -666,10 +684,14 @@ namespace MWRender
 
     void GlobalMap::asyncWritePng()
     {
-        if (mOverlayImage == nullptr)
-            return;
-        // Use deep copy to avoid any sychronization
-        mWritePng = std::make_shared<WritePng>(new osg::Image(*mOverlayImage, osg::CopyOp::DEEP_COPY_ALL));
-        mWorkQueue->addWorkItem(mWritePng, /*front=*/true);
+        ensureLoaded();
+        auto job = std::make_shared<WritePng>(new osg::Image(*mOverlayImage, osg::CopyOp::DEEP_COPY_ALL));
+        mWorkQueue->addWorkItem(job, /*front=*/true);
+        mWritePng = std::move(job);
+    }
+
+    bool GlobalMap::pngReady() const
+    {
+        return mWritePng && mWritePng->isDone();
     }
 }

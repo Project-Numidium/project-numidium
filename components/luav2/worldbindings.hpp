@@ -5,6 +5,11 @@
 #include "signal.hpp"
 #include "world.hpp"
 
+namespace Navigation
+{
+    class TileQueue;
+}
+
 namespace LuaV2
 {
     class WorldBindings
@@ -55,6 +60,7 @@ namespace LuaV2
         // Rebuilt by Active() before each movement pass.
         std::map<std::string, std::vector<ObjectPtr>> mCellActors;
         std::set<ObjectPtr> mMovedActors;
+        std::unique_ptr<Navigation::TileQueue> mNavigationTiles;
         LuaUtil::Binding::RegistryRef mPlacementRule;
         LuaUtil::Binding::RegistryRef mStepSimulation;
         LuaUtil::Binding::RegistryRef mStepCombat;

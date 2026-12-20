@@ -75,7 +75,7 @@ namespace MWRender
          */
         void markForRemoval(osg::Camera* camera);
 
-        void write(ESM::GlobalMap& map);
+        void write(ESM::GlobalMap& map, bool refresh);
         void read(ESM::GlobalMap& map);
 
         std::unique_ptr<MyGUI::ITexture> makeBaseGuiTexture();
@@ -84,6 +84,8 @@ namespace MWRender
         void ensureLoaded();
 
         void asyncWritePng();
+        bool writingPng() const { return mWritePng != nullptr; }
+        bool pngReady() const;
         bool overlayPending() const { return !mPendingImageDest.empty(); }
 
     private:

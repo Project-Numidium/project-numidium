@@ -13,7 +13,10 @@
 #include <components/misc/mathutil.hpp>
 #include <components/misc/pathgridutils.hpp>
 #include <components/physics/character.hpp>
+#include <components/sceneutil/workqueue.hpp>
 
+#include <algorithm>
+#include <exception>
 #include <limits>
 #include <set>
 
@@ -70,6 +73,31 @@ namespace Navigation
         }
     }
 
+    struct TileBuild final : SceneUtil::WorkItem
+    {
+        std::weak_ptr<const Navigator> mOwner;
+        DetourNavigator::TilePosition mTile;
+        DetourNavigator::AgentBounds mBounds;
+        std::shared_ptr<const DetourNavigator::RecastMesh> mMesh;
+        std::vector<DetourNavigator::OffMeshConnection> mLinks;
+        DetourNavigator::NavMeshData mData;
+        std::exception_ptr mError;
+
+        void doWork() override
+        {
+            try
+            {
+                const auto prepared = prepareNavMeshTileData(*mMesh, {}, mTile, mBounds, settings.mRecast);
+                if (prepared)
+                    mData = makeNavMeshTileData(*prepared, mLinks, mBounds, mTile, settings.mRecast);
+            }
+            catch (...)
+            {
+                mError = std::current_exception();
+            }
+        }
+    };
+
     struct Navigator::Impl
     {
         Physics::CharacterSettings mShape;
@@ -93,32 +121,70 @@ namespace Navigation
             }
         }
 
-        void buildTile(const DetourNavigator::TilePosition& tile)
+        void install(TileBuild& build)
         {
-            using namespace DetourNavigator;
-            if (!mBuilt.insert(tile).second)
+            if (build.mError)
+                std::rethrow_exception(build.mError);
+            auto& data = build.mData;
+            const auto& tile = build.mTile;
+            if (!mBuilt.insert(tile).second || !data.mValue)
                 return;
-            const auto mesh = mProvider(makeRealTileBoundsWithBorder(settings.mRecast, tile));
-            if (!mesh || isEmpty(*mesh))
-                return;
-            const auto prepared = prepareNavMeshTileData(*mesh, {}, tile, mBounds, settings.mRecast);
-            if (!prepared)
-                return;
-            auto data = makeNavMeshTileData(*prepared, mLinks.get(tile), mBounds, tile, settings.mRecast);
             if (dtStatusSucceed(mNavigation.addTile(data.mValue.get(), data.mSize, DT_TILE_FREE_DATA, 0, nullptr)))
                 data.mValue.release();
             else
                 Log(Debug::Warning) << "Failed to add server navigation tile " << tile.x() << ", " << tile.y();
         }
 
-        void prepare(const osg::Vec3f& start, const osg::Vec3f& end)
+        bool prepare(const Navigator& owner, const osg::Vec3f& start, const osg::Vec3f& end, TileQueue* queue)
         {
+            bool ready = true;
             // Include space to go around obstacles outside the direct corridor.
             const auto a = getTilePosition(settings.mRecast, start);
             const auto b = getTilePosition(settings.mRecast, end);
             for (int x = std::min(a.x(), b.x()) - 1; x <= std::max(a.x(), b.x()) + 1; ++x)
                 for (int y = std::min(a.y(), b.y()) - 1; y <= std::max(a.y(), b.y()) + 1; ++y)
-                    buildTile({ x, y });
+                {
+                    const DetourNavigator::TilePosition tile(x, y);
+                    if (mBuilt.contains(tile))
+                        continue;
+                    if (queue)
+                    {
+                        // Bound both collision extraction per simulation tick and queued memory.
+                        if (queue->mSnapshots >= 2 || queue->mPending.size() >= 6)
+                            return false;
+                        ready = false;
+                        if (std::any_of(queue->mPending.begin(), queue->mPending.end(), [&](const auto& job) {
+                                return job->mTile == tile && job->mOwner.lock().get() == &owner;
+                            }))
+                            continue;
+                        ++queue->mSnapshots;
+                    }
+
+                    // Only the simulation thread can inspect Bullet or change the Detour mesh.
+                    auto mesh = mProvider(makeRealTileBoundsWithBorder(settings.mRecast, tile));
+                    if (!mesh || isEmpty(*mesh))
+                    {
+                        mBuilt.insert(tile);
+                        continue;
+                    }
+                    auto job = std::make_shared<TileBuild>();
+                    job->mOwner = owner.weak_from_this();
+                    job->mTile = tile;
+                    job->mBounds = mBounds;
+                    job->mMesh = std::move(mesh);
+                    job->mLinks = mLinks.get(tile);
+                    if (queue)
+                    {
+                        queue->mWorkers->addWorkItem(job);
+                        queue->mPending.push_back(std::move(job));
+                    }
+                    else
+                    {
+                        job->doWork();
+                        install(*job);
+                    }
+                }
+            return ready;
         }
 
         bool clear(const osg::Vec3f& from, const osg::Vec3f& to) const
@@ -128,6 +194,35 @@ namespace Navigation
             return hit && (fromNavMeshCoordinates(settings.mRecast, *hit) - to).length2() <= 1;
         }
     };
+
+    TileQueue::TileQueue()
+        : mWorkers(std::make_unique<SceneUtil::WorkQueue>(2))
+    {
+    }
+
+    TileQueue::~TileQueue() = default;
+
+    void TileQueue::beginStep()
+    {
+        mSnapshots = 0;
+        std::erase_if(mPending, [](const auto& job) {
+            if (!job->isDone())
+                return false;
+            // Unloading a scene or replacing its geometry invalidates its navigator.
+            if (const auto owner = job->mOwner.lock())
+            {
+                try
+                {
+                    owner->mImpl->install(*job);
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Error) << "Failed to build server navigation tile: " << e.what();
+                }
+            }
+            return true;
+        });
+    }
 
     Navigator::Navigator(MeshProvider provider, std::shared_ptr<const ESM::Pathgrid> grid,
         std::span<const std::shared_ptr<const ESM::Pathgrid>> neighbours, const Physics::CharacterSettings& shape)
@@ -161,6 +256,12 @@ namespace Navigation
 
     Route Navigator::findRoute(const osg::Vec3f& from, const osg::Vec3f& to, bool wander) const
     {
+        return tryFindRoute(from, to, wander, nullptr).value();
+    }
+
+    std::optional<Route> Navigator::tryFindRoute(
+        const osg::Vec3f& from, const osg::Vec3f& to, bool wander, TileQueue* queue) const
+    {
         using namespace DetourNavigator;
         // Match PathFinder::buildLimitedPath. Distant goals advance one cell at a time.
         const auto offset = to - from;
@@ -169,7 +270,8 @@ namespace Navigation
             = distance > Constants::CellSizeInUnits ? from + offset * (Constants::CellSizeInUnits / distance) : to;
         const auto start = toMesh(from);
         const auto end = toMesh(goal);
-        mImpl->prepare(start, end);
+        if (!mImpl->prepare(*this, start, end, queue))
+            return std::nullopt;
 
         Route route;
         const auto search = [&](Flags flags) {
@@ -213,9 +315,9 @@ namespace Navigation
     }
 
     std::optional<Steering> Navigator::steer(Agent& agent, const osg::Vec3f& position, float yaw,
-        const osg::Vec3f& goal, float speed, float duration, bool wander) const
+        const osg::Vec3f& goal, float speed, float duration, bool wander, TileQueue* queue) const
     {
-        const auto target = nextPoint(agent, position, goal, speed, duration, wander);
+        const auto target = nextPoint(agent, position, goal, speed, duration, wander, queue);
         if (!target)
             return {};
 
@@ -233,7 +335,7 @@ namespace Navigation
     }
 
     std::optional<osg::Vec3f> Navigator::nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
-        float speed, float duration, bool wander) const
+        float speed, float duration, bool wander, TileQueue* queue) const
     {
         const bool changed = agent.mNavigator.lock().get() != this || agent.mWandering != wander
             || (agent.mPrevious - position).length2() > 128 * 128 || (agent.mGoal - goal).length2() > 128 * 128;
@@ -248,9 +350,16 @@ namespace Navigation
                 agent.mNavigator = weak_from_this();
                 agent.mWandering = wander;
                 agent.mGoal = goal;
-                agent.mRoute = findRoute(position, goal, wander);
                 if (changed)
                     agent.mObstacle.clear();
+                auto route = tryFindRoute(position, goal, wander, queue);
+                if (!route)
+                {
+                    agent.mRoute.clear();
+                    agent.mReaction = 0;
+                    return {};
+                }
+                agent.mRoute = std::move(*route);
             }
         }
         updateRoute(agent.mRoute, position, pointTolerance(speed, duration, mImpl->mShape.mRadius), 1,

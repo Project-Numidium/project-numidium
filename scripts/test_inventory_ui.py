@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import sqlite3
 import struct
 import subprocess
 import tempfile
@@ -76,6 +77,23 @@ def write_chargen_prompt(profile, scenario):
     folder = profile / "data"
     folder.mkdir()
     (folder / "chargen-test.naddon").write_bytes(plugin)
+
+
+def check_exploration_save(profile):
+    maps = list((profile / "userdata/maps").glob("*/*.sqlite3"))
+    if len(maps) != 1:
+        raise SystemExit("Expected one character exploration database")
+    db = sqlite3.connect(maps[0].resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise SystemExit("Damaged exploration database")
+        if not db.execute("SELECT 1 FROM tile WHERE length(fog) > 0").fetchone():
+            raise SystemExit("Missing saved exploration tile")
+        overlay = db.execute("SELECT png FROM overlay WHERE id=1").fetchone()
+        if not overlay or not overlay[0].startswith(b"\x89PNG\r\n\x1a\n") or not overlay[0].endswith(b"IEND\xaeB\x60\x82"):
+            raise SystemExit("Missing or incomplete exploration PNG")
+    finally:
+        db.close()
 
 
 def run_game(binary, data, profile, scenario, *, full_intro=False):
@@ -294,6 +312,8 @@ end)
         print(game.stdout)
         raise SystemExit("Inventory UI test failed")
     print(marker if scenario != "skipmenu" else "SKIP_MENU_PASSED")
+    if scenario == "map":
+        check_exploration_save(profile)
     if chargen or scenario in ("singleplayer", "map"):
         replay = subprocess.run(
             [binary, "--replace=config", "--config", profile], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -305,6 +325,8 @@ end)
             print(replay.stdout)
             raise SystemExit("World resume test failed")
         print("RESUMED_WORLD")
+        if scenario == "map":
+            check_exploration_save(profile)
 
 
 if __name__ == "__main__":

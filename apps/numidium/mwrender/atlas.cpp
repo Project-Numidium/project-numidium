@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <stdexcept>
 
 namespace MWRender
 {
@@ -88,32 +89,51 @@ namespace MWRender
     void Atlas::flush(GlobalMap& map, bool force)
     {
         const auto now = std::chrono::steady_clock::now();
-        // The renderer copies explored cells back from the GPU several frames after the request.
-        // Save the fog tiles independently while that copy is still pending.
-        const bool saveWorld = mWorldDirty && !map.overlayPending();
-        if ((!force && now < mNextWrite) || (mPending.empty() && !saveWorld))
+        const bool encoding = map.writingPng();
+        if (!force && (encoding ? !map.pngReady() : now < mNextWrite))
             return;
+
+        // A new exploration can arrive while the worker owns an older snapshot.
+        // Never snapshot an overlay still waiting for its GPU copy.
+        const bool snapshot = mWorldDirty && !map.overlayPending();
+        if (!encoding && !snapshot && mPending.empty())
+            return;
+        if (!encoding && snapshot && !force)
+        {
+            map.asyncWritePng();
+            mWorldDirty = false;
+            return;
+        }
+
         mNextWrite = now + std::chrono::seconds(5);
+        ESM::GlobalMap saved;
+        const bool saveWorld = encoding || snapshot;
+        const bool refresh = force && snapshot;
+        const bool keepDirty = mWorldDirty && !refresh;
+        if (saveWorld)
+        {
+            // Leave the overlay dirty on encode or transaction failure. Only a forced
+            // flush may wait or need to replace a stale snapshot before teardown.
+            mWorldDirty = true;
+            map.write(saved, refresh);
+            if (saved.mImageData.empty())
+                throw std::runtime_error("Empty exploration map PNG");
+        }
+
         Sqlite3::Transaction transaction(*mDb);
         for (const auto& [id, bytes] : mPending)
             Persistence::writeRow(*mDb, "INSERT OR REPLACE INTO tile VALUES(?,?)", id, bytes);
         if (saveWorld)
         {
-            ESM::GlobalMap saved;
-            map.write(saved);
             const auto& b = saved.mBounds;
             std::vector<std::byte> bytes(saved.mImageData.size());
-            if (!bytes.empty())
-            {
-                std::memcpy(bytes.data(), saved.mImageData.data(), bytes.size());
-                Persistence::writeRow(*mDb, "INSERT OR REPLACE INTO overlay VALUES(1,?,?,?,?,?)",
-                    b.mMinX, b.mMaxX, b.mMinY, b.mMaxY, bytes);
-            }
+            std::memcpy(bytes.data(), saved.mImageData.data(), bytes.size());
+            Persistence::writeRow(*mDb, "INSERT OR REPLACE INTO overlay VALUES(1,?,?,?,?,?)",
+                b.mMinX, b.mMaxX, b.mMinY, b.mMaxY, bytes);
         }
         transaction.commit();
         mPending.clear();
-        if (saveWorld)
-            mWorldDirty = false;
+        mWorldDirty = keepDirty;
     }
 
     std::vector<Atlas::Note> Atlas::notes(std::string_view layer) const

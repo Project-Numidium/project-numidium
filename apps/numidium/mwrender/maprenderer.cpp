@@ -25,6 +25,8 @@ namespace MWRender
 
     void MapRenderer::openAtlas(const std::filesystem::path& file)
     {
+        if (mAtlas)
+            clear();
         try
         {
             mAtlas = std::make_unique<Atlas>(file);

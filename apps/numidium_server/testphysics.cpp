@@ -17,11 +17,13 @@
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 
 namespace
 {
@@ -388,6 +390,33 @@ namespace
         bridge->mPoints = { { -150, 0, 1 }, { 150, 0, 1 } };
         bridge->mEdges = { { 0, 1 } };
         Physics::Scene connected(islands, bridge);
+        {
+            Navigation::TileQueue queue;
+            Navigation::Agent actor;
+            const auto step = [&] {
+                queue.beginStep();
+                return connected.navigation()->nextPoint(actor, start, goal, 100, 0.05f, false, &queue);
+            };
+            require(!step() && actor.mReaction == 0, "Cold route blocked or was treated as unreachable");
+            const auto waitForSearch = [&] {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (actor.mReaction == 0 && std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    step();
+                }
+                require(actor.mReaction > 0, "Pending navigation never completed");
+            };
+            waitForSearch();
+            require(!actor.mRoute.empty() && actor.mRoute.back().x() > 200, "Async route missed directed link");
+
+            connected.setEnabled(2, false);
+            require(!step() && actor.mRoute.empty(), "Kept a stale route during tile replacement");
+            connected.setEnabled(2, true);
+            require(!step(), "Reused pending tiles after invalidation");
+            waitForSearch();
+            require(!actor.mRoute.empty() && actor.mRoute.back().x() > 200, "Reused disabled geometry");
+        }
         const auto crossed = connected.navigation()->findRoute(start, goal);
         require(!crossed.empty() && crossed.back().x() > 200, "Detour ignored directed pathgrid link");
         const auto reverse = connected.navigation()->findRoute(goal, start);
@@ -439,6 +468,16 @@ namespace
         require(Navigation::turnDelta(osg::PIf, 100, 0.05f, true) < 0.5f, "Instant 180-degree turn");
     }
 
+    // These fixtures advance a fixed number of 50 ms ticks as fast as possible.
+    // Give the workers real tick time when an actor is waiting for a cold route.
+    void stepMovement(SessionScripts& runtime, const LuaV2::ObjectPtr& actor)
+    {
+        const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+        runtime.step(0.05);
+        if (actor->mNavigationAgent && actor->mNavigationAgent->mReaction == 0)
+            std::this_thread::sleep_until(next);
+    }
+
     void verifyCombatMovement()
     {
         auto content = std::make_shared<EsmLoader::Interior>();
@@ -476,7 +515,7 @@ namespace
         for (int i = 0; i < 20; ++i)
         {
             const auto previous = position;
-            runtime.step(0.05);
+            stepMovement(runtime, npc);
             peakSpeed = std::max(peakSpeed, std::hypot(position.mX - previous.mX, position.mY - previous.mY) / 0.05);
         }
         require(attributes.contains("Running") && std::get<bool>(attributes.at("Running")),
@@ -485,7 +524,7 @@ namespace
 
         graph.setAttribute(actor, "Dead", true, true);
         for (int i = 0; i < 100; ++i)
-            runtime.step(0.05);
+            stepMovement(runtime, npc);
         require(!std::get<bool>(attributes.at("Running")) && !npc->mMechanics.contains("ReturnTravel")
                 && std::hypot(position.mX - post.mX, position.mY - post.mY) <= 32,
             "NPC failed to return after combat");
@@ -789,15 +828,16 @@ namespace
         const auto second = world.createCharacter(secondAccount, "Two");
         store->saveRoster(world, secondAccount);
         world.addPlayer(*second);
+        const auto npc = world.graph()->find(std::to_string(0xff000002u));
+        require(npc != nullptr, "Missing travelling NPC");
         for (int i = 0; i < 40; ++i)
-            runtime.step(0.05);
+            stepMovement(runtime, npc);
         const auto& attributes = cell->mState.mAttributes;
         require(attributes.contains("Fired") && !attributes.contains("Cancelled"), "Simulation timers failed");
         require(attributes.contains("Markers") && std::get<double>(attributes.at("Markers")) == 1,
             "Animation marker missed or duplicated across players");
         require(std::get<double>(attributes.at("Weather")) == 4, "Region weather selection failed");
-        const auto npc = world.graph()->find(std::to_string(0xff000002u));
-        require(npc && npc->mState.mPosition.mX > -110 && !npc->mState.mAttributes.contains("Animation"),
+        require(npc->mState.mPosition.mX > -110 && !npc->mState.mAttributes.contains("Animation"),
             "Travel package or animation expiry failed");
         require(!npc->mState.mAttributes.contains("Voice") && !npc->mState.mAttributes.contains("VoiceStart"),
             "Speech cue survived its replication window");

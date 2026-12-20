@@ -8,6 +8,7 @@
 
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/navigation/navigator.hpp>
 
 #include <algorithm>
 

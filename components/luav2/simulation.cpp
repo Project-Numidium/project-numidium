@@ -197,6 +197,8 @@ namespace LuaV2
             world.mSimulate = [&view, &marker, &world, checkpoint = 0.0](double seconds) mutable {
                 view.mMovedActors.clear();
                 view.mCellActors.clear();
+                if (view.mNavigationTiles)
+                    view.mNavigationTiles->beginStep();
                 try
                 {
                     runProtected(view.mStepSimulation.state(), [&](lua_State* state) {
@@ -791,8 +793,10 @@ namespace LuaV2
                 return 0;
             if (!object->mNavigationAgent)
                 object->mNavigationAgent = std::make_shared<Navigation::Agent>();
+            if (!view.mNavigationTiles)
+                view.mNavigationTiles = std::make_unique<Navigation::TileQueue>();
             const auto steering = navigator->steer(*object->mNavigationAgent, vector(current.mPosition),
-                current.mRotation.mZ, goal, speed, dt, wander);
+                current.mRotation.mZ, goal, speed, dt, wander, view.mNavigationTiles.get());
             if (!steering)
                 return 0;
 
