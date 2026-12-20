@@ -78,6 +78,7 @@ namespace MWScriptServer
         ObjectPtr mClock;
         Invocation* mActive = nullptr;
         double mSeconds = 0;
+        LuaUtil::Binding::RegistryRef mFactionNames;
         std::map<std::string, LuaUtil::Binding::RegistryRef> mHandlers;
         std::map<std::string, std::string> mAliases;
         std::map<std::string, char> mReturns;

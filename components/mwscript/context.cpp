@@ -1,6 +1,7 @@
 #include "context.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/luav2/call.hpp>
 
 #include <cmath>
 #include <limits>
@@ -189,16 +190,41 @@ namespace MWScriptServer
         return {};
     }
 
+    std::string_view Invocation::factionName(std::string_view key) const
+    {
+        if (!mOwner || !mOwner->mState.mMorrowind)
+            return {};
+
+        // Resolve the speaker and listener together once per text expansion.
+        if (!mFactionNames)
+        {
+            auto& names = mFactionNames.emplace();
+            auto& resolve = mEngine.mFactionNames;
+            LuaV2::runProtected(resolve.state(), [&](lua_State* lua) {
+                resolve.push(lua);
+                mEngine.mView.push(lua, mActor);
+                mEngine.mView.push(lua, mOwner);
+                LuaUtil::Binding::call(lua, 2, 1);
+                for (const char* field : { "Faction", "Rank", "PlayerRank", "NextRank" })
+                {
+                    lua_getfield(lua, -1, field);
+                    if (lua_isstring(lua, -1))
+                        names[field] = std::string(LuaUtil::Binding::checkString(lua, -1));
+                    lua_pop(lua, 1);
+                }
+            });
+        }
+        return text(*mFactionNames, key);
+    }
+
     std::string_view Invocation::getNPCFaction() const
     {
-        if (mOwner && mOwner->mState.mMorrowind)
-            return mOwner->mState.mMorrowind->mFaction;
-        return {};
+        return factionName("Faction");
     }
 
     std::string_view Invocation::getNPCRank() const
     {
-        return mOwner ? text(mOwner->mState.mAttributes, "Rank") : std::string_view{};
+        return factionName("Rank");
     }
 
     std::string_view Invocation::getPCRace() const
@@ -213,12 +239,12 @@ namespace MWScriptServer
 
     std::string_view Invocation::getPCRank() const
     {
-        return profile("Rank");
+        return factionName("PlayerRank");
     }
 
     std::string_view Invocation::getPCNextRank() const
     {
-        return profile("NextRank");
+        return factionName("NextRank");
     }
 
     int Invocation::getLocalShort(int index) const

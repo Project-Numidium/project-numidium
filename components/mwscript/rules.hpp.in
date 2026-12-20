@@ -6,5 +6,6 @@ namespace MWScriptServer
     constexpr char characterScript[] = R"luau(@mwscript_character@)luau";
     constexpr char worldScript[] = R"luau(@mwscript_world@)luau";
     constexpr char crimeScript[] = R"luau(@mwscript_crime@)luau";
+    constexpr char mapScript[] = R"luau(@mwscript_map@)luau";
     constexpr char queriesScript[] = R"luau(@mwscript_queries@)luau";
 }

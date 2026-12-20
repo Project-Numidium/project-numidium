@@ -148,7 +148,7 @@ add_component_dir (mwscript
     catalog runtime dispatcher scheduler bindings context classselection
     )
 
-foreach(module IN ITEMS init commands/character commands/world commands/crime functions/queries)
+foreach(module IN ITEMS init commands/character commands/world commands/crime commands/map functions/queries)
     set(source "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/mwscript/${module}.lua")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     get_filename_component(name "${module}" NAME)

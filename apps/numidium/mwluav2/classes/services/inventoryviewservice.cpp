@@ -25,6 +25,7 @@ namespace LuaV2
         int setPinned(lua_State* lua);
         int getWindowBounds(lua_State* lua);
         int setWindowBounds(lua_State* lua);
+        int addMapMarker(lua_State* lua);
         int resolveIcon(lua_State* lua);
         int getArmorRating(lua_State* lua);
     }
@@ -42,6 +43,7 @@ namespace LuaV2
         setFunction<getWindowBounds>(lua, "GetWindowBounds");
         setFunction<setWindowBounds>(lua, "SetWindowBounds");
         setFunction<getArmorRating>(lua, "GetArmorRating");
+        setFunction<addMapMarker>(lua, "AddMapMarker");
         setFunction<resolveIcon>(lua, "ResolveIcon");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "InventoryViewService");
@@ -52,6 +54,13 @@ namespace LuaV2
         MWGui::WindowManager& windows()
         {
             return static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
+        }
+
+        int addMapMarker(lua_State* lua)
+        {
+            windows().addVisitedLocation(
+                std::string(checkString(lua, 2)), checkInteger<int>(lua, 3), checkInteger<int>(lua, 4));
+            return 0;
         }
 
         int enable(lua_State* lua)

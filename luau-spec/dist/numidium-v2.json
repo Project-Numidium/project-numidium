@@ -22025,10 +22025,42 @@
           ]
         },
         {
+          "name": "AddMapMarker",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 13
+          },
+          "description": "Adds a location label to the world map without exploring the terrain.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "gridX",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "gridY",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "ResolveIcon",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [
             {

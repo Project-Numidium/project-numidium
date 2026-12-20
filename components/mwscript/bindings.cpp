@@ -1,7 +1,10 @@
 #include "context.hpp"
 
 #include <components/luav2/datatypes/math.hpp>
+#include <components/luav2/combat.hpp>
 #include <components/luav2/inventory.hpp>
+#include <components/luav2/morrowindrecords.hpp>
+#include <components/luav2/recordservice.hpp>
 #include <mwscript/rules.hpp>
 
 #include <numbers>
@@ -188,7 +191,18 @@ namespace MWScriptServer
         bindService<dialogueText<false>>(lua, *this, "Format");
         bindService<dialogueText<true>>(lua, *this, "Execute");
         bindService<dialogueGlobal>(lua, *this, "Global");
-        call(lua, 12, 0);
+        loadText(lua, mapScript, "commands/map.lua");
+        lua_newtable(lua);
+        LuaV2::pushActorOperations(lua, mView);
+        mView.mReplicationService.push(lua);
+        lua_setfield(lua, -2, "ReplicationService");
+        constexpr const LuaV2::RecordType* locations[]{ &LuaV2::MorrowindRecords::Cell };
+        LuaV2::RecordService::pushCollections(lua, mView, locations);
+        call(lua, 2, 1);
+
+        call(lua, 13, 1);
+        mFactionNames = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
     }
 
     void Runtime::pushContext(lua_State* lua, Invocation& frame)

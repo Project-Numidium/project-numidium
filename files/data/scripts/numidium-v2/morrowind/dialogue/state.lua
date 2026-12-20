@@ -31,6 +31,27 @@ local function FactionId(context, id)
     return Key(id or (context.Target and context.Target.Morrowind.FactionId))
 end
 
+function State.FactionNames(actor, speaker)
+    local data = speaker.Morrowind
+    local id = Key(data.FactionId)
+    local faction = if id ~= '' then Records.Factions:Get(id) else nil
+
+    if not faction then
+        return {Faction = data.FactionId}
+    end
+
+    local ranks = faction.Ranks
+    local playerRank = if actor then Native.Load(actor, 'FactionRanks')[id] or -1 else -1
+
+    -- ESM ranks start at zero. Joining dialogue uses the first title even for non-members.
+    return {
+        Faction = faction.Name,
+        Rank = ranks[(data.FactionRank or -1) + 1],
+        PlayerRank = ranks[math.max(0, playerRank) + 1],
+        NextRank = ranks[math.min(#ranks, playerRank + 2)],
+    }
+end
+
 function State.Reaction(faction, id, changes)
     if changes[id] then
         return changes[id]

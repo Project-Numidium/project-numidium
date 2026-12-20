@@ -2269,6 +2269,34 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                     };
                     select("Morrowind");
                     select("duties");
+                    select("Background");
+                    if (!page || page->mText.find("Knight Errant of the Imperial Legion") == std::string::npos)
+                        throw std::runtime_error("Missing captain rank: " + (page ? page->mText : "no response"));
+                    select("Balmora");
+                    if (!page || !page->mText.starts_with("Balmora is north"))
+                        throw std::runtime_error("Missing Balmora directions: " + (page ? page->mText : "no response"));
+                    const auto& markers = actor->mMechanics.at("MWMapMarkers");
+                    const auto countMarkers = [&] {
+                        return std::ranges::count_if(graph->mReplication.mOutgoing, [&](const auto& event) {
+                            return event.mName == "Numidium.MapMarkers" && event.mPlayer == player->mState.mId;
+                        });
+                    };
+                    if (markers.size() != 7 || countMarkers() != 3)
+                        throw std::runtime_error("Missing Sellus map markers");
+                    select("Balmora");
+                    if (countMarkers() != 3)
+                        throw std::runtime_error("Repeated directions duplicated map markers");
+
+                    // A late world UI receives the existing markers in one private batch.
+                    graph->deliver({ "Numidium.MapMarkers", {}, player->mState.mId });
+                    runtime.dispatchWorldEvents();
+                    if (countMarkers() != 4)
+                        throw std::runtime_error("Missing map marker replay");
+                    const auto& batch = std::get<std::string>(graph->mReplication.mOutgoing.back().mArguments.at(0));
+                    for (const auto& [cell, known] : markers)
+                        if (batch.find(cell + "\n") == std::string::npos)
+                            throw std::runtime_error("Missing restored marker for " + cell);
+                    std::cout << "Sellus rank, Balmora directions and private map markers verified\n";
                     for (const auto& [itemId, item] : graph->objects())
                         if (item->mState.mRecord == "record:bk_a1_1_caiuspackage"
                             && item->mState.mParent == "inventory:" + actor->mState.mId)

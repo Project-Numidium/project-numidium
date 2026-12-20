@@ -3,6 +3,7 @@ local State = Conditions.State
 
 local Engine = {}
 Engine.__index = Engine
+Engine.FactionNames = State.FactionNames
 
 local serviceIds = { Buy = 1, Sell = 1, Repair = 2, Spells = 3, Train = 4, Travel = 5, Spellmaking = 6, Enchant = 7 }
 local topics = {}
@@ -123,7 +124,8 @@ function Engine:Read(topic, info)
     end
 
     if info.ResultScript ~= '' and not State.Bridge.Execute(self.Actor, self.Speaker, info.ResultScript) then
-        return nil
+        -- A failed result script must not erase the response or mark it as exhausted.
+        return text
     end
 
     State.Remember(self.Actor, 'MWSpeakers', self.Speaker.Id)

@@ -75,6 +75,8 @@ function Dialogue.RegisterCommands(service, bridge)
             conversation.Finished = true
         end
     end)
+
+    return Engine.FactionNames
 end
 
 function Dialogue.new(actor, target)

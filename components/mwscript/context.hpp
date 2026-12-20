@@ -20,6 +20,8 @@ namespace MWScriptServer
         std::string mReference;
         std::string mPrefix;
         Attributes& mVariables;
+        mutable std::optional<Attributes> mFactionNames;
+        std::string_view factionName(std::string_view key) const;
         bool mActivation;
         bool mApply = false;
         bool mActivationChecked = false;

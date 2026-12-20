@@ -129,6 +129,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/music.lua
     scripts/numidium-v2/morrowind/combat_feedback.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
+    scripts/numidium-v2/morrowind/map_markers.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
     scripts/numidium-v2/morrowind/item_properties.lua
     scripts/numidium-v2/morrowind/ownership.lua
