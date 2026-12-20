@@ -11,12 +11,26 @@
 #include <BulletCollision/CollisionDispatch/btDefaultCollisionConfiguration.h>
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <map>
 
 namespace Physics
 {
     namespace
     {
+        std::uint64_t allocateGeneration()
+        {
+            static std::atomic<std::uint64_t> next{ 1 };
+            auto value = next.load(std::memory_order_relaxed);
+            do
+            {
+                if (value == 0)
+                    throw std::overflow_error("Physics scene generations exhausted");
+            } while (!next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
+            return value;
+        }
+
         btTransform toTransform(const Transform& pose)
         {
             const auto& r = pose.mRotation;
@@ -50,6 +64,7 @@ namespace Physics
         {
             std::shared_ptr<Resource::BulletShapeInstance> mShape;
             btCollisionObject mObject;
+            BodyHandle mHandle;
             std::unique_ptr<btTransform> mNavigationPose;
             std::optional<std::shared_ptr<const Resource::BulletShape>> mInteractionMesh;
         };
@@ -59,6 +74,9 @@ namespace Physics
         btDbvtBroadphase mBroadphase;
         btCollisionWorld mWorld{ &mDispatcher, &mBroadphase, &mConfig };
         std::map<std::uint32_t, Instance> mBodies;
+        // Slots are append-only for a scene lifetime. Removal never makes a stale handle valid again.
+        const std::uint64_t mGeneration = allocateGeneration();
+        std::vector<std::uint32_t> mPlacements;
         InteractionMeshLoader mLoadMesh;
 
         // A movement hull may span openings such as shelves. Refine only actual blockers.
@@ -150,6 +168,9 @@ namespace Physics
         std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours, InteractionMeshLoader loadMesh)
         : mImpl(std::make_shared<Impl>())
     {
+        if (geometry.size() > std::numeric_limits<std::uint32_t>::max())
+            throw std::length_error("Too many collision bodies");
+        mImpl->mPlacements.reserve(geometry.size());
         mImpl->mLoadMesh = std::move(loadMesh);
         mImpl->mGrid = std::move(grid);
         mImpl->mNeighbours = std::move(neighbours);
@@ -161,6 +182,8 @@ namespace Physics
             if (!inserted)
                 throw std::invalid_argument("Duplicate collision body");
             auto& instance = it->second;
+            instance.mHandle = { static_cast<std::uint32_t>(mImpl->mPlacements.size()), mImpl->mGeneration };
+            mImpl->mPlacements.push_back(body.mId);
             instance.mShape = Resource::makeInstance(body.mShape);
             instance.mShape->setLocalScaling({ body.mScale, body.mScale, body.mScale });
             instance.mObject.setUserIndex(static_cast<int>(body.mId));
@@ -171,6 +194,22 @@ namespace Physics
     }
 
     Scene::~Scene() = default;
+
+    BodyHandle Scene::handle(std::uint32_t placement) const
+    {
+        const auto it = mImpl->mBodies.find(placement);
+        return it == mImpl->mBodies.end() ? BodyHandle{} : it->second.mHandle;
+    }
+
+    std::optional<std::uint32_t> Scene::placement(BodyHandle body) const
+    {
+        if (body.mGeneration != mImpl->mGeneration || body.mIndex >= mImpl->mPlacements.size())
+            return {};
+        const auto id = mImpl->mPlacements[body.mIndex];
+        if (handle(id) != body)
+            return {};
+        return id;
+    }
 
     std::optional<Hit> castActor(const Query& query, const Occupant& actor)
     {
@@ -240,7 +279,10 @@ namespace Physics
     {
         if (query.mVisual)
             return castInteraction(query.mFrom, query.mTo, query.mFilter ? *query.mFilter : BodyFilter{});
-        return Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
+        auto hit = Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
+        if (hit && hit->mBodyId)
+            hit->mBody = handle(*hit->mBodyId);
+        return hit;
     }
 
     std::optional<bool> Scene::canReachBody(Point eyes, std::uint32_t target, float distance,
@@ -349,8 +391,9 @@ namespace Physics
         const auto& ray = candidates.mRay;
         if (!ray.hasHit())
             return {};
+        const auto id = static_cast<std::uint32_t>(ray.m_collisionObject->getUserIndex());
         return Hit{ fromBullet(ray.m_hitPointWorld), fromBullet(ray.m_hitNormalWorld),
-            static_cast<float>(ray.m_closestHitFraction), static_cast<std::uint32_t>(ray.m_collisionObject->getUserIndex()) };
+            static_cast<float>(ray.m_closestHitFraction), id, handle(id) };
     }
 
     bool Scene::hasInteractionLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter) const

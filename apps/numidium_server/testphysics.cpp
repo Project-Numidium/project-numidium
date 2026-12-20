@@ -42,6 +42,32 @@ namespace
             throw std::runtime_error(message);
     }
 
+    void verifyBodyHandles()
+    {
+        const Physics::Geometry geometry{ box(0, { 0, 0, 10 }, { 2, 2, 2 }),
+            box(0xffffffffu, { 12, 0, 10 }, { 2, 2, 2 }) };
+        Physics::Scene scene(geometry);
+        const Physics::Scene other(geometry);
+        const auto first = scene.handle(0);
+        const auto second = scene.handle(0xffffffffu);
+        require(first && second && first != second && !scene.handle(123), "Invalid scene handle allocation");
+        require(!scene.placement({}) && !other.placement(first) && !scene.placement(other.handle(0)),
+            "Cross-scene handle alias");
+        const auto ray = scene.cast({ { 0, 0, 18 }, { 0, 0, 4 } });
+        const auto visual = scene.castInteraction({ 12, 0, 18 }, { 12, 0, 4 });
+        require(ray && ray->mBody == first && ray->mBodyId == 0 && visual && visual->mBody == second
+                && visual->mBodyId == 0xffffffffu,
+            "Hit identity replaced an external placement ID");
+        scene.setEnabled(0, false);
+        require(scene.placement(first) == 0, "Temporarily disabled body lost identity");
+        scene.setTransform(0, { { 10, 0, 10 } });
+        scene.setEnabled(0, true);
+        require(scene.handle(0) == first, "Transformed body lost identity");
+        scene.remove(0);
+        require(!scene.placement(first) && !scene.handle(0) && scene.placement(second) == 0xffffffffu,
+            "Removing a body broke handle lifetime");
+    }
+
     void verifyInteractionMeshCache()
     {
         unsigned loads = 0;
@@ -995,6 +1021,7 @@ void verifyPhysicsParity(bool trace);
 void verifyPhysics()
 {
     verifyPhysicsParity(false);
+    verifyBodyHandles();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();

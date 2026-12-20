@@ -75,7 +75,7 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    cast character characterworld kinematic query scene
+    cast character characterworld kinematic query scene types
     )
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)

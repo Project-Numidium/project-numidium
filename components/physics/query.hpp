@@ -1,31 +1,14 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_QUERY_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_QUERY_HPP
 
+#include "types.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <optional>
 
 namespace Physics
 {
-    struct Point
-    {
-        float mX = 0, mY = 0, mZ = 0;
-        bool operator==(const Point&) const = default;
-    };
-
-    struct ActorBounds
-    {
-        float mRadius = 16;
-        float mHeight = 120;
-        bool operator==(const ActorBounds&) const = default;
-    };
-
-    struct Occupant
-    {
-        Point mFeet;
-        ActorBounds mBounds;
-    };
-
     using BodyFilter = std::function<bool(std::uint32_t)>;
 
     // Both endpoints are shape centers. Height includes the two hemispheres.
@@ -46,7 +29,8 @@ namespace Physics
         Point mPosition;
         Point mNormal;
         float mFraction;
-        std::optional<std::uint32_t> mBodyId{};
+        std::optional<std::uint32_t> mBodyId{}; // External placement identity, when available.
+        BodyHandle mBody{};
     };
 
     // Test the same upright, feet-anchored cylinder used for actor movement.

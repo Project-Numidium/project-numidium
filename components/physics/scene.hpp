@@ -25,14 +25,6 @@ namespace Resource
 
 namespace Physics
 {
-    struct Transform
-    {
-        Point mPosition;
-        float mRotation[4] = { 0, 0, 0, 1 };
-    };
-
-    Transform interpolate(const Transform& from, const Transform& to, float progress);
-
     struct Body
     {
         std::uint32_t mId;
@@ -52,6 +44,9 @@ namespace Physics
         explicit Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid = {},
             std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {});
         ~Scene();
+
+        BodyHandle handle(std::uint32_t placement) const;
+        std::optional<std::uint32_t> placement(BodyHandle handle) const;
         std::optional<Hit> cast(const Query& query) const;
         std::optional<Hit> castInteraction(Point from, Point to, const BodyFilter& filter = {}) const;
         // No result for references without a solid body, such as loose items.
