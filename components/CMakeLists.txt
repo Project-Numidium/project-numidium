@@ -78,14 +78,14 @@ add_component_dir (physics
     character characterworld kinematic navigation query scenequery trianglemesh types worldqueries
     )
 
-if (NUMIDIUM_JOLT_ONLY_SERVER)
+if (NUMIDIUM_JOLT_ONLY)
     add_component_dir (physics providerscene)
 else()
     add_component_dir (physics cast scene)
     add_component_dir (resource bulletshapemanager bulletshape foreachbulletobject)
 endif()
 
-if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+if (NOT NUMIDIUM_JOLT_ONLY)
     add_component_dir (physics/backend/bullet
         navigation
         )
@@ -228,7 +228,7 @@ add_component_dir (bsa
     bsafile compressedbsafile ba2gnrlfile ba2dx10file ba2file memorystream
     )
 
-if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+if (NOT NUMIDIUM_JOLT_ONLY)
     add_component_dir (bullethelpers
         collisionobject
         heightfield
@@ -272,7 +272,7 @@ add_component_dir (sptosg
     sptloader
     )
 
-if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+if (NOT NUMIDIUM_JOLT_ONLY)
     add_component_dir (nifbullet
         bulletnifloader
         )
@@ -778,7 +778,7 @@ else()
     target_link_libraries(components yaml-cpp)
 endif()
 
-if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+if (NOT NUMIDIUM_JOLT_ONLY)
     target_link_libraries(components ${BULLET_LIBRARIES})
 endif()
 

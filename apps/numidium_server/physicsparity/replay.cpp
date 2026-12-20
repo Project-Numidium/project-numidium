@@ -30,8 +30,10 @@
 #endif
 
 #ifdef NUMIDIUM_WORKER_REPLAY
-#include <apps/numidium/mwphysics/workerqueries.hpp>
-#include <components/physics/backend/jolt/runtime.hpp>
+namespace PhysicsParity
+{
+    void workerSolver(bool crossing);
+}
 #endif
 
 #ifndef NUMIDIUM_JOLT_REPLAY
@@ -411,57 +413,7 @@ namespace
 
 #if defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE) || defined(NUMIDIUM_JOLT_REPLAY)
 #if defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE)
-#ifdef NUMIDIUM_WORKER_REPLAY
-    // Drive the same ActorWorld dispatch as the graphical scheduler without a TES3
-    // world, native collision object, rendering loop or changes to the live game.
-    void workerSolver(bool crossing)
-    {
-        using namespace MWPhysics;
-        const WorldFrameData world(Vec{});
-        std::cout << std::setprecision(9) << "startY,tick,x,y,z,ground,GetStandingPC_A,GetStandingPC_B\n";
-        for (float y : { -32.f, -0.125f, 0.f, 0.125f, 32.f })
-        {
-            if (crossing && y != 0)
-                continue;
-            PtrHolder player({}, {}), a({}, {}), b({}, {});
-            ClientQueries<PtrHolder> registry(Physics::Jolt::createWorldQueries("solver-fixture"));
-            Resource::CollisionShape shape;
-            const float size = crossing ? 512.f : 32.f;
-            const float seam = crossing ? 62.f : 0.f;
-            shape.mRoot = Physics::Box{ { crossing ? 512.f : 64.f, size, 4 } };
-            registry.add(a, CollisionType_World, CollisionType_Actor, shape, { { 0, seam - size, -4 } });
-            registry.add(b, CollisionType_World, CollisionType_Actor, shape, { { 0, seam + size, -4 } });
-            registry.sync(player, CollisionType_Actor, CollisionType_World, { { 0, y, 61 } }, { 16, 16, 60 }, true);
-            WorkerQueries<PtrHolder> step(registry, {});
-            ActorFrameData actor(nullptr, true, false, std::numeric_limits<float>::lowest());
-            actor.mOwner = &player;
-            actor.mStep = &step;
-            actor.mPosition = { 0, y, 1 };
-            for (int tick = 0; tick < (crossing ? 120 : 3); ++tick)
-            {
-                actor.mStandingPlacement = {};
-                actor.mMovement = { 0, crossing ? 100.f : 0.f, 0 };
-                step.publish(player, { { actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z() + 60 } });
-                MovementSolver::move(actor, dt, nullptr, world);
-                const auto* owner = step.owner(actor.mStandingPlacement);
-                if (!actor.mIsOnGround || (owner != &a && owner != &b)
-                    || registry.resolve(actor.mStandingPlacement.mIndex) != owner)
-                    throw std::runtime_error("Missing worker standing placement");
-                const auto& p = actor.mPosition;
-                std::cout << y << ',' << tick << ',' << p.x() << ',' << p.y() << ',' << p.z() << ','
-                          << actor.mIsOnGround << ',' << (owner == &a) << ',' << (owner == &b) << '\n';
-            }
-            if (!crossing && y == -32)
-            {
-                actor.mPosition = { 0, y, -4 };
-                actor.mMovement = { 0, 90, 0 };
-                MovementSolver::unstuck(actor, nullptr);
-                if (!(actor.mPosition.z() >= 0))
-                    throw std::runtime_error("Worker failed to recover from the floor");
-            }
-        }
-    }
-#endif
+
 
     void workerControl()
     {
@@ -750,7 +702,7 @@ int main(int argc, char** argv)
 #ifdef NUMIDIUM_WORKER_REPLAY
         if (argc == 2 && (std::string_view(argv[1]) == "--worker-solver" || std::string_view(argv[1]) == "--crossing"))
         {
-            workerSolver(std::string_view(argv[1]) == "--crossing");
+            PhysicsParity::workerSolver(std::string_view(argv[1]) == "--crossing");
             return 0;
         }
 #endif

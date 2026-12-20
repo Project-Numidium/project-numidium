@@ -20,7 +20,7 @@ source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${
 add_numidium_dir (mwrender
     actors objects renderingmanager animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
-    bulletdebugdraw atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
+    atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
     postprocessor pingpongcull luminancecalculator pingpongcanvas transparentpass opaqueblit waterawaretransparentbin precipitationocclusion ripples
     actorutil distortion animationpriority bonegroup blendmask animblendcontroller texturereport
@@ -87,10 +87,18 @@ add_numidium_dir (mwworld
     )
 
 add_numidium_dir (mwphysics
-    physicssystem trace collisiontype actor convert object heightfield closestnotmerayresultcallback
-    contacttestresultcallback movementsolver projectile profile
-    actorconvexcallback raycasting mtphysics contacttestwrapper projectileconvexcallback
+    physicssystem collisiontype actor object heightfield movementsolver projectile raycasting mtphysics
     )
+if (NUMIDIUM_JOLT_ONLY)
+    add_numidium_dir (mwrender collisiondebugdraw)
+    add_numidium_dir (mwphysics queryprofile)
+    numidium_add_executable(numidium-physics-worker EXCLUDE_FROM_ALL ../numidium_server/physicsparity/worker.cpp)
+    target_link_libraries(numidium-physics-worker PRIVATE numidium-lib numidium-jolt)
+else()
+    add_numidium_dir (mwrender bulletdebugdraw)
+    add_numidium_dir (mwphysics trace convert closestnotmerayresultcallback contacttestresultcallback
+        actorconvexcallback contacttestwrapper projectileconvexcallback profile)
+endif()
 
 add_numidium_dir (mwclass
     classes activator creature npc weapon armor potion apparatus book clothing container door
@@ -159,7 +167,8 @@ if (BUILD_TESTING AND NOT ANDROID)
     add_test(NAME numidium-physics-native COMMAND numidium-physics-native)
     add_test(NAME numidium-physics-extra-motion COMMAND numidium-physics-native --extra-motion)
     if (NUMIDIUM_BUILD_JOLT_TESTS)
-        numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/replay.cpp)
+        numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/replay.cpp
+            ../numidium_server/physicsparity/worker.cpp)
         target_compile_definitions(numidium-physics-worker PRIVATE NUMIDIUM_NATIVE NUMIDIUM_WORKER_REPLAY)
         target_link_libraries(numidium-physics-worker PRIVATE numidium-lib numidium-jolt)
         add_test(NAME numidium-physics-worker COMMAND numidium-physics-worker --worker-solver)
@@ -198,6 +207,10 @@ if(BUILD_NUMIDIUM)
     endif()
 
     target_link_libraries(numidium numidium-lib)
+    if (NUMIDIUM_JOLT_ONLY)
+        target_compile_definitions(numidium PRIVATE NUMIDIUM_JOLT_RUNTIME)
+        target_link_libraries(numidium numidium-jolt)
+    endif()
     if (NUMIDIUM_BUILD_JOLT_RUNTIME AND NOT ANDROID AND NOT APPLE)
         numidium_add_executable(numidium-jolt-client ${NUMIDIUM_RESOURCES} main.cpp)
         target_compile_definitions(numidium-jolt-client PRIVATE NUMIDIUM_JOLT_RUNTIME)

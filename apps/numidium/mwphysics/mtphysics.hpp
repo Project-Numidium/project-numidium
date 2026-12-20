@@ -10,7 +10,9 @@
 #include <thread>
 #include <unordered_set>
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
+#endif
 
 #include "components/misc/budgetmeasurement.hpp"
 #include "components/misc/framestats.hpp"
@@ -39,7 +41,11 @@ namespace MWPhysics
     class PhysicsTaskScheduler
     {
     public:
+#ifdef NUMIDIUM_JOLT_ONLY
+        PhysicsTaskScheduler(float physicsDt, ClientQueries<PtrHolder>* queries);
+#else
         PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld, ClientQueries<PtrHolder>* queries);
+#endif
         ~PhysicsTaskScheduler();
 
         /// @brief move actors taking into account desired movements and collisions
@@ -55,6 +61,7 @@ namespace MWPhysics
         void setStep(std::unique_ptr<WorkerQueries<PtrHolder>> step);
         const PtrHolder* standingOwner(std::uint32_t id) const;
 
+#ifndef NUMIDIUM_JOLT_ONLY
         // Thread safe wrappers
         void rayTest(const btVector3& rayFromWorld, const btVector3& rayToWorld,
             btCollisionWorld::RayResultCallback& resultCallback) const;
@@ -67,10 +74,13 @@ namespace MWPhysics
         void setCollisionFilterMask(btCollisionObject* collisionObject, int collisionFilterMask);
         void addCollisionObject(btCollisionObject* collisionObject, int collisionFilterGroup, int collisionFilterMask);
         void removeCollisionObject(btCollisionObject* collisionObject);
+#endif
         void updateSingleAabb(const std::shared_ptr<PtrHolder>& ptr, bool immediate = false);
         bool getLineOfSight(const std::shared_ptr<Actor>& actor1, const std::shared_ptr<Actor>& actor2);
+#ifndef NUMIDIUM_JOLT_ONLY
         void debugDraw();
         void* getUserPointer(const btCollisionObject* object) const;
+#endif
         void releaseSharedStates(); // destroy all objects whose destructor can't be safely called from
                                     // ~PhysicsTaskScheduler()
 
@@ -96,11 +106,15 @@ namespace MWPhysics
 
         std::unique_ptr<WorldFrameData> mWorldFrameData;
         std::vector<Simulation>* mSimulations = nullptr;
+#ifndef NUMIDIUM_JOLT_ONLY
         std::unordered_set<const btCollisionObject*> mCollisionObjects;
+#endif
         float mDefaultPhysicsDt;
         float mPhysicsDt;
         float mTimeAccum;
+#ifndef NUMIDIUM_JOLT_ONLY
         btCollisionWorld* mCollisionWorld;
+#endif
         ClientQueries<PtrHolder>* mQueries;
         std::unique_ptr<WorkerQueries<PtrHolder>> mStep;
         std::vector<LOSRequest> mLOSCache;

@@ -15,7 +15,10 @@ from baseline import BUILD, NATIVE, REFERENCE, ROOT, SCRATCH, invoke
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jolt", action="store_true", help="also require the opt-in Jolt traces")
+    parser.add_argument("--worker", type=Path, help="also check the isolated graphical solver against both controls")
     args = parser.parse_args()
+    if args.worker and not args.jolt:
+        parser.error("--worker requires --jolt")
     directory = Path(tempfile.mkdtemp(prefix="standing-", dir=SCRATCH))
     print("Artifacts in", directory)
     module = ROOT / "files/data/scripts/numidium-v2/morrowind/mwscript/functions/queries.lua"
@@ -49,6 +52,8 @@ def main():
         traces["worker"] = capture("worker", BUILD / "numidium-physics-jolt.exe", "--standing-worker")
         solver = BUILD / "numidium-physics-worker.exe"
         traces["solver"] = capture("solver", solver, "--worker-solver")
+        if args.worker:
+            traces["isolated"] = capture("isolated", args.worker.resolve(strict=True), "--worker-solver")
     expected = []
     for offset in ("-32", "-0.125", "0", "0.125", "32"):
         # Frozen independently on 1643e55d60 and Numidium/Bullet before worker dispatch changed.
@@ -108,6 +113,8 @@ def main():
             "jolt": moving("jolt", BUILD / "numidium-physics-jolt.exe"),
             "solver": capture("solver-moving", solver, "--crossing")[1:],
         }
+        if args.worker:
+            candidates["isolated"] = capture("isolated-moving", args.worker.resolve(strict=True), "--crossing")[1:]
         for label, candidate in candidates.items():
             for reference, baseline in (("openmw", upstream), ("native", native)):
                 if len(candidate) != len(baseline):

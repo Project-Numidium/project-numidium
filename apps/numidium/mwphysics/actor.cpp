@@ -1,10 +1,16 @@
 #include "actor.hpp"
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include <BulletCollision/CollisionShapes/btCylinderShape.h>
+#endif
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
+#ifdef NUMIDIUM_JOLT_ONLY
+#include <components/resource/collisionshapeinstance.hpp>
+#else
 #include <components/resource/bulletshape.hpp>
+#endif
 #include <components/sceneutil/positionattitudetransform.hpp>
 
 #include "../mwmechanics/creaturestats.hpp"
@@ -12,14 +18,16 @@
 
 #include "collisiontype.hpp"
 #include "mtphysics.hpp"
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "trace.h"
+#endif
 
 #include <cmath>
 
 namespace MWPhysics
 {
 
-    Actor::Actor(const MWWorld::Ptr& ptr, const Resource::BulletShape& shape, PhysicsTaskScheduler* scheduler,
+    Actor::Actor(const MWWorld::Ptr& ptr, const ActorShape& shape, PhysicsTaskScheduler* scheduler,
         bool canWaterWalk, DetourNavigator::CollisionShapeType collisionShapeType)
         : CollisionOwner(ptr, ptr.getRefData().getPosition().asVec3())
         , mStandingOnPtr(nullptr)
@@ -42,6 +50,12 @@ namespace MWPhysics
         // (NPCs have bodyparts and use a different approach)
         if (!ptr.getClass().isNpc() && mOriginalHalfExtents.length2() == 0.f)
         {
+#ifdef NUMIDIUM_JOLT_ONLY
+            if (shape.hasCollision())
+            {
+                const auto bounds = Resource::CollisionShapeInstance::localBounds(shape);
+                mOriginalHalfExtents = (bounds.corner(7) - bounds.corner(0)) * 0.5;
+#else
             if (shape.mCollisionShape)
             {
                 btTransform transform;
@@ -53,6 +67,7 @@ namespace MWPhysics
                 mOriginalHalfExtents.x() = static_cast<float>((max[0] - min[0]) / 2.f);
                 mOriginalHalfExtents.y() = static_cast<float>((max[1] - min[1]) / 2.f);
                 mOriginalHalfExtents.z() = static_cast<float>((max[2] - min[2]) / 2.f);
+#endif
 
                 mMeshTranslation = osg::Vec3f(0.f, 0.f, mOriginalHalfExtents.z());
             }
@@ -62,7 +77,9 @@ namespace MWPhysics
                                   << ptr.getCellRef().getRefId() << "\".";
         }
 
+#ifndef NUMIDIUM_JOLT_ONLY
         const btVector3 halfExtents = Misc::Convert::toBullet(mOriginalHalfExtents);
+#endif
         float extRatio = 0.f;
         if (mOriginalHalfExtents.y() != 0.f)
             extRatio = mOriginalHalfExtents.x() / mOriginalHalfExtents.y();
@@ -72,15 +89,21 @@ namespace MWPhysics
             switch (collisionShapeType)
             {
                 case DetourNavigator::CollisionShapeType::Aabb:
+#ifndef NUMIDIUM_JOLT_ONLY
                     mShape = std::make_unique<btBoxShape>(halfExtents);
+#endif
                     mRotationallyInvariant = true;
                     break;
                 case DetourNavigator::CollisionShapeType::RotatingBox:
+#ifndef NUMIDIUM_JOLT_ONLY
                     mShape = std::make_unique<btBoxShape>(halfExtents);
+#endif
                     mRotationallyInvariant = false;
                     break;
                 case DetourNavigator::CollisionShapeType::Cylinder:
+#ifndef NUMIDIUM_JOLT_ONLY
                     mShape = std::make_unique<btCylinderShapeZ>(halfExtents);
+#endif
                     mRotationallyInvariant = true;
                     break;
             }
@@ -88,11 +111,14 @@ namespace MWPhysics
         }
         else
         {
+#ifndef NUMIDIUM_JOLT_ONLY
             mShape = std::make_unique<btBoxShape>(halfExtents);
+#endif
             mRotationallyInvariant = false;
             mCollisionShapeType = DetourNavigator::CollisionShapeType::RotatingBox;
         }
 
+#ifndef NUMIDIUM_JOLT_ONLY
         mConvexShape = static_cast<btConvexShape*>(mShape.get());
         mConvexShape->setMargin(0.001); // make sure bullet isn't using the huge default convex shape margin of 0.04
 
@@ -101,6 +127,7 @@ namespace MWPhysics
         mCollisionObject->setActivationState(DISABLE_DEACTIVATION);
         mCollisionObject->setCollisionShape(mShape.get());
         mCollisionObject->setUserPointer(this);
+#endif
 
         updateScaleUnsafe();
 
@@ -113,13 +140,17 @@ namespace MWPhysics
 
         // Registration precedes the first position update. The initial proxy is unscaled at the origin.
         mOccupancy.mHalf = mOriginalHalfExtents;
+#ifndef NUMIDIUM_JOLT_ONLY
         addCollisionMask(getCollisionMask());
+#endif
         updateCollisionObjectPositionUnsafe();
     }
 
     Actor::~Actor()
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         mTaskScheduler->removeCollisionObject(mCollisionObject.get());
+#endif
     }
 
     void Actor::enableCollisionMode(bool collision)
@@ -136,14 +167,18 @@ namespace MWPhysics
         }
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY
     void Actor::addCollisionMask(int collisionMask)
     {
         mTaskScheduler->addCollisionObject(mCollisionObject.get(), CollisionType_Actor, collisionMask);
     }
+#endif
 
     void Actor::updateCollisionMask()
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         mTaskScheduler->setCollisionFilterMask(mCollisionObject.get(), getCollisionMask());
+#endif
     }
 
     int Actor::getCollisionMask() const
@@ -196,18 +231,24 @@ namespace MWPhysics
 
     void Actor::updateCollisionObjectPositionUnsafe()
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         mShape->setLocalScaling(Misc::Convert::toBullet(mScale));
+#endif
         osg::Vec3f newPosition = getScaledMeshTranslation() + mPosition;
 
+#ifndef NUMIDIUM_JOLT_ONLY
         auto& trans = mCollisionObject->getWorldTransform();
         trans.setOrigin(Misc::Convert::toBullet(newPosition));
         trans.setRotation(Misc::Convert::toBullet(mRotation));
+#endif
         // Publish the same simulation pose as the broadphase, never the interpolated render pose.
         mQueryPose = { { newPosition.x(), newPosition.y(), newPosition.z() },
             { static_cast<float>(mRotation.x()), static_cast<float>(mRotation.y()),
                 static_cast<float>(mRotation.z()), static_cast<float>(mRotation.w()) } };
         mQueryHalfExtents = { mHalfExtents.x(), mHalfExtents.y(), mHalfExtents.z() };
+#ifndef NUMIDIUM_JOLT_ONLY
         mCollisionObject->setWorldTransform(trans);
+#endif
     }
 
     std::pair<Physics::Transform, Physics::Point> Actor::queryState() const
@@ -344,6 +385,7 @@ namespace MWPhysics
         mStandingOnPtr = ptr;
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY
     bool Actor::canMoveToWaterSurface(float waterlevel, const btCollisionWorld* world) const
     {
         const float halfZ = getHalfExtents().z();
@@ -354,5 +396,6 @@ namespace MWPhysics
         tracer.doTrace(getCollisionObject(), startingPosition, destinationPosition, world);
         return (tracer.mFraction >= 1.0f);
     }
+#endif
 
 }

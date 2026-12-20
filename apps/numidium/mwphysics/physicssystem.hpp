@@ -27,10 +27,20 @@
 
 namespace Resource
 {
+#ifdef NUMIDIUM_JOLT_ONLY
+    class CollisionShapeManager;
+#else
     class BulletShapeManager;
+#endif
     class ResourceSystem;
 }
 
+#ifdef NUMIDIUM_JOLT_ONLY
+namespace MWRender
+{
+    class DebugDrawer;
+}
+#else
 class btCollisionWorld;
 class btIDebugDraw;
 class btBroadphaseInterface;
@@ -39,6 +49,7 @@ class btCollisionDispatcher;
 class btCollisionObject;
 class btCollisionShape;
 class btVector3;
+#endif
 
 namespace ESMTerrain
 {
@@ -79,11 +90,17 @@ namespace MWPhysics
 
     struct ActorFrameData
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         ActorFrameData(btCollisionObject* hull, bool grounded, bool flying, float swimLevel);
+#else
+        ActorFrameData(bool grounded, bool flying, float swimLevel);
+#endif
         ActorFrameData(Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer);
         osg::Vec3f mPosition;
         osg::Vec3f mInertia;
+#ifndef NUMIDIUM_JOLT_ONLY
         const btCollisionObject* mStandingOn;
+#endif
         const PtrHolder* mOwner = nullptr;
         const WorkerQueries<PtrHolder>* mStep = nullptr;
         Physics::BodyHandle mStandingPlacement{};
@@ -91,7 +108,9 @@ namespace MWPhysics
         bool mIsOnSlope;
         bool mWalkingOnWater;
         const bool mInert;
+#ifndef NUMIDIUM_JOLT_ONLY
         btCollisionObject* mCollisionObject;
+#endif
         const float mSwimLevel;
         const float mSlowFall;
         osg::Vec2f mRotation;
@@ -114,8 +133,10 @@ namespace MWPhysics
         explicit ProjectileFrameData(Projectile& projectile);
         osg::Vec3f mPosition;
         osg::Vec3f mMovement;
+#ifndef NUMIDIUM_JOLT_ONLY
         const btCollisionObject* mCaster;
         const btCollisionObject* mCollisionObject;
+#endif
         Projectile* mProjectile;
         const WorkerQueries<PtrHolder>* mStep = nullptr;
     };
@@ -299,23 +320,33 @@ namespace MWPhysics
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const;
         void reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal);
+#ifndef NUMIDIUM_JOLT_ONLY
         void reportCollision(const btVector3& position, const btVector3& normal);
+#endif
 
         float mPhysicsDt;
 
     private:
+#ifndef NUMIDIUM_JOLT_ONLY
         void updateWater();
+#endif
 
         void prepareSimulation(bool willSimulate, std::vector<Simulation>& simulations);
 
+#ifndef NUMIDIUM_JOLT_ONLY
         std::unique_ptr<btBroadphaseInterface> mBroadphase;
         std::unique_ptr<btDefaultCollisionConfiguration> mCollisionConfiguration;
         std::unique_ptr<btCollisionDispatcher> mDispatcher;
         std::unique_ptr<btCollisionWorld> mCollisionWorld;
+#endif
         std::unique_ptr<ClientQueries<PtrHolder>> mQueries;
         std::unique_ptr<PhysicsTaskScheduler> mTaskScheduler;
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        std::unique_ptr<Resource::CollisionShapeManager> mShapeManager;
+#else
         std::unique_ptr<Resource::BulletShapeManager> mShapeManager;
+#endif
         Resource::ResourceSystem* mResourceSystem;
 
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
@@ -344,10 +375,16 @@ namespace MWPhysics
         float mWaterHeight;
         bool mWaterEnabled;
 
+#ifndef NUMIDIUM_JOLT_ONLY
         std::unique_ptr<btCollisionObject> mWaterCollisionObject;
         std::unique_ptr<btCollisionShape> mWaterCollisionShape;
+#endif
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        std::unique_ptr<MWRender::DebugDrawer> mDebugDrawer;
+#else
         std::unique_ptr<btIDebugDraw> mDebugDrawer;
+#endif
         GetNodeTransformRelativeToBase mGetNodeTransformRelativeToBase;
 
         std::size_t mSimulationsCounter = 0;

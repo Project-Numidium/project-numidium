@@ -11,10 +11,12 @@
 #include <stdexcept>
 #include <variant>
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionShapes/btCollisionShape.h>
 #include <LinearMath/btIDebugDraw.h>
 #include <LinearMath/btThreads.h>
+#endif
 
 #include "components/debug/debuglog.hpp"
 #include "components/misc/convert.hpp"
@@ -30,7 +32,9 @@
 #include "../mwbase/world.hpp"
 
 #include "actor.hpp"
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "contacttestwrapper.h"
+#endif
 #include "movementsolver.hpp"
 #include "object.hpp"
 #include "physicssystem.hpp"
@@ -169,7 +173,9 @@ namespace
         struct InitPosition
         {
             const MWPhysics::WorkerQueries<MWPhysics::PtrHolder>* mStep;
+#ifndef NUMIDIUM_JOLT_ONLY
             const btCollisionWorld* mCollisionWorld;
+#endif
             void operator()(MWPhysics::ActorSimulation& sim) const
             {
                 auto locked = sim.lock();
@@ -180,8 +186,12 @@ namespace
                 frameData.mStep = mStep;
                 frameData.mPosition = actor->applyOffsetChange();
                 if (frameData.mWaterCollision && frameData.mPosition.z() < frameData.mWaterlevel
+#ifdef NUMIDIUM_JOLT_ONLY
+                    && MWPhysics::MovementSolver::canReachWater(*actor, frameData.mWaterlevel, *mStep))
+#else
                     && (mStep ? MWPhysics::MovementSolver::canReachWater(*actor, frameData.mWaterlevel, *mStep)
                               : actor->canMoveToWaterSurface(frameData.mWaterlevel, mCollisionWorld)))
+#endif
                 {
                     const auto offset = osg::Vec3f(0, 0, frameData.mWaterlevel - frameData.mPosition.z());
                     MWBase::Environment::get().getWorld()->moveObjectBy(actor->getPtr(), offset, false);
@@ -204,17 +214,25 @@ namespace
 
         struct PreStep
         {
+#ifndef NUMIDIUM_JOLT_ONLY
             btCollisionWorld* mCollisionWorld;
+#endif
             void operator()(const LockedActorSimulation& sim) const
             {
+#ifdef NUMIDIUM_JOLT_ONLY
+                MWPhysics::MovementSolver::unstuck(sim.second);
+#else
                 MWPhysics::MovementSolver::unstuck(sim.second, mCollisionWorld);
+#endif
             }
             void operator()(const LockedProjectileSimulation& /*sim*/) const {}
         };
 
         struct UpdatePosition
         {
+#ifndef NUMIDIUM_JOLT_ONLY
             btCollisionWorld* mCollisionWorld;
+#endif
             void operator()(const LockedActorSimulation& sim) const
             {
                 auto& [actor, frameDataRef] = sim;
@@ -223,7 +241,9 @@ namespace
                 {
                     frameData.mPosition = actor->getPosition(); // account for potential position change made by script
                     actor->updateCollisionObjectPosition();
+#ifndef NUMIDIUM_JOLT_ONLY
                     mCollisionWorld->updateSingleAabb(actor->getCollisionObject());
+#endif
                 }
             }
             void operator()(const LockedProjectileSimulation& sim) const
@@ -232,23 +252,35 @@ namespace
                 auto& frameData = frameDataRef.get();
                 proj->setPosition(frameData.mPosition);
                 proj->updateCollisionObjectPosition();
+#ifndef NUMIDIUM_JOLT_ONLY
                 mCollisionWorld->updateSingleAabb(proj->getCollisionObject());
+#endif
             }
         };
 
         struct Move
         {
             const float mPhysicsDt;
+#ifndef NUMIDIUM_JOLT_ONLY
             const btCollisionWorld* mCollisionWorld;
+#endif
             const MWPhysics::WorldFrameData& mWorldFrameData;
             void operator()(const LockedActorSimulation& sim) const
             {
+#ifdef NUMIDIUM_JOLT_ONLY
+                MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mWorldFrameData);
+#else
                 MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mCollisionWorld, mWorldFrameData);
+#endif
             }
             void operator()(const LockedProjectileSimulation& sim) const
             {
                 if (sim.first->isActive())
+#ifdef NUMIDIUM_JOLT_ONLY
+                    MWPhysics::MovementSolver::move(sim.second, mPhysicsDt);
+#else
                     MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mCollisionWorld);
+#endif
             }
         };
 
@@ -287,6 +319,7 @@ namespace
                         if (const auto* owner = scheduler->standingOwner(frameData.mStandingPlacement.mIndex))
                             standingOn = owner->getPtr();
                     }
+#ifndef NUMIDIUM_JOLT_ONLY
                     else if (frameData.mStandingOn != nullptr)
                     {
                         auto* const ptrHolder
@@ -294,6 +327,7 @@ namespace
                         if (ptrHolder != nullptr)
                             standingOn = ptrHolder->getPtr();
                     }
+#endif
                     actor->setStandingOnPtr(standingOn);
                     // the "on ground" state of an actor might have been updated by a traceDown, don't overwrite the
                     // change
@@ -320,21 +354,27 @@ namespace MWPhysics
 {
     namespace
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         unsigned getMaxBulletSupportedThreads()
         {
             auto broad = std::make_unique<btDbvtBroadphase>();
             assert(BT_MAX_THREAD_COUNT > 0);
             return std::min<unsigned>(broad->m_rayTestStacks.size(), BT_MAX_THREAD_COUNT - 1);
         }
+#endif
 
         LockingPolicy detectLockingPolicy()
         {
             if (Settings::physics().mAsyncNumThreads < 1)
                 return LockingPolicy::NoLocks;
+#ifdef NUMIDIUM_JOLT_ONLY
+        return LockingPolicy::AllowSharedLocks;
+#else
             if (getMaxBulletSupportedThreads() > 1)
                 return LockingPolicy::AllowSharedLocks;
             Log(Debug::Warning) << "Bullet was not compiled with multithreading support, 1 async thread will be used";
             return LockingPolicy::ExclusiveLocksOnly;
+#endif
         }
 
         unsigned getNumThreads(LockingPolicy lockingPolicy)
@@ -346,8 +386,13 @@ namespace MWPhysics
                 case LockingPolicy::ExclusiveLocksOnly:
                     return 1;
                 case LockingPolicy::AllowSharedLocks:
+#ifdef NUMIDIUM_JOLT_ONLY
+                return std::min<unsigned>(Settings::physics().mAsyncNumThreads,
+                    std::max(1u, std::thread::hardware_concurrency()));
+#else
                     return static_cast<unsigned>(std::clamp<int>(
                         Settings::physics().mAsyncNumThreads, 0, static_cast<int>(getMaxBulletSupportedThreads())));
+#endif
             }
 
             throw std::runtime_error("Unsupported LockingPolicy: "
@@ -411,11 +456,17 @@ namespace MWPhysics
     };
 
     PhysicsTaskScheduler::PhysicsTaskScheduler(
+#ifdef NUMIDIUM_JOLT_ONLY
+        float physicsDt, ClientQueries<PtrHolder>* queries)
+#else
         float physicsDt, btCollisionWorld* collisionWorld, ClientQueries<PtrHolder>* queries)
+#endif
         : mDefaultPhysicsDt(physicsDt)
         , mPhysicsDt(physicsDt)
         , mTimeAccum(0.f)
+#ifndef NUMIDIUM_JOLT_ONLY
         , mCollisionWorld(collisionWorld)
+#endif
         , mQueries(queries)
         , mLockingPolicy(detectLockingPolicy())
         , mNumThreads(getNumThreads(mLockingPolicy))
@@ -556,7 +607,11 @@ namespace MWPhysics
         timeAccum -= numSteps * newDelta;
 
         // init
+#ifdef NUMIDIUM_JOLT_ONLY
+        const Visitors::InitPosition vis{ mStep.get() };
+#else
         const Visitors::InitPosition vis{ mStep.get(), mCollisionWorld };
+#endif
         for (auto& sim : simulations)
         {
             std::visit(vis, sim);
@@ -609,6 +664,7 @@ namespace MWPhysics
         }
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY
     void PhysicsTaskScheduler::rayTest(const btVector3& rayFromWorld, const btVector3& rayToWorld,
         btCollisionWorld::RayResultCallback& resultCallback) const
     {
@@ -681,6 +737,7 @@ namespace MWPhysics
         mCollisionObjects.erase(collisionObject);
         mCollisionWorld->removeCollisionObject(collisionObject);
     }
+#endif
 
     void PhysicsTaskScheduler::updateSingleAabb(const std::shared_ptr<PtrHolder>& ptr, bool immediate)
     {
@@ -747,17 +804,23 @@ namespace MWPhysics
         if (const auto actor = std::dynamic_pointer_cast<Actor>(ptr))
         {
             actor->updateCollisionObjectPosition();
+#ifndef NUMIDIUM_JOLT_ONLY
             mCollisionWorld->updateSingleAabb(actor->getCollisionObject());
+#endif
         }
         else if (const auto object = std::dynamic_pointer_cast<Object>(ptr))
         {
             object->commitPositionChange();
+#ifndef NUMIDIUM_JOLT_ONLY
             mCollisionWorld->updateSingleAabb(object->getCollisionObject());
+#endif
         }
         else if (const auto projectile = std::dynamic_pointer_cast<Projectile>(ptr))
         {
             projectile->updateCollisionObjectPosition();
+#ifndef NUMIDIUM_JOLT_ONLY
             mCollisionWorld->updateSingleAabb(projectile->getCollisionObject());
+#endif
         }
     }
 
@@ -771,7 +834,11 @@ namespace MWPhysics
 
     void PhysicsTaskScheduler::updateActorsPositions()
     {
+#ifdef NUMIDIUM_JOLT_ONLY
+        const Visitors::UpdatePosition impl{};
+#else
         const Visitors::UpdatePosition impl{ mCollisionWorld };
+#endif
         const Visitors::WithLockedPtr<Visitors::UpdatePosition, MaybeExclusiveLock> vis{ impl, mCollisionWorldMutex,
             mLockingPolicy };
         for (Simulation& sim : *mSimulations)
@@ -780,7 +847,9 @@ namespace MWPhysics
 
     bool PhysicsTaskScheduler::hasLineOfSight(const Actor* actor1, const Actor* actor2)
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             const auto eyes = [](const Actor& actor) {
                 auto p = actor.getCollisionObjectPosition();
@@ -790,6 +859,7 @@ namespace MWPhysics
             constexpr auto mask = Physics::Layer::World | Physics::Layer::Door | Physics::Layer::Terrain;
             return !mQueries->world().cast({ eyes(*actor1), eyes(*actor2) }, nullptr, mask);
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         btVector3 pos1 = Misc::Convert::toBullet(
             actor1->getCollisionObjectPosition() + osg::Vec3f(0, 0, actor1->getHalfExtents().z() * 0.9f)); // eye level
         btVector3 pos2 = Misc::Convert::toBullet(
@@ -806,6 +876,7 @@ namespace MWPhysics
         mCollisionWorld->rayTest(pos1, pos2, resultCallback);
 
         return !resultCallback.hasHit();
+#endif
     }
 
     void PhysicsTaskScheduler::doSimulation()
@@ -814,7 +885,11 @@ namespace MWPhysics
         {
             mPreStepBarrier->wait([this] { afterPreStep(); });
             int job = 0;
+#ifdef NUMIDIUM_JOLT_ONLY
+            const Visitors::Move impl{ mPhysicsDt, *mWorldFrameData };
+#else
             const Visitors::Move impl{ mPhysicsDt, mCollisionWorld, *mWorldFrameData };
+#endif
             const Visitors::WithLockedPtr<Visitors::Move, MaybeLock> vis{ impl, mCollisionWorldMutex, mLockingPolicy };
             while ((job = mNextJob.fetch_add(1, std::memory_order_relaxed)) < mNumJobs)
                 std::visit(vis, (*mSimulations)[job]);
@@ -842,6 +917,7 @@ namespace MWPhysics
         mFrameNumber = frameNumber;
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY
     void PhysicsTaskScheduler::debugDraw()
     {
         MaybeSharedLock lock(mCollisionWorldMutex, mLockingPolicy);
@@ -858,6 +934,7 @@ namespace MWPhysics
             return nullptr;
         return (*it)->getUserPointer();
     }
+#endif
 
     void PhysicsTaskScheduler::releaseSharedStates()
     {
@@ -894,7 +971,11 @@ namespace MWPhysics
                 }, sim);
             }
         }
+#ifdef NUMIDIUM_JOLT_ONLY
+        const Visitors::PreStep impl{};
+#else
         const Visitors::PreStep impl{ mCollisionWorld };
+#endif
         const Visitors::WithLockedPtr<Visitors::PreStep, MaybeExclusiveLock> vis{ impl, mCollisionWorldMutex,
             mLockingPolicy };
         for (auto& sim : *mSimulations)

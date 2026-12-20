@@ -1,8 +1,10 @@
 #include "movementsolver.hpp"
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 #include <BulletCollision/CollisionShapes/btConvexShape.h>
+#endif
 
 #include <components/esm3/loadgmst.hpp>
 #include <components/misc/convert.hpp>
@@ -15,12 +17,16 @@
 #include "actor.hpp"
 #include "collisiontype.hpp"
 #include "constants.hpp"
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "contacttestwrapper.h"
+#endif
 #include "object.hpp"
 #include "physicssystem.hpp"
 #include "projectile.hpp"
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "projectileconvexcallback.hpp"
 #include "trace.h"
+#endif
 #include "workerqueries.hpp"
 
 #include <boost/container/small_vector.hpp>
@@ -30,11 +36,13 @@
 
 namespace MWPhysics
 {
+#ifndef NUMIDIUM_JOLT_ONLY
     static bool isActor(const btCollisionObject* obj)
     {
         assert(obj);
         return obj->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Actor;
     }
+#endif
 
     namespace
     {
@@ -52,12 +60,19 @@ namespace MWPhysics
         class ActorWorld final : public Physics::CharacterWorld
         {
         public:
+#ifdef NUMIDIUM_JOLT_ONLY
+            explicit ActorWorld(const ActorFrameData& actor)
+#else
             ActorWorld(const ActorFrameData& actor, const btCollisionWorld* world)
+#endif
                 : mActor(actor)
+#ifndef NUMIDIUM_JOLT_ONLY
                 , mWorld(world)
+#endif
             {
             }
 
+#ifndef NUMIDIUM_JOLT_ONLY
             // The scheduler holds the native bodies for this move. Resolve handles before leaving that scope.
             Physics::BodyHandle handle(const btCollisionObject* body) const
             {
@@ -78,41 +93,57 @@ namespace MWPhysics
                     throw std::logic_error("Character hit outside the current move");
                 return mBodies[body.mIndex];
             }
+#endif
 
             Physics::CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace) const override
             {
+#ifndef NUMIDIUM_JOLT_ONLY
                 if (mActor.mStep)
+#endif
                     return traceActor(*mActor.mStep, *mActor.mOwner, from, to, shortTrace);
+#ifndef NUMIDIUM_JOLT_ONLY
                 ActorTracer hit;
                 hit.doTrace(mActor.mCollisionObject, from, to, mWorld, shortTrace);
                 const auto* object = hit.mHitObject;
                 return { hit.mEndPos, hit.mPlaneNormal, hit.mHitPoint, hit.mFraction, object && isActor(object),
                     object && object->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Water, handle(object) };
+#endif
             }
 
             void contact(const Physics::CharacterHit& hit) const override
             {
+#ifdef NUMIDIUM_JOLT_ONLY
+                auto* holder = const_cast<PtrHolder*>(mActor.mStep->owner(hit.mObject));
+#else
                 auto* holder = mActor.mStep ? const_cast<PtrHolder*>(mActor.mStep->owner(hit.mObject))
                                             : static_cast<PtrHolder*>(resolve(hit.mObject)->getUserPointer());
+#endif
                 if (auto* object = dynamic_cast<Object*>(holder))
                     object->addCollision(mActor.mIsPlayer ? ScriptedCollisionType_Player : ScriptedCollisionType_Actor);
             }
 
         private:
             const ActorFrameData& mActor;
+#ifndef NUMIDIUM_JOLT_ONLY
             const btCollisionWorld* mWorld;
             const std::uint64_t mGeneration = Physics::allocateBodyGeneration();
             mutable boost::container::small_vector<const btCollisionObject*, 8> mBodies;
+#endif
         };
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        class ContactCollectionCallback
+#else
         class ContactCollectionCallback : public btCollisionWorld::ContactResultCallback
+#endif
         {
         public:
             explicit ContactCollectionCallback(const osg::Vec3f& velocity)
-                : mVelocity(Misc::Convert::toBullet(velocity))
+                : mVelocity(velocity)
             {
             }
 
+#ifndef NUMIDIUM_JOLT_ONLY
             ContactCollectionCallback(const btCollisionObject& me, const osg::Vec3f& velocity)
                 : ContactCollectionCallback(velocity)
             {
@@ -126,14 +157,15 @@ namespace MWPhysics
             {
                 if (isActor(colObj0Wrap->getCollisionObject()) && isActor(colObj1Wrap->getCollisionObject()))
                     return 0.0;
-                return accumulate(contact.m_normalWorldOnB, contact.m_distance1);
+                return accumulate(Misc::Convert::toOsg(contact.m_normalWorldOnB), contact.m_distance1);
             }
+#endif
 
-            btScalar accumulate(const btVector3& normal, btScalar distance)
+            double accumulate(const osg::Vec3d& normal, double distance)
             {
                 // ignore overlap if we're moving in the same direction as it would push us out (don't change this to
                 // >=, that would break detection when not moving)
-                if (normal.dot(mVelocity) > 0.0)
+                if (normal * mVelocity > 0.0)
                     return 0.0;
                 auto delta = normal * -distance;
                 mContactSum += delta;
@@ -153,16 +185,16 @@ namespace MWPhysics
                 }
             }
 
-            btScalar mMaxX = 0.0;
-            btScalar mMaxY = 0.0;
-            btScalar mMaxZ = 0.0;
-            btVector3 mContactSum{ 0.0, 0.0, 0.0 };
-            btVector3 mNormal{ 0.0, 0.0, 0.0 }; // points towards "me"
-            btVector3 mDelta{ 0.0, 0.0, 0.0 }; // points towards "me"
-            btScalar mDistance = 0.0; // negative or zero
+            double mMaxX = 0.0;
+            double mMaxY = 0.0;
+            double mMaxZ = 0.0;
+            osg::Vec3d mContactSum{ 0.0, 0.0, 0.0 };
+            osg::Vec3d mNormal{ 0.0, 0.0, 0.0 }; // points towards "me"
+            osg::Vec3d mDelta{ 0.0, 0.0, 0.0 }; // points towards "me"
+            double mDistance = 0.0; // negative or zero
 
         protected:
-            btVector3 mVelocity;
+            osg::Vec3d mVelocity;
         };
     }
 
@@ -174,7 +206,11 @@ namespace MWPhysics
     }
 
     osg::Vec3f MovementSolver::traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, Actor* actor,
+#ifdef NUMIDIUM_JOLT_ONLY
+        float maxHeight, const WorkerQueries<PtrHolder>* step)
+#else
         btCollisionWorld* collisionWorld, float maxHeight, const WorkerQueries<PtrHolder>* step)
+#endif
     {
         osg::Vec3f offset = actor->getCollisionObjectPosition() - ptr.getRefData().getPosition().asVec3();
 
@@ -183,6 +219,7 @@ namespace MWPhysics
         Physics::CharacterHit tracer;
         if (step)
             tracer = traceActor(*step, *actor, from, to, false, true);
+#ifndef NUMIDIUM_JOLT_ONLY
         else
         {
             ActorTracer probe;
@@ -191,6 +228,7 @@ namespace MWPhysics
             tracer.mEndPos = probe.mEndPos;
             tracer.mPlaneNormal = probe.mPlaneNormal;
         }
+#endif
         if (tracer.mFraction >= 1.0f)
         {
             actor->setOnGround(false);
@@ -211,6 +249,7 @@ namespace MWPhysics
                 hit = true;
             }
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         else
         {
             const auto a = Misc::Convert::toBullet(position);
@@ -226,6 +265,7 @@ namespace MWPhysics
                 hit = true;
             }
         }
+#endif
         if (hit && ((point - tracer.mEndPos + offset).length2() > 35 * 35 || !isWalkableSlope(tracer.mPlaneNormal)))
         {
             actor->setOnSlope(!isWalkableSlope(normal));
@@ -238,7 +278,11 @@ namespace MWPhysics
     }
 
     void MovementSolver::move(
+#ifdef NUMIDIUM_JOLT_ONLY
+        ActorFrameData& actor, float time, const WorldFrameData& worldData)
+#else
         ActorFrameData& actor, float time, const btCollisionWorld* collisionWorld, const WorldFrameData& worldData)
+#endif
     {
         // Reset per-frame data
         actor.mWalkingOnWater = false;
@@ -255,7 +299,11 @@ namespace MWPhysics
         settings.mHeight = 2 * actor.mHalfExtentsZ;
         settings.mExtraSteps = true;
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        const ActorWorld world(actor);
+#else
         const ActorWorld world(actor, collisionWorld);
+#endif
         Physics::CharacterMotion motion{ .mPosition = actor.mPosition,
             .mInertia = actor.mInertia,
             .mIsOnGround = actor.mIsOnGround,
@@ -266,7 +314,11 @@ namespace MWPhysics
             .mIsAquatic = actor.mIsAquatic,
             .mWaterlevel = actor.mWaterlevel,
             .mStuck = actor.mStuckFrames > 0,
+#ifdef NUMIDIUM_JOLT_ONLY
+            .mStandingOn = actor.mStandingPlacement };
+#else
             .mStandingOn = actor.mStep ? actor.mStandingPlacement : world.handle(actor.mStandingOn) };
+#endif
 
         // Inert actors can be instructed to float to the surface.
         const bool floating = actor.mMovement.z() > 0 && actor.mInert && actor.mPosition.z() < actor.mSwimLevel;
@@ -286,18 +338,30 @@ namespace MWPhysics
         Physics::moveCharacter(world, settings, motion, velocity, time);
         actor.mPosition = motion.mPosition;
         actor.mInertia = motion.mInertia;
+#ifndef NUMIDIUM_JOLT_ONLY
         if (actor.mStep)
+#endif
             actor.mStandingPlacement = motion.mStandingOn;
+#ifndef NUMIDIUM_JOLT_ONLY
         else
             actor.mStandingOn = world.resolve(motion.mStandingOn);
+#endif
         actor.mIsOnGround = motion.mIsOnGround;
         actor.mIsOnSlope = motion.mIsOnSlope;
         actor.mWalkingOnWater = motion.mWalkingOnWater;
     }
 
+#ifdef NUMIDIUM_JOLT_ONLY
+    void MovementSolver::move(ProjectileFrameData& projectile, float time)
+#else
     void MovementSolver::move(ProjectileFrameData& projectile, float time, const btCollisionWorld* collisionWorld)
+#endif
     {
+#ifdef NUMIDIUM_JOLT_ONLY
+        const auto* step = projectile.mStep;
+#else
         if (const auto* step = projectile.mStep)
+#endif
         {
             auto& source = *projectile.mProjectile;
             const auto end = projectile.mPosition + projectile.mMovement * time;
@@ -324,6 +388,7 @@ namespace MWPhysics
             return;
         }
 
+#ifndef NUMIDIUM_JOLT_ONLY
         btVector3 btFrom = Misc::Convert::toBullet(projectile.mPosition);
         btVector3 btTo = Misc::Convert::toBullet(projectile.mPosition + projectile.mMovement * time);
 
@@ -346,16 +411,21 @@ namespace MWPhysics
 
         projectile.mPosition
             = Misc::Convert::toOsg(projectile.mProjectile->isActive() ? btTo : resultCallback.m_hitPointWorld);
+#endif
     }
 
-    btVector3 addMarginToDelta(btVector3 delta)
+    osg::Vec3d addMarginToDelta(osg::Vec3d delta)
     {
         if (delta.length2() == 0.0)
             return delta;
-        return delta + delta.normalized() * sCollisionMargin;
+        return delta + delta * (sCollisionMargin / delta.length());
     }
 
+#ifdef NUMIDIUM_JOLT_ONLY
+    void MovementSolver::unstuck(ActorFrameData& actor)
+#else
     void MovementSolver::unstuck(ActorFrameData& actor, const btCollisionWorld* collisionWorld)
+#endif
     {
         if (actor.mSkipCollisionDetection) // noclipping/tcl
             return;
@@ -393,19 +463,24 @@ namespace MWPhysics
         // we need to replicate part of the collision box's transform process from scratch
         osg::Vec3f refPosition = tempPosition + verticalHalfExtent;
         osg::Vec3f goodPosition = refPosition;
+#ifndef NUMIDIUM_JOLT_ONLY
         const btTransform oldTransform = actor.mStep ? btTransform::getIdentity() : actor.mCollisionObject->getWorldTransform();
         btTransform newTransform = oldTransform;
+#endif
 
-        auto gatherContacts = [&](btVector3 newOffset) -> ContactCollectionCallback {
-            goodPosition = refPosition + Misc::Convert::toOsg(addMarginToDelta(newOffset));
+        auto gatherContacts = [&](osg::Vec3d newOffset) -> ContactCollectionCallback {
+            goodPosition = refPosition + addMarginToDelta(newOffset);
+#ifndef NUMIDIUM_JOLT_ONLY
             if (actor.mStep)
+#endif
             {
                 ContactCollectionCallback callback(velocity);
                 actor.mStep->penetration(*actor.mOwner, goodPosition, [&](const osg::Vec3f& normal, float depth) {
-                    callback.accumulate(Misc::Convert::toBullet(normal), -depth);
+                    callback.accumulate(normal, -depth);
                 });
                 return callback;
             }
+#ifndef NUMIDIUM_JOLT_ONLY
             newTransform.setOrigin(Misc::Convert::toBullet(goodPosition));
             actor.mCollisionObject->setWorldTransform(newTransform);
 
@@ -413,6 +488,7 @@ namespace MWPhysics
             ContactTestWrapper::contactTest(
                 const_cast<btCollisionWorld*>(collisionWorld), actor.mCollisionObject, callback);
             return callback;
+#endif
         };
 
         // check whether we're inside the world with our collision box with manually-derived offset
@@ -460,8 +536,10 @@ namespace MWPhysics
             actor.mLastStuckPosition = { 0, 0, 0 };
         }
 
+#ifndef NUMIDIUM_JOLT_ONLY
         if (!actor.mStep)
             actor.mCollisionObject->setWorldTransform(oldTransform);
+#endif
         actor.mPosition = tempPosition;
     }
 }

@@ -1,4 +1,6 @@
 #include "heightfield.hpp"
+#include <utility>
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "mtphysics.hpp"
 
 #include <components/bullethelpers/heightfield.hpp>
@@ -47,12 +49,19 @@ namespace
     }
 }
 #endif
+#endif
 
 namespace MWPhysics
 {
     HeightField::HeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
         std::shared_ptr<const ESMTerrain::LandObject> holdObject, PhysicsTaskScheduler* scheduler)
         : mHoldObject(std::move(holdObject))
+#ifdef NUMIDIUM_JOLT_ONLY
+    {
+    }
+
+    HeightField::~HeightField() = default;
+#else
 #if BT_BULLET_VERSION < 310
         , mHeights(makeHeights(heights, verts))
 #endif
@@ -107,4 +116,5 @@ namespace MWPhysics
     {
         return mShape.get();
     }
+#endif
 }

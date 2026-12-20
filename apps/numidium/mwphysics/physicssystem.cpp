@@ -2,15 +2,20 @@
 #include "clientqueries.hpp"
 #include "workerqueries.hpp"
 
+#ifdef NUMIDIUM_JOLT_ONLY
+#include "../mwrender/collisiondebugdraw.hpp"
+#else
 #include "../mwrender/bulletdebugdraw.hpp"
 
 #include <components/physics/cast.hpp>
+#endif
 #include <components/physics/worldqueries.hpp>
 
 #include <algorithm>
 #include <memory>
 #include <vector>
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
@@ -22,6 +27,7 @@
 #include <LinearMath/btIDebugDraw.h>
 #include <LinearMath/btQuickprof.h>
 #include <LinearMath/btVector3.h>
+#endif
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/loadgmst.hpp>
@@ -29,7 +35,13 @@
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/conversion.hpp>
+#ifdef NUMIDIUM_JOLT_ONLY
+#include <components/resource/collisionshapemanager.hpp>
+#include <components/resource/collisionshapeinstance.hpp>
+#include <components/resource/scenemanager.hpp>
+#else
 #include <components/resource/bulletshapemanager.hpp>
+#endif
 #include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
 
@@ -49,9 +61,11 @@
 #include "actor.hpp"
 #include "collisiontype.hpp"
 
+#ifndef NUMIDIUM_JOLT_ONLY
 #include "closestnotmerayresultcallback.hpp"
 #include "contacttestresultcallback.hpp"
 #include "hasspherecollisioncallback.hpp"
+#endif
 #include "heightfield.hpp"
 #include "movementsolver.hpp"
 #include "mtphysics.hpp"
@@ -97,9 +111,19 @@ namespace MWPhysics
     PhysicsSystem::PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
         GetNodeTransformRelativeToBase getNodeTransformRelativeToBase)
         : mPhysicsDt(1.f / 60.f)
+#ifdef NUMIDIUM_JOLT_ONLY
+        , mShapeManager(std::make_unique<Resource::CollisionShapeManager>(resourceSystem->getVFS(),
+              *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay,
+              [scenes = resourceSystem->getSceneManager()](VFS::Path::NormalizedView name) {
+                  osg::ref_ptr<const osg::Node> node(scenes->getTemplate(name));
+                  // OSG only exposes mutable traversal, but the importer reads the node.
+                  return Resource::loadSceneCollision(*const_cast<osg::Node*>(node.get()), name);
+              }))
+#else
         , mShapeManager(std::make_unique<Resource::BulletShapeManager>(resourceSystem->getVFS(),
               resourceSystem->getSceneManager(), resourceSystem->getNifFileManager(),
               Settings::cells().mCacheExpiryDelay))
+#endif
         , mResourceSystem(resourceSystem)
         , mDebugDrawEnabled(false)
         , mTimeAccum(0.0f)
@@ -114,6 +138,10 @@ namespace MWPhysics
                 std::move(provider), [this] { mTaskScheduler->waitForWorkers(); });
         mResourceSystem->addResourceManager(mShapeManager.get());
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        if (!mQueries)
+            throw std::logic_error("The graphical Jolt query provider was not installed");
+#else
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
         mDispatcher = std::make_unique<btCollisionDispatcher>(mCollisionConfiguration.get());
         mBroadphase = std::make_unique<btDbvtBroadphase>();
@@ -125,6 +153,7 @@ namespace MWPhysics
         // Should a "static" object ever be moved, we have to update its AABB manually using
         // DynamicsWorld::updateSingleAabb.
         mCollisionWorld->setForceUpdateAllAabbs(false);
+#endif
 
         // Check if a user decided to override a physics system FPS
         if (const char* env = getenv("NUMIDIUM_PHYSICS_FPS"))
@@ -137,16 +166,22 @@ namespace MWPhysics
             }
         }
 
+#ifdef NUMIDIUM_JOLT_ONLY
+        mTaskScheduler = std::make_unique<PhysicsTaskScheduler>(mPhysicsDt, mQueries.get());
+#else
         mTaskScheduler = std::make_unique<PhysicsTaskScheduler>(
             mPhysicsDt, mCollisionWorld.get(), mQueries.get());
+#endif
     }
 
     PhysicsSystem::~PhysicsSystem()
     {
         mResourceSystem->removeResourceManager(mShapeManager.get());
 
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mWaterCollisionObject)
             mTaskScheduler->removeCollisionObject(mWaterCollisionObject.get());
+#endif
 
         mTaskScheduler->releaseSharedStates();
         mHeightFields.clear();
@@ -157,8 +192,10 @@ namespace MWPhysics
 
     std::shared_ptr<const void> PhysicsSystem::preloadCollision(VFS::Path::NormalizedView mesh, bool instance)
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         if (instance)
             return mShapeManager->cacheInstance(mesh);
+#endif
         return mShapeManager->getShape(mesh);
     }
 
@@ -166,7 +203,9 @@ namespace MWPhysics
     {
         mDebugDrawEnabled = !mDebugDrawEnabled;
 
+#ifndef NUMIDIUM_JOLT_ONLY
         mCollisionWorld->setDebugDrawer(mDebugDrawEnabled ? mDebugDrawer.get() : nullptr);
+#endif
         mDebugDrawer->setDebugMode(mDebugDrawEnabled);
         return mDebugDrawEnabled;
     }
@@ -263,7 +302,9 @@ namespace MWPhysics
             result.mHit = false;
             return result;
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             syncQueryBodies(mask);
             std::vector<const PtrHolder*> ignored;
@@ -290,6 +331,7 @@ namespace MWPhysics
                 mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
             return clientResult(hit, owner);
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         btVector3 btFrom = Misc::Convert::toBullet(from);
         btVector3 btTo = Misc::Convert::toBullet(to);
 
@@ -338,12 +380,15 @@ namespace MWPhysics
                 result.mHitObject = ptrHolder->getPtr();
         }
         return result;
+#endif
     }
 
     std::optional<Physics::Hit> PhysicsSystem::castFiltered(
         const Physics::Query& query, int mask, const ObjectFilter& filter, MWWorld::Ptr& object) const
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             syncQueryBodies(mask);
             const auto accept = [&](const PtrHolder* owner, int) {
@@ -355,6 +400,7 @@ namespace MWPhysics
                 object = owner ? owner->getPtr() : MWWorld::Ptr{};
             return hit;
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         const auto ptr = [](const btCollisionObject& body) {
             const auto* holder = static_cast<const PtrHolder*>(body.getUserPointer());
             return holder ? holder->getPtr() : MWWorld::Ptr{};
@@ -368,12 +414,15 @@ namespace MWPhysics
             hit->mBodyId.reset(); // Native Bullet indices are not server placement IDs.
         }
         return hit;
+#endif
     }
 
     std::optional<Physics::Hit> PhysicsSystem::castWorld(const Physics::Query& query) const
     {
         const int mask = CollisionType_World | CollisionType_Door | CollisionType_HeightMap;
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             const PtrHolder* owner = nullptr;
             auto hit = mQueries->cast(query, mask, 0xff, {}, owner);
@@ -381,13 +430,17 @@ namespace MWPhysics
                 hit->mBodyId = std::numeric_limits<std::uint32_t>::max();
             return hit;
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         return Physics::cast(*mTaskScheduler, query, mask);
+#endif
     }
 
     RayCastingResult PhysicsSystem::castSphere(
         const osg::Vec3f& from, const osg::Vec3f& to, float radius, int mask, int group) const
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             syncQueryBodies(mask);
             const PtrHolder* owner = nullptr;
@@ -395,6 +448,7 @@ namespace MWPhysics
                 mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
             return clientResult(hit, owner);
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         btCollisionWorld::ClosestConvexResultCallback callback(
             Misc::Convert::toBullet(from), Misc::Convert::toBullet(to));
         callback.m_collisionFilterGroup = group;
@@ -416,6 +470,7 @@ namespace MWPhysics
                 result.mHitObject = ptrHolder->getPtr();
         }
         return result;
+#endif
     }
 
     bool PhysicsSystem::getLineOfSight(const MWWorld::ConstPtr& actor1, const MWWorld::ConstPtr& actor2) const
@@ -442,9 +497,13 @@ namespace MWPhysics
         const auto* physactor = getActor(actor);
         if (!physactor)
             return false;
+#ifdef NUMIDIUM_JOLT_ONLY
+        return MovementSolver::canReachWater(*physactor, waterlevel, *queryStep());
+#else
         if (auto step = queryStep())
             return MovementSolver::canReachWater(*physactor, waterlevel, *step);
         return physactor->canMoveToWaterSurface(waterlevel, mCollisionWorld.get());
+#endif
     }
 
     osg::Vec3f PhysicsSystem::getHalfExtents(const MWWorld::ConstPtr& actor) const
@@ -478,14 +537,18 @@ namespace MWPhysics
         const Object* physobject = getObject(object);
         if (!physobject)
             return osg::BoundingBox();
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             const auto [low, high] = mQueries->bounds(*physobject);
             return osg::BoundingBox(low.mX, low.mY, low.mZ, high.mX, high.mY, high.mZ);
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         btVector3 min, max;
         mTaskScheduler->getAabb(physobject->getCollisionObject(), min, max);
         return osg::BoundingBox(Misc::Convert::toOsg(min), Misc::Convert::toOsg(max));
+#endif
     }
 
     osg::Vec3f PhysicsSystem::getCollisionObjectPosition(const MWWorld::ConstPtr& actor) const
@@ -504,7 +567,9 @@ namespace MWPhysics
         if (found == mObjects.end())
             return {};
 
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             syncQueryBodies(collisionMask);
             std::vector<ContactPoint> result;
@@ -515,12 +580,14 @@ namespace MWPhysics
                 });
             return result;
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         auto* me = found->second->getCollisionObject();
         ContactTestResultCallback resultCallback(me);
         resultCallback.m_collisionFilterGroup = collisionGroup;
         resultCallback.m_collisionFilterMask = collisionMask;
         mTaskScheduler->contactTest(me, resultCallback);
         return resultCallback.mResult;
+#endif
     }
 
     std::vector<MWWorld::Ptr> PhysicsSystem::getCollisions(
@@ -537,8 +604,12 @@ namespace MWPhysics
         ActorMap::iterator found = mActors.find(ptr.mRef);
         if (found == mActors.end())
             return ptr.getRefData().getPosition().asVec3();
+#ifdef NUMIDIUM_JOLT_ONLY
+        return MovementSolver::traceDown(ptr, position, found->second.get(), maxHeight, queryStep().get());
+#else
         return MovementSolver::traceDown(
             ptr, position, found->second.get(), mCollisionWorld.get(), maxHeight, queryStep().get());
+#endif
     }
 
     void PhysicsSystem::addHeightField(const float* heights, int x, int y, int size, int verts, float minH, float maxH,
@@ -589,14 +660,25 @@ namespace MWPhysics
         const VFS::Path::Normalized animationMesh = ptr.getClass().useAnim()
             ? Misc::ResourceHelpers::correctActorModelPath(mesh, mResourceSystem->getVFS())
             : VFS::Path::Normalized(mesh);
+#ifdef NUMIDIUM_JOLT_ONLY
+        auto geometry = mShapeManager->getShape(animationMesh);
+        if (!geometry || !geometry->hasCollision())
+            return;
+        auto shapeInstance = std::make_shared<Resource::CollisionShapeInstance>(geometry);
+#else
         std::shared_ptr<Resource::BulletShapeInstance> shapeInstance = mShapeManager->getInstance(animationMesh);
         if (!shapeInstance || !shapeInstance->mCollisionShape)
             return;
+#endif
 
         assert(!getObject(ptr));
 
         // Override collision type based on shape content.
+#ifdef NUMIDIUM_JOLT_ONLY
+        switch (geometry->mVisualCollisionType)
+#else
         switch (shapeInstance->mVisualCollisionType)
+#endif
         {
             case Resource::VisualCollisionType::None:
                 break;
@@ -770,7 +852,7 @@ namespace MWPhysics
     {
         const VFS::Path::Normalized animationMesh
             = Misc::ResourceHelpers::correctActorModelPath(mesh, mResourceSystem->getVFS());
-        std::shared_ptr<const Resource::BulletShape> shape = mShapeManager->getShape(animationMesh);
+        auto shape = mShapeManager->getShape(animationMesh);
 
         // Try to get shape from basic model as fallback for creatures
         if (!ptr.getClass().isNpc() && shape && shape->mCollisionBox.mExtents.length2() == 0)
@@ -797,9 +879,14 @@ namespace MWPhysics
     int PhysicsSystem::addProjectile(
         const MWWorld::Ptr& caster, const osg::Vec3f& position, VFS::Path::NormalizedView mesh, bool computeRadius)
     {
+#ifdef NUMIDIUM_JOLT_ONLY
+        const auto shape = mShapeManager->getShape(mesh);
+        const float radius = computeRadius && shape ? shape->mCollisionBox.mExtents.length() / 2.f : 1.f;
+#else
         std::shared_ptr<Resource::BulletShapeInstance> shapeInstance = mShapeManager->getInstance(mesh);
         assert(shapeInstance);
         float radius = computeRadius ? shapeInstance->mCollisionBox.mExtents.length() / 2.f : 1.f;
+#endif
 
         mProjectileId++;
 
@@ -922,7 +1009,7 @@ namespace MWPhysics
         for (auto& [_, object] : mObjects)
             object->resetCollisions();
 
-#ifndef BT_NO_PROFILE
+#if !defined(NUMIDIUM_JOLT_ONLY) && !defined(BT_NO_PROFILE)
         CProfileManager::Reset();
         CProfileManager::Increment_Frame_Counter();
 #endif
@@ -981,7 +1068,15 @@ namespace MWPhysics
     void PhysicsSystem::debugDraw()
     {
         if (mDebugDrawEnabled)
+#ifdef NUMIDIUM_JOLT_ONLY
+        {
+            mTaskScheduler->waitForWorkers();
+            syncQueryBodies(CollisionType_Actor | CollisionType_Projectile);
+            mDebugDrawer->draw(mQueries->world(), mWaterEnabled ? std::optional<float>(mWaterHeight) : std::nullopt);
+        }
+#else
             mTaskScheduler->debugDraw();
+#endif
     }
 
     bool PhysicsSystem::isActorStandingOn(const MWWorld::Ptr& actor, const MWWorld::ConstPtr& object) const
@@ -1020,7 +1115,9 @@ namespace MWPhysics
         if (mWaterEnabled)
         {
             mWaterEnabled = false;
+#ifndef NUMIDIUM_JOLT_ONLY
             updateWater();
+#endif
         }
     }
 
@@ -1030,7 +1127,9 @@ namespace MWPhysics
         {
             mWaterEnabled = true;
             mWaterHeight = height;
+#ifndef NUMIDIUM_JOLT_ONLY
             updateWater();
+#endif
         }
     }
 
@@ -1039,10 +1138,13 @@ namespace MWPhysics
         if (mWaterHeight != height)
         {
             mWaterHeight = height;
+#ifndef NUMIDIUM_JOLT_ONLY
             updateWater();
+#endif
         }
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY
     void PhysicsSystem::updateWater()
     {
         if (mWaterCollisionObject)
@@ -1062,11 +1164,14 @@ namespace MWPhysics
         mTaskScheduler->addCollisionObject(
             mWaterCollisionObject.get(), CollisionType_Water, CollisionType_Actor | CollisionType_Projectile);
     }
+#endif
 
     bool PhysicsSystem::isAreaOccupiedByOtherActor(
         const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, const float radius) const
     {
+#ifndef NUMIDIUM_JOLT_ONLY
         if (mQueries)
+#endif
         {
             for (const auto& [ref, other] : mActors)
                 if (ref != actor && (other->getCollisionMask() & CollisionType_AnyPhysical)
@@ -1074,6 +1179,7 @@ namespace MWPhysics
                     return true;
             return false;
         }
+#ifndef NUMIDIUM_JOLT_ONLY
         const btCollisionObject* ignoredObject = nullptr;
         if (const auto it = mActors.find(actor); it != mActors.end())
             ignoredObject = it->second->getCollisionObject();
@@ -1085,6 +1191,7 @@ namespace MWPhysics
         HasSphereCollisionCallback callback(bulletPosition, radius, mask, group, ignoredObject);
         mTaskScheduler->aabbTest(aabbMin, aabbMax, callback);
         return callback.getResult();
+#endif
     }
 
     void PhysicsSystem::reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const
@@ -1097,6 +1204,10 @@ namespace MWPhysics
 
     void PhysicsSystem::reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal)
     {
+#ifdef NUMIDIUM_JOLT_ONLY
+        if (mDebugDrawEnabled)
+            mDebugDrawer->contact(position, normal);
+#else
         reportCollision(Misc::Convert::toBullet(position), Misc::Convert::toBullet(normal));
     }
 
@@ -1104,18 +1215,23 @@ namespace MWPhysics
     {
         if (mDebugDrawEnabled)
             mDebugDrawer->drawContactPoint(position, normal, 0, 0, btVector3(1, 0, 0));
+#endif
     }
 
     ActorFrameData::ActorFrameData(
         Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer)
         : mPosition()
+#ifndef NUMIDIUM_JOLT_ONLY
         , mStandingOn(nullptr)
+#endif
         , mOwner(&actor)
         , mIsOnGround(actor.getOnGround())
         , mIsOnSlope(actor.getOnSlope())
         , mWalkingOnWater(false)
         , mInert(inert)
+#ifndef NUMIDIUM_JOLT_ONLY
         , mCollisionObject(actor.getCollisionObject())
+#endif
         , mSwimLevel(waterlevel
               - (actor.getRenderingHalfExtents().z() * 2
                   * MWBase::Environment::get()
@@ -1142,8 +1258,10 @@ namespace MWPhysics
     ProjectileFrameData::ProjectileFrameData(Projectile& projectile)
         : mPosition(projectile.getPosition())
         , mMovement(projectile.velocity())
+#ifndef NUMIDIUM_JOLT_ONLY
         , mCaster(projectile.getCasterCollisionObject())
         , mCollisionObject(projectile.getCollisionObject())
+#endif
         , mProjectile(&projectile)
     {
     }
