@@ -59,7 +59,7 @@ function LoadDialog.new()
     self.List.DeleteRequested:Connect(function() self:DeleteSelected() end)
     self.List.SelectionChanged:Connect(function(slot)
         self.LoadButton.SetEnabled(slot ~= nil)
-        self.DeleteButton.SetEnabled(slot ~= nil and slot.Kind ~= 'Current')
+        self.DeleteButton.SetEnabled(slot ~= nil)
 
         preview:ShowSlot(slot, self.Character and self.Character.PlayerName)
     end)
@@ -109,7 +109,7 @@ end
 function LoadDialog:DeleteSelected()
     local slot, index = self.List.GetSelected()
 
-    if not slot or slot.Kind == 'Current' then
+    if not slot then
         return
     end
 
@@ -149,15 +149,7 @@ function LoadDialog:LoadSelected()
 end
 
 function LoadDialog:RefreshSlots(initialSlot)
-    local character = self.Character
-    local slots = {}
-
-    if character then
-        slots = SaveService:GetSnapshots(self.World.Id, character.Id)
-        local current = character.Current
-        current.Description = LocalizeMenu('CurrentProgress')
-        table.insert(slots, 1, current)
-    end
+    local slots = if self.Character then SaveService:GetSnapshots(self.World.Id, self.Character.Id) else {}
 
     self.List.SetSlots(slots, math.min(initialSlot or 1, #slots))
 
@@ -180,10 +172,10 @@ function LoadDialog:BuildWorldPicker()
     self.PickerHost.Parent = self.Content
 
     self.Dropdown = MorrowindUI.Dropdown.new(self.PickerHost, function(open)
-        local slot = self.List.GetSelected()
-        local hasSlot = slot ~= nil
+        local canUseSlot = not open and self.List.GetSelected() ~= nil
+
         self.List.Root.Enabled, self.LoadButton.Root.Enabled, self.DeleteButton.Root.Enabled, self.Cancel.Root.Enabled
-            = not open, not open and hasSlot, not open and hasSlot and slot.Kind ~= 'Current', not open
+            = not open, canUseSlot, canUseSlot, not open
     end)
 
     local choices = {}

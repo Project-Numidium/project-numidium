@@ -109,6 +109,5 @@ MPSaveQuit: "Save Character and Quit"
 MPSaveError: "Save failed. The session is still running."
 MPRetry: "Retry"
 
-CurrentProgress: "Current progress"
 QuickSnapshot: "Quicksave"
 AutoSnapshot: "Autosave"
