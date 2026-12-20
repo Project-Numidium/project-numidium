@@ -115,3 +115,45 @@ From ai-tests/physics-tests the offline command below generated 19 of 19 tiles, 
 ```powershell
 & ../../build/msvc2026-x64/RelWithDebInfo/numidium-navmeshtool.exe --replace=config --config (Resolve-Path tool5-nav) --process-interior-cells --threads 2 --worldspace-filter ".*[Cc]ensus.*"
 ```
+
+### Experimental Jolt comparison and failed gate
+
+The production client and server still use Bullet. Phase 6 has a standalone comparison provider for physical queries. It has no dynamics step, visual interaction mesh selection, production scheduler, animated child updates or backend selection in a live session. The installed test uses the server's normal ESM and NIF loaders and a separate Bullet world for comparison. The adapter uses Z-up game units, double-precision Jolt positions, upright cylinder and capsule conversion, local body handles, placement filtering and a static broadphase. All movement goes through the existing SweepWorld and moveCharacter implementation. This is early Phase 7 evidence. Full Phase 6 initialization, live multiplayer testing, Linux, and the cutover are outstanding.
+
+The optional recipe in extern/jolt.cmake pins upstream Jolt Physics 5.3.0 at 0373ec0dd762e4bc2f6acdb08371ee84fa23c6db with archive SHA-256 ec430bd1d69ea5c81c1d62cf391a4c4d31bdad839aac9c64ea12b3c3782ec75c. It uses the matching zip in deps/sources when present. Otherwise it fetches the verified archive on opt-in. The dependency uses dynamic MSVC CRT, RTTI and exceptions, with optional advanced x86 instructions and interprocedural optimization disabled. Debug keeps the upstream profiling facilities. The Windows build used Visual Studio 2026 x64 RelWithDebInfo. The normal preset needs no Jolt download.
+
+Run from the checkout root with the server and tests enabled and the pinned reference built as described above.
+
+```powershell
+cmake --preset msvc2026-x64 -DNUMIDIUM_BUILD_JOLT_TESTS=ON
+cmake --build --preset relwithdebinfo --target numidium-physics-jolt numidium-server-test numidium-physics-native numidium --parallel 2
+python -B apps/numidium_server/physicsparity/differential.py --data "C:\Steam\steamapps\common\Morrowind\Data Files"
+cmake --preset msvc2026-x64 -UNUMIDIUM_BUILD_JOLT_TESTS
+ctest --preset relwithdebinfo --output-on-failure
+python -B apps/numidium_server/physicsparity/baseline.py --data "C:\Steam\steamapps\common\Morrowind\Data Files"
+python -B apps/numidium_server/physicsparity/baseline.py --data "C:\Steam\steamapps\common\Morrowind\Data Files" --strict
+```
+
+The differential command returned 1. Logs and traces are in ai-tests/physics-jolt-lv0gt_04 and ai-tests/physics-tests/jolt-final.log. The script checks the frozen server and interaction digests first, checks repeatability separately for Jolt, then compares providers. All 12 geometric interaction targets matched. All 6,360 Jolt ticks repeated exactly outside timing. The raw server fixture lacks standing handles, so the cross-provider check compares support probe IDs and reports standing as unavailable. Sustained displacement matched. Four of the 24 movement scenarios failed against Numidium/Bullet.
+
+| Case | First failure | Maximum position error |
+| --- | --- | ---: |
+| Blocked doorway | Tick 43, opposite lateral corrections | 0.1508193 |
+| Acute corner | Tick 44, XY (29.57158, 63.08199) vs (29.43021, 63.15028) | 0.4813411 |
+| Seam | Tick 32, support placement 1 vs 2 | 0 |
+| Stairs | Tick 24, Y/Z (39.8, 1) vs (41.66667, 17) | 16.10852 |
+
+These differences are additional to the separate upstream gate. Neither the known OpenMW failures nor the terrain discrepancy are exceptions to the Jolt comparison. Solver-only median/p95/p99 in nanoseconds were 3400/15800/64000 for Bullet and 1400/4900/17700 for Jolt in this run. These timings exclude loading, probe logging and gameplay. They cannot establish full performance parity while paths differ.
+
+Installed probes cast vertically through the center of each Bullet placement AABB, starting 128 units above and ending 128 below its bounds. Other placements can occlude the target. Two runs in each cell produced identical reports. All 313 ray results agreed on hit or miss, placement and distance within 0.1 units. Radius-8 sweeps agreed on hit or miss but failed the following checks. Counts can overlap.
+
+| Cell | Bodies | Sweep target differences | Sweep errors over 0.1 units |
+| --- | ---: | ---: | ---: |
+| Census and Excise Office | 80 | 5 | 4 |
+| Seyda Neen exterior (-2, -9) | 233 | 4 | 6 |
+
+The first Jolt build failed six movement cases. Matching the box radius alone still failed six. Using full convex support with deepest contact also introduced grounding errors. On a wide box Jolt sometimes reported zero time of impact with one unit of clearance. An exact vertical cylinder calculation wholly over a horizontal box face resolved the diagonal and wall cases. Rejecting strictly endpoint-only box contact moved the first stair discrepancy from tick 23 to 24. Rejecting separating contacts and changing triangle edges reduced Census differences but increased exterior distance failures to 11 or 12. Those trial changes were discarded. See scratch logs jfirst, jbox, jdeep, jface, jedge and jsep under ai-tests/physics-tests.
+
+Next isolate the upward, forward and downward sweeps on stair tick 24 with per-hit contact positions, normals and fractions. Compare both candidate supports at seam ticks 32 and 33. The recorded Bullet choice varies between equal-height surfaces. Preserve the existing support check. For installed initial overlaps start with Census placement 119628, where Jolt reports 119507 at fraction zero and Bullet reports 119628 at 0.386232, and exterior placement 113846, where Jolt reports 113825 at zero and Bullet reports 113846 at 0.344581. Do not enable a production Jolt path or remove the original terrain providers based on these results.
+
+After rebuilding the pinned OpenMW fixture with the shared inputs, the non-strict baseline passed in ai-tests/physics-baseline-jtrwzj_x. The restored default preset passed 12 of 12 CTests and the isolated jolt6bullet-client profile passed New Game and resume. The strict run in ai-tests/physics-baseline-hwov2jj6 returned 1 for the original upstream differences. The synthetic and installed terrain checks both returned 1 with the same saved output and no new server errors.

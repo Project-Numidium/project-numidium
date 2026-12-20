@@ -10,12 +10,19 @@
 #include <apps/numidium/mwphysics/movementsolver.hpp>
 #include <apps/numidium/mwphysics/physicssystem.hpp>
 #include <apps/numidium/mwphysics/trace.h>
+#elif defined(NUMIDIUM_JOLT_REPLAY)
+#include <components/physics/backend/jolt/scene.hpp>
+#include <components/physics/characterworld.hpp>
+#include <osg/Quat>
+#include <deque>
 #else
 #include <components/physics/cast.hpp>
 #include <components/physics/characterworld.hpp>
 #endif
 
+#ifndef NUMIDIUM_JOLT_REPLAY
 #include <btBulletCollisionCommon.h>
+#endif
 #include <osg/Vec3f>
 
 #include <algorithm>
@@ -76,8 +83,46 @@ namespace
         int mTicks = 120;
     };
 
+#ifdef NUMIDIUM_JOLT_REPLAY
     struct Fixture
     {
+        using Body = Physics::BodyHandle;
+        Physics::Jolt::Scene mWorld;
+        std::deque<Body> mHandles;
+
+        static osg::Quat rotation(osg::Vec3d axis, double angle) { return osg::Quat(angle, axis); }
+
+        Body& box(int id, osg::Vec3d center, osg::Vec3d half, osg::Quat q = {})
+        {
+            Resource::CollisionShape shape;
+            shape.mRoot = Physics::Box{ { float(half.x()), float(half.y()), float(half.z()) } };
+            return mHandles.emplace_back(mWorld.add(id, shape, { { float(center.x()), float(center.y()), float(center.z()) },
+                { float(q.x()), float(q.y()), float(q.z()), float(q.w()) } }));
+        }
+
+        void move(Body body, osg::Vec3d p)
+        {
+            mWorld.move(body, { float(p.x()), float(p.y()), float(p.z()) });
+        }
+
+        auto cast(const Physics::Query& query) const { return mWorld.cast(query); }
+    };
+#else
+    struct Fixture
+    {
+        using Body = btCollisionObject;
+        static btQuaternion rotation(btVector3 axis, double angle) { return btQuaternion(axis, angle); }
+
+        void move(Body& body, const btVector3& p)
+        {
+            body.getWorldTransform().setOrigin(p);
+            mWorld.updateSingleAabb(&body);
+        }
+
+#if !defined(OPENMW_REFERENCE) && !defined(NUMIDIUM_NATIVE)
+        auto cast(const Physics::Query& query) { return Physics::cast(mWorld, query, btBroadphaseProxy::AllFilter); }
+#endif
+
         btDefaultCollisionConfiguration mConfig;
         btCollisionDispatcher mDispatcher{ &mConfig };
         btDbvtBroadphase mBroadphase;
@@ -108,6 +153,8 @@ namespace
                 mWorld.removeCollisionObject(body.get());
         }
     };
+
+#endif
 
     struct Sample
     {
@@ -157,7 +204,7 @@ namespace
             }
 #else
             const Physics::Query query{ { start.x(), start.y(), start.z() }, { end.x(), end.y(), end.z() }, radius };
-            if (const auto hit = Physics::cast(fixture.mWorld, query, btBroadphaseProxy::AllFilter))
+            if (const auto hit = fixture.cast(query))
                 result = { static_cast<int>(hit->mBodyId.value()), hit->mFraction,
                     { hit->mNormal.mX, hit->mNormal.mY, hit->mNormal.mZ } };
 #endif
@@ -180,16 +227,14 @@ namespace
         check("projectile-closed", eyes, behind, 1, 1);
         check("zero-length", eyes, eyes, 0, 0);
         check("out-of-reach", eyes, { 0, 30, 60 }, 0, 0);
-        door.getWorldTransform().setOrigin({ 36, 40, 50 });
-        fixture.mWorld.updateSingleAabb(&door);
+        fixture.move(door, { 36, 40, 50 });
         check("activate-through-window", eyes, behind, 0, 2);
         check("sight-clear", eyes, { 0, 90, 60 }, 0, 0);
         check("sight-blocked", eyes, { 20, 100, 60 }, 0, 4);
         check("camera-opening", { -2, 0, 60 }, { -2, 120, 60 }, 9, 3);
         check("projectile-opening", eyes, behind, 1, 2);
         check("placement", { 0, 60, 25 }, { 0, 60, -10 }, 0, 5);
-        door.getWorldTransform().setOrigin({ 0, 40, 50 });
-        fixture.mWorld.updateSingleAabb(&door);
+        fixture.move(door, { 0, 40, 50 });
         check("closed-again", eyes, behind, 0, 1);
     }
 
@@ -219,7 +264,7 @@ namespace
         if (name == "wall" || name == "corner")
             fixture.box(2, { 50, 100, 80 }, { 4, 260, 80 });
         if (name == "corner")
-            fixture.box(3, { 0, 100, 80 }, { 128, 4, 80 }, btQuaternion({ 0, 0, 1 }, -0.45));
+            fixture.box(3, { 0, 100, 80 }, { 128, 4, 80 }, Fixture::rotation({ 0, 0, 1 }, -0.45));
         if (name == "ceiling")
             fixture.box(2, { 0, 0, 145 }, { 180, 180, 4 });
         if (name == "narrow" || name == "blocked")
@@ -232,9 +277,9 @@ namespace
         {
             const double angle = (name == "ramp" ? 30 : 55) * std::numbers::pi / 180;
             fixture.box(2, { 0, 64 + 128 * std::cos(angle), 128 * std::sin(angle) - 4 },
-                { 80, 128, 4 }, btQuaternion({ 1, 0, 0 }, angle));
+                { 80, 128, 4 }, Fixture::rotation({ 1, 0, 0 }, angle));
         }
-        btCollisionObject* platform = nullptr;
+        Fixture::Body* platform = nullptr;
         if (name == "platform")
             platform = &fixture.box(2, { 0, 0, 12 }, { 96, 96, 4 });
 
@@ -260,7 +305,7 @@ namespace
         actor.mFlying = flying;
         actor.mSwimLevel = swimLevel;
         const Physics::Cast cast = [&](const Physics::Query& query) {
-            return Physics::cast(fixture.mWorld, query, btBroadphaseProxy::AllFilter);
+            return fixture.cast(query);
         };
         const Physics::SweepWorld world(cast, settings, {});
 #endif
@@ -272,8 +317,7 @@ namespace
         {
             if (platform)
             {
-                platform->getWorldTransform().setOrigin({ 0, 0, 12. + 0.1 * tick });
-                fixture.mWorld.updateSingleAabb(platform);
+                fixture.move(*platform, { 0, 0, 12. + 0.1 * tick });
             }
             const Vec before = actor.mPosition;
             Vec input = scenario.mInput;
@@ -317,7 +361,12 @@ namespace
             const auto velocity = Physics::characterVelocity(actor, input, 0, 0);
             Physics::moveCharacter(world, settings, actor, velocity, dt);
             const auto end = Clock::now();
+#ifdef NUMIDIUM_JOLT_REPLAY
+            if (actor.mStandingOn)
+                standing = static_cast<int>(fixture.mWorld.placement(actor.mStandingOn));
+#else
             standing = -1; // The raw Bullet reference fixture supplies placement IDs but no Scene handles.
+#endif
 #endif
             if (!std::isfinite(actor.mPosition.length2()) || !std::isfinite(actor.mInertia.length2())
                 || !std::isfinite(support.mNormal.length2()) || !(support.mFraction >= 0 && support.mFraction <= 1))
@@ -383,7 +432,32 @@ static void runScenarios(bool trace, bool diagnoseMargin)
         replay(scenario, trace, diagnoseMargin);
 }
 
-#if defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE)
+#ifdef NUMIDIUM_JOLT_REPLAY
+int compareJoltCell(const char* config);
+void verifyJoltQueries();
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        verifyJoltQueries();
+        if (argc == 3 && std::string_view(argv[1]) == "--cell")
+            return compareJoltCell(argv[2]);
+        if (argc == 2 && std::string_view(argv[1]) == "--interactions")
+            interactions(true);
+        else if (argc == 1)
+            runScenarios(true, false);
+        else
+            throw std::invalid_argument("Expected no arguments, --interactions or --cell CONFIG");
+        return 0;
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}
+#elif defined(OPENMW_REFERENCE) || defined(NUMIDIUM_NATIVE)
 int main(int argc, char** argv)
 {
     try

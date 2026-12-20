@@ -1,0 +1,124 @@
+#include "shape.hpp"
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace Physics::Jolt
+{
+    namespace
+    {
+        JPH::Vec3 vector(const osg::Vec3f& v)
+        {
+            return { v.x(), v.y(), v.z() };
+        }
+
+        JPH::ShapeRefC checked(const JPH::Shape::ShapeResult& result)
+        {
+            if (result.HasError())
+                throw std::invalid_argument(result.GetError().c_str());
+            return result.Get();
+        }
+
+        JPH::ShapeRefC mesh(const TriangleMesh& source, const Resource::CollisionChild* child)
+        {
+            JPH::VertexList vertices;
+            for (auto vertex : source.mVertices)
+            {
+                // Bake the signed basis into vertices. Reflections cannot be encoded by a rotation.
+                if (child)
+                    vertex = osg::componentMultiply(vertex, child->mScale) * child->mTransform;
+                vertices.emplace_back(vertex.x(), vertex.y(), vertex.z());
+            }
+            JPH::IndexedTriangleList triangles;
+            for (const auto& t : source.mTriangles)
+            {
+                if (std::max({ t[0], t[1], t[2] }) >= vertices.size())
+                    throw std::invalid_argument("Invalid Jolt triangle index");
+                triangles.emplace_back(t[0], t[1], t[2], 0);
+            }
+            return checked(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)).Create());
+        }
+
+        JPH::ShapeRefC upright(const JPH::ShapeRefC& shape)
+        {
+            const auto rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 2);
+            return new JPH::RotatedTranslatedShape(JPH::Vec3::sZero(), rotation, shape);
+        }
+
+        JPH::ShapeRefC primitive(const Resource::CollisionChild::Shape& shape)
+        {
+            return std::visit([](const auto& value) -> JPH::ShapeRefC {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, Box>)
+                {
+                    const auto p = value.mHalfExtents;
+                    return checked(JPH::BoxShapeSettings({ p.mX, p.mY, p.mZ },
+                        std::min({ 0.04f, p.mX / 2, p.mY / 2, p.mZ / 2 })).Create());
+                }
+                else if constexpr (std::is_same_v<T, Sphere>)
+                    return checked(JPH::SphereShapeSettings(value.mRadius).Create());
+                else if constexpr (std::is_same_v<T, Cylinder>)
+                    return upright(checked(JPH::CylinderShapeSettings(value.mHeight / 2, value.mRadius,
+                        std::min({ 0.04f, value.mHeight / 4, value.mRadius / 2 })).Create()));
+                else if constexpr (std::is_same_v<T, Capsule>)
+                    return upright(checked(JPH::CapsuleShapeSettings(value.mHeight / 2 - value.mRadius,
+                        value.mRadius).Create()));
+                else if constexpr (std::is_same_v<T, Resource::ConvexHull>)
+                {
+                    JPH::Array<JPH::Vec3> points;
+                    for (const auto& v : value.mVertices)
+                        points.push_back(vector(v));
+                    return checked(JPH::ConvexHullShapeSettings(points).Create());
+                }
+                else if constexpr (std::is_same_v<T, Resource::Heightfield>)
+                    return mesh(value.triangulate(), nullptr);
+                else
+                {
+                    if (!value)
+                        throw std::invalid_argument("Missing Jolt collision mesh");
+                    return mesh(*value, nullptr);
+                }
+            }, shape);
+        }
+    }
+
+    JPH::ShapeRefC buildShape(const Resource::CollisionShape& source)
+    {
+        if (source.mRoot)
+            return primitive(*source.mRoot);
+
+        JPH::StaticCompoundShapeSettings compound;
+        for (const auto& child : source.mChildren)
+        {
+            if (const auto* indexed = std::get_if<std::shared_ptr<const TriangleMesh>>(&child.mShape); indexed && *indexed)
+            {
+                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), mesh(**indexed, &child));
+                continue;
+            }
+            const auto shape = checked(primitive(child.mShape)->ScaleShape(vector(child.mScale)));
+            const auto q = child.mTransform.getRotate();
+            const JPH::Quat rotation(static_cast<float>(q.x()), static_cast<float>(q.y()),
+                static_cast<float>(q.z()), static_cast<float>(q.w()));
+            compound.AddShape(vector(child.mTransform.getTrans()), rotation.Normalized(), shape);
+        }
+        return checked(compound.Create());
+    }
+
+    JPH::ShapeRefC queryHull(const Query& query)
+    {
+        if (query.mCylinder)
+            return primitive(Cylinder{ query.mRadius, query.mHeight });
+        if (query.mHeight > 2 * query.mRadius)
+            return primitive(Capsule{ query.mRadius, query.mHeight });
+        return primitive(Sphere{ query.mRadius });
+    }
+}

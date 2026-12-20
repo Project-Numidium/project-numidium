@@ -7,6 +7,11 @@ else()
     add_compile_options(-w)
 endif()
 
+if(NUMIDIUM_BUILD_JOLT_TESTS)
+    include(jolt.cmake)
+    numidium_add_jolt()
+endif()
+
 if(NOT NUMIDIUM_USE_SYSTEM_BULLET)
 
     set(BUILD_BULLET3 OFF CACHE BOOL "")

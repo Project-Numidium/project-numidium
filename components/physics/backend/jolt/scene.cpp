@@ -1,0 +1,280 @@
+#include "scene.hpp"
+#include "shape.hpp"
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <cmath>
+#include <stdexcept>
+
+namespace Physics::Jolt
+{
+    namespace
+    {
+        struct Runtime
+        {
+            Runtime()
+            {
+                if (JPH::Factory::sInstance)
+                    throw std::logic_error("Jolt already initialized outside the comparison provider");
+                JPH::RegisterDefaultAllocator();
+                JPH::Factory::sInstance = new JPH::Factory();
+                JPH::RegisterTypes();
+            }
+
+            ~Runtime()
+            {
+                JPH::UnregisterTypes();
+                delete JPH::Factory::sInstance;
+                JPH::Factory::sInstance = nullptr;
+            }
+        };
+
+        struct StaticLayers final : JPH::BroadPhaseLayerInterface, JPH::ObjectVsBroadPhaseLayerFilter,
+                                    JPH::ObjectLayerPairFilter
+        {
+            JPH::uint GetNumBroadPhaseLayers() const override { return 1; }
+            JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer) const override { return JPH::BroadPhaseLayer(0); }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+            const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer) const override { return "Static"; }
+#endif
+            bool ShouldCollide(JPH::ObjectLayer, JPH::BroadPhaseLayer) const override { return true; }
+            bool ShouldCollide(JPH::ObjectLayer, JPH::ObjectLayer) const override { return true; }
+        };
+
+        JPH::RVec3 position(Point p)
+        {
+            const JPH::RVec3 v(p.mX, p.mY, p.mZ);
+            if (!(v.LengthSq() <= 1e16))
+                throw std::invalid_argument("Invalid physics coordinates");
+            return v;
+        }
+
+        template <class V>
+        Point point(const V& v)
+        {
+            return { static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ()) };
+        }
+    }
+
+    struct Scene::Impl
+    {
+        struct Entry
+        {
+            JPH::BodyID mId;
+            std::uint32_t mPlacement;
+            Layer mLayer;
+        };
+
+        const std::uint64_t mGeneration = allocateBodyGeneration();
+        StaticLayers mLayers;
+        JPH::PhysicsSystem mSystem;
+        std::vector<Entry> mBodies;
+
+        Impl()
+        {
+            mSystem.Init(16384, 0, 1024, 1024, mLayers, mLayers, mLayers);
+        }
+
+        ~Impl()
+        {
+            auto& bodies = mSystem.GetBodyInterface();
+            for (const auto& body : mBodies)
+            {
+                bodies.RemoveBody(body.mId);
+                bodies.DestroyBody(body.mId);
+            }
+        }
+
+        const Entry& get(BodyHandle handle) const
+        {
+            if (handle.mGeneration != mGeneration)
+                throw std::invalid_argument("Stale physics handle");
+            return mBodies.at(handle.mIndex);
+        }
+
+        struct Filter final : JPH::BodyFilter
+        {
+            const Impl& mScene;
+            const Query& mQuery;
+            const QueryFilter& mFilter;
+            mutable std::optional<Hit> mFace;
+
+            // A vertical hull wholly over a horizontal box face has an exact time of impact.
+            // GJK can otherwise report initial penetration on very wide, shallow boxes.
+            bool resolveBoxSweep(const JPH::Body& body, BodyHandle handle, std::uint32_t id) const
+            {
+                const auto from = mQuery.mFrom;
+                const auto to = mQuery.mTo;
+                if (!mQuery.mCylinder || mQuery.mOverlap || body.GetShape()->GetSubType() != JPH::EShapeSubType::Box
+                    || body.GetRotation() != JPH::Quat::sIdentity())
+                    return false;
+                const auto p = body.GetPosition();
+                const auto half = body.GetShape()->GetLocalBounds().mMax;
+                // Bullet treats a shape that first touches at fraction one as a miss.
+                const auto outside = [](double a, double b, double center, double extent) {
+                    return (a < center - extent && b <= center - extent)
+                        || (a > center + extent && b >= center + extent);
+                };
+                if (outside(from.mX, to.mX, p.GetX(), half.GetX() + mQuery.mRadius)
+                    || outside(from.mY, to.mY, p.GetY(), half.GetY() + mQuery.mRadius)
+                    || outside(from.mZ, to.mZ, p.GetZ(), half.GetZ() + mQuery.mHeight / 2))
+                    return true;
+                if (from.mX != to.mX || from.mY != to.mY || from.mZ == to.mZ
+                    || std::abs(from.mX - p.GetX()) + mQuery.mRadius > half.GetX()
+                    || std::abs(from.mY - p.GetY()) + mQuery.mRadius > half.GetY())
+                    return false;
+                const float sign = from.mZ > to.mZ ? 1.f : -1.f;
+                const double surface = p.GetZ() + sign * half.GetZ();
+                const double distance = sign * (from.mZ - surface) - mQuery.mHeight * 0.5;
+                if (distance < 0)
+                    return false;
+                const auto fraction = static_cast<float>(distance / std::abs(to.mZ - from.mZ));
+                if (fraction < 1 && (!mFace || fraction < mFace->mFraction))
+                    mFace = Hit{ { from.mX, from.mY, static_cast<float>(surface) }, { 0, 0, sign }, fraction, id, handle };
+                return true;
+            }
+
+            Filter(const Impl& scene, const Query& query, const QueryFilter& filter)
+                : mScene(scene)
+                , mQuery(query)
+                , mFilter(filter)
+            {
+            }
+
+            bool ShouldCollideLocked(const JPH::Body& body) const override
+            {
+                const auto index = static_cast<std::uint32_t>(body.GetUserData());
+                const Entry& entry = mScene.mBodies.at(index);
+                const BodyHandle handle{ index, mScene.mGeneration };
+                return mFilter.accepts(entry.mLayer, handle, entry.mPlacement)
+                    && (!mQuery.mFilter || !*mQuery.mFilter || (*mQuery.mFilter)(entry.mPlacement))
+                    && !resolveBoxSweep(body, handle, entry.mPlacement);
+            }
+        };
+    };
+
+    Scene::Scene()
+    {
+        static Runtime runtime;
+        mImpl = std::make_unique<Impl>();
+    }
+
+    Scene::~Scene() = default;
+
+    BodyHandle Scene::add(std::uint32_t placementId, const Resource::CollisionShape& source,
+        const Transform& transform, Layer layer, float scale)
+    {
+        const auto& q = transform.mRotation;
+        if (!(scale > 0 && scale <= 1e4f))
+            throw std::invalid_argument("Invalid physics scale");
+        auto shape = buildShape(source);
+        if (scale != 1)
+        {
+            const auto scaled = shape->ScaleShape(JPH::Vec3::sReplicate(scale));
+            if (scaled.HasError())
+                throw std::invalid_argument(scaled.GetError().c_str());
+            shape = scaled.Get();
+        }
+        const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
+        if (!rotation.IsNormalized())
+            throw std::invalid_argument("Invalid physics rotation");
+        JPH::BodyCreationSettings settings(shape, position(transform.mPosition), rotation, JPH::EMotionType::Static, 0);
+        const auto index = static_cast<std::uint32_t>(mImpl->mBodies.size());
+        settings.mUserData = index;
+        auto& entry = mImpl->mBodies.emplace_back(Impl::Entry{ {}, placementId, layer });
+        entry.mId = mImpl->mSystem.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (entry.mId.IsInvalid())
+        {
+            mImpl->mBodies.pop_back();
+            throw std::runtime_error("Jolt scene capacity exceeded");
+        }
+        return { index, mImpl->mGeneration };
+    }
+
+    void Scene::move(BodyHandle handle, Point p)
+    {
+        mImpl->mSystem.GetBodyInterface().SetPosition(mImpl->get(handle).mId, position(p), JPH::EActivation::DontActivate);
+    }
+
+    std::uint32_t Scene::placement(BodyHandle handle) const
+    {
+        return mImpl->get(handle).mPlacement;
+    }
+
+    std::optional<Hit> Scene::cast(const Query& query, const QueryFilter& filter) const
+    {
+        if (query.mVisual)
+            throw std::invalid_argument("The comparison scene only supports physical queries");
+        const auto start = position(query.mFrom);
+        const auto end = position(query.mTo);
+        const auto r = query.mRadius;
+        const auto h = query.mHeight;
+        if (!(r >= 0 && r <= 1e5f && h >= 0 && h <= 2e5f && (h == 0 || (r > 0 && h >= 2 * r)))
+            || ((query.mOverlap || query.mCylinder) && (r == 0 || h < 2 * r)))
+            throw std::invalid_argument("Invalid physics dimensions");
+        if (!query.mOverlap && start == end)
+            return {};
+
+        const Impl::Filter accept(*mImpl, query, filter);
+        const auto& system = mImpl->mSystem;
+        const auto& world = system.GetNarrowPhaseQuery();
+        const JPH::Vec3 delta(end - start);
+        const auto hit = [&](JPH::BodyID body, Point p, Point normal, float fraction) {
+            const auto index = static_cast<std::uint32_t>(system.GetBodyInterface().GetUserData(body));
+            return Hit{ p, normal, fraction, mImpl->mBodies.at(index).mPlacement, { index, mImpl->mGeneration } };
+        };
+        if (r == 0)
+        {
+            const JPH::RRayCast ray(start, delta);
+            JPH::RayCastSettings settings;
+            settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+            settings.mTreatConvexAsSolid = false;
+            JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
+            world.CastRay(ray, settings, collector, {}, {}, accept);
+            if (!collector.HadHit())
+                return {};
+            const auto& result = collector.mHit;
+            const auto p = ray.GetPointOnRay(result.mFraction);
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), result.mBodyID);
+            if (!lock.Succeeded())
+                return {};
+            auto normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p);
+            if (normal.Dot(delta) > 0)
+                normal = -normal;
+            const auto index = static_cast<std::uint32_t>(lock.GetBody().GetUserData());
+            return Hit{ point(p), point(normal), result.mFraction, mImpl->mBodies.at(index).mPlacement,
+                { index, mImpl->mGeneration } };
+        }
+
+        const auto shape = queryHull(query);
+        const auto transform = JPH::RMat44::sTranslation(start);
+        const auto scale = JPH::Vec3::sReplicate(1);
+        if (query.mOverlap)
+        {
+            JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> collector;
+            world.CollideShape(shape, scale, transform, {}, start, collector, {}, {}, accept);
+            if (collector.HadHit())
+                return Hit{};
+            return {};
+        }
+        JPH::ShapeCastSettings settings;
+        settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+        settings.mUseShrunkenShapeAndConvexRadius = true;
+        settings.mReturnDeepestPoint = !query.mCylinder;
+        const auto sweep = JPH::RShapeCast::sFromWorldTransform(shape, scale, transform, delta);
+        JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+        world.CastShape(sweep, settings, start, collector, {}, {}, accept);
+        if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))
+            return accept.mFace;
+        const auto& result = collector.mHit;
+        return hit(result.mBodyID2, point(start + result.mContactPointOn2),
+            point(-result.mPenetrationAxis.Normalized()), result.mFraction);
+    }
+}

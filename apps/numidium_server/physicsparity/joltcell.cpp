@@ -1,0 +1,120 @@
+#include <components/esmloader/interiordoor.hpp>
+#include <components/network/content.hpp>
+#include <components/physics/backend/jolt/scene.hpp>
+#include <components/physics/scene.hpp>
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+void verifyJoltQueries()
+{
+    Physics::Jolt::Scene scene;
+    Resource::CollisionShape shape;
+    shape.mRoot = Physics::Box{ { 8192, 8192, 4 } };
+    const auto floor = scene.add(101, shape, { { 0, 0, -4 } }, Physics::Layer::Terrain);
+    const Physics::Point from{ 3.2f, 3.2f, 61 };
+    const Physics::Point to{ 3.2f, 3.2f, -3 };
+    const Physics::Query down{ from, to, 16, 120, false, true };
+    const auto support = scene.cast(down).value();
+    if (support.mBody != floor || scene.placement(floor) != 101 || support.mFraction != 1.f / 64
+        || support.mNormal != Physics::Point{ 0, 0, 1 })
+        throw std::runtime_error("Incorrect flat floor sweep");
+
+    Physics::QueryFilter filter;
+    filter.mMask = Physics::Layer::Door;
+    if (scene.cast(down, filter))
+        throw std::runtime_error("Layer exclusion failed");
+    filter.mMask = Physics::Layer::All;
+    filter.mIgnore = floor;
+    if (scene.cast({ from, to }, filter))
+        throw std::runtime_error("Body exclusion failed");
+
+    if (scene.cast({ from, from }) || !scene.cast({ to, to, 2, 8, true })
+        || scene.cast({ from, from, 2, 8, true, true }) || !scene.cast({ from, to, 2, 8 }))
+        throw std::runtime_error("Stationary, overlap or capsule query failed");
+    Physics::Jolt::Scene other;
+    if (other.add(101, shape) == floor)
+        throw std::runtime_error("Body handle leaked across scenes");
+    try
+    {
+        other.move(floor, {});
+    }
+    catch (const std::invalid_argument&)
+    {
+        return;
+    }
+    throw std::runtime_error("Accepted stale body handle");
+}
+
+// Compare the same installed, ESM-loaded shapes in two isolated query worlds.
+// Cast through the center of each reference bounding box, including occluders.
+int compareJoltCell(const char* config)
+{
+    const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
+    const auto& cell = world.interior();
+    if (!cell || cell->mGeometry.empty())
+        throw std::invalid_argument("No collision geometry in requested cell");
+
+    const auto& geometry = cell->mGeometry;
+    Physics::Scene original(geometry);
+    Physics::Jolt::Scene candidate;
+    for (const auto& body : geometry)
+    {
+        try
+        {
+            candidate.add(body.mId, *body.mShape, body.mTransform, body.mLayer, body.mScale);
+        }
+        catch (const std::exception&)
+        {
+            std::cerr << "Failed to insert placement " << body.mId << " (" << body.mShape->mFileName << ")\n";
+            throw;
+        }
+    }
+
+    std::cout << "Loaded " << geometry.size() << " bodies in " << cell->mCellName << '\n';
+    int failed = 0;
+    for (const float radius : { 0.f, 8.f })
+    {
+        int hitMiss = 0;
+        int targets = 0;
+        int distances = 0;
+        int hits = 0;
+        for (const auto& body : geometry)
+        {
+            const auto bounds = original.getBounds(original.handle(body.mId)).value();
+            const Physics::Point from{ (bounds.mMin.mX + bounds.mMax.mX) / 2,
+                (bounds.mMin.mY + bounds.mMax.mY) / 2, bounds.mMax.mZ + 128 };
+            const Physics::Point to{ from.mX, from.mY, bounds.mMin.mZ - 128 };
+            const Physics::Query query{ from, to, radius };
+            const auto a = original.cast(query);
+            const auto b = candidate.cast(query);
+            hits += a.has_value();
+            const bool mismatch = a.has_value() != b.has_value();
+            const bool target = a && b && a->mBodyId != b->mBodyId;
+            const bool distance = a && b && !(std::abs(a->mFraction - b->mFraction) * (from.mZ - to.mZ) <= 0.1f);
+            if ((mismatch || target || distance) && !hitMiss && !targets && !distances)
+            {
+                std::cout << "First difference at placement " << body.mId << " (" << body.mShape->mFileName
+                          << ") from " << from.mX << ',' << from.mY << ',' << from.mZ << " to Z " << to.mZ << '\n';
+                for (const auto& hit : { a, b })
+                {
+                    if (hit)
+                        std::cout << "  id=" << hit->mBodyId.value() << " fraction=" << hit->mFraction
+                                  << " normal=" << hit->mNormal.mX << ',' << hit->mNormal.mY << ',' << hit->mNormal.mZ << '\n';
+                    else
+                        std::cout << "  miss\n";
+                }
+            }
+            hitMiss += mismatch;
+            targets += target;
+            distances += distance;
+            failed += mismatch || target || distance;
+        }
+        std::cout << "radius=" << radius << " referenceHits=" << hits << " hitMissDifferences=" << hitMiss
+                  << " targetDifferences=" << targets << " distanceDifferences=" << distances << '\n';
+        if (hits == 0)
+            throw std::runtime_error("Empty reference probe set");
+    }
+    return failed ? 1 : 0;
+}

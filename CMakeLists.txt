@@ -124,6 +124,7 @@ configure_file ("${Numidium_SOURCE_DIR}/docs/mainpage.hpp.cmake" "${Numidium_BIN
 
 option(QT_STATIC "Link static build of Qt into the binaries" FALSE)
 
+option(NUMIDIUM_BUILD_JOLT_TESTS "Build isolated Jolt physics comparisons alongside Bullet" OFF)
 option(NUMIDIUM_USE_SYSTEM_BULLET "Use system provided bullet physics library" ON)
 if(NUMIDIUM_USE_SYSTEM_BULLET)
     set(_bullet_static_default OFF)
