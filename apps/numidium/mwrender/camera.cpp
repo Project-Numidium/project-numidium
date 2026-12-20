@@ -137,6 +137,11 @@ namespace MWRender
         if (mProcessViewChange)
             processViewChange();
 
+        // Luau advances animation tracks after the OSG update traversal. Give the neck
+        // controller this frame's look angle before the traversal evaluates the arms.
+        if (mMode == Mode::FirstPerson && mAnimation)
+            mAnimation->updateFirstPersonPose();
+
         // only show the crosshair in game mode
         MWBase::WindowManager* wm = MWBase::Environment::get().getWindowManager();
         wm->showCrosshair(!wm->isGuiMode() && mShowCrosshair);

@@ -716,17 +716,22 @@ namespace MWRender
                 mAimingFactor = 1.f;
             else
                 mAimingFactor = std::max(0.f, mAimingFactor - timepassed * 0.5f);
-
-            float rotateFactor = 0.75f + 0.25f * mAimingFactor;
-
-            mFirstPersonNeckController->setRotate(
-                osg::Quat(mPtr.getRefData().getPosition().rot[0] * rotateFactor, osg::Vec3f(-1, 0, 0)));
-            mFirstPersonNeckController->setOffset(mFirstPersonOffset);
         }
 
         WeaponAnimation::configureControllers(mPtr.getRefData().getPosition().rot[0] + getBodyPitchRadians());
 
         return ret;
+    }
+
+    void NpcAnimation::updateFirstPersonPose()
+    {
+        if (!mFirstPersonNeckController)
+            return;
+
+        const float rotateFactor = 0.75f + 0.25f * mAimingFactor;
+        mFirstPersonNeckController->setRotate(
+            osg::Quat(mPtr.getRefData().getPosition().rot[0] * rotateFactor, osg::Vec3f(-1, 0, 0)));
+        mFirstPersonNeckController->setOffset(mFirstPersonOffset);
     }
 
     void NpcAnimation::removeIndividualPart(ESM::PartReferenceType type)

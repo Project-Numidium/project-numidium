@@ -376,6 +376,11 @@ function ActorController:GetMotion(delta)
         return name, 'Moving', mask
     end
 
+    -- Standing turns move the feet. Keep the first-person arms in their ready pose.
+    if self.FirstPerson then
+        return nil, 'Idle'
+    end
+
     if math.abs(animator.TurnSpeed) > 0.45 then
         self.TurnTime = 0.12
         self.TurnGroup = if animator.TurnSpeed > 0 then 'turnright' else 'turnleft'

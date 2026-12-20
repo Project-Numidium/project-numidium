@@ -714,6 +714,8 @@ namespace Network
         mIdentity.mPositions.at(player.mCharacter) = { state.mX, state.mY, state.mZ, scene->first };
         updateActor(state, actor->mState.mName);
         mChangedPositions.insert(player.mCharacter);
+        // Commit travel-related simulation changes with the destination and any fare.
+        mObjects->mSimulationDirty = true;
         mInventory->checkAccess();
         return true;
     }

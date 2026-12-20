@@ -464,7 +464,9 @@ namespace LuaV2
         local.erase(name);
         if (value)
             destination.emplace(name, std::move(*value));
-        if ((object->mState.mId == "simulation" && name != "Seconds" && name != "Elapsed")
+        // Fractional Hour is derived from Elapsed. All three advance continuously
+        // and are persisted together by the periodic simulation checkpoint.
+        if ((object->mState.mId == "simulation" && name != "Seconds" && name != "Elapsed" && name != "Hour")
             || name == "Locked" || name == "LockLevel" || name == "Dead" || name == "Disabled" || name == "Package" || name == "Marker")
             mSimulationDirty = true;
         if (object->mState.mStack)

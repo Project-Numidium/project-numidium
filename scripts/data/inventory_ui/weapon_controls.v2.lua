@@ -23,6 +23,7 @@ controls.InputStep:Connect(function(state)
         Run = false,
         Sneak = false,
         Jump = false,
+        Yaw = if frame >= 165 and frame < 185 then state.Yaw + 0.04 else nil,
     })
 
     controls:RequestActions({

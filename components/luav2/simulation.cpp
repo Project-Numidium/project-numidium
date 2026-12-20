@@ -394,7 +394,11 @@ namespace LuaV2
         int approveTime(lua_State* lua)
         {
             auto& world = bindings(lua).world();
-            lua_pushboolean(lua, !world.mEvaluating && world.mTimePassage && world.mTimePassage(checkString(lua, 1)));
+            const bool approved = !world.mEvaluating && world.mTimePassage && world.mTimePassage(checkString(lua, 1));
+            // Explicit time jumps must be saved even if they only change the fractional hour.
+            if (approved)
+                world.mSimulationDirty = true;
+            lua_pushboolean(lua, approved);
             return 1;
         }
 

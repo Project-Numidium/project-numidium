@@ -536,23 +536,45 @@ local function RollCreature(list, level, depth)
     return RollCreature(selected.Id, level, depth + 1)
 end
 
-local function UpdateSpawn(point, objects, elapsed)
-    local previous = point:GetAttribute('Spawned')
+local function IndexSpawnCandidates(objects)
+    local byId = {}
+    local players = {}
+
+    for _, object in objects do
+        byId[object.Id] = object
+
+        if object.ClassName == 'Actor' then
+            table.insert(players, object)
+        end
+    end
+
+    return byId, players
+end
+
+local function UpdateSpawn(point, byId, players, elapsed)
+    local previous = byId[point:GetAttribute('Spawned')]
+
+    if previous and previous.IsValid then
+        if not previous:GetAttribute('Disabled') then
+            return
+        end
+
+        native.Destroy(previous)
+    end
+
+    if elapsed < (point:GetAttribute('NextSpawn') or 0) then
+        return
+    end
+
     local level = 0
 
-    for _, actor in objects do
-        if actor.Id == previous then
-            if not actor:GetAttribute('Disabled') then
-                return
-            end
-
-            native.Destroy(actor)
-        elseif actor.Parent == point.Parent and actor.ClassName == 'Actor' and native.CanInteract(actor, point) then
+    for _, actor in players do
+        if actor.Parent == point.Parent and native.CanInteract(actor, point) then
             level = math.max(level, actor:GetAttribute('Level') or 1)
         end
     end
 
-    if level == 0 or elapsed < (point:GetAttribute('NextSpawn') or 0) then
+    if level == 0 then
         return
     end
 
@@ -598,9 +620,11 @@ local function OnStep(delta)
 
     local objects = native.Active()
     local think = seconds >= nextThink
+    local byId, players
 
     if think then
         nextThink = seconds + 0.25
+        byId, players = IndexSpawnCandidates(objects)
     end
 
     for _, object in objects do
@@ -608,8 +632,8 @@ local function OnStep(delta)
             continue
         end
 
-        if object:GetAttribute('SpawnList') and think then
-            UpdateSpawn(object, objects, elapsed)
+        if think and object:GetAttribute('SpawnList') then
+            UpdateSpawn(object, byId, players, elapsed)
         elseif object:IsA('Cell') then
             UpdateWeather(object, elapsed)
         elseif object:IsA('Actor') or object:IsA('Container') then

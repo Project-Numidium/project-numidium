@@ -35,6 +35,7 @@ local drawn = false
 local ready = false
 local walkingAttack = false
 local firstPerson = false
+local turnedInFirstPerson = false
 local sheathed = false
 local lastPose
 local lastBase
@@ -79,6 +80,12 @@ Services.RunService.PreRender:Connect(function()
     end
 
     if index == 1 then
+        if animator.FirstPerson and math.abs(animator.TurnSpeed) > 0.45 then
+            assert(not pose:find('turn') and not animator.BaseAnimation:find('turn'),
+                'Standing turns should not animate the first-person arms')
+            turnedInFirstPerson = true
+        end
+
         if not animator.FirstPerson then
             drawn = drawn or (pose == 'weapononehand' and animator.BaseAnimation == pose and not animator.ShowEquipment)
             ready = ready or (pose == 'idle1h' and animator.ShowEquipment)
@@ -102,6 +109,7 @@ Services.RunService.PreRender:Connect(function()
 
         if index > #poses then
             assert(drawn and ready and walkingAttack, 'Expected full-body draw and a moving upper-body swing')
+            assert(turnedInFirstPerson, 'Expected a first-person turn with the weapon drawn')
             print('WEAPONS_PASSED')
             return
         end

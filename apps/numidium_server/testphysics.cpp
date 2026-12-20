@@ -608,6 +608,70 @@ namespace
         require(clock.renderedSeconds() == 100, "Clock retained the previous session");
     }
 
+    void verifySimulationCheckpoints()
+    {
+        auto content = std::make_shared<EsmLoader::Interior>();
+        content->mCellName = "Clock";
+        content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
+        content->mScripts.mGlobals["random100"] = { 's', 0 };
+        content->mScripts.mScripts["main"] = "begin main\nset Random100 to Random100 + 1\nend\n";
+        auto scripts = std::make_shared<LuaV2::Bundle>();
+        scripts->mSources.push_back({ LuaV2::ScriptKind::Server, "clock.v2.lua", R"(
+            local clock = Numidium.Services.TimeService
+            clock:Delay(0.75, function()
+                assert(clock:PassTime('Rest', 0.5))
+            end)
+        )", "test" });
+        WorldSession world({}, DoorState{}, {}, scripts, {}, content);
+        WorldSave save{ "physics-tests", { { "clock.esm" }, "Clock" } };
+        std::optional<WorldStore> store(std::in_place, save, world);
+        world.startObjects();
+        restoreInventories(store->data(), world);
+        SessionScripts runtime(world, SessionMode::Private);
+        world.prepareSpawn(runtime.movement());
+        const auto account = AccountId::generate();
+        const auto* player = world.createCharacter(account, "Walker");
+        store->saveRoster(world, account);
+        world.addPlayer(*player);
+        runtime.initializePlayer(player->mCharacter);
+        auto& graph = runtime.world();
+        const auto clock = graph.find("simulation");
+        const auto actor = "actor:" + std::to_string(player->mActor.mId);
+        const auto& globals = graph.find(actor)->mMechanics.at("MWScript");
+        runtime.step(0.25);
+        graph.mSimulationDirty = false;
+        runtime.step(0.25);
+        require(!graph.mSimulationDirty && globals.at("var/random100") == LuaV2::Value(2.)
+                && clock->mState.mAttributes.at("Seconds") == LuaV2::Value(0.5),
+            "Routine clock and random updates should advance without forcing a save");
+        runtime.step(0.25);
+        require(graph.mSimulationDirty && std::get<double>(clock->mState.mAttributes.at("Hour")) > 9.5,
+            "Explicit time passage did not request a save");
+        graph.mSimulationDirty = false;
+        for (int i = 0; i < 17; ++i)
+            runtime.step(0.25);
+        require(graph.mSimulationDirty, "Missed the five-second simulation checkpoint");
+        graph.mSimulationDirty = false;
+        runtime.step(0.25);
+        require(!graph.mSimulationDirty, "Routine updates forced a save after the checkpoint");
+        store->saveChanges(world, true);
+        store.reset();
+
+        save.mConfig.mWorldId = world.identity().mId;
+        WorldSession resumed({}, DoorState{}, {}, scripts, {}, content);
+        WorldStore reopened(save, resumed);
+        resumed.startObjects();
+        restoreInventories(reopened.data(), resumed);
+        const auto* returning = resumed.selectCharacter(account, player->mCharacter);
+        require(returning != nullptr, "Lost character on checkpoint");
+        resumed.addPlayer(*returning, false);
+        require(restoreCharacterInventory(reopened.data(), resumed, *returning), "Lost character data on checkpoint");
+        const auto& restoredTime = resumed.graph()->find("simulation")->mState.mAttributes;
+        require(resumed.graph()->find(actor)->mMechanics.at("MWScript").at("var/random100") == LuaV2::Value(21.)
+                && restoredTime.at("Hour") == clock->mState.mAttributes.at("Hour"),
+            "Explicit checkpoint lost deferred clock or random state");
+    }
+
     void verifySimulation()
     {
         auto content = std::make_shared<EsmLoader::Interior>();
@@ -752,7 +816,9 @@ namespace
         require(std::abs(seconds - 2) < 0.01, "Clock advanced once per player");
         const auto follower = world.graph()->find(std::get<std::string>(attributes.at("Follower")));
         const auto leader = world.graph()->find("actor:" + std::to_string(first->mActor.mId));
+        world.graph()->mSimulationDirty = false;
         require(world.graph()->mTravel(leader, { "Other", { 0, 0, 1 } }), "Failed to transfer leader");
+        require(world.graph()->mSimulationDirty, "Travel did not request a simulation save");
         runtime.step(0.05);
         require(follower->mState.mParent == "cell:Other" && npc->mState.mParent == "cell:Test",
             "Cell transfer did not preserve follower ownership");
@@ -812,6 +878,15 @@ namespace
         restarted.step(0.05);
         require(animal->mState.mAttributes.at("Disabled") == LuaV2::Value(true),
             "Corpse remained active after its disposal delay");
+        restarted.step(0.3);
+        const auto point = resumed.graph()->find("9");
+        require(!resumed.graph()->find(creature) && point->mPrivate.at("Spawned") == LuaV2::Value(creature),
+            "Spawn point failed to clean up a disabled creature during cooldown");
+        resumed.graph()->setAttribute(point, "NextSpawn", 0., false);
+        restarted.step(0.3);
+        const auto replacement = std::get<std::string>(point->mPrivate.at("Spawned"));
+        require(replacement != creature && resumed.graph()->find(replacement),
+            "Expired spawn point did not repopulate");
         require(std::get<double>(resumed.graph()->find("cell:Test")->mState.mAttributes.at("Markers")) == 1,
             "Restoring a finished animation replayed its marker");
     }
@@ -825,6 +900,7 @@ void verifyPhysics()
     verifyActorPlacement();
     verifyCombatMovement();
     verifyPresentationClock();
+    verifySimulationCheckpoints();
     verifySimulation();
     const float yaw = std::numbers::pi_v<float> / 2;
     const auto packet = makeMovement({ 1, { .mForward = 1, .mYaw = yaw, .mPitch = -0.3f }, 3 });

@@ -62,7 +62,10 @@ namespace MWScriptServer
 
     void Runtime::globalChanged(const std::string& name)
     {
-        mWorld.mSimulationDirty = true;
+        // Morrowind's main script rerolls Random100 every tick. In private games
+        // persist it at the next simulation checkpoint, but still notify observers.
+        if (!mPrivate || name != "random100")
+            mWorld.mSimulationDirty = true;
         if (!mObservedGlobals.contains(name))
             return;
         for (const auto& [id, node] : mWorld.objects())
