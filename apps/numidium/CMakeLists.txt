@@ -192,6 +192,14 @@ if(BUILD_NUMIDIUM)
     endif()
 
     target_link_libraries(numidium numidium-lib)
+    if (NUMIDIUM_BUILD_JOLT_RUNTIME AND NOT ANDROID AND NOT APPLE)
+        numidium_add_executable(numidium-jolt-client ${NUMIDIUM_RESOURCES} main.cpp)
+        target_compile_definitions(numidium-jolt-client PRIVATE NUMIDIUM_JOLT_RUNTIME)
+        target_link_libraries(numidium-jolt-client PRIVATE numidium-lib numidium-jolt)
+        if (CMAKE_CXX_COMPILER_ID STREQUAL Clang)
+            set_target_properties(numidium-jolt-client PROPERTIES ENABLE_EXPORTS ON)
+        endif()
+    endif()
 
     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
     # NOTE: it's unclear whether the broken behavior is spec-compliant

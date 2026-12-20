@@ -117,7 +117,7 @@ def check_exploration_save(profile):
         db.close()
 
 
-def run_game(binary, data, profile, scenario, *, full_intro=False):
+def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=None, check_run=None):
     # Never install a test script in the player's trusted resource directory.
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
@@ -178,6 +178,11 @@ def run_game(binary, data, profile, scenario, *, full_intro=False):
             host = host.replace("frames == 270", "frames == 660")
         if scenario == "network":
             host = host.replace("frames == 270", "frames == 360")
+            if join_port is not None:
+                host = re.sub(r"        local saved = .*\n        NetworkService:Host\(.*\)",
+                              f"        NetworkService:Join('127.0.0.1', {int(join_port)})", host)
+                if "NetworkService:Join(" not in host or "NetworkService:Host(" in host:
+                    raise RuntimeError("Expected a dedicated loopback join")
             shutil.copyfile(fixture / "animation_controls.v2.lua", entry / "controls.v2.lua")
         if scenario == "singleplayer":
             shutil.copyfile(fixture / "pause_menu.v2.lua", entry / "pause.v2.lua")
@@ -307,6 +312,8 @@ end)
         if any(message not in game.stdout for message in expected) or "DEATH_SESSION_FAILED" in game.stdout:
             print(game.stdout)
             raise SystemExit("Character death test failed")
+    if check_run:
+        check_run(scenario, game.stdout)
     if scenario == "network" and "ANIMATION_PASSED" not in game.stdout:
         print(game.stdout)
         raise SystemExit("Player animation test failed")
@@ -358,6 +365,8 @@ end)
         ):
             print(replay.stdout)
             raise SystemExit("World resume test failed")
+        if check_run:
+            check_run("resume", replay.stdout)
         print("RESUMED_WORLD")
         if scenario == "map":
             check_exploration_save(profile)

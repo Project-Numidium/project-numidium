@@ -151,6 +151,39 @@ namespace
             std::cout << (pass ? "OK " : "FAIL ") << origin << '\n';
             return pass;
         };
+        if (cell->mCellName == "Balmora, Guild of Mages")
+        {
+            // First divergent player hull on the walk / run-back loopback route.
+            for (const auto& body : cell->mGeometry)
+            {
+                if (body.mId != 56841)
+                    continue;
+                Worlds worlds({ body });
+                std::cout << "Placement " << body.mId << ' ' << body.mShape->mFileName << '\n';
+                const Point start{ -467, -298.409882f, -189.709869f };
+                bool pass = true;
+                for (Point end : { Point{ -467, -302.25528f, start.mZ }, Point{ start.mX, start.mY, start.mZ + 2 },
+                         Point{ start.mX, start.mY, start.mZ + 34 }, Point{ start.mX, start.mY, start.mZ + 0.4f },
+                         Point{ start.mX, start.mY, start.mZ - 64 } })
+                {
+                    const Query query{ start, end, 16, 120, false, true };
+                    const auto a = trace(worlds.mBullet, query);
+                    const auto b = trace(worlds.mJolt, query);
+                    const float distance = std::hypot(end.mY - start.mY, end.mZ - start.mZ);
+                    if (a.has_value() != b.has_value()
+                        || (a && (a->mBodyId != b->mBodyId || std::abs(a->mFraction - b->mFraction) * distance > 0.1f)))
+                        pass = false;
+                }
+                const Query approach{ { start.mX, start.mY, start.mZ + 10 }, { start.mX, start.mY, start.mZ - 20 },
+                    16, 120, false, true };
+                const auto a = trace(worlds.mBullet, approach);
+                const auto b = trace(worlds.mJolt, approach);
+                pass = pass && a && b && std::abs(a->mFraction - b->mFraction) * 30 <= 0.1f;
+                std::cout << (pass ? "OK " : "FAIL ") << "guild-runback\n";
+                return pass;
+            }
+            throw std::invalid_argument("Missing Guild of Mages collision placement");
+        }
         if (cell->mLand)
         {
             const bool window = probe(113846, 113846, 113825);
@@ -214,7 +247,7 @@ int compareJoltProbes(const char* config)
         failures += !pass;
     };
     if (config)
-        record("radius-8", installed(config));
+        record("installed", installed(config));
     else
     {
         const auto floor = box(1, { 0, 0, -4 }, { 8192, 8192, 4 });

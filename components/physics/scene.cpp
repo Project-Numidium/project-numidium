@@ -7,6 +7,7 @@
 #include <components/resource/bulletshape.hpp>
 #include <components/nifbullet/bulletnifloader.hpp>
 #include "backend/bullet/navigation.hpp"
+#include "backend/bullet/partition.hpp"
 
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcher.h>
@@ -138,6 +139,7 @@ namespace Physics
         btDbvtBroadphase mBroadphase;
         btCollisionWorld mWorld{ &mDispatcher, &mBroadphase, &mConfig };
         std::map<std::uint32_t, Instance> mBodies;
+        std::unique_ptr<Bullet::Partition> mStaticQueries = Bullet::Partition::create("server");
         // Slots are append-only for a scene lifetime. Removal never makes a stale handle valid again.
         const std::uint64_t mGeneration = allocateBodyGeneration();
         std::vector<std::uint32_t> mPlacements;
@@ -272,6 +274,8 @@ namespace Physics
             instance.mNavigation = Bullet::navigationShape(instance.mShape, *instance.mObject.getCollisionShape());
             instance.mObject.setWorldTransform(toTransform(body.mTransform));
             mImpl->mWorld.addCollisionObject(&instance.mObject);
+            if (mImpl->mStaticQueries && body.mLayer == Layer::World)
+                mImpl->mStaticQueries->add(instance.mObject, *body.mShape, body.mTransform, body.mScale);
         }
     }
 
@@ -517,7 +521,9 @@ namespace Physics
     {
         if (query.mVisual)
             return castInteraction(query.mFrom, query.mTo, query.mFilter ? *query.mFilter : BodyFilter{});
-        auto hit = Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
+        auto hit = mImpl->mStaticQueries
+            ? mImpl->mStaticQueries->cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter)
+            : Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
         if (hit && hit->mBodyId)
             hit->mBody = handle(*hit->mBodyId);
         return hit;
@@ -700,6 +706,8 @@ namespace Physics
         if (it == mImpl->mBodies.end())
             return;
         auto& object = it->second.mObject;
+        if (mImpl->mStaticQueries)
+            mImpl->mStaticQueries->remove(object);
         auto& navigationPose = it->second.mNavigationPose;
         if (settled)
             navigationPose.reset();
@@ -723,6 +731,8 @@ namespace Physics
         auto& object = it->second.mObject;
         if (enabled == (object.getBroadphaseHandle() != nullptr))
             return;
+        if (mImpl->mStaticQueries)
+            mImpl->mStaticQueries->remove(object);
 
         if (enabled)
             mImpl->mWorld.addCollisionObject(&object);

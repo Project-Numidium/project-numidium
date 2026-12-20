@@ -2,7 +2,7 @@
 
 #include "../mwrender/bulletdebugdraw.hpp"
 
-#include <components/physics/cast.hpp>
+#include <components/physics/backend/bullet/partition.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -106,6 +106,7 @@ namespace MWPhysics
         , mDebugDrawer(std::make_unique<MWRender::DebugDrawer>(debugRoot))
         , mGetNodeTransformRelativeToBase(std::move(getNodeTransformRelativeToBase))
     {
+        mStaticQueries = Physics::Bullet::Partition::create("client");
         mResourceSystem->addResourceManager(mShapeManager.get());
 
         mCollisionConfiguration = std::make_unique<btDefaultCollisionConfiguration>();
@@ -273,7 +274,10 @@ namespace MWPhysics
 
     std::optional<Physics::Hit> PhysicsSystem::castWorld(const Physics::Query& query) const
     {
-        return Physics::cast(*mTaskScheduler, query, CollisionType_World | CollisionType_Door | CollisionType_HeightMap);
+        const int mask = CollisionType_World | CollisionType_Door | CollisionType_HeightMap;
+        if (mStaticQueries)
+            return mStaticQueries->cast(*mTaskScheduler, query, mask);
+        return Physics::cast(*mTaskScheduler, query, mask);
     }
 
     RayCastingResult PhysicsSystem::castSphere(
@@ -459,6 +463,14 @@ namespace MWPhysics
 
         auto obj = std::make_shared<Object>(ptr, shapeInstance, rotation, collisionType, mTaskScheduler.get());
         mObjects.emplace(ptr.mRef, obj);
+        if (mStaticQueries && collisionType == CollisionType_World && !obj->isAnimated() && shapeInstance->mGeometry)
+        {
+            const auto position = ptr.getRefData().getPosition().asVec3();
+            const Physics::Transform pose{ { position.x(), position.y(), position.z() },
+                { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()),
+                    static_cast<float>(rotation.z()), static_cast<float>(rotation.w()) } };
+            mStaticQueries->add(*obj->getCollisionObject(), *shapeInstance->mGeometry, pose, ptr.getCellRef().getScale());
+        }
 
         if (obj->isAnimated())
             mAnimatedObjects.emplace(obj.get(), false);
@@ -468,6 +480,8 @@ namespace MWPhysics
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
+            if (mStaticQueries)
+                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             mAnimatedObjects.erase(foundObject->second.get());
 
             mObjects.erase(foundObject);
@@ -542,6 +556,8 @@ namespace MWPhysics
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
             float scale = ptr.getCellRef().getScale();
+            if (mStaticQueries)
+                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->setScale(scale);
             mTaskScheduler->updateSingleAabb(foundObject->second);
         }
@@ -556,6 +572,8 @@ namespace MWPhysics
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
+            if (mStaticQueries)
+                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->setRotation(rotate);
             mTaskScheduler->updateSingleAabb(foundObject->second, immediate);
         }
@@ -573,6 +591,8 @@ namespace MWPhysics
     {
         if (auto foundObject = mObjects.find(ptr.mRef); foundObject != mObjects.end())
         {
+            if (mStaticQueries)
+                mStaticQueries->remove(*foundObject->second->getCollisionObject());
             foundObject->second->updatePosition();
             mTaskScheduler->updateSingleAabb(foundObject->second);
         }

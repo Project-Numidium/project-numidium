@@ -124,6 +124,7 @@ configure_file ("${Numidium_SOURCE_DIR}/docs/mainpage.hpp.cmake" "${Numidium_BIN
 
 option(QT_STATIC "Link static build of Qt into the binaries" FALSE)
 
+option(NUMIDIUM_BUILD_JOLT_RUNTIME "Build opt-in desktop and server executables with Jolt static queries" OFF)
 option(NUMIDIUM_BUILD_JOLT_TESTS "Build isolated Jolt physics comparisons alongside Bullet" OFF)
 option(NUMIDIUM_USE_SYSTEM_BULLET "Use system provided bullet physics library" ON)
 if(NUMIDIUM_USE_SYSTEM_BULLET)
@@ -703,6 +704,11 @@ endif()
 
 # Components
 add_subdirectory (components)
+if(NUMIDIUM_BUILD_JOLT_TESTS OR NUMIDIUM_BUILD_JOLT_RUNTIME)
+    set(jolt_backend "${CMAKE_SOURCE_DIR}/components/physics/backend/jolt")
+    add_library(numidium-jolt STATIC ${jolt_backend}/scene.cpp ${jolt_backend}/shape.cpp ${jolt_backend}/runtime.cpp)
+    target_link_libraries(numidium-jolt PRIVATE components Jolt)
+endif()
 if(NUMIDIUM_STAGE_WINDOWS_RUNTIME)
     include(cmake/NumidiumWindowsRuntime.cmake)
 endif()

@@ -437,12 +437,18 @@ int compareJoltCell(const char* config);
 int compareJoltProbes(const char* config);
 void verifyJoltPrediction();
 void verifyJoltQueries();
+void verifyJoltRuntime();
 
 int main(int argc, char** argv)
 {
     try
     {
         verifyJoltQueries();
+        if (argc == 2 && std::string_view(argv[1]) == "--runtime")
+        {
+            verifyJoltRuntime();
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--prediction")
         {
             verifyJoltPrediction();
@@ -457,7 +463,7 @@ int main(int argc, char** argv)
         else if (argc == 1)
             runScenarios(true, false);
         else
-            throw std::invalid_argument("Expected no arguments, --interactions, --prediction, --probes [CONFIG] or --cell CONFIG");
+            throw std::invalid_argument("Expected no arguments, --interactions, --prediction, --runtime, --probes [CONFIG] or --cell CONFIG");
         return 0;
     }
     catch (const std::exception& e)

@@ -23,7 +23,7 @@ namespace Physics::Jolt
             Runtime()
             {
                 if (JPH::Factory::sInstance)
-                    throw std::logic_error("Jolt already initialized outside the comparison provider");
+                    throw std::logic_error("Jolt already initialized outside the physics provider");
                 JPH::RegisterDefaultAllocator();
                 JPH::Factory::sInstance = new JPH::Factory();
                 JPH::RegisterTypes();
@@ -71,16 +71,17 @@ namespace Physics::Jolt
             JPH::BodyID mId;
             std::uint32_t mPlacement;
             Layer mLayer;
+            std::uint64_t mGeneration;
         };
 
-        const std::uint64_t mGeneration = allocateBodyGeneration();
+        std::vector<std::uint32_t> mFree;
         StaticLayers mLayers;
         JPH::PhysicsSystem mSystem;
         std::vector<Entry> mBodies;
 
         Impl()
         {
-            mSystem.Init(16384, 0, 1024, 1024, mLayers, mLayers, mLayers);
+            mSystem.Init(Scene::sCapacity, 0, 1024, 1024, mLayers, mLayers, mLayers);
         }
 
         ~Impl()
@@ -88,6 +89,8 @@ namespace Physics::Jolt
             auto& bodies = mSystem.GetBodyInterface();
             for (const auto& body : mBodies)
             {
+                if (body.mId.IsInvalid())
+                    continue;
                 bodies.RemoveBody(body.mId);
                 bodies.DestroyBody(body.mId);
             }
@@ -95,9 +98,12 @@ namespace Physics::Jolt
 
         const Entry& get(BodyHandle handle) const
         {
-            if (handle.mGeneration != mGeneration)
+            if (handle.mIndex >= mBodies.size())
+                throw std::invalid_argument("Invalid physics handle");
+            const auto& entry = mBodies[handle.mIndex];
+            if (entry.mId.IsInvalid() || handle.mGeneration != entry.mGeneration)
                 throw std::invalid_argument("Stale physics handle");
-            return mBodies.at(handle.mIndex);
+            return entry;
         }
 
         struct Filter final : JPH::BodyFilter
@@ -153,7 +159,7 @@ namespace Physics::Jolt
             {
                 const auto index = static_cast<std::uint32_t>(body.GetUserData());
                 const Entry& entry = mScene.mBodies.at(index);
-                const BodyHandle handle{ index, mScene.mGeneration };
+                const BodyHandle handle{ index, entry.mGeneration };
                 return mFilter.accepts(entry.mLayer, handle, entry.mPlacement)
                     && (!mQuery.mFilter || !*mQuery.mFilter || (*mQuery.mFilter)(entry.mPlacement))
                     && !resolveBoxSweep(body, handle, entry.mPlacement);
@@ -187,16 +193,33 @@ namespace Physics::Jolt
         if (!rotation.IsNormalized())
             throw std::invalid_argument("Invalid physics rotation");
         JPH::BodyCreationSettings settings(shape, position(transform.mPosition), rotation, JPH::EMotionType::Static, 0);
-        const auto index = static_cast<std::uint32_t>(mImpl->mBodies.size());
+        const bool append = mImpl->mFree.empty();
+        const auto index = append ? static_cast<std::uint32_t>(mImpl->mBodies.size()) : mImpl->mFree.back();
         settings.mUserData = index;
-        auto& entry = mImpl->mBodies.emplace_back(Impl::Entry{ {}, placementId, layer });
+        if (append)
+            mImpl->mBodies.emplace_back();
+        auto& entry = mImpl->mBodies[index];
+        entry = { {}, placementId, layer, allocateBodyGeneration() };
         entry.mId = mImpl->mSystem.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
         if (entry.mId.IsInvalid())
         {
-            mImpl->mBodies.pop_back();
+            if (append)
+                mImpl->mBodies.pop_back();
             throw std::runtime_error("Jolt scene capacity exceeded");
         }
-        return { index, mImpl->mGeneration };
+        if (!append)
+            mImpl->mFree.pop_back();
+        return { index, entry.mGeneration };
+    }
+
+    void Scene::remove(BodyHandle handle)
+    {
+        const auto id = mImpl->get(handle).mId;
+        auto& bodies = mImpl->mSystem.GetBodyInterface();
+        bodies.RemoveBody(id);
+        bodies.DestroyBody(id);
+        mImpl->mBodies[handle.mIndex].mId = JPH::BodyID();
+        mImpl->mFree.push_back(handle.mIndex);
     }
 
     void Scene::move(BodyHandle handle, Point p)
@@ -245,7 +268,7 @@ namespace Physics::Jolt
                 if (std::abs(offset) < boxHalf + hullHalf)
                     p.mZ = static_cast<float>(start.GetZ() + offset * hullHalf / (hullHalf + boxHalf));
             }
-            return Hit{ p, normal, fraction, mImpl->mBodies.at(index).mPlacement, { index, mImpl->mGeneration } };
+            return Hit{ p, normal, fraction, mImpl->mBodies.at(index).mPlacement, { index, mImpl->mBodies[index].mGeneration } };
         };
         if (r == 0)
         {
@@ -267,7 +290,7 @@ namespace Physics::Jolt
                 normal = -normal;
             const auto index = static_cast<std::uint32_t>(lock.GetBody().GetUserData());
             return Hit{ point(p), point(normal), result.mFraction, mImpl->mBodies.at(index).mPlacement,
-                { index, mImpl->mGeneration } };
+                { index, mImpl->mBodies[index].mGeneration } };
         }
 
         const auto shape = queryHull(query);

@@ -7,7 +7,7 @@ else()
     add_compile_options(-w)
 endif()
 
-if(NUMIDIUM_BUILD_JOLT_TESTS)
+if(NUMIDIUM_BUILD_JOLT_TESTS OR NUMIDIUM_BUILD_JOLT_RUNTIME)
     include(jolt.cmake)
     numidium_add_jolt()
 endif()

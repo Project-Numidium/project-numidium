@@ -24,6 +24,11 @@
 #include "object.hpp"
 #include "raycasting.hpp"
 
+namespace Physics::Bullet
+{
+    class Partition;
+}
+
 namespace Resource
 {
     class BulletShapeManager;
@@ -309,6 +314,7 @@ namespace MWPhysics
 
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
         ObjectMap mObjects;
+        std::unique_ptr<Physics::Bullet::Partition> mStaticQueries;
 
         std::map<Object*, bool> mAnimatedObjects; // stores pointers to elements in mObjects
 

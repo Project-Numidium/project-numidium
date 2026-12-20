@@ -1,11 +1,46 @@
 #include <components/esmloader/interiordoor.hpp>
 #include <components/network/content.hpp>
+#include <components/physics/backend/jolt/runtime.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
 #include <components/physics/scene.hpp>
 
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+
+void verifyJoltRuntime()
+{
+    using namespace Physics;
+    Jolt::enableStaticQueries();
+    auto shape = std::make_shared<Resource::CollisionShape>();
+    shape->mRoot = Box{ { 32, 32, 2 } };
+    Scene world({ { 1, shape, { { 0, 0, 20 } } }, { 2, shape, {}, 1, Layer::Terrain },
+        { 3, shape, { { 0, 0, 40 } }, 1, Layer::Door } });
+    Query ray{ { 0, 0, 50 }, { 0, 0, -10 } };
+    const auto check = [&](std::uint32_t id) {
+        const auto hit = world.cast(ray).value();
+        if (hit.mBodyId != id || hit.mBody != world.handle(id))
+            throw std::runtime_error("Wrong placement or leaked backend handle");
+    };
+    check(3);
+    const BodyFilter noDoor = [](std::uint32_t id) { return id != 3; };
+    ray.mFilter = &noDoor;
+    check(1);
+    const BodyFilter terrainOnly = [](std::uint32_t id) { return id == 2; };
+    ray.mFilter = &terrainOnly;
+    check(2);
+    ray.mFilter = nullptr;
+    world.setEnabled(3, false);
+    check(1);
+    world.setTransform(1, { { 100, 0, 20 } });
+    check(2);
+    world.setTransform(1, { { 0, 0, 20 } });
+    check(1);
+    world.remove(1);
+    check(2);
+    world.setEnabled(3, true);
+    check(3);
+}
 
 void verifyJoltQueries()
 {
@@ -33,6 +68,21 @@ void verifyJoltQueries()
     if (scene.cast({ from, from }) || !scene.cast({ to, to, 2, 8, true })
         || scene.cast({ from, from, 2, 8, true, true }) || !scene.cast({ from, to, 2, 8 }))
         throw std::runtime_error("Stationary, overlap or capsule query failed");
+    scene.remove(floor);
+    if (scene.cast(down))
+        throw std::runtime_error("Removed body still participates in queries");
+    const auto replacement = scene.add(102, shape);
+    if (replacement.mIndex != floor.mIndex || replacement == floor || scene.cast(down).value().mBody != replacement)
+        throw std::runtime_error("Reused body slot retained a stale identity");
+    try
+    {
+        scene.remove(floor);
+        throw std::runtime_error("Stale handle removed replacement body");
+    }
+    catch (const std::invalid_argument&)
+    {
+    }
+
     Physics::Jolt::Scene other;
     if (other.add(101, shape) == floor)
         throw std::runtime_error("Body handle leaked across scenes");

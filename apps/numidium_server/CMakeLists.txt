@@ -1,14 +1,20 @@
 numidium_add_executable(numidium-server main.cpp)
 target_link_libraries(numidium-server PRIVATE numidium-network)
 
+if (NUMIDIUM_BUILD_JOLT_RUNTIME)
+    numidium_add_executable(numidium-jolt-server main.cpp)
+    target_compile_definitions(numidium-jolt-server PRIVATE NUMIDIUM_JOLT_RUNTIME)
+    target_link_libraries(numidium-jolt-server PRIVATE numidium-network numidium-jolt)
+endif()
+
 if (NUMIDIUM_BUILD_JOLT_TESTS)
-    set(jolt_backend "${CMAKE_SOURCE_DIR}/components/physics/backend/jolt")
-    add_library(numidium-jolt STATIC ${jolt_backend}/scene.cpp ${jolt_backend}/shape.cpp)
-    target_link_libraries(numidium-jolt PRIVATE components Jolt)
     numidium_add_executable(numidium-physics-jolt physicsparity/replay.cpp
         physicsparity/joltcell.cpp physicsparity/joltprobes.cpp)
     target_compile_definitions(numidium-physics-jolt PRIVATE NUMIDIUM_JOLT_REPLAY)
     target_link_libraries(numidium-physics-jolt PRIVATE components numidium-jolt numidium-network)
+    if (BUILD_TESTING)
+        add_test(NAME numidium-jolt-runtime COMMAND numidium-physics-jolt --runtime)
+    endif()
 endif()
 
 if (BUILD_TESTING)
