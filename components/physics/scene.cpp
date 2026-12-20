@@ -21,20 +21,20 @@
 
 namespace Physics
 {
+    std::uint64_t allocateBodyGeneration()
+    {
+        static std::atomic<std::uint64_t> next{ 1 };
+        auto value = next.load(std::memory_order_relaxed);
+        do
+        {
+            if (value == 0)
+                throw std::overflow_error("Physics scene generations exhausted");
+        } while (!next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
+        return value;
+    }
+
     namespace
     {
-        std::uint64_t allocateGeneration()
-        {
-            static std::atomic<std::uint64_t> next{ 1 };
-            auto value = next.load(std::memory_order_relaxed);
-            do
-            {
-                if (value == 0)
-                    throw std::overflow_error("Physics scene generations exhausted");
-            } while (!next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
-            return value;
-        }
-
         btVector3 validateCenter(Point point)
         {
             const auto center = toBullet(point);
@@ -137,7 +137,7 @@ namespace Physics
         btCollisionWorld mWorld{ &mDispatcher, &mBroadphase, &mConfig };
         std::map<std::uint32_t, Instance> mBodies;
         // Slots are append-only for a scene lifetime. Removal never makes a stale handle valid again.
-        const std::uint64_t mGeneration = allocateGeneration();
+        const std::uint64_t mGeneration = allocateBodyGeneration();
         std::vector<std::uint32_t> mPlacements;
         InteractionMeshLoader mLoadMesh;
 

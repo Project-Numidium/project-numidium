@@ -44,6 +44,9 @@ namespace Physics
         bool operator==(const BodyHandle&) const = default;
     };
 
+    // Each provider owns its index space for the lifetime of this generation.
+    std::uint64_t allocateBodyGeneration();
+
     struct Bounds
     {
         Point mMin;

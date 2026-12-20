@@ -72,7 +72,8 @@ namespace Physics
         CharacterHit result{ to };
         const Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
         if (const auto hit = mCast(query))
-            result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction };
+            result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction,
+                false, false, hit->mBody };
 
         for (const auto& [feet, bounds] : mOccupants)
         {

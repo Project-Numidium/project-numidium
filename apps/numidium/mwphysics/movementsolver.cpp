@@ -22,6 +22,8 @@
 #include "projectileconvexcallback.hpp"
 #include "trace.h"
 
+#include <boost/container/small_vector.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -44,18 +46,39 @@ namespace MWPhysics
             {
             }
 
+            // The scheduler holds the native bodies for this move. Resolve handles before leaving that scope.
+            Physics::BodyHandle handle(const btCollisionObject* body) const
+            {
+                if (!body)
+                    return {};
+                auto it = std::find(mBodies.begin(), mBodies.end(), body);
+                const auto index = static_cast<std::uint32_t>(it - mBodies.begin());
+                if (it == mBodies.end())
+                    mBodies.push_back(body);
+                return { index, mGeneration };
+            }
+
+            const btCollisionObject* resolve(Physics::BodyHandle body) const
+            {
+                if (!body)
+                    return nullptr;
+                if (body.mGeneration != mGeneration || body.mIndex >= mBodies.size())
+                    throw std::logic_error("Character hit outside the current move");
+                return mBodies[body.mIndex];
+            }
+
             Physics::CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace) const override
             {
                 ActorTracer hit;
                 hit.doTrace(mActor.mCollisionObject, from, to, mWorld, shortTrace);
                 const auto* object = hit.mHitObject;
                 return { hit.mEndPos, hit.mPlaneNormal, hit.mHitPoint, hit.mFraction, object && isActor(object),
-                    object && object->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Water, object };
+                    object && object->getBroadphaseHandle()->m_collisionFilterGroup == CollisionType_Water, handle(object) };
             }
 
             void contact(const Physics::CharacterHit& hit) const override
             {
-                auto* holder = static_cast<PtrHolder*>(hit.mObject->getUserPointer());
+                auto* holder = static_cast<PtrHolder*>(resolve(hit.mObject)->getUserPointer());
                 if (auto* object = dynamic_cast<Object*>(holder))
                     object->addCollision(mActor.mIsPlayer ? ScriptedCollisionType_Player : ScriptedCollisionType_Actor);
             }
@@ -63,6 +86,8 @@ namespace MWPhysics
         private:
             const ActorFrameData& mActor;
             const btCollisionWorld* mWorld;
+            const std::uint64_t mGeneration = Physics::allocateBodyGeneration();
+            mutable boost::container::small_vector<const btCollisionObject*, 8> mBodies;
         };
 
         class ContactCollectionCallback : public btCollisionWorld::ContactResultCallback
@@ -174,6 +199,7 @@ namespace MWPhysics
         settings.mHeight = 2 * actor.mHalfExtentsZ;
         settings.mExtraSteps = true;
 
+        const ActorWorld world(actor, collisionWorld);
         Physics::CharacterMotion motion{ .mPosition = actor.mPosition,
             .mInertia = actor.mInertia,
             .mIsOnGround = actor.mIsOnGround,
@@ -184,7 +210,7 @@ namespace MWPhysics
             .mIsAquatic = actor.mIsAquatic,
             .mWaterlevel = actor.mWaterlevel,
             .mStuck = actor.mStuckFrames > 0,
-            .mStandingOn = actor.mStandingOn };
+            .mStandingOn = world.handle(actor.mStandingOn) };
 
         // Inert actors can be instructed to float to the surface.
         const bool floating = actor.mMovement.z() > 0 && actor.mInert && actor.mPosition.z() < actor.mSwimLevel;
@@ -201,10 +227,10 @@ namespace MWPhysics
             velocity *= 1.f + fStromWalkMult * angleCos;
         }
 
-        Physics::moveCharacter(ActorWorld(actor, collisionWorld), settings, motion, velocity, time);
+        Physics::moveCharacter(world, settings, motion, velocity, time);
         actor.mPosition = motion.mPosition;
         actor.mInertia = motion.mInertia;
-        actor.mStandingOn = motion.mStandingOn;
+        actor.mStandingOn = world.resolve(motion.mStandingOn);
         actor.mIsOnGround = motion.mIsOnGround;
         actor.mIsOnSlope = motion.mIsOnSlope;
         actor.mWalkingOnWater = motion.mWalkingOnWater;

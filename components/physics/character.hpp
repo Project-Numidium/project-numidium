@@ -1,13 +1,13 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_CHARACTER_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_CHARACTER_HPP
 
+#include "types.hpp"
+
 #include <components/misc/constants.hpp>
 
 #include <osg/Vec3f>
 
 #include <limits>
-
-class btCollisionObject;
 
 namespace Physics
 {
@@ -33,7 +33,7 @@ namespace Physics
         float mFraction = 1;
         bool mActor = false;
         bool mWater = false;
-        const btCollisionObject* mObject = nullptr;
+        BodyHandle mObject{};
     };
 
     // Sweeps use hull centers. The game adapter keeps its collision filters and contact notifications.
@@ -58,7 +58,7 @@ namespace Physics
         float mWaterlevel = 0;
         bool mStuck = false;
         bool mWalkingOnWater = false;
-        const btCollisionObject* mStandingOn = nullptr;
+        BodyHandle mStandingOn{};
     };
 
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch);

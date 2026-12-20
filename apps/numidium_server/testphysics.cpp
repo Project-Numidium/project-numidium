@@ -322,6 +322,24 @@ namespace
         require(graph->mNavigation("cell:Physics", 0) != navigation, "Settled door retained stale navigation");
     }
 
+    void verifyCharacterSupport()
+    {
+        Physics::Scene scene({ box(73, { 0, 0, -1 }, { 32, 32, 1 }) });
+        const Physics::Cast cast = [&](const Physics::Query& query) { return scene.cast(query); };
+        Physics::CharacterSettings settings;
+        settings.mRadius = 1;
+        settings.mHeight = 4;
+        const Physics::SweepWorld world(cast, settings, {});
+        const auto floor = scene.handle(73);
+        const auto hit = world.sweep({ 0, 0, 3 }, { 0, 0, 1 });
+        require(hit.mObject == floor && hit.mFraction < 1, "Sweep discarded scene body identity");
+        Physics::CharacterMotion motion{ .mPosition = { 0, 0, 1 }, .mIsOnGround = true };
+        Physics::moveCharacter(world, settings, motion, { 1, 0, 0 }, 1.f / 60);
+        require(motion.mIsOnGround && motion.mStandingOn == floor, "Character lost standing body identity");
+        scene.remove(73);
+        require(!scene.placement(motion.mStandingOn), "Standing body survived removal");
+    }
+
     void verifyStepSettings(const Physics::Cast& cast)
     {
         Physics::CharacterSettings settings;
@@ -1147,6 +1165,7 @@ void verifyPhysics()
 {
     verifyPhysicsParity(false);
     verifyBodyHandles();
+    verifyCharacterSupport();
     verifySceneQueries();
     verifyCollisionGeometry();
     verifyInteractionMeshCache();

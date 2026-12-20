@@ -281,7 +281,7 @@ namespace
                 input.set(0, 0, 0);
             if (name == "air-control" && tick > 5)
                 input.set(60, 0, 0);
-            actor.mStandingOn = nullptr;
+            actor.mStandingOn = {};
             const Vec from = before + Vec(0, 0, 60);
             const Vec to = from - Vec(0, 0, 64);
             Sample support;
@@ -317,7 +317,7 @@ namespace
             const auto velocity = Physics::characterVelocity(actor, input, 0, 0);
             Physics::moveCharacter(world, settings, actor, velocity, dt);
             const auto end = Clock::now();
-            standing = -1; // SweepWorld currently does not propagate standing body identity.
+            standing = -1; // The raw Bullet reference fixture supplies placement IDs but no Scene handles.
 #endif
             if (!std::isfinite(actor.mPosition.length2()) || !std::isfinite(actor.mInertia.length2())
                 || !std::isfinite(support.mNormal.length2()) || !(support.mFraction >= 0 && support.mFraction <= 1))
