@@ -15,6 +15,7 @@
 #include <components/sqlite3/db.hpp>
 
 #include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <BulletCollision/CollisionShapes/btTriangleMesh.h>
 
 #include <algorithm>
 #include <chrono>
@@ -40,6 +41,90 @@ namespace
     {
         if (!condition)
             throw std::runtime_error(message);
+    }
+
+    void verifySceneQueries()
+    {
+        using namespace Physics;
+        Geometry geometry{ box(1, { 0, 0, -1 }, { 16, 16, 1 }), box(2, { 0, 0, 5 }, { 3, 3, 1 }) };
+        geometry[0].mLayer = Layer::Terrain;
+        geometry[1].mLayer = Layer::Door;
+        Scene scene(geometry);
+        const auto floor = scene.handle(1);
+        const auto door = scene.handle(2);
+        const Point from{ 0, 0, 12 };
+        const Point to{ 0, 0, -4 };
+        const auto compare = [&](const std::optional<Hit>& hit, const Query& original) {
+            const auto reference = scene.cast(original);
+            require(hit && reference && hit->mBody == door && hit->mBodyId == reference->mBodyId
+                    && hit->mNormal == reference->mNormal && hit->mFraction == reference->mFraction
+                    && hit->mPosition == reference->mPosition,
+                "New scene cast diverged from Bullet");
+        };
+        compare(scene.rayCast(from, to), { from, to });
+        compare(scene.rayCast(from, to, {}, true), { from, to, 0, 0, false, false, nullptr, true });
+        compare(scene.sphereCast(from, to, 1), { from, to, 1 });
+        compare(scene.capsuleCast(from, to, { 1, 4 }), { from, to, 1, 4 });
+        compare(scene.cylinderCast(from, to, { 1, 4 }), { from, to, 1, 4, false, true });
+        compare(scene.findSupport(from, Cylinder{ 1, 4 }, 16), { from, to, 1, 4, false, true });
+        const auto swept = scene.shapeCast(from, to, Box{ { 1, 1, 1 } });
+        require(swept && swept->mBody == door && std::abs(swept->mFraction - 5.f / 16) < 0.0001f,
+            "Box cast returned the wrong surface");
+        require(!scene.rayCast(from, from) && !scene.sphereCast(from, from, 1), "Stationary cast hit");
+        QueryFilter filter{ Layer::Terrain | Layer::Door, door };
+        const auto ignored = scene.rayCast(from, to, filter);
+        const auto terrain = scene.sphereCast(from, to, 1, { Layer::Terrain });
+        require(ignored && terrain && ignored->mBody == floor && terrain->mBody == floor,
+            "Ignored body or layer mask was discarded");
+        filter.mAccept = [](std::uint32_t id) { return id != 1; };
+        require(!scene.rayCast(from, to, filter, true), "Visual ray bypassed placement or handle filter");
+
+        Scene tied({ box(7, {}, { 2, 2, 2 }), box(8, {}, { 2, 2, 2 }) });
+        const auto closest = tied.cylinderCast(from, to, { 1, 4 });
+        const auto reference = tied.cast({ from, to, 1, 4, false, true });
+        require(closest && reference && closest->mBody == reference->mBody
+                && closest->mFraction == reference->mFraction, "Equal-distance cast selection changed");
+        const auto inside = tied.sphereCast({}, to, 1);
+        const auto original = tied.cast({ {}, to, 1 });
+        require(inside.has_value() == original.has_value()
+                && (!inside || (inside->mFraction == original->mFraction && inside->mNormal == original->mNormal)),
+            "Initial penetration behavior changed");
+
+        auto mesh = std::make_unique<btTriangleMesh>();
+        mesh->addTriangle({ -4, -4, 0 }, { 4, -4, 0 }, { 0, 4, 0 });
+        auto shape = std::make_shared<Resource::BulletShape>();
+        shape->mCollisionShape.reset(new Resource::TriangleMeshShape(mesh.release(), true));
+        Scene triangle({ { 3, shape, {} } });
+        const auto front = triangle.rayCast(from, to);
+        const auto back = triangle.rayCast(to, from);
+        require(front && back && front->mNormal.mZ > 0.99f && back->mNormal.mZ < -0.99f,
+            "Triangle rays must hit both faces with a normal opposing the ray");
+
+        const Point center{ 0, 0, 6.5f };
+        const Sphere probe{ 1 };
+        const auto contacts = scene.getContacts(center, probe);
+        require(scene.overlap(center, probe) && scene.contactTest(center, probe, door)
+                && !scene.contactTest(center, probe, floor) && !scene.overlap(center, probe, filter)
+                && !contacts.empty() && contacts.front().mBody == door && contacts.front().mNormal.mZ > 0.99f
+                && std::abs(contacts.front().mDepth - 0.5f) < 0.0001f
+                && std::abs(contacts.front().mPosition.mZ - 6) < 0.0001f,
+            "Contact depth, normal, surface or filtering changed");
+        const auto bounds = scene.getBounds(door);
+        require(bounds && bounds->mMin == Point{ -3, -3, 4 } && bounds->mMax == Point{ 3, 3, 6 },
+            "Incorrect world-space bounds");
+        scene.setEnabled(2, false);
+        require(!scene.overlap(center, probe), "Disabled body returned a contact");
+        scene.remove(2);
+        require(!scene.getBounds(door) && !scene.contactTest(center, probe, door), "Removed body returned a contact");
+        try
+        {
+            scene.capsuleCast(from, to, { 2, 1 });
+        }
+        catch (const std::invalid_argument&)
+        {
+            return;
+        }
+        throw std::runtime_error("Invalid capsule accepted");
     }
 
     void verifyBodyHandles()
@@ -1022,6 +1107,7 @@ void verifyPhysics()
 {
     verifyPhysicsParity(false);
     verifyBodyHandles();
+    verifySceneQueries();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();

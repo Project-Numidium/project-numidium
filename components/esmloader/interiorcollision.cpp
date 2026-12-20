@@ -51,7 +51,8 @@ namespace EsmLoader
             shape->mCollisionShape.reset(new Resource::TriangleMeshShape(mesh.release(), true));
             const auto x = static_cast<float>(std::get<double>(cell.mEnvironment.at("GridX")));
             const auto y = static_cast<float>(std::get<double>(cell.mEnvironment.at("GridY")));
-            return { 0, shape, { { x * ESM::Land::REAL_SIZE, y * ESM::Land::REAL_SIZE, 0 } } };
+            return { 0, shape, { { x * ESM::Land::REAL_SIZE, y * ESM::Land::REAL_SIZE, 0 } }, 1,
+                Physics::Layer::Terrain };
         }
 
         Physics::Transform pose(const ESM::Position& position)
@@ -193,7 +194,8 @@ namespace EsmLoader
                 || shape->mVisualCollisionType != Resource::VisualCollisionType::None)
                 continue;
 
-            geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale });
+            const auto layer = cell.mDoors.contains(ref.mId) ? Physics::Layer::Door : Physics::Layer::World;
+            geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer });
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {
                 auto open = ref.mPosition;

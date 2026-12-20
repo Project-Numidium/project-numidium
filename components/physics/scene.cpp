@@ -10,7 +10,10 @@
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcher.h>
 #include <BulletCollision/CollisionDispatch/btDefaultCollisionConfiguration.h>
 
+#include <BulletCollision/CollisionShapes/btBoxShape.h>
+
 #include <algorithm>
+#include <type_traits>
 #include <atomic>
 #include <limits>
 #include <map>
@@ -29,6 +32,63 @@ namespace Physics
                     throw std::overflow_error("Physics scene generations exhausted");
             } while (!next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
             return value;
+        }
+
+        btVector3 validateCenter(Point point)
+        {
+            const auto center = toBullet(point);
+            if (!(center.length2() <= 1e16f))
+                throw std::invalid_argument("Invalid query center");
+            return center;
+        }
+
+        template <class Callback>
+        void withHull(const QueryShape& shape, Callback callback)
+        {
+            std::visit([&](const auto& value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, Box>)
+                {
+                    const auto extent = toBullet(value.mHalfExtents);
+                    for (int i = 0; i < 3; ++i)
+                        if (!(extent[i] > 0 && extent[i] <= 1e5f))
+                            throw std::invalid_argument("Invalid box extents");
+                    btBoxShape hull(extent);
+                    callback(hull);
+                }
+                else
+                {
+                    const auto radius = value.mRadius;
+                    if (!(radius > 0 && radius <= 1e5f))
+                        throw std::invalid_argument("Invalid hull radius");
+                    if constexpr (std::is_same_v<T, Sphere>)
+                    {
+                        btSphereShape hull(radius);
+                        callback(hull);
+                    }
+                    else
+                    {
+                        const auto height = value.mHeight;
+                        if (!(height >= 2 * radius && height <= 2e5f))
+                            throw std::invalid_argument("Invalid hull height");
+                        if constexpr (std::is_same_v<T, Cylinder>)
+                        {
+                            btCylinderShapeZ hull({ radius, radius, height * 0.5f });
+                            callback(hull);
+                        }
+                        else if (height == 2 * radius)
+                        {
+                            btSphereShape hull(radius);
+                            callback(hull);
+                        }
+                        else
+                        {
+                            btCapsuleShapeZ hull(radius, height - 2 * radius);
+                            callback(hull);
+                        }
+                    }
+                }
+            }, shape);
         }
 
         btTransform toTransform(const Transform& pose)
@@ -65,6 +125,7 @@ namespace Physics
             std::shared_ptr<Resource::BulletShapeInstance> mShape;
             btCollisionObject mObject;
             BodyHandle mHandle;
+            Layer mLayer = Layer::World;
             std::unique_ptr<btTransform> mNavigationPose;
             std::optional<std::shared_ptr<const Resource::BulletShape>> mInteractionMesh;
         };
@@ -184,6 +245,7 @@ namespace Physics
             auto& instance = it->second;
             instance.mHandle = { static_cast<std::uint32_t>(mImpl->mPlacements.size()), mImpl->mGeneration };
             mImpl->mPlacements.push_back(body.mId);
+            instance.mLayer = body.mLayer;
             instance.mShape = Resource::makeInstance(body.mShape);
             instance.mShape->setLocalScaling({ body.mScale, body.mScale, body.mScale });
             instance.mObject.setUserIndex(static_cast<int>(body.mId));
@@ -273,6 +335,152 @@ namespace Physics
             return {};
         return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
             static_cast<float>(hit.m_closestHitFraction) };
+    }
+
+    BodyFilter Scene::select(const QueryFilter& filter) const
+    {
+        if (filter.mMask == Layer::All && !filter.mIgnore)
+            return filter.mAccept;
+        return [this, &filter](std::uint32_t id) {
+            const auto& body = mImpl->mBodies.at(id);
+            return filter.accepts(body.mLayer, body.mHandle, id);
+        };
+    }
+
+    std::optional<Hit> Scene::rayCast(Point from, Point to, const QueryFilter& filter, bool visual) const
+    {
+        validateCenter(from);
+        validateCenter(to);
+        const auto accepts = select(filter);
+        return cast({ from, to, 0, 0, false, false, &accepts, visual });
+    }
+
+    std::optional<Hit> Scene::sphereCast(Point from, Point to, float radius, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, Sphere{ radius }, filter);
+    }
+
+    std::optional<Hit> Scene::capsuleCast(Point from, Point to, Capsule shape, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, shape, filter);
+    }
+
+    std::optional<Hit> Scene::cylinderCast(Point from, Point to, Cylinder shape, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, shape, filter);
+    }
+
+    std::optional<Hit> Scene::shapeCast(Point from, Point to, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        const auto start = validateCenter(from);
+        const auto end = validateCenter(to);
+        const auto accepts = select(filter);
+        Filtered<btCollisionWorld::ClosestConvexResultCallback> hit(start, end);
+        hit.mFilter = &accepts;
+        hit.m_collisionFilterGroup = 0xff;
+        withHull(shape, [&](const btConvexShape& hull) {
+            if (start != end)
+                mImpl->mWorld.convexSweepTest(&hull, btTransform(btQuaternion::getIdentity(), start),
+                    btTransform(btQuaternion::getIdentity(), end), hit);
+        });
+        if (!hit.hasHit())
+            return {};
+        const auto id = static_cast<std::uint32_t>(hit.m_hitCollisionObject->getUserIndex());
+        return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
+            static_cast<float>(hit.m_closestHitFraction), id, handle(id) };
+    }
+
+    std::optional<Hit> Scene::findSupport(
+        Point center, const QueryShape& shape, float distance, const QueryFilter& filter) const
+    {
+        if (!(distance >= 0 && std::isfinite(distance)))
+            throw std::invalid_argument("Invalid support distance");
+        auto below = center;
+        below.mZ -= distance;
+        return shapeCast(center, below, shape, filter);
+    }
+
+    std::optional<Bounds> Scene::getBounds(BodyHandle body) const
+    {
+        const auto id = placement(body);
+        if (!id)
+            return {};
+        const auto& object = mImpl->mBodies.at(*id).mObject;
+        btVector3 low, high;
+        object.getCollisionShape()->getAabb(object.getWorldTransform(), low, high);
+        return Bounds{ fromBullet(low), fromBullet(high) };
+    }
+
+    bool Scene::overlap(Point center, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        return contacts(center, shape, filter, nullptr);
+    }
+
+    bool Scene::contactTest(Point center, const QueryShape& shape, BodyHandle body) const
+    {
+        const auto id = placement(body);
+        if (!id)
+            return false;
+        QueryFilter filter;
+        filter.mAccept = [&](std::uint32_t candidate) { return *id == candidate; };
+        return overlap(center, shape, filter);
+    }
+
+    std::vector<Contact> Scene::getContacts(Point center, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        std::vector<Contact> results;
+        contacts(center, shape, filter, &results);
+        return results;
+    }
+
+    bool Scene::contacts(
+        Point center, const QueryShape& shape, const QueryFilter& filter, std::vector<Contact>* results) const
+    {
+        struct Collector final : Filtered<btCollisionWorld::ContactResultCallback>
+        {
+            const Scene& mScene;
+            const btCollisionObject& mProbe;
+            std::vector<Contact>* mResults;
+            bool mFound = false;
+
+            Collector(const Scene& scene, const btCollisionObject& probe, std::vector<Contact>* output)
+                : mScene(scene)
+                , mProbe(probe)
+                , mResults(output)
+            {
+            }
+
+            btScalar addSingleResult(btManifoldPoint& point, const btCollisionObjectWrapper* a, int, int,
+                const btCollisionObjectWrapper* b, int, int) override
+            {
+                if (point.getDistance() > 0)
+                    return 0;
+                mFound = true;
+                if (mResults)
+                {
+                    const bool probeFirst = a->getCollisionObject() == &mProbe;
+                    const auto* body = (probeFirst ? b : a)->getCollisionObject();
+                    const auto id = static_cast<std::uint32_t>(body->getUserIndex());
+                    const auto& surface = probeFirst ? point.getPositionWorldOnB() : point.getPositionWorldOnA();
+                    const auto normal = probeFirst ? point.m_normalWorldOnB : -point.m_normalWorldOnB;
+                    mResults->push_back({ mScene.handle(id), fromBullet(surface), fromBullet(normal),
+                        static_cast<float>(-point.getDistance()) });
+                }
+                return 0;
+            }
+        };
+
+        btCollisionObject probe;
+        probe.setWorldTransform(btTransform(btQuaternion::getIdentity(), validateCenter(center)));
+        const auto accepts = select(filter);
+        Collector collector(*this, probe, results);
+        collector.mFilter = &accepts;
+        collector.m_collisionFilterGroup = 0xff;
+        withHull(shape, [&](btConvexShape& hull) {
+            probe.setCollisionShape(&hull);
+            mImpl->mWorld.contactTest(&probe, collector);
+        });
+        return collector.mFound;
     }
 
     std::optional<Hit> Scene::cast(const Query& query) const
