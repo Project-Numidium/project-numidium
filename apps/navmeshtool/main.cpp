@@ -20,7 +20,7 @@
 #include <components/files/multidircollection.hpp>
 #include <components/platform/platform.hpp>
 #include <components/resource/bgsmfilemanager.hpp>
-#include <components/resource/bulletshapemanager.hpp>
+#include <components/physics/navigationloader.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/scenemanager.hpp>
@@ -252,7 +252,7 @@ namespace NavMeshTool
             Resource::SptFileManager sptFileManager(&vfs, expiryDelay);
             Resource::SceneManager sceneManager(
                 &vfs, &imageManager, &nifFileManager, &bgsmFileManager, &sptFileManager, expiryDelay);
-            Resource::BulletShapeManager bulletShapeManager(&vfs, &sceneManager, &nifFileManager, expiryDelay);
+            auto loadObject = Physics::makeNavigationLoader(vfs, sceneManager, nifFileManager, expiryDelay);
             DetourNavigator::RecastGlobalAllocator::init();
             DetourNavigator::Settings navigatorSettings
                 = DetourNavigator::makeSettingsFromSettingsManager(Debug::getRecastMaxLogLevel());
@@ -287,7 +287,7 @@ namespace NavMeshTool
                 for (const auto& [worldspace, cells] : worldspaceCells)
                 {
                     WorldspaceData worldspaceData = gatherWorldspaceData(navigatorSettings, readers, vfs,
-                        bulletShapeManager, esmData, writeBinaryLog, worldspace, cells);
+                        loadObject, esmData, writeBinaryLog, worldspace, cells);
 
                     const Status worldspaceStatus = generator.addWorldspace(std::move(worldspaceData));
 

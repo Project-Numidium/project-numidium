@@ -14,7 +14,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
-#include <components/resource/bulletshapemanager.hpp>
+#include "../mwphysics/physicssystem.hpp"
 #include <components/resource/keyframemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
@@ -67,13 +67,13 @@ namespace MWWorld
     public:
         /// Constructor to be called from the main thread.
         explicit PreloadItem(MWWorld::CellStore* cell, Resource::SceneManager* sceneManager,
-            Resource::BulletShapeManager* bulletShapeManager, Resource::KeyframeManager* keyframeManager,
+            MWPhysics::PhysicsSystem* physics, Resource::KeyframeManager* keyframeManager,
             Terrain::World* terrain, MWRender::LandManager* landManager, bool preloadInstances)
             : mIsExterior(cell->getCell()->isExterior())
             , mCellLocation(cell->getCell()->getExteriorCellLocation())
             , mCellId(cell->getCell()->getId())
             , mSceneManager(sceneManager)
-            , mBulletShapeManager(bulletShapeManager)
+            , mPhysics(physics)
             , mKeyframeManager(keyframeManager)
             , mTerrain(terrain)
             , mLandManager(landManager)
@@ -132,10 +132,7 @@ namespace MWWorld
                     }
 
                     mPreloadedObjects.insert(mSceneManager->getTemplate(mesh));
-                    if (mPreloadInstances)
-                        mPreloadedOwnedObjects.insert(mBulletShapeManager->cacheInstance(mesh));
-                    else
-                        mPreloadedOwnedObjects.insert(mBulletShapeManager->getShape(mesh));
+                    mPreloadedOwnedObjects.insert(mPhysics->preloadCollision(mesh, mPreloadInstances));
                 }
                 catch (const std::exception& e)
                 {
@@ -151,7 +148,7 @@ namespace MWWorld
         ESM::RefId mCellId;
         std::vector<VFS::Path::NormalizedView> mMeshes;
         Resource::SceneManager* mSceneManager;
-        Resource::BulletShapeManager* mBulletShapeManager;
+        MWPhysics::PhysicsSystem* mPhysics;
         Resource::KeyframeManager* mKeyframeManager;
         Terrain::World* mTerrain;
         MWRender::LandManager* mLandManager;
@@ -221,9 +218,9 @@ namespace MWWorld
     };
 
     CellPreloader::CellPreloader(Resource::ResourceSystem* resourceSystem,
-        Resource::BulletShapeManager* bulletShapeManager, Terrain::World* terrain, MWRender::LandManager* landManager)
+        MWPhysics::PhysicsSystem* physics, Terrain::World* terrain, MWRender::LandManager* landManager)
         : mResourceSystem(resourceSystem)
-        , mBulletShapeManager(bulletShapeManager)
+        , mPhysics(physics)
         , mTerrain(terrain)
         , mLandManager(landManager)
         , mExpiryDelay(0.0)
@@ -284,7 +281,7 @@ namespace MWWorld
                 return;
         }
 
-        auto item = std::make_shared<PreloadItem>(&cell, mResourceSystem->getSceneManager(), mBulletShapeManager,
+        auto item = std::make_shared<PreloadItem>(&cell, mResourceSystem->getSceneManager(), mPhysics,
             mResourceSystem->getKeyframeManager(), mTerrain, mLandManager, mPreloadInstances);
         mWorkQueue->addWorkItem(item);
 

@@ -6,6 +6,8 @@
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
 #include <components/resource/bulletshape.hpp>
+#include <components/physics/backend/bullet/navigation.hpp>
+#include <LinearMath/btAabbUtil2.h>
 
 #include <BulletCollision/CollisionShapes/btCompoundShape.h>
 
@@ -37,9 +39,49 @@ namespace MWPhysics
         mTaskScheduler->removeCollisionObject(mCollisionObject.get());
     }
 
-    const std::shared_ptr<Resource::BulletShapeInstance>& Object::getShapeInstance() const
+    Physics::NavigationInstance Object::navigationInstance() const
     {
-        return mShapeInstance;
+        return Physics::Bullet::navigationInstance(mShapeInstance);
+    }
+
+    osg::Matrixd Object::navigationPose() const
+    {
+        return Physics::Bullet::navigationPose(getTransform());
+    }
+
+    bool Object::hasPhysicalCollision() const
+    {
+        return mShapeInstance->mVisualCollisionType == Resource::VisualCollisionType::None;
+    }
+
+    float Object::lowestPoint() const
+    {
+        btVector3 low, high;
+        mShapeInstance->mCollisionShape->getAabb(getTransform(), low, high);
+        return static_cast<float>(low.z());
+    }
+
+    std::pair<osg::Vec3f, osg::Vec3f> Object::doorConnectionPoints(float distance) const
+    {
+        btVector3 low, high;
+        mShapeInstance->mCollisionShape->getAabb(btTransform::getIdentity(), low, high);
+        const auto center = (high + low) * 0.5f;
+        const auto offset = high.x() - low.x() < high.y() - low.y()
+            ? btVector3(distance, 0, 0) : btVector3(0, distance, 0);
+        const btTransform closed(
+            Misc::Convert::makeBulletQuaternion(getPtr().getCellRef().getPosition()), getTransform().getOrigin());
+        return { Misc::Convert::makeOsgVec3f(closed(center + offset)),
+            Misc::Convert::makeOsgVec3f(closed(center - offset)) };
+    }
+
+    bool Object::intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const
+    {
+        btVector3 low, high, normal;
+        mShapeInstance->mCollisionShape->getAabb(btTransform::getIdentity(), low, high);
+        const auto inverse = getTransform().inverse();
+        btScalar fraction = 1;
+        return btRayAabb(inverse(Misc::Convert::toBullet(from)), inverse(Misc::Convert::toBullet(to)),
+            low, high, fraction, normal);
     }
 
     void Object::setScale(float scale)

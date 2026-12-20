@@ -1,5 +1,7 @@
 #include "physicssystem.hpp"
 
+#include "../mwrender/bulletdebugdraw.hpp"
+
 #include <components/physics/cast.hpp>
 
 #include <algorithm>
@@ -89,7 +91,7 @@ namespace
 
 namespace MWPhysics
 {
-    PhysicsSystem::PhysicsSystem(Resource::ResourceSystem* resourceSystem, std::unique_ptr<btIDebugDraw> debugDrawer,
+    PhysicsSystem::PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
         GetNodeTransformRelativeToBase getNodeTransformRelativeToBase)
         : mPhysicsDt(1.f / 60.f)
         , mShapeManager(std::make_unique<Resource::BulletShapeManager>(resourceSystem->getVFS(),
@@ -101,7 +103,7 @@ namespace MWPhysics
         , mProjectileId(0)
         , mWaterHeight(0)
         , mWaterEnabled(false)
-        , mDebugDrawer(std::move(debugDrawer))
+        , mDebugDrawer(std::make_unique<MWRender::DebugDrawer>(debugRoot))
         , mGetNodeTransformRelativeToBase(std::move(getNodeTransformRelativeToBase))
     {
         mResourceSystem->addResourceManager(mShapeManager.get());
@@ -146,9 +148,11 @@ namespace MWPhysics
         mProjectiles.clear();
     }
 
-    Resource::BulletShapeManager* PhysicsSystem::getShapeManager()
+    std::shared_ptr<const void> PhysicsSystem::preloadCollision(VFS::Path::NormalizedView mesh, bool instance)
     {
-        return mShapeManager.get();
+        if (instance)
+            return mShapeManager->cacheInstance(mesh);
+        return mShapeManager->getShape(mesh);
     }
 
     bool PhysicsSystem::toggleDebugRendering()
@@ -890,6 +894,11 @@ namespace MWPhysics
         stats.setAttribute(frameNumber, "Physics Objects", static_cast<double>(mObjects.size()));
         stats.setAttribute(frameNumber, "Physics Projectiles", static_cast<double>(mProjectiles.size()));
         stats.setAttribute(frameNumber, "Physics HeightFields", static_cast<double>(mHeightFields.size()));
+    }
+
+    void PhysicsSystem::reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal)
+    {
+        reportCollision(Misc::Convert::toBullet(position), Misc::Convert::toBullet(normal));
     }
 
     void PhysicsSystem::reportCollision(const btVector3& position, const btVector3& normal)

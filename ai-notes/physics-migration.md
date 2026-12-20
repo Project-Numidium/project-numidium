@@ -103,3 +103,15 @@ Keep each provider's ray and sweep behavior independently. The server triangle m
 Recast now generates its original fixed-diagonal triangles directly from tile heights. Its tile shift is independent of the collision SDK. The offline navigation and NIF helper passed 129 tests before and after this conversion. All 26 measured grid output lines matched in order, including eight triangle records. The original and converted logs are ai-tests/physics-tests/nav5-tests.log and nav5a-tests.log.
 
 The temporary helper is ai-tests/physics-tests/navigation-tests.cmake. It adds the Recast builder, object, tile position, tile cache and isolated terrain experiments to the loader test procedure above. Run the helper from ai-tests/physics-tests. The strict installed terrain fixture is still a separate command and intentionally remains a failing check.
+
+### Phase 5 client and tool checkpoint
+
+Recast reads indexed source geometry, placement poses and child transforms. The adapter retains ownership of the instance for procedural triangle fallback, live scale and bounds. The client world now asks physics for door connection points, collision reports, shape preloading, navigation objects and debug drawing. The GUI requests profile text. The offline generator uses the same navigation view and an isolated loader. Native client scheduling, projectiles and contact handling are still implemented in MWPhysics. The server Scene implementation and the legacy native inspection tool are also still Bullet implementations. A production backend selection needs equivalents for those paths.
+
+With the temporary project include set to ai-tests/physics-tests/navigation-full.cmake, build the targets physics-loader-tests, numidium-server-test, numidium-physics-native, numidium and numidium-navmeshtool. The extended offline suite passed 197 checks including the navigator integration cases. CTest passed 12/12. The repeated installed baseline is ai-tests/physics-baseline-a7txx850. Both strict terrain commands still return 1 with matching original discrepancies and zero new server errors. scripts/test_inventory_ui.py run_game in singleplayer mode passed New Game and resume using the tool5-client scratch profile.
+
+From ai-tests/physics-tests the offline command below generated 19 of 19 tiles, inserting 12 in a fresh database. The isolated tool5-nav/numidium.cfg points user-data to tool5-nav/userdata, with the same resources and Morrowind data, archive and content as the client profile.
+
+```powershell
+& ../../build/msvc2026-x64/RelWithDebInfo/numidium-navmeshtool.exe --replace=config --config (Resolve-Path tool5-nav) --process-interior-cells --threads 2 --worldspace-filter ".*[Cc]ensus.*"
+```

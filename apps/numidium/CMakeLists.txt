@@ -88,7 +88,7 @@ add_numidium_dir (mwworld
 
 add_numidium_dir (mwphysics
     physicssystem trace collisiontype actor convert object heightfield closestnotmerayresultcallback
-    contacttestresultcallback movementsolver projectile
+    contacttestresultcallback movementsolver projectile profile
     actorconvexcallback raycasting mtphysics contacttestwrapper projectileconvexcallback
     )
 

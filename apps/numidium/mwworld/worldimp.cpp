@@ -1,6 +1,5 @@
 #include "worldimp.hpp"
 
-#include <components/physics/backend/bullet/navigation.hpp>
 
 #include <charconv>
 #include <vector>
@@ -8,7 +7,6 @@
 #include <osg/Group>
 
 
-#include <LinearMath/btAabbUtil2.h>
 
 #include <components/debug/debuglog.hpp>
 
@@ -37,7 +35,6 @@
 
 #include <components/files/collections.hpp>
 
-#include <components/resource/bulletshape.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 
@@ -76,7 +73,6 @@
 #include "../mwmechanics/summoning.hpp"
 
 #include "../mwrender/animation.hpp"
-#include "../mwrender/bulletdebugdraw.hpp"
 #include "../mwrender/camera.hpp"
 #include "../mwrender/esm4npcanimation.hpp"
 #include "../mwrender/npcanimation.hpp"
@@ -264,7 +260,7 @@ namespace MWWorld
         const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue)
     {
         mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(mResourceSystem,
-            std::make_unique<MWRender::DebugDrawer>(rootNode),
+            rootNode.get(),
             [this](const MWWorld::Ptr& ptr, int nifRecordIndex) -> std::optional<osg::Matrixf> {
                 MWRender::Animation* animation = mRendering->getAnimation(ptr);
                 if (animation == nullptr)
@@ -1333,13 +1329,13 @@ namespace MWWorld
     void World::updateNavigatorObject(
         const MWPhysics::Object& object, const DetourNavigator::UpdateGuard* navigatorUpdateGuard)
     {
-        if (object.getShapeInstance()->mVisualCollisionType != Resource::VisualCollisionType::None)
+        if (!object.hasPhysicalCollision())
             return;
         const MWWorld::Ptr ptr = object.getPtr();
-        const DetourNavigator::ObjectShapes shapes(Physics::Bullet::navigationInstance(object.getShapeInstance()),
+        const DetourNavigator::ObjectShapes shapes(object.navigationInstance(),
             DetourNavigator::ObjectTransform{ ptr.getRefData().getPosition(), ptr.getCellRef().getScale() });
         mNavigator->updateObject(
-            DetourNavigator::ObjectId(&object), shapes, Physics::Bullet::navigationPose(object.getTransform()), navigatorUpdateGuard);
+            DetourNavigator::ObjectId(&object), shapes, object.navigationPose(), navigatorUpdateGuard);
     }
 
     const MWPhysics::RayCastingInterface* World::getRayCasting() const
@@ -1374,7 +1370,7 @@ namespace MWWorld
                 auto localPoint = objPos.asVec3() - point;
                 osg::Vec3f direction = osg::Quat(diff, osg::Vec3f(0, 0, 1)) * localPoint - localPoint;
                 direction.normalize();
-                mPhysics->reportCollision(Misc::Convert::toBullet(point), Misc::Convert::toBullet(normal));
+                mPhysics->reportCollision(point, normal);
                 if (direction * normal < 0) // door is turning away from actor
                     continue;
 
@@ -3444,17 +3440,7 @@ namespace MWWorld
         if (!object)
             return false;
 
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-        object->getShapeInstance()->mCollisionShape->getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
-
-        const auto toLocal = object->getTransform().inverse();
-        const auto localFrom = toLocal(Misc::Convert::toBullet(position));
-        const auto localTo = toLocal(Misc::Convert::toBullet(destination));
-
-        btScalar hitDistance = 1;
-        btVector3 hitNormal;
-        return btRayAabb(localFrom, localTo, aabbMin, aabbMax, hitDistance, hitNormal);
+        return object->intersectsLocalBounds(position, destination);
     }
 
     bool World::isAreaOccupiedByOtherActor(const MWWorld::ConstPtr& actor, const osg::Vec3f& position) const

@@ -1,5 +1,8 @@
 #include "navigation.hpp"
 
+#include <components/physics/navigationloader.hpp>
+#include <components/resource/bulletshapemanager.hpp>
+
 #include <components/bullethelpers/processtrianglecallback.hpp>
 #include <components/bullethelpers/transformboundingbox.hpp>
 #include <components/misc/convert.hpp>
@@ -10,6 +13,26 @@
 #include <LinearMath/btAabbUtil2.h>
 
 #include <stdexcept>
+
+namespace Physics
+{
+    NavigationLoader makeNavigationLoader(const VFS::Manager& vfs, Resource::SceneManager& sceneManager,
+        Resource::NifFileManager& nifFileManager, double expiryDelay)
+    {
+        auto cache = std::make_shared<Resource::BulletShapeManager>(&vfs, &sceneManager, &nifFileManager, expiryDelay);
+        return [cache](VFS::Path::NormalizedView path, const ESM::Position& position, float scale) -> NavigationObject {
+            auto shape = cache->getShape(path);
+            if (!shape || !shape->mCollisionShape || shape->mVisualCollisionType != Resource::VisualCollisionType::None)
+                return {};
+
+            auto instance = std::make_shared<Resource::BulletShapeInstance>(std::move(shape));
+            instance->setLocalScaling(btVector3(scale, scale, scale));
+            const btTransform transform(Misc::Convert::toBullet(Misc::Convert::makeOsgQuat(position)),
+                Misc::Convert::toBullet(position.asVec3()));
+            return { Bullet::navigationInstance(instance), Bullet::navigationPose(transform) };
+        };
+    }
+}
 
 namespace Physics::Bullet
 {

@@ -10,6 +10,7 @@
 
 #include <LinearMath/btTransform.h>
 #include <osg/Matrixf>
+#include <components/physics/navigation.hpp>
 
 namespace Resource
 {
@@ -38,7 +39,12 @@ namespace MWPhysics
             osg::Quat rotation, int collisionType, PhysicsTaskScheduler* scheduler);
         ~Object() override;
 
-        const std::shared_ptr<Resource::BulletShapeInstance>& getShapeInstance() const;
+        Physics::NavigationInstance navigationInstance() const;
+        osg::Matrixd navigationPose() const;
+        bool hasPhysicalCollision() const;
+        float lowestPoint() const;
+        std::pair<osg::Vec3f, osg::Vec3f> doorConnectionPoints(float distance) const;
+        bool intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const;
         void setScale(float scale);
         void setRotation(osg::Quat quat);
         void updatePosition();

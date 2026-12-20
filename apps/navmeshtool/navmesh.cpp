@@ -585,8 +585,13 @@ namespace NavMeshTool
 
         if (mOptions.mRemoveUnusedTiles)
         {
-            const TilesPositionsRange range = DetourNavigator::makeTilesPositionsRange(
-                Misc::Convert::toOsgXY(data.mAabb.m_min), Misc::Convert::toOsgXY(data.mAabb.m_max), mSettings.mRecast);
+            osg::Vec2f low, high;
+            if (data.mAabb.valid())
+            {
+                low.set(static_cast<float>(data.mAabb.xMin()), static_cast<float>(data.mAabb.yMin()));
+                high.set(static_cast<float>(data.mAabb.xMax()), static_cast<float>(data.mAabb.yMax()));
+            }
+            const TilesPositionsRange range = DetourNavigator::makeTilesPositionsRange(low, high, mSettings.mRecast);
             mConsumer->removeTilesOutsideRange(data.mWorldspace, range);
         }
 

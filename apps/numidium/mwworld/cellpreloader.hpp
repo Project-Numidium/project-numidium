@@ -17,7 +17,11 @@ namespace Misc
 namespace Resource
 {
     class ResourceSystem;
-    class BulletShapeManager;
+}
+
+namespace MWPhysics
+{
+    class PhysicsSystem;
 }
 
 namespace Terrain
@@ -44,7 +48,7 @@ namespace MWWorld
     class CellPreloader
     {
     public:
-        CellPreloader(Resource::ResourceSystem* resourceSystem, Resource::BulletShapeManager* bulletShapeManager,
+        CellPreloader(Resource::ResourceSystem* resourceSystem, MWPhysics::PhysicsSystem* physics,
             Terrain::World* terrain, MWRender::LandManager* landManager);
         ~CellPreloader();
 
@@ -90,7 +94,7 @@ namespace MWWorld
         void clearAllTasks();
 
         Resource::ResourceSystem* mResourceSystem;
-        Resource::BulletShapeManager* mBulletShapeManager;
+        MWPhysics::PhysicsSystem* mPhysics;
         Terrain::World* mTerrain;
         MWRender::LandManager* mLandManager;
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;

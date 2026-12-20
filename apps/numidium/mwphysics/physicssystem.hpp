@@ -12,6 +12,7 @@
 #include <variant>
 
 #include <osg/BoundingBox>
+#include <osg/Group>
 #include <osg/Quat>
 
 #include <components/misc/framestats.hpp>
@@ -147,11 +148,11 @@ namespace MWPhysics
     class PhysicsSystem : public RayCastingInterface
     {
     public:
-        PhysicsSystem(Resource::ResourceSystem* resourceSystem, std::unique_ptr<btIDebugDraw> debugDrawer,
+        PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
             GetNodeTransformRelativeToBase getNodeTransformRelativeToBase);
         virtual ~PhysicsSystem();
 
-        Resource::BulletShapeManager* getShapeManager();
+        std::shared_ptr<const void> preloadCollision(VFS::Path::NormalizedView mesh, bool instance);
 
         void enableWater(float height);
         void setWaterHeight(float height);
@@ -287,6 +288,7 @@ namespace MWPhysics
             const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, float radius) const;
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const;
+        void reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal);
         void reportCollision(const btVector3& position, const btVector3& normal);
 
         float mPhysicsDt;
