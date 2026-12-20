@@ -151,6 +151,14 @@ add_library(numidium-lib STATIC
 )
 
 target_link_libraries(numidium-lib numidium-network)
+
+if (BUILD_TESTING AND NOT ANDROID)
+    numidium_add_executable(numidium-physics-native ../numidium_server/physicsparity/replay.cpp)
+    target_compile_definitions(numidium-physics-native PRIVATE NUMIDIUM_NATIVE)
+    target_link_libraries(numidium-physics-native PRIVATE numidium-lib)
+    add_test(NAME numidium-physics-native COMMAND numidium-physics-native)
+    add_test(NAME numidium-physics-extra-motion COMMAND numidium-physics-native --extra-motion)
+endif()
 target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
 
 if (MSVC)

@@ -39,6 +39,8 @@
 
 void verifyMultiplayerScripts(Network::Content::Config config);
 void verifyPhysics();
+void verifyPhysicsParity(bool trace);
+void verifyPhysicsInteractions();
 void verifyStreaming(Network::Content::Config config);
 void verifyCombatRules();
 void verifyInventory(const Network::Content::Config& config);
@@ -2453,6 +2455,16 @@ int main(int argc, char** argv)
             verifyCombatRules();
             return 0;
         }
+        if (argc == 2 && std::string_view(argv[1]) == "--physics-interactions")
+        {
+            verifyPhysicsInteractions();
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--physics-parity")
+        {
+            verifyPhysicsParity(true);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--physics")
         {
             verifyPhysics();
@@ -2533,7 +2545,7 @@ int main(int argc, char** argv)
             }
         }
         else
-            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --travel CONFIG | --dialogue CONFIG | PORT [--config FILE | FILE CELL]]");
+            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --physics-parity | --physics-interactions | --travel CONFIG | --dialogue CONFIG | PORT [--config FILE | FILE CELL]]");
 
         Network::Transport transport;
         std::optional<Network::Server> server;

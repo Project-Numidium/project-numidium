@@ -7,6 +7,7 @@ if (BUILD_TESTING)
     add_test(NAME numidium-server-persistence COMMAND numidium-persistence-test)
 
     numidium_add_executable(numidium-server-test testconnection.cpp testscripting.cpp testphysics.cpp testinventory.cpp testcombat.cpp)
+    target_sources(numidium-server-test PRIVATE physicsparity/replay.cpp)
     target_include_directories(numidium-server-test PRIVATE ${BULLET_INCLUDE_DIRS})
     add_test(NAME numidium-server-combat COMMAND numidium-server-test --combat)
     add_test(NAME numidium-server-physics COMMAND numidium-server-test --physics)

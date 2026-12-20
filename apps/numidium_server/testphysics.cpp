@@ -232,6 +232,8 @@ namespace
         std::deque<std::pair<ActorState, Physics::Point>> snapshots;
         unsigned sequence = 0;
         unsigned jumps = 0;
+        unsigned corrections = 0;
+        float largestCorrection = 0;
         const auto send = [&](LuaV2::Movement input) {
             const MovementIntent intent{ ++sequence, input };
             commands.push(intent);
@@ -254,7 +256,12 @@ namespace
                 if (snapshots.size() > latency)
                 {
                     const auto& [state, feet] = snapshots.front();
+                    const auto predicted = prediction.position();
                     prediction.reconcile(client.movement(), state, feet);
+                    const float correction = (prediction.position() - predicted).length();
+                    require(std::isfinite(correction), "Non-finite prediction correction");
+                    corrections += correction > 0;
+                    largestCorrection = std::max(largestCorrection, correction);
                     snapshots.pop_front();
                 }
             }
@@ -263,6 +270,10 @@ namespace
                 "Prediction diverged after replaying a delayed snapshot");
         }
         require(sequence == 2 * physicsHz && jumps == 1 && prediction.grounded(), "Frame rate changed the tick count or jump");
+        std::cout << "Prediction at " << fps << " FPS, " << latency << " snapshots delayed: " << corrections
+                  << " corrections in " << sequence << " ticks, largest " << largestCorrection << " units\n";
+        // Both sessions process identical, wire-quantized commands in independent scenes.
+        require(corrections == 0, "Reconciliation concealed a prediction divergence");
         if (forward > 0)
             require(prediction.position().y() > 100.f, "Horizontal momentum was lost during the jump");
         return prediction.position();
@@ -979,8 +990,11 @@ namespace
     }
 }
 
+void verifyPhysicsParity(bool trace);
+
 void verifyPhysics()
 {
+    verifyPhysicsParity(false);
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();
@@ -1392,6 +1406,30 @@ void verifyInterior(const Network::Content::Config& config)
     const auto heavy = move();
     require(heavy && heavy->mX == 0 && heavy->mY == 0, "Overloaded actor moved");
     world.graph()->setAttribute(node, "Encumbrance", 0.0, false);
+    // This disposable session uses the installed TES3 settings and the normal Luau movement service.
+    const auto cell = world.graph()->find(node->mState.mParent);
+    world.graph()->setAttribute(cell, "Storm", false, true);
+    world.graph()->setAttribute(cell, "WindAngle", std::numbers::pi, true);
+    world.graph()->setAttribute(cell, "WindOriginX", std::nullopt, true);
+    world.graph()->setAttribute(cell, "WindOriginY", std::nullopt, true);
+    world.graph()->setAttribute(node, "Speed", 40.0, false);
+    const auto distance = [&](const LuaV2::Movement& input) {
+        const auto delta = server.movement().simulate(input, movementSeconds, feet, {}, id);
+        require(delta.has_value(), "No movement result for an installed-content input");
+        return std::hypot(delta->mX, delta->mY);
+    };
+    const double walk = distance(forward);
+    const double run = distance({ .mForward = 1, .mRun = true });
+    const double sneak = distance({ .mForward = 1, .mSneak = true });
+    require(run > walk && walk > sneak && sneak > 0, "Invalid running, walking or sneaking speed");
+    world.graph()->setAttribute(cell, "Storm", true, true);
+    const double headwind = distance(forward);
+    world.graph()->setAttribute(cell, "Storm", false, true);
+    world.graph()->setAttribute(node, "Speed", 60.0, false);
+    const double faster = distance(forward);
+    std::cout << "Distance per tick, walk/run/sneak/headwind/Speed 60: " << walk << '/' << run << '/' << sneak
+              << '/' << headwind << '/' << faster << std::endl;
+    require(faster > walk, "Speed attribute did not affect movement");
     world.graph()->setAttribute(node, "Levitate", 40.0, false);
     const auto flying = move();
     require(flying && flying->mZ > 0, "Levitation ignored pitch");
@@ -1400,6 +1438,7 @@ void verifyInterior(const Network::Content::Config& config)
     const auto swimming = move();
     require(swimming && swimming->mZ > 0, "Swimming ignored pitch");
     std::cout << "Jump and landing against NIF geometry passed." << std::endl;
+    require(headwind > 0 && headwind < walk, "A headwind did not slow the player");
 }
 
 // Integration exercise for a Seyda Neen start with the original Morrowind content.

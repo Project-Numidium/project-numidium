@@ -73,6 +73,7 @@ namespace MWPhysics
 
     struct ActorFrameData
     {
+        ActorFrameData(btCollisionObject* hull, bool grounded, bool flying, float swimLevel);
         ActorFrameData(Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer);
         osg::Vec3f mPosition;
         osg::Vec3f mInertia;
@@ -112,6 +113,7 @@ namespace MWPhysics
     struct WorldFrameData
     {
         WorldFrameData();
+        explicit WorldFrameData(osg::Vec3f direction);
         bool mIsInStorm;
         osg::Vec3f mStormDirection;
     };
