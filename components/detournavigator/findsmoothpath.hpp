@@ -114,7 +114,10 @@ namespace DetourNavigator
             return Status::FindStraightPathFailed;
 
         for (int i = skipFirst ? 1 : 0; i < cornersCount; ++i)
-            *out++ = Misc::Convert::makeOsgVec3f(&cornerVertsBuffer[static_cast<std::size_t>(i) * 3]);
+        {
+            const auto* point = &cornerVertsBuffer[static_cast<std::size_t>(i) * 3];
+            *out++ = osg::Vec3f(point[0], point[1], point[2]);
+        }
 
         return Status::Success;
     }

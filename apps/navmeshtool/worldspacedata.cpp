@@ -1,5 +1,7 @@
 #include "worldspacedata.hpp"
 
+#include <components/physics/backend/bullet/navigation.hpp>
+
 #include <components/bullethelpers/aabb.hpp>
 #include <components/debug/debugging.hpp>
 #include <components/debug/debuglog.hpp>
@@ -248,8 +250,8 @@ namespace NavMeshTool
         {
             std::ostringstream stream;
             stream << "Failed to add object to recast mesh objectId=" << objectId.value() << " areaType=" << areaType
-                   << " fileName=" << shape.getInstance()->mFileName
-                   << " fileHash=" << Misc::StringUtils::toHex(shape.getInstance()->mFileHash);
+                   << " fileName=" << shape.getShape().mSource->mFileName
+                   << " fileHash=" << Misc::StringUtils::toHex(shape.getShape().mSource->mFileHash);
             return stream.str();
         }
 
@@ -448,25 +450,27 @@ namespace NavMeshTool
                         data.mAabb.merge(BulletHelpers::getAabb(*avoid, transform));
 
                     const ObjectId objectId(++objectsCounter);
-                    const CollisionShape shape(object.getShapeInstance(),
-                        *object.getCollisionObject().getCollisionShape(), object.getObjectTransform());
+                    const auto pose = Physics::Bullet::navigationPose(transform);
+                    const CollisionShape shape(Physics::Bullet::navigationShape(object.getShapeInstance(),
+                        *object.getCollisionObject().getCollisionShape()), object.getObjectTransform());
 
-                    if (!manager.addObject(objectId, shape, transform, DetourNavigator::AreaType_ground, guard.get()))
+                    if (!manager.addObject(objectId, shape, pose, DetourNavigator::AreaType_ground, guard.get()))
                         throw std::logic_error(
                             makeAddObjectErrorMessage(objectId, DetourNavigator::AreaType_ground, shape));
 
                     addedCellRefs.push_back(AddedCellRef{
                         .mCell = cell.getDescription(),
                         .mCellRef = cellRef,
-                        .mRange = makeTilesPositionsRange(shape.getShape(), transform, settings.mRecast),
+                        .mRange = makeTilesPositionsRange(shape.getShape(), pose, settings.mRecast),
                     });
 
                     if (const btCollisionShape* avoid = object.getShapeInstance()->mAvoidCollisionShape.get())
                     {
                         const ObjectId avoidObjectId(++objectsCounter);
-                        const CollisionShape avoidShape(object.getShapeInstance(), *avoid, object.getObjectTransform());
+                        const CollisionShape avoidShape(Physics::Bullet::navigationShape(object.getShapeInstance(), *avoid),
+                            object.getObjectTransform());
                         if (!manager.addObject(
-                                avoidObjectId, avoidShape, transform, DetourNavigator::AreaType_null, guard.get()))
+                                avoidObjectId, avoidShape, pose, DetourNavigator::AreaType_null, guard.get()))
                             throw std::logic_error(
                                 makeAddObjectErrorMessage(avoidObjectId, DetourNavigator::AreaType_null, avoidShape));
                     }

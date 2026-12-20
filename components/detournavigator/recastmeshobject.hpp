@@ -3,83 +3,45 @@
 
 #include "areatype.hpp"
 #include "objecttransform.hpp"
-#include <memory>
 
-#include <components/resource/bulletshape.hpp>
-
-#include <LinearMath/btTransform.h>
-
-#include <functional>
-#include <vector>
-
-class btCollisionShape;
-class btCompoundShape;
+#include <components/physics/navigation.hpp>
 
 namespace DetourNavigator
 {
     class CollisionShape
     {
     public:
-        CollisionShape(std::shared_ptr<const Resource::BulletShapeInstance> instance, const btCollisionShape& shape,
-            const ObjectTransform& transform)
-            : mInstance(std::move(instance))
-            , mShape(shape)
+        CollisionShape(Physics::NavigationShape shape, const ObjectTransform& transform)
+            : mShape(std::move(shape))
             , mObjectTransform(transform)
         {
         }
 
-        const std::shared_ptr<const Resource::BulletShapeInstance>& getInstance() const { return mInstance; }
-        const btCollisionShape& getShape() const { return mShape; }
+        const Physics::NavigationShape& getShape() const { return mShape; }
         const ObjectTransform& getObjectTransform() const { return mObjectTransform; }
 
     private:
-        std::shared_ptr<const Resource::BulletShapeInstance> mInstance;
-        std::reference_wrapper<const btCollisionShape> mShape;
+        Physics::NavigationShape mShape;
         ObjectTransform mObjectTransform;
-    };
-
-    class ChildRecastMeshObject
-    {
-    public:
-        ChildRecastMeshObject(const btCollisionShape& shape, const btTransform& transform, const AreaType areaType);
-
-        bool update(const btTransform& transform, const AreaType areaType);
-
-        const btCollisionShape& getShape() const { return mShape; }
-
-        const btTransform& getTransform() const { return mTransform; }
-
-        AreaType getAreaType() const { return mAreaType; }
-
-    private:
-        std::reference_wrapper<const btCollisionShape> mShape;
-        btTransform mTransform;
-        AreaType mAreaType;
-        btVector3 mLocalScaling;
-        std::vector<ChildRecastMeshObject> mChildren;
     };
 
     class RecastMeshObject
     {
     public:
-        RecastMeshObject(const CollisionShape& shape, const btTransform& transform, const AreaType areaType);
+        RecastMeshObject(const CollisionShape& shape, const osg::Matrixd& transform, AreaType areaType);
 
-        bool update(const btTransform& transform, const AreaType areaType) { return mImpl.update(transform, areaType); }
+        bool update(const osg::Matrixd& transform, AreaType areaType);
 
-        const std::shared_ptr<const Resource::BulletShapeInstance>& getInstance() const { return mInstance; }
-
-        const btCollisionShape& getShape() const { return mImpl.getShape(); }
-
-        const btTransform& getTransform() const { return mImpl.getTransform(); }
-
-        AreaType getAreaType() const { return mImpl.getAreaType(); }
-
-        const ObjectTransform& getObjectTransform() const { return mObjectTransform; }
+        const Physics::NavigationShape& getShape() const { return mShape.getShape(); }
+        const osg::Matrixd& getTransform() const { return mTransform; }
+        AreaType getAreaType() const { return mAreaType; }
+        const ObjectTransform& getObjectTransform() const { return mShape.getObjectTransform(); }
 
     private:
-        std::shared_ptr<const Resource::BulletShapeInstance> mInstance;
-        ObjectTransform mObjectTransform;
-        ChildRecastMeshObject mImpl;
+        CollisionShape mShape;
+        osg::Matrixd mTransform;
+        AreaType mAreaType;
+        Physics::NavigationShape::Parts mParts;
     };
 }
 

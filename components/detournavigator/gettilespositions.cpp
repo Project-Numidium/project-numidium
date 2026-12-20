@@ -4,9 +4,7 @@
 #include "tilebounds.hpp"
 #include "tileposition.hpp"
 
-#include <components/misc/convert.hpp>
 
-#include <BulletCollision/CollisionShapes/btCollisionShape.h>
 
 namespace DetourNavigator
 {
@@ -33,13 +31,13 @@ namespace DetourNavigator
     }
 
     TilesPositionsRange makeTilesPositionsRange(
-        const btCollisionShape& shape, const btTransform& transform, const RecastSettings& settings)
+        const Physics::NavigationShape& shape, const osg::Matrixd& transform, const RecastSettings& settings)
     {
         const TileBounds bounds = makeObjectTileBounds(shape, transform);
         return makeTilesPositionsRange(bounds.mMin, bounds.mMax, settings);
     }
 
-    TilesPositionsRange makeTilesPositionsRange(const btCollisionShape& shape, const btTransform& transform,
+    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
         const TileBounds& bounds, const RecastSettings& settings)
     {
         if (const auto intersection = getIntersection(bounds, makeObjectTileBounds(shape, transform)))

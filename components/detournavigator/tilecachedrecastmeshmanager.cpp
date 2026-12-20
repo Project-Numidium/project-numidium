@@ -8,7 +8,6 @@
 #include "stats.hpp"
 #include "updateguard.hpp"
 
-#include <components/bullethelpers/aabb.hpp>
 #include <components/misc/convert.hpp>
 
 #include <boost/geometry/geometry.hpp>
@@ -159,7 +158,7 @@ namespace DetourNavigator
         mCache.clear();
     }
 
-    bool TileCachedRecastMeshManager::addObject(ObjectId id, const CollisionShape& shape, const btTransform& transform,
+    bool TileCachedRecastMeshManager::addObject(ObjectId id, const CollisionShape& shape, const osg::Matrixd& transform,
         const AreaType areaType, const UpdateGuard* guard)
     {
         const TilesPositionsRange range = makeTilesPositionsRange(shape.getShape(), transform, mSettings);
@@ -175,7 +174,7 @@ namespace DetourNavigator
                           std::unique_ptr<ObjectData>(new ObjectData{
                               .mObject = RecastMeshObject(shape, transform, areaType),
                               .mRange = range,
-                              .mAabb = CommulativeAabb(revision, BulletHelpers::getAabb(shape.getShape(), transform)),
+                              .mAabb = CommulativeAabb(revision, shape.getShape().mBounds(transform)),
                               .mGeneration = mGeneration,
                               .mRevision = revision,
                               .mLastNavMeshReportedChange = {},
@@ -191,7 +190,7 @@ namespace DetourNavigator
     }
 
     bool TileCachedRecastMeshManager::updateObject(
-        ObjectId id, const btTransform& transform, const AreaType areaType, const UpdateGuard* guard)
+        ObjectId id, const osg::Matrixd& transform, const AreaType areaType, const UpdateGuard* guard)
     {
         TilesPositionsRange newRange;
         TilesPositionsRange oldRange;
@@ -205,8 +204,8 @@ namespace DetourNavigator
             const std::size_t lastChangeRevision = it->second->mLastNavMeshReportedChange.has_value()
                 ? it->second->mLastNavMeshReportedChange->mRevision
                 : mRevision;
-            const btCollisionShape& shape = it->second->mObject.getShape();
-            if (!it->second->mAabb.update(lastChangeRevision, BulletHelpers::getAabb(shape, transform)))
+            const Physics::NavigationShape& shape = it->second->mObject.getShape();
+            if (!it->second->mAabb.update(lastChangeRevision, shape.mBounds(transform)))
                 return false;
             newRange = makeTilesPositionsRange(shape, transform, mSettings);
             oldRange = it->second->mRange;
@@ -516,8 +515,7 @@ namespace DetourNavigator
     std::shared_ptr<RecastMesh> TileCachedRecastMeshManager::makeMesh(const TilePosition& tilePosition) const
     {
         RecastMeshBuilder builder(makeRealTileBoundsWithBorder(mSettings, tilePosition));
-        using Object = std::tuple<std::shared_ptr<const Resource::BulletShapeInstance>, ObjectTransform,
-            std::reference_wrapper<const btCollisionShape>, btTransform, AreaType>;
+        using Object = std::tuple<ObjectTransform, Physics::NavigationShape, osg::Matrixd, AreaType>;
         std::vector<Object> objects;
         Version version;
         bool hasInput = false;
@@ -539,7 +537,7 @@ namespace DetourNavigator
             for (auto it = mObjectIndex.qbegin(makeIndexQuery(tilePosition)); it != mObjectIndex.qend(); ++it)
             {
                 const auto& object = it->second->mObject;
-                objects.emplace_back(object.getInstance(), object.getObjectTransform(), object.getShape(),
+                objects.emplace_back(object.getObjectTransform(), object.getShape(),
                     object.getTransform(), object.getAreaType());
                 hasInput = true;
             }
@@ -557,8 +555,8 @@ namespace DetourNavigator
         }
         if (!hasInput)
             return nullptr;
-        for (const auto& [instance, objectTransform, shape, transform, areaType] : objects)
-            builder.addObject(shape, transform, areaType, instance->getSource(), objectTransform);
+        for (const auto& [objectTransform, shape, transform, areaType] : objects)
+            builder.addObject(shape, transform, areaType, objectTransform);
         return std::move(builder).create(version);
     }
 

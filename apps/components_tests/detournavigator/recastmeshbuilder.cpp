@@ -1,4 +1,6 @@
 #include "operators.hpp"
+#include <components/physics/backend/bullet/navigation.hpp>
+#include <components/nifbullet/bulletnifloader.hpp>
 #include <memory>
 
 #include <components/detournavigator/recastmesh.hpp>
@@ -53,7 +55,6 @@ namespace
     {
         TileBounds mBounds;
         const Version mVersion{ 0, 0 };
-        const std::shared_ptr<const Resource::BulletShape> mSource{ nullptr };
         const ObjectTransform mObjectTransform{ ESM::Position{ { 0, 0, 0 }, { 0, 0, 0 } }, 0.0f };
 
         DetourNavigatorRecastMeshBuilderTest()
@@ -64,6 +65,43 @@ namespace
                 std::numeric_limits<float>::max() * std::numeric_limits<float>::epsilon());
         }
     };
+
+    TEST_F(DetourNavigatorRecastMeshBuilderTest, indexed_source_matches_native_before_and_after_animation)
+    {
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        mesh->mVertices = { { -1, -1, 0 }, { 1, -1, 0 }, { 1, 1, 0 }, { -1, 1, 0 } };
+        mesh->mTriangles = { { 0, 1, 2 }, { 0, 2, 3 } };
+        auto source = std::make_shared<Resource::CollisionShape>();
+        source->mChildren.push_back({ mesh, osg::Matrixf::translate(1, 2, 3), { 2, 3, 1 }, 17 });
+        source->mAnimatedShapes.emplace(17, 0);
+        source->mAvoid.push_back({ mesh, osg::Matrixf::scale(-1, 1, 1), { 1, 2, 1 }, 18 });
+        const auto instance = Resource::makeInstance(NifBullet::buildShape(source));
+        instance->setLocalScaling({ 2, 2, 2 });
+        const auto shapes = Physics::Bullet::navigationInstance(instance);
+        const auto transform = osg::Matrixd::rotate(0.7, osg::Vec3d(0, 0, 1)) * osg::Matrixd::translate(7, -3, 5);
+        const auto compare = [&](const Physics::NavigationShape& view, AreaType area) {
+            auto native = view;
+            native.mSource.reset();
+            RecastMeshBuilder before(mBounds);
+            RecastMeshBuilder after(mBounds);
+            before.addObject(native, transform, area, mObjectTransform);
+            after.addObject(view, transform, area, mObjectTransform);
+            const auto expected = std::move(before).create(mVersion);
+            const auto actual = std::move(after).create(mVersion);
+            EXPECT_EQ(expected->getMesh().getVertices(), actual->getMesh().getVertices());
+            EXPECT_EQ(expected->getMesh().getIndices(), actual->getMesh().getIndices());
+            EXPECT_EQ(expected->getMesh().getAreaTypes(), actual->getMesh().getAreaTypes());
+            ASSERT_EQ(actual->getMeshSources().size(), 1u);
+            EXPECT_EQ(actual->getMeshSources().front().mShape.get(), source.get());
+        };
+        compare(shapes.mSolid, AreaType_ground);
+        compare(shapes.mAvoid, AreaType_null);
+        auto& compound = static_cast<btCompoundShape&>(*instance->mCollisionShape);
+        compound.updateChildTransform(0, btTransform(btQuaternion({ 1, 0, 0 }, 0.5), { 5, 0, 7 }));
+        compare(shapes.mSolid, AreaType_ground);
+        mBounds = { { 1000, 1000 }, { 1010, 1010 } };
+        compare(shapes.mSolid, AreaType_ground);
+    }
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, create_for_empty_should_return_empty)
     {
@@ -81,8 +119,8 @@ namespace
         btBvhTriangleMeshShape shape(&mesh, true);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -101,9 +139,8 @@ namespace
         mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3)), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -121,8 +158,8 @@ namespace
         const std::array<btScalar, 4> heightfieldData{ { 0, 0, 0, 0 } };
         btHeightfieldTerrainShape shape(2, 2, heightfieldData.data(), 1, 0, 0, 2, PHY_FLOAT, false);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -140,8 +177,8 @@ namespace
     {
         btBoxShape shape(btVector3(1, 1, 2));
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -188,8 +225,8 @@ namespace
         shape.addChildShape(btTransform::getIdentity(), &box);
         shape.addChildShape(btTransform::getIdentity(), &triangle2);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -236,9 +273,8 @@ namespace
         btCompoundShape shape;
         shape.addChildShape(btTransform::getIdentity(), &triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3)), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -260,9 +296,8 @@ namespace
         shape.addChildShape(
             btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3)), &triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3)), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -282,8 +317,8 @@ namespace
         mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -308,8 +343,8 @@ namespace
         mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -332,9 +367,8 @@ namespace
         mesh.addTriangle(btVector3(0, -3, -3), btVector3(0, -3, -2), btVector3(0, -2, -3));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btQuaternion(btVector3(1, 0, 0), static_cast<btScalar>(-osg::PI_4))), AreaType_ground, mSource,
-            mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(1, 0, 0), static_cast<btScalar>(-osg::PI_4)))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -358,9 +392,8 @@ namespace
         mesh.addTriangle(btVector3(-3, 0, -3), btVector3(-3, 0, -2), btVector3(-2, 0, -3));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btQuaternion(btVector3(0, 1, 0), static_cast<btScalar>(osg::PI_4))), AreaType_ground, mSource,
-            mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(0, 1, 0), static_cast<btScalar>(osg::PI_4)))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -384,9 +417,8 @@ namespace
         mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
         btBvhTriangleMeshShape shape(&mesh, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape),
-            btTransform(btQuaternion(btVector3(0, 0, 1), static_cast<btScalar>(osg::PI_4))), AreaType_ground, mSource,
-            mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(0, 0, 1), static_cast<btScalar>(osg::PI_4)))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
@@ -409,10 +441,10 @@ namespace
         mesh2.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
         btBvhTriangleMeshShape shape2(&mesh2, true);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape1), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
-        builder.addObject(static_cast<const btCollisionShape&>(shape2), btTransform::getIdentity(), AreaType_null,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape1),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape2),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_null, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
@@ -445,8 +477,8 @@ namespace
         btBvhTriangleMeshShape shape(&mesh, true);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(static_cast<const btCollisionShape&>(shape), btTransform::getIdentity(), AreaType_ground,
-            mSource, mObjectTransform);
+        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({

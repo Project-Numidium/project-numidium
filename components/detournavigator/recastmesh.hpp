@@ -6,7 +6,7 @@
 #include "version.hpp"
 #include <memory>
 
-#include <components/resource/bulletshape.hpp>
+#include <components/physics/navigation.hpp>
 
 #include <osg/Vec2i>
 #include <osg/Vec3f>
@@ -120,7 +120,7 @@ namespace DetourNavigator
 
     struct MeshSource
     {
-        std::shared_ptr<const Resource::BulletShape> mShape;
+        std::shared_ptr<const Resource::CollisionShape> mShape;
         ObjectTransform mObjectTransform;
         AreaType mAreaType;
     };

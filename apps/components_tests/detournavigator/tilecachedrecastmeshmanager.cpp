@@ -1,5 +1,6 @@
 
 #include <components/detournavigator/debug.hpp>
+#include <components/physics/backend/bullet/navigation.hpp>
 #include <components/detournavigator/settingsutils.hpp>
 #include <components/detournavigator/tilecachedrecastmeshmanager.hpp>
 #include <memory>
@@ -50,19 +51,19 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         EXPECT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_for_existing_object_should_return_false)
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_FALSE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
     }
 
     TEST_F(DetourNavigatorTileCachedRecastMeshManagerTest, add_object_should_add_tiles)
@@ -70,9 +71,9 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         for (int x = -1; x < 1; ++x)
             for (int y = -1; y < 1; ++y)
                 ASSERT_NE(manager.getMesh(mWorldspace, TilePosition(x, y)), nullptr);
@@ -82,13 +83,13 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
 
@@ -98,16 +99,16 @@ namespace
         const btBoxShape boxShape(btVector3(20, 20, 100));
         const btTransform transform(
             btMatrix3x3::getIdentity(), btVector3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(-1, -1),
             .mEnd = TilePosition(2, 2),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, Physics::Bullet::navigationPose(transform), AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
         EXPECT_TRUE(
-            manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr),
             ElementsAre(std::pair(TilePosition(-1, -1), ChangeType::add),
                 std::pair(TilePosition(-1, 0), ChangeType::add), std::pair(TilePosition(0, -1), ChangeType::update),
@@ -120,16 +121,16 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape1(btVector3(20, 20, 100));
         const btBoxShape boxShape2(btVector3(20, 20, 100));
-        const CollisionShape shape1(mInstance, boxShape1, mObjectTransform);
-        const CollisionShape shape2(mInstance, boxShape2, mObjectTransform);
+        const CollisionShape shape1(Physics::Bullet::navigationShape(mInstance, boxShape1), mObjectTransform);
+        const CollisionShape shape2(Physics::Bullet::navigationShape(mInstance, boxShape2), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
         manager.addWater(osg::Vec2i(0, 0), std::numeric_limits<int>::max(), 0.0f, nullptr);
-        manager.addObject(ObjectId(&boxShape1), shape1, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
-        manager.addObject(ObjectId(&boxShape2), shape2, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape1), shape1, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape2), shape2, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
         manager.removeObject(ObjectId(&boxShape1), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::update)));
@@ -142,15 +143,15 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape1(btVector3(20, 20, 100));
         const btBoxShape boxShape2(btVector3(20, 20, 100));
-        const CollisionShape shape1(mInstance, boxShape1, mObjectTransform);
-        const CollisionShape shape2(mInstance, boxShape2, mObjectTransform);
+        const CollisionShape shape1(Physics::Bullet::navigationShape(mInstance, boxShape1), mObjectTransform);
+        const CollisionShape shape2(Physics::Bullet::navigationShape(mInstance, boxShape2), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape1), shape1, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
-        manager.addObject(ObjectId(&boxShape2), shape2, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape1), shape1, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape2), shape2, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         manager.removeObject(ObjectId(&boxShape1), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
@@ -160,11 +161,11 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
         EXPECT_FALSE(
-            manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), IsEmpty());
     }
 
@@ -172,13 +173,13 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         const TilesPositionsRange range{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         manager.takeChangedTiles(nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::remove)));
@@ -190,8 +191,8 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -204,8 +205,8 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
     }
 
@@ -223,15 +224,15 @@ namespace
         const btBoxShape boxShape(btVector3(20, 20, 100));
         const btTransform transform(
             btMatrix3x3::getIdentity(), btVector3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
 
-        manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, Physics::Bullet::navigationPose(transform), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(1, -1)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -247,13 +248,13 @@ namespace
         const btBoxShape boxShape(btVector3(20, 20, 100));
         const btTransform transform(
             btMatrix3x3::getIdentity(), btVector3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
 
-        manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, Physics::Bullet::navigationPose(transform), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, 0)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(1, -1)), nullptr);
     }
@@ -264,8 +265,8 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_EQ(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
@@ -279,15 +280,15 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
 
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, 0)), nullptr);
 
-        manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, -1)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(-1, 0)), nullptr);
         EXPECT_NE(manager.getMesh(mWorldspace, TilePosition(0, -1)), nullptr);
@@ -300,8 +301,8 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         const auto initialRevision = manager.getRevision();
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), initialRevision + 1);
     }
 
@@ -310,11 +311,11 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         const auto beforeAddRevision = manager.getRevision();
         EXPECT_FALSE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         EXPECT_EQ(manager.getRevision(), beforeAddRevision);
     }
 
@@ -325,10 +326,10 @@ namespace
         const btBoxShape boxShape(btVector3(20, 20, 100));
         const btTransform transform(
             btMatrix3x3::getIdentity(), btVector3(getTileSize(mSettings) / mSettings.mRecastScaleFactor, 0, 0));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, transform, AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, Physics::Bullet::navigationPose(transform), AreaType::AreaType_ground, nullptr);
         const auto beforeUpdateRevision = manager.getRevision();
-        manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), beforeUpdateRevision + 1);
     }
 
@@ -338,10 +339,10 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         const auto beforeUpdateRevision = manager.getRevision();
-        manager.updateObject(ObjectId(&boxShape), btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.updateObject(ObjectId(&boxShape), osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         EXPECT_EQ(manager.getRevision(), beforeUpdateRevision);
     }
 
@@ -350,8 +351,8 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         const auto beforeRemoveRevision = manager.getRevision();
         manager.removeObject(ObjectId(&boxShape), nullptr);
         EXPECT_EQ(manager.getRevision(), beforeRemoveRevision + 1);
@@ -396,9 +397,9 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = std::numeric_limits<int>::max();
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
@@ -434,8 +435,8 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
@@ -468,9 +469,9 @@ namespace
         TileCachedRecastMeshManager manager(mSettings);
         manager.setWorldspace(mWorldspace, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
@@ -488,9 +489,9 @@ namespace
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = 8192;
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         manager.addWater(cellPosition, cellSize, 0.0f, nullptr);
         manager.removeObject(ObjectId(&boxShape), nullptr);
         for (int x = -1; x < 12; ++x)
@@ -508,15 +509,15 @@ namespace
         };
         manager.setRange(range, nullptr);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(nullptr, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(nullptr, boxShape), mObjectTransform);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
         const ESM::RefId otherWorldspace(ESM::FormId::fromUint32(0x1));
         manager.setWorldspace(otherWorldspace, nullptr);
         ASSERT_EQ(manager.getMesh(otherWorldspace, TilePosition(0, 0)), nullptr);
         ASSERT_TRUE(manager.addObject(
-            ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr));
+            ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr));
         EXPECT_THAT(manager.takeChangedTiles(nullptr), ElementsAre(std::pair(TilePosition(0, 0), ChangeType::add)));
     }
 
@@ -524,13 +525,13 @@ namespace
     {
         TileCachedRecastMeshManager manager(mSettings);
         const btBoxShape boxShape(btVector3(20, 20, 100));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         const TilesPositionsRange range1{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range1, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
         const TilesPositionsRange range2{
             .mBegin = TilePosition(-1, -1),
             .mEnd = TilePosition(0, 0),
@@ -549,13 +550,13 @@ namespace
         manager.setWorldspace(mWorldspace, nullptr);
 
         const btBoxShape boxShape(btVector3(100, 100, 20));
-        const CollisionShape shape(mInstance, boxShape, mObjectTransform);
+        const CollisionShape shape(Physics::Bullet::navigationShape(mInstance, boxShape), mObjectTransform);
         const TilesPositionsRange range1{
             .mBegin = TilePosition(0, 0),
             .mEnd = TilePosition(1, 1),
         };
         manager.setRange(range1, nullptr);
-        manager.addObject(ObjectId(&boxShape), shape, btTransform::getIdentity(), AreaType::AreaType_ground, nullptr);
+        manager.addObject(ObjectId(&boxShape), shape, osg::Matrixd::identity(), AreaType::AreaType_ground, nullptr);
 
         const TilePosition tilePosition(0, 0);
 

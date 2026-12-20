@@ -1,4 +1,5 @@
 #include "operators.hpp"
+#include <components/physics/backend/bullet/navigation.hpp>
 #include "settings.hpp"
 
 #include <components/bullethelpers/heightfield.hpp>
@@ -235,8 +236,8 @@ namespace
 
         {
             auto updateGuard = mNavigator->makeUpdateGuard();
-            mNavigator->addObject(ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform),
-                mTransform, updateGuard.get());
+            mNavigator->addObject(ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+                Physics::Bullet::navigationPose(mTransform), updateGuard.get());
             mNavigator->update(mPlayerPosition, updateGuard.get());
         }
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -267,7 +268,8 @@ namespace
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(mTransform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -285,7 +287,8 @@ namespace
         compound.shape().updateChildTransform(0, btTransform(btMatrix3x3::getIdentity(), btVector3(1000, 0, 0)));
 
         mNavigator->updateObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(mTransform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -320,10 +323,10 @@ namespace
         const btTransform transform{ btMatrix3x3::getIdentity(), btVector3(256, 256, -50) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&heightfield1.shape()), ObjectShapes(heightfield1.instance(), objectTransform),
-            transform, nullptr);
-        mNavigator->addObject(ObjectId(&heightfield2.shape()), ObjectShapes(heightfield2.instance(), objectTransform),
-            transform, nullptr);
+        mNavigator->addObject(ObjectId(&heightfield1.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield1.instance()), objectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
+        mNavigator->addObject(ObjectId(&heightfield2.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield2.instance()), objectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -391,7 +394,8 @@ namespace
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(instance->mCollisionShape.get()), ObjectShapes(instance, mObjectTransform), mTransform, nullptr);
+            ObjectId(instance->mCollisionShape.get()), ObjectShapes(Physics::Bullet::navigationInstance(instance), mObjectTransform),
+            Physics::Bullet::navigationPose(mTransform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -548,7 +552,8 @@ namespace
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&heightfield.shape()), ObjectShapes(heightfield.instance(), objectTransform), transform, nullptr);
+            ObjectId(&heightfield.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield.instance()), objectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -557,7 +562,8 @@ namespace
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
         mNavigator->addObject(
-            ObjectId(&heightfield.shape()), ObjectShapes(heightfield.instance(), objectTransform), transform, nullptr);
+            ObjectId(&heightfield.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield.instance()), objectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -655,7 +661,8 @@ namespace
             const btTransform transform(
                 btMatrix3x3::getIdentity(), btVector3(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->addObject(
-                ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
+                ObjectId(&boxes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(boxes[i].instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         }
 
         std::this_thread::sleep_for(std::chrono::microseconds(1));
@@ -666,7 +673,8 @@ namespace
             const btTransform transform(
                 btMatrix3x3::getIdentity(), btVector3(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
+                ObjectId(&boxes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(boxes[i].instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         }
 
         mNavigator->update(mPlayerPosition, nullptr);
@@ -697,7 +705,8 @@ namespace
             const btScalar diameter = static_cast<btScalar>(i) * 32;
             const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
             mNavigator->addObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -708,7 +717,8 @@ namespace
             const btScalar diameter = static_cast<btScalar>(i) * 32 + 1;
             const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -718,7 +728,8 @@ namespace
             const btScalar diameter = static_cast<btScalar>(i) * 32 + 2;
             const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -760,11 +771,11 @@ namespace
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(ObjectId(&oscillatingBox.shape()),
-            ObjectShapes(oscillatingBox.instance(), mObjectTransform),
-            btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition), nullptr);
+            ObjectShapes(Physics::Bullet::navigationInstance(oscillatingBox.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition)), nullptr);
         // add this box to make navmesh bound box independent from oscillatingBoxShape rotations
-        mNavigator->addObject(ObjectId(&borderBox.shape()), ObjectShapes(borderBox.instance(), mObjectTransform),
-            btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition + btVector3(0, 0, 200)), nullptr);
+        mNavigator->addObject(ObjectId(&borderBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(borderBox.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition + btVector3(0, 0, 200))), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -779,7 +790,8 @@ namespace
             const btTransform transform(
                 btQuaternion(btVector3(0, 0, 1), n * 2 * osg::PI / 10), oscillatingBoxShapePosition);
             mNavigator->updateObject(ObjectId(&oscillatingBox.shape()),
-                ObjectShapes(oscillatingBox.instance(), mObjectTransform), transform, nullptr);
+                ObjectShapes(Physics::Bullet::navigationInstance(oscillatingBox.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
             mNavigator->update(mPlayerPosition, nullptr);
             mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
         }
@@ -819,7 +831,8 @@ namespace
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(mTransform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -845,7 +858,8 @@ namespace
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(mTransform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -906,8 +920,8 @@ namespace
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
-            btTransform::getIdentity(), nullptr);
+        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(bigBox.instance()), objectTransform),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -959,8 +973,8 @@ namespace
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
-            btTransform::getIdentity(), nullptr);
+        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(bigBox.instance()), objectTransform),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -1232,7 +1246,8 @@ namespace
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), transform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -1249,7 +1264,8 @@ namespace
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), transform, nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
+            Physics::Bullet::navigationPose(transform), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -1491,8 +1507,8 @@ namespace
 
         void operator()(Navigator& navigator) const
         {
-            navigator.addObject(ObjectId(&mBox.shape()), ObjectShapes(mBox.instance(), mTransform),
-                btTransform::getIdentity(), nullptr);
+            navigator.addObject(ObjectId(&mBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(mBox.instance()), mTransform),
+            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
         }
     };
 

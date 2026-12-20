@@ -75,7 +75,11 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    cast character characterworld kinematic query scene scenequery trianglemesh types
+    cast character characterworld kinematic navigation query scene scenequery trianglemesh types
+    )
+
+add_component_dir (physics/backend/bullet
+    navigation
     )
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)

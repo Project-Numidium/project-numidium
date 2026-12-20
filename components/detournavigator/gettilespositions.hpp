@@ -6,8 +6,7 @@
 #include "tilespositionsrange.hpp"
 
 #include <osg/Vec3f>
-class btTransform;
-class btCollisionShape;
+
 
 namespace osg
 {
@@ -22,9 +21,9 @@ namespace DetourNavigator
         const osg::Vec2f& aabbMin, const osg::Vec2f& aabbMax, const RecastSettings& settings);
 
     TilesPositionsRange makeTilesPositionsRange(
-        const btCollisionShape& shape, const btTransform& transform, const RecastSettings& settings);
+        const Physics::NavigationShape& shape, const osg::Matrixd& transform, const RecastSettings& settings);
 
-    TilesPositionsRange makeTilesPositionsRange(const btCollisionShape& shape, const btTransform& transform,
+    TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
         const TileBounds& bounds, const RecastSettings& settings);
 
     TilesPositionsRange makeTilesPositionsRange(

@@ -1,5 +1,7 @@
 #include "scene.hpp"
 
+#include <components/physics/backend/bullet/navigation.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <limits>
@@ -195,14 +197,16 @@ namespace
 
                 navigator.addObject(DetourNavigator::ObjectId(object),
                     DetourNavigator::DoorShapes(
-                        object->getShapeInstance(), objectTransform, connectionStart, connectionEnd),
-                    transform, navigatorUpdateGuard);
+                        Physics::Bullet::navigationInstance(object->getShapeInstance()), objectTransform,
+                        connectionStart, connectionEnd),
+                    Physics::Bullet::navigationPose(transform), navigatorUpdateGuard);
             }
             else if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)
             {
                 navigator.addObject(DetourNavigator::ObjectId(object),
-                    DetourNavigator::ObjectShapes(object->getShapeInstance(), objectTransform), object->getTransform(),
-                    navigatorUpdateGuard);
+                    DetourNavigator::ObjectShapes(Physics::Bullet::navigationInstance(object->getShapeInstance()),
+                        objectTransform),
+                    Physics::Bullet::navigationPose(object->getTransform()), navigatorUpdateGuard);
             }
         }
         else if (physics.getActor(ptr))

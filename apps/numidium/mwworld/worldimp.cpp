@@ -1,5 +1,7 @@
 #include "worldimp.hpp"
 
+#include <components/physics/backend/bullet/navigation.hpp>
+
 #include <charconv>
 #include <vector>
 
@@ -1334,10 +1336,10 @@ namespace MWWorld
         if (object.getShapeInstance()->mVisualCollisionType != Resource::VisualCollisionType::None)
             return;
         const MWWorld::Ptr ptr = object.getPtr();
-        const DetourNavigator::ObjectShapes shapes(object.getShapeInstance(),
+        const DetourNavigator::ObjectShapes shapes(Physics::Bullet::navigationInstance(object.getShapeInstance()),
             DetourNavigator::ObjectTransform{ ptr.getRefData().getPosition(), ptr.getCellRef().getScale() });
         mNavigator->updateObject(
-            DetourNavigator::ObjectId(&object), shapes, object.getTransform(), navigatorUpdateGuard);
+            DetourNavigator::ObjectId(&object), shapes, Physics::Bullet::navigationPose(object.getTransform()), navigatorUpdateGuard);
     }
 
     const MWPhysics::RayCastingInterface* World::getRayCasting() const

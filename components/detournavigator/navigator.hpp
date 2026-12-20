@@ -16,7 +16,7 @@
 #include "waitconditiontype.hpp"
 
 #include <components/esm/refid.hpp>
-#include <components/resource/bulletshape.hpp>
+#include <components/physics/navigation.hpp>
 
 namespace ESM
 {
@@ -38,15 +38,15 @@ namespace DetourNavigator
 
     struct ObjectShapes
     {
-        std::shared_ptr<const Resource::BulletShapeInstance> mShapeInstance;
+        Physics::NavigationInstance mShapeInstance;
         ObjectTransform mTransform;
 
         ObjectShapes(
-            const std::shared_ptr<const Resource::BulletShapeInstance>& shapeInstance, const ObjectTransform& transform)
+            const Physics::NavigationInstance& shapeInstance, const ObjectTransform& transform)
             : mShapeInstance(shapeInstance)
             , mTransform(transform)
         {
-            assert(mShapeInstance != nullptr);
+            assert(mShapeInstance.mSolid.mIdentity);
         }
     };
 
@@ -55,7 +55,7 @@ namespace DetourNavigator
         osg::Vec3f mConnectionStart;
         osg::Vec3f mConnectionEnd;
 
-        DoorShapes(const std::shared_ptr<const Resource::BulletShapeInstance>& shapeInstance,
+        DoorShapes(const Physics::NavigationInstance& shapeInstance,
             const ObjectTransform& transform, const osg::Vec3f& connectionStart, const osg::Vec3f& connectionEnd)
             : ObjectShapes(shapeInstance, transform)
             , mConnectionStart(connectionStart)
@@ -103,7 +103,7 @@ namespace DetourNavigator
          * @param transform allows to setup objects geometry according to its world state
          */
         virtual void addObject(
-            const ObjectId id, const ObjectShapes& shapes, const btTransform& transform, const UpdateGuard* guard)
+            const ObjectId id, const ObjectShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
             = 0;
 
         /**
@@ -113,7 +113,7 @@ namespace DetourNavigator
          * @param transform allows to setup objects geometry according to its world state.
          */
         virtual void addObject(
-            const ObjectId id, const DoorShapes& shapes, const btTransform& transform, const UpdateGuard* guard)
+            const ObjectId id, const DoorShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
             = 0;
 
         /**
@@ -123,7 +123,7 @@ namespace DetourNavigator
          * @param transform allows to setup objects geometry according to its world state.
          */
         virtual void updateObject(
-            const ObjectId id, const ObjectShapes& shapes, const btTransform& transform, const UpdateGuard* guard)
+            const ObjectId id, const ObjectShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
             = 0;
 
         /**
@@ -133,7 +133,7 @@ namespace DetourNavigator
          * @param transform allows to setup objects geometry according to its world state.
          */
         virtual void updateObject(
-            const ObjectId id, const DoorShapes& shapes, const btTransform& transform, const UpdateGuard* guard)
+            const ObjectId id, const DoorShapes& shapes, const osg::Matrixd& transform, const UpdateGuard* guard)
             = 0;
 
         /**

@@ -4,23 +4,12 @@
 #include "recastmesh.hpp"
 #include "tilebounds.hpp"
 
-#include <components/resource/bulletshape.hpp>
-
-#include <osg/Vec3f>
-
-#include <LinearMath/btTransform.h>
+#include <components/physics/navigation.hpp>
 
 #include <array>
 #include <memory>
 #include <tuple>
 #include <vector>
-
-class btBoxShape;
-class btCollisionShape;
-class btCompoundShape;
-class btConcaveShape;
-class btHeightfieldTerrainShape;
-class btTriangleCallback;
 
 namespace DetourNavigator
 {
@@ -40,16 +29,8 @@ namespace DetourNavigator
     public:
         explicit RecastMeshBuilder(const TileBounds& bounds) noexcept;
 
-        void addObject(const btCollisionShape& shape, const btTransform& transform, const AreaType areaType,
-            std::shared_ptr<const Resource::BulletShape> source, const ObjectTransform& objectTransform);
-
-        void addObject(const btCompoundShape& shape, const btTransform& transform, const AreaType areaType);
-
-        void addObject(const btConcaveShape& shape, const btTransform& transform, const AreaType areaType);
-
-        void addObject(const btHeightfieldTerrainShape& shape, const btTransform& transform, const AreaType areaType);
-
-        void addObject(const btBoxShape& shape, const btTransform& transform, const AreaType areaType);
+        void addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
+            AreaType areaType, const ObjectTransform& objectTransform);
 
         void addWater(const osg::Vec2i& cellPosition, const Water& water);
 
@@ -67,13 +48,6 @@ namespace DetourNavigator
         std::vector<Heightfield> mHeightfields;
         std::vector<FlatHeightfield> mFlatHeightfields;
         std::vector<MeshSource> mSources;
-
-        inline void addObject(const btCollisionShape& shape, const btTransform& transform, const AreaType areaType);
-
-        void addObject(const btConcaveShape& shape, const btTransform& transform, btTriangleCallback&& callback);
-
-        void addObject(
-            const btHeightfieldTerrainShape& shape, const btTransform& transform, btTriangleCallback&& callback);
     };
 
     Mesh makeMesh(std::vector<RecastMeshTriangle>&& triangles, const osg::Vec3f& shift = osg::Vec3f());

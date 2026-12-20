@@ -1,13 +1,11 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEBOUNDS_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_TILEBOUNDS_H
 
-#include <components/misc/convert.hpp>
 
 #include <osg/Vec2f>
 #include <osg/Vec2i>
 
-#include <BulletCollision/CollisionShapes/btCollisionShape.h>
-#include <LinearMath/btTransform.h>
+#include <components/physics/navigation.hpp>
 
 #include <algorithm>
 #include <optional>
@@ -62,12 +60,11 @@ namespace DetourNavigator
                 * static_cast<float>(size) };
     }
 
-    inline TileBounds makeObjectTileBounds(const btCollisionShape& shape, const btTransform& transform)
+    inline TileBounds makeObjectTileBounds(const Physics::NavigationShape& shape, const osg::Matrixd& transform)
     {
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-        shape.getAabb(transform, aabbMin, aabbMax);
-        return TileBounds{ Misc::Convert::toOsgXY(aabbMin), Misc::Convert::toOsgXY(aabbMax) };
+        const auto bounds = shape.mBounds(transform);
+        return TileBounds{ { static_cast<float>(bounds.xMin()), static_cast<float>(bounds.yMin()) },
+            { static_cast<float>(bounds.xMax()), static_cast<float>(bounds.yMax()) } };
     }
 }
 

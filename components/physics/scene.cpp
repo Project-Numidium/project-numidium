@@ -6,6 +6,7 @@
 
 #include <components/resource/bulletshape.hpp>
 #include <components/nifbullet/bulletnifloader.hpp>
+#include "backend/bullet/navigation.hpp"
 
 #include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcher.h>
@@ -126,6 +127,7 @@ namespace Physics
             std::shared_ptr<Resource::BulletShapeInstance> mShape;
             btCollisionObject mObject;
             BodyHandle mHandle;
+            NavigationShape mNavigation;
             Layer mLayer = Layer::World;
             std::unique_ptr<btTransform> mNavigationPose;
             std::optional<std::shared_ptr<const Resource::BulletShape>> mInteractionMesh;
@@ -226,10 +228,10 @@ namespace Physics
                 const auto& object = instance.mObject;
                 if (!object.getBroadphaseHandle())
                     continue;
-                const auto& shape = *object.getCollisionShape();
-                const auto& transform = instance.mNavigationPose ? *instance.mNavigationPose : object.getWorldTransform();
-                if (getIntersection(bounds, DetourNavigator::makeObjectTileBounds(shape, transform)))
-                    builder.addObject(shape, transform, DetourNavigator::AreaType_ground, {}, {});
+                const auto pose = Bullet::navigationPose(
+                    instance.mNavigationPose ? *instance.mNavigationPose : object.getWorldTransform());
+                if (getIntersection(bounds, DetourNavigator::makeObjectTileBounds(instance.mNavigation, pose)))
+                    builder.addObject(instance.mNavigation, pose, DetourNavigator::AreaType_ground, {});
             }
             return std::move(builder).create({});
         }
@@ -267,6 +269,7 @@ namespace Physics
             instance.mShape->setLocalScaling({ body.mScale, body.mScale, body.mScale });
             instance.mObject.setUserIndex(static_cast<int>(body.mId));
             instance.mObject.setCollisionShape(instance.mShape->mCollisionShape.get());
+            instance.mNavigation = Bullet::navigationShape(instance.mShape, *instance.mObject.getCollisionShape());
             instance.mObject.setWorldTransform(toTransform(body.mTransform));
             mImpl->mWorld.addCollisionObject(&instance.mObject);
         }
