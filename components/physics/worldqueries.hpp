@@ -4,6 +4,7 @@
 #include <components/resource/collisionshape.hpp>
 
 #include <array>
+#include <functional>
 
 namespace Physics
 {
@@ -36,6 +37,9 @@ namespace Physics
             const BodyFilter& filter) const = 0;
         virtual bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const = 0;
         virtual Bounds bounds(BodyHandle handle) const = 0;
+        // Diagnostic callback under the provider read lock. Do not re-enter the scene.
+        using DrawTriangle = std::function<void(Point, Point, Point)>;
+        virtual void debugTriangles(const DrawTriangle& emit) const = 0;
         virtual std::vector<std::uint32_t> candidates(Point from, Point to) const = 0;
 
         // The legacy desktop terrain has distinct ray and sweep triangulations.

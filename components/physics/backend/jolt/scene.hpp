@@ -30,6 +30,7 @@ namespace Physics::Jolt
             BodyHandle handle, const BodyFilter& filter, std::optional<Point> at = {}) const;
         bool overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const;
         Bounds bounds(BodyHandle handle) const;
+        void debugTriangles(const WorldQueries::DrawTriangle& emit) const;
         std::vector<std::uint32_t> candidates(Point from, Point to) const;
         std::uint32_t placement(BodyHandle handle) const;
 

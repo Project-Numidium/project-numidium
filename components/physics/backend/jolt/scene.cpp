@@ -344,6 +344,37 @@ namespace Physics::Jolt
         return placements;
     }
 
+    void Scene::debugTriangles(const WorldQueries::DrawTriangle& emit) const
+    {
+        constexpr int batch = 128;
+        JPH::Float3 vertices[3 * batch];
+        JPH::TransformedShape::GetTrianglesContext context;
+        for (const auto& entry : mImpl->mBodies)
+        {
+            // Terrain has a distinct ray representation. Draw its physical surface once.
+            if (entry.mId.IsInvalid() || entry.mUsage == Usage::Rays)
+                continue;
+            JPH::BodyLockRead lock(mImpl->mSystem.GetBodyLockInterface(), entry.mId);
+            if (!lock.Succeeded() || !lock.GetBody().IsInBroadPhase())
+                continue;
+            const auto& body = lock.GetBody();
+            const auto bounds = body.GetWorldSpaceBounds();
+            JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
+            body.GetTransformedShape().CollectTransformedShapes(bounds, leaves);
+            for (const auto& leaf : leaves.mHits)
+            {
+                const auto origin = leaf.mShapePositionCOM;
+                leaf.GetTrianglesStart(context, bounds, origin);
+                const auto vertex = [&](int index) {
+                    return point(origin + JPH::Vec3(vertices[index]));
+                };
+                while (const int count = leaf.GetTrianglesNext(context, batch, vertices))
+                    for (int i = 0; i < count * 3; i += 3)
+                        emit(vertex(i), vertex(i + 1), vertex(i + 2));
+            }
+        }
+    }
+
     Bounds Scene::bounds(BodyHandle handle) const
     {
         JPH::BodyLockRead lock(mImpl->mSystem.GetBodyLockInterface(), mImpl->get(handle).mId);

@@ -5,6 +5,8 @@
 #include <components/debug/debuglog.hpp>
 #include <components/physics/worldqueries.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <mutex>
@@ -13,6 +15,9 @@ namespace Physics::Jolt
 {
     namespace
     {
+        std::atomic<std::uint64_t> sCasts{ 0 };
+        std::atomic<std::uint64_t> sCastTime{ 0 };
+
         class Provider final : public WorldQueries
         {
             Scene mScene;
@@ -114,6 +119,12 @@ namespace Physics::Jolt
                 return mScene.candidates(from, to);
             }
 
+            void debugTriangles(const DrawTriangle& emit) const override
+            {
+                std::lock_guard lock(mMutex);
+                mScene.debugTriangles(emit);
+            }
+
             Bounds bounds(BodyHandle handle) const override
             {
                 std::lock_guard lock(mMutex);
@@ -154,7 +165,12 @@ namespace Physics::Jolt
             std::optional<Hit> cast(const Query& query, const Box* box, Layer mask) const override
             {
                 std::lock_guard lock(mMutex);
+                const auto start = std::chrono::steady_clock::now();
                 auto hit = mScene.cast(query, { mask }, box);
+                const auto elapsed = std::chrono::steady_clock::now() - start;
+                sCastTime.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count(),
+                    std::memory_order_relaxed);
+                sCasts.fetch_add(1, std::memory_order_relaxed);
                 if (!mReportedCast || (hit && !mReportedHit) || (query.mCylinder && hit && !mReportedCylinder))
                 {
                     Log(Debug::Info) << "Jolt " << mOwner << " world queries bodies=" << mBodies
@@ -171,6 +187,14 @@ namespace Physics::Jolt
     std::unique_ptr<WorldQueries> createWorldQueries(const char* owner)
     {
         return std::make_unique<Provider>(owner);
+    }
+
+    std::string queryProfile()
+    {
+        const auto count = sCasts.load(std::memory_order_relaxed);
+        const auto nanos = sCastTime.load(std::memory_order_relaxed);
+        return "Jolt world casts (process total) " + std::to_string(count) + "\nMean cast time (ns) "
+            + std::to_string(count ? nanos / count : 0);
     }
 
     void enableWorldQueries()

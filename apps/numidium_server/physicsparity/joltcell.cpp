@@ -6,6 +6,7 @@
 #include <components/physics/backend/jolt/runtime.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
 #include <components/physics/scene.hpp>
+#include <components/resource/collisionshapeinstance.hpp>
 
 #include <cmath>
 #include <future>
@@ -14,6 +15,53 @@
 
 namespace
 {
+    void verifyCollisionInstances()
+    {
+        using namespace Physics;
+        auto mesh = std::make_shared<TriangleMesh>();
+        mesh->mVertices = { { 0, 0, 0 }, { 8, 0, 0 }, { 0, 4, 0 } };
+        mesh->mTriangles = { { 0, 1, 2 } };
+        auto source = std::make_shared<Resource::CollisionShape>();
+        source->mChildren.push_back({ mesh, osg::Matrixf::translate(1, 0, 0), { 1, 2, 1 }, 7 });
+        source->mChildren.push_back({ mesh, osg::Matrixf::translate(0, 0, 3), { 1, 1, 1 }, 8 });
+        source->mAvoid.push_back({ mesh, osg::Matrixf::translate(0, 0, -4) });
+        source->mAnimatedShapes.emplace(7, 0);
+        using Instance = Resource::CollisionShapeInstance;
+        const auto first = std::make_shared<Instance>(source);
+        const auto second = std::make_shared<Instance>(source);
+        first->setScale(2);
+        const auto nav = Instance::navigation(first);
+        const auto pose = osg::Matrixd::translate(10, 3, 5);
+        const auto initial = nav.mSolid.mBounds(pose);
+        if (initial.xMax() != 28 || initial.yMax() != 19 || initial.zMax() != 11
+            || nav.mAvoid.mBounds(pose).zMin() != -3 || nav.mAvoid.mIdentity == nav.mSolid.mIdentity
+            || nav.mSolid.mParts().at(1).mScale.y() != 4)
+            throw std::runtime_error("Incorrect scaled collision placement");
+        const auto change = osg::Matrixf::translate(4, 0, 0);
+        if (!first->animate(0, change, { 1, 1, 1 }) || first->animate(0, change, { 1, 1, 1 })
+            || nav.mSolid.mBounds(pose).xMax() != 34 || nav.mSolid.mParts().at(1).mTransform.getTrans().x() != 8
+            || second->bounds(pose).xMax() != 19 || source->mChildren[0].mTransform.getTrans().x() != 1)
+            throw std::runtime_error("Animated placement changed a shared source or stale navigation view");
+        auto world = Jolt::createWorldQueries("overlay");
+        const auto handle = world->add(42, *first->mGeometry, { { 10, 3, 5 } }, 2, Layer::World);
+        const auto draw = [&] {
+            osg::BoundingBoxd bounds;
+            world->debugTriangles([&](Point a, Point b, Point c) {
+                for (auto p : { a, b, c })
+                    bounds.expandBy(osg::Vec3d(p.mX, p.mY, p.mZ));
+            });
+            return bounds;
+        };
+        if (std::abs(draw().xMax() - 34) > 0.01)
+            throw std::runtime_error("Jolt debug geometry lost the compound child pose");
+        world->setEnabled(handle, false);
+        if (draw().valid())
+            throw std::runtime_error("Disabled collision still drawn");
+        world->remove(handle);
+        if (draw().valid())
+            throw std::runtime_error("Removed collision still drawn");
+    }
+
     void verifyWorkerQueries()
     {
         using namespace MWPhysics;
@@ -126,6 +174,7 @@ namespace
         if (!proxy.intersects({ 13.686, 0, 0 }, 1) || proxy.intersects({ 13.687, 0, 0 }, 1))
             throw std::runtime_error("Incorrect rotated actor occupancy");
 
+        verifyCollisionInstances();
         verifyWorkerQueries();
         ClientQueries<int> client(WorldQueries::create("client-fixture"));
         int player = 1, actor = 2, wall = 3, door = 4, camera = 5, visual = 6, projectile = 7;

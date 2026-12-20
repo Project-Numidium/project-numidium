@@ -4,6 +4,7 @@
 #include "cachestats.hpp"
 
 #include <components/misc/osguservalues.hpp>
+#include <components/misc/pathhelpers.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/sceneutil/visitor.hpp>
 
@@ -90,9 +91,11 @@ namespace Resource
         return result;
     }
 
-    CollisionShapeManager::CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay)
+    CollisionShapeManager::CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay,
+        SceneLoader sceneLoader)
         : ResourceManager(vfs, expiryDelay)
         , mFiles(files)
+        , mSceneLoader(std::move(sceneLoader))
     {
     }
 
@@ -100,7 +103,12 @@ namespace Resource
     {
         if (auto cached = mCache->getRefFromObjectCache(name))
             return cached;
-        auto source = Nif::CollisionLoader().load(*mFiles.get(name));
+        const auto ext = Misc::getFileExtension(name.value());
+        if (mSceneLoader && ext == "spt")
+            return {};
+        auto source = mSceneLoader && ext != "nif" ? mSceneLoader(name) : Nif::CollisionLoader().load(*mFiles.get(name));
+        if (!source)
+            return {};
         mCache->addEntryToObjectCache(name.value(), source);
         return source;
     }
