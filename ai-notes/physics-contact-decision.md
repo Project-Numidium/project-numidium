@@ -26,3 +26,13 @@ Keep all three groups blocking. The unresolved observations follow, including th
 | Radius-8 target | Census Office origin 481437, targets 481431/481434. In Seyda Neen use 113846 and 113980 as probe origins. | One of 80 indoor probes changes target at nearly equal distance. Two of 233 exterior probes hit at zero instead of about 121.50 and 42.66 units along the cast. The affected IDs change from 113846 to 113825 and 113973 to 113828. |
 
 These counts describe selected tests. Live gameplay incidence is unknown. Across the original fixtures 22/24 movement cases pass, all 12 interaction targets match, all 313 placement rays match, and no installed radius-8 hit/miss changes. The extra Guild route is outside that sample. Target changes in physical sweeps do not establish that players activate a different object. At that checkpoint the experimental runtime kept visual activation on Bullet.
+
+## Phase 7d follow-up
+
+No new contact rule was applied. On a placement disagreement the probe now also reports both orders, then the same cast at the adjacent float coordinates in Y and Z. Each pair is Bullet/Jolt. These extra diagnostics do not determine pass or fail.
+
+- At the first stair tangent mismatch, the central cast hit body 2 only on Bullet. Both neighboring Y positions missed in both engines. Lowering the start by one representable Z also made both miss. Four of twelve exact vertical tangents still disagree. The full movement run diverges at tick 24 and reaches 16.10852 units of error. A blanket rule that a flush riser blocks ascent would also change the matching tangents.
+- At seam Y 53.3333435 the original order selects 1/2, reversed order selects 1/1, and at the next larger Y the respective pairs become 2/2 and 2/1. Order alone cannot reproduce the observed support identity. The movement run still has zero position error but changes support at ticks 32, 33 and 39.
+- At Census origin 481437, both orders select 481431/481434. One larger Y float gives 481431/481431. In contrast, both exterior disagreements persist across both orders and all five positions. The pairs remain 113846/113825 and 113973/113828. Both Jolt hits are embedded near-parallel side contacts at fraction zero. Rejecting every such sphere contact regressed other targets in the earlier experiment. The approved walkable departure rule only covers character support.
+
+If exact upstream parity remains required, all three groups remain blocking. A decision to accept different outcomes would have to address stair ascent, which supporting object is observable at a seam, and whether an embedded sphere can ignore an initial side contact. A general epsilon, a fixed placement ID preference or a change to the character solver is not supported by these measurements.

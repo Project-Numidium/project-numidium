@@ -7,6 +7,8 @@
 #include <components/physics/characterworld.hpp>
 #include <components/physics/scene.hpp>
 
+#include <algorithm>
+#include <limits>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -104,6 +106,34 @@ namespace
         return true;
     }
 
+    // Distinguish ordering effects from changes at adjacent representable coordinates.
+    // Diagnostic only. The unmodified casting and movement checks below decide parity.
+    void sensitivity(Geometry geometry, const Query& query)
+    {
+        for (int order = 0; order < (geometry.size() > 1 ? 2 : 1); ++order)
+        {
+            if (order)
+                std::reverse(geometry.begin(), geometry.end());
+            Worlds worlds(geometry);
+            const auto id = [](const auto& hit) { return hit ? std::to_string(hit->mBodyId.value()) : "miss"; };
+            std::cout << "Sensitivity " << (order ? "reversed" : "original") << " (center, -Y, +Y, -Z, +Z)";
+            for (int step : { 0, -1, 1, -2, 2 })
+            {
+                auto q = query;
+                if (step)
+                {
+                    auto& value = std::abs(step) == 1 ? q.mFrom.mY : q.mFrom.mZ;
+                    auto& end = std::abs(step) == 1 ? q.mTo.mY : q.mTo.mZ;
+                    const float next = std::nextafter(value, std::copysign(std::numeric_limits<float>::infinity(), float(step)));
+                    end += next - value;
+                    value = next;
+                }
+                std::cout << ' ' << id(worlds.mBullet.cast(q)) << '/' << id(worlds.mJolt.cast(q));
+            }
+            std::cout << '\n';
+        }
+    }
+
     bool paired(const Geometry& geometry, const Query& query)
     {
         Worlds worlds(geometry);
@@ -118,6 +148,8 @@ namespace
             trace(worlds.mBullet, isolated);
             trace(worlds.mJolt, isolated);
         }
+        if (a && b && a->mBodyId != b->mBodyId)
+            sensitivity(geometry, query);
         return a && b && a->mBodyId == b->mBodyId
             && std::abs(a->mFraction - b->mFraction) * std::hypot(query.mFrom.mX - query.mTo.mX,
                 query.mFrom.mY - query.mTo.mY, query.mFrom.mZ - query.mTo.mZ) <= 0.1f;
@@ -306,6 +338,8 @@ int compareJoltProbes(const char* config)
                 const Query q{ { 0, 40, float(z) }, { 0, 40, z + delta }, 16, 120, false, true };
                 const auto a = trace(riser.mBullet, q);
                 const auto b = trace(riser.mJolt, q);
+                if (a.has_value() != b.has_value())
+                    sensitivity({ box(2, { 0, 80, 8 }, { 80, 24, 8 }) }, q);
                 record("tangent", a.has_value() == b.has_value()
                     && (!a || (a->mBodyId == b->mBodyId && std::abs((a->mFraction - b->mFraction) * delta) <= 0.1f)));
             }

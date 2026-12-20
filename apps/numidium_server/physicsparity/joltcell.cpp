@@ -12,6 +12,23 @@ void verifyJoltRuntime()
 {
     using namespace Physics;
     Jolt::enableWorldQueries();
+    const Occupant actor{ { 20, 0, 0 }, { 4, 20 } };
+    const Query rayToActor{ { 0, 0, 10 }, { 40, 0, 10 } };
+    for (float radius : { 0.f, 2.f })
+    {
+        auto probe = rayToActor;
+        probe.mRadius = radius;
+        for (float height : { 0.f, radius * 4 })
+        {
+            probe.mHeight = height;
+            const auto hit = castActor(probe, actor);
+            if (!hit || std::abs(hit->mFraction * 40 - (16 - radius)) > 0.1f || hit->mNormal.mX > -0.99f)
+                throw std::runtime_error("Incorrect actor sweep");
+        }
+    }
+    if (castActor({ { 20, 0, 10 }, { 20, 0, 10 } }, actor).value().mFraction != 0
+        || castActor({ { 0, 0, 24 }, { 40, 0, 24 }, 2 }, actor))
+        throw std::runtime_error("Incorrect initial actor overlap or cap clearance");
     auto shape = std::make_shared<Resource::CollisionShape>();
     shape->mRoot = Box{ { 32, 32, 2 } };
     Scene world({ { 1, shape, { { 0, 0, 20 } } }, { 2, shape, {}, 1, Layer::Terrain },

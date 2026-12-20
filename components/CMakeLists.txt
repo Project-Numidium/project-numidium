@@ -75,12 +75,21 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    cast character characterworld kinematic navigation query scene scenequery trianglemesh types
+    character characterworld kinematic navigation query scenequery trianglemesh types worldqueries
     )
 
-add_component_dir (physics/backend/bullet
-    navigation
-    )
+if (NUMIDIUM_JOLT_ONLY_SERVER)
+    add_component_dir (physics providerscene)
+else()
+    add_component_dir (physics cast scene)
+    add_component_dir (resource bulletshapemanager bulletshape foreachbulletobject)
+endif()
+
+if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+    add_component_dir (physics/backend/bullet
+        navigation
+        )
+endif()
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
@@ -219,21 +228,23 @@ add_component_dir (bsa
     bsafile compressedbsafile ba2gnrlfile ba2dx10file ba2file memorystream
     )
 
-add_component_dir (bullethelpers
-    collisionobject
-    heightfield
-    operators
-    processtrianglecallback
-    transformboundingbox
-    )
+if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+    add_component_dir (bullethelpers
+        collisionobject
+        heightfield
+        operators
+        processtrianglecallback
+        transformboundingbox
+        )
+endif()
 
 add_component_dir (vfs
     manager archive bsaarchive filesystemarchive pathutil registerarchives
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager bulletshapemanager bulletshape collisionshape collisionshapemanager niffilemanager objectcache resourcesystem
-    resourcemanager stats animation foreachbulletobject errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager niffilemanager objectcache resourcesystem
+    resourcemanager stats animation errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
     )
 
 add_component_dir (shader
@@ -261,9 +272,11 @@ add_component_dir (sptosg
     sptloader
     )
 
-add_component_dir (nifbullet
-    bulletnifloader
-    )
+if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+    add_component_dir (nifbullet
+        bulletnifloader
+        )
+endif()
 
 add_component_dir (toutf8
     tablesgen
@@ -765,7 +778,9 @@ else()
     target_link_libraries(components yaml-cpp)
 endif()
 
-target_link_libraries(components ${BULLET_LIBRARIES})
+if (NOT NUMIDIUM_JOLT_ONLY_SERVER)
+    target_link_libraries(components ${BULLET_LIBRARIES})
+endif()
 
 if (USE_QT)
     add_library(components_qt STATIC ${COMPONENT_QT_FILES})

@@ -6,9 +6,11 @@
 
 #include <components/misc/float16.hpp>
 
+#ifndef NUMIDIUM_JOLT_ONLY_SERVER
 #include <LinearMath/btQuaternion.h>
 #include <LinearMath/btTransform.h>
 #include <LinearMath/btVector3.h>
+#endif
 #include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/Vec2f>
@@ -45,6 +47,7 @@ namespace Misc::Convert
             glm::unpackHalf1x16(values[0]), glm::unpackHalf1x16(values[1]), glm::unpackHalf1x16(values[2]));
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY_SERVER
     inline btVector3 toBullet(const osg::Vec3f& vec)
     {
         return btVector3(vec.x(), vec.y(), vec.z());
@@ -69,6 +72,7 @@ namespace Misc::Convert
     {
         return osg::Quat(quat.x(), quat.y(), quat.z(), quat.w());
     }
+#endif
 
     inline osg::Quat makeOsgQuat(const float (&rotation)[3])
     {
@@ -81,6 +85,7 @@ namespace Misc::Convert
         return makeOsgQuat(position.rot);
     }
 
+#ifndef NUMIDIUM_JOLT_ONLY_SERVER
     inline btQuaternion makeBulletQuaternion(const float (&rotation)[3])
     {
         return btQuaternion(btVector3(0, 0, -1), rotation[2]) * btQuaternion(btVector3(0, -1, 0), rotation[1])
@@ -101,6 +106,7 @@ namespace Misc::Convert
     {
         return osg::Vec2f(static_cast<float>(value.x()), static_cast<float>(value.y()));
     }
+#endif
 
     // OSG <-> glm converters.
     //

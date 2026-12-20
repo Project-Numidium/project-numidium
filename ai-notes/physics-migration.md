@@ -308,3 +308,9 @@ Then use the Phase 7b default checks, including restoring both switches to OFF. 
 These are development binaries. The shared scene still constructs the legacy world for existing consumers, including navigation. Static local bounds, actor casts, legacy graphical actor collision, camera/projectile paths, filtered client queries, native shape resources and tooling still have Bullet dependencies. No fallback is used to answer a failed Jolt movement query. The server's visual refinement uses Jolt and graphical visual picking still uses the renderer. The Linux object compile from Phase 7b passed again for the three Jolt files. Omit the obsolete partition header check. No standalone application build, link or run with Bullet absent has passed.
 
 Resume with the unresolved stair and seam probes and radius-8 initial contacts. No change to the remaining gameplay policy, no Jolt default, no Bullet removal and no Oblivion expansion while these gates are open.
+
+## Phase 7d — dedicated server isolation
+
+See [the server dependency audit, commands and test results](physics-server-isolation.md) and [the contact sensitivity results](physics-contact-decision.md). Both Jolt server executables now link zero Bullet objects. The isolated server configuration also excludes the SDK at configure and compile time. Private New Game and resume, both loopback sessions, the frozen control and the focused Linux executable passed. Desktop physics still links Bullet, and strict parity remains blocked. Keep the default unchanged.
+
+Resume with local placement identities and actor coverage for filtered graphical queries. Keep client terrain separate from server terrain and preserve both comparison suites. Do not substitute unfiltered casts or introduce a fallback.

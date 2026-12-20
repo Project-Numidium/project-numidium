@@ -74,6 +74,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--build", type=Path, default=baseline.BUILD)
+    parser.add_argument("--server", type=Path, help="Dedicated server executable from a separate build")
     parser.add_argument("--only", choices=("private", "loopback"))
     parser.add_argument("--bullet", action="store_true", help="Run the same scenarios on the normal binaries")
     args = parser.parse_args()
@@ -82,6 +83,10 @@ if __name__ == "__main__":
     suffix = ".exe" if os.name == "nt" else ""
     binary = (args.build / (("numidium" if args.bullet else "numidium-jolt-client") + suffix)).resolve()
     server = (args.build / (("numidium-server" if args.bullet else "numidium-jolt-server") + suffix)).resolve()
+    if args.server:
+        if args.bullet:
+            parser.error("--server requires the Jolt client and verification checks")
+        server = args.server.resolve(strict=True)
     args.data = args.data.resolve()
     os.chdir(directory)
     if args.only != "loopback":

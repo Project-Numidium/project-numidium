@@ -1,10 +1,18 @@
 numidium_add_executable(numidium-server main.cpp)
 target_link_libraries(numidium-server PRIVATE numidium-network)
+if (NUMIDIUM_JOLT_ONLY_SERVER)
+    target_compile_definitions(numidium-server PRIVATE NUMIDIUM_JOLT_RUNTIME)
+    target_link_libraries(numidium-server PRIVATE numidium-jolt)
+    numidium_add_executable(numidium-physics-headless EXCLUDE_FROM_ALL
+        physicsparity/replay.cpp physicsparity/joltcell.cpp testphysics.cpp)
+    target_compile_definitions(numidium-physics-headless PRIVATE NUMIDIUM_JOLT_REPLAY)
+    target_link_libraries(numidium-physics-headless PRIVATE components numidium-network numidium-jolt)
+endif()
 
 if (NUMIDIUM_BUILD_JOLT_RUNTIME)
     numidium_add_executable(numidium-jolt-server main.cpp)
     target_compile_definitions(numidium-jolt-server PRIVATE NUMIDIUM_JOLT_RUNTIME)
-    target_link_libraries(numidium-jolt-server PRIVATE numidium-network numidium-jolt)
+    target_link_libraries(numidium-jolt-server PRIVATE numidium-network numidium-jolt-runtime)
 endif()
 
 if (NUMIDIUM_BUILD_JOLT_TESTS)

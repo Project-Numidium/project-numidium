@@ -126,6 +126,17 @@ option(QT_STATIC "Link static build of Qt into the binaries" FALSE)
 
 option(NUMIDIUM_BUILD_JOLT_RUNTIME "Build opt-in desktop and server executables with Jolt world queries" OFF)
 option(NUMIDIUM_BUILD_JOLT_TESTS "Build isolated Jolt physics comparisons alongside Bullet" OFF)
+option(NUMIDIUM_JOLT_ONLY_SERVER "Build the dedicated server against Jolt without the Bullet SDK" OFF)
+if (NUMIDIUM_JOLT_ONLY_SERVER)
+    if (NOT BUILD_NUMIDIUM_SERVER OR BUILD_NUMIDIUM OR BUILD_NUMIDIUM_TESTS OR BUILD_COMPONENTS_TESTS
+        OR BUILD_NAVMESHTOOL OR BUILD_BULLETOBJECTTOOL OR BUILD_TESTING OR NUMIDIUM_BUILD_JOLT_TESTS
+        OR NUMIDIUM_BUILD_JOLT_RUNTIME)
+        message(FATAL_ERROR "Use a separate dedicated server build without client, comparison tests or physics tools")
+    endif()
+    add_compile_definitions(NUMIDIUM_JOLT_ONLY_SERVER)
+    set(BULLET_INCLUDE_DIRS "")
+    set(BULLET_LIBRARIES "")
+endif()
 option(NUMIDIUM_USE_SYSTEM_BULLET "Use system provided bullet physics library" ON)
 if(NUMIDIUM_USE_SYSTEM_BULLET)
     set(_bullet_static_default OFF)
@@ -406,7 +417,7 @@ if (WIN32)
     )
 endif()
 
-if(NUMIDIUM_USE_SYSTEM_BULLET)
+if(NUMIDIUM_USE_SYSTEM_BULLET AND NOT NUMIDIUM_JOLT_ONLY_SERVER)
     set(REQUIRED_BULLET_VERSION 287) # 287 for btIDebugDraw::clearLines (286 already needed for btCapsuleShape fixes)
 
     # First, try BulletConfig-float64.cmake which comes with Debian derivatives.
@@ -704,10 +715,19 @@ endif()
 
 # Components
 add_subdirectory (components)
-if(NUMIDIUM_BUILD_JOLT_TESTS OR NUMIDIUM_BUILD_JOLT_RUNTIME)
+if(NUMIDIUM_BUILD_JOLT_TESTS OR NUMIDIUM_BUILD_JOLT_RUNTIME OR NUMIDIUM_JOLT_ONLY_SERVER)
     set(jolt_backend "${CMAKE_SOURCE_DIR}/components/physics/backend/jolt")
     add_library(numidium-jolt STATIC ${jolt_backend}/scene.cpp ${jolt_backend}/shape.cpp ${jolt_backend}/runtime.cpp)
     target_link_libraries(numidium-jolt PRIVATE components Jolt)
+    if (NUMIDIUM_JOLT_ONLY_SERVER)
+        target_link_libraries(components numidium-jolt)
+    elseif (NUMIDIUM_BUILD_JOLT_RUNTIME)
+        # Supply the complete scene object at the executable boundary. The control scene stays
+        # in the static components archive for the comparison binaries and is never extracted
+        # by a Jolt runtime. Keep Jolt-only entry points separate from the differential runner.
+        add_library(numidium-jolt-runtime OBJECT components/physics/providerscene.cpp)
+        target_link_libraries(numidium-jolt-runtime PRIVATE components PUBLIC numidium-jolt)
+    endif()
 endif()
 if(NUMIDIUM_STAGE_WINDOWS_RUNTIME)
     include(cmake/NumidiumWindowsRuntime.cmake)

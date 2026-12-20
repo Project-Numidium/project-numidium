@@ -1,5 +1,8 @@
 #include "scene.hpp"
 #include "shape.hpp"
+#include "runtime.hpp"
+
+#include <Jolt/Physics/Collision/TransformedShape.h>
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -175,9 +178,67 @@ namespace Physics::Jolt
         };
     };
 
+    namespace
+    {
+        void ensureRuntime()
+        {
+            static Runtime runtime;
+        }
+    }
+
+    Bounds shapeBounds(const Resource::CollisionShape& source)
+    {
+        ensureRuntime();
+        const auto shape = buildShape(source);
+        // GetLocalBounds is relative to the center of mass, not the authored origin.
+        const auto bounds = shape->GetLocalBounds();
+        const auto center = shape->GetCenterOfMass();
+        return { point(center + bounds.mMin), point(center + bounds.mMax) };
+    }
+
+    std::optional<Hit> traceActor(const Query& query, const Occupant& actor)
+    {
+        ensureRuntime();
+        const auto [radius, height] = actor.mBounds;
+        Resource::CollisionShape source;
+        source.mRoot = Cylinder{ radius, height };
+        const auto cylinder = buildShape(source);
+        const auto center = position(actor.mFeet) + JPH::Vec3(0, 0, height / 2);
+        const JPH::TransformedShape target(center, JPH::Quat::sIdentity(), cylinder, JPH::BodyID());
+        const auto start = position(query.mFrom);
+        const JPH::Vec3 delta(position(query.mTo) - start);
+        if (query.mRadius == 0)
+        {
+            const JPH::RRayCast ray(start, delta);
+            JPH::RayCastResult result;
+            if (!target.CastRay(ray, result))
+                return {};
+            const auto p = ray.GetPointOnRay(result.mFraction);
+            return Hit{ point(p), point(target.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p)), result.mFraction };
+        }
+
+        // Actor targeting uses a swept sphere or capsule, even for movement cylinder requests.
+        Query probe = query;
+        probe.mCylinder = false;
+        const auto hull = queryHull(probe);
+        auto transform = JPH::RMat44::sTranslation(start);
+        transform.SetAxisY(JPH::Vec3::sAxisZ());
+        transform.SetAxisZ(-JPH::Vec3::sAxisY());
+        const auto sweep = JPH::RShapeCast::sFromWorldTransform(hull, JPH::Vec3::sOne(), transform, delta);
+        JPH::ShapeCastSettings settings;
+        settings.mUseShrunkenShapeAndConvexRadius = true;
+        JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+        target.CastShape(sweep, settings, start, collector);
+        if (!collector.HadHit())
+            return {};
+        const auto& result = collector.mHit;
+        return Hit{ point(start + result.mContactPointOn2), point(-result.mPenetrationAxis.Normalized()),
+            result.mFraction };
+    }
+
     Scene::Scene()
     {
-        static Runtime runtime;
+        ensureRuntime();
         mImpl = std::make_unique<Impl>();
     }
 

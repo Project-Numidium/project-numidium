@@ -434,7 +434,27 @@ static void runScenarios(bool trace, bool diagnoseMargin)
         replay(scenario, trace, diagnoseMargin);
 }
 
-#ifdef NUMIDIUM_JOLT_REPLAY
+#ifdef NUMIDIUM_JOLT_ONLY_SERVER
+void verifyJoltQueries();
+void verifyJoltRuntime();
+void verifyPhysics();
+
+int main()
+{
+    try
+    {
+        verifyJoltQueries();
+        verifyJoltRuntime();
+        verifyPhysics();
+        return 0;
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}
+#elif defined(NUMIDIUM_JOLT_REPLAY)
 int compareJoltCell(const char* config);
 int compareJoltProbes(const char* config);
 void verifyJoltPrediction();
