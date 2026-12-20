@@ -179,6 +179,47 @@ namespace
                 const auto a = trace(worlds.mBullet, approach);
                 const auto b = trace(worlds.mJolt, approach);
                 pass = pass && a && b && std::abs(a->mFraction - b->mFraction) * 30 <= 0.1f;
+                const auto check = [&](const char* name, const Geometry& geometry, Query query,
+                                       std::optional<std::uint32_t> expected) {
+                    Worlds pair(geometry);
+                    const auto left = trace(pair.mBullet, query);
+                    const auto right = trace(pair.mJolt, query);
+                    const auto length = std::hypot(query.mTo.mX - query.mFrom.mX,
+                        query.mTo.mY - query.mFrom.mY, query.mTo.mZ - query.mFrom.mZ);
+                    const bool ok = expected ? left && right && left->mBodyId == expected && right->mBodyId == expected
+                            && std::abs(left->mFraction - right->mFraction) * length <= 0.1f
+                                             : !left && !right;
+                    std::cout << (ok ? "OK " : "FAIL ") << name << '\n';
+                    pass &= ok;
+                };
+                const auto wall = box(2, { start.mX, -370, start.mZ }, { 60, 4, 100 });
+                // Both controls see the far edge of this rug at a positive fraction on a
+                // horizontal sweep. Keep that obstruction and clear it on the rising path.
+                const Point across{ start.mX, -420, start.mZ + 4 };
+                const Query backwards{ start, { start.mX, -420, start.mZ }, 16, 120, false, true };
+                check("rug-far-edge", { body }, backwards, body.mId);
+                pass &= worlds.mJolt.cast(backwards).value().mFraction > 0;
+                check("rug-backward", { body }, { start, across, 16, 120, false, true }, {});
+                check("rug-next-wall", { body, wall }, { start, across, 16, 120, false, true }, 2);
+                check("rug-next-wall-reversed", { wall, body }, { start, across, 16, 120, false, true }, 2);
+                const Point jump{ start.mX, start.mY, start.mZ + 90 };
+                check("rug-jump", { body }, { start, jump, 16, 120, false, true }, {});
+                const auto ceiling = box(3, { start.mX, start.mY, start.mZ + 110 }, { 60, 60, 4 });
+                check("rug-next-ceiling", { body, ceiling }, { start, jump, 16, 120, false, true }, 3);
+                const Point below{ start.mX, start.mY, start.mZ - 1 };
+                check("rug-landing", { body }, { jump, below, 16, 120, false, true }, body.mId);
+                const auto floor = box(4, { start.mX, start.mY, start.mZ - 72 }, { 500, 500, 4 });
+                const auto walk = [&](const char* name, float y, float z, float speed) {
+                    const bool ok = movement(name, { body, floor }, { start.mX, y, z }, { 0, speed, 0 }, 70);
+                    std::cout << (ok ? "OK " : "FAIL ") << name << '\n';
+                    pass &= ok;
+                };
+                walk("rug-walk-off", start.mY, start.mZ - 60, -120);
+                walk("rug-step-on", -420, start.mZ - 67, 120);
+                const Query embedded{ below, below, 16, 120, true, true };
+                const bool overlap = worlds.mBullet.cast(embedded).has_value() && worlds.mJolt.cast(embedded).has_value();
+                std::cout << (overlap ? "OK " : "FAIL ") << "rug-overlap\n";
+                pass &= overlap;
                 std::cout << (pass ? "OK " : "FAIL ") << "guild-runback\n";
                 return pass;
             }

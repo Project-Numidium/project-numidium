@@ -3,6 +3,8 @@
 
 #include "types.hpp"
 
+#include <components/misc/constants.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -22,6 +24,7 @@ namespace Physics
         bool mCylinder = false;
         const BodyFilter* mFilter = nullptr;
         bool mVisual = false;
+        float mMaxSlope = Constants::sMaxSlope; // Degrees, for upright support contacts.
     };
 
     struct Hit

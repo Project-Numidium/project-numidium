@@ -70,7 +70,8 @@ namespace Physics
     {
         const auto motion = to - from;
         CharacterHit result{ to };
-        const Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
+        Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
+        query.mMaxSlope = mSettings.mMaxSlope;
         if (const auto hit = mCast(query))
             result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction,
                 false, false, hit->mBody };

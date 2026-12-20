@@ -12,6 +12,7 @@
 #include <Jolt/RegisterTypes.h>
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace Physics::Jolt
@@ -319,9 +320,21 @@ namespace Physics::Jolt
         {
             JPH::Vec3 mMotion;
             bool mSphere;
+            float mHalfHeight;
+            float mWalkable;
+            float mTolerance;
 
             void AddHit(const JPH::ShapeCastResult& result) override
             {
+                // A departing upright hull can still touch its support at the start. Reject
+                // just this candidate before it clips the collector's search for a blocker.
+                // Jolt's penetration axis points from the hull into the other shape.
+                const auto& axis = result.mPenetrationAxis;
+                if (mHalfHeight > 0 && result.mFraction == 0 && result.mPenetrationDepth <= mTolerance
+                    && result.mContactPointOn2.GetZ() <= -mHalfHeight + mTolerance
+                    && -axis.GetZ() > mWalkable * axis.Length() && axis.Dot(mMotion) <= 0)
+                    return;
+
                 // Points are relative to the sphere center at the sweep start.
                 // Discard strictly separating overlaps before selecting the closest hit.
                 if (mSphere && result.mFraction == 0 && result.mContactPointOn2.Dot(mMotion) < 0)
@@ -330,6 +343,9 @@ namespace Physics::Jolt
             }
         } collector;
         collector.mMotion = delta;
+        collector.mHalfHeight = query.mCylinder ? h / 2 : 0;
+        collector.mWalkable = std::cos(query.mMaxSlope * std::numbers::pi_v<float> / 180);
+        collector.mTolerance = settings.mCollisionTolerance;
         collector.mSphere = !query.mCylinder && h <= 2 * r;
         world.CastShape(sweep, settings, start, collector, {}, {}, accept);
         if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))
