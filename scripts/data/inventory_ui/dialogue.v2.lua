@@ -69,8 +69,25 @@ local function CheckLayout()
     elseif frame == 48 then
         assert(window.Width > 365, 'Transcript did not reflow after resize')
         window:AppendJournal()
+        local ring = {Record = {Name = 'Engraved Ring of Healing'}, Count = 1}
+        local gold = {Record = {Name = 'Gold'}, Count = 50}
+
+        window:AppendInventoryChange({Action = 'Unequip', Acquired = false, Items = {ring}})
+        window:AppendInventoryChange({Action = 'Destroy', Acquired = false, Items = {ring}})
+        window:AppendInventoryChange({Action = 'Create', Acquired = true, Items = {gold}})
+        window:AppendInventoryChange({Action = 'Create', Acquired = true, Items = {ring}})
+        window:AppendInventoryChange({Action = 'Destroy', Acquired = false, Items = {gold}})
+        window:Show(window.Page)
     elseif frame == 53 then
         assert(#window.Root:FindAllDescendantsByName('JournalUpdate') == 2)
+        local updates = window.Root:FindAllDescendantsByName('InventoryUpdate')
+
+        assert(#updates == 4, 'Expected only committed additions and removals')
+        assert(updates[1].Text == 'Engraved Ring of Healing has been removed from your inventory.')
+        assert(updates[2].Text == '50 Gold has been added to your inventory.')
+        assert(updates[3].Text == 'Engraved Ring of Healing has been added to your inventory.')
+        assert(updates[4].Text == '50 Gold has been removed from your inventory.')
+        assert(updates[1].AbsoluteSize.Y > 0)
         window:Destroy()
         print('DIALOGUE_PASSED')
         Services.MenuService.Quit()

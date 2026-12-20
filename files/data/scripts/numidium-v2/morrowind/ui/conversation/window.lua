@@ -11,6 +11,11 @@ local fill = LayoutVector.new(1, 0, 1, 0)
 local goodbye = Services.L10NService:GetGameString('sGoodbye', 'Goodbye')
 local journal = Services.L10NService:GetGameString('sJournalEntry', 'Your journal has been updated.')
 
+local addedItem = Services.L10NService:GetGameString('sNotifyMessage60', '%s has been added to your inventory.')
+local addedItems = Services.L10NService:GetGameString('sNotifyMessage61', '%d %s has been added to your inventory.')
+local removedItem = Services.L10NService:GetGameString('sNotifyMessage62', '%s has been removed from your inventory.')
+local removedItems = Services.L10NService:GetGameString('sNotifyMessage63', '%d %s has been removed from your inventory.')
+
 local Conversation = {}
 Conversation.__index = Conversation
 
@@ -102,7 +107,8 @@ function Conversation:Show(page)
         table.insert(self.History, {
             Heading = page.Data.Heading,
             Response = page.Text,
-            Journal = page.Data.JournalUpdated,
+            Notification = if page.Data.JournalUpdated then journal else nil,
+            NotificationName = 'JournalUpdate',
         })
     end
 
@@ -110,10 +116,35 @@ function Conversation:Show(page)
     self.ScrollToEnd = true
 end
 
-function Conversation:AppendJournal()
-    table.insert(self.History, {Journal = true})
+function Conversation:AppendNotification(name, text)
+    table.insert(self.History, {NotificationName = name, Notification = text})
     self.Dirty = true
     self.ScrollToEnd = true
+end
+
+function Conversation:AppendJournal()
+    self:AppendNotification('JournalUpdate', journal)
+end
+
+function Conversation:AppendInventoryChange(event)
+    local action = event.Action
+    local removed = action == 'Destroy' or action == 'Drop' or action == 'Transfer' or action == 'Use'
+
+    if not event.Acquired and not removed then
+        return
+    end
+
+    local singular = if event.Acquired then addedItem else removedItem
+    local plural = if event.Acquired then addedItems else removedItems
+
+    for _, item in ipairs(event.Items) do
+        if item.Record and item.Count > 0 then
+            local name = item.Record.Name
+            local message = if item.Count == 1 then string.format(singular, name) else string.format(plural, item.Count, name)
+
+            self:AppendNotification('InventoryUpdate', message)
+        end
+    end
 end
 
 function Conversation:Hide()
@@ -183,8 +214,8 @@ function Conversation:RenderHistory(width)
             Text.Response(block, entry.Response, width, self.Topics.Links, SelectTopic)
         end
 
-        if entry.Journal then
-            Text.Paragraph(self.Rows, journal, Text.Notification).Name = 'JournalUpdate'
+        if entry.Notification then
+            Text.Paragraph(self.Rows, entry.Notification, Text.Notification).Name = entry.NotificationName
         end
     end
 

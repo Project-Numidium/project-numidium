@@ -1307,8 +1307,22 @@ void verifyDialogue(const Network::Content::Config& config)
         "Could not supply the ring");
     ask();
     require(page->mData.at("JournalUpdated") == LuaV2::Value(false), "Repeated a journal entry");
+    const auto& transactions = world.graph()->mOutgoingTransactions;
+    const auto beforeReturn = transactions.size();
     choose(2);
     require(page && page->canClose() && page->mText.starts_with("You found it"), "Wrong second answer");
+    unsigned removals = 0;
+    for (auto index = beforeReturn; index < transactions.size(); ++index)
+    {
+        const auto& change = transactions[index];
+        if (change.mActor != actor->mState.mId)
+            continue;
+        require(change.mAction == Action::Destroy && change.mItems.size() == 1
+                && change.mItems.front().mRecord == "record:ring_keley" && change.mItems.front().mCount == 1,
+            "Unexpected player inventory change during Fargoth's ring handoff");
+        ++removals;
+    }
+    require(removals == 1, "Missing or duplicate ring removal for the dialogue transcript");
     require(actor->mMechanics.at("MWJournal").at("ms_fargothring") == LuaV2::Value(100.),
         "Fargoth did not receive his ring");
     choose(0);

@@ -84,6 +84,10 @@ function Dialogue:Mount()
         end
     end)
 
+    Services.InventoryService.TransactionCommitted:Connect(function(event)
+        self:OnInventoryTransaction(event)
+    end)
+
     self.Player:GetPropertyChangedSignal('Interaction'):Connect(function() self:Refresh() end)
     self.Close.Activated:Connect(function() self:Choose(0) end)
 
@@ -100,6 +104,27 @@ function Dialogue:Mount()
     end)
 
     self:Refresh()
+end
+
+function Dialogue:OnInventoryTransaction(event)
+    local actor = self.Player.Actor
+
+    if not actor or event.ActorId ~= actor.Id then
+        return
+    end
+
+    -- Transactions can arrive before the Interaction change signal for the same response.
+    local page = InteractionService:GetCurrent()
+
+    if not page or not page.Data.Dialogue or InteractionViewService:GetPage() then
+        return
+    end
+
+    if not self.Conversation or self.Conversation.Target ~= page.Target or self.Page.Revision ~= page.Revision then
+        self:Render(page)
+    end
+
+    self.Conversation:AppendInventoryChange(event)
 end
 
 function Dialogue:Choose(index, text)
