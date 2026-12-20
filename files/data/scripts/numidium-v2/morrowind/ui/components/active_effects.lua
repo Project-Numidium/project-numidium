@@ -15,10 +15,8 @@ function Effects.new(parent, tooltip, view, compact)
     self.Compact = compact
 
     if compact then
-        self.Frame = UI.Frame.new()
+        self.Frame = UI.Morrowind.Box.new(parent, UI.LayoutVector.new(0, 0, 0, 20))
         self.Frame.Name = 'ActiveEffects'
-        self.Frame.Size = UI.LayoutVector.new(0, 0, 0, 20)
-        self.Frame.Parent = parent
     else
         self.Frame = UI.Morrowind.Box.new(parent, UI.LayoutVector.new(1, 0, 0, 22))
     end
@@ -88,8 +86,10 @@ function Effects:Update(actor)
     end
 
     if self.Compact then
-        self.Frame.Size = UI.LayoutVector.new(0, #keys * 16, 0, 20)
-        self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(0, 2, 0, 2))
+        local width = if #keys > 0 then #keys * 16 + 4 else 0
+
+        self.Frame.Size = UI.LayoutVector.new(0, width, 0, 20)
+        self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(2, 2, 2, 2))
     else
         self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(3, 3, 3, 3))
     end

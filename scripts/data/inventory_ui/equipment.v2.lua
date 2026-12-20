@@ -121,6 +121,18 @@ Services.RunService.PreRender:Connect(function()
         assert(hud.Minimap.Canvas.Controller == map.Controller and not hud.Minimap.Canvas.Pending)
         assert(hud.Minimap.Canvas.MarkerLayer:FindFirstChildByName('DoorMarker'), 'Missing HUD door markers')
         assert(hud.Effects.Key == magic.Effects.Key, 'Inconsistent active effects')
+        local effects = hud.Effects
+        local character = {ActiveEffects = {{Id = 'FireDamage'}, {Id = 'RestoreHealth'}, {Id = 'RestoreMagicka'}}}
+
+        effects:Update({Morrowind = character})
+        assert(effects.Frame.AbsoluteSize.X == 52 and effects.Frame.AbsoluteSize.Y == 20)
+        assert(effects.Row.Padding.Left == 2 and effects.Row.Padding.Right == 2)
+
+        character.ActiveEffects = {}
+        effects:Update({Morrowind = character})
+        assert(effects.Frame.AbsoluteSize.X == 0, 'Empty HUD effect border was left visible')
+        effects:Update(actor)
+
         assert(stats.Window.Heading.Text == actor.Name)
         assert(stats.Values.Strength.Field.Text ~= '' and stats.Values.Block.Field.Text ~= '')
         assert(stats.Scroll.Content.AbsoluteSize.Y > 0)
