@@ -12,6 +12,7 @@
 #include "../../../mwworld/player.hpp"
 
 #include <components/lua/binding.hpp>
+#include <components/lua/sharedvalues.hpp>
 #include <components/misc/constants.hpp>
 #include <components/settings/values.hpp>
 
@@ -118,6 +119,8 @@ namespace LuaV2
             number(lua, "X", view.playerPosition().x());
             number(lua, "Y", view.playerPosition().y());
             number(lua, "TileWorldSize", view.localMap().tileWorldSize());
+            if (const auto* global = view.worldMap())
+                number(lua, "WorldTileSize", global->getPixelsPerCell());
             lua_pushboolean(lua, cell->isExterior());
             lua_setfield(lua, -2, "Exterior");
             pushString(lua, cell->getNameId());
@@ -132,8 +135,6 @@ namespace LuaV2
             number(lua, "Heading", std::atan2(direction.x(), direction.y()));
             lua_pushboolean(lua, view.fogEnabled());
             lua_setfield(lua, -2, "Fog");
-            lua_pushboolean(lua, Settings::map().mAllowZooming.get());
-            lua_setfield(lua, -2, "AllowZoom");
             return 1;
         }
 
@@ -180,7 +181,8 @@ namespace LuaV2
             renderer.ensureLoaded();
             image(lua, renderer.makeBaseGuiTexture(), true);
             image(lua, renderer.makeOverlayGuiTexture(), true);
-            return 2;
+            LuaUtil::pushMathValue(lua, Misc::Color::fromVec(renderer.getBackgroundColor()));
+            return 3;
         }
 
         float coordinate(lua_State* lua, int index)

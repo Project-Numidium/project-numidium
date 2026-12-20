@@ -23221,6 +23221,16 @@
                     }
                   },
                   {
+                    "name": "WorldTileSize",
+                    "type": {
+                      "kind": "Optional",
+                      "value": {
+                        "kind": "Primitive",
+                        "name": "number"
+                      }
+                    }
+                  },
+                  {
                     "name": "TileWorldSize",
                     "type": {
                       "kind": "Primitive",
@@ -23264,13 +23274,6 @@
                   },
                   {
                     "name": "Fog",
-                    "type": {
-                      "kind": "Primitive",
-                      "name": "boolean"
-                    }
-                  },
-                  {
-                    "name": "AllowZoom",
                     "type": {
                       "kind": "Primitive",
                       "name": "boolean"
@@ -23324,8 +23327,9 @@
           "name": "GetWorldImage",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 12
+            "line": 13
           },
+          "description": "Returns the base map, exploration overlay and the palette color used for empty terrain.",
           "parameters": [],
           "returns": [
             {
@@ -23341,6 +23345,13 @@
                 "kind": "Reference",
                 "name": "ImageResource"
               }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Reference",
+                "name": "Color"
+              }
             }
           ]
         },
@@ -23348,7 +23359,7 @@
           "name": "ProjectLocal",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 14
+            "line": 15
           },
           "description": "Convert horizontal world coordinates into local tile coordinates, including interior rotation.",
           "parameters": [
@@ -23388,7 +23399,7 @@
           "name": "RevealArea",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 16
+            "line": 17
           },
           "description": "Reveal a disc on loaded local tiles. The radius is in tiles.",
           "parameters": [
@@ -23420,7 +23431,7 @@
           "name": "GetFogOpacity",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 18
+            "line": 19
           },
           "description": "Zero is fully revealed. One is opaque or unavailable.",
           "parameters": [
@@ -23450,7 +23461,7 @@
           "name": "ExploreTile",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 20
+            "line": 21
           },
           "description": "Copy an exterior tile to the world overlay. Returns false while the tile is unavailable.",
           "parameters": [
@@ -23480,7 +23491,7 @@
           "name": "AddLocation",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 21
+            "line": 22
           },
           "parameters": [
             {
@@ -23511,7 +23522,7 @@
           "name": "SetLocalMarkers",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 23
+            "line": 24
           },
           "description": "Publish visible marker positions to other local views, including the minimap.",
           "parameters": [
@@ -23554,7 +23565,7 @@
           "name": "GetLocations",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 24
+            "line": 25
           },
           "parameters": [],
           "returns": [
@@ -23593,7 +23604,7 @@
           "name": "GetNotes",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 25
+            "line": 26
           },
           "parameters": [],
           "returns": [
@@ -23632,7 +23643,7 @@
           "name": "SetNote",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 27
+            "line": 28
           },
           "description": "An empty string deletes a local note.",
           "parameters": [

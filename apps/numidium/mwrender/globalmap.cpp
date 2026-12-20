@@ -323,6 +323,8 @@ namespace MWRender
                 + std::to_string(colorLut ? colorLut->s() : 0) + "x" + std::to_string(colorLut ? colorLut->t() : 0));
         }
 
+        // Tiles without height data use palette entry zero.
+        mBackgroundColor = colorLut->getColor(0);
         mWorkItem = std::make_shared<CreateMapWorkItem>(
             mWidth, mHeight, mMinX, mMinY, mMaxX, mMaxY, cellSize, esmStore.get<ESM::Land>(), colorLut);
         mWorkQueue->addWorkItem(mWorkItem);

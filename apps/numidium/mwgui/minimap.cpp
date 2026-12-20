@@ -76,8 +76,6 @@ namespace MWGui
 
     int getLocalViewingDistance()
     {
-        if (!Settings::map().mAllowZooming)
-            return Constants::CellGridRadius;
         if (!Settings::terrain().mDistantTerrain)
             return Constants::CellGridRadius;
         const int viewingDistanceInCells

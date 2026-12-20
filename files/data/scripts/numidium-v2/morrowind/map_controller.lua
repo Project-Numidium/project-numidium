@@ -176,9 +176,41 @@ function MapController:RefreshDoors(state)
     MapService:SetLocalMarkers(visible)
 end
 
-function MapController:GetMarkers(world)
+-- At distant zoom levels, show one marker at the center of each settlement.
+local function GroupLocations(locations)
+    local byName = {}
+    local groups = {}
+
+    for _, location in locations do
+        local name = string.match(location.Name, '^[^,]*')
+        local group = byName[name]
+
+        if not group then
+            group = {Kind = 'Location', Name = name, Count = 0, X = 0, Y = 0}
+            byName[name] = group
+            table.insert(groups, group)
+        end
+
+        group.Count += 1
+        group.X += location.X
+        group.Y += location.Y
+    end
+
+    for _, group in groups do
+        group.X /= group.Count
+        group.Y /= group.Count
+    end
+
+    return groups
+end
+
+function MapController:GetMarkers(world, grouped)
     if world then
         local locations = MapService:GetLocations()
+
+        if grouped then
+            return GroupLocations(locations)
+        end
 
         for _, location in locations do
             location.Kind = 'Location'

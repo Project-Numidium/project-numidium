@@ -1255,14 +1255,6 @@ Logs and settings changed through the launcher and in-game will be saved here.</
         <translation>Размер на шрифта</translation>
     </message>
     <message>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Enable zooming on local and global maps.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Включете мащабирането на локалната и глобалната карта.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
-        <source>Can Zoom on Maps</source>
-        <translation>Мащабирай картите</translation>
-    </message>
-    <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this setting is true, damage bonus of arrows and bolts will be shown on item tooltip.&lt;/p&gt;&lt;p&gt;The default value is false.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, бонусът към щетите на стрели и болтове ще се показва в подсказката.&lt;/p&gt;&lt;p&gt;По подразбиране е изключено.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>

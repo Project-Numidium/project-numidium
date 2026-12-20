@@ -2244,11 +2244,12 @@ export type MapService = {
     GetState: (self: MapService) -> {
         Name: string, CellName: string, Exterior: boolean, GridX: number?, GridY: number?,
         Revision: number, Left: number, Right: number, Top: number, Bottom: number,
-        TileSize: number, TileWorldSize: number, X: number, Y: number, WorldX: number, WorldY: number,
-        Heading: number, Fog: boolean, AllowZoom: boolean,
+        TileSize: number, WorldTileSize: number?, TileWorldSize: number, X: number, Y: number, WorldX: number, WorldY: number,
+        Heading: number, Fog: boolean,
     }?,
     GetTile: (self: MapService, x: number, y: number) -> (ImageResource?, ImageResource?),
-    GetWorldImage: (self: MapService) -> (ImageResource?, ImageResource?),
+    --- Returns the base map, exploration overlay and the palette color used for empty terrain.
+    GetWorldImage: (self: MapService) -> (ImageResource?, ImageResource?, Color?),
     --- Convert horizontal world coordinates into local tile coordinates, including interior rotation.
     ProjectLocal: (self: MapService, x: number, y: number) -> (number?, number?),
     --- Reveal a disc on loaded local tiles. The radius is in tiles.

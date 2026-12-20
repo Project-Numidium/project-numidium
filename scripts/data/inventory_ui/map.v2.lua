@@ -18,6 +18,43 @@ local function HasLocation(name)
     return false
 end
 
+local function CheckMarker(widget, size)
+    local gold = Numidium.UI.Morrowind.Constants.TextColor
+    local width, height = Numidium.UI.GetImageSize('textures/door_icon.dds')
+
+    assert(widget.Root.AbsoluteSize.X == size and widget.Root.AbsoluteSize.Y == size, 'Wrong marker size')
+    assert(widget.Icon.AbsoluteSize.X == size * width / 8 and widget.Icon.AbsoluteSize.Y == size * height / 8,
+        'Door icon must use the upper left 8x8 region')
+    assert(widget.Icon.ColorTint:asHex() == gold:asHex(), 'Wrong map marker tint')
+end
+
+local function Zoom(delta)
+    local origin = map.Viewport.AbsolutePosition
+    local size = map.Viewport.AbsoluteSize
+
+    map:OnWheel({UiX = origin.X + size.X * 0.4, UiY = origin.Y + size.Y * 0.6, DeltaY = delta})
+end
+
+local function CheckPanEdge(far)
+    local viewport = map.Viewport.AbsolutePosition
+    local canvas = map.Canvas.AbsolutePosition
+    local size = map.Viewport.AbsoluteSize
+    local image = map.Canvas.AbsoluteSize
+
+    assert(canvas.X - viewport.X == (if far then size.X - image.X else 0), 'Horizontal drag escaped the map')
+    assert(canvas.Y - viewport.Y == (if far then size.Y - image.Y else 0), 'Vertical drag escaped the map')
+end
+
+local function CheckZoomToCursor()
+    local size = map.Viewport.AbsoluteSize
+    local x, y = size.X * 0.4, size.Y * 0.6
+    local beforeX, beforeY = map.PlayerX - x, map.PlayerY - y
+
+    Zoom(1)
+    assert(math.abs(map.PlayerX - x - beforeX * 1.08) <= 1, 'Horizontal zoom anchor moved')
+    assert(math.abs(map.PlayerY - y - beforeY * 1.08) <= 1, 'Vertical zoom anchor moved')
+end
+
 Services.RunService.PreRender:Connect(function()
     frame += 1
 
@@ -52,11 +89,60 @@ Services.RunService.PreRender:Connect(function()
         controller.Requested = true
     elseif frame == 65 then
         assert(map.Window.Root.Visible and map.Images and not map.Pending)
+        assert(map.State.WorldTileSize == 18 and map.State.AllowZoom == nil)
+        CheckZoomToCursor()
+        assert(map.Zoom.Local > 1)
+        Zoom(-200)
+    elseif frame == 68 then
+        local size = map.Viewport.AbsoluteSize
+        local minimum = math.max(size.X / map.Width, size.Y / map.Height, 18 * 4) / map.State.TileSize
+
+        assert(math.abs(map.Zoom.Local - minimum) < 0.0001)
+        assert(map.Canvas.AbsoluteSize.X >= size.X and map.Canvas.AbsoluteSize.Y >= size.Y)
+        Zoom(200)
+        assert(map.Zoom.Local == 4)
         map:ToggleView()
     elseif frame == 80 then
         assert(map.World and map.Width > 0 and #map.Markers > 0)
+        CheckMarker(map.MarkerWidgets[1], 12)
+        map.Zoom.World = 1.5
+    elseif frame == 83 then
+        CheckMarker(map.MarkerWidgets[1], 18)
+        map.Zoom.World = 0.75
+    elseif frame == 86 then
+        local grouped = false
+
+        for _, widget in map.MarkerWidgets do
+            CheckMarker(widget, math.floor(9 * math.sqrt(widget.Count)))
+            grouped = grouped or widget.Count > 1
+        end
+
+        assert(grouped, 'Expected a grouped Balmora marker')
+        Zoom(-200)
+    elseif frame == 89 then
+        local size = map.Viewport.AbsoluteSize
+        local image = map.Canvas.AbsoluteSize
+        local origin = map.Viewport.AbsolutePosition
+        local position = map.Canvas.AbsolutePosition
+
+        assert(image.X <= size.X and image.Y <= size.Y and (image.X == size.X or image.Y == size.Y))
+        assert(math.abs(position.X - origin.X - (size.X - image.X) / 2) <= 1)
+        assert(math.abs(position.Y - origin.Y - (size.Y - image.Y) / 2) <= 1)
+        assert(map.Background.ColorTint:asHex() == Numidium.Colors:FromHex('#182421'):asHex())
+
+        Zoom(200)
+        assert(map.Zoom.World == 4)
+        map:OnPress({ButtonName = 'Left', UiX = 10, UiY = 10})
+        map:OnMove({UiX = 50000, UiY = 50000})
+    elseif frame == 92 then
+        CheckPanEdge(false)
+        map:OnMove({UiX = -50000, UiY = -50000})
+    elseif frame == 95 then
+        CheckPanEdge(true)
         map:ToggleView()
-    elseif frame == 94 then
+    elseif frame == 100 then
+        assert(map.Background.ColorTint:asHex() == Numidium.Colors:FromHex('#000000'):asHex())
+        assert(map.Zoom.Local == 4)
         assert(not map.World and map.Arrow.Visible)
         local checkpoint
 

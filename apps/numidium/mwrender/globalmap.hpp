@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include <osg/Vec4>
 #include <osg/ref_ptr>
 
 namespace osg
@@ -46,6 +47,8 @@ namespace MWRender
 
         void render(std::string_view palette, int pixelsPerCell);
 
+        int getPixelsPerCell() const { return mPixelsPerCell; }
+        osg::Vec4 getBackgroundColor() const { return mBackgroundColor; }
         int getWidth() const { return mWidth; }
         int getHeight() const { return mHeight; }
 
@@ -85,6 +88,7 @@ namespace MWRender
 
     private:
         int mPixelsPerCell = 0;
+        osg::Vec4 mBackgroundColor;
         struct WritePng;
 
         /**

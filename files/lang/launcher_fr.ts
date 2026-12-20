@@ -955,10 +955,6 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
         <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Taille des caractères des textes du jeu.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Enable zooming on local and global maps.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Cette option permet de zoomer en jeu sur la carte (carte locale et carte du monde).&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this setting is true, containers supporting graphic herbalism will do so instead of opening the menu.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Si cette option est activée, les contenants compatibles avec &quot;Graphic Herbalism&quot; l&apos;utilisent, au lieu d&apos;ouvrir le menu de son contenu.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
@@ -1345,10 +1341,6 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
     <message>
         <source>Use the Camera as the Sound Listener</source>
         <translation>Utiliser le son arrivant à la caméra</translation>
-    </message>
-    <message>
-        <source>Can Zoom on Maps</source>
-        <translation>Permettre le zoom sur la carte</translation>
     </message>
     <message>
         <source>Notify on Saved Screenshot</source>

@@ -218,6 +218,8 @@ end)
     )
     (profile / "settings.cfg").write_text(
         "[Video]\nresolution x = 800\nresolution y = 600\nwindow maximized = false\nframerate limit = 60\n"
+        # Legacy profiles must not be able to disable map zoom.
+        + ("[Map]\nallow zooming = false\n" if scenario == "map" else "")
         + ("[GUI]\ntooltip delay = 0.1\n" if scenario == "class" else "")
         + ("[GUI]\nsubtitles = true\n" if scenario in ("singleplayer", "pause") else "")
         + ("[Windows]\ninventory pin = true\n" if scenario == "singleplayer" else ""), encoding="utf-8"

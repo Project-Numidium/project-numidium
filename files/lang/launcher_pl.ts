@@ -1270,14 +1270,6 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
         <translation>Rozmiar czcionki</translation>
     </message>
     <message>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Enable zooming on local and global maps.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Włącz przybliżanie na mapach lokalnych i globalnych.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
-        <source>Can Zoom on Maps</source>
-        <translation>Możliwość przybliżania map</translation>
-    </message>
-    <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this setting is true, damage bonus of arrows and bolts will be shown on item tooltip.&lt;/p&gt;&lt;p&gt;The default value is false.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli to ustawienie jest włączone, premia do obrażeń strzał i bełtów będzie wyświetlana w podpowiedzi przedmiotu.&lt;/p&gt;&lt;p&gt;Opcja domyślnie wyłączona.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>

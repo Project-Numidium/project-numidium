@@ -183,6 +183,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/active_effects.lua
     scripts/numidium-v2/morrowind/ui/inventory/magic.lua
     scripts/numidium-v2/morrowind/ui/inventory/map.lua
+    scripts/numidium-v2/morrowind/ui/inventory/map_marker.lua
     scripts/numidium-v2/morrowind/ui/inventory/windows.lua
     scripts/numidium-v2/morrowind/ui/components/border.lua
     scripts/numidium-v2/morrowind/ui/components/box.lua

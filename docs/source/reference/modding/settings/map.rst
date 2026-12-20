@@ -1,6 +1,8 @@
 Map Settings
 ############
 
+Use the mouse wheel to zoom in and out on both the local map and the world map.
+
 .. numidium-setting::
    :title: global
    :type: boolean
@@ -47,15 +49,6 @@ Map Settings
 
    Sets the canvas size of the GUI local map window.
    Larger sizes increase on-screen map size and panning.
-
-.. numidium-setting::
-   :title: allow zooming
-   :type: boolean
-   :range: true, false
-   :default: false
-   :location: :bdg-success:`Launcher > Settings > Interface`
-
-   Enables zooming on local and global maps via mouse wheel.
 
 .. numidium-setting::
    :title: max local viewing distance
