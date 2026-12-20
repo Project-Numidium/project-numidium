@@ -10021,6 +10021,31 @@
               }
             }
           ]
+        },
+        {
+          "name": "GetRecords",
+          "source": {
+            "file": "src/classes/Equipment.d.luau",
+            "line": 7
+          },
+          "description": "Equipped records by slot, without reading the actor's inventory.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Reference",
+                  "name": "ItemRecord"
+                }
+              }
+            }
+          ]
         }
       ],
       "functions": [],
@@ -22179,10 +22204,73 @@
           "returns": []
         },
         {
+          "name": "IsAllowed",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 7
+          },
+          "description": "Available independently of whether the player has closed the panel.",
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "IsForcedHidden",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 8
+          },
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "ToggleVisible",
+          "source": {
+            "file": "src/classes/services/InventoryViewService.d.luau",
+            "line": 10
+          },
+          "description": "Toggle a panel while the inventory is open.",
+          "parameters": [
+            {
+              "name": "window",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "IsVisible",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 6
+            "line": 11
           },
           "parameters": [
             {
@@ -22204,7 +22292,7 @@
           "name": "ToggleMaximized",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 7
+            "line": 12
           },
           "parameters": [
             {
@@ -22221,7 +22309,7 @@
           "name": "IsPinned",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 8
+            "line": 13
           },
           "parameters": [
             {
@@ -22246,7 +22334,7 @@
           "name": "SetPinned",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 9
+            "line": 14
           },
           "parameters": [
             {
@@ -22273,7 +22361,7 @@
           "name": "GetWindowBounds",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 11
+            "line": 16
           },
           "description": "Position and size as fractions of the viewport, in x, y, width, height order.",
           "parameters": [
@@ -22333,7 +22421,7 @@
           "name": "SetWindowBounds",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 12
+            "line": 17
           },
           "parameters": [
             {
@@ -22403,7 +22491,7 @@
           "name": "GetArmorRating",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 13
+            "line": 18
           },
           "parameters": [],
           "returns": [
@@ -22417,7 +22505,7 @@
           "name": "ResolveIcon",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 14
+            "line": 19
           },
           "parameters": [
             {
@@ -23278,6 +23366,13 @@
                       "kind": "Primitive",
                       "name": "boolean"
                     }
+                  },
+                  {
+                    "name": "HudFog",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
                   }
                 ]
               }
@@ -23519,53 +23614,10 @@
           "returns": []
         },
         {
-          "name": "SetLocalMarkers",
-          "source": {
-            "file": "src/classes/services/MapService.d.luau",
-            "line": 24
-          },
-          "description": "Publish visible marker positions to other local views, including the minimap.",
-          "parameters": [
-            {
-              "name": "markers",
-              "type": {
-                "kind": "Array",
-                "element": {
-                  "kind": "Table",
-                  "fields": [
-                    {
-                      "name": "Name",
-                      "type": {
-                        "kind": "Primitive",
-                        "name": "string"
-                      }
-                    },
-                    {
-                      "name": "X",
-                      "type": {
-                        "kind": "Primitive",
-                        "name": "number"
-                      }
-                    },
-                    {
-                      "name": "Y",
-                      "type": {
-                        "kind": "Primitive",
-                        "name": "number"
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          ],
-          "returns": []
-        },
-        {
           "name": "GetLocations",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 25
+            "line": 23
           },
           "parameters": [],
           "returns": [
@@ -23604,7 +23656,7 @@
           "name": "GetNotes",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 26
+            "line": 24
           },
           "parameters": [],
           "returns": [
@@ -23643,7 +23695,7 @@
           "name": "SetNote",
           "source": {
             "file": "src/classes/services/MapService.d.luau",
-            "line": 28
+            "line": 26
           },
           "description": "An empty string deletes a local note.",
           "parameters": [
@@ -27636,10 +27688,53 @@
           ]
         },
         {
+          "name": "GetObjectsInRadius",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 13
+          },
+          "description": "Placed objects within a 3D radius in the specified active cells, independent of collision shapes.",
+          "parameters": [
+            {
+              "name": "origin",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "name": "radius",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "cells",
+              "type": {
+                "kind": "Array",
+                "element": {
+                  "kind": "Reference",
+                  "name": "Cell"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Reference",
+                "name": "WorldObject"
+              }
+            }
+          ]
+        },
+        {
           "name": "GetActiveObjects",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -27656,7 +27751,7 @@
           "name": "Spawn",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 14
+            "line": 16
           },
           "description": "Ground actors settle on spawn by default. Pass false to keep an airborne starting position.",
           "parameters": [
@@ -27703,7 +27798,7 @@
           "name": "Destroy",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 15
+            "line": 17
           },
           "parameters": [
             {
@@ -27720,7 +27815,7 @@
           "name": "SetPackage",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 16
+            "line": 18
           },
           "parameters": [
             {
@@ -27774,7 +27869,7 @@
           "name": "TurnTowards",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 18
+            "line": 20
           },
           "description": "Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.",
           "parameters": [
@@ -27821,7 +27916,7 @@
           "name": "LookAt",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 19
+            "line": 21
           },
           "parameters": [
             {
@@ -27848,7 +27943,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 20
+            "line": 22
           },
           "parameters": [
             {
@@ -27872,7 +27967,7 @@
           "name": "PlaySound3D",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 22
+            "line": 24
           },
           "description": "Play a one-shot sound at the source for clients receiving that object.",
           "parameters": [
@@ -27917,7 +28012,7 @@
           "name": "PlayAnimation",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 23
+            "line": 25
           },
           "parameters": [
             {
@@ -27976,7 +28071,7 @@
           "name": "AnimationMarker",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 24
+            "line": 26
           },
           "type": {
             "kind": "Reference",

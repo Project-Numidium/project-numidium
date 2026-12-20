@@ -1,8 +1,9 @@
+local MapController = require('scripts.numidium-v2.morrowind.map_controller')
 local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 local Services = Numidium.Services
 local actor = Services.PlayerService.LocalPlayer.Actor
-local controller = Controller.new()
+local controller = Controller.new(MapController.new())
 
 controller:Mount()
 

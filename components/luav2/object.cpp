@@ -291,6 +291,18 @@ namespace LuaV2
             return 1;
         }
 
+        int getEquippedRecords(lua_State* lua)
+        {
+            const auto& [view, node] = self(lua);
+            lua_newtable(lua);
+            for (const auto& [slot, id] : node->mState.mSlots)
+            {
+                view->push(lua, view->world().record(id));
+                lua_setfield(lua, -2, slot.c_str());
+            }
+            return 1;
+        }
+
         int getSlotRecord(lua_State* lua)
         {
             const auto& [view, node] = self(lua);
@@ -416,6 +428,8 @@ namespace LuaV2
                 pushFunction<getEquipped>(lua);
             else if (key == "GetRecord" && state.mKind == Kind::Equipment)
                 pushFunction<getSlotRecord>(lua);
+            else if (key == "GetRecords" && state.mKind == Kind::Equipment)
+                pushFunction<getEquippedRecords>(lua);
             else if (key == "Physics" && state.mKind == Kind::Cell)
             {
                 auto& casts = view->world().mCellCasts;

@@ -11,7 +11,7 @@ local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Confirmation = require('scripts.numidium-v2.morrowind.ui.components.confirmation')
 local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
-local Effects = require('scripts.numidium-v2.morrowind.ui.inventory.active_effects')
+local Effects = require('scripts.numidium-v2.morrowind.ui.components.active_effects')
 local Equipment = require('scripts.numidium-v2.morrowind.equipment')
 
 local Magic = {}

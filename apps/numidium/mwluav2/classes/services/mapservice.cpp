@@ -16,6 +16,7 @@
 #include <components/misc/constants.hpp>
 #include <components/settings/values.hpp>
 
+#include <MyGUI_ITexture.h>
 #include <cmath>
 #include <osg/Texture2D>
 
@@ -33,7 +34,6 @@ namespace LuaV2
         int opacity(lua_State* lua);
         int explore(lua_State* lua);
         int visit(lua_State* lua);
-        int setLocalMarkers(lua_State* lua);
         int locations(lua_State* lua);
         int notes(lua_State* lua);
         int setNote(lua_State* lua);
@@ -51,7 +51,6 @@ namespace LuaV2
         setFunction<opacity>(lua, "GetFogOpacity");
         setFunction<explore>(lua, "ExploreTile");
         setFunction<visit>(lua, "AddLocation");
-        setFunction<setLocalMarkers>(lua, "SetLocalMarkers");
         setFunction<locations>(lua, "GetLocations");
         setFunction<notes>(lua, "GetNotes");
         setFunction<setNote>(lua, "SetNote");
@@ -135,6 +134,8 @@ namespace LuaV2
             number(lua, "Heading", std::atan2(direction.x(), direction.y()));
             lua_pushboolean(lua, view.fogEnabled());
             lua_setfield(lua, -2, "Fog");
+            lua_pushboolean(lua, Settings::map().mLocalMapHudFogOfWar.get());
+            lua_setfield(lua, -2, "HudFog");
             return 1;
         }
 
@@ -261,25 +262,6 @@ namespace LuaV2
             number(lua, "X", x);
             number(lua, "Y", y);
             lua_rawseti(lua, -2, ++index);
-        }
-
-        int setLocalMarkers(lua_State* lua)
-        {
-            luaL_checktype(lua, 2, LUA_TTABLE);
-            const int count = lua_objlen(lua, 2);
-            std::vector<MWRender::LocalMap::Marker> markers;
-            for (int i = 1; i <= count; ++i)
-            {
-                lua_rawgeti(lua, 2, i);
-                luaL_checktype(lua, -1, LUA_TTABLE);
-                lua_rawgetfield(lua, -1, "Name");
-                lua_rawgetfield(lua, -2, "X");
-                lua_rawgetfield(lua, -3, "Y");
-                markers.push_back({ std::string(checkString(lua, -3)), coordinate(lua, -2), coordinate(lua, -1) });
-                lua_pop(lua, 4);
-            }
-            map().localMap().setMarkers(std::move(markers));
-            return 0;
         }
 
         int locations(lua_State* lua)

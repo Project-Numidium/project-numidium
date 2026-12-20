@@ -24,7 +24,8 @@ if actor:GetAttribute('BirthSign') == 'moonshadow sign' and actor:GetAttribute('
 
     assert(restored, 'Map annotation did not survive a world resume')
     local Windows = require('scripts.numidium-v2.morrowind.ui.inventory.windows')
-    local windows = Windows.new()
+    local MapController = require('scripts.numidium-v2.morrowind.map_controller')
+    local windows = Windows.new(MapController.new())
     local stats, magic = windows.Panels[1], windows.Panels[2]
 
     stats:Update(actor)

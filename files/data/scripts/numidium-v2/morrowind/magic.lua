@@ -1,4 +1,4 @@
-local Records, Enum, Rules = ...
+local Records, Enum, Rules, MagicDetection = ...
 local Magic = {}
 Magic.__index = Magic
 
@@ -9,11 +9,12 @@ local vitalEffects = {
     AbsorbHealth = 'Health', AbsorbFatigue = 'Fatigue', AbsorbMagicka = 'Magicka',
 }
 
-function Magic.new(combat, service)
+function Magic.new(combat, service, simulation)
     local self = setmetatable({}, Magic)
     self.Combat = combat
     self.Native = combat.Native
     self.Service = service
+    self.Detection = MagicDetection.new(self.Native, simulation, Records, Enum, Rules)
     self.Initialized = setmetatable({}, {__mode = 'k'})
 
     local forget = self.Native.ReplicationService:CreateEvent('Numidium.ForgetSpell')
@@ -235,7 +236,9 @@ function Magic:Inflict(caster, target, effect, reflected)
         return
     end
 
-    if effect.Duration <= 0 and vitalEffects[effect.Id] then
+    if effect.Id == 'Mark' or effect.Id == 'Recall' then
+        self.Detection:ApplyTravelEffect(target, effect.Id)
+    elseif effect.Duration <= 0 and vitalEffects[effect.Id] then
         self:ApplyVital(caster, target, effect, 1)
     elseif effect.Id == 'Dispel' or effect.Id == 'CurePoison' then
         for key, active in self.Native.Load(target) do

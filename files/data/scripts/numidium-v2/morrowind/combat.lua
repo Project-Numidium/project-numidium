@@ -23,7 +23,7 @@ function Combat.new()
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
     self.Attacks = Attacks.new(self, SimulationService)
     self.Targeting = Targeting.new(Native)
-    self.Magic = Magic.new(self, CombatService)
+    self.Magic = Magic.new(self, CombatService, SimulationService)
     self.Progression = Progression.new(Native, settings)
     self.Difficulty = 0
     self.Actors = {}
@@ -882,6 +882,7 @@ function Combat:Step(delta, commands)
     end
 
     self.Attacks:ResumeHeldAttacks()
+    self.Magic.Detection:Step(delta, self.Players, objects)
 
     for _, actor in self.Actors do
         if not actor:GetAttribute('Dead') then

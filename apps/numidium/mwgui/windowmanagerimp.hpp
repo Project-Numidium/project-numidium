@@ -23,7 +23,6 @@
 
 #include "charactercreation.hpp"
 #include "draganddrop.hpp"
-#include "minimap.hpp"
 #include "messagebox.hpp"
 #include "settings.hpp"
 #include "scriptdialog.hpp"
@@ -152,6 +151,7 @@ namespace MWGui
         bool queueDialogChoice(std::uint64_t revision, std::size_t index, int hours);
         bool inventoryModeVisible() const;
         MWRender::MapRenderer& mapRenderer() const { return *mMapRenderer; }
+        bool panelForcedHidden(GuiWindow panel) const { return (mForceHidden & panel) != 0; }
         bool panelVisible(GuiWindow panel) const { return (mShown & mAllowed & ~mForceHidden & panel) != 0; }
 
         Loading::Listener* getLoadingScreen() override;
@@ -243,8 +243,6 @@ namespace MWGui
 
         // sets the visibility of the hud health/magicka/stamina bars
         void setHMSVisibility(bool visible) override;
-        // sets the visibility of the hud minimap
-        void setMinimapVisibility(bool visible) override;
         void setWeaponVisibility(bool visible) override;
         void setSpellVisibility(bool visible) override;
         void setSneakVisibility(bool visible) override;
@@ -462,10 +460,6 @@ namespace MWGui
         MWWorld::Ptr mSelectedWeapon;
 
         std::vector<WindowModal*> mCurrentModals;
-
-        // Markers placed manually by the player. Must be shared between both map views (the HUD map and the map
-        // window).
-        CustomMarkerCollection mCustomMarkers;
 
         HUD* mHud;
         std::unique_ptr<MWRender::LocalMap> mLocalMapRender;

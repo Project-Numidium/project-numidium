@@ -171,7 +171,8 @@ namespace LuaV2
 
         int isHudVisible(lua_State* lua)
         {
-            lua_pushboolean(lua, windows().isHudVisible());
+            const auto* hud = windows().getHud();
+            lua_pushboolean(lua, hud && hud->isVisible());
             return 1;
         }
 

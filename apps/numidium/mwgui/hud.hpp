@@ -3,8 +3,7 @@
 
 #include <memory>
 
-#include "minimap.hpp"
-#include "spellicons.hpp"
+#include "windowbase.hpp"
 #include "statswatcher.hpp"
 
 namespace MWWorld
@@ -18,10 +17,10 @@ namespace MWGui
     class ItemWidget;
     class SpellWidget;
 
-    class HUD : public WindowBase, public LocalMapBase, public StatsListener
+    class HUD : public WindowBase, public StatsListener
     {
     public:
-        HUD(CustomMarkerCollection& customMarkers, DragAndDrop* dragAndDrop, MWRender::LocalMap* localMapRender);
+        explicit HUD(DragAndDrop* dragAndDrop);
         virtual ~HUD();
         void setValue(std::string_view id, const MWMechanics::DynamicStat<float>& value) override;
 
@@ -35,9 +34,6 @@ namespace MWGui
         void setWeapVisible(bool visible);
         void setSpellVisible(bool visible);
         void setSneakVisible(bool visible);
-
-        void setEffectVisible(bool visible);
-        void setMinimapVisible(bool visible);
 
         void setSelectedSpell(const ESM::RefId& spellId, int successChancePercent);
         void setSelectedEnchantItem(const MWWorld::Ptr& item, int chargePercent);
@@ -54,11 +50,7 @@ namespace MWGui
 
         void onFrame(float dt) override;
 
-        void setCellName(const std::string& cellName);
-
         bool getWorldMouseOver() { return mWorldMouseOver; }
-
-        MyGUI::Widget* getEffectBox() { return mEffectBox; }
 
         void setEnemy(const MWWorld::Ptr& enemy);
 
@@ -74,32 +66,22 @@ namespace MWGui
         ItemWidget* mWeapImage = nullptr;
         SpellWidget* mSpellImage = nullptr;
         MyGUI::ProgressBar *mWeapStatus = nullptr, *mSpellStatus = nullptr;
-        MyGUI::Widget *mEffectBox = nullptr, *mMinimapBox = nullptr;
-        MyGUI::Button* mMinimapButton = nullptr;
-        MyGUI::ScrollView* mMinimap = nullptr;
         MyGUI::ImageBox* mCrosshair = nullptr;
         MyGUI::ImageBox* mMouseEmulationCursor = nullptr;
-        MyGUI::TextBox* mCellNameBox = nullptr;
         MyGUI::TextBox* mWeaponSpellBox = nullptr;
         MyGUI::Widget *mDrowningBar = nullptr, *mDrowningFrame = nullptr, *mDrowningFlash = nullptr;
         DragAndDrop* mDragAndDrop;
-        std::string mCellName;
         std::string mWeaponName;
         std::string mSpellName;
-        std::unique_ptr<SpellIcons> mSpellIcons;
         ESM::RefNum mEnemyActor;
 
         // bottom left elements
         int mHealthManaStaminaBaseLeft, mWeapBoxBaseLeft, mSpellBoxBaseLeft, mSneakBoxBaseLeft;
-        // bottom right elements
-        int mMinimapBoxBaseRight, mEffectBoxBaseRight;
 
-        float mCellNameTimer = 0.f;
         float mWeaponSpellTimer = 0.f;
         float mEnemyHealthTimer = -1;
         float mDrowningFlashTheta = 0.f;
 
-        bool mMapVisible = true;
         bool mWeaponVisible = true;
         bool mSpellVisible = true;
         bool mWorldMouseOver = false;
@@ -111,11 +93,6 @@ namespace MWGui
         void onHMSClicked(MyGUI::Widget* sender);
         void onWeaponClicked(MyGUI::Widget* sender);
         void onMagicClicked(MyGUI::Widget* sender);
-        void onMapClicked(MyGUI::Widget* sender);
-
-        // LocalMapBase
-        void customMarkerCreated(MyGUI::Widget* marker) override;
-        void markerCreated(MyGUI::Widget* marker) override;
 
         void updateEnemyHealthBar();
 

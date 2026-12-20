@@ -1,8 +1,20 @@
 local Services = Numidium.Services
 local MapService = Services.MapService
 local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
-local controller = Controller.new()
-local map = controller.Windows.Panels[3]
+local MapController = require('scripts.numidium-v2.morrowind.map_controller')
+local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
+local shared = MapController.new()
+local panels = Numidium.UI.Frame.new()
+panels.Size = Numidium.UI.LayoutVector.new(1, 0, 1, 0)
+panels.Parent = Numidium.UI.Root
+
+local hud = HUD.new(shared, panels)
+local controller = Controller.new(shared, panels)
+local panel = controller.Windows.Panels[3]
+local map = panel.Map
+local mini = hud.Minimap.Canvas
+
+hud:Mount()
 local frame = 0
 local resumed = false
 
@@ -32,7 +44,7 @@ local function Zoom(delta)
     local origin = map.Viewport.AbsolutePosition
     local size = map.Viewport.AbsoluteSize
 
-    map:OnWheel({UiX = origin.X + size.X * 0.4, UiY = origin.Y + size.Y * 0.6, DeltaY = delta})
+    panel:OnWheel({UiX = origin.X + size.X * 0.4, UiY = origin.Y + size.Y * 0.6, DeltaY = delta})
 end
 
 local function CheckPanEdge(far)
@@ -58,7 +70,20 @@ end
 Services.RunService.PreRender:Connect(function()
     frame += 1
 
-    if frame == 45 then
+    if frame == 30 then
+        assert(hud.Root.Visible and hud.Minimap.Root.Visible, 'Unlocked minimap not visible')
+        assert(mini.Controller == map.Controller and mini.Images and not mini.Pending)
+        assert(hud.Minimap.Root.AbsoluteSize.X == 65 and hud.Minimap.Root.AbsoluteSize.Y == 65)
+        assert(mini.Viewport.AbsoluteSize.X == 61 and mini.Viewport.AbsoluteSize.Y == 61)
+        assert(math.abs(mini.PlayerX - 30.5) <= 1 and math.abs(mini.PlayerY - 30.5) <= 1)
+        assert(mini.Zoom.Local == 0.5 and mini.Fog == false)
+        assert(hud.CellName.Visible and hud.CellName.Text == mini.State.Name)
+        Services.InventoryViewService:SetPinned(true, 'Map')
+    elseif frame == 36 then
+        assert(not hud.Minimap.Root.Visible and not hud.CellName.Visible, 'Pinned map left the minimap visible')
+        Services.InventoryViewService:SetPinned(false, 'Map')
+    elseif frame == 45 then
+        assert(hud.Minimap.Root.Visible, 'Unpinning did not restore HUD map')
         local state = assert(MapService:GetState())
         assert(state.Exterior and state.GridX == -2 and state.GridY == -9, state.Name)
         assert(MapService:GetFogOpacity(state.X, state.Y) < 0.1, 'Closed map did not explore')
@@ -86,9 +111,32 @@ Services.RunService.PreRender:Connect(function()
             MapService:SetNote(x, y, 'Fog checkpoint')
         end
 
+        local actor = Services.PlayerService.LocalPlayer.Actor
+        local position = actor.Position
+        local point = string.format(' %d %d\n', math.round(position.X), math.round(position.Y))
+
+        shared:ReceiveDetection(actor.Parent.Id, 'Animal' .. point .. 'Key' .. point, true, false)
+        assert(#shared.MagicMarkers == 0, 'Partial marker batch was displayed')
+        shared:ReceiveDetection(actor.Parent.Id, 'Mark' .. point .. 'Enchantment' .. point, false, true)
         controller.Requested = true
+    elseif frame == 51 then
+        for _, kind in {'Animal', 'Key', 'Mark', 'Enchantment'} do
+            for _, canvas in {mini, map} do
+                local marker = canvas.MagicLayer:FindFirstDescendantByName(kind .. 'Marker')
+
+                assert(marker and marker.AbsoluteSize.X == 8, kind .. ' marker missing')
+            end
+        end
+
+        shared:ReceiveDetection(Services.PlayerService.LocalPlayer.Actor.Parent.Id, '', true, true)
+        hud.Minimap.OnPress({ButtonName = 'Left'})
+    elseif frame == 55 then
+        assert(not panel.Window.Root.Visible and hud.Minimap.Root.Visible, 'HUD shortcut did not close map')
+        hud.Minimap.OnPress({ButtonName = 'Left'})
     elseif frame == 65 then
-        assert(map.Window.Root.Visible and map.Images and not map.Pending)
+        assert(panel.Window.Root.Visible and map.Images and not map.Pending)
+        assert(not mini.MagicLayer:FindFirstDescendantByName('MarkMarker'), 'Expired HUD marker')
+        assert(not map.MagicLayer:FindFirstDescendantByName('MarkMarker'), 'Expired inventory marker')
         assert(map.State.WorldTileSize == 18 and map.State.AllowZoom == nil)
         CheckZoomToCursor()
         assert(map.Zoom.Local > 1)
@@ -101,7 +149,7 @@ Services.RunService.PreRender:Connect(function()
         assert(map.Canvas.AbsoluteSize.X >= size.X and map.Canvas.AbsoluteSize.Y >= size.Y)
         Zoom(200)
         assert(map.Zoom.Local == 4)
-        map:ToggleView()
+        panel:ToggleView()
     elseif frame == 80 then
         assert(map.World and map.Width > 0 and #map.Markers > 0)
         CheckMarker(map.MarkerWidgets[1], 12)
@@ -132,17 +180,18 @@ Services.RunService.PreRender:Connect(function()
 
         Zoom(200)
         assert(map.Zoom.World == 4)
-        map:OnPress({ButtonName = 'Left', UiX = 10, UiY = 10})
-        map:OnMove({UiX = 50000, UiY = 50000})
+        panel:OnPress({ButtonName = 'Left', UiX = 10, UiY = 10})
+        panel:OnMove({UiX = 50000, UiY = 50000})
     elseif frame == 92 then
         CheckPanEdge(false)
-        map:OnMove({UiX = -50000, UiY = -50000})
+        panel:OnMove({UiX = -50000, UiY = -50000})
     elseif frame == 95 then
         CheckPanEdge(true)
-        map:ToggleView()
+        panel:ToggleView()
     elseif frame == 100 then
         assert(map.Background.ColorTint:asHex() == Numidium.Colors:FromHex('#000000'):asHex())
         assert(map.Zoom.Local == 4)
+        assert(mini.Zoom.Local == 0.5 and not mini.World, 'Inventory zoom leaked onto HUD')
         assert(not map.World and map.Arrow.Visible)
         local checkpoint
 

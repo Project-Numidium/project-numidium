@@ -452,7 +452,7 @@ namespace MWGui
         trackWindow(mContainerWindow, makeContainerWindowSettingValues());
         mGuiModeStates[GM_Container] = GuiModeState({ mContainerWindow, mInventoryWindow });
 
-        auto hud = std::make_unique<HUD>(mCustomMarkers, mDragAndDrop.get(), mLocalMapRender.get());
+        auto hud = std::make_unique<HUD>(mDragAndDrop.get());
         mHud = hud.get();
         mWindows.push_back(std::move(hud));
 
@@ -724,10 +724,8 @@ namespace MWGui
         // Icons of forced hidden windows are displayed
         const bool scripted = showsScriptInventory();
         const auto& settings = Settings::windows();
-        const bool mapPinned = settings.mMapPin.get();
         const bool spellsPinned = scripted ? settings.mSpellsPin.get() : mSpellWindow->pinned();
         const bool statsPinned = scripted ? settings.mStatsPin.get() : mStatsWindow->pinned();
-        setMinimapVisibility((mAllowed & GW_Map) && (!mapPinned || (mForceHidden & GW_Map)));
         const bool pinned = showsScriptInventory() ? Settings::windows().mInventoryPin.get() : mInventoryWindow->pinned();
         setWeaponVisibility((mAllowed & GW_Inventory) && (!pinned || (mForceHidden & GW_Inventory)));
         setSpellVisibility((mAllowed & GW_Magic) && (!spellsPinned || (mForceHidden & GW_Magic)));
@@ -942,8 +940,6 @@ namespace MWGui
         // else: need to know the current grid center, call setActiveMap from changeCell
 
         mMapRenderer->update({ x + u, y + 1.f - v }, { playerdirection.x(), playerdirection.y() });
-        mHud->setPlayerDir(playerdirection.x(), playerdirection.y());
-        mHud->setPlayerPos(x, y, u, v);
     }
 
     WindowBase* WindowManager::getActiveControllerWindow()
@@ -1185,7 +1181,6 @@ namespace MWGui
     {
         mLocalMapRender->requestMap(cell);
         auto& world = *MWBase::Environment::get().getWorld();
-        mHud->setCellName(std::string(world.getCellName(cell)));
         const auto* cellCommon = cell->getCell();
         osg::Vec3f worldPos;
         if (!cellCommon->isExterior() && world.findInteriorPositionInWorldSpace(cell, worldPos))
@@ -1196,7 +1191,6 @@ namespace MWGui
     void WindowManager::setActiveMap(const MWWorld::Cell& cell)
     {
         mMapRenderer->setCell(cell);
-        mHud->setActiveCell(cell);
     }
 
     void WindowManager::setDrowningBarVisibility(bool visible)
@@ -1209,15 +1203,10 @@ namespace MWGui
         mHud->setHmsVisible(visible);
     }
 
-    void WindowManager::setMinimapVisibility(bool visible)
-    {
-        mHud->setMinimapVisible(visible);
-    }
-
     bool WindowManager::toggleFogOfWar()
     {
         mMapRenderer->toggleFog();
-        return mHud->toggleFogOfWar();
+        return mMapRenderer->fogEnabled();
     }
 
     bool WindowManager::toggleFullHelp()
@@ -1238,7 +1227,6 @@ namespace MWGui
     void WindowManager::setSpellVisibility(bool visible)
     {
         mHud->setSpellVisible(visible);
-        mHud->setEffectVisible(visible);
     }
 
     void WindowManager::setSneakVisibility(bool visible)
@@ -1770,7 +1758,8 @@ namespace MWGui
 
     void WindowManager::toggleVisible(GuiWindow wnd)
     {
-        if (getMode() != GM_Inventory)
+        // Scripted inventory captures input without pushing a native inventory mode.
+        if (getMode() != GM_Inventory && !(showsScriptInventory() && isUiInputCaptured()))
             return;
 
         if (Settings::SettingValue<bool>* const hidden = findHiddenSetting(wnd))
@@ -2143,7 +2132,6 @@ namespace MWGui
         mToolTips->clear();
 
         mSelectedSpell = ESM::RefId();
-        mCustomMarkers.clear();
 
         mForceHidden = GW_None;
         mRestAllowed = true;
@@ -2165,13 +2153,6 @@ namespace MWGui
             writer.writeHNRefId("ID__", mSelectedSpell);
             writer.endRecord(ESM::REC_ASPL);
         }
-
-        for (const auto& [_, marker] : mCustomMarkers)
-        {
-            writer.startRecord(ESM::REC_MARK);
-            marker.save(writer);
-            writer.endRecord(ESM::REC_MARK);
-        }
     }
 
     void WindowManager::readRecord(ESM::ESMReader& reader, uint32_t type)
@@ -2185,18 +2166,12 @@ namespace MWGui
             if (mStore->get<ESM::Spell>().search(spell))
                 mSelectedSpell = spell;
         }
-        else if (type == ESM::REC_MARK)
-        {
-            ESM::CustomMarker marker;
-            marker.load(reader);
-            mCustomMarkers.addMarker(marker, false);
-        }
     }
 
     size_t WindowManager::countSavedGameRecords() const
     {
         return 1 // QuickKeysMenu
-            + mCustomMarkers.size() + (!mSelectedSpell.empty() ? 1 : 0);
+            + (!mSelectedSpell.empty() ? 1 : 0);
     }
 
     bool WindowManager::isSavingAllowed() const

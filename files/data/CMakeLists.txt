@@ -180,10 +180,13 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/paper_doll.lua
     scripts/numidium-v2/morrowind/ui/inventory/panel_layout.lua
     scripts/numidium-v2/morrowind/ui/inventory/stats.lua
-    scripts/numidium-v2/morrowind/ui/inventory/active_effects.lua
+    scripts/numidium-v2/morrowind/ui/components/active_effects.lua
+    scripts/numidium-v2/morrowind/ui/hud/controller.lua
+    scripts/numidium-v2/morrowind/ui/hud/minimap.lua
     scripts/numidium-v2/morrowind/ui/inventory/magic.lua
     scripts/numidium-v2/morrowind/ui/inventory/map.lua
-    scripts/numidium-v2/morrowind/ui/inventory/map_marker.lua
+    scripts/numidium-v2/morrowind/ui/map/canvas.lua
+    scripts/numidium-v2/morrowind/ui/map/marker.lua
     scripts/numidium-v2/morrowind/ui/inventory/windows.lua
     scripts/numidium-v2/morrowind/ui/components/border.lua
     scripts/numidium-v2/morrowind/ui/components/box.lua

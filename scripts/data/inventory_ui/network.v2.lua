@@ -141,6 +141,11 @@ if string.lower(actor.Parent.Name) == 'imperial prison ship' then
         frames += 1
 
         if frames == 1 then
+            local hud = assert(UI.Root:FindFirstDescendantByName('HUD'))
+
+            assert(not hud:FindFirstDescendantByName('Minimap').Visible, 'Minimap unlocked on the ship')
+            assert(not hud:FindFirstDescendantByName('ActiveEffects').Visible, 'Magic unlocked on the ship')
+
             -- A resumed world has already passed the opening line.
             if voiceRevision then
                 assert(gesture.IsPlaying and speaker.BaseAnimation == 'idle' and speaker.UpperAnimation == 'idle3')

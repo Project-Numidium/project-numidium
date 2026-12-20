@@ -122,7 +122,6 @@ namespace MWRender
 
     void LocalMap::clear()
     {
-        setMarkers({});
         mExteriorSegments.clear();
         mInteriorSegments.clear();
     }
@@ -478,15 +477,6 @@ namespace MWRender
 
         pos = rotatePoint(pos, mCenter, -mAngle);
         return pos;
-    }
-
-    void LocalMap::setMarkers(std::vector<Marker> markers)
-    {
-        if (mMarkers != markers)
-        {
-            mMarkers = std::move(markers);
-            ++mMarkerRevision;
-        }
     }
 
     osg::Group* LocalMap::getRoot()

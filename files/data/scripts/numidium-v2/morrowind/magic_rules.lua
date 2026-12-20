@@ -108,6 +108,33 @@ function Rules.Inherited(records, actor)
     return result
 end
 
+-- Both the HUD and SERVER need the same sources, including duplicate rings.
+function Rules.ConstantEffects(records, enum, actor)
+    local sources = {}
+
+    for id in Rules.Inherited(records, actor) do
+        local spell = records.Spells:Get(id)
+
+        if spell and spell.Type == enum.SpellType.Ability then
+            table.insert(sources, {Name = spell.Name, Effects = spell.Effects})
+        end
+    end
+
+    local equipment = actor.Equipment
+
+    if equipment then
+        for _, item in equipment:GetRecords() do
+            local enchantment = item.Enchantment
+
+            if enchantment and enchantment.Type == enum.EnchantmentType.ConstantEffect then
+                table.insert(sources, {Name = item.Name, Effects = enchantment.Effects})
+            end
+        end
+    end
+
+    return sources
+end
+
 function Rules.StartingSpells(records, stats, inherited)
     local limit = Setting(records, 'iAutoPCSpellMax', 10)
     local minimum = Setting(records, 'fAutoPCSpellChance', 30)

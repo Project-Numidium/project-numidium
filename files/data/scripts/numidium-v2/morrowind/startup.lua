@@ -77,8 +77,20 @@ function Startup.StartWorldUI()
 
     tooltip:Mount()
 
+    local MapController = require('scripts.numidium-v2.morrowind.map_controller')
+    local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
+    local mapController = MapController.new()
+    local panels = Numidium.UI.Frame.new()
+    panels.Name = 'GameplayPanels'
+    panels.Size = Numidium.UI.LayoutVector.new(1, 0, 1, 0)
+    panels.Parent = Numidium.UI.Root
+
+    local hud = HUD.new(mapController, panels)
+
+    hud:Mount()
+
     local InventoryController = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
-    local inventory = InventoryController.new()
+    local inventory = InventoryController.new(mapController, panels)
 
     inventory:Mount()
 

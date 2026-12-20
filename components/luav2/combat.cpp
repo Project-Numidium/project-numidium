@@ -139,7 +139,9 @@ namespace LuaV2
             MorrowindRecords::pushEnums(lua);
             loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
             call(lua, 0, 1);
-            call(lua, 3, 1);
+            loadText(lua, sMagicDetection, "morrowind/magic_detection.lua");
+            call(lua, 0, 1);
+            call(lua, 4, 1);
             native.push(lua);
             lua_getfield(lua, -1, "Settings");
             lua_remove(lua, -2);

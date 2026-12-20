@@ -109,17 +109,6 @@ namespace MWRender
 
         osg::Vec2f interiorMapToWorldPosition(float nX, float nY, int x, int y) const;
 
-        struct Marker
-        {
-            std::string mName;
-            float mX, mY;
-            bool operator==(const Marker&) const = default;
-        };
-
-        void setMarkers(std::vector<Marker> markers);
-        const auto& markers() const { return mMarkers; }
-        unsigned markerRevision() const { return mMarkerRevision; }
-
         osg::Group* getRoot();
 
         MyGUI::IntRect getInteriorGrid() const;
@@ -163,8 +152,6 @@ namespace MWRender
         SegmentMap mExteriorSegments;
         SegmentMap mInteriorSegments;
 
-        std::vector<Marker> mMarkers;
-        unsigned mMarkerRevision = 0;
         Atlas* mAtlas = nullptr;
         std::string mLayer;
         void restoreTile(MapSegment& segment, int x, int y);

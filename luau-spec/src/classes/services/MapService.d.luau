@@ -6,7 +6,7 @@ export type MapService = {
         Name: string, CellName: string, Exterior: boolean, GridX: number?, GridY: number?,
         Revision: number, Left: number, Right: number, Top: number, Bottom: number,
         TileSize: number, WorldTileSize: number?, TileWorldSize: number, X: number, Y: number, WorldX: number, WorldY: number,
-        Heading: number, Fog: boolean,
+        Heading: number, Fog: boolean, HudFog: boolean,
     }?,
     GetTile: (self: MapService, x: number, y: number) -> (ImageResource?, ImageResource?),
     --- Returns the base map, exploration overlay and the palette color used for empty terrain.
@@ -20,8 +20,6 @@ export type MapService = {
     --- Copy an exterior tile to the world overlay. Returns false while the tile is unavailable.
     ExploreTile: (self: MapService, x: number, y: number) -> boolean,
     AddLocation: (self: MapService, name: string, gridX: number, gridY: number) -> (),
-    --- Publish visible marker positions to other local views, including the minimap.
-    SetLocalMarkers: (self: MapService, markers: { { Name: string, X: number, Y: number } }) -> (),
     GetLocations: (self: MapService) -> { { Name: string, X: number, Y: number } },
     GetNotes: (self: MapService) -> { { Name: string, X: number, Y: number } },
     --- An empty string deletes a local note.

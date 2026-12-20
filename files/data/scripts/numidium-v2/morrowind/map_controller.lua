@@ -17,7 +17,9 @@ function MapController.new()
     local self = setmetatable({}, MapController)
     self.Doors = {}
     self.Revision = 0
+    self.MarkerVersion = 0
     self.VisibleMarkers = {}
+    self.MagicMarkers = {}
 
     MapService:Configure(palette)
 
@@ -34,6 +36,11 @@ function MapController.new()
 
     markers.OnClientEvent:Connect(function(ids) self:OnLocationsDiscovered(ids) end)
     markers:FireServer()
+
+    local detection = Services.ReplicationService:GetEvent('Numidium.DetectionMarkers')
+
+    detection.OnClientEvent:Connect(function(...) self:ReceiveDetection(...) end)
+    detection:FireServer()
 
     -- Exploration continues when the player closes or unpins the map.
     Services.RunService.PreRender:Connect(function() self:Update() end)
@@ -73,12 +80,41 @@ function MapController:OnLocationsDiscovered(ids)
     end
 end
 
+function MapController:ReceiveDetection(cell, data, first, last)
+    if first then
+        self.PendingDetection = {}
+    end
+
+    if not self.PendingDetection then
+        return
+    end
+
+    for kind, x, y in string.gmatch(data, '(%a+) (%-?%d+) (%-?%d+)\n') do
+        table.insert(self.PendingDetection, {Kind = kind, X = tonumber(x), Y = tonumber(y)})
+    end
+
+    if last then
+        self.DetectionCell = cell
+        self.Detection = self.PendingDetection
+        self.PendingDetection = nil
+    end
+end
+
+local noMarkers = table.freeze({})
+
 function MapController:Update()
     local state = MapService:GetState()
+    self.State = state
 
     if not state then
         return
     end
+
+    local player = Services.PlayerService.LocalPlayer
+    local actor = player and player.IsValid and player.Actor
+    local cell = actor and actor.Parent
+
+    self.MagicMarkers = if cell and self.DetectionCell == cell.Id then self.Detection else noMarkers
 
     if state.Exterior then
         if self.GridX ~= state.GridX or self.GridY ~= state.GridY then
@@ -119,7 +155,8 @@ function MapController:DoorMarker(door, state)
     end
 
     local cell = door.Parent
-    local actor = Services.PlayerService.LocalPlayer.Actor
+    local player = Services.PlayerService.LocalPlayer
+    local actor = player and player.IsValid and player.Actor
 
     if not cell or not actor or (cell ~= actor.Parent and not (state.Exterior and cell:GetAttribute('GridX'))) then
         return
@@ -173,7 +210,12 @@ function MapController:RefreshDoors(state)
     end
 
     self.VisibleMarkers = visible
-    MapService:SetLocalMarkers(visible)
+    self.MarkerVersion += 1
+end
+
+function MapController:RefreshNotes()
+    -- Invalidate both views even if none of the door positions changed.
+    self.MarkerVersion += 1
 end
 
 -- At distant zoom levels, show one marker at the center of each settlement.

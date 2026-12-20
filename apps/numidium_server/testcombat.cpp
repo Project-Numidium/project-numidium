@@ -80,6 +80,92 @@ namespace
         return { id, std::move(shape), { center } };
     }
 
+    void verifyMapMagic(SessionMode mode)
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        catalog.mMagic["spell:veil"] = { 0, 5, { { "DetectKey", {}, 0, 0, 2, 10, 10 },
+            { "DetectAnimal", {}, 0, 0, 2, 10, 10 }, { "DetectEnchantment", {}, 0, 0, 2, 10, 10 } } };
+        catalog.mMagic["spell:open"] = { 0, 5, { { "Mark" } } };
+        catalog.mMagic["spell:touch"] = { 0, 5, { { "Recall" } } };
+        auto bundle = std::make_shared<Bundle>();
+        auto records = std::make_shared<RecordCatalog>();
+        records->insert({ &MorrowindRecords::Miscellaneous, "key", "Key", {}, { { "IsKey", true } } });
+        records->insert({ &MorrowindRecords::Clothing, "ring", "Ring", {}, { { "EnchantmentId", std::string("burst") } } });
+        records->insert({ &MorrowindRecords::Container, "box", "Box", {}, {}, {},
+            { { "Contents", { { { "RecordId", std::string("ring") }, { "Count", 1. } } } } } });
+        bundle->mRecords = records;
+        catalog.mPlaced.back().mRecord = "record:box";
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        auto& graph = *world.graph();
+        const auto* player = world.createCharacter(AccountId::generate(), "Seer");
+        world.addPlayer(*player);
+        const auto id = std::to_string(player->mActor.mId);
+        auto actor = graph.find("actor:" + id);
+        actor->mState.mPosition = {};
+        graph.mActiveCells.insert("cell:Arena");
+        graph.put({ .mId = "503", .mKind = Kind::Creature, .mParent = "cell:Arena",
+            .mPosition = { 120, 0, 0 }, .mNetworkId = 503, .mAttributes = { { "Scripted", true } } });
+        ObjectState key{ .mId = "504", .mKind = Kind::Miscellaneous, .mParent = "cell:Arena",
+            .mRecord = "record:key", .mPosition = { 175, 0, 0 }, .mNetworkId = 504, .mStack = ItemStack{} };
+        graph.put(key);
+        key.mId = "505";
+        key.mNetworkId = 505;
+        key.mPosition = { 100, 0, 200 };
+        graph.put(key);
+        key.mId = "506";
+        key.mNetworkId = 506;
+        key.mPosition = { 25, 0, 0 };
+        graph.mReplication.edit(graph.put(key)).mScope = ReplicationScope::ServerOnly;
+
+        const auto cast = [&](std::string spell) {
+            graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Cast, std::move(spell) });
+            scripts.step(0.05);
+        };
+        const auto advance = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i)
+                scripts.step(0.05);
+        };
+        const auto markers = [&]() {
+            for (const auto& event : graph.mReplication.mOutgoing)
+            {
+                if (event.mName != "Numidium.DetectionMarkers")
+                    continue;
+                require(event.mPlayer == "player:" + id, "Detection leaked to other players");
+                return std::get<std::string>(event.mArguments.at(1));
+            }
+            throw std::runtime_error("Missing player map update");
+        };
+        cast("veil");
+        advance(6);
+        require(markers() == "Animal 120 0\nEnchantment 50 0\nKey 175 0\n", "Wrong detection targets or range");
+        require(!graph.find("inventory:501")->mState.mResolved, "Detection rolled container contents");
+        graph.mReplication.mOutgoing.clear();
+        advance(6);
+        require(std::ranges::none_of(graph.mReplication.mOutgoing,
+            [](const auto& event) { return event.mName == "Numidium.DetectionMarkers"; }), "Repeated unchanged markers");
+        advance(38);
+        require(markers().empty(), "Expired detection left markers behind");
+        graph.mReplication.mOutgoing.clear();
+
+        actor->mState.mPosition = { 7, -42, 12 };
+        actor->mState.mRotation.mZ = east;
+        cast("open");
+        require(markers() == "Mark 7 -42\n" && actor->mMechanics.contains("Mark"), "Missing Mark location");
+        advance(22);
+        actor->mState.mPosition = {};
+        bool recalled = false;
+        graph.mTravel = [&](const auto& source, const auto& destination) {
+            recalled = source == actor && destination.mCell == "Arena" && destination.mPosition == Point{ 7, -42, 12 }
+                && std::abs(destination.mYaw - east) < 0.001f;
+            return true;
+        };
+        cast("touch");
+        require(recalled, "Recall did not use the saved position and heading");
+    }
+
     void verifyInterception()
     {
         auto content = arena();
@@ -743,6 +829,8 @@ void verifyCombatRules()
     require(!Network::readCombatRequest(forged), "A client appended a target to a spell request");
     require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, "1" })),
         "Accepted client-supplied strength");
+    verifyMapMagic(Network::SessionMode::Private);
+    verifyMapMagic(Network::SessionMode::Multiplayer);
     verifyInterception();
     verifyDialogueFilters();
     verifyCombatFacing();

@@ -596,12 +596,6 @@ namespace MWWorld
         /// @note id must be lower case
         void teleportToClosestMarker(const MWWorld::Ptr& ptr, const ESM::RefId& id) override;
 
-        /// List all references (filtered by \a type) detected by \a ptr. The range
-        /// is determined by the current magnitude of the "Detect X" magic effect belonging to \a type.
-        /// @note This also works for references in containers.
-        void listDetectedReferences(
-            const MWWorld::Ptr& ptr, std::vector<MWWorld::Ptr>& out, DetectionType type) override;
-
         /// Update the value of some globals according to the world state, which may be used by dialogue entries.
         /// This should be called when initiating a dialogue.
         void updateDialogueGlobals() override;

@@ -2,10 +2,15 @@ local Services = Numidium.Services
 local clock = Services.TimeService
 local ui = Services.UIService
 local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
+local MapController = require('scripts.numidium-v2.morrowind.map_controller')
 local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
-local inventory = Controller.new()
+local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
+local shared = MapController.new()
+local hud = HUD.new(shared)
+local inventory = Controller.new(shared)
 local dialogue = Dialogue.new()
 
+hud:Mount()
 inventory:Mount()
 dialogue:Mount()
 
@@ -70,6 +75,7 @@ Services.RunService.PreRender:Connect(function()
         second:Release()
     elseif frame == 155 then
         assert(not ui:IsPaused() and now > pausedAt)
+        assert(hud.Root.Visible and hud.Minimap.Root.Visible, 'HUD did not return after the modal')
         inventory.Requested = true
     elseif frame == 170 then
         assert(inventory.Capture and ui:IsPaused())

@@ -24,10 +24,11 @@ local function IsCurrent(selection)
     return item.IsValid and item.Revision == selection.Revision and item.Parent == selection.Inventory
 end
 
-function InventoryController.new()
+function InventoryController.new(mapController, panels)
     local self = setmetatable({}, InventoryController)
 
-    self.Windows = Windows.new()
+    self.Windows = Windows.new(mapController, panels)
+    self.Panels = panels or self.Windows.Root
     self.Feedback = Feedback.new(self.Windows.Root)
     self.Quantity = Quantity.new()
     self.Player = assert(Services.PlayerService.LocalPlayer)
@@ -516,7 +517,9 @@ function InventoryController:Update(dt)
     windows:Update(actor, self.Container, dt)
 
     if interactive and mode ~= 'Inventory' and not self.Capture then
-        self.Capture = Services.UIService:CaptureInput(windows.Root, {Pause = true})
+        -- Include HUD shortcuts when browsing inventory, but keep container input isolated.
+        local root = if self.Container then windows.Root else self.Panels
+        self.Capture = Services.UIService:CaptureInput(root, {Pause = true})
     end
 
     if self.Capture and not self.WasInteractive

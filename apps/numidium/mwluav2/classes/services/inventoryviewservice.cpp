@@ -22,6 +22,9 @@ namespace LuaV2
         int getMode(lua_State* lua);
         int close(lua_State* lua);
         int isVisible(lua_State* lua);
+        int isAllowed(lua_State* lua);
+        int isForcedHidden(lua_State* lua);
+        int toggleVisible(lua_State* lua);
         int toggleMaximized(lua_State* lua);
         int isPinned(lua_State* lua);
         int setPinned(lua_State* lua);
@@ -40,6 +43,9 @@ namespace LuaV2
         setFunction<getMode>(lua, "GetMode", 1);
         setFunction<close>(lua, "Close");
         setFunction<isVisible>(lua, "IsVisible");
+        setFunction<isAllowed>(lua, "IsAllowed");
+        setFunction<isForcedHidden>(lua, "IsForcedHidden");
+        setFunction<toggleVisible>(lua, "ToggleVisible");
         setFunction<toggleMaximized>(lua, "ToggleMaximized");
         setFunction<isPinned>(lua, "IsPinned");
         setFunction<setPinned>(lua, "SetPinned");
@@ -109,6 +115,24 @@ namespace LuaV2
             if (name == "Inventory")
                 return { MWGui::GW_Inventory, settings.mInventoryPin };
             throw std::invalid_argument("Unknown panel");
+        }
+
+        int isAllowed(lua_State* lua)
+        {
+            lua_pushboolean(lua, windows().isAllowed(panel(lua, 2).flag));
+            return 1;
+        }
+
+        int isForcedHidden(lua_State* lua)
+        {
+            lua_pushboolean(lua, windows().panelForcedHidden(panel(lua, 2).flag));
+            return 1;
+        }
+
+        int toggleVisible(lua_State* lua)
+        {
+            windows().toggleVisible(panel(lua, 2).flag);
+            return 0;
         }
 
         int isVisible(lua_State* lua)

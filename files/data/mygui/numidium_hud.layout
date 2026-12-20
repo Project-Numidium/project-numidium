@@ -76,35 +76,6 @@
             </Widget>
         </Widget>
 
-        <!-- Spell effects box -->
-        <Widget type="Widget" skin="HUD_Box_Transparent" position="199 169 20 20" align="Right Bottom" name="EffectBox">
-        </Widget>
-
-        <!-- Cell name display when cell changes -->
-        <Widget type="TextBox" skin="SandText" position="0 87 285 24" name="CellName" align="Left Bottom HStretch">
-            <Property key="Visible" value="false"/>
-            <Property key="TextAlign" value="Right"/>
-            <Property key="NeedMouse" value="false"/>
-        </Widget>
-
-        <!-- Map box -->
-        <Widget type="Widget" skin="" position="223 124 65 65" name="MiniMapBox" align="Right Bottom">
-            <Widget type="Widget" skin="HUD_Box" position="0 0 65 65" align="Center">
-
-                <Widget type="ScrollView" skin="MW_MapView" position="2 2 61 61" align="Left Bottom" name="MiniMap">
-                    <Widget type="ImageBox" skin="ImageBox" position="0 0 32 32" align="Bottom Left" name="Compass">
-                        <Property key="ImageTexture" value="textures\compass.dds"/>
-                    </Widget>
-
-                    <Widget type="Button" skin="" position_real="0 0 1 1" name="MiniMapButton" align="Stretch">
-                        <Property key="Depth" value="10"/>
-                    </Widget>
-
-                </Widget>
-
-            </Widget>
-        </Widget>
-
         <!-- Crosshair -->
         <Widget type="ImageBox" skin="HUD_Crosshair" position="0 0 27 27" align="Center Center" name="Crosshair"/>
 

@@ -28,7 +28,6 @@
 #include "../mwworld/esmstore.hpp"
 
 #include "inventorywindow.hpp"
-#include "minimap.hpp"
 
 #include "itemmodel.hpp"
 
@@ -160,15 +159,7 @@ namespace MWGui
                     return;
                 }
 
-                if (type == "MapMarker")
-                {
-                    LocalMapBase::MarkerUserData data = *focus->getUserData<LocalMapBase::MarkerUserData>();
-
-                    ToolTipInfo info;
-                    info.text = data.caption;
-                    tooltipSize = createToolTip(info);
-                }
-                else if (type == "ItemPtr")
+                if (type == "ItemPtr")
                 {
                     mFocusObject = *focus->getUserData<MWWorld::Ptr>();
                     if (mFocusObject.isEmpty())

@@ -1026,6 +1026,8 @@ declare extern type Equipment extends Object with
     function GetItem(self, slot: string): Item?
     --- Public equipped appearance.
     function GetRecord(self, slot: string): ItemRecord?
+    --- Equipped records by slot, without reading the actor's inventory.
+    function GetRecords(self): { [string]: ItemRecord }
 end
 
 -- src/classes/EquipmentRequest.d.luau
@@ -2170,6 +2172,11 @@ export type InventoryViewService = {
     Enable: (self: InventoryViewService) -> (),
     GetMode: (self: InventoryViewService) -> ("Inventory" | "Blocked" | "Requested" | "None" | "Disabled"),
     Close: (self: InventoryViewService) -> (),
+    --- Available independently of whether the player has closed the panel.
+    IsAllowed: (self: InventoryViewService, window: string) -> boolean,
+    IsForcedHidden: (self: InventoryViewService, window: string) -> boolean,
+    --- Toggle a panel while the inventory is open.
+    ToggleVisible: (self: InventoryViewService, window: string) -> (),
     IsVisible: (self: InventoryViewService, window: string) -> boolean,
     ToggleMaximized: (self: InventoryViewService, window: string) -> (),
     IsPinned: (self: InventoryViewService, window: string?) -> boolean,
@@ -2245,7 +2252,7 @@ export type MapService = {
         Name: string, CellName: string, Exterior: boolean, GridX: number?, GridY: number?,
         Revision: number, Left: number, Right: number, Top: number, Bottom: number,
         TileSize: number, WorldTileSize: number?, TileWorldSize: number, X: number, Y: number, WorldX: number, WorldY: number,
-        Heading: number, Fog: boolean,
+        Heading: number, Fog: boolean, HudFog: boolean,
     }?,
     GetTile: (self: MapService, x: number, y: number) -> (ImageResource?, ImageResource?),
     --- Returns the base map, exploration overlay and the palette color used for empty terrain.
@@ -2259,8 +2266,6 @@ export type MapService = {
     --- Copy an exterior tile to the world overlay. Returns false while the tile is unavailable.
     ExploreTile: (self: MapService, x: number, y: number) -> boolean,
     AddLocation: (self: MapService, name: string, gridX: number, gridY: number) -> (),
-    --- Publish visible marker positions to other local views, including the minimap.
-    SetLocalMarkers: (self: MapService, markers: { { Name: string, X: number, Y: number } }) -> (),
     GetLocations: (self: MapService) -> { { Name: string, X: number, Y: number } },
     GetNotes: (self: MapService) -> { { Name: string, X: number, Y: number } },
     --- An empty string deletes a local note.
@@ -2642,6 +2647,8 @@ export type SimulationService = {
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
     TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
+    --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
+    GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,

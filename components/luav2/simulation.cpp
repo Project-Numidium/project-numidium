@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 #include <utility>
 
 namespace LuaV2
@@ -29,6 +30,7 @@ namespace LuaV2
         void stepIdleActors(WorldBindings& view, float dt);
         int getAnimationKeys(lua_State* lua);
         int getActive(lua_State* lua);
+        int getObjectsInRadius(lua_State* lua);
         int setCellPinned(lua_State* lua);
         int setPortableCharacters(lua_State* lua);
         int voice(lua_State* lua);
@@ -118,6 +120,8 @@ namespace LuaV2
             setFunction<setPortableCharacters>(lua, "SetPortableCharactersEnabled", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getObjectsInRadius>(lua, "GetObjectsInRadius", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
             lua_pushlightuserdata(lua, &view);
@@ -497,6 +501,44 @@ namespace LuaV2
         osg::Vec3f vector(Point p)
         {
             return { p.mX, p.mY, p.mZ };
+        }
+
+        int getObjectsInRadius(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto origin = vector(Math::readPoint(lua, 2, 1000000));
+            const double radius = checkNumber(lua, 3);
+            if (!std::isfinite(radius) || radius < 0)
+                throw std::invalid_argument("Expected a finite nonnegative radius");
+
+            // Coordinates can overlap between unrelated spaces. The caller selects the cells.
+            luaL_checktype(lua, 4, LUA_TTABLE);
+            std::unordered_set<std::string> cells;
+            const int count = lua_objlen(lua, 4);
+            for (int i = 1; i <= count; ++i)
+            {
+                lua_rawgeti(lua, 4, i);
+                const auto cell = checkObject(lua, -1, view);
+                if (cell->mState.mKind != Kind::Cell)
+                    throw std::invalid_argument("Expected a list of cells");
+                if (view.world().mActiveCells.contains(cell->mState.mId))
+                    cells.insert(cell->mState.mId);
+                lua_pop(lua, 1);
+            }
+
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& [id, node] : view.world().objects())
+            {
+                const auto& state = node->mState;
+                if (!cells.contains(state.mParent) || !isA(state.mKind, "WorldObject"))
+                    continue;
+                if ((vector(state.mPosition) - origin).length2() > radius * radius)
+                    continue;
+                view.push(lua, node);
+                lua_rawseti(lua, -2, ++index);
+            }
+            return 1;
         }
 
         int wanderPoint(lua_State* lua)

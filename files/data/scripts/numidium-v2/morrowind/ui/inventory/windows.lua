@@ -16,14 +16,14 @@ local filters = {'All', 'Weapons', 'Apparel', 'Magic', 'Misc'}
 local Windows = {}
 Windows.__index = Windows
 
-function Windows.new()
+function Windows.new(mapController, parent)
     local self = setmetatable({}, Windows)
 
     self.Root = UI.Frame.new()
     self.Root.Name = 'InventoryWindows'
     self.Root.Size = fill
     self.Root.Visible = false
-    self.Root.Parent = UI.Root
+    self.Root.Parent = parent or UI.Root
 
     self.Player = ItemList.new()
     self.Container = ItemList.new()
@@ -34,7 +34,7 @@ function Windows.new()
     self:CreateContainerWindow()
     self:AddPanel('Stats', require('scripts.numidium-v2.morrowind.ui.inventory.stats'), 406, 340)
     self:AddPanel('Magic', require('scripts.numidium-v2.morrowind.ui.inventory.magic'), 290, 178)
-    self:AddPanel('Map', require('scripts.numidium-v2.morrowind.ui.inventory.map'), 212, 160)
+    self:AddPanel('Map', require('scripts.numidium-v2.morrowind.ui.inventory.map'), 212, 160, mapController)
 
     return self
 end
@@ -103,7 +103,7 @@ function Windows:BindCaption(window, name)
     end)
 end
 
-function Windows:AddPanel(name, component, width, height)
+function Windows:AddPanel(name, component, width, height, ...)
     local window = UI.Morrowind.TitledWindow.new('', {
         Pinnable = true,
         Pinned = InventoryViewService:IsPinned(name),
@@ -116,7 +116,7 @@ function Windows:AddPanel(name, component, width, height)
     window.Root.Parent = self.Root
     self:BindCaption(window, name)
 
-    local panel = component.new(window)
+    local panel = component.new(window, ...)
     panel.Window = window
     panel.Name = name
     panel.MinimumWidth = width

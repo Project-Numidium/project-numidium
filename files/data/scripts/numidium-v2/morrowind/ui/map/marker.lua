@@ -2,7 +2,15 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local markerTexture = 'textures/door_icon.dds'
+local magicTextures = {
+    Animal = 'textures/detect_animal_icon.dds',
+    Key = 'textures/detect_key_icon.dds',
+    Enchantment = 'textures/detect_enchantment_icon.dds',
+    Mark = 'textures/menu_map_smark.dds',
+}
 local noteTexture = 'icons/map_marker_red.dds'
+local hasNoteTexture = Numidium.Services.VFSService.FileExists(noteTexture)
+local red = Numidium.Colors:FromHex('#cf4430')
 local gold = UI.Morrowind.Constants.TextColor
 local highlighted = Numidium.Colors:FromHex('#dfc99f')
 local gray = Numidium.Colors:FromHex('#999999')
@@ -27,9 +35,17 @@ function MapMarker.new(parent, marker, x, y)
     self.Root.Name = marker.Kind .. 'Marker'
     self.Root.Parent = parent
 
-    if marker.Kind == 'Note' then
-        self.Icon = Image.new(self.Root, noteTexture, fill)
-        self:SetColors(gray, white)
+    if magicTextures[marker.Kind] then
+        self.Icon = Image.new(self.Root, magicTextures[marker.Kind], fill)
+    elseif marker.Kind == 'Note' then
+        -- Some installations omit the optional note icon.
+        if hasNoteTexture then
+            self.Icon = Image.new(self.Root, noteTexture, fill)
+            self:SetColors(gray, white)
+        else
+            self.Icon = Image.new(self.Root, markerTexture, iconSize)
+            self:SetColors(red, white)
+        end
     else
         self.Icon = Image.new(self.Root, markerTexture, iconSize)
         self:SetColors(gold, highlighted)

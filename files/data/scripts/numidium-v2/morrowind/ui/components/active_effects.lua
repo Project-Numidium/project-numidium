@@ -10,9 +10,19 @@ local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
 local Effects = {}
 Effects.__index = Effects
 
-function Effects.new(parent, tooltip, view)
+function Effects.new(parent, tooltip, view, compact)
     local self = setmetatable({}, Effects)
-    self.Frame = UI.Morrowind.Box.new(parent, UI.LayoutVector.new(1, 0, 0, 22))
+    self.Compact = compact
+
+    if compact then
+        self.Frame = UI.Frame.new()
+        self.Frame.Name = 'ActiveEffects'
+        self.Frame.Size = UI.LayoutVector.new(0, 0, 0, 20)
+        self.Frame.Parent = parent
+    else
+        self.Frame = UI.Morrowind.Box.new(parent, UI.LayoutVector.new(1, 0, 0, 22))
+    end
+
     self.Tooltip = tooltip
     self.View = view
     return self
@@ -43,25 +53,10 @@ end
 
 function Effects:Update(actor)
     local groups = {}
-    local ids = Rules.Inherited(Records, actor)
 
-    for id in ids do
-        local spell = Records.Spells:Get(id)
-
-        if spell and spell.Type == Enum.SpellType.Ability then
-            for _, effect in spell.Effects do
-                AddEffect(groups, effect, spell.Name)
-            end
-        end
-    end
-
-    for _, item in actor.Inventory:GetItems() do
-        local enchantment = item.EquippedSlot and item.Record and item.Record.Enchantment
-
-        if enchantment and enchantment.Type == Enum.EnchantmentType.ConstantEffect then
-            for _, effect in enchantment.Effects do
-                AddEffect(groups, effect, item.Name)
-            end
+    for _, source in Rules.ConstantEffects(Records, Enum, actor) do
+        for _, effect in source.Effects do
+            AddEffect(groups, effect, source.Name)
         end
     end
 
@@ -92,7 +87,12 @@ function Effects:Update(actor)
         self.Row:Destroy()
     end
 
-    self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(3, 3, 3, 3))
+    if self.Compact then
+        self.Frame.Size = UI.LayoutVector.new(0, #keys * 16, 0, 20)
+        self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(0, 2, 0, 2))
+    else
+        self.Row = Layout.Row(self.Frame, 0, UI.Insets.new(3, 3, 3, 3))
+    end
 
     for _, name in keys do
         local cell = UI.Frame.new()

@@ -5,7 +5,6 @@
 #include <MyGUI_InputManager.h>
 #include <MyGUI_ProgressBar.h>
 #include <MyGUI_RenderManager.h>
-#include <MyGUI_ScrollView.h>
 
 #include <components/esm3/loadgmst.hpp>
 #include <components/esm3/loadmgef.hpp>
@@ -28,14 +27,12 @@
 #include "draganddrop.hpp"
 #include "inventorywindow.hpp"
 #include "itemwidget.hpp"
-#include "spellicons.hpp"
 #include "worlditemmodel.hpp"
 
 namespace MWGui
 {
-    HUD::HUD(CustomMarkerCollection& customMarkers, DragAndDrop* dragAndDrop, MWRender::LocalMap* localMapRender)
+    HUD::HUD(DragAndDrop* dragAndDrop)
         : WindowBase("numidium_hud.layout")
-        , LocalMapBase(customMarkers, localMapRender, Settings::map().mLocalMapHudFogOfWar)
         , mDragAndDrop(dragAndDrop)
     {
         // Energy bars
@@ -61,8 +58,6 @@ namespace MWGui
         getWidget(mDrowningFlash, "Flash");
         mDrowning->setProgressRange(200);
 
-        const MyGUI::IntSize& viewSize = MyGUI::RenderManager::getInstance().getViewSize();
-
         // Item and spell images and status bars
         getWidget(mWeapBox, "WeapBox");
         getWidget(mWeapImage, "WeapImage");
@@ -79,31 +74,14 @@ namespace MWGui
         getWidget(mSneakBox, "SneakBox");
         mSneakBoxBaseLeft = mSneakBox->getLeft();
 
-        getWidget(mEffectBox, "EffectBox");
-        mEffectBoxBaseRight = viewSize.width - mEffectBox->getRight();
-
-        getWidget(mMinimapBox, "MiniMapBox");
-        mMinimapBoxBaseRight = viewSize.width - mMinimapBox->getRight();
-        getWidget(mMinimap, "MiniMap");
-        getWidget(mCompass, "Compass");
-        getWidget(mMinimapButton, "MiniMapButton");
-        mMinimapButton->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onMapClicked);
-
-        getWidget(mCellNameBox, "CellName");
         getWidget(mWeaponSpellBox, "WeaponSpellName");
 
         getWidget(mCrosshair, "Crosshair");
         getWidget(mMouseEmulationCursor, "MouseEmulationCursor");
 
-        mLocalMapZoom = 0.5f;
-
-        LocalMapBase::init(mMinimap, mCompass);
-
         mMainWidget->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onWorldClicked);
         mMainWidget->eventMouseMove += MyGUI::newDelegate(this, &HUD::onWorldMouseOver);
         mMainWidget->eventMouseLostFocus += MyGUI::newDelegate(this, &HUD::onWorldMouseLostFocus);
-
-        mSpellIcons = std::make_unique<SpellIcons>();
     }
 
     HUD::~HUD()
@@ -253,11 +231,6 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->toggleVisible(GW_Stats);
     }
 
-    void HUD::onMapClicked(MyGUI::Widget* /*sender*/)
-    {
-        MWBase::Environment::get().getWindowManager()->toggleVisible(GW_Map);
-    }
-
     void HUD::onWeaponClicked(MyGUI::Widget* /*sender*/)
     {
         const MWWorld::Ptr& player = MWMechanics::getPlayer();
@@ -282,26 +255,9 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->toggleVisible(GW_Magic);
     }
 
-    void HUD::setCellName(const std::string& cellName)
-    {
-        if (mCellName != cellName)
-        {
-            mCellNameTimer = 5.0f;
-            mCellName = cellName;
-
-            mCellNameBox->setCaptionWithReplacing("#{sCell=" + mCellName + "}");
-            mCellNameBox->setVisible(mMapVisible);
-        }
-    }
-
     void HUD::onFrame(float dt)
     {
-        LocalMapBase::onFrame(dt);
-
-        mCellNameTimer -= dt;
         mWeaponSpellTimer -= dt;
-        if (mCellNameTimer < 0)
-            mCellNameBox->setVisible(false);
         if (mWeaponSpellTimer < 0)
             mWeaponSpellBox->setVisible(false);
 
@@ -311,8 +267,6 @@ namespace MWGui
             mEnemyHealth->setVisible(false);
             mWeaponSpellBox->setPosition(mWeaponSpellBox->getPosition() + MyGUI::IntPoint(0, 20));
         }
-
-        mSpellIcons->updateWidgets(mEffectBox, true);
 
         if (mEnemyActor.isSet() && mEnemyHealth->getVisible())
         {
@@ -514,18 +468,6 @@ namespace MWGui
         updatePositions();
     }
 
-    void HUD::setEffectVisible(bool visible)
-    {
-        mEffectBox->setVisible(visible);
-        updatePositions();
-    }
-
-    void HUD::setMinimapVisible(bool visible)
-    {
-        mMinimapBox->setVisible(visible);
-        updatePositions();
-    }
-
     void HUD::updatePositions()
     {
         int weapDx = 0, spellDx = 0, sneakDx = 0;
@@ -549,20 +491,6 @@ namespace MWGui
         mWeapBox->setPosition(mWeapBoxBaseLeft - weapDx, mWeapBox->getTop());
         mSpellBox->setPosition(mSpellBoxBaseLeft - spellDx, mSpellBox->getTop());
         mSneakBox->setPosition(mSneakBoxBaseLeft - sneakDx, mSneakBox->getTop());
-
-        const MyGUI::IntSize& viewSize = MyGUI::RenderManager::getInstance().getViewSize();
-
-        // effect box can have variable width -> variable left coordinate
-        int effectsDx = 0;
-        if (!mMinimapBox->getVisible())
-            effectsDx = mEffectBoxBaseRight - mMinimapBoxBaseRight;
-
-        mMapVisible = mMinimapBox->getVisible();
-        if (!mMapVisible)
-            mCellNameBox->setVisible(false);
-
-        mEffectBox->setPosition(
-            (viewSize.width - mEffectBoxBaseRight) - mEffectBox->getWidth() + effectsDx, mEffectBox->getTop());
     }
 
     void HUD::updateEnemyHealthBar()
@@ -621,18 +549,5 @@ namespace MWGui
         mWeapBox->setUserData(MyGUI::Any::Null);
         mSpellBox->clearUserStrings();
         mSpellBox->setUserData(MyGUI::Any::Null);
-
-        mActiveCell = nullptr;
     }
-
-    void HUD::customMarkerCreated(MyGUI::Widget* marker)
-    {
-        marker->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onMapClicked);
-    }
-
-    void HUD::markerCreated(MyGUI::Widget* marker)
-    {
-        marker->eventMouseButtonClick += MyGUI::newDelegate(this, &HUD::onMapClicked);
-    }
-
 }

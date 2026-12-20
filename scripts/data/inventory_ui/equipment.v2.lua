@@ -1,6 +1,10 @@
 local Services = Numidium.Services
+local MapController = require('scripts.numidium-v2.morrowind.map_controller')
 local Controller = require('scripts.numidium-v2.morrowind.ui.inventory.controller')
-local controller = Controller.new()
+local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
+local shared = MapController.new()
+local hud = HUD.new(shared)
+local controller = Controller.new(shared)
 local windows = controller.Windows
 local doll = windows.Doll
 local list = windows.Player
@@ -9,6 +13,7 @@ local frame = 0
 local helmetHit
 local placeholder
 
+hud:Mount()
 controller:Mount()
 
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
@@ -111,7 +116,11 @@ Services.RunService.PreRender:Connect(function()
         windows.Search.Text = ''
         list:FocusFirst()
     elseif frame == 38 then
-        local stats, magic, map = windows.Panels[1], windows.Panels[2], windows.Panels[3]
+        local stats, magic, map = windows.Panels[1], windows.Panels[2], windows.Panels[3].Map
+        assert(hud.Root.Visible and hud.Minimap.Root.Visible and hud.Effects.Frame.Visible)
+        assert(hud.Minimap.Canvas.Controller == map.Controller and not hud.Minimap.Canvas.Pending)
+        assert(hud.Minimap.Canvas.MarkerLayer:FindFirstChildByName('DoorMarker'), 'Missing HUD door markers')
+        assert(hud.Effects.Key == magic.Effects.Key, 'Inconsistent active effects')
         assert(stats.Window.Heading.Text == actor.Name)
         assert(stats.Values.Strength.Field.Text ~= '' and stats.Values.Block.Field.Text ~= '')
         assert(stats.Scroll.Content.AbsoluteSize.Y > 0)
@@ -126,7 +135,7 @@ Services.RunService.PreRender:Connect(function()
         assert(map.MarkerWidgets[1].Icon.ColorTint:asHex() == Numidium.UI.Morrowind.Constants.TextColor:asHex())
         assert(windows.PlayerWindow.Root.Overlay and windows.ContainerWindow.Root.Overlay)
         assert(map.Images.AbsoluteSize.X > 0 and map.Images.AbsoluteSize.Y > 0, 'Map canvas collapsed')
-        map:ToggleView()
+        windows.Panels[3]:ToggleView()
         local ring
 
         for _, entry in magic.Buttons do
@@ -139,16 +148,16 @@ Services.RunService.PreRender:Connect(function()
         magic.Filter.Text = 'no_such_spell_xyz'
         Services.CombatService:SelectMagic(nil, ring.Item)
     elseif frame == 41 then
-        local magic, map = windows.Panels[2], windows.Panels[3]
+        local magic, map = windows.Panels[2], windows.Panels[3].Map
         assert(map.World and map.Width > 32 and map.Height > 32, 'Missing world texture')
         assert(#magic.Buttons == 0, 'Magic search left ' .. #magic.Buttons .. ' entries')
         assert(magic.Selected and magic.Selected.Item.Record.RecordId == 'ring_keley', 'Selection lost during search')
         assert(magic.Window.Heading.Text == magic.Selected.Name)
         magic.Filter.Text = ''
         Services.CombatService:SelectMagic(nil)
-        map:ToggleView()
+        windows.Panels[3]:ToggleView()
     elseif frame == 46 then
-        local map = windows.Panels[3]
+        local map = windows.Panels[3].Map
         assert(not map.World and map.State and map.Width > 0)
         Services.MapService:SetNote(map.State.X, map.State.Y, 'Test note')
         local found
