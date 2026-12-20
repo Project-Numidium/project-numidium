@@ -253,7 +253,7 @@ namespace DetourNavigator
     void TileCachedRecastMeshManager::addWater(
         const osg::Vec2i& cellPosition, const int cellSize, const float level, const UpdateGuard* guard)
     {
-        const btVector3 shift = Misc::Convert::toBullet(getWaterShift3d(cellPosition, cellSize, level));
+        const auto shift = getWaterShift3d(cellPosition, cellSize, level);
         const std::optional<TilesPositionsRange> range = cellSize == std::numeric_limits<int>::max()
             ? std::optional<TilesPositionsRange>()
             : makeTilesPositionsRange(cellSize, shift, mSettings);
@@ -300,7 +300,7 @@ namespace DetourNavigator
     void TileCachedRecastMeshManager::addHeightfield(
         const osg::Vec2i& cellPosition, const int cellSize, const HeightfieldShape& shape, const UpdateGuard* guard)
     {
-        const btVector3 shift = getHeightfieldShift(shape, cellPosition, cellSize);
+        const auto shift = getHeightfieldShift(shape, cellPosition, cellSize);
         const std::optional<TilesPositionsRange> range = cellSize == std::numeric_limits<int>::max()
             ? std::optional<TilesPositionsRange>()
             : makeTilesPositionsRange(cellSize, shift, mSettings);

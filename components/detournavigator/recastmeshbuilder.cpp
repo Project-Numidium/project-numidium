@@ -2,7 +2,7 @@
 #include "exceptions.hpp"
 #include <memory>
 
-#include <components/bullethelpers/heightfield.hpp>
+#include "heightfieldshape.hpp"
 #include <components/bullethelpers/processtrianglecallback.hpp>
 #include <components/bullethelpers/transformboundingbox.hpp>
 #include <components/misc/convert.hpp>
@@ -98,35 +98,36 @@ namespace DetourNavigator
 
     Mesh makeMesh(const Heightfield& heightfield)
     {
-        using BulletHelpers::makeProcessTriangleCallback;
-        using Misc::Convert::toOsg;
-
-        constexpr int upAxis = 2;
-        constexpr bool flipQuadEdges = false;
-#if BT_BULLET_VERSION < 310
-        std::vector<btScalar> heights(heightfield.mHeights.begin(), heightfield.mHeights.end());
-        btHeightfieldTerrainShape shape(static_cast<int>(heightfield.mHeights.size() / heightfield.mLength),
-            static_cast<int>(heightfield.mLength), heights.data(), 1, heightfield.mMinHeight, heightfield.mMaxHeight,
-            upAxis, PHY_FLOAT, flipQuadEdges);
-#else
-        btHeightfieldTerrainShape shape(static_cast<int>(heightfield.mHeights.size() / heightfield.mLength),
-            static_cast<int>(heightfield.mLength), heightfield.mHeights.data(), heightfield.mMinHeight,
-            heightfield.mMaxHeight, upAxis, flipQuadEdges);
-#endif
+        // Preserve Recast's original fixed diagonal and winding. The collision paths have separate policies.
+        const std::size_t rows = heightfield.mLength;
+        if (rows == 0 || heightfield.mHeights.size() % rows != 0 || heightfield.mOriginalSize < 2)
+            throw InvalidArgument("Invalid navigation heightfield dimensions");
+        const std::size_t columns = heightfield.mHeights.size() / rows;
+        if (columns < 2 || rows < 2)
+            return makeMesh(std::vector<RecastMeshTriangle>{});
         const float scale = getHeightfieldScale(heightfield.mCellSize, heightfield.mOriginalSize);
-        shape.setLocalScaling(btVector3(scale, scale, 1));
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-        shape.getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
+        const double halfX = (columns - 1) * 0.5;
+        const double halfY = (rows - 1) * 0.5;
+        const double centerZ = (double(heightfield.mMinHeight) + heightfield.mMaxHeight) * 0.5;
+        const auto vertex = [&](std::size_t x, std::size_t y) {
+            return osg::Vec3f(static_cast<float>((x - halfX) * scale), static_cast<float>((y - halfY) * scale),
+                static_cast<float>(heightfield.mHeights[x + y * columns] - centerZ));
+        };
         std::vector<RecastMeshTriangle> triangles;
-        auto callback = makeProcessTriangleCallback([&](btVector3* vertices, int, int) {
-            triangles.emplace_back(makeRecastMeshTriangle(vertices, AreaType_ground));
-        });
-        shape.processAllTriangles(&callback, aabbMin, aabbMax);
-        const btVector3 aabbShift = (aabbMax - aabbMin) * 0.5;
+        triangles.reserve(2 * (columns - 1) * (rows - 1));
+        for (std::size_t y = 0; y + 1 < rows; ++y)
+            for (std::size_t x = 0; x + 1 < columns; ++x)
+            {
+                const auto a = vertex(x, y);
+                const auto b = vertex(x + 1, y);
+                const auto c = vertex(x + 1, y + 1);
+                const auto d = vertex(x, y + 1);
+                triangles.push_back({ AreaType_ground, { a, d, b } });
+                triangles.push_back({ AreaType_ground, { b, d, c } });
+            }
         const osg::Vec2f tileShift = osg::Vec2f(heightfield.mMinX, heightfield.mMinY) * scale;
         const osg::Vec2f localShift
-            = osg::Vec2f(static_cast<float>(aabbShift.x()), static_cast<float>(aabbShift.y())) + tileShift;
+            = osg::Vec2f(static_cast<float>(halfX * scale), static_cast<float>(halfY * scale)) + tileShift;
         const float cellSize = static_cast<float>(heightfield.mCellSize);
         const osg::Vec3f cellShift(heightfield.mCellPosition.x() * cellSize, heightfield.mCellPosition.y() * cellSize,
             (heightfield.mMinHeight + heightfield.mMaxHeight) * 0.5f);
@@ -234,8 +235,7 @@ namespace DetourNavigator
         const auto intersection = getIntersection(mBounds, maxCellTileBounds(cellPosition, cellSize));
         if (!intersection.has_value())
             return;
-        const osg::Vec3f shift = Misc::Convert::toOsg(
-            BulletHelpers::getHeightfieldShift(cellPosition.x(), cellPosition.y(), cellSize, minHeight, maxHeight));
+        const osg::Vec3f shift = getHeightfieldShift(cellPosition, cellSize, minHeight, maxHeight);
         const float stepSize = getHeightfieldScale(cellSize, size);
         const int halfCellSize = cellSize / 2;
         const auto local = [&](float v, float offset) { return (v - offset + halfCellSize) / stepSize; };

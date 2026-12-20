@@ -5,7 +5,7 @@
 #include "tileposition.hpp"
 #include "tilespositionsrange.hpp"
 
-class btVector3;
+#include <osg/Vec3f>
 class btTransform;
 class btCollisionShape;
 
@@ -28,7 +28,7 @@ namespace DetourNavigator
         const TileBounds& bounds, const RecastSettings& settings);
 
     TilesPositionsRange makeTilesPositionsRange(
-        const int cellSize, const btVector3& shift, const RecastSettings& settings);
+        const int cellSize, const osg::Vec3f& shift, const RecastSettings& settings);
 
     template <class Callback>
     inline void getTilesPositions(const TilesPositionsRange& range, Callback&& callback)

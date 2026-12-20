@@ -48,20 +48,12 @@ namespace DetourNavigator
     }
 
     TilesPositionsRange makeTilesPositionsRange(
-        const int cellSize, const btVector3& shift, const RecastSettings& settings)
+        const int cellSize, const osg::Vec3f& shift, const RecastSettings& settings)
     {
-        const int halfCellSize = cellSize / 2;
-        const btTransform transform(btMatrix3x3::getIdentity(), shift);
-        btVector3 aabbMin = transform(btVector3(-halfCellSize, -halfCellSize, 0));
-        btVector3 aabbMax = transform(btVector3(halfCellSize, halfCellSize, 0));
-
-        aabbMin.setX(std::min(aabbMin.x(), aabbMax.x()));
-        aabbMin.setY(std::min(aabbMin.y(), aabbMax.y()));
-
-        aabbMax.setX(std::max(aabbMin.x(), aabbMax.x()));
-        aabbMax.setY(std::max(aabbMin.y(), aabbMax.y()));
-
-        return makeTilesPositionsRange(Misc::Convert::toOsgXY(aabbMin), Misc::Convert::toOsgXY(aabbMax), settings);
+        const double halfSize = cellSize / 2;
+        const osg::Vec2f min(static_cast<float>(shift.x() - halfSize), static_cast<float>(shift.y() - halfSize));
+        const osg::Vec2f max(static_cast<float>(shift.x() + halfSize), static_cast<float>(shift.y() + halfSize));
+        return makeTilesPositionsRange(min, max, settings);
     }
 
     TilesPositionsRange getIntersection(const TilesPositionsRange& a, const TilesPositionsRange& b) noexcept
