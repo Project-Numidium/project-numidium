@@ -30,7 +30,7 @@ namespace MWPhysics
             case CollisionType_Projectile:
             {
                 auto* target = static_cast<Projectile*>(hitObject->getUserPointer());
-                if (!mProjectile.isValidTarget(target->getCasterCollisionObject()))
+                if (!mProjectile.acceptsOwner(target->casterOwner()))
                     return 1.f;
                 target->hit(mMe, m_hitPointWorld, m_hitNormalWorld);
                 break;

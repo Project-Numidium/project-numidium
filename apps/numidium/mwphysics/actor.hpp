@@ -5,7 +5,7 @@
 #include <mutex>
 
 #include "occupancy.hpp"
-#include "ptrholder.hpp"
+#include "collisionowner.hpp"
 
 #include <components/physics/types.hpp>
 
@@ -27,7 +27,7 @@ namespace MWPhysics
 {
     class PhysicsTaskScheduler;
 
-    class Actor final : public PtrHolder
+    class Actor final : public CollisionOwner
     {
     public:
         Actor(const MWWorld::Ptr& ptr, const Resource::BulletShape& shape, PhysicsTaskScheduler* scheduler,

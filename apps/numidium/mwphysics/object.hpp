@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_MWPHYSICS_OBJECT_H
 #define NUMIDIUM_MWPHYSICS_OBJECT_H
 
-#include "ptrholder.hpp"
+#include "collisionowner.hpp"
 
 #include <functional>
 #include <memory>
@@ -34,7 +34,7 @@ namespace MWPhysics
     using GetNodeTransformRelativeToBase
         = std::function<std::optional<osg::Matrixf>(const MWWorld::Ptr& ptr, int nifRecordIndex)>;
 
-    class Object final : public PtrHolder
+    class Object final : public CollisionOwner
     {
     public:
         Object(const MWWorld::Ptr& ptr, std::shared_ptr<Resource::BulletShapeInstance> shapeInstance,

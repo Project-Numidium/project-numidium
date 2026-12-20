@@ -85,6 +85,13 @@ namespace MWPhysics
         std::optional<Impact> projectile(const Owner& source, const Owner* caster,
             const osg::Vec3f& from, const osg::Vec3f& to) const
         {
+            return projectileIf(source, [caster](const Owner& owner) { return &owner != caster; }, from, to);
+        }
+
+        template <class Accept>
+        std::optional<Impact> projectileIf(const Owner& source, Accept accept,
+            const osg::Vec3f& from, const osg::Vec3f& to) const
+        {
             if (from == to)
                 return {};
             const auto& self = get(source);
@@ -94,7 +101,7 @@ namespace MWPhysics
                 if (id == sTerrain)
                     return true;
                 const auto* other = mBodies.at(id).mOwner;
-                return other != &source && other != caster;
+                return other != &source && accept(*other);
             };
             const Physics::Query query{ point(from), point(to), self.mExtents.mX, 0, false, false, &filter };
             const auto hit = mWorld.cast(query);

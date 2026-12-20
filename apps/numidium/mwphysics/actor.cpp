@@ -21,7 +21,7 @@ namespace MWPhysics
 
     Actor::Actor(const MWWorld::Ptr& ptr, const Resource::BulletShape& shape, PhysicsTaskScheduler* scheduler,
         bool canWaterWalk, DetourNavigator::CollisionShapeType collisionShapeType)
-        : PtrHolder(ptr, ptr.getRefData().getPosition().asVec3())
+        : CollisionOwner(ptr, ptr.getRefData().getPosition().asVec3())
         , mStandingOnPtr(nullptr)
         , mCanWaterWalk(canWaterWalk)
         , mWalkingOnWater(false)

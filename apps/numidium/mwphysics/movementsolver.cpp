@@ -44,7 +44,7 @@ namespace MWPhysics
             return step.trace(actor, from, to, shortTrace, ground,
                 [&](const PtrHolder& owner, const osg::Vec3f& p, const osg::Vec3f& n) {
                     auto& projectile = static_cast<Projectile&>(const_cast<PtrHolder&>(owner));
-                    if (projectile.isActive() && projectile.acceptsOwner(&actor))
+                    if (projectile.isActive() && projectile.acceptsOwner(actor.identity()))
                         projectile.hitPlacement(step.placement(actor), p, n);
                 });
         }
@@ -301,13 +301,15 @@ namespace MWPhysics
         {
             auto& source = *projectile.mProjectile;
             const auto end = projectile.mPosition + projectile.mMovement * time;
-            const auto hit = step->projectile(source, source.casterOwner(), projectile.mPosition, end);
+            const auto hit = step->projectileIf(source,
+                [caster = source.casterOwner()](const PtrHolder& owner) { return owner.identity() != caster; },
+                projectile.mPosition, end);
             // The native callback selects the closest non-caster before checking target eligibility.
             if (hit)
             {
                 bool valid = true;
                 if (hit->mGroup == CollisionType_Actor)
-                    valid = source.acceptsOwner(hit->mOwner);
+                    valid = source.acceptsOwner(hit->mOwner->identity());
                 else if (hit->mGroup == CollisionType_Projectile)
                 {
                     auto& other = static_cast<Projectile&>(const_cast<PtrHolder&>(*hit->mOwner));

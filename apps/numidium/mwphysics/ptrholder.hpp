@@ -1,13 +1,12 @@
 #ifndef NUMIDIUM_MWPHYSICS_PTRHOLDER_H
 #define NUMIDIUM_MWPHYSICS_PTRHOLDER_H
 
-#include <memory>
+#include <components/physics/types.hpp>
 #include <mutex>
 #include <utility>
 
 #include <osg/Vec3d>
 
-#include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 
 #include "../mwworld/ptr.hpp"
 
@@ -25,12 +24,15 @@ namespace MWPhysics
         }
 
         virtual ~PtrHolder() = default;
+        PtrHolder(const PtrHolder&) = delete;
+        PtrHolder& operator=(const PtrHolder&) = delete;
 
         void updatePtr(const MWWorld::Ptr& updated) { mPtr = updated; }
 
         MWWorld::Ptr getPtr() const { return mPtr; }
 
-        btCollisionObject* getCollisionObject() const { return mCollisionObject.get(); }
+        // Owner identity survives reference replacement, but never address reuse.
+        std::uint64_t identity() const { return mIdentity; }
 
         void setVelocity(osg::Vec3f velocity) { mVelocity = velocity; }
 
@@ -52,7 +54,7 @@ namespace MWPhysics
 
     protected:
         MWWorld::Ptr mPtr;
-        std::unique_ptr<btCollisionObject> mCollisionObject;
+        const std::uint64_t mIdentity = Physics::allocateBodyGeneration();
         osg::Vec3f mVelocity;
         osg::Vec3f mSimulationPosition;
         osg::Vec3d mPosition;
