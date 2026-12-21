@@ -64,6 +64,9 @@ namespace Physics
         BodyHandle mStandingOn{};
     };
 
+    bool isStepTransition(const CharacterWorld& world, const CharacterSettings& settings, const osg::Vec3f& from,
+        const CharacterHit& support);
+
     void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
         RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch);
 

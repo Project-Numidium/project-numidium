@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <numbers>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -288,6 +289,52 @@ namespace
             std::cout << (pass ? "OK " : "FAIL ") << origin << '\n';
             return pass;
         };
+        if (cell->mCellName == "Andrano Ancestral Tomb")
+        {
+            // Joined stairs by the left wall. Exercise both collision orders
+            // (wall first and riser first), then descend across the same join.
+            Scene scene(cell->mGeometry);
+            const Cast cast = [&](const Query& query) { return scene.cast(query); };
+            CharacterSettings settings;
+            settings.mExtraSteps = true;
+            settings.mUpwardEscape = 0.004f;
+            const SweepWorld stairs(cast, settings, {});
+            // A replicated position on the connector must still count as supported
+            // when the following tick reconstructs the grounded state.
+            const Point connector{ 2183.880615f, 7603.509277f, 14283.01953f };
+            if (!stairs.supported(connector))
+                return false;
+            auto limited = settings;
+            limited.mStepUp = 8;
+            if (SweepWorld(cast, limited, {}).supported(connector))
+                return false;
+            for (float degrees : { 210.f, 230.f, 260.f, 270.f, 325.f })
+            {
+                CharacterMotion actor{ .mPosition = { 2192, 7478, 14273 }, .mIsOnGround = true };
+                RecoveryState recovery;
+                const float yaw = degrees * std::numbers::pi_v<float> / 180;
+                for (int tick = 0; tick < 200; ++tick)
+                {
+                    const osg::Vec3f input(0, tick < 3 ? 0.f : tick < 85 ? 154.552f : -154.552f, 0);
+                    const auto& feet = actor.mPosition;
+                    actor.mIsOnGround = stairs.supported({ feet.x(), feet.y(), feet.z() });
+                    if (!actor.mIsOnGround)
+                        return false;
+                    const float previous = actor.mPosition.z();
+                    recoverCharacter(stairs, settings, actor, recovery, input, yaw, 0);
+                    moveCharacter(stairs, settings, actor, characterVelocity(actor, input, yaw, 0), 1.f / 60);
+                    if (!actor.mIsOnGround || actor.mIsOnSlope || (tick == 84 && actor.mPosition.z() < 14320)
+                        || std::abs(previous - actor.mPosition.z()) > 4)
+                    {
+                        std::cerr << "Stair traversal failed at " << degrees << " degrees, tick " << tick << '\n';
+                        return false;
+                    }
+                }
+                if (actor.mPosition.x() <= 2192)
+                    return false;
+            }
+            return true;
+        }
         if (cell->mCellName == "Esm3ExteriorCell:-1:-9")
         {
             // Velothi entrance near Seyda Neen. Align with the platform edge,

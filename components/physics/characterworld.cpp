@@ -98,7 +98,8 @@ namespace Physics
         const auto center = vector(feet) + osg::Vec3f(0, 0, mSettings.mHeight / 2);
         const auto floor = sweep(center, center - osg::Vec3f(0, 0, 2 * mSettings.mGroundOffset));
         return floor.mFraction < 1 && !floor.mActor
-            && floor.mPlaneNormal.z() > std::cos(mSettings.mMaxSlope * std::numbers::pi_v<float> / 180);
+            && (floor.mPlaneNormal.z() > std::cos(mSettings.mMaxSlope * std::numbers::pi_v<float> / 180)
+                || isStepTransition(*this, mSettings, center, floor));
     }
 
     std::optional<Point> SweepWorld::settle(Point feet, float lift, float depth, float maxDiscrepancy) const
