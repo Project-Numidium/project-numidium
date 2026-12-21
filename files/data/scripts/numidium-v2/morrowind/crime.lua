@@ -138,29 +138,53 @@ function Crime:StartPursuit(npc, actor)
     npc:SetAttribute('Pursuing', actor.Id)
 end
 
-function Crime:React(actor, npc, value, distance, alarm, disposition, sleeping)
+function Crime:React(actor, witness, offense, disposition)
     local settings = self.Settings
+    local npc = witness.NPC
+    local alarm = witness.Alarm
+    local victim = npc == offense.Victim
+    local guard = IsGuard(npc)
+    local pursue = guard and alarm >= 100
+    local penalty = if victim then offense.VictimDisposition or offense.Disposition else offense.Disposition
+    local fight = if victim then offense.VictimFight or offense.Fight else offense.Fight
+
     npc:SetAttribute('AlarmedBy', actor.Id)
 
-    local penalty = if sleeping then settings.idisptresspass or -5 else (settings.fdispstealing or -0.5) * value
+    fight += (50 - penalty) * (settings.ffightdispmult or 1)
+    fight += (settings.ifightdistancebase or 0) - witness.Distance * (settings.ffightdistancemultiplier or 0)
+
+    local baseFight = npc:GetAttribute('Fight') or Native.Stats(npc).Fight or 0
+    local hostile = not pursue and baseFight + math.max(0, fight * alarm / 100) >= 100
     local change = math.modf(penalty * alarm / 100)
+    local permanent = false
+
+    if offense.Kind == 'Assault' then
+        permanent = victim and not pursue
+        if alarm >= 100 or (victim and not guard) then
+            change = math.modf(penalty)
+        elseif not victim and not hostile then
+            change = 0
+        end
+    elseif offense.Kind == 'Murder' then
+        change = 0
+    end
 
     if change ~= 0 then
-        local base = actor.Inventory:GetAttribute('Disposition:' .. npc.Id)
-            or (npc.Morrowind and npc.Morrowind.BaseDisposition) or 50
-        disposition[npc.Id] = math.clamp((disposition[npc.Id] or 0) + change, -base, 100 - base)
+        local key = 'Disposition:' .. npc.Id
+        local base = actor.Inventory:GetAttribute(key) or (npc.Morrowind and npc.Morrowind.BaseDisposition) or 50
+        local temporary = disposition[npc.Id] or 0
+        local applied = math.clamp(change, -base - temporary, 100 - base - temporary)
+
+        if permanent then
+            actor.Inventory:SetAttribute(key, base + applied)
+        else
+            disposition[npc.Id] = temporary + applied
+        end
     end
 
-    if alarm >= 100 and IsGuard(npc) then
+    if pursue then
         self:StartPursuit(npc, actor)
-        return
-    end
-
-    local fight = if sleeping then settings.ifighttrespass or 5 else (settings.ffightstealing or 1) * value
-    fight += (50 - penalty) * (settings.ffightdispmult or 1)
-    fight += (settings.ifightdistancebase or 0) - distance * (settings.ffightdistancemultiplier or 0)
-
-    if (npc:GetAttribute('Fight') or Native.Stats(npc).Fight or 0) + math.max(0, fight * alarm / 100) >= 100 then
+    elseif hostile then
         self.Hostile[npc] = actor
         self.Combat:Engage(npc, actor)
     end
@@ -177,11 +201,70 @@ function Crime:UseBed(actor, bed)
 end
 
 function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
+    local settings = self.Settings
+
+    return self:Report(actor, {
+        Kind = if sleeping then 'Trespass' else 'Theft',
+        Victim = victim,
+        Faction = owner:match('^Faction:(.+)'),
+        Fine = if sleeping then settings.icrimetresspass or 5
+            else math.max(1, math.floor(value * (settings.fcrimestealing or 1))),
+        Disposition = if sleeping then settings.idisptresspass or -5 else (settings.fdispstealing or -0.5) * value,
+        Fight = if sleeping then settings.ifighttrespass or 5 else (settings.ffightstealing or 1) * value,
+    })
+end
+
+function Crime:ReportAssault(actor, victim)
+    if self.Pursuits[victim] or victim:GetAttribute('InCombat') or victim:GetAttribute('Werewolf')
+        or (victim:GetAttribute('Vampirism') or 0) > 0
+        or self:ShouldAttack(actor, victim, Native.Stats(victim), nil, Native.Global(actor, 'pcknownwerewolf')) then
+        return
+    end
+
+    victim:SetAttribute('AssaultedBy', self.Combat.Native.Identity(actor))
+    self:Report(actor, {
+        Kind = 'Assault',
+        Victim = victim,
+        Fine = self.Settings.icrimeattack or 40,
+        Disposition = self.Settings.idispattackmod or -50,
+        VictimDisposition = self.Settings.fdispattacking or -10,
+        Fight = self.Settings.ifightattacking or 50,
+        VictimFight = self.Settings.ifightattack or 100,
+    })
+end
+
+function Crime:ReportMurder(actor, victim)
+    self:Report(actor, {
+        Kind = 'Murder',
+        Victim = victim,
+        Fine = self.Settings.icrimekilling or 1000,
+        Disposition = self.Settings.idispkilling or -50,
+        Fight = self.Settings.ifightkilling or 50,
+    })
+end
+
+function Crime:ReportUnlock(actor, target)
+    if actor.ClassName ~= 'Actor' then
+        return
+    end
+
+    for _, witness in self.Combat.Actors do
+        if witness ~= target and witness:IsA('NPC') and not witness:GetAttribute('Dead')
+            and self.Combat:InRange(witness, actor, 1024)
+            and self.Combat.Detection:IsAware(witness, actor, self.Combat.Distance(witness, actor)) then
+            self:SetBounty(actor, (actor:GetAttribute('Bounty') or 0) + (self.Settings.icrimeattack or 40))
+            return
+        end
+    end
+end
+
+function Crime:Report(actor, offense)
     if not self.Combat then
         return
     end
 
     self.Combat:Initialize(actor)
+    local victim = offense.Victim
     local neighbors = {}
     local seen = false
     local reported = false
@@ -200,9 +283,11 @@ function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
         table.insert(neighbors, {NPC = npc, Distance = distance, Alarm = alarm})
         reported = reported or alarm >= 100
 
-        if self.Combat.Detection:CanSee(npc, actor, distance) then
+        -- An assault alerts its victim even from behind. Nearby witnesses can hear a killing.
+        if offense.Kind == 'Murder' or (offense.Kind == 'Assault' and npc == victim)
+            or self.Combat.Detection:CanSee(npc, actor, distance) then
             seen = true
-            if not sleeping then
+            if offense.Kind == 'Theft' then
                 self.Combat.Native.Say(npc, actor, 'thief')
             end
         end
@@ -215,7 +300,7 @@ function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
     -- A witness raises the alarm. A different nearby NPC can report it.
     local disposition = Native.Load(actor, 'CrimeDisposition')
     for _, entry in neighbors do
-        self:React(actor, entry.NPC, value, entry.Distance, entry.Alarm, disposition, sleeping)
+        self:React(actor, entry, offense, disposition)
     end
 
     Native.Save(actor, 'CrimeDisposition', disposition, true)
@@ -223,11 +308,9 @@ function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
         return true
     end
 
-    local fine = if sleeping then self.Settings.icrimetresspass or 5
-        else math.max(1, math.floor(value * (self.Settings.fcrimestealing or 1)))
-    self:SetBounty(actor, (actor:GetAttribute('Bounty') or 0) + fine)
+    self:SetBounty(actor, (actor:GetAttribute('Bounty') or 0) + offense.Fine)
 
-    local faction = if victim and victim.Morrowind then victim.Morrowind.FactionId else owner:match('^Faction:(.+)')
+    local faction = if victim and victim.Morrowind then victim.Morrowind.FactionId else offense.Faction
     if faction and ownership:GetFactionRank(actor, faction) then
         self:SetExpelled(actor, faction, true)
     end
@@ -433,9 +516,15 @@ function Crime:ClearCharges(actor)
     self:SetBounty(actor, 0)
     Native.Save(actor, 'CrimeDisposition', nil, true)
 
+    local identity = self.Combat.Native.Identity(actor)
     for _, npc in self.Combat.Actors do
         if npc.IsValid and npc:GetAttribute('AlarmedBy') == actor.Id then
             npc:SetAttribute('AlarmedBy', nil)
+        end
+
+        if npc.IsValid and npc:GetAttribute('AssaultedBy') == identity then
+            npc:SetAttribute('AssaultedBy', nil)
+            npc:SetAttribute('Attacked', nil)
         end
     end
 

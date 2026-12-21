@@ -19,6 +19,7 @@ Combat.__index = Combat
 function Combat.new()
     local self = setmetatable({}, Combat)
     self.Native = Native
+    self.Crime = Crime
     self.Detection = Detection.new(self, settings)
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
     self.Outcomes = Native.ReplicationService:CreateEvent('Numidium.CombatOutcome')
@@ -131,34 +132,6 @@ function Combat:Notify(actor, kind)
     actor:SetAttribute('CombatRevision', (actor:GetAttribute('CombatRevision') or 0) + 1, true)
 end
 
-function Combat:Crime(actor, target, crime)
-    if actor.ClassName ~= 'Actor' then
-        return
-    end
-
-    local bounty = if crime == 'Murder' then settings.icrimekilling or 1000 else settings.icrimeattack or 40
-
-    if crime == 'Murder' or crime == 'Unlock' then
-        local witnessed = false
-
-        for _, witness in self.Actors do
-            if witness ~= target and witness:IsA('NPC') and not witness:GetAttribute('Dead')
-                and self:InRange(witness, actor, 1024)
-                and (crime == 'Murder' or self.Detection:IsAware(witness, actor, Combat.Distance(witness, actor))) then
-                witnessed = true
-                break
-            end
-        end
-
-        if not witnessed then
-            return
-        end
-    end
-
-    actor:SetAttribute('Bounty', (actor:GetAttribute('Bounty') or 0) + bounty, true)
-    self:SaveVitals(actor, true)
-end
-
 function Combat:RecordDeath(actor, attacker)
     if actor.ClassName ~= 'Actor' then
         local id = string.lower(Native.RecordId(actor))
@@ -195,7 +168,7 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
         actor:SetAttribute('Animation', nil, true)
 
         if attacker and actor:IsA('NPC') and actor:GetAttribute('AssaultedBy') == Native.Identity(attacker) then
-            self:Crime(attacker, actor, 'Murder')
+            Crime:ReportMurder(attacker, actor)
         end
 
         self.Attacks:Cancel(actor)
@@ -210,12 +183,20 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
     return nextValue - current
 end
 
-function Combat:Engage(actor, target)
-    if target:IsA('NPC') and not target:GetAttribute('InCombat') and (Native.Stats(target).Fight or 0) < 90 then
-        self:Crime(actor, target, 'Assault')
-        target:SetAttribute('AssaultedBy', Native.Identity(actor))
+function Combat:OnAttack(actor, target)
+    target:SetAttribute('Attacked', true)
+
+    if actor.ClassName == 'Actor' and target:IsA('NPC') then
+        Crime:ReportAssault(actor, target)
     end
 
+    -- The alarm can start pursuit or combat. Neither response cancels the hit itself.
+    if not Crime.Pursuits[target] and self.Engaged[target] ~= actor then
+        self:Engage(actor, target)
+    end
+end
+
+function Combat:Engage(actor, target)
     Native.InterruptPackage(actor)
     Native.InterruptPackage(target)
     self.Attacks:PrepareEquipment(actor, target)
@@ -474,7 +455,7 @@ function Combat:ResolveHit(actor, target, hit)
         and not self.Detection:IsAware(target, actor, Combat.Distance(actor, target))
 
     if actor and not actor:GetAttribute('Dead') and actor.Parent == target.Parent then
-        self:Engage(actor, target)
+        self:OnAttack(actor, target)
     end
 
     local knockedDown = target:GetAttribute('KnockedDown')
@@ -496,8 +477,6 @@ function Combat:ResolveHit(actor, target, hit)
         self:Notify(target, 'Miss')
         return
     end
-
-    target:SetAttribute('Attacked', true)
 
     if friendly then
         target:SetAttribute('FriendHit', (target:GetAttribute('FriendHit') or 0) + 1)
@@ -823,7 +802,8 @@ function Combat:UpdateOpponent(actor, delta, think)
             actor:SetAttribute('CombatTarget', nil, true)
         end
 
-        if not think or actor.ClassName == 'Actor' or actor:GetAttribute('Scripted') or (actor:GetAttribute('Fight') or Native.Stats(actor).Fight or 0) < 90 then
+        if not think or actor.ClassName == 'Actor' or actor:GetAttribute('Scripted') or Crime.Pursuits[actor]
+            or (actor:GetAttribute('Fight') or Native.Stats(actor).Fight or 0) < 90 then
             return
         end
 

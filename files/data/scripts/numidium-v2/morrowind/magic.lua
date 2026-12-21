@@ -195,7 +195,7 @@ function Magic:ApplyLock(caster, target, effect, magnitude)
 
     if effect.Id == 'Open' and target:GetAttribute('Locked') then
         if caster and (target:GetAttribute('Owner') or '') ~= '' then
-            self.Combat:Crime(caster, target, 'Unlock')
+            self.Combat.Crime:ReportUnlock(caster, target)
         end
 
         if magnitude >= level then
@@ -250,11 +250,14 @@ function Magic:Inflict(caster, target, effect, reflected)
     end
 
     if effect.Harmful and caster and caster ~= target then
-        self.Combat:Engage(caster, target)
+        -- Reflection returns the original effect without initiating a counterattack.
+        if not reflected then
+            self.Combat:OnAttack(caster, target)
 
-        if not reflected and not effect.Unreflectable and math.random(100) <= (target:GetAttribute('Reflect') or 0) then
-            self:Inflict(target, caster, effect, true)
-            return
+            if not effect.Unreflectable and math.random(100) <= (target:GetAttribute('Reflect') or 0) then
+                self:Inflict(target, caster, effect, true)
+                return
+            end
         end
 
         local resistance = target:GetAttribute(effect.Resistance or 'ResistMagicka') or 0

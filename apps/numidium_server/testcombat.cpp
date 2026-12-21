@@ -390,6 +390,89 @@ namespace
             "NPC failed to face and hit the target on its next swing");
     }
 
+    void verifyGuardAssault(SessionMode mode)
+    {
+        auto content = arena();
+        auto& target = content->mInventory.mPlaced.front();
+        target.mPosition = { 50, 0, 0 };
+        target.mAttributes.erase("Scripted");
+        target.mMorrowind = MorrowindActor{ .mClass = "Guard", .mBaseDisposition = 50 };
+        content->mInventory.mCombatStats[target.mRecord]["Alarm"] = 100.;
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["icrimeattack"] = 37.;
+        graph.mGameSettings["fminhandtohandmult"] = 0.1;
+        graph.mGameSettings["fmaxhandtohandmult"] = 0.1;
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Offender")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto player = graph.find("player:" + std::to_string(id));
+        const auto guard = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        actor->mState.mRotation.mZ = east;
+        graph.setAttribute(actor, "FortifyAttack", 200., true);
+        scripts.step(0.05);
+
+        const auto punch = [&](unsigned sequence) {
+            graph.mCombatInputs.emplace_back(actor, CombatRequest{ sequence, CombatAction::Attack, {} });
+            for (int i = 0; i < 16; ++i)
+                scripts.step(0.05);
+        };
+        punch(1);
+        require(number(actor, "Bounty") == 37 && guard->mPrivate.contains("Pursuing")
+                && !guard->mState.mAttributes.contains("CombatTarget") && !actor->mState.mAttributes.contains("CombatTarget"),
+            "An assaulted guard should pursue the player before resorting to combat");
+        require(std::get<double>(guard->mPrivate.at("Fatigue")) < number(guard, "MaxFatigue"),
+            "Pursuit prevented the punch from landing");
+        punch(2);
+        require(number(actor, "Bounty") == 37 && !guard->mState.mAttributes.contains("CombatTarget"),
+            "A second hit during pursuit interrupted the arrest or added a duplicate assault charge");
+
+        world.updateInteraction(id, {});
+        const auto& page = player->mState.mInteraction;
+        require(page && page->mOptions.size() == 3, "Assault failed to open the guard's arrest dialogue");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 3 });
+        require(!guard->mPrivate.contains("Pursuing")
+                && guard->mState.mAttributes.at("CombatTarget") == Value(actor->mState.mId),
+            "Resisting arrest did not transition the guard to combat");
+        punch(3);
+        require(number(actor, "Bounty") == 37, "Fighting an already hostile guard added an assault charge");
+    }
+
+    void verifyAssaultWitness()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        catalog.mMagic["spell:bolt"] = { 0, 5, { { "DamageHealth", {}, 2, 0, 0, 7, 7 } } };
+        catalog.mPlaced.push_back({ .mId = "503", .mKind = Kind::NPC, .mName = "Guard", .mParent = "cell:Arena",
+            .mRecord = "record:guard", .mPosition = { 0, 150, 0 }, .mNetworkId = 503,
+            .mMorrowind = MorrowindActor{ .mClass = "guard" } });
+        catalog.mCombatStats["record:guard"]["Alarm"] = 100.;
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Mage")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto victim = graph.find("500");
+        const auto guard = graph.find("503");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        actor->mState.mRotation.mZ = east;
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Cast, "bolt" });
+        for (int i = 0; i < 30; ++i)
+            scripts.step(0.05);
+        require(number(victim, "Health") == 93 && victim->mState.mAttributes.contains("CombatTarget"),
+            "An assaulted civilian should still take damage and defend themselves");
+        require(number(actor, "Bounty") == 40 && guard->mPrivate.contains("Pursuing")
+                && !guard->mState.mAttributes.contains("CombatTarget"),
+            "A nearby guard failed to pursue the attacker after a harmful spell");
+    }
+
     void verifySneakAttack()
     {
         auto content = arena();
@@ -850,6 +933,9 @@ void verifyCombatRules()
     verifyInterception();
     verifyDialogueFilters();
     verifyCombatFacing();
+    verifyGuardAssault(Network::SessionMode::Private);
+    verifyGuardAssault(Network::SessionMode::Multiplayer);
+    verifyAssaultWitness();
     verifySneakAttack();
     verifyAttackTiming();
     verifyCombat(Network::SessionMode::Private);

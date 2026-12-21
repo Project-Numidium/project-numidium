@@ -2460,6 +2460,29 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 if (!saved || !std::get<Persistence::Value::Map>(saved->mData).contains("MWProfile"))
                     throw std::runtime_error("Missing generated character in its world");
                 std::cout << "Saved the generated Morrowind character in its own world.\n";
+
+                // Exercise the ESM arrest greeting after chargen, including its MWScript result.
+                travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
+                runtime.step(0.05);
+                const auto guard = graph->find("172857");
+                const auto& position = actor->mState.mPosition;
+                actor->mState.mRotation.mZ = std::atan2(guard->mState.mPosition.mX - position.mX,
+                    guard->mState.mPosition.mY - position.mY);
+                graph->mCombatInputs.emplace_back(actor, LuaV2::CombatRequest{ 1, LuaV2::CombatAction::Attack, {} });
+                for (int step = 0; step < 40 && !guard->mPrivate.contains("Pursuing"); ++step)
+                    runtime.step(0.05);
+                if (!guard->mPrivate.contains("Pursuing") || guard->mState.mAttributes.contains("CombatTarget")
+                    || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(40.))
+                    throw std::runtime_error("Census Office guard did not pursue after an assault");
+                world.updateInteraction(id, {});
+                const auto& warning = player->mState.mInteraction;
+                if (!warning || warning->mTarget != guard->mState.mId || warning->mOptions.size() != 3
+                    || warning->mOptions[2].find("Resist") == std::string::npos)
+                    throw std::runtime_error("Missing arrest dialogue after assault: " + (warning ? warning->mText : "none"));
+                world.updateInteraction(id, LuaV2::InteractionChoice{ warning->mRevision, 3 });
+                if (guard->mPrivate.contains("Pursuing") || !guard->mState.mAttributes.contains("CombatTarget"))
+                    throw std::runtime_error("Census Office guard failed to fight after resisting arrest");
+                std::cout << "Census Office guard offered arrest and fought after resistance.\n";
                 return;
             }
         }
