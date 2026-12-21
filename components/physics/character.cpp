@@ -208,7 +208,16 @@ namespace Physics
             next = reject(velocity, normal);
 
         // Normal clearance prevents snagging in concave geometry such as the railings in Ald'ruhn.
-        const auto clearance = world.sweep(position, position + push * (margin * 2.f));
+        auto clearance = world.sweep(position, position + push * (margin * 2.f));
+        // A near-vertical wall can give the clearance sweep a small vertical component
+        // and catch it at the starting contact. Try separating laterally, still sweeping
+        // the entire hull so a second obstruction limits the correction.
+        if (clearance.mFraction == 0 && hit.mFraction == 0 && !alongSeam && !hit.mActor && !hit.mWater
+            && clearance.mObject == hit.mObject && push.z() != 0 && std::abs(push.z()) < slopeCos)
+        {
+            push.z() = 0;
+            clearance = world.sweep(position, position + push * (margin * 2.f));
+        }
         position = (position + clearance.mEndPos) / 2.f;
         if (seenGround && next * initialVelocity <= 0.f)
         {

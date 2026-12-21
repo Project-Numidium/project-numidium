@@ -35,6 +35,7 @@
 #include <components/network/worldprotocol.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/store.hpp>
+#include <components/physics/characterworld.hpp>
 #include <components/sqlite3/db.hpp>
 
 void verifyMultiplayerScripts(Network::Content::Config config);
@@ -1743,6 +1744,31 @@ static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScr
     throw std::runtime_error("Guard did not reach the player at the Limeware Platter shelf");
 }
 
+// Jump beside the wooden pillar in the Census Office. A zero-fraction
+// side contact used to pin the player after the first airborne tick.
+static void verifyPillarJump(const Physics::Cast& cast)
+{
+    Physics::CharacterSettings settings;
+    settings.mExtraSteps = true;
+    settings.mUpwardEscape = 0.004f;
+    const Physics::SweepWorld office(cast, settings, {});
+    Physics::CharacterMotion motion{ .mPosition = { 342, 805, 193 }, .mIsOnGround = true };
+    Physics::RecoveryState recovery;
+    for (int tick = 0; tick < 100; ++tick)
+    {
+        const osg::Vec3f input(0, tick >= 80 ? 140.f : 0.f, tick == 0 ? 341.261f : 0.f);
+        Physics::recoverCharacter(office, settings, motion, recovery, input, 0, 0);
+        Physics::moveCharacter(office, settings, motion, Physics::characterVelocity(motion, input, 0, 0),
+            1.f / 60);
+        if (tick == 10 && (motion.mIsOnGround || motion.mPosition.z() < 230))
+            throw std::runtime_error("Jump caught on the Census Office pillar");
+        if (tick == 79 && (!motion.mIsOnGround || std::abs(motion.mPosition.z() - 193) > 0.1f))
+            throw std::runtime_error("Failed to land beside the Census Office pillar");
+    }
+    if (motion.mPosition.y() < 825)
+        throw std::runtime_error("Cannot walk away from the Census Office pillar");
+}
+
 // Optional integration check against the user's unmodified Morrowind content.
 void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpeed)
 {
@@ -2220,8 +2246,9 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (sounds != 1 || flags.at("PlayerFightingDisabled") != LuaV2::Value(false))
                 throw std::runtime_error("Guard did not play Open Lock once and finish his script");
             std::cout << "Guard unlocked the Census Office hall door and played Open Lock at the door.\n";
-            // Probe the actual NIF on both sides of its hinge, excluding the surrounding walls.
             const auto& cast = graph->castFor(door->mState.mParent);
+            verifyPillarJump(cast);
+            // Probe the actual NIF on both sides of its hinge, excluding the surrounding walls.
             const Physics::BodyFilter onlyHallDoor = [&](std::uint32_t body) {
                 return body == door->mState.mNetworkId;
             };
