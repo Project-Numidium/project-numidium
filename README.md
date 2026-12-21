@@ -1,7 +1,9 @@
+<p align="center"><img alt="Project Numidium logo" src="https://gitlab.com/project-numidium/project-numidium/-/raw/main/files/logo/project-numidium-icon-s.webp?ref_type=heads"></p>
+
 Project Numidium
 ======
 
-Project Numidium is an open-source RPG engine based on OpenMW. Playing Morrowind requires a copy of the original game data.
+Project Numidium is an open-source RPG engine based on OpenMW. Playing Morrowind, Oblivion, etc. all require a copy of the original game data.
 
 This fork of OpenMW focuses on using AI-assisted programming and code to expand the Lua API and engine capabilities without purely vibecoding it into existence. An AGENTS.md file has been added to keep LLMs sane. An `ai-notes` directory is the home for AI jargon and general hand-offs and context compaction reallocation for when your LLM agent needs to re-learn or learn from a new chat for this repository.
 
