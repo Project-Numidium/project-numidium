@@ -1,5 +1,7 @@
 # Physics migration checkpoints
 
+**Current state** — [Jolt cutover, gameplay evidence and remaining differences](physics-jolt-cutover.md). The game and dedicated server use Jolt exclusively. The earlier backend switches and build instructions below describe historical checkpoints.
+
 Work is local to `migrate-to-jolt` in `OpenMW-Nox`. Use [the parity notes](physics-parity.md) for the separate, pinned OpenMW worktree, original Numidium recordings, game data, and exact acceptance criteria.
 
 | Checkpoint | Scope | Evidence under ai-tests |
