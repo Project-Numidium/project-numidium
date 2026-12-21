@@ -72,6 +72,7 @@ namespace Physics
         CharacterHit result{ to };
         Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
         query.mMaxSlope = mSettings.mMaxSlope;
+        query.mUpwardEscape = mSettings.mUpwardEscape;
         if (const auto hit = mCast(query))
             result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction,
                 false, false, hit->mBody };

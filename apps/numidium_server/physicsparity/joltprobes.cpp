@@ -226,6 +226,40 @@ namespace
                 query.mFrom.mY - query.mTo.mY, query.mFrom.mZ - query.mTo.mZ) <= 0.1f;
     }
 
+    // Regression from turning uphill on the Seyda Neen slope. Reproduce the
+    // first stationary tick independently of the bridge and other placements.
+    bool slopeEscape(const Scene& scene, Point feet)
+    {
+        CharacterSettings settings;
+        settings.mExtraSteps = true;
+        settings.mUpwardEscape = 0.004f;
+        const Cast cast = [&](const Query& query) { return scene.cast(query); };
+        const SweepWorld world(cast, settings, {});
+        if (!world.supported(feet))
+            return false;
+        for (const auto& velocity : { osg::Vec3f(0, -140, 0), osg::Vec3f(0, 140, 0), osg::Vec3f(0, 0, 350) })
+        {
+            CharacterMotion actor;
+            actor.mPosition = { feet.mX, feet.mY, feet.mZ };
+            actor.mIsOnGround = true;
+            for (int tick = 0; tick < 12; ++tick)
+            {
+                auto input = velocity;
+                if (tick > 0)
+                    input.z() = 0;
+                moveCharacter(world, settings, actor, characterVelocity(actor, input, 0, 0), 1.f / 60);
+            }
+            if (velocity.z() > 0)
+            {
+                if (actor.mPosition.z() < feet.mZ + 10 || actor.mIsOnGround)
+                    return false;
+            }
+            else if ((actor.mPosition.y() - feet.mY) * std::copysign(1.f, velocity.y()) < 20 || !actor.mIsOnGround)
+                return false;
+        }
+        return true;
+    }
+
     bool installed(const char* config)
     {
         const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
@@ -379,7 +413,19 @@ namespace
                     && overlap && overlap->mFraction == 0;
             }
             std::cout << (dock ? "OK " : "FAIL ") << "dock-guard\n";
-            return window && plank && door && dock;
+            Geometry terrain;
+            for (const auto& body : cell->mGeometry)
+                if (body.mLayer == Layer::Terrain)
+                    terrain.push_back(body);
+            constexpr Point turn{ -11558, -69835.09375f, 189.51611328125f };
+            const bool slope = slopeEscape(scene, turn);
+            // A second rim contact occurs on the diagonal route underneath the scenery.
+            const Scene ground(terrain);
+            const bool isolated = terrain.size() == 1 && slopeEscape(ground, turn)
+                && slopeEscape(ground, { -11521.69140625f, -69871.359375f, 207.650421142578125f });
+            std::cout << (slope ? "OK " : "FAIL ") << "uphill-turn\n";
+            std::cout << (isolated ? "OK " : "FAIL ") << "uphill-turn-terrain\n";
+            return window && plank && door && dock && slope && isolated;
         }
         const bool chair = probe(119628, 119628, 119507, 0.386231631f);
         const bool pillar = probe(481437, 481431, 481434, 0.24231869f);

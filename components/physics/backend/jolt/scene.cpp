@@ -659,6 +659,11 @@ namespace Physics::Jolt
         collector.mConvexRadius = query.mCylinder ? cylinderConvexRadius(r, h) : 0;
         collector.mWalkable = std::cos(query.mMaxSlope * std::numbers::pi_v<float> / 180);
         collector.mTolerance = settings.mCollisionTolerance;
+        // A ground-clearance or step probe can start at a rounded terrain edge.
+        // Only allow extra clearance when rising straight off the supporting face.
+        // The collector still tests every other face, including a low ceiling.
+        if (query.mCylinder && delta.GetZ() > 0 && delta.GetX() == 0 && delta.GetY() == 0)
+            collector.mTolerance = std::max(collector.mTolerance, query.mUpwardEscape);
         collector.mSphere = !box && !query.mCylinder && h <= 2 * r;
         world.CastShape(sweep, settings, start, collector, {}, {}, accept);
         if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))

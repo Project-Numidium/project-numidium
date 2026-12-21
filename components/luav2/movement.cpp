@@ -45,9 +45,9 @@ namespace LuaV2
         mSettings = {};
         if (!lua_isnil(lua, -2))
         {
-            const auto read = [&](const char* key) {
+            const auto read = [&](const char* key, bool optional = false) {
                 lua_rawgetfield(lua, -2, key);
-                const float value = static_cast<float>(checkNumber(lua, -1));
+                const float value = optional && lua_isnil(lua, -1) ? 0.f : static_cast<float>(checkNumber(lua, -1));
                 lua_pop(lua, 1);
                 if (!std::isfinite(value) || value < 0)
                     throw std::invalid_argument("Invalid character settings");
@@ -59,6 +59,9 @@ namespace LuaV2
             mSettings.mStepDown = read("StepDown");
             mSettings.mMaxSlope = read("MaxSlope");
             mSettings.mGravity = read("Gravity");
+            mSettings.mUpwardEscape = read("UpwardEscape", true);
+            if (mSettings.mUpwardEscape > mSettings.mCollisionMargin)
+                throw std::invalid_argument("UpwardEscape exceeds the character collision margin");
             if (mSettings.mRadius <= 0 || mSettings.mHeight < 2 * mSettings.mRadius || mSettings.mMaxSlope >= 90)
                 throw std::invalid_argument("Invalid character dimensions or slope");
             lua_rawgetfield(lua, -2, "ExtraSteps");

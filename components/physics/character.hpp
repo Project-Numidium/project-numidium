@@ -23,6 +23,7 @@ namespace Physics
         float mGravity = Constants::GravityUnits;
         float mMaxFallSpeed = Constants::MaxFallSpeed;
         bool mExtraSteps = false;
+        float mUpwardEscape = 0; // Maximum foot contact error for a straight upward sweep, in world units.
     };
 
     struct CharacterHit

@@ -25,6 +25,7 @@ namespace Physics
         const BodyFilter* mFilter = nullptr;
         bool mVisual = false;
         float mMaxSlope = Constants::sMaxSlope; // Degrees, for upright support contacts.
+        float mUpwardEscape = 0; // Opt-in tolerance at the foot of a rising character cylinder.
     };
 
     struct Hit

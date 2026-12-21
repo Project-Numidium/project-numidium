@@ -17,6 +17,33 @@
 
 namespace
 {
+    void verifyUpwardEscape()
+    {
+        using namespace Physics;
+        Jolt::Scene world;
+        Resource::CollisionShape floor;
+        floor.mRoot = Resource::Heightfield{ 2, 2, 128, { 0, 0, 0, 0 }, true };
+        world.add(1, floor, {}, Layer::Terrain);
+        const auto sweep = [&](float z, Point delta, float tolerance, bool overlap = false) {
+            const Point start{ 40, 60, z };
+            Query query{ start, { 40 + delta.mX, 60 + delta.mY, z + delta.mZ }, 16, 120, overlap, true };
+            query.mUpwardEscape = tolerance;
+            return world.cast(query);
+        };
+        constexpr float feet = 60.f - 0.0005f;
+        constexpr float tolerance = 0.004f;
+        constexpr Point up{ 0, 0, 34 };
+        if (!sweep(feet, up, 0) || sweep(feet, up, tolerance) || !sweep(feet, { 0, 0, -2 }, tolerance)
+            || !sweep(feet, {}, tolerance, true) || !sweep(59.9f, up, tolerance))
+            throw std::runtime_error("Upward clearance changed landing or overlap handling");
+        Resource::CollisionShape ceiling;
+        ceiling.mRoot = Box{ { 100, 100, 1 } };
+        world.add(2, ceiling, { { 40, 60, 126 } }, Layer::World);
+        const auto obstruction = sweep(feet, up, tolerance);
+        if (!obstruction || obstruction->mBodyId != 2 || std::abs(obstruction->mFraction * 34 - 5.0005f) > 0.001f)
+            throw std::runtime_error("Upward clearance bypassed a low ceiling");
+    }
+
     void verifyCollisionInstances()
     {
         using namespace Physics;
@@ -278,6 +305,7 @@ void verifyJoltRuntime()
 {
     using namespace Physics;
     verifyClientQueries();
+    verifyUpwardEscape();
     const Occupant actor{ { 20, 0, 0 }, { 4, 20 } };
     const Query rayToActor{ { 0, 0, 10 }, { 40, 0, 10 } };
     for (float radius : { 0.f, 2.f })

@@ -6,6 +6,8 @@ Locomotion.Character = table.freeze({
     StepUp = 34,
     StepDown = 62,
     MaxSlope = 46,
+    -- Allow the clearance probe to leave a rounded terrain contact. Zero uses native precision.
+    UpwardEscape = 0.004,
     Gravity = 9.8 * 64,
     ExtraSteps = true,
 })
