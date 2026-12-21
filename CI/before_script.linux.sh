@@ -5,7 +5,6 @@ set -xeo pipefail
 BUILD_DIR_SUFFIX=""
 USE_CCACHE=""
 GENERATOR=""
-NUMIDIUM_BUILD_BULLET=""
 NUMIDIUM_BUILD_OSG=""
 NUMIDIUM_BUILD_MYGUI=""
 NUMIDIUM_BUILD_RECASTNAVIGATION=""
@@ -21,8 +20,6 @@ Options:
             Suffix for build directory.
     -G, --generator <string>
             What generator to use, e.g. Ninja.
-        --build-bullet
-            Build Bullet from source.
         --build-osg
             Build OSG from source.
         --build-recastnavigation
@@ -52,7 +49,7 @@ while getopts ':CB:G:h-:' opt; do
             build-dir-suffix)       opt=B ;;
             generator)              opt=G ;;
             help)                   opt=h ;;
-            build-bullet|build-osg|build-mygui|build-recastnavigation|system-glm)
+            build-osg|build-mygui|build-recastnavigation|system-glm)
                                     opt=$long ;;
             *) exit_with_error "Unknown option: --$long" ;;
         esac
@@ -72,7 +69,6 @@ while getopts ':CB:G:h-:' opt; do
         C)  USE_CCACHE=true ;;
         B)  BUILD_DIR_SUFFIX=$OPTARG ;;
         G)  GENERATOR=$OPTARG ;;
-        build-bullet)           NUMIDIUM_BUILD_BULLET=true ;;
         build-osg)              NUMIDIUM_BUILD_OSG=true ;;
         build-mygui)            NUMIDIUM_BUILD_MYGUI=true ;;
         build-recastnavigation) NUMIDIUM_BUILD_RECASTNAVIGATION=true ;;
@@ -148,12 +144,6 @@ fi
 if [[ $NUMIDIUM_BUILD_OSG ]]; then
     CMAKE_CONF_OPTS+=(
         -DNUMIDIUM_USE_SYSTEM_OSG=OFF
-    )
-fi
-
-if [[ $NUMIDIUM_BUILD_BULLET ]]; then
-    CMAKE_CONF_OPTS+=(
-        -DNUMIDIUM_USE_SYSTEM_BULLET=OFF
     )
 fi
 
@@ -239,7 +229,7 @@ if [[ "${BUILD_TESTS_ONLY}" ]]; then
         -DBUILD_OPENCS=OFF \
         -DBUILD_WIZARD=OFF \
         -DBUILD_NAVMESHTOOL=OFF \
-        -DBUILD_BULLETOBJECTTOOL=OFF \
+        -DBUILD_COLLISIONOBJECTTOOL=OFF \
         -DBUILD_NIFTEST=OFF \
         -DBUILD_COMPONENTS_TESTS=ON \
         -DBUILD_NUMIDIUM_TESTS=ON \
@@ -258,7 +248,7 @@ elif [[ "${BUILD_NUMIDIUM_ONLY}" ]]; then
         -DBUILD_OPENCS=OFF \
         -DBUILD_WIZARD=OFF \
         -DBUILD_NAVMESHTOOL=OFF \
-        -DBUILD_BULLETOBJECTTOOL=OFF \
+        -DBUILD_COLLISIONOBJECTTOOL=OFF \
         -DBUILD_NIFTEST=OFF \
         ..
 else

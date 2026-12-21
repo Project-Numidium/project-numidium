@@ -160,7 +160,7 @@ namespace Navigation
                         ++queue->mSnapshots;
                     }
 
-                    // Only the simulation thread can inspect Bullet or change the Detour mesh.
+                    // Only the simulation thread can inspect the scene or change the Detour mesh.
                     auto mesh = mProvider(makeRealTileBoundsWithBorder(settings.mRecast, tile));
                     if (!mesh || isEmpty(*mesh))
                     {

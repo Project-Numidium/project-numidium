@@ -20,7 +20,7 @@ source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${
 add_numidium_dir (mwrender
     actors objects renderingmanager animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
-    bulletdebugdraw atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
+    atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
     postprocessor pingpongcull luminancecalculator pingpongcanvas transparentpass opaqueblit waterawaretransparentbin precipitationocclusion ripples
     actorutil distortion animationpriority bonegroup blendmask animblendcontroller texturereport
@@ -87,10 +87,10 @@ add_numidium_dir (mwworld
     )
 
 add_numidium_dir (mwphysics
-    physicssystem trace collisiontype actor convert object heightfield closestnotmerayresultcallback
-    contacttestresultcallback movementsolver projectile
-    actorconvexcallback raycasting mtphysics contacttestwrapper projectileconvexcallback
+    physicssystem collisiontype actor object heightfield movementsolver projectile raycasting mtphysics
     )
+add_numidium_dir (mwrender collisiondebugdraw)
+add_numidium_dir (mwphysics queryprofile)
 
 add_numidium_dir (mwclass
     classes activator creature npc weapon armor potion apparatus book clothing container door
@@ -151,6 +151,14 @@ add_library(numidium-lib STATIC
 )
 
 target_link_libraries(numidium-lib numidium-network)
+
+if (BUILD_TESTING AND NOT ANDROID)
+    numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/worker.cpp)
+    target_link_libraries(numidium-physics-worker PRIVATE numidium-lib)
+    add_test(NAME numidium-physics-worker COMMAND numidium-physics-worker --worker-solver)
+    add_test(NAME numidium-physics-crossing COMMAND numidium-physics-worker --crossing)
+    add_test(NAME numidium-physics-extra-motion COMMAND numidium-physics-worker --extra-motion)
+endif()
 target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
 
 if (MSVC)
@@ -184,7 +192,6 @@ if(BUILD_NUMIDIUM)
     endif()
 
     target_link_libraries(numidium numidium-lib)
-
     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
     # NOTE: it's unclear whether the broken behavior is spec-compliant
     if (CMAKE_CXX_COMPILER_ID STREQUAL Clang)

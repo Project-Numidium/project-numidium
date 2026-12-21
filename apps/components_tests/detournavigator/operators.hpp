@@ -1,7 +1,6 @@
 #ifndef NUMIDIUM_TEST_SUITE_DETOURNAVIGATOR_OPERATORS_H
 #define NUMIDIUM_TEST_SUITE_DETOURNAVIGATOR_OPERATORS_H
 
-#include <components/bullethelpers/operators.hpp>
 #include <components/detournavigator/debug.hpp>
 
 #include <deque>

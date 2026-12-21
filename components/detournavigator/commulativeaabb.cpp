@@ -1,27 +1,24 @@
 #include "commulativeaabb.hpp"
 
-#include <components/bullethelpers/aabb.hpp>
 
 namespace DetourNavigator
 {
-    CommulativeAabb::CommulativeAabb(std::size_t lastChangeRevision, const btAABB& aabb)
+    CommulativeAabb::CommulativeAabb(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb)
         : mLastChangeRevision(lastChangeRevision)
         , mAabb(aabb)
     {
     }
 
-    bool CommulativeAabb::update(std::size_t lastChangeRevision, const btAABB& aabb)
+    bool CommulativeAabb::update(std::size_t lastChangeRevision, const osg::BoundingBoxd& aabb)
     {
         if (mLastChangeRevision != lastChangeRevision)
         {
             mLastChangeRevision = lastChangeRevision;
-            // btAABB doesn't have copy-assignment operator
-            mAabb.m_min = aabb.m_min;
-            mAabb.m_max = aabb.m_max;
+            mAabb = aabb;
             return true;
         }
-        const btAABB currentAabb = mAabb;
-        mAabb.merge(aabb);
+        const osg::BoundingBoxd currentAabb = mAabb;
+        mAabb.expandBy(aabb);
         return currentAabb != mAabb;
     }
 }

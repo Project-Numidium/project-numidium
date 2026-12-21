@@ -35,12 +35,17 @@
 #include <components/network/worldprotocol.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/store.hpp>
+#include <components/physics/characterworld.hpp>
 #include <components/sqlite3/db.hpp>
 
 void verifyMultiplayerScripts(Network::Content::Config config);
 void verifyPhysics();
+void verifyPhysicsParity(bool trace);
+void verifyTerrainParity(const char* config);
+void verifyPhysicsInteractions();
 void verifyStreaming(Network::Content::Config config);
 void verifyCombatRules();
+void verifyGameplayContacts(const char* config);
 void verifyInventory(const Network::Content::Config& config);
 void verifyInterior(const Network::Content::Config& config);
 void verifyDialogue(const Network::Content::Config& config);
@@ -1739,6 +1744,31 @@ static void verifyPlatterTheft(Network::WorldSession& world, Network::SessionScr
     throw std::runtime_error("Guard did not reach the player at the Limeware Platter shelf");
 }
 
+// Jump beside the wooden pillar in the Census Office. A zero-fraction
+// side contact used to pin the player after the first airborne tick.
+static void verifyPillarJump(const Physics::Cast& cast)
+{
+    Physics::CharacterSettings settings;
+    settings.mExtraSteps = true;
+    settings.mUpwardEscape = 0.004f;
+    const Physics::SweepWorld office(cast, settings, {});
+    Physics::CharacterMotion motion{ .mPosition = { 342, 805, 193 }, .mIsOnGround = true };
+    Physics::RecoveryState recovery;
+    for (int tick = 0; tick < 100; ++tick)
+    {
+        const osg::Vec3f input(0, tick >= 80 ? 140.f : 0.f, tick == 0 ? 341.261f : 0.f);
+        Physics::recoverCharacter(office, settings, motion, recovery, input, 0, 0);
+        Physics::moveCharacter(office, settings, motion, Physics::characterVelocity(motion, input, 0, 0),
+            1.f / 60);
+        if (tick == 10 && (motion.mIsOnGround || motion.mPosition.z() < 230))
+            throw std::runtime_error("Jump caught on the Census Office pillar");
+        if (tick == 79 && (!motion.mIsOnGround || std::abs(motion.mPosition.z() - 193) > 0.1f))
+            throw std::runtime_error("Failed to land beside the Census Office pillar");
+    }
+    if (motion.mPosition.y() < 825)
+        throw std::runtime_error("Cannot walk away from the Census Office pillar");
+}
+
 // Optional integration check against the user's unmodified Morrowind content.
 void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpeed)
 {
@@ -1839,8 +1869,14 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
     LuaV2::Point escortStart{};
     for (int tick = 0; tick < 1800; ++tick)
     {
+        // The first AITravel builds navigation tiles on background threads. Give
+        // those jobs the same wall time as the live server during the speed test.
+        // Keep the simulation ticks, measurement window and speed checks fixed.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
         world.stepPlayer(id, {}, runtime.movement(), 0.05);
         runtime.step(0.05);
+        if (travelStart >= 0 && tick <= travelStart + 19)
+            std::this_thread::sleep_until(deadline);
         if (const auto& line = player->mState.mSpeech)
         {
             if (line->mRevision != voiceRevision)
@@ -2210,8 +2246,9 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (sounds != 1 || flags.at("PlayerFightingDisabled") != LuaV2::Value(false))
                 throw std::runtime_error("Guard did not play Open Lock once and finish his script");
             std::cout << "Guard unlocked the Census Office hall door and played Open Lock at the door.\n";
-            // Probe the actual NIF on both sides of its hinge, excluding the surrounding walls.
             const auto& cast = graph->castFor(door->mState.mParent);
+            verifyPillarJump(cast);
+            // Probe the actual NIF on both sides of its hinge, excluding the surrounding walls.
             const Physics::BodyFilter onlyHallDoor = [&](std::uint32_t body) {
                 return body == door->mState.mNetworkId;
             };
@@ -2357,18 +2394,36 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 if (!graph->mMarkerContainer(actor, "prisonmarker", "stolen_goods", false))
                     throw std::runtime_error("Could not find the prison evidence chest for Seyda Neen");
                 std::cout << "Released into " << actor->mState.mParent << "\n";
-                travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
-                runtime.step(0.05);
-                if (!world.inventory().execute(actor->mState.mId,
-                        { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
-                    throw std::runtime_error("Could not set up test fine");
-                // The map tutorial must be dismissed before another world pickup.
+
+                // The map tutorial must be dismissed before activating another door.
                 if (const auto& tutorial = player->mState.mInteraction)
                 {
                     if (tutorial->mTarget != "mwscript:Message" || tutorial->mOptions.size() != 1)
                         throw std::runtime_error("Unexpected prompt on release: " + tutorial->mTarget);
                     world.updateInteraction(id, LuaV2::InteractionChoice{ tutorial->mRevision, 1 });
                 }
+
+                // Approach the captain's door from the courtyard. Starting the spawn search
+                // one ring away from the destination marker puts the player on a table.
+                LuaV2::ActivationFailure reason{};
+                const auto entry = graph->find("113833");
+                if (!entry || !graph->mTravel(actor, { "Esm3ExteriorCell:-2:-9", { -10190, -71556, 153 }, -2.35f, true }))
+                    throw std::runtime_error("Cannot approach the captain's door");
+                if (world.activate(id, { entry->mState.mNetworkId, entry->mState.mRevision, 3 }, runtime.activation(), {}, &reason)
+                        != LuaV2::ActivationDecision::Standard
+                    || actor->mState.mParent != "cell:Seyda Neen, Census and Excise Office")
+                    throw std::runtime_error("Cannot enter the captain's office: " + std::string(LuaV2::failureName(reason)));
+                const auto& landing = actor->mState.mPosition;
+                if (landing.mX != 1175 || landing.mY != -611 || landing.mZ != 193)
+                    throw std::runtime_error("Unexpected office landing " + std::to_string(landing.mX) + ", "
+                        + std::to_string(landing.mY) + ", " + std::to_string(landing.mZ));
+                std::cout << "Captain's door landed on the floor at the authored marker.\n";
+
+                travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
+                runtime.step(0.05);
+                if (!world.inventory().execute(actor->mState.mId,
+                        { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
+                    throw std::runtime_error("Could not set up test fine");
                 const auto arrest = stealBread("test:fine");
                 const auto offer = graph->mInteract(actor, arrest, -1);
                 if (!offer || offer->mOptions.size() != 3 || offer->mOptions[0].find("Pay") == std::string::npos)
@@ -2416,6 +2471,11 @@ int main(int argc, char** argv)
 {
     try
     {
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gameplay-contacts")
+        {
+            verifyGameplayContacts(argc == 3 ? argv[2] : nullptr);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--chargen")
         {
             verifyIntroduction(argv[2], false);
@@ -2451,6 +2511,21 @@ int main(int argc, char** argv)
         if (argc == 2 && std::string_view(argv[1]) == "--combat")
         {
             verifyCombatRules();
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--physics-interactions")
+        {
+            verifyPhysicsInteractions();
+            return 0;
+        }
+        if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--physics-terrain")
+        {
+            verifyTerrainParity(argc == 3 ? argv[2] : nullptr);
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--physics-parity")
+        {
+            verifyPhysicsParity(true);
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--physics")
@@ -2533,7 +2608,7 @@ int main(int argc, char** argv)
             }
         }
         else
-            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --travel CONFIG | --dialogue CONFIG | PORT [--config FILE | FILE CELL]]");
+            throw std::invalid_argument("Usage: numidium-server-test [--world | --join IP CONFIG PROFILE | --physics [CONFIG] | --physics-parity | --physics-terrain [CONFIG] | --physics-interactions | --travel CONFIG | --dialogue CONFIG | PORT [--config FILE | FILE CELL]]");
 
         Network::Transport transport;
         std::optional<Network::Server> server;

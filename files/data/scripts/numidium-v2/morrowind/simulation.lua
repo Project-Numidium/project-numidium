@@ -165,14 +165,12 @@ function SimulationService:GetActiveObjects()
 end
 
 -- Morrowind places actor references above the floor. Use the same waterline as actor movement.
-local function GetPlacementTrace(actor, height)
+local function GetPlacementTrace(actor, _, swimLevel)
     if actor:GetAttribute('Flying') or actor:GetAttribute('CollisionDisabled') then
         return nil
     end
 
-    local waterLevel = actor.Parent:GetAttribute('WaterLevel')
-
-    if waterLevel and actor.Position.Z + height / 2 < waterLevel then
+    if swimLevel and actor.Position.Z < swimLevel then
         return nil
     end
 

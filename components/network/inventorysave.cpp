@@ -350,7 +350,16 @@ namespace Network
                             state.mAttributes.insert_or_assign(key, std::move(field));
                     }
                     else
-                        state.mAttributes = readAttributes(saved.at("public"));
+                    {
+                        auto fields = readAttributes(saved.at("public"));
+                        // Skeleton bounds belong to the loaded content, including when
+                        // restoring a cell saved before the bounds were replicated.
+                        if (state.mKind == Kind::Cell)
+                            for (const auto* key : { "HumanoidHeight", "BeastHeight" })
+                                if (const auto it = state.mAttributes.find(key); it != state.mAttributes.end())
+                                    fields[key] = it->second;
+                        state.mAttributes = std::move(fields);
+                    }
                     if (state.mAttributes.contains("Disabled"))
                         world.graph()->mDisabledChanged(state);
                     node->mPrivate = readAttributes(saved.at("private"));
@@ -392,7 +401,15 @@ namespace Network
                     entry["inertia"] = point(state.mInertia);
             }
             entry["private"] = attributes(node->mPrivate);
-            entry["public"] = attributes(state.mAttributes);
+            if (state.mKind == Kind::Cell)
+            {
+                auto fields = state.mAttributes;
+                fields.erase("HumanoidHeight");
+                fields.erase("BeastHeight");
+                entry["public"] = attributes(fields);
+            }
+            else
+                entry["public"] = attributes(state.mAttributes);
             if (state.mKind == Kind::Door && state.mNetworkId != world.door().mId)
             {
                 entry["opened"] = Value{ state.mOpen };

@@ -18,9 +18,6 @@
 #include <MyGUI_PointerManager.h>
 #include <MyGUI_UString.h>
 
-// For BT_NO_PROFILE
-#include <LinearMath/btQuickprof.h>
-
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 

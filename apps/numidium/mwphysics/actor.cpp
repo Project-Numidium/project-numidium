@@ -1,10 +1,9 @@
 #include "actor.hpp"
 
-#include <BulletCollision/CollisionShapes/btCylinderShape.h>
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
-#include <components/resource/bulletshape.hpp>
+#include <components/resource/collisionshapeinstance.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 
 #include "../mwmechanics/creaturestats.hpp"
@@ -12,16 +11,15 @@
 
 #include "collisiontype.hpp"
 #include "mtphysics.hpp"
-#include "trace.h"
 
 #include <cmath>
 
 namespace MWPhysics
 {
 
-    Actor::Actor(const MWWorld::Ptr& ptr, const Resource::BulletShape& shape, PhysicsTaskScheduler* scheduler,
+    Actor::Actor(const MWWorld::Ptr& ptr, const ActorShape& shape, PhysicsTaskScheduler* scheduler,
         bool canWaterWalk, DetourNavigator::CollisionShapeType collisionShapeType)
-        : PtrHolder(ptr, ptr.getRefData().getPosition().asVec3())
+        : CollisionOwner(ptr, ptr.getRefData().getPosition().asVec3())
         , mStandingOnPtr(nullptr)
         , mCanWaterWalk(canWaterWalk)
         , mWalkingOnWater(false)
@@ -42,17 +40,10 @@ namespace MWPhysics
         // (NPCs have bodyparts and use a different approach)
         if (!ptr.getClass().isNpc() && mOriginalHalfExtents.length2() == 0.f)
         {
-            if (shape.mCollisionShape)
+            if (shape.hasCollision())
             {
-                btTransform transform;
-                transform.setIdentity();
-                btVector3 min;
-                btVector3 max;
-
-                shape.mCollisionShape->getAabb(transform, min, max);
-                mOriginalHalfExtents.x() = static_cast<float>((max[0] - min[0]) / 2.f);
-                mOriginalHalfExtents.y() = static_cast<float>((max[1] - min[1]) / 2.f);
-                mOriginalHalfExtents.z() = static_cast<float>((max[2] - min[2]) / 2.f);
+                const auto bounds = Resource::CollisionShapeInstance::localBounds(shape);
+                mOriginalHalfExtents = (bounds.corner(7) - bounds.corner(0)) * 0.5;
 
                 mMeshTranslation = osg::Vec3f(0.f, 0.f, mOriginalHalfExtents.z());
             }
@@ -62,7 +53,6 @@ namespace MWPhysics
                                   << ptr.getCellRef().getRefId() << "\".";
         }
 
-        const btVector3 halfExtents = Misc::Convert::toBullet(mOriginalHalfExtents);
         float extRatio = 0.f;
         if (mOriginalHalfExtents.y() != 0.f)
             extRatio = mOriginalHalfExtents.x() / mOriginalHalfExtents.y();
@@ -72,15 +62,12 @@ namespace MWPhysics
             switch (collisionShapeType)
             {
                 case DetourNavigator::CollisionShapeType::Aabb:
-                    mShape = std::make_unique<btBoxShape>(halfExtents);
                     mRotationallyInvariant = true;
                     break;
                 case DetourNavigator::CollisionShapeType::RotatingBox:
-                    mShape = std::make_unique<btBoxShape>(halfExtents);
                     mRotationallyInvariant = false;
                     break;
                 case DetourNavigator::CollisionShapeType::Cylinder:
-                    mShape = std::make_unique<btCylinderShapeZ>(halfExtents);
                     mRotationallyInvariant = true;
                     break;
             }
@@ -88,19 +75,10 @@ namespace MWPhysics
         }
         else
         {
-            mShape = std::make_unique<btBoxShape>(halfExtents);
             mRotationallyInvariant = false;
             mCollisionShapeType = DetourNavigator::CollisionShapeType::RotatingBox;
         }
 
-        mConvexShape = static_cast<btConvexShape*>(mShape.get());
-        mConvexShape->setMargin(0.001); // make sure bullet isn't using the huge default convex shape margin of 0.04
-
-        mCollisionObject = std::make_unique<btCollisionObject>();
-        mCollisionObject->setCollisionFlags(btCollisionObject::CF_KINEMATIC_OBJECT);
-        mCollisionObject->setActivationState(DISABLE_DEACTIVATION);
-        mCollisionObject->setCollisionShape(mShape.get());
-        mCollisionObject->setUserPointer(this);
 
         updateScaleUnsafe();
 
@@ -111,13 +89,13 @@ namespace MWPhysics
                 mRotation = baseNode->getAttitude();
         }
 
-        addCollisionMask(getCollisionMask());
+        // Registration precedes the first position update. The initial proxy is unscaled at the origin.
+        mOccupancy.mHalf = mOriginalHalfExtents;
         updateCollisionObjectPositionUnsafe();
     }
 
     Actor::~Actor()
     {
-        mTaskScheduler->removeCollisionObject(mCollisionObject.get());
     }
 
     void Actor::enableCollisionMode(bool collision)
@@ -134,14 +112,9 @@ namespace MWPhysics
         }
     }
 
-    void Actor::addCollisionMask(int collisionMask)
-    {
-        mTaskScheduler->addCollisionObject(mCollisionObject.get(), CollisionType_Actor, collisionMask);
-    }
 
     void Actor::updateCollisionMask()
     {
-        mTaskScheduler->setCollisionFilterMask(mCollisionObject.get(), getCollisionMask());
     }
 
     int Actor::getCollisionMask() const
@@ -181,17 +154,32 @@ namespace MWPhysics
     {
         std::scoped_lock lock(mPositionMutex);
         updateCollisionObjectPositionUnsafe();
+        const auto& p = mQueryPose.mPosition;
+        const auto half = osg::componentMultiply(osg::Vec3d(mOriginalHalfExtents), osg::Vec3d(mScale));
+        mOccupancy.update({ p.mX, p.mY, p.mZ }, mRotation, half);
+    }
+
+    bool Actor::occupies(const osg::Vec3f& point, float radius) const
+    {
+        std::scoped_lock lock(mPositionMutex);
+        return mOccupancy.intersects(point, radius);
     }
 
     void Actor::updateCollisionObjectPositionUnsafe()
     {
-        mShape->setLocalScaling(Misc::Convert::toBullet(mScale));
         osg::Vec3f newPosition = getScaledMeshTranslation() + mPosition;
 
-        auto& trans = mCollisionObject->getWorldTransform();
-        trans.setOrigin(Misc::Convert::toBullet(newPosition));
-        trans.setRotation(Misc::Convert::toBullet(mRotation));
-        mCollisionObject->setWorldTransform(trans);
+        // Publish the same simulation pose as the broadphase, never the interpolated render pose.
+        mQueryPose = { { newPosition.x(), newPosition.y(), newPosition.z() },
+            { static_cast<float>(mRotation.x()), static_cast<float>(mRotation.y()),
+                static_cast<float>(mRotation.z()), static_cast<float>(mRotation.w()) } };
+        mQueryHalfExtents = { mHalfExtents.x(), mHalfExtents.y(), mHalfExtents.z() };
+    }
+
+    std::pair<Physics::Transform, Physics::Point> Actor::queryState() const
+    {
+        std::scoped_lock lock(mPositionMutex);
+        return { mQueryPose, mQueryHalfExtents };
     }
 
     osg::Vec3f Actor::getCollisionObjectPosition() const
@@ -322,15 +310,5 @@ namespace MWPhysics
         mStandingOnPtr = ptr;
     }
 
-    bool Actor::canMoveToWaterSurface(float waterlevel, const btCollisionWorld* world) const
-    {
-        const float halfZ = getHalfExtents().z();
-        const osg::Vec3f actorPosition = getPosition();
-        const osg::Vec3f startingPosition(actorPosition.x(), actorPosition.y(), actorPosition.z() + halfZ);
-        const osg::Vec3f destinationPosition(actorPosition.x(), actorPosition.y(), waterlevel + halfZ);
-        MWPhysics::ActorTracer tracer;
-        tracer.doTrace(getCollisionObject(), startingPosition, destinationPosition, world);
-        return (tracer.mFraction >= 1.0f);
-    }
 
 }

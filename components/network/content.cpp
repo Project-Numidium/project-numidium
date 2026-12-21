@@ -298,6 +298,7 @@ namespace Network::Content
         };
         auto assets = std::make_shared<Assets>();
         VFS::registerArchives(&assets->mVfs, files, archives, true, {}, &assets->mEncoder.getStatelessEncoder());
+        EsmLoader::loadActorHeights(interior, assets->mVfs);
         interior.mLoadInteractionMesh = [assets](const auto& body) {
             return EsmLoader::loadInteractionMesh(body, assets->mVfs);
         };
@@ -316,6 +317,7 @@ namespace Network::Content
             config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells)));
         if (vfs)
         {
+            EsmLoader::loadActorHeights(*interior, *vfs);
             interior->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
             interior->mItemBase = [vfs](auto path) { return EsmLoader::itemBase(path, *vfs); };
             interior->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };

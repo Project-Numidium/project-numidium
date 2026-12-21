@@ -2,18 +2,7 @@
 #include "exceptions.hpp"
 #include <memory>
 
-#include <components/bullethelpers/heightfield.hpp>
-#include <components/bullethelpers/processtrianglecallback.hpp>
-#include <components/bullethelpers/transformboundingbox.hpp>
-#include <components/misc/convert.hpp>
-
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
-#include <BulletCollision/CollisionShapes/btCompoundShape.h>
-#include <BulletCollision/CollisionShapes/btConcaveShape.h>
-#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
-#include <LinearMath/btAabbUtil2.h>
-#include <LinearMath/btTransform.h>
-
+#include "heightfieldshape.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -23,19 +12,8 @@
 
 namespace DetourNavigator
 {
-    using BulletHelpers::makeProcessTriangleCallback;
-
     namespace
     {
-        RecastMeshTriangle makeRecastMeshTriangle(const btVector3* vertices, const AreaType areaType)
-        {
-            RecastMeshTriangle result;
-            result.mAreaType = areaType;
-            for (std::size_t i = 0; i < 3; ++i)
-                result.mVertices[i] = Misc::Convert::toOsg(vertices[i]);
-            return result;
-        }
-
         float getHeightfieldScale(int cellSize, std::size_t dataSize)
         {
             return static_cast<float>(cellSize) / (dataSize - 1);
@@ -98,35 +76,36 @@ namespace DetourNavigator
 
     Mesh makeMesh(const Heightfield& heightfield)
     {
-        using BulletHelpers::makeProcessTriangleCallback;
-        using Misc::Convert::toOsg;
-
-        constexpr int upAxis = 2;
-        constexpr bool flipQuadEdges = false;
-#if BT_BULLET_VERSION < 310
-        std::vector<btScalar> heights(heightfield.mHeights.begin(), heightfield.mHeights.end());
-        btHeightfieldTerrainShape shape(static_cast<int>(heightfield.mHeights.size() / heightfield.mLength),
-            static_cast<int>(heightfield.mLength), heights.data(), 1, heightfield.mMinHeight, heightfield.mMaxHeight,
-            upAxis, PHY_FLOAT, flipQuadEdges);
-#else
-        btHeightfieldTerrainShape shape(static_cast<int>(heightfield.mHeights.size() / heightfield.mLength),
-            static_cast<int>(heightfield.mLength), heightfield.mHeights.data(), heightfield.mMinHeight,
-            heightfield.mMaxHeight, upAxis, flipQuadEdges);
-#endif
+        // Preserve Recast's original fixed diagonal and winding. The collision paths have separate policies.
+        const std::size_t rows = heightfield.mLength;
+        if (rows == 0 || heightfield.mHeights.size() % rows != 0 || heightfield.mOriginalSize < 2)
+            throw InvalidArgument("Invalid navigation heightfield dimensions");
+        const std::size_t columns = heightfield.mHeights.size() / rows;
+        if (columns < 2 || rows < 2)
+            return makeMesh(std::vector<RecastMeshTriangle>{});
         const float scale = getHeightfieldScale(heightfield.mCellSize, heightfield.mOriginalSize);
-        shape.setLocalScaling(btVector3(scale, scale, 1));
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-        shape.getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
+        const double halfX = (columns - 1) * 0.5;
+        const double halfY = (rows - 1) * 0.5;
+        const double centerZ = (double(heightfield.mMinHeight) + heightfield.mMaxHeight) * 0.5;
+        const auto vertex = [&](std::size_t x, std::size_t y) {
+            return osg::Vec3f(static_cast<float>((x - halfX) * scale), static_cast<float>((y - halfY) * scale),
+                static_cast<float>(heightfield.mHeights[x + y * columns] - centerZ));
+        };
         std::vector<RecastMeshTriangle> triangles;
-        auto callback = makeProcessTriangleCallback([&](btVector3* vertices, int, int) {
-            triangles.emplace_back(makeRecastMeshTriangle(vertices, AreaType_ground));
-        });
-        shape.processAllTriangles(&callback, aabbMin, aabbMax);
-        const btVector3 aabbShift = (aabbMax - aabbMin) * 0.5;
+        triangles.reserve(2 * (columns - 1) * (rows - 1));
+        for (std::size_t y = 0; y + 1 < rows; ++y)
+            for (std::size_t x = 0; x + 1 < columns; ++x)
+            {
+                const auto a = vertex(x, y);
+                const auto b = vertex(x + 1, y);
+                const auto c = vertex(x + 1, y + 1);
+                const auto d = vertex(x, y + 1);
+                triangles.push_back({ AreaType_ground, { a, d, b } });
+                triangles.push_back({ AreaType_ground, { b, d, c } });
+            }
         const osg::Vec2f tileShift = osg::Vec2f(heightfield.mMinX, heightfield.mMinY) * scale;
         const osg::Vec2f localShift
-            = osg::Vec2f(static_cast<float>(aabbShift.x()), static_cast<float>(aabbShift.y())) + tileShift;
+            = osg::Vec2f(static_cast<float>(halfX * scale), static_cast<float>(halfY * scale)) + tileShift;
         const float cellSize = static_cast<float>(heightfield.mCellSize);
         const osg::Vec3f cellShift(heightfield.mCellPosition.x() * cellSize, heightfield.mCellPosition.y() * cellSize,
             (heightfield.mMinHeight + heightfield.mMaxHeight) * 0.5f);
@@ -138,83 +117,55 @@ namespace DetourNavigator
     {
     }
 
-    void RecastMeshBuilder::addObject(const btCollisionShape& shape, const btTransform& transform,
-        const AreaType areaType, std::shared_ptr<const Resource::BulletShape> source,
-        const ObjectTransform& objectTransform)
+    void RecastMeshBuilder::addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
+        AreaType areaType, const ObjectTransform& objectTransform)
     {
-        addObject(shape, transform, areaType);
-        mSources.push_back(MeshSource{ std::move(source), objectTransform, areaType });
-    }
-
-    void RecastMeshBuilder::addObject(
-        const btCollisionShape& shape, const btTransform& transform, const AreaType areaType)
-    {
-        if (shape.isCompound())
-            return addObject(static_cast<const btCompoundShape&>(shape), transform, areaType);
-        else if (shape.getShapeType() == TERRAIN_SHAPE_PROXYTYPE)
-            return addObject(static_cast<const btHeightfieldTerrainShape&>(shape), transform, areaType);
-        else if (shape.isConcave())
-            return addObject(static_cast<const btConcaveShape&>(shape), transform, areaType);
-        else if (shape.getShapeType() == BOX_SHAPE_PROXYTYPE)
-            return addObject(static_cast<const btBoxShape&>(shape), transform, areaType);
-        std::ostringstream message;
-        message << "Unsupported shape type: " << BroadphaseNativeTypes(shape.getShapeType());
-        throw InvalidArgument(message.str());
-    }
-
-    void RecastMeshBuilder::addObject(
-        const btCompoundShape& shape, const btTransform& transform, const AreaType areaType)
-    {
-        for (int i = 0, num = shape.getNumChildShapes(); i < num; ++i)
-            addObject(*shape.getChildShape(i), transform * shape.getChildTransform(i), areaType);
-    }
-
-    void RecastMeshBuilder::addObject(
-        const btConcaveShape& shape, const btTransform& transform, const AreaType areaType)
-    {
-        return addObject(shape, transform, makeProcessTriangleCallback([&](btVector3* vertices, int, int) {
-            RecastMeshTriangle triangle = makeRecastMeshTriangle(vertices, areaType);
-            std::reverse(triangle.mVertices.begin(), triangle.mVertices.end());
-            mTriangles.emplace_back(triangle);
-        }));
-    }
-
-    void RecastMeshBuilder::addObject(
-        const btHeightfieldTerrainShape& shape, const btTransform& transform, const AreaType areaType)
-    {
-        addObject(shape, transform, makeProcessTriangleCallback([&](btVector3* vertices, int, int) {
-            mTriangles.emplace_back(makeRecastMeshTriangle(vertices, areaType));
-        }));
-    }
-
-    void RecastMeshBuilder::addObject(const btBoxShape& shape, const btTransform& transform, const AreaType areaType)
-    {
-        constexpr std::array<int, 36> indices{ {
-            0, 2, 3, // triangle 0
-            3, 1, 0, // triangle 1
-            0, 4, 6, // triangle 2
-            6, 2, 0, // triangle 3
-            0, 1, 5, // triangle 4
-            5, 4, 0, // triangle 5
-            7, 5, 1, // triangle 6
-            1, 3, 7, // triangle 7
-            7, 3, 2, // triangle 8
-            2, 6, 7, // triangle 9
-            7, 6, 4, // triangle 10
-            4, 5, 7, // triangle 11
-        } };
-
-        for (std::size_t i = 0; i < indices.size(); i += 3)
-        {
-            std::array<btVector3, 3> vertices;
-            for (std::size_t j = 0; j < 3; ++j)
+        const auto emit = [&](const Physics::NavigationShape::Triangle& triangle) {
+            mTriangles.push_back({ areaType, triangle });
+        };
+        const auto addMesh = [&](const Physics::TriangleMesh& mesh, const Physics::NavigationPart& part) {
+            const osg::Matrixd pose = part.mTransform * transform;
+            for (const auto& face : mesh.mTriangles)
             {
-                btVector3 position;
-                shape.getVertex(indices[i + j], position);
-                vertices[j] = transform(position);
+                Physics::NavigationShape::Triangle vertices;
+                osg::BoundingBoxd bounds;
+                for (std::size_t i = 0; i < 3; ++i)
+                {
+                    const auto& v = mesh.mVertices.at(face[i]);
+                    const auto point = osg::Vec3d(v.x() * part.mScale.x(), v.y() * part.mScale.y(),
+                        v.z() * part.mScale.z()) * pose;
+                    bounds.expandBy(point);
+                    // Recast and the source mesh use opposite winding.
+                    vertices[2 - i] = point;
+                }
+                if (bounds.xMax() >= mBounds.mMin.x() && bounds.yMax() >= mBounds.mMin.y()
+                    && bounds.xMin() <= mBounds.mMax.x() && bounds.yMin() <= mBounds.mMax.y())
+                    emit(vertices);
             }
-            mTriangles.emplace_back(makeRecastMeshTriangle(vertices.data(), areaType));
+        };
+
+        if (shape.mTerrain)
+            addMesh(*shape.mTerrain, shape.mParts().at(0));
+        else if (shape.mSource && shape.mSource->mRoot
+            && std::holds_alternative<std::shared_ptr<const Physics::TriangleMesh>>(*shape.mSource->mRoot))
+            addMesh(*std::get<std::shared_ptr<const Physics::TriangleMesh>>(*shape.mSource->mRoot), shape.mParts().at(0));
+        else if (shape.mSource && !(shape.mAvoid ? shape.mSource->mAvoid : shape.mSource->mChildren).empty())
+        {
+            const auto& children = shape.mAvoid ? shape.mSource->mAvoid : shape.mSource->mChildren;
+            const auto parts = shape.mParts();
+            if (parts.size() != children.size() + 1)
+                throw InvalidArgument("Collision source and placement have different child counts");
+            for (std::size_t i = 0; i < children.size(); ++i)
+            {
+                const auto* mesh = std::get_if<std::shared_ptr<const Physics::TriangleMesh>>(&children[i].mShape);
+                if (!mesh || !*mesh)
+                    throw InvalidArgument("Expected indexed NIF geometry");
+                addMesh(**mesh, parts[i + 1]);
+            }
         }
+        else
+            shape.mTriangles(transform, mBounds.mMin, mBounds.mMax, emit);
+        mSources.push_back({ shape.mSource, objectTransform, areaType });
     }
 
     void RecastMeshBuilder::addWater(const osg::Vec2i& cellPosition, const Water& water)
@@ -234,8 +185,7 @@ namespace DetourNavigator
         const auto intersection = getIntersection(mBounds, maxCellTileBounds(cellPosition, cellSize));
         if (!intersection.has_value())
             return;
-        const osg::Vec3f shift = Misc::Convert::toOsg(
-            BulletHelpers::getHeightfieldShift(cellPosition.x(), cellPosition.y(), cellSize, minHeight, maxHeight));
+        const osg::Vec3f shift = getHeightfieldShift(cellPosition, cellSize, minHeight, maxHeight);
         const float stepSize = getHeightfieldScale(cellSize, size);
         const int halfCellSize = cellSize / 2;
         const auto local = [&](float v, float offset) { return (v - offset + halfCellSize) / stepSize; };
@@ -280,61 +230,4 @@ namespace DetourNavigator
             std::move(mFlatHeightfields), std::move(mSources));
     }
 
-    void RecastMeshBuilder::addObject(
-        const btConcaveShape& shape, const btTransform& transform, btTriangleCallback&& callback)
-    {
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-
-        shape.getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
-
-        const btVector3 boundsMin(mBounds.mMin.x(), mBounds.mMin.y(),
-            -std::numeric_limits<btScalar>::max() * std::numeric_limits<btScalar>::epsilon());
-        const btVector3 boundsMax(mBounds.mMax.x(), mBounds.mMax.y(),
-            std::numeric_limits<btScalar>::max() * std::numeric_limits<btScalar>::epsilon());
-
-        auto wrapper = makeProcessTriangleCallback([&](btVector3* triangle, int partId, int triangleIndex) {
-            std::array<btVector3, 3> transformed;
-            for (std::size_t i = 0; i < 3; ++i)
-                transformed[i] = transform(triangle[i]);
-            if (TestTriangleAgainstAabb2(transformed.data(), boundsMin, boundsMax))
-                callback.processTriangle(transformed.data(), partId, triangleIndex);
-        });
-
-        shape.processAllTriangles(&wrapper, aabbMin, aabbMax);
-    }
-
-    void RecastMeshBuilder::addObject(
-        const btHeightfieldTerrainShape& shape, const btTransform& transform, btTriangleCallback&& callback)
-    {
-        using BulletHelpers::transformBoundingBox;
-
-        btVector3 aabbMin;
-        btVector3 aabbMax;
-
-        shape.getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
-
-        transformBoundingBox(transform, aabbMin, aabbMax);
-
-        aabbMin.setX(std::max(static_cast<btScalar>(mBounds.mMin.x()), aabbMin.x()));
-        aabbMin.setX(std::min(static_cast<btScalar>(mBounds.mMax.x()), aabbMin.x()));
-        aabbMin.setY(std::max(static_cast<btScalar>(mBounds.mMin.y()), aabbMin.y()));
-        aabbMin.setY(std::min(static_cast<btScalar>(mBounds.mMax.y()), aabbMin.y()));
-
-        aabbMax.setX(std::max(static_cast<btScalar>(mBounds.mMin.x()), aabbMax.x()));
-        aabbMax.setX(std::min(static_cast<btScalar>(mBounds.mMax.x()), aabbMax.x()));
-        aabbMax.setY(std::max(static_cast<btScalar>(mBounds.mMin.y()), aabbMax.y()));
-        aabbMax.setY(std::min(static_cast<btScalar>(mBounds.mMax.y()), aabbMax.y()));
-
-        transformBoundingBox(transform.inverse(), aabbMin, aabbMax);
-
-        auto wrapper = makeProcessTriangleCallback([&](btVector3* triangle, int partId, int triangleIndex) {
-            std::array<btVector3, 3> transformed;
-            for (std::size_t i = 0; i < 3; ++i)
-                transformed[i] = transform(triangle[i]);
-            callback.processTriangle(transformed.data(), partId, triangleIndex);
-        });
-
-        shape.processAllTriangles(&wrapper, aabbMin, aabbMax);
-    }
 }

@@ -10,12 +10,16 @@
 #include <thread>
 #include <unordered_set>
 
-#include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 
 #include "components/misc/budgetmeasurement.hpp"
 #include "components/misc/framestats.hpp"
 #include "physicssystem.hpp"
 #include "ptrholder.hpp"
+
+namespace Physics
+{
+    struct WorldQueries;
+}
 
 namespace Misc
 {
@@ -34,7 +38,7 @@ namespace MWPhysics
     class PhysicsTaskScheduler
     {
     public:
-        PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld);
+        PhysicsTaskScheduler(float physicsDt, ClientQueries<PtrHolder>* queries);
         ~PhysicsTaskScheduler();
 
         /// @brief move actors taking into account desired movements and collisions
@@ -46,23 +50,12 @@ namespace MWPhysics
             Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats);
 
         void resetSimulation(const ActorMap& actors);
+        void waitForWorkers();
+        void setStep(std::unique_ptr<WorkerQueries<PtrHolder>> step);
+        const PtrHolder* standingOwner(std::uint32_t id) const;
 
-        // Thread safe wrappers
-        void rayTest(const btVector3& rayFromWorld, const btVector3& rayToWorld,
-            btCollisionWorld::RayResultCallback& resultCallback) const;
-        void convexSweepTest(const btConvexShape* castShape, const btTransform& from, const btTransform& to,
-            btCollisionWorld::ConvexResultCallback& resultCallback) const;
-        void contactTest(btCollisionObject* colObj, btCollisionWorld::ContactResultCallback& resultCallback);
-        std::optional<btVector3> getHitPoint(const btTransform& from, btCollisionObject* target);
-        void aabbTest(const btVector3& aabbMin, const btVector3& aabbMax, btBroadphaseAabbCallback& callback);
-        void getAabb(const btCollisionObject* obj, btVector3& min, btVector3& max);
-        void setCollisionFilterMask(btCollisionObject* collisionObject, int collisionFilterMask);
-        void addCollisionObject(btCollisionObject* collisionObject, int collisionFilterGroup, int collisionFilterMask);
-        void removeCollisionObject(btCollisionObject* collisionObject);
         void updateSingleAabb(const std::shared_ptr<PtrHolder>& ptr, bool immediate = false);
         bool getLineOfSight(const std::shared_ptr<Actor>& actor1, const std::shared_ptr<Actor>& actor2);
-        void debugDraw();
-        void* getUserPointer(const btCollisionObject* object) const;
         void releaseSharedStates(); // destroy all objects whose destructor can't be safely called from
                                     // ~PhysicsTaskScheduler()
 
@@ -82,17 +75,17 @@ namespace MWPhysics
         void afterPostStep();
         void afterPostSim();
         void syncWithMainThread();
-        void waitForWorkers();
+
         void prepareWork(float& timeAccum, std::vector<Simulation>& simulations,
             Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats);
 
         std::unique_ptr<WorldFrameData> mWorldFrameData;
         std::vector<Simulation>* mSimulations = nullptr;
-        std::unordered_set<const btCollisionObject*> mCollisionObjects;
         float mDefaultPhysicsDt;
         float mPhysicsDt;
         float mTimeAccum;
-        btCollisionWorld* mCollisionWorld;
+        ClientQueries<PtrHolder>* mQueries;
+        std::unique_ptr<WorkerQueries<PtrHolder>> mStep;
         std::vector<LOSRequest> mLOSCache;
         std::set<std::weak_ptr<PtrHolder>, std::owner_less<std::weak_ptr<PtrHolder>>> mUpdateAabb;
 

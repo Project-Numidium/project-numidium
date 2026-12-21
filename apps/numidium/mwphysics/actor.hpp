@@ -4,30 +4,31 @@
 #include <memory>
 #include <mutex>
 
-#include "ptrholder.hpp"
+#include "occupancy.hpp"
+#include "collisionowner.hpp"
+
+#include <components/physics/types.hpp>
 
 #include <components/detournavigator/collisionshapetype.hpp>
 
 #include <osg/Quat>
 #include <osg/Vec3f>
 
-class btCollisionShape;
-class btCollisionWorld;
-class btConvexShape;
 
 namespace Resource
 {
-    struct BulletShape;
+    struct CollisionShape;
 }
 
 namespace MWPhysics
 {
     class PhysicsTaskScheduler;
+    using ActorShape = Resource::CollisionShape;
 
-    class Actor final : public PtrHolder
+    class Actor final : public CollisionOwner
     {
     public:
-        Actor(const MWWorld::Ptr& ptr, const Resource::BulletShape& shape, PhysicsTaskScheduler* scheduler,
+        Actor(const MWWorld::Ptr& ptr, const ActorShape& shape, PhysicsTaskScheduler* scheduler,
             bool canWaterWalk, DetourNavigator::CollisionShapeType collisionShapeType);
         ~Actor() override;
 
@@ -42,7 +43,6 @@ namespace MWPhysics
 
         bool getCollisionMode() const { return mInternalCollisionMode; }
 
-        btConvexShape* getConvexShape() const { return mConvexShape; }
 
         /**
          * Enables or disables the *external* collision body. If disabled, other actors will not collide with this
@@ -65,6 +65,9 @@ namespace MWPhysics
         void setSimulationPosition(const osg::Vec3f& position);
 
         void updateCollisionObjectPosition();
+        int getCollisionMask() const;
+        bool occupies(const osg::Vec3f& point, float radius) const;
+        std::pair<Physics::Transform, Physics::Point> queryState() const;
 
         /**
          * Returns the half extents of the collision body (scaled according to collision scale)
@@ -140,7 +143,6 @@ namespace MWPhysics
         const osg::Vec3f& getLastStuckPosition() const { return mLastStuckPosition; }
         void setLastStuckPosition(osg::Vec3f position) { mLastStuckPosition = position; }
 
-        bool canMoveToWaterSurface(float waterlevel, const btCollisionWorld* world) const;
 
         bool isActive() const { return mActive; }
 
@@ -152,8 +154,6 @@ namespace MWPhysics
         MWWorld::Ptr mStandingOnPtr;
         /// Removes then re-adds the collision object to the dynamics world
         void updateCollisionMask();
-        void addCollisionMask(int collisionMask);
-        int getCollisionMask() const;
 
         /// Returns the mesh translation, scaled and rotated as necessary
         osg::Vec3f getScaledMeshTranslation() const;
@@ -165,8 +165,6 @@ namespace MWPhysics
 
         DetourNavigator::CollisionShapeType mCollisionShapeType;
 
-        std::unique_ptr<btCollisionShape> mShape;
-        btConvexShape* mConvexShape;
 
         osg::Vec3f mMeshTranslation;
         osg::Vec3f mOriginalHalfExtents;
@@ -178,6 +176,9 @@ namespace MWPhysics
         osg::Vec3f mPositionOffset;
         bool mSkipSimulation = true;
         mutable std::mutex mPositionMutex;
+        Physics::Transform mQueryPose;
+        Physics::Point mQueryHalfExtents;
+        Occupancy mOccupancy;
 
         unsigned int mStuckFrames;
         osg::Vec3f mLastStuckPosition;

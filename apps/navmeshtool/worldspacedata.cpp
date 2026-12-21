@@ -1,6 +1,5 @@
 #include "worldspacedata.hpp"
 
-#include <components/bullethelpers/aabb.hpp>
 #include <components/debug/debugging.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/detournavigator/debug.hpp>
@@ -22,11 +21,8 @@
 #include <components/misc/strings/conversion.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/navmeshtool/protocol.hpp>
-#include <components/resource/bulletshapemanager.hpp>
 #include <components/settings/settings.hpp>
 #include <components/vfs/manager.hpp>
-
-#include <LinearMath/btVector3.h>
 
 #include <osg/Vec2i>
 #include <osg/ref_ptr>
@@ -133,7 +129,7 @@ namespace NavMeshTool
 
         template <class F>
         void forEachObject(const ESM::Cell& cell, const EsmLoader::EsmData& esmData, const VFS::Manager& vfs,
-            Resource::BulletShapeManager& bulletShapeManager, ESM::ReadersCache& readers, F&& f)
+            const Physics::NavigationLoader& loadObject, ESM::ReadersCache& readers, F&& f)
         {
             std::vector<CellRef> cellRefs = loadCellRefs(cell, esmData, readers);
 
@@ -148,24 +144,19 @@ namespace NavMeshTool
                 if (cellRef.mType != ESM::REC_STAT)
                     model = Misc::ResourceHelpers::correctActorModelPath(model, &vfs);
 
-                std::shared_ptr<const Resource::BulletShape> shape = [&] {
-                    try
-                    {
-                        return bulletShapeManager.getShape(Misc::ResourceHelpers::correctMeshPath(model));
-                    }
-                    catch (const std::exception& e)
-                    {
-                        Log(Debug::Warning) << "Failed to load cell ref \"" << cellRef.mRefId << "\" model \"" << model
-                                            << "\": " << e.what();
-                        return std::shared_ptr<const Resource::BulletShape>();
-                    }
-                }();
-
-                if (shape == nullptr || shape->mCollisionShape == nullptr)
+                Physics::NavigationObject object;
+                try
+                {
+                    object = loadObject(Misc::ResourceHelpers::correctMeshPath(model), cellRef.mPos, cellRef.mScale);
+                }
+                catch (const std::exception& e)
+                {
+                    Log(Debug::Warning) << "Failed to load cell ref \"" << cellRef.mRefId << "\" model \"" << model
+                                        << "\": " << e.what();
                     continue;
-
-                std::shared_ptr<Resource::BulletShapeInstance> shapeInstance(
-                    new Resource::BulletShapeInstance(std::move(shape)));
+                }
+                if (!object.mInstance.mSolid.mIdentity)
+                    continue;
 
                 switch (cellRef.mType)
                 {
@@ -173,7 +164,7 @@ namespace NavMeshTool
                     case ESM::REC_CONT:
                     case ESM::REC_DOOR:
                     case ESM::REC_STAT:
-                        f(BulletObject(std::move(shapeInstance), cellRef.mPos, cellRef.mScale), cellRef);
+                        f(object, cellRef);
                         break;
                     default:
                         break;
@@ -195,24 +186,11 @@ namespace NavMeshTool
             bool operator()(const osg::Vec2i& lhs, const ESM::Land& rhs) const { return lhs < GetXY{}(rhs); }
         };
 
-        btAABB getAabb(const osg::Vec2i& cellPosition, btScalar minHeight, btScalar maxHeight)
+        osg::BoundingBoxd getAabb(const osg::Vec2i& cellPosition, double minHeight, double maxHeight)
         {
-            btAABB aabb;
-            aabb.m_min = btVector3(static_cast<btScalar>(cellPosition.x() * ESM::Land::REAL_SIZE),
-                static_cast<btScalar>(cellPosition.y() * ESM::Land::REAL_SIZE), minHeight);
-            aabb.m_max = btVector3(static_cast<btScalar>((cellPosition.x() + 1) * ESM::Land::REAL_SIZE),
-                static_cast<btScalar>((cellPosition.y() + 1) * ESM::Land::REAL_SIZE), maxHeight);
-            return aabb;
-        }
-
-        void mergeOrAssign(const btAABB& aabb, btAABB& target, bool& initialized)
-        {
-            if (initialized)
-                return target.merge(aabb);
-
-            target.m_min = aabb.m_min;
-            target.m_max = aabb.m_max;
-            initialized = true;
+            constexpr double size = ESM::Land::REAL_SIZE;
+            return { cellPosition.x() * size, cellPosition.y() * size, minHeight,
+                (cellPosition.x() + 1) * size, (cellPosition.y() + 1) * size, maxHeight };
         }
 
         std::tuple<HeightfieldShape, float, float> makeHeightfieldShape(const std::optional<ESM::Land>& land,
@@ -248,8 +226,8 @@ namespace NavMeshTool
         {
             std::ostringstream stream;
             stream << "Failed to add object to recast mesh objectId=" << objectId.value() << " areaType=" << areaType
-                   << " fileName=" << shape.getInstance()->mFileName
-                   << " fileHash=" << Misc::StringUtils::toHex(shape.getInstance()->mFileHash);
+                   << " fileName=" << shape.getShape().mSource->mFileName
+                   << " fileHash=" << Misc::StringUtils::toHex(shape.getShape().mSource->mFileHash);
             return stream.str();
         }
 
@@ -340,8 +318,6 @@ namespace NavMeshTool
         : mWorldspace(worldspace)
         , mTilesData(std::make_shared<TilesData>(settings))
     {
-        mAabb.m_min = btVector3(0, 0, 0);
-        mAabb.m_max = btVector3(0, 0, 0);
     }
 
     std::unordered_map<ESM::RefId, std::vector<std::size_t>> collectWorldspaceCells(
@@ -386,7 +362,7 @@ namespace NavMeshTool
     }
 
     WorldspaceData gatherWorldspaceData(const DetourNavigator::Settings& settings, ESM::ReadersCache& readers,
-        const VFS::Manager& vfs, Resource::BulletShapeManager& bulletShapeManager, const EsmLoader::EsmData& esmData,
+        const VFS::Manager& vfs, const Physics::NavigationLoader& loadObject, const EsmLoader::EsmData& esmData,
         bool writeBinaryLog, ESM::RefId worldspace, std::span<const std::size_t> cells)
     {
         Log(Debug::Info) << "Processing " << cells.size() << " cells from worldspace " << worldspace << "...";
@@ -413,7 +389,7 @@ namespace NavMeshTool
                               << cells.size() << ") \"" << cell.getDescription() << "\"";
 
             const osg::Vec2i cellPosition(cell.mData.mX, cell.mData.mY);
-            const std::size_t cellObjectsBegin = data.mTilesData->mObjects.size();
+            const std::size_t cellObjectsBegin = data.mTilesData->mObjectCount;
 
             if (exterior)
             {
@@ -423,7 +399,7 @@ namespace NavMeshTool
                     = makeHeightfieldShape(it == esmData.mLands.end() ? std::optional<ESM::Land>() : *it, cellPosition,
                         data.mTilesData->mHeightfields, data.mTilesData->mLandData);
 
-                mergeOrAssign(getAabb(cellPosition, minHeight, maxHeight), data.mAabb, data.mAabbInitialized);
+                data.mAabb.expandBy(getAabb(cellPosition, minHeight, maxHeight));
 
                 manager.addHeightfield(cellPosition, ESM::Land::REAL_SIZE, heightfieldShape, guard.get());
 
@@ -436,42 +412,36 @@ namespace NavMeshTool
             }
 
             forEachObject(
-                cell, esmData, vfs, bulletShapeManager, readers, [&](BulletObject object, const CellRef& cellRef) {
-                    if (object.getShapeInstance()->mVisualCollisionType != Resource::VisualCollisionType::None)
-                        return;
-
-                    const btTransform& transform = object.getCollisionObject().getWorldTransform();
-                    const btAABB aabb
-                        = BulletHelpers::getAabb(*object.getCollisionObject().getCollisionShape(), transform);
-                    mergeOrAssign(aabb, data.mAabb, data.mAabbInitialized);
-                    if (const btCollisionShape* avoid = object.getShapeInstance()->mAvoidCollisionShape.get())
-                        data.mAabb.merge(BulletHelpers::getAabb(*avoid, transform));
-
+                cell, esmData, vfs, loadObject, readers, [&](const Physics::NavigationObject& object, const CellRef& cellRef) {
+                    const auto& pose = object.mPose;
+                    const auto& instance = object.mInstance;
+                    data.mAabb.expandBy(instance.mSolid.mBounds(pose));
                     const ObjectId objectId(++objectsCounter);
-                    const CollisionShape shape(object.getShapeInstance(),
-                        *object.getCollisionObject().getCollisionShape(), object.getObjectTransform());
+                    const ObjectTransform transform{ cellRef.mPos, cellRef.mScale };
+                    const CollisionShape shape(instance.mSolid, transform);
 
-                    if (!manager.addObject(objectId, shape, transform, DetourNavigator::AreaType_ground, guard.get()))
+                    if (!manager.addObject(objectId, shape, pose, DetourNavigator::AreaType_ground, guard.get()))
                         throw std::logic_error(
                             makeAddObjectErrorMessage(objectId, DetourNavigator::AreaType_ground, shape));
 
                     addedCellRefs.push_back(AddedCellRef{
                         .mCell = cell.getDescription(),
                         .mCellRef = cellRef,
-                        .mRange = makeTilesPositionsRange(shape.getShape(), transform, settings.mRecast),
+                        .mRange = makeTilesPositionsRange(shape.getShape(), pose, settings.mRecast),
                     });
 
-                    if (const btCollisionShape* avoid = object.getShapeInstance()->mAvoidCollisionShape.get())
+                    if (instance.mAvoid.mIdentity)
                     {
+                        data.mAabb.expandBy(instance.mAvoid.mBounds(pose));
                         const ObjectId avoidObjectId(++objectsCounter);
-                        const CollisionShape avoidShape(object.getShapeInstance(), *avoid, object.getObjectTransform());
+                        const CollisionShape avoidShape(instance.mAvoid, transform);
                         if (!manager.addObject(
-                                avoidObjectId, avoidShape, transform, DetourNavigator::AreaType_null, guard.get()))
+                                avoidObjectId, avoidShape, pose, DetourNavigator::AreaType_null, guard.get()))
                             throw std::logic_error(
                                 makeAddObjectErrorMessage(avoidObjectId, DetourNavigator::AreaType_null, avoidShape));
                     }
 
-                    data.mTilesData->mObjects.emplace_back(std::move(object));
+                    ++data.mTilesData->mObjectCount;
                 });
 
             if (writeBinaryLog)
@@ -479,7 +449,7 @@ namespace NavMeshTool
 
             Log(Debug::Info) << "Processed " << (exterior ? "exterior" : "interior") << " cell (" << (i + 1) << "/"
                              << cells.size() << ") " << cell.getDescription() << " with "
-                             << (data.mTilesData->mObjects.size() - cellObjectsBegin) << " objects";
+                             << (data.mTilesData->mObjectCount - cellObjectsBegin) << " objects";
         }
 
         const std::map<osg::Vec2i, DetourNavigator::ChangeType> changedTiles = manager.takeChangedTiles(guard.get());
@@ -490,7 +460,7 @@ namespace NavMeshTool
         data.mTiles.reserve(changedTiles.size());
         std::ranges::transform(changedTiles, std::back_inserter(data.mTiles), [](const auto& v) { return v.first; });
 
-        Log(Debug::Info) << "Processed " << cells.size() << " cells, added " << data.mTilesData->mObjects.size()
+        Log(Debug::Info) << "Processed " << cells.size() << " cells, added " << data.mTilesData->mObjectCount
                          << " objects and " << data.mTilesData->mHeightfields.size() << " height fields";
 
         return data;

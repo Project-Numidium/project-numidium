@@ -4,14 +4,13 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 
-#include <LinearMath/btVector3.h>
 
-#include "ptrholder.hpp"
+#include "collisionowner.hpp"
 
-class btCollisionObject;
-class btCollisionShape;
-class btConvexShape;
+#include <components/physics/types.hpp>
+
 
 namespace osg
 {
@@ -23,14 +22,16 @@ namespace MWPhysics
     class PhysicsTaskScheduler;
     class PhysicsSystem;
 
-    class Projectile final : public PtrHolder
+    class Projectile final : public CollisionOwner
     {
     public:
         Projectile(const MWWorld::Ptr& caster, const osg::Vec3f& position, float radius,
             PhysicsTaskScheduler* scheduler, PhysicsSystem* physicssystem);
         ~Projectile() override;
 
-        btConvexShape* getConvexShape() const { return mConvexShape; }
+        Physics::Point queryPosition() const;
+        float radius() const { return mRadius; }
+
 
         void updateCollisionObjectPosition();
 
@@ -40,33 +41,33 @@ namespace MWPhysics
 
         MWWorld::Ptr getCaster() const;
         void setCaster(const MWWorld::Ptr& caster);
-        const btCollisionObject* getCasterCollisionObject() const { return mCasterColObj; }
 
         void setHitWater() { mHitWater = true; }
 
         bool getHitWater() const { return mHitWater; }
 
-        void hit(const btCollisionObject* target, btVector3 pos, btVector3 normal);
 
         void setValidTargets(const std::vector<MWWorld::Ptr>& targets);
-        bool isValidTarget(const btCollisionObject* target) const;
 
-        btVector3 getHitPosition() const { return mHitPosition; }
-        btVector3 getHitNormal() const { return mHitNormal; }
+        std::uint64_t casterOwner() const;
+        bool acceptsOwner(std::uint64_t target) const;
+        void hitPlacement(std::uint32_t placement, const osg::Vec3f& point, const osg::Vec3f& normal, bool water = false);
+
+        osg::Vec3d getHitPosition() const { return mHitPosition; }
+        osg::Vec3d getHitNormal() const { return mHitNormal; }
 
     private:
-        std::unique_ptr<btCollisionShape> mShape;
-        btConvexShape* mConvexShape;
 
+        Physics::Point mQueryPosition;
+        const float mRadius;
         bool mHitWater;
         std::atomic<bool> mActive;
         MWWorld::Ptr mCaster;
-        const btCollisionObject* mCasterColObj;
-        const btCollisionObject* mHitTarget;
-        btVector3 mHitPosition;
-        btVector3 mHitNormal;
-
-        std::vector<const btCollisionObject*> mValidTargets;
+        std::uint64_t mCasterOwner = 0;
+        std::optional<std::uint32_t> mHitPlacement;
+        osg::Vec3d mHitPosition;
+        osg::Vec3d mHitNormal;
+        std::vector<std::uint64_t> mValidTargets;
 
         mutable std::mutex mMutex;
 

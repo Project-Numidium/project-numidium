@@ -70,9 +70,12 @@ namespace Physics
     {
         const auto motion = to - from;
         CharacterHit result{ to };
-        const Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
+        Query query{ point(from), point(to), mSettings.mRadius, mSettings.mHeight, false, true };
+        query.mMaxSlope = mSettings.mMaxSlope;
+        query.mUpwardEscape = mSettings.mUpwardEscape;
         if (const auto hit = mCast(query))
-            result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction };
+            result = { from + motion * hit->mFraction, vector(hit->mNormal), vector(hit->mPosition), hit->mFraction,
+                false, false, hit->mBody };
 
         for (const auto& [feet, bounds] : mOccupants)
         {
@@ -83,12 +86,20 @@ namespace Physics
         return result;
     }
 
+    void SweepWorld::penetrations(const osg::Vec3f& center, const PenetrationSink& emit) const
+    {
+        Query query{ point(center), point(center), mSettings.mRadius, mSettings.mHeight, true, true };
+        query.mPenetrations = &emit;
+        mCast(query);
+    }
+
     bool SweepWorld::supported(Point feet) const
     {
         const auto center = vector(feet) + osg::Vec3f(0, 0, mSettings.mHeight / 2);
         const auto floor = sweep(center, center - osg::Vec3f(0, 0, 2 * mSettings.mGroundOffset));
         return floor.mFraction < 1 && !floor.mActor
-            && floor.mPlaneNormal.z() > std::cos(mSettings.mMaxSlope * std::numbers::pi_v<float> / 180);
+            && (floor.mPlaneNormal.z() > std::cos(mSettings.mMaxSlope * std::numbers::pi_v<float> / 180)
+                || isStepTransition(*this, mSettings, center, floor));
     }
 
     std::optional<Point> SweepWorld::settle(Point feet, float lift, float depth, float maxDiscrepancy) const

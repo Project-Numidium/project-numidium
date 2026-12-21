@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -12,6 +13,7 @@
 #include <variant>
 
 #include <osg/BoundingBox>
+#include <osg/Group>
 #include <osg/Quat>
 
 #include <components/misc/framestats.hpp>
@@ -25,18 +27,14 @@
 
 namespace Resource
 {
-    class BulletShapeManager;
+    class CollisionShapeManager;
     class ResourceSystem;
 }
 
-class btCollisionWorld;
-class btIDebugDraw;
-class btBroadphaseInterface;
-class btDefaultCollisionConfiguration;
-class btCollisionDispatcher;
-class btCollisionObject;
-class btCollisionShape;
-class btVector3;
+namespace MWRender
+{
+    class DebugDrawer;
+}
 
 namespace ESMTerrain
 {
@@ -45,6 +43,10 @@ namespace ESMTerrain
 
 namespace MWPhysics
 {
+    template <class Owner>
+    class ClientQueries;
+    template <class Owner>
+    class WorkerQueries;
     class HeightField;
     class Actor;
     class PhysicsTaskScheduler;
@@ -73,15 +75,17 @@ namespace MWPhysics
 
     struct ActorFrameData
     {
+        ActorFrameData(bool grounded, bool flying, float swimLevel);
         ActorFrameData(Actor& actor, bool inert, bool waterCollision, float slowFall, float waterlevel, bool isPlayer);
         osg::Vec3f mPosition;
         osg::Vec3f mInertia;
-        const btCollisionObject* mStandingOn;
+        const PtrHolder* mOwner = nullptr;
+        const WorkerQueries<PtrHolder>* mStep = nullptr;
+        Physics::BodyHandle mStandingPlacement{};
         bool mIsOnGround;
         bool mIsOnSlope;
         bool mWalkingOnWater;
         const bool mInert;
-        btCollisionObject* mCollisionObject;
         const float mSwimLevel;
         const float mSlowFall;
         osg::Vec2f mRotation;
@@ -104,14 +108,14 @@ namespace MWPhysics
         explicit ProjectileFrameData(Projectile& projectile);
         osg::Vec3f mPosition;
         osg::Vec3f mMovement;
-        const btCollisionObject* mCaster;
-        const btCollisionObject* mCollisionObject;
         Projectile* mProjectile;
+        const WorkerQueries<PtrHolder>* mStep = nullptr;
     };
 
     struct WorldFrameData
     {
         WorldFrameData();
+        explicit WorldFrameData(osg::Vec3f direction);
         bool mIsInStorm;
         osg::Vec3f mStormDirection;
     };
@@ -145,11 +149,11 @@ namespace MWPhysics
     class PhysicsSystem : public RayCastingInterface
     {
     public:
-        PhysicsSystem(Resource::ResourceSystem* resourceSystem, std::unique_ptr<btIDebugDraw> debugDrawer,
+        PhysicsSystem(Resource::ResourceSystem* resourceSystem, osg::Group* debugRoot,
             GetNodeTransformRelativeToBase getNodeTransformRelativeToBase);
         virtual ~PhysicsSystem();
 
-        Resource::BulletShapeManager* getShapeManager();
+        std::shared_ptr<const void> preloadCollision(VFS::Path::NormalizedView mesh, bool instance);
 
         void enableWater(float height);
         void setWaterHeight(float height);
@@ -172,6 +176,7 @@ namespace MWPhysics
         const Object* getObject(const MWWorld::ConstPtr& ptr) const;
 
         Projectile* getProjectile(int projectileId) const;
+        MWWorld::Ptr placementPtr(std::uint32_t placement) const;
 
         // Object or Actor
         void remove(const MWWorld::Ptr& ptr);
@@ -285,26 +290,26 @@ namespace MWPhysics
             const MWWorld::LiveCellRefBase* actor, const osg::Vec3f& position, float radius) const;
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const;
-        void reportCollision(const btVector3& position, const btVector3& normal);
+        void reportCollision(const osg::Vec3f& position, const osg::Vec3f& normal);
 
         float mPhysicsDt;
 
     private:
-        void updateWater();
 
         void prepareSimulation(bool willSimulate, std::vector<Simulation>& simulations);
 
-        std::unique_ptr<btBroadphaseInterface> mBroadphase;
-        std::unique_ptr<btDefaultCollisionConfiguration> mCollisionConfiguration;
-        std::unique_ptr<btCollisionDispatcher> mDispatcher;
-        std::unique_ptr<btCollisionWorld> mCollisionWorld;
+        std::unique_ptr<ClientQueries<PtrHolder>> mQueries;
         std::unique_ptr<PhysicsTaskScheduler> mTaskScheduler;
 
-        std::unique_ptr<Resource::BulletShapeManager> mShapeManager;
+        std::unique_ptr<Resource::CollisionShapeManager> mShapeManager;
         Resource::ResourceSystem* mResourceSystem;
 
         using ObjectMap = std::unordered_map<const MWWorld::LiveCellRefBase*, std::shared_ptr<Object>>;
         ObjectMap mObjects;
+        void syncQueryBodies(int mask) const;
+        std::unique_ptr<WorkerQueries<PtrHolder>> queryStep() const;
+        std::map<std::pair<int, int>, std::array<Physics::BodyHandle, 2>> mQueryTerrain;
+        void updateQueryObject(Object& object, bool rebuild);
 
         std::map<Object*, bool> mAnimatedObjects; // stores pointers to elements in mObjects
 
@@ -325,10 +330,8 @@ namespace MWPhysics
         float mWaterHeight;
         bool mWaterEnabled;
 
-        std::unique_ptr<btCollisionObject> mWaterCollisionObject;
-        std::unique_ptr<btCollisionShape> mWaterCollisionShape;
 
-        std::unique_ptr<btIDebugDraw> mDebugDrawer;
+        std::unique_ptr<MWRender::DebugDrawer> mDebugDrawer;
         GetNodeTransformRelativeToBase mGetNodeTransformRelativeToBase;
 
         std::size_t mSimulationsCounter = 0;

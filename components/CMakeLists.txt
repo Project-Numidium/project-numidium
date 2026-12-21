@@ -75,8 +75,11 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    cast character characterworld kinematic query scene
+    character characterworld kinematic navigation navigationloader query scenequery trianglemesh types worldqueries
     )
+
+add_component_dir (physics scene)
+add_component_dir (resource foreachcollisionobject)
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
@@ -215,21 +218,14 @@ add_component_dir (bsa
     bsafile compressedbsafile ba2gnrlfile ba2dx10file ba2file memorystream
     )
 
-add_component_dir (bullethelpers
-    collisionobject
-    heightfield
-    operators
-    processtrianglecallback
-    transformboundingbox
-    )
 
 add_component_dir (vfs
     manager archive bsaarchive filesystemarchive pathutil registerarchives
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager bulletshapemanager bulletshape niffilemanager objectcache resourcesystem
-    resourcemanager stats animation foreachbulletobject errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager niffilemanager objectcache resourcesystem
+    resourcemanager stats animation errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
     )
 
 add_component_dir (shader
@@ -246,7 +242,7 @@ add_component_dir (sceneutil
     )
 
 add_component_dir (nif
-    base controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (nifosg
@@ -257,9 +253,6 @@ add_component_dir (sptosg
     sptloader
     )
 
-add_component_dir (nifbullet
-    bulletnifloader
-    )
 
 add_component_dir (toutf8
     tablesgen
@@ -692,7 +685,7 @@ if (MSVC)
     )
 endif()
 
-include_directories(${BULLET_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
+include_directories(${CMAKE_CURRENT_BINARY_DIR})
 
 if (NUMIDIUM_USE_SYSTEM_SQLITE3)
     find_package(SQLite3 REQUIRED)
@@ -761,7 +754,6 @@ else()
     target_link_libraries(components yaml-cpp)
 endif()
 
-target_link_libraries(components ${BULLET_LIBRARIES})
 
 if (USE_QT)
     add_library(components_qt STATIC ${COMPONENT_QT_FILES})
@@ -800,7 +792,6 @@ endif()
 set(COMPONENT_FILES ${COMPONENT_FILES} PARENT_SCOPE)
 
 target_compile_definitions(components PUBLIC
-    BT_USE_DOUBLE_PRECISION
     $<$<NOT:$<BOOL:${NUMIDIUM_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
 )
 

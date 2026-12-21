@@ -78,7 +78,7 @@ namespace LuaV2
     public:
         void attach(Runtime& runtime, WorldBindings& view);
         void beginFrame(float seconds, double clock);
-        void observe(const ObjectPtr& node, const MWWorld::Ptr& ptr, const Movement* prediction = nullptr,
+        void observe(const ObjectPtr& node, const MWWorld::Ptr& ptr, bool swimming, const Movement* prediction = nullptr,
             bool grounded = true, float speed = 0);
         void finishFrame();
         void prepareRender();

@@ -1,13 +1,13 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_CHARACTER_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_CHARACTER_HPP
 
+#include "types.hpp"
+
 #include <components/misc/constants.hpp>
 
 #include <osg/Vec3f>
 
 #include <limits>
-
-class btCollisionObject;
 
 namespace Physics
 {
@@ -23,6 +23,7 @@ namespace Physics
         float mGravity = Constants::GravityUnits;
         float mMaxFallSpeed = Constants::MaxFallSpeed;
         bool mExtraSteps = false;
+        float mUpwardEscape = 0; // Maximum foot contact error for a straight upward sweep, in world units.
     };
 
     struct CharacterHit
@@ -33,7 +34,7 @@ namespace Physics
         float mFraction = 1;
         bool mActor = false;
         bool mWater = false;
-        const btCollisionObject* mObject = nullptr;
+        BodyHandle mObject{};
     };
 
     // Sweeps use hull centers. The game adapter keeps its collision filters and contact notifications.
@@ -42,6 +43,8 @@ namespace Physics
     public:
         virtual ~CharacterWorld() = default;
         virtual CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const = 0;
+        // Solid environment only, excluding other actors and projectiles.
+        virtual void penetrations(const osg::Vec3f&, const PenetrationSink&) const {}
         virtual void contact(const CharacterHit&) const {}
     };
 
@@ -58,8 +61,14 @@ namespace Physics
         float mWaterlevel = 0;
         bool mStuck = false;
         bool mWalkingOnWater = false;
-        const btCollisionObject* mStandingOn = nullptr;
+        BodyHandle mStandingOn{};
     };
+
+    bool isStepTransition(const CharacterWorld& world, const CharacterSettings& settings, const osg::Vec3f& from,
+        const CharacterHit& support);
+
+    void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
+        RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch);
 
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch);
 

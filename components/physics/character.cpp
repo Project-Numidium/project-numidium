@@ -20,6 +20,8 @@ namespace Physics
             return value - project(value, normal);
         }
 
+        constexpr float stepProbeDistance = 10.f;
+
         struct Slides
         {
             int mCount = 0;
@@ -50,7 +52,7 @@ namespace Physics
 
             bool walkable(const osg::Vec3f& normal) const { return normal.z() > slopeCos; }
             bool step(osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, bool onGround,
-                bool firstIteration) const;
+                bool allowExtraProbes) const;
             osg::Vec3f wallNormal(osg::Vec3f normal, bool grounded) const;
             bool slide(Slides& history, const CharacterHit& hit, osg::Vec3f& position, osg::Vec3f& velocity,
                 const osg::Vec3f& initialVelocity, bool seenGround, const CharacterMotion& actor) const;
@@ -60,7 +62,7 @@ namespace Physics
     }
 
     bool Solver::step(
-        osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, bool onGround, bool firstIteration) const
+        osg::Vec3f& position, osg::Vec3f& velocity, float& remainingTime, bool onGround, bool allowExtraProbes) const
     {
         if (velocity.x() == 0.0 && velocity.y() == 0.0)
             return false;
@@ -80,6 +82,15 @@ namespace Physics
         }
 
         auto toMove = velocity * remainingTime;
+        // A wall leaning over the stairs can clip the raised hull immediately.
+        // Sweep along it using only the tangential part of the intended motion.
+        if (settings.mExtraSteps && onGround && up.mFraction < 1 && !up.mActor && !up.mWater
+            && std::abs(up.mPlaneNormal.z()) < slopeCos)
+        {
+            const auto wall = wallNormal(up.mPlaneNormal, true);
+            if (toMove * wall < 0)
+                toMove = reject(toMove, wall);
+        }
 
         osg::Vec3f tracerPos = position + osg::Vec3f(0.0f, 0.0f, upDistance);
 
@@ -101,12 +112,12 @@ namespace Physics
             }
             else if (attempt == 2)
             {
-                moveDistance = 10.f;
-                tracerDest = tracerPos + normalMove * 10.f;
+                moveDistance = stepProbeDistance;
+                tracerDest = tracerPos + normalMove * moveDistance;
             }
             else
             {
-                moveDistance = 20.f;
+                moveDistance = 2 * stepProbeDistance;
                 tracerDest = tracerPos + normalMove * moveDistance;
             }
 
@@ -140,13 +151,19 @@ namespace Physics
             else
                 downStepSize = moveDistance + upDistance + settings.mStepDown;
             down = world.sweep(tracerDest, tracerDest - osg::Vec3f(0, 0, downStepSize), onGround);
-            if (down.mFraction < 1 && !down.mActor && walkable(down.mPlaneNormal))
-                break;
+            if (down.mFraction < 1 && !down.mActor)
+            {
+                if (walkable(down.mPlaneNormal))
+                    break;
+                if (onGround && down.mFraction * downStepSize > settings.mGroundOffset
+                    && isStepTransition(world, settings, down.mEndPos + osg::Vec3f(0, 0, settings.mGroundOffset), down))
+                    break;
+            }
 
             // Only try the longest probe when pressed against the ledge.
             if (attempt == 2 && moveDistance > upDistance - down.mFraction * downStepSize)
                 return false;
-            if (!firstIteration || attempt == 3)
+            if (!allowExtraProbes || attempt == 3)
                 return false;
         }
 
@@ -208,7 +225,16 @@ namespace Physics
             next = reject(velocity, normal);
 
         // Normal clearance prevents snagging in concave geometry such as the railings in Ald'ruhn.
-        const auto clearance = world.sweep(position, position + push * (margin * 2.f));
+        auto clearance = world.sweep(position, position + push * (margin * 2.f));
+        // A near-vertical wall can give the clearance sweep a small vertical component
+        // and catch it at the starting contact. Try separating laterally, still sweeping
+        // the entire hull so a second obstruction limits the correction.
+        if (clearance.mFraction == 0 && hit.mFraction == 0 && !alongSeam && !hit.mActor && !hit.mWater
+            && clearance.mObject == hit.mObject && push.z() != 0 && std::abs(push.z()) < slopeCos)
+        {
+            push.z() = 0;
+            clearance = world.sweep(position, position + push * (margin * 2.f));
+        }
         position = (position + clearance.mEndPos) / 2.f;
         if (seenGround && next * initialVelocity <= 0.f)
         {
@@ -237,6 +263,9 @@ namespace Physics
         float remainingTime = time;
         Slides history;
         bool forceGroundTest = false;
+        // Sliding against a wall before reaching a riser must not consume the
+        // one extended step attempt available for this movement tick.
+        bool triedStep = false;
 
         for (int iterations = 0; iterations < 8 && remainingTime > 0.0001f; ++iterations)
         {
@@ -252,7 +281,7 @@ namespace Physics
                 continue; // velocity updated, calculate nextpos again
             }
 
-            // Avoid normalizing near-zero displacements in Bullet.
+            // Avoid normalizing near-zero displacements in collision queries.
             if ((newPosition - nextpos).length2() <= 0.0001)
                 break;
             const auto tracer = world.sweep(newPosition, nextpos, actor.mIsOnGround);
@@ -275,7 +304,8 @@ namespace Physics
                 {
                     // Try to step up onto it.
                     // NOTE: this modifies newPosition and velocity on its own if successful
-                    usedStepLogic = step(newPosition, velocity, remainingTime, seenGround, iterations == 0);
+                    usedStepLogic = step(newPosition, velocity, remainingTime, seenGround, !triedStep);
+                    triedStep = true;
                 }
                 world.contact(tracer);
             }
@@ -297,6 +327,54 @@ namespace Physics
         finish(actor, newPosition, time, forceGroundTest);
     }
 
+    bool isStepTransition(const CharacterWorld& world, const CharacterSettings& settings, const osg::Vec3f& from,
+        const CharacterHit& support)
+    {
+        if (!settings.mExtraSteps || support.mActor || support.mWater || support.mPlaneNormal.z() <= 0)
+            return false;
+        const Solver solver{ world, settings };
+        // A short steep connector between two walkable treads can catch the rim
+        // of the hull. Keep following the actual contact only if both treads
+        // are reachable and their total rise fits a single legal step.
+        auto downhill = support.mPlaneNormal;
+        downhill.z() = 0;
+        downhill.normalize();
+        downhill *= stepProbeDistance;
+        const osg::Vec3f vertical(0, 0, 1);
+        const auto lowerStart = from + downhill;
+        if (world.sweep(from, lowerStart).mFraction < 1)
+            return false;
+        const float depth = std::min(settings.mStepDown, settings.mStepUp) + settings.mGroundOffset;
+        const auto lower = world.sweep(lowerStart, lowerStart - vertical * depth);
+        if (lower.mFraction >= 1 || lower.mActor || lower.mWater || !solver.walkable(lower.mPlaneNormal)
+            || lower.mEndPos.z() >= support.mEndPos.z())
+            return false;
+
+        const auto reachesUpper = [&](const osg::Vec3f& start, const CharacterHit& up) {
+            const float rise = up.mFraction * settings.mStepUp - settings.mCollisionMargin;
+            if (rise <= 0 || up.mActor || up.mWater)
+                return false;
+            const auto raised = start + vertical * rise;
+            const auto upperStart = raised - downhill;
+            if (world.sweep(raised, upperStart).mFraction < 1)
+                return false;
+            const auto upperEnd = upperStart - vertical * (upperStart.z() - support.mEndPos.z());
+            const auto upper = world.sweep(upperStart, upperEnd);
+            return upper.mFraction < 1 && !upper.mActor && !upper.mWater && solver.walkable(upper.mPlaneNormal)
+                && upper.mEndPos.z() - lower.mEndPos.z() <= settings.mStepUp;
+        };
+        const auto up = world.sweep(from, from + vertical * settings.mStepUp);
+        if (reachesUpper(from, up))
+            return true;
+        // An overhanging wall can limit the upward probe. Test again at the
+        // normal slide clearance without moving the actor.
+        if (up.mFraction >= 1 || up.mActor || up.mWater || std::abs(up.mPlaneNormal.z()) >= solver.slopeCos)
+            return false;
+        const auto inset = from + solver.wallNormal(up.mPlaneNormal, true) * (2 * settings.mCollisionMargin);
+        return world.sweep(from, inset).mFraction == 1
+            && reachesUpper(inset, world.sweep(inset, inset + vertical * settings.mStepUp));
+    }
+
     void Solver::finish(CharacterMotion& actor, osg::Vec3f newPosition, float time, bool forceGroundTest) const
     {
         const float halfHeight = settings.mHeight / 2;
@@ -315,6 +393,10 @@ namespace Physics
                 {
                     isOnGround = true;
                     isOnSlope = !walkable(tracer.mPlaneNormal);
+                    const bool transition = isOnSlope && actor.mIsOnGround && !actor.mIsOnSlope && !actor.mFlying
+                        && isStepTransition(world, settings, from, tracer);
+                    if (transition)
+                        isOnSlope = false;
                     if (!actor.mFlying)
                         actor.mStandingOn = tracer.mObject;
 
@@ -324,12 +406,21 @@ namespace Physics
                     {
                         if (tracer.mFraction * dropDistance > settings.mGroundOffset)
                             newPosition.z() = tracer.mEndPos.z() + settings.mGroundOffset;
+                        else if (transition)
+                        {
+                            // Preserve clearance instead of starting a lift embedded in the steep face.
+                            const auto target = tracer.mEndPos + osg::Vec3f(0, 0, settings.mGroundOffset);
+                            if (target.z() > newPosition.z())
+                                newPosition = world.sweep(newPosition, target).mEndPos;
+                        }
                         else
                         {
-                            newPosition.z() = tracer.mEndPos.z();
-                            tracer
-                                = world.sweep(newPosition, newPosition + osg::Vec3f(0, 0, 2 * settings.mGroundOffset));
-                            newPosition = (newPosition + tracer.mEndPos) / 2.0;
+                            // The downward sweep already cleared the gap to the floor. Start
+                            // the lift here, since placing the hull flush against a rounded
+                            // slope can make every following sweep hit at fraction zero.
+                            const auto top = tracer.mEndPos + osg::Vec3f(0, 0, 2 * settings.mGroundOffset);
+                            const auto clearance = world.sweep(newPosition, top);
+                            newPosition = (tracer.mEndPos + clearance.mEndPos) / 2.f;
                         }
                     }
                 }
@@ -372,6 +463,73 @@ namespace Physics
 
         actor.mPosition = newPosition;
         actor.mPosition.z() -= halfHeight; // vanilla-accurate
+    }
+
+    void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
+        RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch)
+    {
+        actor.mStuck = state.mAttempts != 0;
+        if (movement.length2() == 0)
+            return;
+        const auto& feet = actor.mPosition;
+        if (state.mAttempts >= RecoveryState::maxAttempts)
+        {
+            const auto& p = state.mLastPosition;
+            if ((feet - osg::Vec3f(p.mX, p.mY, p.mZ)).length2() < 100)
+                return;
+            state = {};
+        }
+
+        // Estimate intent before the movement solver updates jump inertia.
+        osg::Vec3d velocity = (osg::Quat(pitch, osg::Vec3f(-1, 0, 0))
+            * osg::Quat(yaw, osg::Vec3f(0, 0, -1))) * movement;
+        if (!actor.mIsOnGround || actor.mIsOnSlope)
+            velocity += actor.mInertia;
+        const osg::Vec3f half(0, 0, settings.mHeight / 2);
+        const auto center = feet + half;
+        osg::Vec3d delta, limit;
+        const auto measure = [&](const osg::Vec3f& at, bool accumulate) {
+            float deepest = 0;
+            world.penetrations(at, [&](Point n, float depth) {
+                const osg::Vec3d normal(n.mX, n.mY, n.mZ);
+                if (depth <= 0 || normal * velocity > 0)
+                    return; // Already moving out of this contact.
+                deepest = std::max(deepest, depth);
+                if (!accumulate)
+                    return;
+                const auto push = normal * depth;
+                delta += push;
+                for (unsigned i = 0; i < 3; ++i)
+                    limit[i] = std::max(limit[i], std::abs(push[i]));
+            });
+            return deepest;
+        };
+        const float initial = measure(center, true);
+        actor.mStuck = initial > 0;
+        if (!actor.mStuck)
+        {
+            state = {};
+            return;
+        }
+        ++state.mAttempts;
+        state.mLastPosition = { feet.x(), feet.y(), feet.z() };
+
+        // Bound the summed correction by the largest individual push on each axis.
+        for (unsigned i = 0; i < 3; ++i)
+            if (std::abs(delta[i]) > limit[i])
+                delta *= limit[i] / std::abs(delta[i]);
+        for (auto offset : { delta, osg::Vec3d(0, 0, std::abs(delta.z())), osg::Vec3d(0, 0, 10) })
+        {
+            if (offset.length2() == 0)
+                continue;
+            offset += offset * (settings.mCollisionMargin / offset.length());
+            const osg::Vec3f candidate = osg::Vec3d(center) + offset;
+            if (measure(candidate, false) < initial)
+            {
+                actor.mPosition = candidate - half;
+                return;
+            }
+        }
     }
 
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch)

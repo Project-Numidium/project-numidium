@@ -1,24 +1,27 @@
 #ifndef NUMIDIUM_MWPHYSICS_OBJECT_H
 #define NUMIDIUM_MWPHYSICS_OBJECT_H
 
-#include "ptrholder.hpp"
+#include "collisionowner.hpp"
 
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 
-#include <LinearMath/btTransform.h>
 #include <osg/Matrixf>
+#include <components/physics/navigation.hpp>
+#include <components/physics/types.hpp>
 
 namespace Resource
 {
-    class BulletShapeInstance;
+    class CollisionShapeInstance;
+    struct CollisionShape;
 }
 
 namespace MWPhysics
 {
     class PhysicsTaskScheduler;
+    using ObjectShape = Resource::CollisionShapeInstance;
 
     enum ScriptedCollisionType : char
     {
@@ -31,19 +34,25 @@ namespace MWPhysics
     using GetNodeTransformRelativeToBase
         = std::function<std::optional<osg::Matrixf>(const MWWorld::Ptr& ptr, int nifRecordIndex)>;
 
-    class Object final : public PtrHolder
+    class Object final : public CollisionOwner
     {
     public:
-        Object(const MWWorld::Ptr& ptr, std::shared_ptr<Resource::BulletShapeInstance> shapeInstance,
+        Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance,
             osg::Quat rotation, int collisionType, PhysicsTaskScheduler* scheduler);
         ~Object() override;
 
-        const std::shared_ptr<Resource::BulletShapeInstance>& getShapeInstance() const;
+        Physics::NavigationInstance navigationInstance() const;
+        Physics::Transform queryTransform() const;
+        const Resource::CollisionShape& queryGeometry();
+        osg::Matrixd navigationPose() const;
+        bool hasPhysicalCollision() const;
+        float lowestPoint() const;
+        std::pair<osg::Vec3f, osg::Vec3f> doorConnectionPoints(float distance) const;
+        bool intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const;
         void setScale(float scale);
         void setRotation(osg::Quat quat);
         void updatePosition();
         void commitPositionChange();
-        btTransform getTransform() const;
         /// Return solid flag. Not used by the object itself, true by default.
         bool isSolid() const;
         void setSolid(bool solid);
@@ -56,9 +65,9 @@ namespace MWPhysics
         void resetCollisions();
 
     private:
-        std::shared_ptr<Resource::BulletShapeInstance> mShapeInstance;
+        std::shared_ptr<ObjectShape> mShapeInstance;
         bool mSolid;
-        btVector3 mScale;
+        osg::Vec3d mScale;
         osg::Vec3f mPosition;
         osg::Quat mRotation;
         bool mScaleUpdatePending = false;

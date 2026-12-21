@@ -515,7 +515,7 @@ Fedora_GCC_Ninja:
   script:
     - export CCACHE_DIR="`pwd`/ccache" && mkdir -pv "$CCACHE_DIR"
     - ccache -z -M "${CCACHE_SIZE}"
-    - CI/before_script.linux.sh -C -G Ninja --build-bullet --build-osg --build-mygui --build-recastnavigation --system-glm
+    - CI/before_script.linux.sh -C -G Ninja --build-osg --build-mygui --build-recastnavigation --system-glm
     - cd build
     - cmake --build . -- -j $(nproc)
     - find . | grep '\.o$' | xargs rm -f
@@ -620,7 +620,7 @@ Ubuntu_Clang_Tidy_other:
   needs:
     - Ubuntu_Clang_Tidy_components
   variables:
-    BUILD_TARGETS: components-tests bsatool esmtool numidium-launcher numidium-iniimporter numidium-essimporter numidium-wizard niftest numidium-navmeshtool numidium-bulletobjecttool
+    BUILD_TARGETS: components-tests bsatool esmtool numidium-launcher numidium-iniimporter numidium-essimporter numidium-wizard niftest numidium-navmeshtool numidium-collisionobjecttool
   timeout: 3h
 
 Ubuntu_Clang_tests_Debug:
@@ -860,7 +860,7 @@ macOS26_Xcode26_arm64:
   group_name: "group-one"
 
 .variables-for-split-jobs: &target-group-two
-  targets: "bsatool components-tests esmtool niftest numidium-cs numidium-cs-tests numidium_detournavigator_navmeshtilescache_benchmark numidium_esm_refid_benchmark numidium_settings_access_benchmark numidium-bulletobjecttool numidium-essimporter numidium-iniimporter numidium-launcher numidium-navmeshtool numidium-wizard"
+  targets: "bsatool components-tests esmtool niftest numidium-cs numidium-cs-tests numidium_detournavigator_navmeshtilescache_benchmark numidium_esm_refid_benchmark numidium_settings_access_benchmark numidium-collisionobjecttool numidium-essimporter numidium-iniimporter numidium-launcher numidium-navmeshtool numidium-wizard"
   group_name: "group-two"
 
 .Windows_Ninja_Base:

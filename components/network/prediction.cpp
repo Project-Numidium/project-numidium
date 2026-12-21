@@ -8,10 +8,12 @@
 
 namespace Network
 {
-    Prediction::Prediction(ActorId id, Physics::Point feet, Physics::Point inertia)
+    Prediction::Prediction(ActorId id, Physics::Point feet, Physics::Point inertia,
+        Physics::RecoveryState recovery)
         : mActor("actor:" + std::to_string(id))
         , mPosition(feet.mX, feet.mY, feet.mZ)
         , mInertia(inertia)
+        , mRecovery(recovery)
     {
     }
 
@@ -23,7 +25,7 @@ namespace Network
     void Prediction::simulate(const LuaV2::MovementService& rules, const LuaV2::Movement& input)
     {
         const Physics::Point from{ mPosition.x(), mPosition.y(), mPosition.z() };
-        const auto delta = rules.simulate(input, movementSeconds, from, mInertia, mActor);
+        const auto delta = rules.simulate(input, movementSeconds, from, mInertia, mActor, mRecovery);
         if (!delta)
         {
             mLastStep = {};
@@ -32,6 +34,7 @@ namespace Network
         mLastStep.set(static_cast<float>(delta->mX), static_cast<float>(delta->mY), static_cast<float>(delta->mZ));
         mPosition += mLastStep;
         mInertia = delta->mInertia;
+        mRecovery = delta->mRecovery;
         mGrounded = delta->mGrounded;
     }
 
@@ -74,6 +77,7 @@ namespace Network
 
         mPosition.set(feet.mX, feet.mY, feet.mZ);
         mInertia = accepted.mInertia;
+        mRecovery = accepted.mRecovery;
         mGrounded = accepted.mGrounded;
         for (const auto& sample : mPending)
             simulate(rules, sample.mInput);

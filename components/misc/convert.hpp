@@ -6,9 +6,6 @@
 
 #include <components/misc/float16.hpp>
 
-#include <LinearMath/btQuaternion.h>
-#include <LinearMath/btTransform.h>
-#include <LinearMath/btVector3.h>
 #include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/Vec2f>
@@ -45,30 +42,6 @@ namespace Misc::Convert
             glm::unpackHalf1x16(values[0]), glm::unpackHalf1x16(values[1]), glm::unpackHalf1x16(values[2]));
     }
 
-    inline btVector3 toBullet(const osg::Vec3f& vec)
-    {
-        return btVector3(vec.x(), vec.y(), vec.z());
-    }
-
-    inline btQuaternion toBullet(const osg::Quat& quat)
-    {
-        return btQuaternion(quat.x(), quat.y(), quat.z(), quat.w());
-    }
-
-    inline osg::Vec3d toOsg(const btVector3& vec)
-    {
-        return osg::Vec3d(vec.x(), vec.y(), vec.z());
-    }
-
-    inline osg::Vec3f makeOsgVec3f(const btVector3& vec)
-    {
-        return toOsg(vec);
-    }
-
-    inline osg::Quat toOsg(const btQuaternion& quat)
-    {
-        return osg::Quat(quat.x(), quat.y(), quat.z(), quat.w());
-    }
 
     inline osg::Quat makeOsgQuat(const float (&rotation)[3])
     {
@@ -81,26 +54,6 @@ namespace Misc::Convert
         return makeOsgQuat(position.rot);
     }
 
-    inline btQuaternion makeBulletQuaternion(const float (&rotation)[3])
-    {
-        return btQuaternion(btVector3(0, 0, -1), rotation[2]) * btQuaternion(btVector3(0, -1, 0), rotation[1])
-            * btQuaternion(btVector3(-1, 0, 0), rotation[0]);
-    }
-
-    inline btQuaternion makeBulletQuaternion(const ESM::Position& position)
-    {
-        return makeBulletQuaternion(position.rot);
-    }
-
-    inline btTransform makeBulletTransform(const ESM::Position& position)
-    {
-        return btTransform(makeBulletQuaternion(position), toBullet(position.asVec3()));
-    }
-
-    inline osg::Vec2f toOsgXY(const btVector3& value)
-    {
-        return osg::Vec2f(static_cast<float>(value.x()), static_cast<float>(value.y()));
-    }
 
     // OSG <-> glm converters.
     //

@@ -5,7 +5,6 @@
 
 #include <components/misc/constants.hpp>
 
-class btCollisionWorld;
 
 namespace MWWorld
 {
@@ -22,6 +21,9 @@ namespace MWPhysics
     }
 
     class Actor;
+    class PtrHolder;
+    template <class Owner>
+    class WorkerQueries;
     struct ActorFrameData;
     struct ProjectileFrameData;
     struct WorldFrameData;
@@ -30,11 +32,12 @@ namespace MWPhysics
     {
     public:
         static osg::Vec3f traceDown(const MWWorld::Ptr& ptr, const osg::Vec3f& position, Actor* actor,
-            btCollisionWorld* collisionWorld, float maxHeight);
+            float maxHeight, const WorkerQueries<PtrHolder>* step = nullptr);
+        static bool canReachWater(const Actor& actor, float level, const WorkerQueries<PtrHolder>& step);
         static void move(
-            ActorFrameData& actor, float time, const btCollisionWorld* collisionWorld, const WorldFrameData& worldData);
-        static void move(ProjectileFrameData& projectile, float time, const btCollisionWorld* collisionWorld);
-        static void unstuck(ActorFrameData& actor, const btCollisionWorld* collisionWorld);
+            ActorFrameData& actor, float time, const WorldFrameData& worldData);
+        static void move(ProjectileFrameData& projectile, float time);
+        static void unstuck(ActorFrameData& actor);
     };
 }
 

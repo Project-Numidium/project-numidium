@@ -1,10 +1,10 @@
 #include "scene.hpp"
 
+
 #include <atomic>
 #include <chrono>
 #include <limits>
 
-#include <BulletCollision/CollisionDispatch/btCollisionObject.h>
 
 #include <osg/ref_ptr>
 
@@ -154,11 +154,7 @@ namespace
             // this point is used to determine the infinite fall cutoff from lowest point in the cell
             if (isInterior)
             {
-                btVector3 aabbMin;
-                btVector3 aabbMax;
-                const auto transform = object->getTransform();
-                object->getShapeInstance()->mCollisionShape->getAabb(transform, aabbMin, aabbMax);
-                lowestPoint = std::min(lowestPoint, static_cast<float>(aabbMin.z()));
+                lowestPoint = std::min(lowestPoint, object->lowestPoint());
             }
 
             const DetourNavigator::ObjectTransform objectTransform{ ptr.getRefData().getPosition(),
@@ -166,28 +162,12 @@ namespace
 
             if (ptr.getClass().isDoor() && !ptr.getCellRef().getTeleport())
             {
-                btVector3 aabbMin;
-                btVector3 aabbMax;
-                object->getShapeInstance()->mCollisionShape->getAabb(btTransform::getIdentity(), aabbMin, aabbMax);
-
-                const auto center = (aabbMax + aabbMin) * 0.5f;
-
-                const auto distanceFromDoor = world.getMaxActivationDistance() * 0.5f;
-                const auto toPoint = aabbMax.x() - aabbMin.x() < aabbMax.y() - aabbMin.y()
-                    ? btVector3(distanceFromDoor, 0, 0)
-                    : btVector3(0, distanceFromDoor, 0);
-
-                const auto transform = object->getTransform();
-                const btTransform closedDoorTransform(
-                    Misc::Convert::makeBulletQuaternion(ptr.getCellRef().getPosition()), transform.getOrigin());
-
-                const auto start = Misc::Convert::makeOsgVec3f(closedDoorTransform(center + toPoint));
+                const auto [start, end] = object->doorConnectionPoints(world.getMaxActivationDistance() * 0.5f);
                 const auto startPoint = physics.castRay(start, start - osg::Vec3f(0, 0, 1000), { ptr }, {},
                     MWPhysics::CollisionType_World | MWPhysics::CollisionType_HeightMap
                         | MWPhysics::CollisionType_Water);
                 const auto connectionStart = startPoint.mHit ? startPoint.mHitPos : start;
 
-                const auto end = Misc::Convert::makeOsgVec3f(closedDoorTransform(center - toPoint));
                 const auto endPoint = physics.castRay(end, end - osg::Vec3f(0, 0, 1000), { ptr }, {},
                     MWPhysics::CollisionType_World | MWPhysics::CollisionType_HeightMap
                         | MWPhysics::CollisionType_Water);
@@ -195,14 +175,16 @@ namespace
 
                 navigator.addObject(DetourNavigator::ObjectId(object),
                     DetourNavigator::DoorShapes(
-                        object->getShapeInstance(), objectTransform, connectionStart, connectionEnd),
-                    transform, navigatorUpdateGuard);
+                        object->navigationInstance(), objectTransform,
+                        connectionStart, connectionEnd),
+                    object->navigationPose(), navigatorUpdateGuard);
             }
-            else if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)
+            else if (object->hasPhysicalCollision())
             {
                 navigator.addObject(DetourNavigator::ObjectId(object),
-                    DetourNavigator::ObjectShapes(object->getShapeInstance(), objectTransform), object->getTransform(),
-                    navigatorUpdateGuard);
+                    DetourNavigator::ObjectShapes(object->navigationInstance(),
+                        objectTransform),
+                    object->navigationPose(), navigatorUpdateGuard);
             }
         }
         else if (physics.getActor(ptr))
@@ -376,7 +358,7 @@ namespace MWWorld
         {
             if (const auto object = mPhysics->getObject(ptr))
             {
-                if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)
+                if (object->hasPhysicalCollision())
                     mNavigator.removeObject(DetourNavigator::ObjectId(object), navigatorUpdateGuard);
                 mPhysics->remove(ptr);
             }
@@ -902,7 +884,7 @@ namespace MWWorld
         , mPredictionTime(Settings::cells().mPredictionTime)
         , mLowestPoint(std::numeric_limits<float>::max())
     {
-        mPreloader = std::make_unique<CellPreloader>(rendering.getResourceSystem(), physics->getShapeManager(),
+        mPreloader = std::make_unique<CellPreloader>(rendering.getResourceSystem(), physics,
             rendering.getTerrain(), rendering.getLandManager());
         mPreloader->setWorkQueue(mRendering.getWorkQueue());
         mPreloader->setExpiryDelay(Settings::cells().mPreloadCellExpiryDelay);
@@ -1067,7 +1049,7 @@ namespace MWWorld
         MWBase::Environment::get().getLuaManager()->objectRemovedFromScene(ptr);
         if (const auto object = mPhysics->getObject(ptr))
         {
-            if (object->getShapeInstance()->mVisualCollisionType == Resource::VisualCollisionType::None)
+            if (object->hasPhysicalCollision())
                 mNavigator.removeObject(DetourNavigator::ObjectId(object), nullptr);
         }
         else if (mPhysics->getActor(ptr))

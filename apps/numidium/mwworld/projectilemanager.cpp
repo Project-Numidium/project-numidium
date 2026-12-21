@@ -621,7 +621,7 @@ namespace MWWorld
                     bow = *invIt;
             }
 
-            const auto hitPosition = Misc::Convert::toOsg(projectile->getHitPosition());
+            const auto hitPosition = projectile->getHitPosition();
 
             if (projectile->getHitWater())
                 mRendering->emitWaterRipple(hitPosition);
@@ -654,8 +654,8 @@ namespace MWWorld
 
             assert(target != caster);
 
-            auto hitPos = !active ? Misc::Convert::makeOsgVec3f(projectile->getHitPosition()) : pos;
-            auto hitNormal = Misc::Convert::makeOsgVec3f(projectile->getHitNormal());
+            auto hitPos = !active ? osg::Vec3f(projectile->getHitPosition()) : pos;
+            auto hitNormal = osg::Vec3f(projectile->getHitNormal());
 
             if (projectile->getHitWater())
                 mRendering->emitWaterRipple(hitPos);

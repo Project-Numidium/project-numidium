@@ -2,11 +2,9 @@
 
 #include <cstdint>
 
-#include <BulletCollision/CollisionShapes/btTriangleMesh.h>
-
 #include <components/misc/convert.hpp>
 #include <components/misc/strings/algorithm.hpp>
-#include <components/resource/bulletshape.hpp>
+#include <components/physics/trianglemesh.hpp>
 
 #include "data.hpp"
 #include "exception.hpp"
@@ -16,38 +14,34 @@
 namespace
 {
 
-    void triBasedGeomToBtTriangleMesh(btTriangleMesh& mesh, const Nif::NiTriBasedGeomData& data)
+    void triBasedGeomToTriangleMesh(Physics::TriangleMesh& mesh, const Nif::NiTriBasedGeomData& data)
     {
-        // FIXME: copying vertices/indices individually is unreasonable
-        const std::vector<osg::Vec3f>& vertices = data.mVertices;
-        mesh.preallocateVertices(static_cast<int>(vertices.size()));
-        for (const osg::Vec3f& vertex : vertices)
-            mesh.findOrAddVertex(Misc::Convert::toBullet(vertex), false);
-
-        mesh.preallocateIndices(static_cast<int>(data.mNumTriangles) * 3);
+        mesh.mVertices = data.mVertices;
+        mesh.mTriangles.reserve(data.mNumTriangles);
     }
 
-    void bsVertDataToBtTriangleMesh(
-        btTriangleMesh& mesh, const std::vector<Nif::BSVertexData>& data, bool fullPrecision, int numIndices)
+    void bsVertDataToTriangleMesh(
+        Physics::TriangleMesh& mesh, const std::vector<Nif::BSVertexData>& data, bool fullPrecision, int numIndices)
     {
-        // FIXME: copying vertices/indices individually is unreasonable
-        mesh.preallocateVertices(static_cast<int>(data.size()));
+        mesh.mVertices.reserve(data.size());
         for (const auto& elem : data)
         {
             const osg::Vec3f vertex = fullPrecision ? Misc::Convert::makeOsgVec3f(elem.mVertex.ptr())
                                                     : Misc::Convert::makeOsgVec3f(elem.mHalfVertex.data());
-            mesh.findOrAddVertex(Misc::Convert::toBullet(vertex), false);
+            mesh.mVertices.push_back(vertex);
         }
-        mesh.preallocateIndices(numIndices);
+        mesh.mTriangles.reserve(numIndices / 3);
     }
 
-    void trianglesToBtTriangleMesh(btTriangleMesh& mesh, const std::vector<unsigned short>& triangles)
+    void trianglesToTriangleMesh(Physics::TriangleMesh& mesh, const std::vector<unsigned short>& triangles)
     {
+        if (triangles.size() % 3 != 0)
+            throw std::invalid_argument("Incomplete NIF collision triangle");
         for (std::size_t i = 0; i < triangles.size(); i += 3)
-            mesh.addTriangleIndices(triangles[i + 0], triangles[i + 1], triangles[i + 2]);
+            mesh.mTriangles.push_back({ triangles[i], triangles[i + 1], triangles[i + 2] });
     }
 
-    void stripsToBtTriangleMesh(btTriangleMesh& mesh, const std::vector<std::vector<unsigned short>>& strips)
+    void stripsToTriangleMesh(Physics::TriangleMesh& mesh, const std::vector<std::vector<unsigned short>>& strips)
     {
         for (const auto& strip : strips)
         {
@@ -65,9 +59,9 @@ namespace
                 if (a == b || b == c || a == c)
                     continue;
                 if (i % 2 == 0)
-                    mesh.addTriangleIndices(a, b, c);
+                    mesh.mTriangles.push_back({ a, b, c });
                 else
-                    mesh.addTriangleIndices(a, c, b);
+                    mesh.mTriangles.push_back({ a, c, b });
             }
         }
     }
@@ -317,7 +311,7 @@ namespace Nif
         }
     }
 
-    std::unique_ptr<btCollisionShape> NiTriShape::getCollisionShape() const
+    std::shared_ptr<const Physics::TriangleMesh> NiTriShape::getCollisionMesh() const
     {
         if (mData.empty() || mData->mVertices.empty())
             return nullptr;
@@ -343,23 +337,20 @@ namespace Nif
             triangleLists.push_back(&data->mTriangles);
 
         // This makes a perhaps dangerous assumption that NiSkinPartition will never have more than 65536 triangles.
-        auto mesh = std::make_unique<btTriangleMesh>();
-        triBasedGeomToBtTriangleMesh(*mesh, *data);
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        triBasedGeomToTriangleMesh(*mesh, *data);
         for (const auto triangles : triangleLists)
-            trianglesToBtTriangleMesh(*mesh, *triangles);
+            trianglesToTriangleMesh(*mesh, *triangles);
         for (const auto strips : stripsLists)
-            stripsToBtTriangleMesh(*mesh, *strips);
+            stripsToTriangleMesh(*mesh, *strips);
 
-        if (mesh->getNumTriangles() == 0)
+        if (mesh->mTriangles.empty())
             return nullptr;
 
-        auto shape = std::make_unique<Resource::TriangleMeshShape>(mesh.get(), true);
-        std::ignore = mesh.release();
-
-        return shape;
+        return mesh;
     }
 
-    std::unique_ptr<btCollisionShape> NiTriStrips::getCollisionShape() const
+    std::shared_ptr<const Physics::TriangleMesh> NiTriStrips::getCollisionMesh() const
     {
         if (mData.empty() || mData->mVertices.empty())
             return nullptr;
@@ -384,28 +375,25 @@ namespace Nif
         else if (data->mNumTriangles != 0)
             stripsLists.push_back(&data->mStrips);
 
-        auto mesh = std::make_unique<btTriangleMesh>();
-        triBasedGeomToBtTriangleMesh(*mesh, *data);
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        triBasedGeomToTriangleMesh(*mesh, *data);
         for (const auto triangles : triangleLists)
-            trianglesToBtTriangleMesh(*mesh, *triangles);
+            trianglesToTriangleMesh(*mesh, *triangles);
         for (const auto strips : stripsLists)
-            stripsToBtTriangleMesh(*mesh, *strips);
+            stripsToTriangleMesh(*mesh, *strips);
 
-        if (mesh->getNumTriangles() == 0)
+        if (mesh->mTriangles.empty())
             return nullptr;
 
-        auto shape = std::make_unique<Resource::TriangleMeshShape>(mesh.get(), true);
-        std::ignore = mesh.release();
-
-        return shape;
+        return mesh;
     }
 
-    std::unique_ptr<btCollisionShape> NiLines::getCollisionShape() const
+    std::shared_ptr<const Physics::TriangleMesh> NiLines::getCollisionMesh() const
     {
         return nullptr;
     }
 
-    std::unique_ptr<btCollisionShape> NiParticles::getCollisionShape() const
+    std::shared_ptr<const Physics::TriangleMesh> NiParticles::getCollisionMesh() const
     {
         return nullptr;
     }
@@ -626,7 +614,7 @@ namespace Nif
             nif.setUseSkinning(true);
     }
 
-    std::unique_ptr<btCollisionShape> BSTriShape::getCollisionShape() const
+    std::shared_ptr<const Physics::TriangleMesh> BSTriShape::getCollisionMesh() const
     {
         const std::vector<BSVertexData>* vertData = &mVertData;
         const BSVertexDesc* vertDesc = &mVertDesc;
@@ -660,20 +648,17 @@ namespace Nif
         if (numIndices < 3)
             return nullptr;
 
-        auto mesh = std::make_unique<btTriangleMesh>();
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
         const bool fullPrecision = vertDesc->mFlags & BSVertexDesc::VertexAttribute::Full_Precision;
-        bsVertDataToBtTriangleMesh(*mesh, *vertData, fullPrecision, static_cast<int>(numIndices));
+        bsVertDataToTriangleMesh(*mesh, *vertData, fullPrecision, static_cast<int>(numIndices));
 
         for (const auto* triangles : triangleLists)
-            trianglesToBtTriangleMesh(*mesh, *triangles);
+            trianglesToTriangleMesh(*mesh, *triangles);
 
-        if (mesh->getNumTriangles() == 0)
+        if (mesh->mTriangles.empty())
             return nullptr;
 
-        auto shape = std::make_unique<Resource::TriangleMeshShape>(mesh.get(), true);
-        std::ignore = mesh.release();
-
-        return shape;
+        return mesh;
     }
 
     void BSDynamicTriShape::read(NIFStream* nif)

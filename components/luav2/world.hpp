@@ -106,6 +106,7 @@ namespace LuaV2
         std::uint32_t mNetworkId = 0;
         std::uint32_t mTravelSequence = 0;
         Physics::Point mInertia;
+        Physics::RecoveryState mRecovery;
         bool mGrounded = false;
         Physics::ActorBounds mBounds;
         Attributes mAttributes;

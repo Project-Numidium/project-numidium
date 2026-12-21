@@ -1,3 +1,5 @@
+#include "physicsparity/prediction.hpp"
+
 #include <components/esmloader/interiorcollision.hpp>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/luav2/bundle.hpp>
@@ -11,10 +13,12 @@
 #include <components/network/sessionscripts.hpp>
 #include <components/network/worldprotocol.hpp>
 #include <components/physics/characterworld.hpp>
-#include <components/resource/bulletshape.hpp>
-#include <components/sqlite3/db.hpp>
+#include <components/resource/collisionshape.hpp>
+#include <components/resource/collisionshapemanager.hpp>
 
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <osg/Geometry>
+#include <osg/MatrixTransform>
+#include <components/sqlite3/db.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -29,10 +33,10 @@ namespace
 {
     using namespace Network;
 
-    Physics::Body box(unsigned id, Physics::Point center, const btVector3& halfExtents)
+    Physics::Body box(unsigned id, Physics::Point center, Physics::Point halfExtents)
     {
-        auto shape = std::make_shared<Resource::BulletShape>();
-        shape->mCollisionShape.reset(new btBoxShape(halfExtents));
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = Physics::Box{ halfExtents };
         return { id, std::move(shape), { center } };
     }
 
@@ -42,11 +46,207 @@ namespace
             throw std::runtime_error(message);
     }
 
+    void verifySceneCollision()
+    {
+        const VFS::Path::NormalizedView name("meshes/scene.osg");
+        osg::ref_ptr<osg::Group> root = new osg::Group;
+        require(!Resource::loadSceneCollision(*root, name), "Empty scene produced a body");
+        osg::ref_ptr<osg::Geometry> triangle = new osg::Geometry;
+        osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array;
+        vertices->push_back({ -2, -2, 0 });
+        vertices->push_back({ 2, -2, 0 });
+        vertices->push_back({ 0, 2, 0 });
+        triangle->setVertexArray(vertices);
+        triangle->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
+        root->addChild(triangle);
+        osg::ref_ptr<osg::MatrixTransform> authored = new osg::MatrixTransform;
+        authored->setName("Collision");
+        authored->setNodeMask(0);
+        authored->setMatrix(osg::Matrixd::translate(0, 0, 5));
+        root->addChild(authored);
+
+        const auto check = [&](float z) {
+            const auto shape = Resource::loadSceneCollision(*root, name);
+            if (!shape || !shape->mRoot)
+                throw std::runtime_error("No scene collision geometry at expected Z " + std::to_string(z));
+            if (shape->mCollisionBox.mCenter.z() != z)
+                throw std::runtime_error("Scene collision center expected Z " + std::to_string(z)
+                    + ", got " + std::to_string(shape->mCollisionBox.mCenter.z()));
+            const auto& mesh = *std::get<std::shared_ptr<const Physics::TriangleMesh>>(*shape->mRoot);
+            require(mesh.mTriangles.size() == 1 && mesh.mVertices.size() == 3 && mesh.mVertices[0].z() == z,
+                "Scene collision triangle selection changed");
+            Physics::Scene scene({ { 1, shape, {} } });
+            auto hit = scene.rayCast({ 0, 0, 10 }, { 0, 0, -10 });
+            require(hit && std::abs(hit->mPosition.mZ - z) < 0.001f, "Incorrect transformed scene collision");
+        };
+        check(0);
+        root->removeChild(triangle);
+        authored->addChild(triangle);
+        // The legacy visitor traverses hidden collision geometry, but OSG's
+        // computeLocalToWorld skips masked transforms on the selected path.
+        check(0);
+        authored->setNodeMask(~0u);
+        check(5);
+    }
+
+    void verifyCollisionGeometry()
+    {
+        using namespace Physics;
+        const Resource::Heightfield land{ 3, 2, 8, { 0, 0, 0, 0, 4, 0 }, true };
+        const auto mesh = land.triangulate();
+        require(mesh.mTriangles == decltype(mesh.mTriangles){ { 0, 1, 4 }, { 0, 4, 3 }, { 1, 2, 4 }, { 2, 5, 4 } },
+            "Terrain diagonal order changed");
+        auto terrain = std::make_shared<Resource::CollisionShape>();
+        terrain->mRoot = land;
+        Scene terrainScene({ { 1, terrain, {} } });
+        for (float x : { 4.f, 12.f })
+        {
+            const auto hit = terrainScene.rayCast({ x, 4, 10 }, { x, 4, -10 });
+            require(hit && std::abs(hit->mPosition.mZ - 2) < 0.0001f, "Terrain surface changed");
+        }
+
+        const auto check = [](Resource::CollisionChild::Shape shape, float top) {
+            auto geometry = std::make_shared<Resource::CollisionShape>();
+            geometry->mRoot = std::move(shape);
+            Scene scene({ { 3, geometry, {} }, { 4, geometry, { { 20, 0, 0 } }, 2 } });
+            const auto first = scene.getBounds(scene.handle(3));
+            const auto second = scene.getBounds(scene.handle(4));
+            require(first && second && std::abs(first->mMax.mZ - top) < 0.0001f
+                    && std::abs(second->mMax.mZ - 2 * top) < 0.0001f,
+                "Instance scaling changed primitive height or axis");
+        };
+        check(Sphere{ 2 }, 2);
+        check(Box{ { 2, 3, 4 } }, 4);
+        check(Capsule{ 2, 10 }, 5);
+        check(Cylinder{ 2, 10 }, 5);
+
+        auto source = std::make_shared<Physics::TriangleMesh>();
+        source->mVertices = { { 0, 0, 0 }, { 4, 0, 0 }, { 0, 4, 0 } };
+        source->mTriangles.push_back({ 0, 1, 2 });
+        auto compound = std::make_shared<Resource::CollisionShape>();
+        compound->mChildren.push_back({ source, osg::Matrixf::scale(-1, 1, 1), { 2, 1, 1 }, 42 });
+        compound->mAnimatedShapes.emplace(42, 0);
+        Scene scene({ { 5, compound, {} } });
+        require(scene.rayCast({ -5, 1, 10 }, { -5, 1, -10 }) && !scene.rayCast({ 5, 1, 10 }, { 5, 1, -10 }),
+            "Reflected child transform lost its scale or orientation");
+    }
+
+    void verifySceneQueries()
+    {
+        using namespace Physics;
+        Geometry geometry{ box(1, { 0, 0, -1 }, { 16, 16, 1 }), box(2, { 0, 0, 5 }, { 3, 3, 1 }) };
+        geometry[0].mLayer = Layer::Terrain;
+        geometry[1].mLayer = Layer::Door;
+        Scene scene(geometry);
+        const auto floor = scene.handle(1);
+        const auto door = scene.handle(2);
+        const Point from{ 0, 0, 12 };
+        const Point to{ 0, 0, -4 };
+        const auto compare = [&](const std::optional<Hit>& hit, const Query& original) {
+            const auto reference = scene.cast(original);
+            require(hit && reference && hit->mBody == door && hit->mBodyId == reference->mBodyId
+                    && hit->mNormal == reference->mNormal && hit->mFraction == reference->mFraction
+                    && hit->mPosition == reference->mPosition,
+                "New scene cast diverged from the expected hit");
+        };
+        compare(scene.rayCast(from, to), { from, to });
+        compare(scene.rayCast(from, to, {}, true), { from, to, 0, 0, false, false, nullptr, true });
+        compare(scene.sphereCast(from, to, 1), { from, to, 1 });
+        compare(scene.capsuleCast(from, to, { 1, 4 }), { from, to, 1, 4 });
+        compare(scene.cylinderCast(from, to, { 1, 4 }), { from, to, 1, 4, false, true });
+        compare(scene.findSupport(from, Cylinder{ 1, 4 }, 16), { from, to, 1, 4, false, true });
+        const auto swept = scene.shapeCast(from, to, Box{ { 1, 1, 1 } });
+        require(swept && swept->mBody == door && std::abs(swept->mFraction - 5.f / 16) < 0.0001f,
+            "Box cast returned the wrong surface");
+        require(!scene.rayCast(from, from) && !scene.sphereCast(from, from, 1), "Stationary cast hit");
+        QueryFilter filter{ Layer::Terrain | Layer::Door, door };
+        const auto ignored = scene.rayCast(from, to, filter);
+        const auto terrain = scene.sphereCast(from, to, 1, { Layer::Terrain });
+        require(ignored && terrain && ignored->mBody == floor && terrain->mBody == floor,
+            "Ignored body or layer mask was discarded");
+        filter.mAccept = [](std::uint32_t id) { return id != 1; };
+        require(!scene.rayCast(from, to, filter, true), "Visual ray bypassed placement or handle filter");
+
+        Scene tied({ box(7, {}, { 2, 2, 2 }), box(8, {}, { 2, 2, 2 }) });
+        const auto closest = tied.cylinderCast(from, to, { 1, 4 });
+        const auto reference = tied.cast({ from, to, 1, 4, false, true });
+        require(closest && reference && closest->mBody == reference->mBody
+                && closest->mFraction == reference->mFraction, "Equal-distance cast selection changed");
+        const auto inside = tied.sphereCast({}, to, 1);
+        const auto original = tied.cast({ {}, to, 1 });
+        require(inside.has_value() == original.has_value()
+                && (!inside || (inside->mFraction == original->mFraction && inside->mNormal == original->mNormal)),
+            "Initial penetration behavior changed");
+
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        mesh->mVertices = { { -4, -4, 0 }, { 4, -4, 0 }, { 0, 4, 0 } };
+        mesh->mTriangles.push_back({ 0, 1, 2 });
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = std::move(mesh);
+        Scene triangle({ { 3, shape, {} } });
+        const auto front = triangle.rayCast(from, to);
+        const auto back = triangle.rayCast(to, from);
+        require(front && back && front->mNormal.mZ > 0.99f && back->mNormal.mZ < -0.99f,
+            "Triangle rays must hit both faces with a normal opposing the ray");
+
+        const Point center{ 0, 0, 6.5f };
+        const Sphere probe{ 1 };
+        const auto contacts = scene.getContacts(center, probe);
+        require(scene.overlap(center, probe) && scene.contactTest(center, probe, door)
+                && !scene.contactTest(center, probe, floor) && !scene.overlap(center, probe, filter)
+                && !contacts.empty() && contacts.front().mBody == door && contacts.front().mNormal.mZ > 0.99f
+                && std::abs(contacts.front().mDepth - 0.5f) < 0.0001f
+                && std::abs(contacts.front().mPosition.mZ - 6) < 0.0001f,
+            "Contact depth, normal, surface or filtering changed");
+        const auto bounds = scene.getBounds(door);
+        require(bounds && bounds->mMin == Point{ -3, -3, 4 } && bounds->mMax == Point{ 3, 3, 6 },
+            "Incorrect world-space bounds");
+        scene.setEnabled(2, false);
+        require(!scene.overlap(center, probe), "Disabled body returned a contact");
+        scene.remove(2);
+        require(!scene.getBounds(door) && !scene.contactTest(center, probe, door), "Removed body returned a contact");
+        try
+        {
+            scene.capsuleCast(from, to, { 2, 1 });
+        }
+        catch (const std::invalid_argument&)
+        {
+            return;
+        }
+        throw std::runtime_error("Invalid capsule accepted");
+    }
+
+    void verifyBodyHandles()
+    {
+        const Physics::Geometry geometry{ box(0, { 0, 0, 10 }, { 2, 2, 2 }),
+            box(0xffffffffu, { 12, 0, 10 }, { 2, 2, 2 }) };
+        Physics::Scene scene(geometry);
+        const Physics::Scene other(geometry);
+        const auto first = scene.handle(0);
+        const auto second = scene.handle(0xffffffffu);
+        require(first && second && first != second && !scene.handle(123), "Invalid scene handle allocation");
+        require(!scene.placement({}) && !other.placement(first) && !scene.placement(other.handle(0)),
+            "Cross-scene handle alias");
+        const auto ray = scene.cast({ { 0, 0, 18 }, { 0, 0, 4 } });
+        const auto visual = scene.castInteraction({ 12, 0, 18 }, { 12, 0, 4 });
+        require(ray && ray->mBody == first && ray->mBodyId == 0 && visual && visual->mBody == second
+                && visual->mBodyId == 0xffffffffu,
+            "Hit identity replaced an external placement ID");
+        scene.setEnabled(0, false);
+        require(scene.placement(first) == 0, "Temporarily disabled body lost identity");
+        scene.setTransform(0, { { 10, 0, 10 } });
+        scene.setEnabled(0, true);
+        require(scene.handle(0) == first, "Transformed body lost identity");
+        scene.remove(0);
+        require(!scene.placement(first) && !scene.handle(0) && scene.placement(second) == 0xffffffffu,
+            "Removing a body broke handle lifetime");
+    }
+
     void verifyInteractionMeshCache()
     {
         unsigned loads = 0;
-        std::weak_ptr<const Resource::BulletShape> lastMesh;
-        const auto load = [&](const Resource::BulletShape& body) -> std::shared_ptr<const Resource::BulletShape> {
+        std::weak_ptr<const Resource::CollisionShape> lastMesh;
+        const auto load = [&](const Resource::CollisionShape& body) -> std::shared_ptr<const Resource::CollisionShape> {
             ++loads;
             if (body.mFileName.value() == "meshes/wall.nif")
                 return {};
@@ -56,9 +256,9 @@ namespace
         };
         const auto cached = EsmLoader::cacheInteractionMeshes(load);
         const auto makeCell = [](const char* path) {
-            auto source = std::make_shared<Resource::BulletShape>();
+            auto source = std::make_shared<Resource::CollisionShape>();
             source->mFileName = VFS::Path::Normalized(path);
-            source->mCollisionShape.reset(new btBoxShape({ 1, 4, 1 }));
+            source->mRoot = Physics::Box{ { 1, 4, 1 } };
             Physics::Geometry geometry;
             for (unsigned i = 1; i <= 100; ++i)
                 geometry.push_back({ i, source, { { 0, i * 20.f, 0 } }, i % 2 == 0 ? 2.f : 1.f });
@@ -171,6 +371,24 @@ namespace
         require(graph->mNavigation("cell:Physics", 0) != navigation, "Settled door retained stale navigation");
     }
 
+    void verifyCharacterSupport()
+    {
+        Physics::Scene scene({ box(73, { 0, 0, -1 }, { 32, 32, 1 }) });
+        const Physics::Cast cast = [&](const Physics::Query& query) { return scene.cast(query); };
+        Physics::CharacterSettings settings;
+        settings.mRadius = 1;
+        settings.mHeight = 4;
+        const Physics::SweepWorld world(cast, settings, {});
+        const auto floor = scene.handle(73);
+        const auto hit = world.sweep({ 0, 0, 3 }, { 0, 0, 1 });
+        require(hit.mObject == floor && hit.mFraction < 1, "Sweep discarded scene body identity");
+        Physics::CharacterMotion motion{ .mPosition = { 0, 0, 1 }, .mIsOnGround = true };
+        Physics::moveCharacter(world, settings, motion, { 1, 0, 0 }, 1.f / 60);
+        require(motion.mIsOnGround && motion.mStandingOn == floor, "Character lost standing body identity");
+        scene.remove(73);
+        require(!scene.placement(motion.mStandingOn), "Standing body survived removal");
+    }
+
     void verifyStepSettings(const Physics::Cast& cast)
     {
         Physics::CharacterSettings settings;
@@ -211,61 +429,113 @@ namespace
 
     osg::Vec3f verifyPrediction(WorldSession world, int fps, unsigned latency, float forward)
     {
-        // Replay in an independent scene so prediction cannot move the authoritative actor.
-        WorldSession replica = world;
-        replica.startObjects();
-        SessionScripts client(replica);
-        world.startObjects();
-        SessionScripts server(world);
-        const auto& rules = server.movement();
-        world.prepareSpawn(rules);
-        const auto* player = world.createCharacter(AccountId::generate(), "Predicted");
-        world.addPlayer(*player);
-        const auto id = player->mActor.mId;
-        replica.prepareSpawn(client.movement());
-        const auto* local = replica.createCharacter(AccountId::generate(), "Predicted");
-        replica.addPlayer(*local);
-        require(local->mActor.mId == id, "Unexpected local actor ID");
-        const auto node = world.graph()->find("actor:" + std::to_string(id));
-        Prediction prediction(id, node->mState.mPosition);
-        MovementQueue commands;
-        std::deque<std::pair<ActorState, Physics::Point>> snapshots;
-        unsigned sequence = 0;
-        unsigned jumps = 0;
-        const auto send = [&](LuaV2::Movement input) {
-            const MovementIntent intent{ ++sequence, input };
-            commands.push(intent);
-            commands.push(intent); // Duplicate delivery must not add a simulation tick.
-            jumps += input.mJump;
-            return sequence;
+        return PhysicsParity::verifyPrediction(std::move(world), fps, latency, forward, [](WorldSession&, bool) {});
+    }
+
+    void verifyRecovery(const LuaV2::MovementService& rules)
+    {
+        // Cylinder overlaps the left face of the wall at X=118 by two units.
+        const Physics::Point feet{ 104, 0, 33 };
+        const LuaV2::Movement push{ .mRight = 1 };
+        const auto idle = rules.simulate({}, movementSeconds, feet, {});
+        const auto away = rules.simulate({ .mRight = -1 }, movementSeconds, feet, {});
+        const auto active = rules.simulate(push, movementSeconds, feet, {});
+        require(idle && idle->mX == 0 && !idle->mRecovery.mAttempts && away && away->mX < 0
+                && !away->mRecovery.mAttempts, "Recovery pushed an idle or separating actor");
+        require(active && active->mX <= -1.99 && active->mRecovery == Physics::RecoveryState{ 1, feet },
+            "Embedded actor failed to recover toward free space");
+        Physics::Scene gap({ box(1, { 120, 0, 120 }, { 2, 150, 100 }),
+            box(2, { 82, 0, 120 }, { 2, 150, 100 }) });
+        const Physics::Cast cast = [&](const Physics::Query& query) { return gap.cast(query); };
+        const Physics::CharacterSettings settings;
+        const Physics::SweepWorld collision(cast, settings, {});
+        const auto opposite = collision.sweep({ 104, 0, 93 }, { 90, 0, 93 });
+        require(opposite.mObject == gap.handle(2) && std::abs(opposite.mEndPos.x() - 100) < 0.01f,
+            "Departure from a wall bypassed an obstruction beyond it");
+
+        const Physics::RecoveryState capped{ Physics::RecoveryState::maxAttempts, feet };
+        const auto stopped = rules.simulate(push, movementSeconds, feet, {}, {}, capped);
+        const auto moved = rules.simulate(push, movementSeconds, { 104, 20, 33 }, {}, {}, capped);
+        require(stopped && stopped->mRecovery == capped && moved && moved->mRecovery.mAttempts == 1,
+            "Recovery did not respect the attempt and distance limits");
+
+        LuaV2::World replica(false);
+        const auto node = replica.put({ .mId = "actor:999", .mKind = LuaV2::Kind::Actor, .mPosition = feet });
+        auto changed = node->mState;
+        changed.mRecovery = capped;
+        const auto full = readObjectUpdate(makeObjectUpdate(changed, false, ""));
+        const auto delta = readObjectUpdate(makeObjectDelta(node->mState, changed, "", 0), &replica);
+        require(full && delta && full->mState.mRecovery == capped && delta->mState.mRecovery == capped,
+            "Recovery history was lost in replication");
+        Prediction predicted(999, feet);
+        predicted.advance(rules, movementSeconds, push, [](auto) { return 1; });
+        require(std::abs(predicted.position().x() - feet.mX - active->mX) < 0.001,
+            "Prediction did not use shared recovery");
+        predicted.reconcile(rules, { .mId = 999, .mRecovery = capped }, feet);
+        require(std::abs(predicted.position().x() - feet.mX - stopped->mX) < 0.001,
+            "Prediction replay ignored the accepted recovery history");
+    }
+
+    void verifySwimLevel()
+    {
+        LuaV2::World world;
+        auto records = std::make_shared<LuaV2::RecordCatalog>();
+        records->insert({ &LuaV2::MorrowindRecords::Race, "test", "", "",
+            { { "MaleHeight", 1.25 }, { "FemaleHeight", 0.8 } } });
+        world.mRecords = records;
+        world.mGameSettings["fswimheightscale"] = 0.9;
+        const auto cell = world.put({ .mId = "cell:Water", .mKind = LuaV2::Kind::Cell });
+        LuaV2::ObjectState actor{ .mKind = LuaV2::Kind::Actor, .mParent = "cell:Water",
+            .mAttributes = { { "Race", std::string("test") }, { "Scale", 1.5 } } };
+        require(!LuaV2::swimLevel(world, actor, 120), "Dry cell reported a swim level");
+        cell->mState.mAttributes = { { "WaterLevel", 20.0 }, { "HumanoidHeight", 100.0 } };
+        const auto check = [&](float expected) {
+            const auto level = LuaV2::swimLevel(world, actor, 120);
+            require(level && std::abs(*level - expected) < 0.001, "Incorrect rendered swim height");
         };
-        for (int frame = 0; frame < 2 * fps; ++frame)
-        {
-            // One jump and an axis that cannot be represented exactly on the wire.
-            const LuaV2::Movement input{ .mForward = frame < fps ? forward : 0.f, .mJump = frame == 0 };
-            prediction.advance(client.movement(), 1.0 / fps, input, send);
-            while (auto intent = commands.take(local->mActor.mTravelSequence))
-            {
-                const auto accepted = world.stepPlayer(id, intent, rules, movementSeconds);
-                require(accepted.has_value(), "Unacknowledged input");
-                if (intent->mSequence % stepsPerSnapshot != 0)
-                    continue;
-                snapshots.emplace_back(*accepted, node->mState.mPosition);
-                if (snapshots.size() > latency)
-                {
-                    const auto& [state, feet] = snapshots.front();
-                    prediction.reconcile(client.movement(), state, feet);
-                    snapshots.pop_front();
-                }
-            }
-            const auto feet = node->mState.mPosition;
-            require((prediction.position() - osg::Vec3f(feet.mX, feet.mY, feet.mZ)).length() < 0.01f,
-                "Prediction diverged after replaying a delayed snapshot");
-        }
-        require(sequence == 2 * physicsHz && jumps == 1 && prediction.grounded(), "Frame rate changed the tick count or jump");
-        if (forward > 0)
-            require(prediction.position().y() > 100.f, "Horizontal momentum was lost during the jump");
-        return prediction.position();
+        check(-148.75f);
+        actor.mAttributes["Female"] = true;
+        check(-88);
+        world.mGameSettings["fswimheightscale"] = 0.5;
+        check(-40);
+    }
+
+    void verifyWaterEntry()
+    {
+        auto content = std::make_shared<EsmLoader::Interior>();
+        content->mCellName = "Water";
+        content->mWaterLevel = 0.f;
+        content->mEnvironment["HumanoidHeight"] = 133.0;
+        content->mGeometry = { box(1, { 0, 0, -304 }, { 512, 512, 4 }) };
+        WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings = { { "fminwalkspeed", 100.0 }, { "fmaxwalkspeed", 100.0 },
+            { "fbaserunmultiplier", 1.5 }, { "fswimheightscale", 0.9 }, { "fswimrunbase", 1.0 },
+            { "fswimrunathleticsmult", 0.0 } };
+        SessionScripts runtime(world);
+        const auto node = graph.put({ .mId = "actor:999", .mKind = LuaV2::Kind::Actor, .mParent = "cell:Water" });
+        Physics::Point feet{ 0, 0, -75 };
+        Physics::Point inertia;
+        const auto step = [&](LuaV2::Movement input) {
+            const auto delta = runtime.movement().simulate(input, movementSeconds, feet, inertia, node->mState.mId);
+            require(delta && !delta->mGrounded, "Water entry incorrectly grounded the player");
+            feet.mY += static_cast<float>(delta->mY);
+            feet.mZ += static_cast<float>(delta->mZ);
+            inertia = delta->mInertia;
+        };
+        step({ .mForward = 1, .mPitch = -1.5f });
+        require(feet.mZ == -75 && inertia.mZ < 0, "Unsupported partial immersion allowed swimming");
+        for (int i = 0; i < 45; ++i)
+            step({});
+        require(feet.mZ < -119.7f && feet.mZ > -127 && inertia.mZ == 0, "Water entry failed to arrest the fall");
+        const float surface = feet.mZ;
+        for (int i = 0; i < 10; ++i)
+            step({ .mForward = 1, .mPitch = 1.5f });
+        require(feet.mZ < surface - 10, "Submerged actor could not dive");
+        for (int i = 0; i < 40; ++i)
+            step({ .mForward = 1, .mPitch = -1.5f });
+        require(feet.mZ < -119.7f && feet.mZ > -122 && inertia.mZ == 0, "Swam above the rendered waterline");
     }
 
     void verifyInputBuffer(const LuaV2::MovementService& rules)
@@ -539,6 +809,7 @@ namespace
             box(2, { 0, 0, 76 }, { 64, 64, 4 }) };
         content->mWaterLevel = 40.f;
         content->mActorShapes[12] = { .mRadius = 8, .mHeight = 32 };
+        content->mActorShapes[16] = content->mActorShapes[12];
         auto& inventory = content->mInventory;
         inventory.mRecords["record:guard"] = { .mKind = Kind::NPC, .mRecord = "record:guard" };
         inventory.mRecords["record:animal"] = { .mKind = Kind::Creature, .mRecord = "record:animal" };
@@ -553,6 +824,7 @@ namespace
         place(10, "record:guard", { 0, 0, 155 });
         place(11, "record:animal", { 220, 0, 125 });
         place(12, "record:animal", { 275, 0, 12 });
+        place(16, "record:animal", { 275, 65, 10 });
         place(13, "record:animal", { 330, 0, 125 }).mAttributes["Flying"] = true;
         place(14, "record:guard", { -200, 0, 125 }).mAttributes["Disabled"] = true;
         place(15, "record:guard", { 600, 0, 100 });
@@ -581,7 +853,9 @@ namespace
             "Initial placement missed the raised deck");
         require(graph.find("11")->mState.mGrounded && std::abs(graph.find("11")->mState.mPosition.mZ - 1) < 0.1f,
             "Creature was still falling in the first snapshot");
-        require(graph.find("12")->mState.mPosition.mZ == 12 && graph.find("12")->mState.mBounds.mHeight == 32
+        // The water is 28 units deep at 12, just short of 90% of 32. Actor 16 is swimming.
+        require(std::abs(graph.find("12")->mState.mPosition.mZ - 1) < 0.1f
+                && graph.find("12")->mState.mBounds.mHeight == 32 && graph.find("16")->mState.mPosition.mZ == 10
                 && graph.find("13")->mState.mPosition.mZ == 125 && graph.find("15")->mState.mPosition.mZ == 100,
             "Placement moved a swimming, flying or unsupported actor");
         const auto falling = std::get<std::string>(graph.find("cell:Deck")->mState.mAttributes.at("Falling"));
@@ -979,8 +1253,16 @@ namespace
     }
 }
 
+void verifyPhysicsParity(bool trace);
+
 void verifyPhysics()
 {
+    verifyPhysicsParity(false);
+    verifyBodyHandles();
+    verifyCharacterSupport();
+    verifySceneQueries();
+    verifyCollisionGeometry();
+    verifySceneCollision();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
     verifyNavigation();
@@ -1105,6 +1387,9 @@ void verifyPhysics()
     SessionScripts server(world);
     world.prepareSpawn(server.movement());
 
+    verifyRecovery(server.movement());
+    verifySwimLevel();
+    verifyWaterEntry();
     verifyInputBuffer(server.movement());
     verifyStepSettings(world.graph()->mCast);
 
@@ -1227,7 +1512,11 @@ void verifyPhysics()
     {
         WorldStore restored(save, other);
         other.startObjects();
+        const auto restoredCell = other.graph()->find("cell:Physics");
+        restoredCell->mState.mAttributes["HumanoidHeight"] = 133.0;
         restoreInventories(restored.data(), other);
+        require(restoredCell->mState.mAttributes.at("HumanoidHeight") == LuaV2::Value(133.0),
+            "A legacy cell snapshot replaced the loaded skeleton height");
         require(other.graph()->find("9")->mState.mOpen && other.graph()->find("9")->mState.mRevision == 1
                 && other.graph()->mOutgoingActivations.empty(),
             "Reloading a second door lost its state or replayed its sound");
@@ -1392,14 +1681,43 @@ void verifyInterior(const Network::Content::Config& config)
     const auto heavy = move();
     require(heavy && heavy->mX == 0 && heavy->mY == 0, "Overloaded actor moved");
     world.graph()->setAttribute(node, "Encumbrance", 0.0, false);
+    // This disposable session uses the installed TES3 settings and the normal Luau movement service.
+    const auto cell = world.graph()->find(node->mState.mParent);
+    world.graph()->setAttribute(cell, "Storm", false, true);
+    world.graph()->setAttribute(cell, "WindAngle", std::numbers::pi, true);
+    world.graph()->setAttribute(cell, "WindOriginX", std::nullopt, true);
+    world.graph()->setAttribute(cell, "WindOriginY", std::nullopt, true);
+    world.graph()->setAttribute(node, "Speed", 40.0, false);
+    const auto distance = [&](const LuaV2::Movement& input) {
+        const auto delta = server.movement().simulate(input, movementSeconds, feet, {}, id);
+        require(delta.has_value(), "No movement result for an installed-content input");
+        return std::hypot(delta->mX, delta->mY);
+    };
+    const double walk = distance(forward);
+    const double run = distance({ .mForward = 1, .mRun = true });
+    const double sneak = distance({ .mForward = 1, .mSneak = true });
+    require(run > walk && walk > sneak && sneak > 0, "Invalid running, walking or sneaking speed");
+    world.graph()->setAttribute(cell, "Storm", true, true);
+    const double headwind = distance(forward);
+    world.graph()->setAttribute(cell, "Storm", false, true);
+    world.graph()->setAttribute(node, "Speed", 60.0, false);
+    const double faster = distance(forward);
+    std::cout << "Distance per tick, walk/run/sneak/headwind/Speed 60: " << walk << '/' << run << '/' << sneak
+              << '/' << headwind << '/' << faster << std::endl;
+    require(faster > walk, "Speed attribute did not affect movement");
     world.graph()->setAttribute(node, "Levitate", 40.0, false);
     const auto flying = move();
     require(flying && flying->mZ > 0, "Levitation ignored pitch");
     world.graph()->setAttribute(node, "Levitate", 0.0, false);
-    world.graph()->setAttribute(world.graph()->find(node->mState.mParent), "WaterLevel", feet.mZ + 100.0, true);
+    world.graph()->setAttribute(cell, "WaterLevel", feet.mZ + 100.0, true);
+    const auto partial = move();
+    const auto level = LuaV2::swimLevel(*world.graph(), node->mState, 120);
+    require(partial && level && (partial->mZ > 0) == (feet.mZ < *level), "Incorrect partial immersion");
+    world.graph()->setAttribute(cell, "WaterLevel", feet.mZ + 200.0, true);
     const auto swimming = move();
     require(swimming && swimming->mZ > 0, "Swimming ignored pitch");
     std::cout << "Jump and landing against NIF geometry passed." << std::endl;
+    require(headwind > 0 && headwind < walk, "A headwind did not slow the player");
 }
 
 // Integration exercise for a Seyda Neen start with the original Morrowind content.

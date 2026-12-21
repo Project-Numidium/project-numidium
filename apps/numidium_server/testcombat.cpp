@@ -1,3 +1,10 @@
+#include <components/network/content.hpp>
+#include <components/network/movementtick.hpp>
+#include <iostream>
+#include <iomanip>
+#include <fstream>
+#include <sstream>
+#include <filesystem>
 #include <components/esmloader/interiordoor.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/morrowindrecords.hpp>
@@ -7,8 +14,7 @@
 #include <components/network/sessionscripts.hpp>
 
 #include <components/physics/scene.hpp>
-#include <components/resource/bulletshape.hpp>
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
+#include <components/resource/collisionshape.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -75,8 +81,8 @@ namespace
 
     Physics::Body box(unsigned id, Physics::Point center)
     {
-        auto shape = std::make_shared<Resource::BulletShape>();
-        shape->mCollisionShape.reset(new btBoxShape({ 6, 6, 70 }));
+        auto shape = std::make_shared<Resource::CollisionShape>();
+        shape->mRoot = Physics::Box{ { 6, 6, 70 } };
         return { id, std::move(shape), { center } };
     }
 
@@ -848,4 +854,135 @@ void verifyCombatRules()
     verifyAttackTiming();
     verifyCombat(Network::SessionMode::Private);
     verifyCombat(Network::SessionMode::Multiplayer);
+}
+
+// Run the same authoritative scripts and movement requests used by a private game.
+// The plates are passive observers. Neither flag changes the geometry or the actor.
+void verifyGameplayContacts(const char* config)
+{
+    const auto directory = std::filesystem::path(__FILE__).parent_path() / "physicsparity" / "references";
+    if (!config)
+    {
+        std::ifstream reference(directory / "crossing.txt");
+        auto content = std::make_shared<EsmLoader::Interior>();
+        content->mCellName = "Crossing";
+        content->mDoorPosition.pos[0] = -64;
+        content->mDoorPosition.pos[1] = -64;
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            auto plate = box(601 + i, { 0, i ? 128.f : -128.f, -4 });
+            auto shape = std::make_shared<Resource::CollisionShape>();
+            shape->mRoot = Physics::Box{ { 256, 128, 4 } };
+            plate.mShape = shape;
+            content->mGeometry.push_back(plate);
+            const std::string record = i ? "record:plateb" : "record:platea";
+            ObjectState state{ .mId = std::to_string(601 + i), .mKind = Kind::Activator, .mParent = "cell:Crossing",
+                .mRecord = record, .mPosition = { 0, i ? 32.f : -32.f, -4 }, .mNetworkId = 601 + i };
+            content->mInventory.mRecords[record] = state;
+            content->mInventory.mPlaced.push_back(state);
+        }
+        content->mScripts.mRecords = { "platea", "plateb" };
+        content->mScripts.mGlobals["ona"] = { 's', 0 };
+        content->mScripts.mGlobals["onb"] = { 's', 0 };
+        content->mScripts.mScripts["main"] = R"(begin main
+            set ona to platea->GetStandingPC
+            set onb to plateb->GetStandingPC
+        end)";
+        WorldSession world({}, DoorState{}, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts runtime(world, SessionMode::Private);
+        world.prepareSpawn(runtime.movement());
+        const auto* player = world.createCharacter(AccountId::generate(), "Walker");
+        world.addPlayer(*player);
+        runtime.initializePlayer(player->mCharacter);
+        const auto& actor = player->mActor;
+        const auto node = world.graph()->find("player:" + std::to_string(actor.mId));
+        unsigned seen = 0;
+        for (int tick = 0; tick < 36; ++tick)
+        {
+            const MovementIntent intent{ actor.mMovementSequence + 1, { .mForward = 1 } };
+            world.stepPlayer(actor.mId, intent, runtime.movement(), movementSeconds);
+            runtime.step(movementSeconds);
+            const int a = world.graph()->mReadGlobal(node, "ona") == 1;
+            const int b = world.graph()->mReadGlobal(node, "onb") == 1;
+            seen |= 1u << (2 * a + b);
+            std::ostringstream row;
+            row << "crossing " << tick << ' ' << actor.mX << ' ' << actor.mY << ' ' << actor.mZ << ' '
+                      << actor.mGrounded << ' ' << a << ' ' << b;
+            std::cout << row.str() << '\n';
+            std::string expected;
+            require(std::getline(reference, expected) && expected == row.str(), "Crossing pose or trigger changed");
+        }
+        require((seen & 6) == 6, "Both floor triggers must fire independently");
+        return;
+    }
+
+    const auto loaded = Network::Content::loadWorld(Network::Content::readConfig(config));
+    const auto& cell = loaded.interior();
+    require(cell && !cell->mGeometry.empty(), "Missing installed cell");
+    Physics::Scene scene(cell->mGeometry);
+    std::cout << std::setprecision(9);
+    const auto swing = [&](unsigned anchor, Physics::Point feet, float yaw, bool clear) {
+        auto content = arena();
+        content->mInventory.mPlaced.resize(1);
+        auto& target = content->mInventory.mPlaced.front();
+        target.mPosition = { feet.mX + 64 * std::sin(yaw), feet.mY + 64 * std::cos(yaw), feet.mZ };
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        SessionScripts runtime(world, SessionMode::Private);
+        const auto id = world.createCharacter(AccountId::generate(), "Fighter")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        actor->mState.mPosition = { feet.mX, feet.mY, feet.mZ };
+        actor->mState.mRotation.mZ = yaw;
+        graph.mActiveCells.insert(actor->mState.mParent);
+        graph.setAttribute(actor, "FortifyAttack", 200., true);
+        unsigned casts = 0;
+        unsigned obstacle = 0;
+        graph.mCellCasts[actor->mState.mParent] = [&](const Physics::Query& query) {
+            const auto hit = clear ? std::optional<Physics::Hit>() : scene.cast(query);
+            if (query.mRadius == 8)
+            {
+                ++casts;
+                obstacle = hit ? hit->mBodyId.value_or(0) : 0;
+            }
+            return hit;
+        };
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
+        for (int i = 0; i < 20; ++i)
+            runtime.step(0.05);
+        const bool struck = std::ranges::any_of(graph.mReplication.mOutgoing, [](const auto& event) {
+            return event.mName == "Numidium.CombatOutcome" && event.mArguments.size() == 3
+                && std::get<EventObject>(event.mArguments[0]).mId == "500";
+        });
+        require(casts && (!clear || struck), "Melee attack failed to reach targeting or its clear control");
+        const auto overlaps = [&](const auto& p) {
+            const Physics::Point center{ p.mX, p.mY, p.mZ + 60 };
+            return bool(scene.cast({ center, center, 16, 120, true, true }));
+        };
+        const bool embedded = overlaps(feet);
+        const bool blocked = overlaps(target.mPosition);
+        std::cout << "swing " << anchor << ' ' << clear << ' ' << feet.mX << ' ' << feet.mY << ' ' << feet.mZ
+                  << ' ' << yaw << " overlap=" << embedded << blocked
+                  << " obstacle=" << obstacle << " reached=" << struck << '\n';
+        return struck;
+    };
+    // Replay identical poses, including ground approaches and deliberately embedded origins.
+    std::ifstream inputs(directory / (cell->mLand ? "seyda-melee.txt" : "census-melee.txt"));
+    unsigned anchor = 0;
+    bool clear = false;
+    Physics::Point feet;
+    float yaw = 0;
+    std::string overlap, obstacle, reached;
+    unsigned total = 0;
+    unsigned changed = 0;
+    while (inputs >> anchor >> clear >> feet.mX >> feet.mY >> feet.mZ >> yaw >> overlap >> obstacle >> reached)
+    {
+        changed += swing(anchor, feet, yaw, clear) != (reached == "reached=1");
+        ++total;
+    }
+    std::cout << "Melee outcome changes " << changed << '/' << total << '\n';
+    require(inputs.eof() && total == (cell->mLand ? 137u : 75u), "Missing melee poses");
+    require(!changed, "Melee outcome differs from the frozen control");
 }

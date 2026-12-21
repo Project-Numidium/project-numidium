@@ -21,6 +21,7 @@ namespace Network
         Physics::Point mInertia;
         bool mGrounded = false;
         std::uint32_t mTravelSequence = 0;
+        Physics::RecoveryState mRecovery;
 
         bool operator==(const ActorState&) const = default;
     };

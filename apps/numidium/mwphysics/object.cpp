@@ -2,20 +2,16 @@
 #include "mtphysics.hpp"
 #include <memory>
 
-#include <components/bullethelpers/collisionobject.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
-#include <components/resource/bulletshape.hpp>
-
-#include <BulletCollision/CollisionShapes/btCompoundShape.h>
-
-#include <LinearMath/btTransform.h>
+#include <components/resource/collisionshapeinstance.hpp>
+#include <components/resource/collisionshape.hpp>
 
 namespace MWPhysics
 {
-    Object::Object(const MWWorld::Ptr& ptr, std::shared_ptr<Resource::BulletShapeInstance> shapeInstance,
+    Object::Object(const MWWorld::Ptr& ptr, std::shared_ptr<ObjectShape> shapeInstance,
         osg::Quat rotation, int collisionType, PhysicsTaskScheduler* scheduler)
-        : PtrHolder(ptr, osg::Vec3f())
+        : CollisionOwner(ptr, osg::Vec3f())
         , mShapeInstance(std::move(shapeInstance))
         , mSolid(true)
         , mScale(ptr.getCellRef().getScale(), ptr.getCellRef().getScale(), ptr.getCellRef().getScale())
@@ -24,22 +20,79 @@ namespace MWPhysics
         , mTaskScheduler(scheduler)
         , mCollidedWith(ScriptedCollisionType_None)
     {
-        mCollisionObject = BulletHelpers::makeCollisionObject(mShapeInstance->mCollisionShape.get(),
-            Misc::Convert::toBullet(mPosition), Misc::Convert::toBullet(rotation));
-        mCollisionObject->setUserPointer(this);
-        mShapeInstance->setLocalScaling(mScale);
-        mTaskScheduler->addCollisionObject(mCollisionObject.get(), collisionType,
-            CollisionType_Actor | CollisionType_HeightMap | CollisionType_Projectile);
+        mShapeInstance->setScale(mScale.x());
     }
 
     Object::~Object()
     {
-        mTaskScheduler->removeCollisionObject(mCollisionObject.get());
     }
 
-    const std::shared_ptr<Resource::BulletShapeInstance>& Object::getShapeInstance() const
+    Physics::Transform Object::queryTransform() const
     {
-        return mShapeInstance;
+        std::lock_guard lock(mPositionMutex);
+        return { { mPosition.x(), mPosition.y(), mPosition.z() },
+            { static_cast<float>(mRotation.x()), static_cast<float>(mRotation.y()),
+                static_cast<float>(mRotation.z()), static_cast<float>(mRotation.w()) } };
+    }
+
+    const Resource::CollisionShape& Object::queryGeometry()
+    {
+        return *mShapeInstance->mGeometry;
+    }
+
+    Physics::NavigationInstance Object::navigationInstance() const
+    {
+        return ObjectShape::navigation(mShapeInstance);
+    }
+
+    osg::Matrixd Object::navigationPose() const
+    {
+        std::lock_guard lock(mPositionMutex);
+        return osg::Matrixd::rotate(mRotation) * osg::Matrixd::translate(mPosition);
+    }
+
+    bool Object::hasPhysicalCollision() const
+    {
+        return mShapeInstance->mGeometry->mVisualCollisionType == Resource::VisualCollisionType::None;
+    }
+
+    float Object::lowestPoint() const
+    {
+        return static_cast<float>(mShapeInstance->bounds(navigationPose()).zMin());
+    }
+
+    std::pair<osg::Vec3f, osg::Vec3f> Object::doorConnectionPoints(float distance) const
+    {
+        const auto bounds = mShapeInstance->bounds(osg::Matrixd::identity());
+        const auto offset = bounds.xMax() - bounds.xMin() < bounds.yMax() - bounds.yMin()
+            ? osg::Vec3d(distance, 0, 0) : osg::Vec3d(0, distance, 0);
+        const auto closed = osg::Matrixd::rotate(Misc::Convert::makeOsgQuat(getPtr().getCellRef().getPosition()))
+            * osg::Matrixd::translate(navigationPose().getTrans());
+        return { (bounds.center() + offset) * closed, (bounds.center() - offset) * closed };
+    }
+
+    bool Object::intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const
+    {
+        const auto inverse = osg::Matrixd::inverse(navigationPose());
+        const auto bounds = mShapeInstance->bounds(osg::Matrixd::identity());
+        const auto start = osg::Vec3d(from) * inverse;
+        const auto delta = osg::Vec3d(to) * inverse - start;
+        double enter = 0;
+        double leave = 1;
+        for (int i = 0; i < 3; ++i)
+        {
+            const double low = bounds.corner(0)[i] - start[i];
+            const double high = bounds.corner(7)[i] - start[i];
+            if (delta[i] == 0)
+            {
+                if (low > 0 || high < 0)
+                    return false;
+                continue;
+            }
+            enter = std::max(enter, (delta[i] > 0 ? low : high) / delta[i]);
+            leave = std::min(leave, (delta[i] > 0 ? high : low) / delta[i]);
+        }
+        return enter <= leave;
     }
 
     void Object::setScale(float scale)
@@ -68,27 +121,15 @@ namespace MWPhysics
         std::unique_lock<std::mutex> lock(mPositionMutex);
         if (mScaleUpdatePending)
         {
-            mShapeInstance->setLocalScaling(mScale);
+            mShapeInstance->setScale(mScale.x());
             mScaleUpdatePending = false;
         }
         if (mTransformUpdatePending)
         {
-            btTransform trans;
-            trans.setOrigin(Misc::Convert::toBullet(mPosition));
-            trans.setRotation(Misc::Convert::toBullet(mRotation));
-            mCollisionObject->setWorldTransform(trans);
             mTransformUpdatePending = false;
         }
     }
 
-    btTransform Object::getTransform() const
-    {
-        std::unique_lock<std::mutex> lock(mPositionMutex);
-        btTransform trans;
-        trans.setOrigin(Misc::Convert::toBullet(mPosition));
-        trans.setRotation(Misc::Convert::toBullet(mRotation));
-        return trans;
-    }
 
     bool Object::isSolid() const
     {
@@ -107,17 +148,14 @@ namespace MWPhysics
 
     bool Object::animateCollisionShapes(const GetNodeTransformRelativeToBase& getNodeTransform)
     {
-        if (mShapeInstance->mAnimatedShapes.empty())
+        if (!isAnimated())
             return false;
 
         if (!mPtr.getRefData().getBaseNode())
             return false;
 
-        assert(mShapeInstance->mCollisionShape->isCompound());
-
-        btCompoundShape* compound = static_cast<btCompoundShape*>(mShapeInstance->mCollisionShape.get());
         bool result = false;
-        for (const auto& [recordIndex, shapeIndex] : mShapeInstance->mAnimatedShapes)
+        for (const auto& [recordIndex, shapeIndex] : mShapeInstance->mGeometry->mAnimatedShapes)
         {
             std::optional<osg::Matrixf> nodeTransform = getNodeTransform(mPtr, recordIndex);
             if (!nodeTransform)
@@ -126,34 +164,14 @@ namespace MWPhysics
                                     << mPtr.getCellRef().getRefId();
 
                 // Remove nonexistent nodes from animated shapes map and early out
-                mShapeInstance->mAnimatedShapes.erase(recordIndex);
+                mShapeInstance->forgetNode(recordIndex);
                 return false;
             }
 
             osg::Matrixf matrix = *nodeTransform;
-            btVector3 scale = Misc::Convert::toBullet(matrix.getScale());
             matrix.orthoNormalize(matrix);
+            result |= mShapeInstance->animate(shapeIndex, matrix, nodeTransform->getScale());
 
-            btTransform transform;
-            transform.setOrigin(Misc::Convert::toBullet(matrix.getTrans()) * compound->getLocalScaling());
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    transform.getBasis()[i][j] = matrix(j, i); // NB column/row major difference
-
-            btCollisionShape* childShape = compound->getChildShape(shapeIndex);
-            btVector3 newScale = compound->getLocalScaling() * scale;
-
-            if (childShape->getLocalScaling() != newScale)
-            {
-                childShape->setLocalScaling(newScale);
-                result = true;
-            }
-
-            if (!(transform == compound->getChildTransform(shapeIndex)))
-            {
-                compound->updateChildTransform(shapeIndex, transform);
-                result = true;
-            }
         }
         return result;
     }

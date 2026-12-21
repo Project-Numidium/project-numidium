@@ -1,4 +1,7 @@
 #include "mtphysics.hpp"
+#include "workerqueries.hpp"
+
+#include <components/physics/worldqueries.hpp>
 
 #include <cassert>
 #include <functional>
@@ -7,11 +10,6 @@
 #include <shared_mutex>
 #include <stdexcept>
 #include <variant>
-
-#include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
-#include <BulletCollision/CollisionShapes/btCollisionShape.h>
-#include <LinearMath/btIDebugDraw.h>
-#include <LinearMath/btThreads.h>
 
 #include "components/debug/debuglog.hpp"
 #include "components/misc/convert.hpp"
@@ -27,7 +25,6 @@
 #include "../mwbase/world.hpp"
 
 #include "actor.hpp"
-#include "contacttestwrapper.h"
 #include "movementsolver.hpp"
 #include "object.hpp"
 #include "physicssystem.hpp"
@@ -165,7 +162,7 @@ namespace
 
         struct InitPosition
         {
-            const btCollisionWorld* mCollisionWorld;
+            const MWPhysics::WorkerQueries<MWPhysics::PtrHolder>* mStep;
             void operator()(MWPhysics::ActorSimulation& sim) const
             {
                 auto locked = sim.lock();
@@ -173,9 +170,10 @@ namespace
                     return;
                 auto& [actor, frameDataRef] = *locked;
                 auto& frameData = frameDataRef.get();
+                frameData.mStep = mStep;
                 frameData.mPosition = actor->applyOffsetChange();
                 if (frameData.mWaterCollision && frameData.mPosition.z() < frameData.mWaterlevel
-                    && actor->canMoveToWaterSurface(frameData.mWaterlevel, mCollisionWorld))
+                    && MWPhysics::MovementSolver::canReachWater(*actor, frameData.mWaterlevel, *mStep))
                 {
                     const auto offset = osg::Vec3f(0, 0, frameData.mWaterlevel - frameData.mPosition.z());
                     MWBase::Environment::get().getWorld()->moveObjectBy(actor->getPtr(), offset, false);
@@ -189,22 +187,24 @@ namespace
                 frameData.mStuckFrames = actor->getStuckFrames();
                 frameData.mLastStuckPosition = actor->getLastStuckPosition();
             }
-            void operator()(MWPhysics::ProjectileSimulation& /*sim*/) const {}
+            void operator()(MWPhysics::ProjectileSimulation& sim) const
+            {
+                if (auto job = sim.lock())
+                    job->second.get().mStep = mStep;
+            }
         };
 
         struct PreStep
         {
-            btCollisionWorld* mCollisionWorld;
             void operator()(const LockedActorSimulation& sim) const
             {
-                MWPhysics::MovementSolver::unstuck(sim.second, mCollisionWorld);
+                MWPhysics::MovementSolver::unstuck(sim.second);
             }
             void operator()(const LockedProjectileSimulation& /*sim*/) const {}
         };
 
         struct UpdatePosition
         {
-            btCollisionWorld* mCollisionWorld;
             void operator()(const LockedActorSimulation& sim) const
             {
                 auto& [actor, frameDataRef] = sim;
@@ -213,7 +213,6 @@ namespace
                 {
                     frameData.mPosition = actor->getPosition(); // account for potential position change made by script
                     actor->updateCollisionObjectPosition();
-                    mCollisionWorld->updateSingleAabb(actor->getCollisionObject());
                 }
             }
             void operator()(const LockedProjectileSimulation& sim) const
@@ -222,23 +221,21 @@ namespace
                 auto& frameData = frameDataRef.get();
                 proj->setPosition(frameData.mPosition);
                 proj->updateCollisionObjectPosition();
-                mCollisionWorld->updateSingleAabb(proj->getCollisionObject());
             }
         };
 
         struct Move
         {
             const float mPhysicsDt;
-            const btCollisionWorld* mCollisionWorld;
             const MWPhysics::WorldFrameData& mWorldFrameData;
             void operator()(const LockedActorSimulation& sim) const
             {
-                MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mCollisionWorld, mWorldFrameData);
+                MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mWorldFrameData);
             }
             void operator()(const LockedProjectileSimulation& sim) const
             {
                 if (sim.first->isActive())
-                    MWPhysics::MovementSolver::move(sim.second, mPhysicsDt, mCollisionWorld);
+                    MWPhysics::MovementSolver::move(sim.second, mPhysicsDt);
             }
         };
 
@@ -272,12 +269,10 @@ namespace
                 if (mAdvanceSimulation)
                 {
                     MWWorld::Ptr standingOn;
-                    if (frameData.mStandingOn != nullptr)
+                    if (frameData.mStandingPlacement)
                     {
-                        auto* const ptrHolder
-                            = static_cast<MWPhysics::PtrHolder*>(scheduler->getUserPointer(frameData.mStandingOn));
-                        if (ptrHolder != nullptr)
-                            standingOn = ptrHolder->getPtr();
+                        if (const auto* owner = scheduler->standingOwner(frameData.mStandingPlacement.mIndex))
+                            standingOn = owner->getPtr();
                     }
                     actor->setStandingOnPtr(standingOn);
                     // the "on ground" state of an actor might have been updated by a traceDown, don't overwrite the
@@ -305,21 +300,12 @@ namespace MWPhysics
 {
     namespace
     {
-        unsigned getMaxBulletSupportedThreads()
-        {
-            auto broad = std::make_unique<btDbvtBroadphase>();
-            assert(BT_MAX_THREAD_COUNT > 0);
-            return std::min<unsigned>(broad->m_rayTestStacks.size(), BT_MAX_THREAD_COUNT - 1);
-        }
 
         LockingPolicy detectLockingPolicy()
         {
             if (Settings::physics().mAsyncNumThreads < 1)
                 return LockingPolicy::NoLocks;
-            if (getMaxBulletSupportedThreads() > 1)
-                return LockingPolicy::AllowSharedLocks;
-            Log(Debug::Warning) << "Bullet was not compiled with multithreading support, 1 async thread will be used";
-            return LockingPolicy::ExclusiveLocksOnly;
+            return LockingPolicy::AllowSharedLocks;
         }
 
         unsigned getNumThreads(LockingPolicy lockingPolicy)
@@ -331,8 +317,8 @@ namespace MWPhysics
                 case LockingPolicy::ExclusiveLocksOnly:
                     return 1;
                 case LockingPolicy::AllowSharedLocks:
-                    return static_cast<unsigned>(std::clamp<int>(
-                        Settings::physics().mAsyncNumThreads, 0, static_cast<int>(getMaxBulletSupportedThreads())));
+                    return std::min<unsigned>(Settings::physics().mAsyncNumThreads,
+                        std::max(1u, std::thread::hardware_concurrency()));
             }
 
             throw std::runtime_error("Unsupported LockingPolicy: "
@@ -346,8 +332,7 @@ namespace MWPhysics
         void waitForWorkers()
         {
             std::unique_lock lock(mWorkersDoneMutex);
-            if (mFrameCounter != mWorkersFrameCounter)
-                mWorkersDone.wait(lock);
+            mWorkersDone.wait(lock, [&] { return mFrameCounter == mWorkersFrameCounter; });
         }
 
         void wakeUpWorkers()
@@ -396,11 +381,12 @@ namespace MWPhysics
         std::mutex mHasJobMutex;
     };
 
-    PhysicsTaskScheduler::PhysicsTaskScheduler(float physicsDt, btCollisionWorld* collisionWorld)
+    PhysicsTaskScheduler::PhysicsTaskScheduler(
+        float physicsDt, ClientQueries<PtrHolder>* queries)
         : mDefaultPhysicsDt(physicsDt)
         , mPhysicsDt(physicsDt)
         , mTimeAccum(0.f)
-        , mCollisionWorld(collisionWorld)
+        , mQueries(queries)
         , mLockingPolicy(detectLockingPolicy())
         , mNumThreads(getNumThreads(mLockingPolicy))
         , mNumJobs(0)
@@ -494,6 +480,17 @@ namespace MWPhysics
         return std::make_tuple(numSteps, actualDelta);
     }
 
+    void PhysicsTaskScheduler::setStep(std::unique_ptr<WorkerQueries<PtrHolder>> step)
+    {
+        waitForWorkers();
+        mStep = std::move(step);
+    }
+
+    const PtrHolder* PhysicsTaskScheduler::standingOwner(std::uint32_t id) const
+    {
+        return mQueries->resolve(id);
+    }
+
     void PhysicsTaskScheduler::applyQueuedMovements(float& timeAccum, std::vector<Simulation>& simulations,
         Misc::FrameClock::time_point statsEpoch, unsigned int frameNumber, Misc::FrameStats& stats)
     {
@@ -529,7 +526,7 @@ namespace MWPhysics
         timeAccum -= numSteps * newDelta;
 
         // init
-        const Visitors::InitPosition vis{ mCollisionWorld };
+        const Visitors::InitPosition vis{ mStep.get() };
         for (auto& sim : simulations)
         {
             std::visit(vis, sim);
@@ -580,79 +577,6 @@ namespace MWPhysics
             actor->updatePosition();
             actor->updateCollisionObjectPosition();
         }
-    }
-
-    void PhysicsTaskScheduler::rayTest(const btVector3& rayFromWorld, const btVector3& rayToWorld,
-        btCollisionWorld::RayResultCallback& resultCallback) const
-    {
-        MaybeLock lock(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionWorld->rayTest(rayFromWorld, rayToWorld, resultCallback);
-    }
-
-    void PhysicsTaskScheduler::convexSweepTest(const btConvexShape* castShape, const btTransform& from,
-        const btTransform& to, btCollisionWorld::ConvexResultCallback& resultCallback) const
-    {
-        MaybeLock lock(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionWorld->convexSweepTest(castShape, from, to, resultCallback);
-    }
-
-    void PhysicsTaskScheduler::contactTest(
-        btCollisionObject* colObj, btCollisionWorld::ContactResultCallback& resultCallback)
-    {
-        MaybeSharedLock lock(mCollisionWorldMutex, mLockingPolicy);
-        ContactTestWrapper::contactTest(mCollisionWorld, colObj, resultCallback);
-    }
-
-    std::optional<btVector3> PhysicsTaskScheduler::getHitPoint(const btTransform& from, btCollisionObject* target)
-    {
-        MaybeLock lock(mCollisionWorldMutex, mLockingPolicy);
-        // target the collision object's world origin, this should be the center of the collision object
-        btTransform rayTo;
-        rayTo.setIdentity();
-        rayTo.setOrigin(target->getWorldTransform().getOrigin());
-
-        btCollisionWorld::ClosestRayResultCallback cb(from.getOrigin(), rayTo.getOrigin());
-
-        mCollisionWorld->rayTestSingle(
-            from, rayTo, target, target->getCollisionShape(), target->getWorldTransform(), cb);
-        if (!cb.hasHit())
-            // didn't hit the target. this could happen if point is already inside the collision box
-            return std::nullopt;
-        return { cb.m_hitPointWorld };
-    }
-
-    void PhysicsTaskScheduler::aabbTest(
-        const btVector3& aabbMin, const btVector3& aabbMax, btBroadphaseAabbCallback& callback)
-    {
-        MaybeSharedLock lock(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionWorld->getBroadphase()->aabbTest(aabbMin, aabbMax, callback);
-    }
-
-    void PhysicsTaskScheduler::getAabb(const btCollisionObject* obj, btVector3& min, btVector3& max)
-    {
-        MaybeSharedLock lock(mCollisionWorldMutex, mLockingPolicy);
-        obj->getCollisionShape()->getAabb(obj->getWorldTransform(), min, max);
-    }
-
-    void PhysicsTaskScheduler::setCollisionFilterMask(btCollisionObject* collisionObject, int collisionFilterMask)
-    {
-        MaybeExclusiveLock lock(mCollisionWorldMutex, mLockingPolicy);
-        collisionObject->getBroadphaseHandle()->m_collisionFilterMask = collisionFilterMask;
-    }
-
-    void PhysicsTaskScheduler::addCollisionObject(
-        btCollisionObject* collisionObject, int collisionFilterGroup, int collisionFilterMask)
-    {
-        MaybeExclusiveLock lock(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionObjects.insert(collisionObject);
-        mCollisionWorld->addCollisionObject(collisionObject, collisionFilterGroup, collisionFilterMask);
-    }
-
-    void PhysicsTaskScheduler::removeCollisionObject(btCollisionObject* collisionObject)
-    {
-        MaybeExclusiveLock lock(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionObjects.erase(collisionObject);
-        mCollisionWorld->removeCollisionObject(collisionObject);
     }
 
     void PhysicsTaskScheduler::updateSingleAabb(const std::shared_ptr<PtrHolder>& ptr, bool immediate)
@@ -720,17 +644,14 @@ namespace MWPhysics
         if (const auto actor = std::dynamic_pointer_cast<Actor>(ptr))
         {
             actor->updateCollisionObjectPosition();
-            mCollisionWorld->updateSingleAabb(actor->getCollisionObject());
         }
         else if (const auto object = std::dynamic_pointer_cast<Object>(ptr))
         {
             object->commitPositionChange();
-            mCollisionWorld->updateSingleAabb(object->getCollisionObject());
         }
         else if (const auto projectile = std::dynamic_pointer_cast<Projectile>(ptr))
         {
             projectile->updateCollisionObjectPosition();
-            mCollisionWorld->updateSingleAabb(projectile->getCollisionObject());
         }
     }
 
@@ -744,7 +665,7 @@ namespace MWPhysics
 
     void PhysicsTaskScheduler::updateActorsPositions()
     {
-        const Visitors::UpdatePosition impl{ mCollisionWorld };
+        const Visitors::UpdatePosition impl{};
         const Visitors::WithLockedPtr<Visitors::UpdatePosition, MaybeExclusiveLock> vis{ impl, mCollisionWorldMutex,
             mLockingPolicy };
         for (Simulation& sim : *mSimulations)
@@ -753,22 +674,15 @@ namespace MWPhysics
 
     bool PhysicsTaskScheduler::hasLineOfSight(const Actor* actor1, const Actor* actor2)
     {
-        btVector3 pos1 = Misc::Convert::toBullet(
-            actor1->getCollisionObjectPosition() + osg::Vec3f(0, 0, actor1->getHalfExtents().z() * 0.9f)); // eye level
-        btVector3 pos2 = Misc::Convert::toBullet(
-            actor2->getCollisionObjectPosition() + osg::Vec3f(0, 0, actor2->getHalfExtents().z() * 0.9f));
-
-        if ((pos2 - pos1).fuzzyZero())
-            return true;
-
-        btCollisionWorld::ClosestRayResultCallback resultCallback(pos1, pos2);
-        resultCallback.m_collisionFilterGroup = CollisionType_AnyPhysical;
-        resultCallback.m_collisionFilterMask = CollisionType_World | CollisionType_HeightMap | CollisionType_Door;
-
-        MaybeLock lockColWorld(mCollisionWorldMutex, mLockingPolicy);
-        mCollisionWorld->rayTest(pos1, pos2, resultCallback);
-
-        return !resultCallback.hasHit();
+        {
+            const auto eyes = [](const Actor& actor) {
+                auto p = actor.getCollisionObjectPosition();
+                p.z() += actor.getHalfExtents().z() * 0.9f;
+                return Physics::Point{ p.x(), p.y(), p.z() };
+            };
+            constexpr auto mask = Physics::Layer::World | Physics::Layer::Door | Physics::Layer::Terrain;
+            return !mQueries->world().cast({ eyes(*actor1), eyes(*actor2) }, nullptr, mask);
+        }
     }
 
     void PhysicsTaskScheduler::doSimulation()
@@ -777,7 +691,7 @@ namespace MWPhysics
         {
             mPreStepBarrier->wait([this] { afterPreStep(); });
             int job = 0;
-            const Visitors::Move impl{ mPhysicsDt, mCollisionWorld, *mWorldFrameData };
+            const Visitors::Move impl{ mPhysicsDt, *mWorldFrameData };
             const Visitors::WithLockedPtr<Visitors::Move, MaybeLock> vis{ impl, mCollisionWorldMutex, mLockingPolicy };
             while ((job = mNextJob.fetch_add(1, std::memory_order_relaxed)) < mNumJobs)
                 std::visit(vis, (*mSimulations)[job]);
@@ -805,23 +719,6 @@ namespace MWPhysics
         mFrameNumber = frameNumber;
     }
 
-    void PhysicsTaskScheduler::debugDraw()
-    {
-        MaybeSharedLock lock(mCollisionWorldMutex, mLockingPolicy);
-        btIDebugDraw* debugDrawer = mCollisionWorld->getDebugDrawer();
-        debugDrawer->clearLines();
-        mCollisionWorld->debugDrawWorld();
-        debugDrawer->flushLines();
-    }
-
-    void* PhysicsTaskScheduler::getUserPointer(const btCollisionObject* object) const
-    {
-        auto it = mCollisionObjects.find(object);
-        if (it == mCollisionObjects.end())
-            return nullptr;
-        return (*it)->getUserPointer();
-    }
-
     void PhysicsTaskScheduler::releaseSharedStates()
     {
         waitForWorkers();
@@ -839,7 +736,25 @@ namespace MWPhysics
         updateAabbs();
         if (!mRemainingSteps)
             return;
-        const Visitors::PreStep impl{ mCollisionWorld };
+        // Workers are still at the pre-step barrier. Publish the simulation poses
+        // together, before any job can run a sweep or gather penetration contacts.
+        if (mStep)
+        {
+            for (auto& sim : *mSimulations)
+            {
+                std::visit([this](auto& job) {
+                    if (auto locked = job.lock())
+                    {
+                        auto& owner = *locked->first;
+                        if constexpr (std::is_same_v<std::decay_t<decltype(owner)>, Actor>)
+                            mStep->publish(owner, owner.queryState().first);
+                        else
+                            mStep->publish(owner, { owner.queryPosition() });
+                    }
+                }, sim);
+            }
+        }
+        const Visitors::PreStep impl{};
         const Visitors::WithLockedPtr<Visitors::PreStep, MaybeExclusiveLock> vis{ impl, mCollisionWorldMutex,
             mLockingPolicy };
         for (auto& sim : *mSimulations)

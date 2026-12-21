@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_SCENE_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_SCENE_HPP
 
-#include "query.hpp"
+#include "scenequery.hpp"
 #include "character.hpp"
 
 #include <cstdint>
@@ -20,30 +20,23 @@ namespace ESM
 
 namespace Resource
 {
-    struct BulletShape;
+    struct CollisionShape;
 }
 
 namespace Physics
 {
-    struct Transform
-    {
-        Point mPosition;
-        float mRotation[4] = { 0, 0, 0, 1 };
-    };
-
-    Transform interpolate(const Transform& from, const Transform& to, float progress);
-
     struct Body
     {
         std::uint32_t mId;
-        std::shared_ptr<const Resource::BulletShape> mShape;
+        std::shared_ptr<const Resource::CollisionShape> mShape;
         Transform mTransform;
         float mScale = 1;
+        Layer mLayer = Layer::World;
     };
 
     using Geometry = std::vector<Body>;
     using InteractionMeshLoader
-        = std::function<std::shared_ptr<const Resource::BulletShape>(const Resource::BulletShape&)>;
+        = std::function<std::shared_ptr<const Resource::CollisionShape>(const Resource::CollisionShape&)>;
 
     // Geometry can be shared. Broadphase state and transforms belong to one simulation.
     class Scene
@@ -52,6 +45,31 @@ namespace Physics
         explicit Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid = {},
             std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {});
         ~Scene();
+
+        BodyHandle handle(std::uint32_t placement) const;
+        std::optional<std::uint32_t> placement(BodyHandle handle) const;
+        // Casts report a world-space contact and a fraction of the center path. Equal hits retain the
+        // backend traversal order. A stationary cast misses. Use contactTest for initial penetration.
+        std::optional<Hit> rayCast(Point from, Point to, const QueryFilter& filter = {}, bool visual = false) const;
+        std::optional<Hit> sphereCast(Point from, Point to, float radius, const QueryFilter& filter = {}) const;
+        std::optional<Hit> capsuleCast(Point from, Point to, Capsule shape, const QueryFilter& filter = {}) const;
+        std::optional<Hit> cylinderCast(Point from, Point to, Cylinder shape, const QueryFilter& filter = {}) const;
+        std::optional<Hit> shapeCast(Point from, Point to, const QueryShape& shape, const QueryFilter& filter = {}) const;
+        std::optional<Hit> findSupport(Point center, const QueryShape& shape, float distance,
+            const QueryFilter& filter = {}) const;
+        bool overlap(Point center, const QueryShape& shape, const QueryFilter& filter = {}) const;
+        bool contactTest(Point center, const QueryShape& shape, BodyHandle body) const;
+        std::vector<Contact> getContacts(Point center, const QueryShape& shape, const QueryFilter& filter = {}) const;
+        std::optional<Bounds> getBounds(BodyHandle body) const;
+        struct LocalBounds
+        {
+            Point mCenter;
+            Point mHalfExtents;
+            Point mMin;
+        };
+        static LocalBounds localBounds(const std::shared_ptr<const Resource::CollisionShape>& shape);
+
+        // Compatibility entry point for shared gameplay, prediction and Luau.
         std::optional<Hit> cast(const Query& query) const;
         std::optional<Hit> castInteraction(Point from, Point to, const BodyFilter& filter = {}) const;
         // No result for references without a solid body, such as loose items.
@@ -66,6 +84,10 @@ namespace Physics
         void remove(std::uint32_t id);
 
     private:
+        BodyFilter select(const QueryFilter& filter) const;
+        bool contacts(Point center, const QueryShape& shape, const QueryFilter& filter,
+            std::vector<Contact>* results) const;
+
         struct Impl;
         std::shared_ptr<Impl> mImpl;
     };

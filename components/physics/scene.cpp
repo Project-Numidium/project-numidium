@@ -1,30 +1,135 @@
 #include "scene.hpp"
-
-#include "cast.hpp"
+#include "worldqueries.hpp"
 #include <components/navigation/navigator.hpp>
 #include <components/detournavigator/recastmeshbuilder.hpp>
+#include "navigation.hpp"
+#include "backend/jolt/runtime.hpp"
 
-#include <components/resource/bulletshape.hpp>
-
-#include <BulletCollision/BroadphaseCollision/btDbvtBroadphase.h>
-#include <BulletCollision/CollisionDispatch/btCollisionDispatcher.h>
-#include <BulletCollision/CollisionDispatch/btDefaultCollisionConfiguration.h>
-
+#include <osg/Quat>
 #include <algorithm>
+#include <type_traits>
+#include <atomic>
+#include <limits>
 #include <map>
 
 namespace Physics
 {
+    std::uint64_t allocateBodyGeneration()
+    {
+        static std::atomic<std::uint64_t> next{ 1 };
+        auto value = next.load(std::memory_order_relaxed);
+        do
+        {
+            if (value == 0)
+                throw std::overflow_error("Physics scene generations exhausted");
+        } while (!next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
+        return value;
+    }
+
     namespace
     {
-        btTransform toTransform(const Transform& pose)
+        osg::Vec3d vector(Point point)
+        {
+            return { point.mX, point.mY, point.mZ };
+        }
+
+        Point point(const osg::Vec3d& v)
+        {
+            return { static_cast<float>(v.x()), static_cast<float>(v.y()), static_cast<float>(v.z()) };
+        }
+
+        void validateCenter(Point p)
+        {
+            if (!(vector(p).length2() <= 1e16f))
+                throw std::invalid_argument("Invalid query center");
+        }
+
+        osg::Quat rotation(const Transform& pose)
         {
             const auto& r = pose.mRotation;
-            const btQuaternion rotation(r[0], r[1], r[2], r[3]);
-            const auto position = toBullet(pose.mPosition);
-            if (!(position.length2() <= 1e16f && std::abs(rotation.length2() - 1) < 0.001f))
+            const osg::Quat q(r[0], r[1], r[2], r[3]);
+            validateCenter(pose.mPosition);
+            if (!(std::abs(q.length2() - 1) < 0.001))
                 throw std::invalid_argument("Invalid collision transform");
-            return btTransform(rotation, position);
+            return q;
+        }
+
+        NavigationShape navigationShape(std::shared_ptr<const Resource::CollisionShape> source, float scale)
+        {
+            NavigationShape result;
+            result.mIdentity = source.get();
+            result.mSource = source;
+            if (source->mRoot && std::holds_alternative<Resource::Heightfield>(*source->mRoot))
+                result.mTerrain = std::make_shared<const TriangleMesh>(
+                    std::get<Resource::Heightfield>(*source->mRoot).triangulate());
+            result.mParts = [source, scale] {
+                NavigationShape::Parts parts{ { osg::Matrixd(), osg::Vec3d(scale, scale, scale) } };
+                for (const auto& child : source->mChildren)
+                {
+                    osg::Matrixd pose(child.mTransform);
+                    pose.setTrans(pose.getTrans() * scale);
+                    parts.push_back({ pose, osg::Vec3d(child.mScale) * scale });
+                }
+                return parts;
+            };
+            result.mTriangles = [source, scale](const osg::Matrixd& pose, osg::Vec2f, osg::Vec2f,
+                                    const NavigationShape::Emit& emit) {
+                const auto* box = source->mRoot ? std::get_if<Box>(&*source->mRoot) : nullptr;
+                if (!box)
+                    throw std::invalid_argument("Unsupported navigation geometry");
+                const auto e = vector(box->mHalfExtents) * scale;
+                constexpr std::array<int, 36> indices{ 0, 2, 3, 3, 1, 0, 0, 4, 6, 6, 2, 0, 0, 1, 5, 5, 4, 0,
+                    7, 5, 1, 1, 3, 7, 7, 3, 2, 2, 6, 7, 7, 6, 4, 4, 5, 7 };
+                for (std::size_t i = 0; i < indices.size(); i += 3)
+                {
+                    NavigationShape::Triangle triangle;
+                    for (std::size_t j = 0; j < 3; ++j)
+                    {
+                        const int n = indices[i + j];
+                        triangle[j] = osg::Vec3d(n & 1 ? -e.x() : e.x(), n & 2 ? -e.y() : e.y(),
+                            n & 4 ? -e.z() : e.z()) * pose;
+                    }
+                    emit(triangle);
+                }
+            };
+            return result;
+        }
+
+        // Freeze the broadphase bounds with the navigation pose while a door is in motion.
+        void updateBounds(NavigationShape& navigation, const Bounds& bounds)
+        {
+            const osg::BoundingBoxd box(vector(bounds.mMin), vector(bounds.mMax));
+            navigation.mBounds = [box](const osg::Matrixd&) { return box; };
+        }
+
+        Query hullQuery(Point from, Point to, const QueryShape& shape, const BodyFilter& accepts)
+        {
+            Query query{ from, to };
+            query.mFilter = &accepts;
+            std::visit([&](const auto& value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, Box>)
+                {
+                    const auto e = value.mHalfExtents;
+                    for (float extent : { e.mX, e.mY, e.mZ })
+                        if (!(extent > 0 && extent <= 1e5f))
+                            throw std::invalid_argument("Invalid box extents");
+                }
+                else
+                {
+                    query.mRadius = value.mRadius;
+                    if (!(query.mRadius > 0 && query.mRadius <= 1e5f))
+                        throw std::invalid_argument("Invalid hull radius");
+                    if constexpr (!std::is_same_v<T, Sphere>)
+                    {
+                        query.mHeight = value.mHeight;
+                        query.mCylinder = std::is_same_v<T, Cylinder>;
+                        if (!(query.mHeight >= 2 * query.mRadius && query.mHeight <= 2e5f))
+                            throw std::invalid_argument("Invalid hull height");
+                    }
+                }
+            }, shape);
+            return query;
         }
     }
 
@@ -35,69 +140,67 @@ namespace Physics
         if (progress >= 1)
             return to;
 
-        const auto start = toTransform(from);
-        const auto end = toTransform(to);
-        const auto position = start.getOrigin().lerp(end.getOrigin(), progress);
-        const auto rotation = start.getRotation().slerp(end.getRotation(), progress);
-        return { fromBullet(position),
-            { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()), static_cast<float>(rotation.z()),
-                static_cast<float>(rotation.w()) } };
+        const auto a = vector(from.mPosition);
+        const auto b = vector(to.mPosition);
+        osg::Quat q;
+        q.slerp(progress, rotation(from), rotation(to));
+        return { point(a + (b - a) * progress),
+            { static_cast<float>(q.x()), static_cast<float>(q.y()), static_cast<float>(q.z()),
+                static_cast<float>(q.w()) } };
     }
 
     struct Scene::Impl
     {
         struct Instance
         {
-            std::shared_ptr<Resource::BulletShapeInstance> mShape;
-            btCollisionObject mObject;
-            std::unique_ptr<btTransform> mNavigationPose;
-            std::optional<std::shared_ptr<const Resource::BulletShape>> mInteractionMesh;
+            bool mEnabled = true;
+            BodyHandle mHandle;
+            BodyHandle mQueryBody;
+            BodyHandle mVisualBody;
+            // The content cache is weak. Keep the neutral mesh alive for the placement's lifetime.
+            std::shared_ptr<const Resource::CollisionShape> mVisualSource;
+            Transform mPose;
+            float mScale = 1;
+            NavigationShape mNavigation;
+            Layer mLayer = Layer::World;
+            std::optional<Transform> mNavigationPose;
         };
 
-        btDefaultCollisionConfiguration mConfig;
-        btCollisionDispatcher mDispatcher{ &mConfig };
-        btDbvtBroadphase mBroadphase;
-        btCollisionWorld mWorld{ &mDispatcher, &mBroadphase, &mConfig };
         std::map<std::uint32_t, Instance> mBodies;
+        std::unique_ptr<WorldQueries> mQueries = WorldQueries::create("server");
+        std::unique_ptr<WorldQueries> mVisual;
+        // Slots are append-only for a scene lifetime. Removal never makes a stale handle valid again.
+        const std::uint64_t mGeneration = allocateBodyGeneration();
+        std::vector<std::uint32_t> mPlacements;
         InteractionMeshLoader mLoadMesh;
 
-        // A movement hull may span openings such as shelves. Refine only actual blockers.
-        const btCollisionShape* interactionShape(Instance& body)
+        WorldQueries& visual()
         {
             if (!mLoadMesh)
-                return body.mObject.getCollisionShape();
-            if (!body.mInteractionMesh)
-            {
-                auto mesh = mLoadMesh(*body.mShape->getSource());
-                const auto& scale = body.mObject.getCollisionShape()->getLocalScaling();
-                if (mesh && scale != btVector3(1, 1, 1))
-                {
-                    // Only scaled placements need a wrapper. Its triangle data stays shared.
-                    auto instance = Resource::makeInstance(std::move(mesh));
-                    instance->setLocalScaling(scale);
-                    mesh = std::move(instance);
-                }
-                body.mInteractionMesh = std::move(mesh);
-            }
-            const auto& mesh = *body.mInteractionMesh;
-            return mesh ? mesh->mCollisionShape.get() : body.mObject.getCollisionShape();
+                return *mQueries;
+            if (!mVisual)
+                mVisual = WorldQueries::create("interaction");
+            return *mVisual;
         }
 
-        bool blocksInteraction(Instance& body, const btVector3& start, const btVector3& end)
+        // Resolve only ray candidates. Loading a whole exterior cell's detail meshes
+        // on the first interaction would defeat the content cache's lazy contract.
+        void prepareVisual(std::uint32_t id)
         {
-            const auto* shape = interactionShape(body);
-            if (shape == body.mObject.getCollisionShape())
-                return true;
-
-            btCollisionWorld::ClosestRayResultCallback ray(start, end);
-            btCollisionWorld::rayTestSingle(btTransform(btQuaternion::getIdentity(), start),
-                btTransform(btQuaternion::getIdentity(), end), &body.mObject, shape,
-                body.mObject.getWorldTransform(), ray);
-            return ray.hasHit();
+            if (!mLoadMesh)
+                return;
+            auto& instance = mBodies.at(id);
+            if (instance.mVisualBody)
+                return;
+            const auto& source = instance.mNavigation.mSource;
+            instance.mVisualSource = mLoadMesh(*source);
+            const auto& mesh = instance.mVisualSource;
+            const auto& geometry = mesh && mesh->hasCollision() ? mesh : source;
+            instance.mVisualBody = visual().add(id, *geometry, instance.mPose, instance.mScale, instance.mLayer);
         }
 
-        const btCollisionObject* interactionHit(
-            const btVector3& start, const btVector3& end, std::uint32_t target, const BodyFilter& filter)
+        std::optional<std::uint32_t> interactionHit(
+            Point start, Point end, std::uint32_t target, const BodyFilter& filter)
         {
             std::vector<std::uint32_t> clear;
             const BodyFilter remaining = [&](std::uint32_t id) {
@@ -105,15 +208,19 @@ namespace Physics
             };
             for (;;)
             {
-                Filtered<btCollisionWorld::ClosestRayResultCallback> ray(start, end);
-                ray.mFilter = &remaining;
-                mWorld.rayTest(start, end, ray);
-                if (!ray.hasHit())
-                    return nullptr;
-                const auto id = static_cast<std::uint32_t>(ray.m_collisionObject->getUserIndex());
-                if (id == target || blocksInteraction(mBodies.at(id), start, end))
-                    return ray.m_collisionObject;
-                // Keep checking for a real wall behind the opening.
+                Query query{ start, end };
+                query.mFilter = &remaining;
+                auto hit = mQueries->cast(query);
+                if (!hit)
+                    return {};
+                const auto id = hit->mBodyId.value();
+                const BodyFilter only = [id](std::uint32_t other) { return other == id; };
+                query.mFilter = &only;
+                if (id == target || !mLoadMesh)
+                    return id;
+                prepareVisual(id);
+                if (visual().cast(query))
+                    return id;
                 clear.push_back(id);
             }
         }
@@ -127,22 +234,15 @@ namespace Physics
             DetourNavigator::RecastMeshBuilder builder(bounds);
             for (const auto& [id, instance] : mBodies)
             {
-                const auto& object = instance.mObject;
-                if (!object.getBroadphaseHandle())
+                if (!instance.mEnabled)
                     continue;
-                const auto& shape = *object.getCollisionShape();
-                const auto& transform = instance.mNavigationPose ? *instance.mNavigationPose : object.getWorldTransform();
-                if (getIntersection(bounds, DetourNavigator::makeObjectTileBounds(shape, transform)))
-                    builder.addObject(shape, transform, DetourNavigator::AreaType_ground, {}, {});
+                const auto& current = instance.mNavigationPose ? *instance.mNavigationPose : instance.mPose;
+                osg::Matrixd pose(rotation(current));
+                pose.setTrans(vector(current.mPosition));
+                if (getIntersection(bounds, DetourNavigator::makeObjectTileBounds(instance.mNavigation, pose)))
+                    builder.addObject(instance.mNavigation, pose, DetourNavigator::AreaType_ground, {});
             }
             return std::move(builder).create({});
-        }
-
-        ~Impl()
-        {
-            for (auto& [id, instance] : mBodies)
-                if (instance.mObject.getBroadphaseHandle())
-                    mWorld.removeCollisionObject(&instance.mObject);
         }
     };
 
@@ -150,97 +250,210 @@ namespace Physics
         std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours, InteractionMeshLoader loadMesh)
         : mImpl(std::make_shared<Impl>())
     {
+        if (!mImpl->mQueries)
+            throw std::logic_error("World queries must be initialized before creating a physics scene");
+        if (geometry.size() > std::numeric_limits<std::uint32_t>::max())
+            throw std::length_error("Too many collision bodies");
+        mImpl->mPlacements.reserve(geometry.size());
         mImpl->mLoadMesh = std::move(loadMesh);
         mImpl->mGrid = std::move(grid);
         mImpl->mNeighbours = std::move(neighbours);
         for (const auto& body : geometry)
         {
-            if (!body.mShape || !body.mShape->mCollisionShape || !(body.mScale > 0 && body.mScale <= 1e4f))
+            if (!body.mShape || !body.mShape->hasCollision() || !(body.mScale > 0 && body.mScale <= 1e4f))
                 throw std::invalid_argument("Invalid collision shape or scale");
             auto [it, inserted] = mImpl->mBodies.try_emplace(body.mId);
             if (!inserted)
                 throw std::invalid_argument("Duplicate collision body");
             auto& instance = it->second;
-            instance.mShape = Resource::makeInstance(body.mShape);
-            instance.mShape->setLocalScaling({ body.mScale, body.mScale, body.mScale });
-            instance.mObject.setUserIndex(static_cast<int>(body.mId));
-            instance.mObject.setCollisionShape(instance.mShape->mCollisionShape.get());
-            instance.mObject.setWorldTransform(toTransform(body.mTransform));
-            mImpl->mWorld.addCollisionObject(&instance.mObject);
+            instance.mHandle = { static_cast<std::uint32_t>(mImpl->mPlacements.size()), mImpl->mGeneration };
+            mImpl->mPlacements.push_back(body.mId);
+            instance.mLayer = body.mLayer;
+            rotation(body.mTransform);
+            instance.mNavigation = navigationShape(body.mShape, body.mScale);
+            instance.mPose = body.mTransform;
+            instance.mScale = body.mScale;
+            instance.mQueryBody = mImpl->mQueries->add(
+                body.mId, *body.mShape, body.mTransform, body.mScale, body.mLayer);
+            updateBounds(instance.mNavigation, mImpl->mQueries->bounds(instance.mQueryBody));
         }
     }
 
     Scene::~Scene() = default;
+
+    BodyHandle Scene::handle(std::uint32_t placement) const
+    {
+        const auto it = mImpl->mBodies.find(placement);
+        return it == mImpl->mBodies.end() ? BodyHandle{} : it->second.mHandle;
+    }
+
+    std::optional<std::uint32_t> Scene::placement(BodyHandle body) const
+    {
+        if (body.mGeneration != mImpl->mGeneration || body.mIndex >= mImpl->mPlacements.size())
+            return {};
+        const auto id = mImpl->mPlacements[body.mIndex];
+        if (handle(id) != body)
+            return {};
+        return id;
+    }
 
     std::optional<Hit> castActor(const Query& query, const Occupant& actor)
     {
         const auto [radius, height] = actor.mBounds;
         if (!(radius > 0 && height > 0))
             return {};
-        const auto from = toBullet(query.mFrom);
-        const auto to = toBullet(query.mTo);
-        const btVector3 center = toBullet(actor.mFeet) + btVector3(0, 0, height * 0.5f);
+        const auto from = vector(query.mFrom);
+        const auto to = vector(query.mTo);
+        const osg::Vec3d center = vector(actor.mFeet) + osg::Vec3d(0, 0, height * 0.5f);
         const float halfSegment = std::max(0.f, query.mHeight * 0.5f - query.mRadius);
-        const btVector3 extent(radius + query.mRadius, radius + query.mRadius,
+        const osg::Vec3d extent(radius + query.mRadius, radius + query.mRadius,
             height * 0.5f + halfSegment + query.mRadius);
         for (int i = 0; i < 3; ++i)
-            if (btMin(from[i], to[i]) > center[i] + extent[i] || btMax(from[i], to[i]) < center[i] - extent[i])
+            if (std::min(from[i], to[i]) > center[i] + extent[i] || std::max(from[i], to[i]) < center[i] - extent[i])
                 return {};
 
-        // Bullet convex sweeps can miss an initial overlap. Resolve it before tracing the segment.
+        // Resolve initial overlap analytically before tracing against the upright cylinder.
         const auto delta = from - center;
-        const btVector3 horizontal(delta.x(), delta.y(), 0);
+        const osg::Vec3d horizontal(delta.x(), delta.y(), 0);
         const auto radial = horizontal.length();
-        const auto vertical = btFabs(delta.z()) - height * 0.5f - halfSegment;
-        const auto outside = btMax(radial - radius, btScalar(0));
-        const auto above = btMax(vertical, btScalar(0));
+        const auto vertical = std::abs(delta.z()) - height * 0.5f - halfSegment;
+        const auto outside = std::max(radial - radius, double(0));
+        const auto above = std::max(vertical, double(0));
         if (outside * outside + above * above <= query.mRadius * query.mRadius)
         {
-            const auto side = radial > 0 ? horizontal / radial : btVector3(1, 0, 0);
-            const btVector3 cap(0, 0, delta.z() < 0 ? -1 : 1);
-            const auto normal = outside > 0 || above > 0 ? (side * outside + cap * above).normalized()
+            const auto side = radial > 0 ? horizontal / radial : osg::Vec3d(1, 0, 0);
+            const osg::Vec3d cap(0, 0, delta.z() < 0 ? -1 : 1);
+            auto normal = outside > 0 || above > 0 ? side * outside + cap * above
                 : vertical > radial - radius ? cap : side;
-            const auto point = center + side * btMin(radial, btScalar(radius))
-                + cap * btClamped(btFabs(delta.z()) - halfSegment, btScalar(0), btScalar(height * 0.5f));
-            return Hit{ fromBullet(point), fromBullet(normal), 0 };
+            normal.normalize();
+            const auto surface = center + side * std::min(radial, double(radius))
+                + cap * std::clamp(std::abs(delta.z()) - halfSegment, double(0), double(height * 0.5f));
+            return Hit{ point(surface), point(normal), 0 };
         }
         if (from == to)
             return {};
+        return Jolt::traceActor(query, actor);
+    }
 
-        btCylinderShapeZ cylinder({ radius, radius, height * 0.5f });
-        btCollisionObject body;
-        body.setCollisionShape(&cylinder);
-        body.setWorldTransform(btTransform(btQuaternion::getIdentity(), center));
-        const btTransform start(btQuaternion::getIdentity(), from);
-        const btTransform end(btQuaternion::getIdentity(), to);
-        if (query.mRadius == 0)
-        {
-            btCollisionWorld::ClosestRayResultCallback hit(from, to);
-            btCollisionWorld::rayTestSingle(start, end, &body, &cylinder, body.getWorldTransform(), hit);
-            if (!hit.hasHit())
-                return {};
-            return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
-                static_cast<float>(hit.m_closestHitFraction) };
-        }
-        btCollisionWorld::ClosestConvexResultCallback hit(from, to);
-        const auto sweep = [&](const btConvexShape& shape) {
-            btCollisionWorld::objectQuerySingle(&shape, start, end, &body, &cylinder, body.getWorldTransform(), hit, 0);
+    BodyFilter Scene::select(const QueryFilter& filter) const
+    {
+        if (filter.mMask == Layer::All && !filter.mIgnore)
+            return filter.mAccept;
+        return [this, &filter](std::uint32_t id) {
+            const auto& body = mImpl->mBodies.at(id);
+            return filter.accepts(body.mLayer, body.mHandle, id);
         };
-        if (halfSegment > 0)
-            sweep(btCapsuleShapeZ(query.mRadius, 2 * halfSegment));
-        else
-            sweep(btSphereShape(query.mRadius));
-        if (!hit.hasHit())
+    }
+
+    std::optional<Hit> Scene::rayCast(Point from, Point to, const QueryFilter& filter, bool visual) const
+    {
+        validateCenter(from);
+        validateCenter(to);
+        const auto accepts = select(filter);
+        return cast({ from, to, 0, 0, false, false, &accepts, visual });
+    }
+
+    std::optional<Hit> Scene::sphereCast(Point from, Point to, float radius, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, Sphere{ radius }, filter);
+    }
+
+    std::optional<Hit> Scene::capsuleCast(Point from, Point to, Capsule shape, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, shape, filter);
+    }
+
+    std::optional<Hit> Scene::cylinderCast(Point from, Point to, Cylinder shape, const QueryFilter& filter) const
+    {
+        return shapeCast(from, to, shape, filter);
+    }
+
+    std::optional<Hit> Scene::shapeCast(Point from, Point to, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        validateCenter(from);
+        validateCenter(to);
+        const auto accepts = select(filter);
+        auto result = mImpl->mQueries->cast(hullQuery(from, to, shape, accepts), std::get_if<Box>(&shape));
+        if (result)
+            result->mBody = handle(result->mBodyId.value());
+        return result;
+    }
+
+    std::optional<Hit> Scene::findSupport(
+        Point center, const QueryShape& shape, float distance, const QueryFilter& filter) const
+    {
+        if (!(distance >= 0 && std::isfinite(distance)))
+            throw std::invalid_argument("Invalid support distance");
+        auto below = center;
+        below.mZ -= distance;
+        return shapeCast(center, below, shape, filter);
+    }
+
+    Scene::LocalBounds Scene::localBounds(const std::shared_ptr<const Resource::CollisionShape>& shape)
+    {
+        if (!shape || !shape->hasCollision())
+            throw std::invalid_argument("Missing collision geometry");
+        const auto bounds = Jolt::shapeBounds(*shape);
+        const auto low = vector(bounds.mMin);
+        const auto high = vector(bounds.mMax);
+        return { point((low + high) * 0.5), point((high - low) * 0.5), bounds.mMin };
+    }
+
+    std::optional<Bounds> Scene::getBounds(BodyHandle body) const
+    {
+        const auto id = placement(body);
+        if (!id)
             return {};
-        return Hit{ fromBullet(hit.m_hitPointWorld), fromBullet(hit.m_hitNormalWorld),
-            static_cast<float>(hit.m_closestHitFraction) };
+        const auto& instance = mImpl->mBodies.at(*id);
+        return mImpl->mQueries->bounds(instance.mQueryBody);
+    }
+
+    bool Scene::overlap(Point center, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        return contacts(center, shape, filter, nullptr);
+    }
+
+    bool Scene::contactTest(Point center, const QueryShape& shape, BodyHandle body) const
+    {
+        const auto id = placement(body);
+        if (!id)
+            return false;
+        QueryFilter filter;
+        filter.mAccept = [&](std::uint32_t candidate) { return *id == candidate; };
+        return overlap(center, shape, filter);
+    }
+
+    std::vector<Contact> Scene::getContacts(Point center, const QueryShape& shape, const QueryFilter& filter) const
+    {
+        std::vector<Contact> results;
+        contacts(center, shape, filter, &results);
+        return results;
+    }
+
+    bool Scene::contacts(
+        Point center, const QueryShape& shape, const QueryFilter& filter, std::vector<Contact>* results) const
+    {
+        validateCenter(center);
+        const auto accept = select(filter);
+        hullQuery(center, center, shape, accept);
+        const auto contacts = mImpl->mQueries->contacts(center, shape, accept);
+        if (results)
+            for (auto contact : contacts)
+            {
+                contact.mBody = handle(mImpl->mQueries->placement(contact.mBody));
+                results->push_back(contact);
+            }
+        return !contacts.empty();
     }
 
     std::optional<Hit> Scene::cast(const Query& query) const
     {
         if (query.mVisual)
             return castInteraction(query.mFrom, query.mTo, query.mFilter ? *query.mFilter : BodyFilter{});
-        return Physics::cast(mImpl->mWorld, query, btBroadphaseProxy::AllFilter);
+        auto hit = mImpl->mQueries->cast(query);
+        if (hit && hit->mBodyId)
+            hit->mBody = handle(*hit->mBodyId);
+        return hit;
     }
 
     std::optional<bool> Scene::canReachBody(Point eyes, std::uint32_t target, float distance,
@@ -249,125 +462,62 @@ namespace Physics
         const auto body = mImpl->mBodies.find(target);
         if (body == mImpl->mBodies.end())
             return std::nullopt;
-        auto& object = body->second.mObject;
-        if (!object.getBroadphaseHandle() || !(distance > 0))
+        if (!body->second.mEnabled || !(distance > 0))
             return false;
 
         // Trace to the same part of the door as the crosshair. A sphere contact may instead
         // select a point under the frame or behind a railing. The first hit must be this body.
         if (hit)
         {
-            const auto start = toBullet(eyes);
-            const auto offset = toBullet(*hit) - start;
+            const auto start = vector(eyes);
+            const auto offset = vector(*hit) - start;
             const auto length = offset.length();
             if (length > 0.001f && length <= distance + margin)
             {
-                const auto end = start + offset * (std::min<btScalar>(distance + margin, length + margin) / length);
-                if (mImpl->interactionHit(start, end, target, filter) == &object)
+                const auto end = start + offset * (std::min<double>(distance + margin, length + margin) / length);
+                if (mImpl->interactionHit(eyes, point(end), target, filter) == target)
                     return true;
             }
         }
 
-        // Test the actual mesh. A door's pivot may be well outside the part under the crosshair.
-        struct ReachableSurface final : btCollisionWorld::ContactResultCallback
-        {
-            ReachableSurface(const Scene& scene, Point origin, const btCollisionObject& object, std::uint32_t id,
-                const BodyFilter& filter)
-                : mScene(scene)
-                , mOrigin(origin)
-                , mTarget(object)
-                , mId(id)
-                , mFilter(filter)
-            {
-            }
-
-            btScalar addSingleResult(btManifoldPoint& contact, const btCollisionObjectWrapper* first, int, int,
-                const btCollisionObjectWrapper*, int, int) override
-            {
-                if (!mVisible && contact.getDistance() <= 0)
-                {
-                    const auto& point = first->getCollisionObject() == &mTarget
-                        ? contact.getPositionWorldOnA() : contact.getPositionWorldOnB();
-                    mVisible = mScene.hasInteractionLineOfSight(mOrigin, fromBullet(point), mId, mFilter);
-                }
-                return 0;
-            }
-
-            const Scene& mScene;
-            Point mOrigin;
-            const btCollisionObject& mTarget;
-            std::uint32_t mId;
-            const BodyFilter& mFilter;
-            bool mVisible = false;
-        };
-
-        btSphereShape sphere(distance);
-        btCollisionObject reach;
-        reach.setCollisionShape(&sphere);
-        reach.setWorldTransform(btTransform(btQuaternion::getIdentity(), toBullet(eyes)));
-        ReachableSurface surface(*this, eyes, object, target, filter);
-        mImpl->mWorld.contactPairTest(&reach, &object, surface);
-        return surface.mVisible;
+        const BodyFilter only = [target](std::uint32_t id) { return target == id; };
+        for (const auto& contact : mImpl->mQueries->contacts(eyes, Sphere{ distance }, only))
+            if (hasInteractionLineOfSight(eyes, contact.mPosition, target, filter))
+                return true;
+        return false;
     }
 
     std::optional<Hit> Scene::castInteraction(Point from, Point to, const BodyFilter& filter) const
     {
-        const auto start = toBullet(from);
-        const auto end = toBullet(to);
-        if (start == end)
+        if (from == to)
             return {};
-
-        // Test the visual mesh even when a shelf's simplified collision shape misses the ray.
-        struct Candidates final : btBroadphaseAabbCallback
-        {
-            Impl& mScene;
-            const BodyFilter& mFilter;
-            btCollisionWorld::ClosestRayResultCallback mRay;
-
-            Candidates(Impl& scene, const BodyFilter& filter, const btVector3& a, const btVector3& b)
-                : mScene(scene), mFilter(filter), mRay(a, b)
-            {
-            }
-
-            bool process(const btBroadphaseProxy* proxy) override
-            {
-                auto* object = static_cast<btCollisionObject*>(proxy->m_clientObject);
-                const auto id = static_cast<std::uint32_t>(object->getUserIndex());
-                if (!mFilter || mFilter(id))
-                    btCollisionWorld::rayTestSingle(btTransform(btQuaternion::getIdentity(), mRay.m_rayFromWorld),
-                        btTransform(btQuaternion::getIdentity(), mRay.m_rayToWorld), object,
-                        mScene.interactionShape(mScene.mBodies.at(id)), object->getWorldTransform(), mRay);
-                return true;
-            }
-        } candidates(*mImpl, filter, start, end);
-
-        auto low = start;
-        auto high = start;
-        low.setMin(end);
-        high.setMax(end);
-        mImpl->mWorld.getBroadphase()->aabbTest(low, high, candidates);
-        const auto& ray = candidates.mRay;
-        if (!ray.hasHit())
-            return {};
-        return Hit{ fromBullet(ray.m_hitPointWorld), fromBullet(ray.m_hitNormalWorld),
-            static_cast<float>(ray.m_closestHitFraction), static_cast<std::uint32_t>(ray.m_collisionObject->getUserIndex()) };
+        Query query{ from, to };
+        auto ids = mImpl->mQueries->candidates(from, to);
+        if (filter)
+            std::erase_if(ids, [&](std::uint32_t id) { return !filter(id); });
+        for (const auto id : ids)
+            mImpl->prepareVisual(id);
+        std::ranges::sort(ids);
+        const BodyFilter accepted = [&](std::uint32_t id) { return std::ranges::binary_search(ids, id); };
+        query.mFilter = &accepted;
+        auto hit = mImpl->visual().cast(query);
+        if (hit)
+            hit->mBody = handle(hit->mBodyId.value());
+        return hit;
     }
 
     bool Scene::hasInteractionLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter) const
     {
-        const auto* hit = mImpl->interactionHit(toBullet(from), toBullet(to), target, filter);
-        return !hit || static_cast<std::uint32_t>(hit->getUserIndex()) == target;
+        const auto hit = mImpl->interactionHit(from, to, target, filter);
+        return !hit || *hit == target;
     }
 
     bool Scene::hasLineOfSight(Point from, Point to, std::uint32_t target, const BodyFilter& filter) const
     {
-        const auto start = toBullet(from);
-        const auto end = toBullet(to);
-        Filtered<btCollisionWorld::ClosestRayResultCallback> ray(start, end);
-        ray.mFilter = &filter;
-        mImpl->mWorld.rayTest(start, end, ray);
-        const auto body = mImpl->mBodies.find(target);
-        return !ray.hasHit() || (body != mImpl->mBodies.end() && ray.m_collisionObject == &body->second.mObject);
+        Query query{ from, to };
+        query.mFilter = &filter;
+        const auto hit = mImpl->mQueries->cast(query);
+        return !hit || hit->mBodyId == target;
     }
 
     std::shared_ptr<const Navigation::Navigator> Scene::navigation(const CharacterSettings& shape)
@@ -387,30 +537,8 @@ namespace Physics
     bool Scene::overlaps(std::uint32_t id, const Transform& transform, const Occupant& actor) const
     {
         const auto it = mImpl->mBodies.find(id);
-        if (it == mImpl->mBodies.end() || !it->second.mObject.getBroadphaseHandle())
-            return false;
-
-        // Test a proposed pose without disturbing the live broadphase or the navigation mesh.
-        const auto pose = toTransform(transform);
-        auto* shape = it->second.mObject.getCollisionShape();
-        btVector3 low, high;
-        shape->getAabb(pose, low, high);
-        const auto [radius, height] = actor.mBounds;
-        const btVector3 half(radius, radius, height / 2);
-        const auto center = toBullet(actor.mFeet) + btVector3(0, 0, height / 2);
-        if (!TestAabbAgainstAabb2(low, high, center - half, center + half))
-            return false;
-
-        btCollisionObject candidate;
-        candidate.setCollisionShape(shape);
-        candidate.setWorldTransform(pose);
-        btCylinderShapeZ cylinder(half);
-        btCollisionObject occupant;
-        occupant.setCollisionShape(&cylinder);
-        occupant.setWorldTransform(btTransform(btQuaternion::getIdentity(), center));
-        Overlap overlap;
-        mImpl->mWorld.contactPairTest(&candidate, &occupant, overlap);
-        return overlap.mFound;
+        return it != mImpl->mBodies.end() && it->second.mEnabled
+            && mImpl->mQueries->overlaps(it->second.mQueryBody, transform, actor);
     }
 
     void Scene::setTransform(std::uint32_t id, const Transform& transform, bool settled)
@@ -418,20 +546,21 @@ namespace Physics
         const auto it = mImpl->mBodies.find(id);
         if (it == mImpl->mBodies.end())
             return;
-        auto& object = it->second.mObject;
-        auto& navigationPose = it->second.mNavigationPose;
+        rotation(transform);
+        auto& body = it->second;
+        mImpl->mQueries->setTransform(body.mQueryBody, transform);
+        if (body.mVisualBody)
+            mImpl->mVisual->setTransform(body.mVisualBody, transform);
         if (settled)
-            navigationPose.reset();
-        else if (!navigationPose)
-            navigationPose = std::make_unique<btTransform>(object.getWorldTransform());
-
-        object.setWorldTransform(toTransform(transform));
-        if (object.getBroadphaseHandle())
         {
-            if (settled)
+            body.mNavigationPose.reset();
+            updateBounds(body.mNavigation, mImpl->mQueries->bounds(body.mQueryBody));
+            if (body.mEnabled)
                 mImpl->mNavigation.clear();
-            mImpl->mWorld.updateSingleAabb(&object);
         }
+        else if (!body.mNavigationPose)
+            body.mNavigationPose = body.mPose;
+        body.mPose = transform;
     }
 
     void Scene::setEnabled(std::uint32_t id, bool enabled)
@@ -439,20 +568,25 @@ namespace Physics
         const auto it = mImpl->mBodies.find(id);
         if (it == mImpl->mBodies.end())
             return;
-        auto& object = it->second.mObject;
-        if (enabled == (object.getBroadphaseHandle() != nullptr))
+        auto& body = it->second;
+        if (body.mEnabled == enabled)
             return;
-
-        if (enabled)
-            mImpl->mWorld.addCollisionObject(&object);
-        else
-            mImpl->mWorld.removeCollisionObject(&object);
+        mImpl->mQueries->setEnabled(body.mQueryBody, enabled);
+        if (body.mVisualBody)
+            mImpl->mVisual->setEnabled(body.mVisualBody, enabled);
+        body.mEnabled = enabled;
         mImpl->mNavigation.clear();
     }
 
     void Scene::remove(std::uint32_t id)
     {
         setEnabled(id, false);
+        if (auto it = mImpl->mBodies.find(id); it != mImpl->mBodies.end())
+        {
+            mImpl->mQueries->remove(it->second.mQueryBody);
+            if (it->second.mVisualBody)
+                mImpl->mVisual->remove(it->second.mVisualBody);
+        }
         mImpl->mBodies.erase(id);
     }
 }
