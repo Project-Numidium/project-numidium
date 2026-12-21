@@ -288,6 +288,42 @@ namespace
             std::cout << (pass ? "OK " : "FAIL ") << origin << '\n';
             return pass;
         };
+        if (cell->mCellName == "Esm3ExteriorCell:-1:-9")
+        {
+            // Velothi entrance near Seyda Neen. Align with the platform edge,
+            // test walking both toward and away from the drop.
+            Scene scene(cell->mGeometry);
+            const Cast cast = [&](const Query& query) { return scene.cast(query); };
+            CharacterSettings settings;
+            settings.mExtraSteps = true;
+            settings.mUpwardEscape = 0.004f;
+            const SweepWorld ledge(cast, settings, {});
+            for (float yaw : { 0.64159453f, 0.64577182f })
+            {
+                for (float direction : { 1.f, -1.f })
+                {
+                    CharacterMotion actor{ .mPosition = { -700, -66229, 612 }, .mIsOnGround = true };
+                    RecoveryState recovery;
+                    for (int tick = 0; tick < 32; ++tick)
+                    {
+                        const osg::Vec3f input(0, tick < 3 ? 0.f : direction * 154.552f, 0);
+                        recoverCharacter(ledge, settings, actor, recovery, input, yaw, 0);
+                        moveCharacter(ledge, settings, actor, characterVelocity(actor, input, yaw, 0), 1.f / 60);
+                    }
+                    if ((actor.mPosition.y() + 66229) * direction < 40 || recovery.mAttempts >= RecoveryState::maxAttempts)
+                        return false;
+                }
+            }
+
+            // The edge must not mask another obstruction above the same feet.
+            Geometry covered = cell->mGeometry;
+            covered.push_back(box(1, { -700, -66229, 737.50116f }, { 40, 40, 1 }));
+            const Scene ceiling(covered);
+            Query rise{ { -700, -66229, 671.50116f }, { -700, -66229, 705.50116f }, 16, 120, false, true };
+            rise.mUpwardEscape = settings.mUpwardEscape;
+            const auto hit = ceiling.cast(rise);
+            return hit && hit->mBodyId == 1 && std::abs(hit->mFraction * 34 - 5) < 0.01f;
+        }
         if (cell->mCellName == "Imperial Prison Ship")
         {
             // AITravel on the deck and its 40-degree ramp. The guard must be able

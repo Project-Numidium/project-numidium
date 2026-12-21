@@ -655,6 +655,13 @@ namespace Physics::Jolt
                     if (mMotion.GetZ() == 0 && normal.GetZ() <= mWalkable && result.mPenetrationDepth > 0
                         && axis.Dot(mMotion) < 0 && result.mContactPointOn2.Dot(mMotion) < 0)
                         return;
+                    // A platform's vertical side can report a horizontal normal at its
+                    // top edge, even when the contact lies on the cylinder's flat base.
+                    // Only a straight lift separates from that edge unconditionally.
+                    if (mMotion.GetZ() > 0 && mMotion.GetX() == 0 && mMotion.GetY() == 0 && axis.GetZ() == 0
+                        && std::abs(result.mContactPointOn2.GetZ() + mHalfHeight) <= mTolerance
+                        && result.mPenetrationDepth <= mTolerance)
+                        return;
                     const float rimRise = mConvexRadius * (1 - normal.GetZ());
                     // At triangle edges the two reported points can be displaced
                     // from one another even along the contact normal. Compare the
