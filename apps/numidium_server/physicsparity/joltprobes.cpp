@@ -360,20 +360,24 @@ namespace
             const bool window = probe(113846, 113846, 113825, 0.344581336f);
             const bool plank = probe(113980, 113973, 113828, 0.155903146f);
             const bool door = probe(113833, 113829, 113832, 0.f);
-            // The returning dock guard must be able to rise from a walkable
-            // triangle without ignoring a real overlap below the surface.
+            // Approaching and returning from the dock. The guard must rise
+            // from contact but retain support and genuine initial overlaps.
             const Scene scene(cell->mGeometry);
-            const Point start{ -9859.441406f, -72533.953125f, 165.498520f };
-            const auto vertical = [&](float offset, float dz) {
-                Point from = start;
-                from.mZ += offset;
-                return trace(scene, { from, { from.mX, from.mY, from.mZ + dz }, 16, 120, false, true });
-            };
-            const auto floor = vertical(0, -2);
-            const auto rise = vertical(0, 2);
-            const auto overlap = vertical(-0.1f, 2);
-            const bool dock = floor && floor->mFraction == 0 && floor->mNormal.mZ > 0 && !rise
-                && overlap && overlap->mFraction == 0;
+            bool dock = true;
+            for (Point start : { Point{ -9320.558594f, -72840.851562f, 151.262573f },
+                     Point{ -9859.441406f, -72533.953125f, 165.498520f } })
+            {
+                const auto vertical = [&](float offset, float dz) {
+                    Point from = start;
+                    from.mZ += offset;
+                    return trace(scene, { from, { from.mX, from.mY, from.mZ + dz }, 16, 120, false, true });
+                };
+                const auto floor = vertical(0, -2);
+                const auto rise = vertical(0, 2);
+                const auto overlap = vertical(-0.1f, 2);
+                dock &= floor && floor->mFraction == 0 && floor->mNormal.mZ > 0 && !rise
+                    && overlap && overlap->mFraction == 0;
+            }
             std::cout << (dock ? "OK " : "FAIL ") << "dock-guard\n";
             return window && plank && door && dock;
         }

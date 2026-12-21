@@ -638,13 +638,11 @@ namespace Physics::Jolt
                     const auto up = axis.GetZ() < 0 ? -axis : axis;
                     const auto normal = up.NormalizedOr(JPH::Vec3::sZero());
                     const float rimRise = mConvexRadius * (1 - normal.GetZ());
-                    // Jolt measures the full distance between witnesses. At large
-                    // coordinates their lateral separation can exceed the collision
-                    // tolerance even on a flat contact. Both must lie at the height
-                    // of the supporting point on the rounded cylinder.
+                    // At triangle edges the two reported points can be displaced
+                    // from one another even along the contact normal. Compare the
+                    // surface point to the analytical foot of our upright hull.
                     const float foot = -mHalfHeight + rimRise;
                     if (normal.GetZ() > mWalkable && up.Dot(mMotion) >= 0
-                        && std::abs(result.mContactPointOn1.GetZ() - foot) <= mTolerance
                         && std::abs(result.mContactPointOn2.GetZ() - foot) <= mTolerance)
                         return; // Continue collecting obstructions beyond the initial contact.
                 }
