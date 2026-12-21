@@ -749,7 +749,7 @@ namespace EsmLoader
                 object.mAttributes["DestinationCellId"] = *dest;
                 const auto& pos = ref.mDoorDest;
                 region.mPortals[id.toUint32()]
-                    = { *dest, { pos.pos[0], pos.pos[1], pos.pos[2] }, pos.rot[2] };
+                    = { *dest, { pos.pos[0], pos.pos[1], pos.pos[2] }, pos.rot[2], true };
             }
             else if (!region.mDoor.isSet() && door.mScript.empty() && !ref.mIsLocked && ref.mTrap.empty())
             {

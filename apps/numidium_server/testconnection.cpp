@@ -2367,18 +2367,36 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 if (!graph->mMarkerContainer(actor, "prisonmarker", "stolen_goods", false))
                     throw std::runtime_error("Could not find the prison evidence chest for Seyda Neen");
                 std::cout << "Released into " << actor->mState.mParent << "\n";
-                travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
-                runtime.step(0.05);
-                if (!world.inventory().execute(actor->mState.mId,
-                        { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
-                    throw std::runtime_error("Could not set up test fine");
-                // The map tutorial must be dismissed before another world pickup.
+
+                // The map tutorial must be dismissed before activating another door.
                 if (const auto& tutorial = player->mState.mInteraction)
                 {
                     if (tutorial->mTarget != "mwscript:Message" || tutorial->mOptions.size() != 1)
                         throw std::runtime_error("Unexpected prompt on release: " + tutorial->mTarget);
                     world.updateInteraction(id, LuaV2::InteractionChoice{ tutorial->mRevision, 1 });
                 }
+
+                // Approach the captain's door from the courtyard. Starting the spawn search
+                // one ring away from the destination marker puts the player on a table.
+                LuaV2::ActivationFailure reason{};
+                const auto entry = graph->find("113833");
+                if (!entry || !graph->mTravel(actor, { "Esm3ExteriorCell:-2:-9", { -10190, -71556, 153 }, -2.35f, true }))
+                    throw std::runtime_error("Cannot approach the captain's door");
+                if (world.activate(id, { entry->mState.mNetworkId, entry->mState.mRevision, 3 }, runtime.activation(), {}, &reason)
+                        != LuaV2::ActivationDecision::Standard
+                    || actor->mState.mParent != "cell:Seyda Neen, Census and Excise Office")
+                    throw std::runtime_error("Cannot enter the captain's office: " + std::string(LuaV2::failureName(reason)));
+                const auto& landing = actor->mState.mPosition;
+                if (landing.mX != 1175 || landing.mY != -611 || landing.mZ != 193)
+                    throw std::runtime_error("Unexpected office landing " + std::to_string(landing.mX) + ", "
+                        + std::to_string(landing.mY) + ", " + std::to_string(landing.mZ));
+                std::cout << "Captain's door landed on the floor at the authored marker.\n";
+
+                travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
+                runtime.step(0.05);
+                if (!world.inventory().execute(actor->mState.mId,
+                        { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
+                    throw std::runtime_error("Could not set up test fine");
                 const auto arrest = stealBread("test:fine");
                 const auto offer = graph->mInteract(actor, arrest, -1);
                 if (!offer || offer->mOptions.size() != 3 || offer->mOptions[0].find("Pay") == std::string::npos)
