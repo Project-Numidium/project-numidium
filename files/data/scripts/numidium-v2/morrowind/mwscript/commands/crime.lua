@@ -75,6 +75,14 @@ return function(service, crime)
         context.Target:SetAttribute('Werewolf', false)
     end)
 
+    service:RegisterFunction('GetDisposition', function(context)
+        if not context.Target or not context.Target:IsA('NPC') then
+            return 0
+        end
+
+        return crime:GetDisposition(context.Actor, context.Target)
+    end)
+
     service:RegisterCommand('ModDisposition', function(context, amount)
         local inventory = context.Actor.Inventory
 
@@ -86,7 +94,7 @@ return function(service, crime)
         end
 
         local key = 'Disposition:' .. context.Target.Id
-        local disposition = inventory:GetAttribute(key) or context.Target.Morrowind.BaseDisposition
+        local disposition = crime.Disposition.GetBase(context.Actor, context.Target)
 
         inventory:SetAttribute(key, math.clamp(disposition + amount, 0, 100))
     end)

@@ -279,6 +279,7 @@ namespace LuaV2
 
             loadText(lua, sTes3DialogueConditions, "morrowind/dialogue/conditions.lua");
             lua_newtable(lua);
+            const int operations = lua_gettop(lua);
             pushActorOperations(lua, view);
             lua_pushlightuserdata(lua, &view);
             setFunction<spellbook>(lua, "Spellbook", 1);
@@ -289,15 +290,24 @@ namespace LuaV2
                 lua_setfield(lua, -2, "Wilderness");
             }
             view.mCrime.push(lua);
+            const int crime = lua_gettop(lua);
             constexpr const RecordType* records[]{ &MorrowindRecords::Cell, &MorrowindRecords::Region,
                 &MorrowindRecords::Faction, &MorrowindRecords::Spell, &MorrowindRecords::DialogueInfo };
             RecordService::pushCollections(lua, view, records);
+            const int collections = lua_gettop(lua);
             loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
             call(lua, 0, 1);
             loadText(lua, sTes3DialogueState, "morrowind/dialogue/state.lua");
-            lua_pushvalue(lua, -5); // Actor operations
-            lua_pushvalue(lua, -4); // Record collections
+            lua_pushvalue(lua, operations);
+            lua_pushvalue(lua, collections);
             call(lua, 2, 1);
+            const int state = lua_gettop(lua);
+            loadText(lua, sTes3Disposition, "morrowind/disposition.lua");
+            lua_pushvalue(lua, operations);
+            lua_pushvalue(lua, collections);
+            lua_pushvalue(lua, state);
+            call(lua, 3, 1);
+            lua_setfield(lua, crime, "Disposition");
             call(lua, 5, 1);
             call(lua, 2, 1);
         }

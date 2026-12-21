@@ -163,16 +163,8 @@ function Conditions:RankRequirement()
     return if reputation >= nextRank.Reputation then result + 2 else result
 end
 
-function Conditions:HasDisease(kind)
-    for _, id in Native.Spellbook(self.Actor) do
-        local spell = Records.Spells:Get(id)
-
-        if spell and spell.Type == kind then
-            return true
-        end
-    end
-
-    return false
+function Conditions:GetDisposition()
+    return Crime:GetDisposition(self.Actor, self.Speaker)
 end
 
 function Conditions:HasEffect(name)
@@ -328,7 +320,7 @@ function Conditions:Value(name)
     elseif name == 'FacReactionHighest' then
         return self:FactionReaction(math.max)
     elseif name == 'PcCommonDisease' or name == 'PcBlightDisease' then
-        return self:HasDisease(if name == 'PcBlightDisease' then 2 else 3)
+        return Crime.Disposition.HasDisease(actor, if name == 'PcBlightDisease' then 2 else 3)
     elseif name == 'PcCorprus' then
         return self:HasEffect('Corprus')
     elseif name == 'PcVampire' then

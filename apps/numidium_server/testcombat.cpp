@@ -261,7 +261,8 @@ namespace
         auto content = arena();
         addVoice(*content, "hit");
         auto& npc = content->mInventory.mPlaced.front();
-        npc.mMorrowind = MorrowindActor{ .mFaction = "guild", .mRace = "Imperial", .mFactionRank = 1 };
+        npc.mMorrowind = MorrowindActor{ .mFaction = "guild", .mRace = "Imperial", .mFactionRank = 1,
+            .mBaseDisposition = 50 };
         content->mInventory.mRecords["record:player"].mMorrowind.emplace();
         auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
         greeting.mType = ESM::Dialogue::Greeting;
@@ -320,6 +321,7 @@ namespace
         const auto greet = [&]() {
             const auto response = graph.mInteract(visitor, speaker, -1);
             require(response.has_value(), "No matching dialogue");
+            require(response->mData.at("Disposition") == Value(40.), "Common disease did not reduce disposition");
             return response->mText;
         };
         require(greet() == "Fallback", "Unmet death condition passed");
@@ -336,6 +338,86 @@ namespace
         require(greet() == "Qualified", "Rank, reaction, history or disease filter failed");
         visitor->mMechanics["FactionReputation"]["guild"] = 6.;
         require(greet() == "Fallback", "Promotion ignored the reputation threshold");
+    }
+
+    void verifyDisposition()
+    {
+        auto content = arena();
+        // Load the MWScript runtime for the greeting's GetDisposition check.
+        content->mScripts.mScripts.emplace("test", "begin test\nend test\n");
+        auto& catalog = content->mInventory;
+        catalog.mPlaced.front().mMorrowind
+            = MorrowindActor{ .mFaction = "guild", .mRace = "Imperial", .mBaseDisposition = 50 };
+        catalog.mRecords["record:player"].mMorrowind.emplace();
+        catalog.mActors["record:player"].mAttributes["Personality"] = 50;
+        auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+        greeting.mType = ESM::Dialogue::Greeting;
+        auto& friendly = greeting.mInfo.emplace_back();
+        friendly.mResponse = "Friendly";
+        friendly.mData.mDisposition = 50;
+        auto& wary = greeting.mInfo.emplace_back();
+        wary.mResponse = "Wary";
+        wary.mResultScript = "if ( GetDisposition < 50 )\nplayer->ModReputation 1\nendif";
+
+        auto bundle = std::make_shared<Bundle>();
+        auto records = std::make_shared<RecordCatalog>();
+        RecordDefinition guild{ &MorrowindRecords::Faction, "guild" };
+        guild.mRows["Reactions"] = { { { "FactionId", std::string("guild") }, { "Reaction", 2. } },
+            { { "FactionId", std::string("rivals") }, { "Reaction", -3. } } };
+        records->insert(std::move(guild));
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fdispweapondrawn"] = -12.;
+        graph.mGameSettings["fdispcrimemod"] = 0.25;
+        graph.mGameSettings["iperminchance"] = 100.;
+        graph.mGameSettings["fperdierollmult"] = 0.;
+        graph.mGameSettings["iperminchange"] = 3.;
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Visitor")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto speaker = graph.find("500");
+        unsigned sequence = 0;
+        const auto greet = [&](Stance stance, double expected) {
+            world.stepPlayer(id, MovementIntent{ ++sequence, { .mStance = stance } }, scripts.movement(), 0.05);
+            const auto page = graph.mInteract(actor, speaker, -1);
+            require(page.has_value(), "No greeting for disposition test");
+            const double actual = std::get<double>(page->mData.at("Disposition"));
+            if (actual != expected)
+                throw std::runtime_error("Disposition at greeting " + std::to_string(sequence) + " was "
+                    + std::to_string(actual) + ", expected " + std::to_string(expected));
+            require(page->mText == (expected >= 50 ? "Friendly" : "Wary"), "Greeting ignored disposition");
+        };
+        greet(Stance::Relaxed, 50);
+        greet(Stance::Weapon, 38);
+        require(actor->mMechanics.at("Reputation").at("Value") == Value(1.),
+            "MWScript GetDisposition ignored the drawn weapon");
+        greet(Stance::Spell, 50);
+        greet(Stance::Relaxed, 50);
+        auto& ranks = actor->mMechanics["FactionRanks"];
+        ranks["rivals"] = 2.;
+        greet(Stance::Relaxed, 32);
+        ranks["guild"] = 1.;
+        greet(Stance::Relaxed, 59);
+        graph.find("simulation")->mMechanics["FactionReaction/guild"]["guild"] = 4.;
+        greet(Stance::Relaxed, 68);
+        actor->mMechanics["Expelled"]["guild"] = true;
+        greet(Stance::Relaxed, 50);
+        actor->mMechanics["CrimeDisposition"]["500"] = -4.;
+        greet(Stance::Relaxed, 46);
+        actor->mMechanics.erase("CrimeDisposition");
+        graph.setAttribute(actor, "Race", std::string("imperial"), true);
+        graph.setAttribute(actor, "Personality", 60., true);
+        graph.setAttribute(actor, "Bounty", 8., true);
+        graph.setAttribute(speaker, "Charm", 10., true);
+        greet(Stance::Weapon, 56);
+        graph.mInteract(actor, speaker, 1); // Persuasion
+        graph.mInteract(actor, speaker, 2); // Admire
+        require(graph.find("inventory:" + actor->mState.mId)->mPrivate.at("Disposition:500") == Value(53.),
+            "Persuasion saved temporary modifiers into base disposition");
+        greet(Stance::Relaxed, 71);
     }
 
     void verifyCombatFacing()
@@ -932,6 +1014,7 @@ void verifyCombatRules()
     verifyMapMagic(Network::SessionMode::Multiplayer);
     verifyInterception();
     verifyDialogueFilters();
+    verifyDisposition();
     verifyCombatFacing();
     verifyGuardAssault(Network::SessionMode::Private);
     verifyGuardAssault(Network::SessionMode::Multiplayer);

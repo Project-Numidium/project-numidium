@@ -39,7 +39,7 @@ end
 function Engine:Context(disposition, answer, roll)
     local context = Conditions.new(self.Actor, self.Speaker)
     context.TalkedTo = self.TalkedTo
-    context.Disposition = disposition
+    context.Disposition = disposition or context:GetDisposition()
     context.Answer = answer
     context.Roll = roll
 
@@ -207,7 +207,7 @@ function Engine.SelectVoice(speaker, actor, topic, roll)
     end
 
     local session = Engine.new(actor, speaker)
-    local context = session:Context(speaker.Morrowind.BaseDisposition, nil, roll)
+    local context = session:Context(nil, nil, roll)
     local info = session:Find(context, dialogue, false)
 
     if info then

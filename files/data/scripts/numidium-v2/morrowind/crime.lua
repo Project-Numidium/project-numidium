@@ -40,7 +40,8 @@ function Crime:Initialize(combat, simulation, settings)
 end
 
 function Crime:GetDisposition(actor, npc)
-    return Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
+    local modifier = Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
+    return self.Disposition.GetDerived(actor, npc, self.Settings, modifier)
 end
 
 function Crime:ShouldAttack(actor, speaker, stats, disposition, knownWerewolf)
@@ -62,9 +63,7 @@ function Crime:ShouldAttack(actor, speaker, stats, disposition, knownWerewolf)
     if creature then
         disposition = 50
     elseif not disposition then
-        local base = actor.Inventory and actor.Inventory:GetAttribute('Disposition:' .. speaker.Id)
-        base = base or (speaker.Morrowind and speaker.Morrowind.BaseDisposition) or 50
-        disposition = math.clamp(base + self:GetDisposition(actor, speaker), 0, 100)
+        disposition = self:GetDisposition(actor, speaker)
     end
 
     local bias = (settings.ifightdistancebase or 0) - (settings.ffightdistancemultiplier or 0) * distance
@@ -170,13 +169,13 @@ function Crime:React(actor, witness, offense, disposition)
     end
 
     if change ~= 0 then
-        local key = 'Disposition:' .. npc.Id
-        local base = actor.Inventory:GetAttribute(key) or (npc.Morrowind and npc.Morrowind.BaseDisposition) or 50
         local temporary = disposition[npc.Id] or 0
-        local applied = math.clamp(change, -base - temporary, 100 - base - temporary)
+        local current = self.Disposition.GetDerived(actor, npc, settings, temporary)
+        local applied = math.clamp(change, -current, 100 - current)
 
         if permanent then
-            actor.Inventory:SetAttribute(key, base + applied)
+            local base = self.Disposition.GetBase(actor, npc)
+            actor.Inventory:SetAttribute('Disposition:' .. npc.Id, base + applied)
         else
             disposition[npc.Id] = temporary + applied
         end

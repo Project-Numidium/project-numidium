@@ -2461,10 +2461,23 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                     throw std::runtime_error("Missing generated character in its world");
                 std::cout << "Saved the generated Morrowind character in its own world.\n";
 
-                // Exercise the ESM arrest greeting after chargen, including its MWScript result.
                 travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
                 runtime.step(0.05);
                 const auto guard = graph->find("172857");
+                const auto disposition = [&](LuaV2::Stance stance) {
+                    const auto sequence = world.players().at(id).mActor.mMovementSequence + 1;
+                    world.stepPlayer(id, MovementIntent{ sequence, { .mStance = stance } }, runtime.movement(), 0.05);
+                    const auto greeting = graph->mInteract(actor, guard, -1);
+                    if (!greeting)
+                        throw std::runtime_error("Census Office guard failed to greet the player");
+                    return std::get<double>(greeting->mData.at("Disposition"));
+                };
+                const double relaxed = disposition(LuaV2::Stance::Relaxed);
+                if (disposition(LuaV2::Stance::Weapon) != relaxed - 5 || disposition(LuaV2::Stance::Relaxed) != relaxed)
+                    throw std::runtime_error("Census Office guard did not apply and remove the drawn weapon penalty");
+                std::cout << "Guard disposition " << relaxed << " dropped by 5 while the weapon was drawn.\n";
+
+                // Exercise the ESM arrest greeting after chargen, including its MWScript result.
                 const auto& position = actor->mState.mPosition;
                 actor->mState.mRotation.mZ = std::atan2(guard->mState.mPosition.mX - position.mX,
                     guard->mState.mPosition.mY - position.mY);

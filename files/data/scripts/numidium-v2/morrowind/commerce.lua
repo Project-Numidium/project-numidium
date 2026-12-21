@@ -33,30 +33,8 @@ local function IsAvailable(item)
 end
 
 function Commerce:RefreshDisposition()
-    local actor, merchant = self.Actor, self.Merchant
-    local value = actor.Inventory:GetAttribute('Disposition:' .. merchant.Id) or merchant.Morrowind.BaseDisposition
-    if merchant.Record then
-        local pending = 'Disposition:mod:' .. string.lower(merchant.Record.RecordId)
-        local modifier = actor.Inventory:GetAttribute(pending)
-
-        if modifier then
-            value = math.clamp(value + modifier, 0, 100)
-            actor.Inventory:SetAttribute('Disposition:' .. merchant.Id, value)
-            actor.Inventory:SetAttribute(pending, nil)
-        end
-    end
-
-    local race = actor:GetAttribute('Race') or (actor.Morrowind and actor.Morrowind.RaceId)
-
-    if race and race ~= '' and string.lower(race) == string.lower(merchant.Morrowind.RaceId or '') then
-        value += Operations.Setting('fdispracemod') or 0
-    end
-
-    local personality = Operations.Stat(actor, 'Personality')
-    value += (Operations.Setting('fdisppersonalitymult') or 0) * (personality - (Operations.Setting('fdisppersonalitybase') or 0))
-    value -= (Operations.Setting('fdispcrimemod') or 0) * (actor:GetAttribute('Bounty') or 0)
-
-    self.Disposition = math.clamp(math.floor(value + Crime:GetDisposition(actor, merchant)), 0, 100)
+    Crime.Disposition.ApplyPendingChanges(self.Actor, self.Merchant)
+    self.Disposition = Crime:GetDisposition(self.Actor, self.Merchant)
 end
 
 function Commerce.new(actor, merchant)
@@ -139,18 +117,20 @@ function Commerce:Persuade(action, price)
         change = -math.abs(change)
     end
 
-    local disposition = math.clamp(self.Disposition + change, 0, 100)
+    local base = Crime.Disposition.GetBase(self.Actor, self.Merchant)
+    local applied = math.clamp(change, -self.Disposition, 100 - self.Disposition)
+    local permanent = math.clamp(base + applied, 0, 100)
     local revision = self.Actor.Inventory.Revision
 
-    if not Operations.Exchange(self.Actor, self.Merchant, nil, revision, price, 'Persuade', tostring(disposition)) then
+    if not Operations.Exchange(self.Actor, self.Merchant, nil, revision, price, 'Persuade', tostring(permanent)) then
         return 'Transaction refused.'
     end
 
-    self.Disposition = disposition
+    self:RefreshDisposition()
     local topic = if price > 0 then 'Bribe' else action
     local result = if margin >= 0 then 'Success' else 'Fail'
 
-    return string.format('%s - %d/100', result, disposition), topic .. ' ' .. result
+    return string.format('%s - %d/100', result, self.Disposition), topic .. ' ' .. result
 end
 
 function Commerce:Quote(value, action)
