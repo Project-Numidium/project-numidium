@@ -38,7 +38,7 @@ function Locomotion.Calculate(settings, actor, input, position, seconds, magnitu
     local fatigue = actor.Fatigue or capacity
     local weight = math.max(0, 1 - (settings.fencumberedmoveeffect or 0) * load)
     local flying = (actor.Levitate or 0) > 0
-    local swimming = not flying and actor.WaterLevel and position.Z + Locomotion.Character.Height / 2 < actor.WaterLevel
+    local swimming = not flying and actor.SwimLevel and position.Z < actor.SwimLevel
     local running = input.Run and not input.Sneak
     local walk = settings.fminwalkspeed + (settings.fmaxwalkspeed - settings.fminwalkspeed) * speed / 100
     local rate = walk * weight
@@ -97,11 +97,8 @@ function Locomotion.Velocity(settings, actor, input, position, seconds, grounded
 
     local scale = speed / math.max(1, length)
     local jump = 0
-    local swimLevel = nil
 
-    if swimming then
-        swimLevel = actor.WaterLevel - Locomotion.Character.Height / 2
-    elseif not flying then
+    if not swimming and not flying then
         if grounded and input.Jump and impulse > 0 then
             jump = impulse
 
@@ -115,7 +112,7 @@ function Locomotion.Velocity(settings, actor, input, position, seconds, grounded
         end
     end
 
-    return input.Right * scale, input.Forward * scale, jump, flying, swimLevel, fatigue
+    return input.Right * scale, input.Forward * scale, jump, flying, actor.SwimLevel, fatigue
 end
 
 return table.freeze(Locomotion)

@@ -55,8 +55,7 @@ function Detection.IsSneaking(actor)
         return false
     end
 
-    local water = actor.Parent and actor.Parent:GetAttribute('WaterLevel')
-    return not water or actor.Position.Z + (actor.CollisionHeight or 120) / 2 >= water
+    return not actor.IsSwimming
 end
 
 function Detection:Fatigue(actor)

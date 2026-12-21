@@ -123,6 +123,28 @@ namespace EsmLoader
         return {};
     }
 
+    void loadActorHeights(InteriorCell& cell, const VFS::Manager& vfs)
+    {
+        ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
+        Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
+        Resource::CollisionShapeManager shapes(&vfs, files, 0);
+        // Replicate the authored vertical extent independently of the movement cylinder.
+        // All NPCs share these two skeletons, with race and reference scaling applied later.
+        const auto readHeight = [&](const char* name, const char* key) {
+            const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(name));
+            if (!vfs.exists(path))
+                return;
+            if (const auto shape = shapes.getShape(path))
+            {
+                const float height = 2 * shape->mCollisionBox.mExtents.z();
+                if (height > 0 && height <= 1024)
+                    cell.mEnvironment[key] = double(height);
+            }
+        };
+        readHeight("base_anim.nif", "HumanoidHeight");
+        readHeight("base_animkna.nif", "BeastHeight");
+    }
+
     void loadCollision(InteriorCell& cell, const VFS::Manager& vfs)
     {
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);

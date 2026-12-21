@@ -1,4 +1,5 @@
 #include "actorstats.hpp"
+#include "movement.hpp"
 #include "physicsservice.hpp"
 #include "datatypes/math.hpp"
 #include "replicationservice.hpp"
@@ -404,13 +405,17 @@ namespace LuaV2
                 lua_pushboolean(lua, state.mGrounded);
             else if (key == "IsFlying" && isA(state.mKind, "Actor") && view->world().authority())
                 lua_pushboolean(lua, node->mFlying);
-            else if ((key == "IsUnderwater" || key == "IsSwimming") && isA(state.mKind, "Actor"))
+            else if (key == "IsSwimming" && isA(state.mKind, "Actor"))
+            {
+                const auto level = swimLevel(view->world(), state, state.mBounds.mHeight);
+                lua_pushboolean(lua, level && state.mPosition.mZ < *level);
+            }
+            else if (key == "IsUnderwater" && isA(state.mKind, "Actor"))
             {
                 const auto cell = view->world().find(state.mParent);
                 const auto* water = cell ? findAttribute(*cell, "WaterLevel") : nullptr;
                 const auto* height = water ? std::get_if<double>(water) : nullptr;
-                const float offset = key == "IsSwimming" ? state.mBounds.mHeight * 0.5f : 0.f;
-                lua_pushboolean(lua, height && state.mPosition.mZ + offset < *height);
+                lua_pushboolean(lua, height && state.mPosition.mZ < *height);
             }
             else if (key == "CollisionHeight" && isA(state.mKind, "Actor"))
                 lua_pushnumber(lua, state.mBounds.mHeight);

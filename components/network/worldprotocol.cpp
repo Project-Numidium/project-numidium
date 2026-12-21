@@ -67,6 +67,27 @@ namespace Network
         }
     }
 
+    namespace
+    {
+        void writeRecovery(Writer& out, const Physics::RecoveryState& state)
+        {
+            out.integer(static_cast<std::uint8_t>(state.mAttempts));
+            if (state.mAttempts)
+                out.point(state.mLastPosition);
+        }
+
+        Physics::RecoveryState readRecovery(Reader& in)
+        {
+            Physics::RecoveryState result;
+            result.mAttempts = in.integer<std::uint8_t>();
+            if (result.mAttempts > Physics::RecoveryState::maxAttempts)
+                throw InvalidPacket{};
+            if (result.mAttempts)
+                result.mLastPosition = in.point();
+            return result;
+        }
+    }
+
     std::vector<std::uint8_t> makeObjectUpdate(const ObjectState& state, bool removed, std::string_view viewer,
         bool suppressed, double motionTime)
     {
@@ -144,6 +165,7 @@ namespace Network
         {
             out.integer(state.mTravelSequence);
             out.point(state.mInertia);
+            writeRecovery(out, state.mRecovery);
             out.integer(static_cast<std::uint8_t>(state.mGrounded));
         }
         if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
@@ -323,7 +345,11 @@ namespace Network
             if (flags & Revision)
                 state.mRevision = in.integer<std::uint32_t>();
             if (flags & Grounded)
+            {
                 state.mGrounded = in.flag();
+                if (state.mKind == Kind::Actor)
+                    state.mRecovery = readRecovery(in);
+            }
             if (flags & Open)
                 state.mOpen = in.flag();
             if (flags & AttributeChanges)
@@ -387,10 +413,12 @@ namespace Network
             flags |= Revision;
             out.integer(state.mRevision);
         }
-        if (before.mGrounded != state.mGrounded)
+        if (before.mGrounded != state.mGrounded || (state.mKind == Kind::Actor && before.mRecovery != state.mRecovery))
         {
             flags |= Grounded;
             out.integer(static_cast<std::uint8_t>(state.mGrounded));
+            if (state.mKind == Kind::Actor)
+                writeRecovery(out, state.mRecovery);
         }
         if (before.mOpen != state.mOpen)
         {
@@ -507,6 +535,7 @@ namespace Network
                 {
                     state.mTravelSequence = in.integer<std::uint32_t>();
                     state.mInertia = in.point();
+                    state.mRecovery = readRecovery(in);
                     state.mGrounded = in.flag();
                     if (std::hypot(state.mInertia.mX, state.mInertia.mY, state.mInertia.mZ) > 4096)
                         return {};

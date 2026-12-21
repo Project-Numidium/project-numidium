@@ -249,7 +249,13 @@ namespace Network
         const auto node = mObjects->put({ .mId = id, .mKind = LuaV2::Kind::Cell, .mName = cell.mCellName });
         node->mState.mAttributes = cell.mEnvironment;
         if (cell.mWaterLevel)
+        {
+            // A streamed cell may be registered before its collision scene is built.
+            for (const auto* key : { "HumanoidHeight", "BeastHeight" })
+                if (const auto it = mInterior->mEnvironment.find(key); it != mInterior->mEnvironment.end())
+                    node->mState.mAttributes[key] = it->second;
             mObjects->setAttribute(node, "WaterLevel", static_cast<double>(*cell.mWaterLevel), true);
+        }
         mPortals.insert(cell.mPortals.begin(), cell.mPortals.end());
         for (const auto& [key, record] : cell.mDoorRecords)
             if (!mObjects->find(key))
@@ -707,6 +713,7 @@ namespace Network
         state.mYaw = std::remainder(destination.mYaw, 2 * std::numbers::pi_v<float>);
         state.mPitch = 0;
         state.mInertia = {};
+        state.mRecovery = {};
         state.mGrounded = true;
         player.mRemainder = {};
         if (actor->mState.mParent != scene->first)
@@ -743,6 +750,7 @@ namespace Network
             .mNetworkId = actor.mId,
             .mTravelSequence = actor.mTravelSequence,
             .mInertia = actor.mInertia,
+            .mRecovery = actor.mRecovery,
             .mGrounded = actor.mGrounded,
             .mBounds = mPlayerBounds,
             .mMorrowind = previous ? previous->mState.mMorrowind : player ? player->mMorrowind : std::nullopt });
@@ -1058,7 +1066,7 @@ namespace Network
         const Physics::Point position{ static_cast<float>(actor.mX + remainder.mX),
             static_cast<float>(actor.mY + remainder.mY), static_cast<float>(actor.mZ + remainder.mZ) };
         const auto delta = rules.simulate(input ? input->mInput : LuaV2::Movement{}, seconds, position, actor.mInertia,
-            "actor:" + std::to_string(id));
+            "actor:" + std::to_string(id), actor.mRecovery);
         if (!delta)
             return {};
 
@@ -1080,6 +1088,7 @@ namespace Network
 
         const auto previous = actor;
         actor.mInertia = delta->mInertia;
+        actor.mRecovery = delta->mRecovery;
         actor.mGrounded = mHasPhysics && delta->mGrounded;
         actor.mMovementSequence = received;
         const auto advance = [](std::int32_t& position, double distance, double& fraction) {
@@ -1123,6 +1132,7 @@ namespace Network
                     actor.mY = previous.mY;
                     actor.mZ = previous.mZ;
                     actor.mInertia = {};
+                    actor.mRecovery = {};
                     remainder = {};
                 }
             }

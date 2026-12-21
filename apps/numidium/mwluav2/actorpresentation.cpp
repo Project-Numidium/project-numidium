@@ -125,8 +125,8 @@ namespace LuaV2
             actor->mSeen = false;
     }
 
-    void ActorPresentation::observe(const ObjectPtr& node, const MWWorld::Ptr& ptr, const Movement* prediction,
-        bool grounded, float speed)
+    void ActorPresentation::observe(const ObjectPtr& node, const MWWorld::Ptr& ptr, bool swimming,
+        const Movement* prediction, bool grounded, float speed)
     {
         auto& world = *MWBase::Environment::get().getWorld();
         auto* animation = world.getAnimation(ptr);
@@ -158,7 +158,7 @@ namespace LuaV2
         actor.mSeen = true;
         actor.mLocal = local;
         actor.mGrounded = local ? grounded : state.mGrounded;
-        actor.mSwimming = world.isSwimming(ptr);
+        actor.mSwimming = swimming;
         actor.mRunning = local ? prediction->mRun : attribute(values, "Running", false);
         actor.mSneaking = local ? prediction->mSneak : attribute(values, "Sneaking", false);
         actor.mDead = attribute(values, "Dead", false);

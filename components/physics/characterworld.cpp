@@ -86,6 +86,13 @@ namespace Physics
         return result;
     }
 
+    void SweepWorld::penetrations(const osg::Vec3f& center, const PenetrationSink& emit) const
+    {
+        Query query{ point(center), point(center), mSettings.mRadius, mSettings.mHeight, true, true };
+        query.mPenetrations = &emit;
+        mCast(query);
+    }
+
     bool SweepWorld::supported(Point feet) const
     {
         const auto center = vector(feet) + osg::Vec3f(0, 0, mSettings.mHeight / 2);

@@ -374,6 +374,73 @@ namespace Physics
         actor.mPosition.z() -= halfHeight; // vanilla-accurate
     }
 
+    void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
+        RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch)
+    {
+        actor.mStuck = state.mAttempts != 0;
+        if (movement.length2() == 0)
+            return;
+        const auto& feet = actor.mPosition;
+        if (state.mAttempts >= RecoveryState::maxAttempts)
+        {
+            const auto& p = state.mLastPosition;
+            if ((feet - osg::Vec3f(p.mX, p.mY, p.mZ)).length2() < 100)
+                return;
+            state = {};
+        }
+
+        // Estimate intent before the movement solver updates jump inertia.
+        osg::Vec3d velocity = (osg::Quat(pitch, osg::Vec3f(-1, 0, 0))
+            * osg::Quat(yaw, osg::Vec3f(0, 0, -1))) * movement;
+        if (!actor.mIsOnGround || actor.mIsOnSlope)
+            velocity += actor.mInertia;
+        const osg::Vec3f half(0, 0, settings.mHeight / 2);
+        const auto center = feet + half;
+        osg::Vec3d delta, limit;
+        const auto measure = [&](const osg::Vec3f& at, bool accumulate) {
+            float deepest = 0;
+            world.penetrations(at, [&](Point n, float depth) {
+                const osg::Vec3d normal(n.mX, n.mY, n.mZ);
+                if (depth <= 0 || normal * velocity > 0)
+                    return; // Already moving out of this contact.
+                deepest = std::max(deepest, depth);
+                if (!accumulate)
+                    return;
+                const auto push = normal * depth;
+                delta += push;
+                for (unsigned i = 0; i < 3; ++i)
+                    limit[i] = std::max(limit[i], std::abs(push[i]));
+            });
+            return deepest;
+        };
+        const float initial = measure(center, true);
+        actor.mStuck = initial > 0;
+        if (!actor.mStuck)
+        {
+            state = {};
+            return;
+        }
+        ++state.mAttempts;
+        state.mLastPosition = { feet.x(), feet.y(), feet.z() };
+
+        // Bound the summed correction by the largest individual push on each axis.
+        for (unsigned i = 0; i < 3; ++i)
+            if (std::abs(delta[i]) > limit[i])
+                delta *= limit[i] / std::abs(delta[i]);
+        for (auto offset : { delta, osg::Vec3d(0, 0, std::abs(delta.z())), osg::Vec3d(0, 0, 10) })
+        {
+            if (offset.length2() == 0)
+                continue;
+            offset += offset * (settings.mCollisionMargin / offset.length());
+            const osg::Vec3f candidate = osg::Vec3d(center) + offset;
+            if (measure(candidate, false) < initial)
+            {
+                actor.mPosition = candidate - half;
+                return;
+            }
+        }
+    }
+
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch)
     {
         const osg::Quat heading(yaw, osg::Vec3f(0, 0, -1));

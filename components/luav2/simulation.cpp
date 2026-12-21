@@ -3,6 +3,7 @@
 #include "call.hpp"
 #include "combat.hpp"
 #include "inventory.hpp"
+#include "movement.hpp"
 #include "weatherservice.hpp"
 #include "datatypes/math.hpp"
 #include "worldbindings.hpp"
@@ -398,6 +399,7 @@ namespace LuaV2
             }
             state.mParent = cell;
             state.mInertia = {};
+            state.mRecovery = {};
             state.mGrounded = true;
             const auto moved = world.put(std::move(state));
             world.setAttribute(moved, "Transferred", true, true);
@@ -644,7 +646,11 @@ namespace LuaV2
             view.mPlacementRule.push(lua);
             view.push(lua, actor);
             lua_pushnumber(lua, shape.mHeight);
-            call(lua, 2, 3);
+            if (const auto level = swimLevel(world, state, shape.mHeight))
+                lua_pushnumber(lua, *level);
+            else
+                lua_pushnil(lua);
+            call(lua, 3, 3);
 
             auto placed = state;
             placed.mBounds = { shape.mRadius, shape.mHeight };
@@ -659,6 +665,7 @@ namespace LuaV2
                 {
                     placed.mPosition = *feet;
                     placed.mInertia = {};
+                    placed.mRecovery = {};
                     placed.mGrounded = true;
                 }
             }
@@ -704,13 +711,8 @@ namespace LuaV2
                 .mIsOnGround = state.mGrounded };
             motion.mFlying = state.mAttributes.contains("Flying") && state.mAttributes.at("Flying") == Value(true);
             object->mFlying = motion.mFlying;
-            if (const auto cell = world.find(state.mParent))
-            {
-                const auto& attrs = cell->mState.mAttributes;
-                if (const auto it = attrs.find("WaterLevel"); it != attrs.end())
-                    if (const auto level = std::get_if<double>(&it->second))
-                        motion.mSwimLevel = static_cast<float>(*level) - settings.mHeight / 2;
-            }
+            if (const auto level = swimLevel(world, state, settings.mHeight))
+                motion.mSwimLevel = *level;
 
             std::vector<Physics::Occupant> others;
             for (const auto& [cell, actors] : view.mCellActors)
@@ -728,11 +730,14 @@ namespace LuaV2
             }
 
             const Physics::SweepWorld collision(cast, settings, others);
+            auto recovery = state.mRecovery;
+            Physics::recoverCharacter(collision, settings, motion, recovery, velocity, state.mRotation.mZ, 0);
             Physics::moveCharacter(collision, settings, motion,
                 Physics::characterVelocity(motion, velocity, state.mRotation.mZ, 0), dt);
             const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
-            if (feet == pos && inertia == state.mInertia && motion.mIsOnGround == state.mGrounded
+            if (feet == pos && inertia == state.mInertia && recovery == state.mRecovery
+                && motion.mIsOnGround == state.mGrounded
                 && yaw == state.mRotation.mZ && bounds == state.mBounds)
                 return;
 
@@ -740,6 +745,7 @@ namespace LuaV2
             next.mPosition = feet;
             next.mRotation.mZ = yaw;
             next.mInertia = inertia;
+            next.mRecovery = recovery;
             next.mGrounded = motion.mIsOnGround;
             next.mBounds = bounds;
             world.put(std::move(next));

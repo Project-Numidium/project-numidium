@@ -432,6 +432,112 @@ namespace
         return PhysicsParity::verifyPrediction(std::move(world), fps, latency, forward, [](WorldSession&, bool) {});
     }
 
+    void verifyRecovery(const LuaV2::MovementService& rules)
+    {
+        // Cylinder overlaps the left face of the wall at X=118 by two units.
+        const Physics::Point feet{ 104, 0, 33 };
+        const LuaV2::Movement push{ .mRight = 1 };
+        const auto idle = rules.simulate({}, movementSeconds, feet, {});
+        const auto away = rules.simulate({ .mRight = -1 }, movementSeconds, feet, {});
+        const auto active = rules.simulate(push, movementSeconds, feet, {});
+        require(idle && idle->mX == 0 && !idle->mRecovery.mAttempts && away && away->mX < 0
+                && !away->mRecovery.mAttempts, "Recovery pushed an idle or separating actor");
+        require(active && active->mX <= -1.99 && active->mRecovery == Physics::RecoveryState{ 1, feet },
+            "Embedded actor failed to recover toward free space");
+        Physics::Scene gap({ box(1, { 120, 0, 120 }, { 2, 150, 100 }),
+            box(2, { 82, 0, 120 }, { 2, 150, 100 }) });
+        const Physics::Cast cast = [&](const Physics::Query& query) { return gap.cast(query); };
+        const Physics::CharacterSettings settings;
+        const Physics::SweepWorld collision(cast, settings, {});
+        const auto opposite = collision.sweep({ 104, 0, 93 }, { 90, 0, 93 });
+        require(opposite.mObject == gap.handle(2) && std::abs(opposite.mEndPos.x() - 100) < 0.01f,
+            "Departure from a wall bypassed an obstruction beyond it");
+
+        const Physics::RecoveryState capped{ Physics::RecoveryState::maxAttempts, feet };
+        const auto stopped = rules.simulate(push, movementSeconds, feet, {}, {}, capped);
+        const auto moved = rules.simulate(push, movementSeconds, { 104, 20, 33 }, {}, {}, capped);
+        require(stopped && stopped->mRecovery == capped && moved && moved->mRecovery.mAttempts == 1,
+            "Recovery did not respect the attempt and distance limits");
+
+        LuaV2::World replica(false);
+        const auto node = replica.put({ .mId = "actor:999", .mKind = LuaV2::Kind::Actor, .mPosition = feet });
+        auto changed = node->mState;
+        changed.mRecovery = capped;
+        const auto full = readObjectUpdate(makeObjectUpdate(changed, false, ""));
+        const auto delta = readObjectUpdate(makeObjectDelta(node->mState, changed, "", 0), &replica);
+        require(full && delta && full->mState.mRecovery == capped && delta->mState.mRecovery == capped,
+            "Recovery history was lost in replication");
+        Prediction predicted(999, feet);
+        predicted.advance(rules, movementSeconds, push, [](auto) { return 1; });
+        require(std::abs(predicted.position().x() - feet.mX - active->mX) < 0.001,
+            "Prediction did not use shared recovery");
+        predicted.reconcile(rules, { .mId = 999, .mRecovery = capped }, feet);
+        require(std::abs(predicted.position().x() - feet.mX - stopped->mX) < 0.001,
+            "Prediction replay ignored the accepted recovery history");
+    }
+
+    void verifySwimLevel()
+    {
+        LuaV2::World world;
+        auto records = std::make_shared<LuaV2::RecordCatalog>();
+        records->insert({ &LuaV2::MorrowindRecords::Race, "test", "", "",
+            { { "MaleHeight", 1.25 }, { "FemaleHeight", 0.8 } } });
+        world.mRecords = records;
+        world.mGameSettings["fswimheightscale"] = 0.9;
+        const auto cell = world.put({ .mId = "cell:Water", .mKind = LuaV2::Kind::Cell });
+        LuaV2::ObjectState actor{ .mKind = LuaV2::Kind::Actor, .mParent = "cell:Water",
+            .mAttributes = { { "Race", std::string("test") }, { "Scale", 1.5 } } };
+        require(!LuaV2::swimLevel(world, actor, 120), "Dry cell reported a swim level");
+        cell->mState.mAttributes = { { "WaterLevel", 20.0 }, { "HumanoidHeight", 100.0 } };
+        const auto check = [&](float expected) {
+            const auto level = LuaV2::swimLevel(world, actor, 120);
+            require(level && std::abs(*level - expected) < 0.001, "Incorrect rendered swim height");
+        };
+        check(-148.75f);
+        actor.mAttributes["Female"] = true;
+        check(-88);
+        world.mGameSettings["fswimheightscale"] = 0.5;
+        check(-40);
+    }
+
+    void verifyWaterEntry()
+    {
+        auto content = std::make_shared<EsmLoader::Interior>();
+        content->mCellName = "Water";
+        content->mWaterLevel = 0.f;
+        content->mEnvironment["HumanoidHeight"] = 133.0;
+        content->mGeometry = { box(1, { 0, 0, -304 }, { 512, 512, 4 }) };
+        WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings = { { "fminwalkspeed", 100.0 }, { "fmaxwalkspeed", 100.0 },
+            { "fbaserunmultiplier", 1.5 }, { "fswimheightscale", 0.9 }, { "fswimrunbase", 1.0 },
+            { "fswimrunathleticsmult", 0.0 } };
+        SessionScripts runtime(world);
+        const auto node = graph.put({ .mId = "actor:999", .mKind = LuaV2::Kind::Actor, .mParent = "cell:Water" });
+        Physics::Point feet{ 0, 0, -75 };
+        Physics::Point inertia;
+        const auto step = [&](LuaV2::Movement input) {
+            const auto delta = runtime.movement().simulate(input, movementSeconds, feet, inertia, node->mState.mId);
+            require(delta && !delta->mGrounded, "Water entry incorrectly grounded the player");
+            feet.mY += static_cast<float>(delta->mY);
+            feet.mZ += static_cast<float>(delta->mZ);
+            inertia = delta->mInertia;
+        };
+        step({ .mForward = 1, .mPitch = -1.5f });
+        require(feet.mZ == -75 && inertia.mZ < 0, "Unsupported partial immersion allowed swimming");
+        for (int i = 0; i < 45; ++i)
+            step({});
+        require(feet.mZ < -119.7f && feet.mZ > -127 && inertia.mZ == 0, "Water entry failed to arrest the fall");
+        const float surface = feet.mZ;
+        for (int i = 0; i < 10; ++i)
+            step({ .mForward = 1, .mPitch = 1.5f });
+        require(feet.mZ < surface - 10, "Submerged actor could not dive");
+        for (int i = 0; i < 40; ++i)
+            step({ .mForward = 1, .mPitch = -1.5f });
+        require(feet.mZ < -119.7f && feet.mZ > -122 && inertia.mZ == 0, "Swam above the rendered waterline");
+    }
+
     void verifyInputBuffer(const LuaV2::MovementService& rules)
     {
         Prediction prediction(999, { -200, 32, 33 });
@@ -703,6 +809,7 @@ namespace
             box(2, { 0, 0, 76 }, { 64, 64, 4 }) };
         content->mWaterLevel = 40.f;
         content->mActorShapes[12] = { .mRadius = 8, .mHeight = 32 };
+        content->mActorShapes[16] = content->mActorShapes[12];
         auto& inventory = content->mInventory;
         inventory.mRecords["record:guard"] = { .mKind = Kind::NPC, .mRecord = "record:guard" };
         inventory.mRecords["record:animal"] = { .mKind = Kind::Creature, .mRecord = "record:animal" };
@@ -717,6 +824,7 @@ namespace
         place(10, "record:guard", { 0, 0, 155 });
         place(11, "record:animal", { 220, 0, 125 });
         place(12, "record:animal", { 275, 0, 12 });
+        place(16, "record:animal", { 275, 65, 10 });
         place(13, "record:animal", { 330, 0, 125 }).mAttributes["Flying"] = true;
         place(14, "record:guard", { -200, 0, 125 }).mAttributes["Disabled"] = true;
         place(15, "record:guard", { 600, 0, 100 });
@@ -745,7 +853,9 @@ namespace
             "Initial placement missed the raised deck");
         require(graph.find("11")->mState.mGrounded && std::abs(graph.find("11")->mState.mPosition.mZ - 1) < 0.1f,
             "Creature was still falling in the first snapshot");
-        require(graph.find("12")->mState.mPosition.mZ == 12 && graph.find("12")->mState.mBounds.mHeight == 32
+        // The water is 28 units deep at 12, just short of 90% of 32. Actor 16 is swimming.
+        require(std::abs(graph.find("12")->mState.mPosition.mZ - 1) < 0.1f
+                && graph.find("12")->mState.mBounds.mHeight == 32 && graph.find("16")->mState.mPosition.mZ == 10
                 && graph.find("13")->mState.mPosition.mZ == 125 && graph.find("15")->mState.mPosition.mZ == 100,
             "Placement moved a swimming, flying or unsupported actor");
         const auto falling = std::get<std::string>(graph.find("cell:Deck")->mState.mAttributes.at("Falling"));
@@ -1277,6 +1387,9 @@ void verifyPhysics()
     SessionScripts server(world);
     world.prepareSpawn(server.movement());
 
+    verifyRecovery(server.movement());
+    verifySwimLevel();
+    verifyWaterEntry();
     verifyInputBuffer(server.movement());
     verifyStepSettings(world.graph()->mCast);
 
@@ -1399,7 +1512,11 @@ void verifyPhysics()
     {
         WorldStore restored(save, other);
         other.startObjects();
+        const auto restoredCell = other.graph()->find("cell:Physics");
+        restoredCell->mState.mAttributes["HumanoidHeight"] = 133.0;
         restoreInventories(restored.data(), other);
+        require(restoredCell->mState.mAttributes.at("HumanoidHeight") == LuaV2::Value(133.0),
+            "A legacy cell snapshot replaced the loaded skeleton height");
         require(other.graph()->find("9")->mState.mOpen && other.graph()->find("9")->mState.mRevision == 1
                 && other.graph()->mOutgoingActivations.empty(),
             "Reloading a second door lost its state or replayed its sound");
@@ -1592,7 +1709,11 @@ void verifyInterior(const Network::Content::Config& config)
     const auto flying = move();
     require(flying && flying->mZ > 0, "Levitation ignored pitch");
     world.graph()->setAttribute(node, "Levitate", 0.0, false);
-    world.graph()->setAttribute(world.graph()->find(node->mState.mParent), "WaterLevel", feet.mZ + 100.0, true);
+    world.graph()->setAttribute(cell, "WaterLevel", feet.mZ + 100.0, true);
+    const auto partial = move();
+    const auto level = LuaV2::swimLevel(*world.graph(), node->mState, 120);
+    require(partial && level && (partial->mZ > 0) == (feet.mZ < *level), "Incorrect partial immersion");
+    world.graph()->setAttribute(cell, "WaterLevel", feet.mZ + 200.0, true);
     const auto swimming = move();
     require(swimming && swimming->mZ > 0, "Swimming ignored pitch");
     std::cout << "Jump and landing against NIF geometry passed." << std::endl;

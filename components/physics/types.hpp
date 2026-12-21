@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_PHYSICS_TYPES_HPP
 
 #include <cstdint>
+#include <functional>
 
 namespace Physics
 {
@@ -11,6 +12,17 @@ namespace Physics
         float mX = 0, mY = 0, mZ = 0;
         bool operator==(const Point&) const = default;
     };
+
+    // Transient movement history, restored at the acknowledged prediction tick.
+    struct RecoveryState
+    {
+        static constexpr unsigned int maxAttempts = 10;
+        unsigned int mAttempts = 0;
+        Point mLastPosition;
+        bool operator==(const RecoveryState&) const = default;
+    };
+
+    using PenetrationSink = std::function<void(Point normal, float depth)>;
 
     struct ActorBounds
     {

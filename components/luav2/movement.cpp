@@ -3,6 +3,7 @@
 #include "call.hpp"
 #include "datatypes/math.hpp"
 #include "runtime.hpp"
+#include "recordcatalog.hpp"
 #include "world.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -190,6 +191,51 @@ namespace LuaV2
         }
     }
 
+    std::optional<float> swimLevel(const World& world, const ObjectState& actor, float height)
+    {
+        const auto cell = world.find(actor.mParent);
+        if (!cell)
+            return {};
+        const auto& environment = cell->mState.mAttributes;
+        const auto water = environment.find("WaterLevel");
+        if (water == environment.end() || !std::holds_alternative<double>(water->second))
+            return {};
+
+        const auto field = []<class T>(const auto& values, std::string_view key, T fallback) {
+            const auto it = values.find(key);
+            if (it != values.end())
+                if (const auto* value = std::get_if<T>(&it->second))
+                    return *value;
+            return fallback;
+        };
+        const float scale = static_cast<float>(field(actor.mAttributes, "Scale", 1.0));
+        std::string_view id = actor.mRecord;
+        if (id.starts_with("record:"))
+            id.remove_prefix(7);
+        if (actor.mKind == Kind::Creature)
+        {
+            // Navigation bounds already include the placed reference scale.
+            if (const auto* creature = world.mRecords ? world.mRecords->find(id, "Creatures") : nullptr)
+                height *= static_cast<float>(field(creature->mFields, "Scale", 1.0));
+        }
+        else
+        {
+            const auto* npc = world.mRecords ? world.mRecords->find(id, "NPCs") : nullptr;
+            const auto race = field(actor.mAttributes, "Race",
+                npc ? field(npc->mFields, "RaceId", std::string{}) : actor.mMorrowind ? actor.mMorrowind->mRace : std::string{});
+            const bool female = field(actor.mAttributes, "Female", npc && field(npc->mFields, "IsFemale", false));
+            const auto* record = world.mRecords ? world.mRecords->find(race, "Races") : nullptr;
+            const bool beast = record && field(record->mFields, "IsBeast", false);
+            const double model = field(environment, beast ? "BeastHeight" : "HumanoidHeight", 0.0);
+            if (model > 0)
+                height = static_cast<float>(model) * scale;
+            if (record)
+                height *= static_cast<float>(field(record->mFields, female ? "FemaleHeight" : "MaleHeight", 1.0));
+        }
+        const float ratio = static_cast<float>(field(world.mGameSettings, "fswimheightscale", 0.9));
+        return static_cast<float>(std::get<double>(water->second)) - height * ratio;
+    }
+
     Point MovementService::spawn(Point anchor, std::string_view cell, bool tryAnchor, std::string_view actorId) const
     {
         const auto actor = mWorld->find(actorId);
@@ -199,7 +245,8 @@ namespace LuaV2
     }
 
     std::optional<MovementDelta> MovementService::simulate(
-        const Movement& movement, double seconds, Point position, Point inertia, std::string_view actorId) const
+        const Movement& movement, double seconds, Point position, Point inertia, std::string_view actorId,
+        Physics::RecoveryState recovery) const
     {
         if (!(seconds > 0 && seconds <= 1) || !movement.valid())
             return {};
@@ -228,6 +275,11 @@ namespace LuaV2
                     pushAttributes(lua, actor->mPrivate);
                     if (const auto cell = mWorld->find(actor->mState.mParent))
                         pushAttributes(lua, cell->mState.mAttributes);
+                    if (const auto level = swimLevel(*mWorld, actor->mState, mSettings.mHeight))
+                    {
+                        lua_pushnumber(lua, *level);
+                        lua_setfield(lua, -2, "SwimLevel");
+                    }
                 }
                 lua_pushboolean(lua, motion.mIsOnGround);
                 call(lua, 5, 6);
@@ -242,18 +294,20 @@ namespace LuaV2
             if (!(local.length2() <= 4096.f * 4096.f) || !std::isfinite(fatigue))
                 return {};
 
+            const auto start = motion.mPosition;
+            if (cast)
+                Physics::recoverCharacter(scene, mSettings, motion, recovery, local, movement.mYaw, movement.mPitch);
             const auto velocity = Physics::characterVelocity(motion, local, movement.mYaw, movement.mPitch);
             if (!cast)
                 return MovementDelta{ velocity.x() * seconds, velocity.y() * seconds, 0, {}, true, fatigue };
 
-            const auto start = motion.mPosition;
             Physics::moveCharacter(scene, mSettings, motion, velocity, static_cast<float>(seconds));
             const auto displacement = motion.mPosition - start;
             if (!std::isfinite(displacement.length2()) || !(motion.mInertia.length2() <= 4096.f * 4096.f))
                 return {};
             return MovementDelta{ displacement.x(), displacement.y(), displacement.z(),
                 { motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() },
-                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying };
+                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying, recovery };
         }
         catch (const std::exception& error)
         {

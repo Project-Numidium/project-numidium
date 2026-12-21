@@ -50,6 +50,13 @@ namespace MWPhysics
                 return traceActor(*mActor.mStep, *mActor.mOwner, from, to, shortTrace);
             }
 
+            void penetrations(const osg::Vec3f& center, const Physics::PenetrationSink& emit) const override
+            {
+                mActor.mStep->penetration(*mActor.mOwner, center, [&](const osg::Vec3f& n, float depth) {
+                    emit({ n.x(), n.y(), n.z() }, depth);
+                });
+            }
+
             void contact(const Physics::CharacterHit& hit) const override
             {
                 auto* holder = const_cast<PtrHolder*>(mActor.mStep->owner(hit.mObject));
@@ -61,49 +68,6 @@ namespace MWPhysics
             const ActorFrameData& mActor;
         };
 
-        class ContactCollectionCallback
-        {
-        public:
-            explicit ContactCollectionCallback(const osg::Vec3f& velocity)
-                : mVelocity(velocity)
-            {
-            }
-
-            double accumulate(const osg::Vec3d& normal, double distance)
-            {
-                // ignore overlap if we're moving in the same direction as it would push us out (don't change this to
-                // >=, that would break detection when not moving)
-                if (normal * mVelocity > 0.0)
-                    return 0.0;
-                auto delta = normal * -distance;
-                mContactSum += delta;
-                mMaxX = std::max(std::abs(delta.x()), mMaxX);
-                mMaxY = std::max(std::abs(delta.y()), mMaxY);
-                mMaxZ = std::max(std::abs(delta.z()), mMaxZ);
-                if (distance < mDistance)
-                {
-                    mDistance = distance;
-                    mNormal = normal;
-                    mDelta = delta;
-                    return mDistance;
-                }
-                else
-                {
-                    return 0.0;
-                }
-            }
-
-            double mMaxX = 0.0;
-            double mMaxY = 0.0;
-            double mMaxZ = 0.0;
-            osg::Vec3d mContactSum{ 0.0, 0.0, 0.0 };
-            osg::Vec3d mNormal{ 0.0, 0.0, 0.0 }; // points towards "me"
-            osg::Vec3d mDelta{ 0.0, 0.0, 0.0 }; // points towards "me"
-            double mDistance = 0.0; // negative or zero
-
-        protected:
-            osg::Vec3d mVelocity;
-        };
     }
 
     bool MovementSolver::canReachWater(const Actor& actor, float level, const WorkerQueries<PtrHolder>& step)
@@ -240,108 +204,22 @@ namespace MWPhysics
 
     }
 
-    osg::Vec3d addMarginToDelta(osg::Vec3d delta)
-    {
-        if (delta.length2() == 0.0)
-            return delta;
-        return delta + delta * (sCollisionMargin / delta.length());
-    }
-
     void MovementSolver::unstuck(ActorFrameData& actor)
     {
-        if (actor.mSkipCollisionDetection) // noclipping/tcl
+        if (actor.mSkipCollisionDetection)
             return;
-
-        if (actor.mMovement.length2() == 0) // no AI nor player attempted to move, current position is assumed correct
-            return;
-
-        auto tempPosition = actor.mPosition;
-
-        if (actor.mStuckFrames >= 10)
-        {
-            if ((actor.mLastStuckPosition - actor.mPosition).length2() < 100)
-                return;
-            else
-            {
-                actor.mStuckFrames = 0;
-                actor.mLastStuckPosition = { 0, 0, 0 };
-            }
-        }
-
-        // use vanilla-accurate collision hull position hack (do same hitbox offset hack as movement solver)
-        // if vanilla compatibility didn't matter, the "correct" collision hull position would be
-        // physicActor->getScaledMeshTranslation()
-        const auto verticalHalfExtent = osg::Vec3f(0.0, 0.0, actor.mHalfExtentsZ);
-
-        // use a 3d approximation of the movement vector to better judge player intent
-        auto velocity = (osg::Quat(actor.mRotation.x(), osg::Vec3f(-1, 0, 0))
-                            * osg::Quat(actor.mRotation.y(), osg::Vec3f(0, 0, -1)))
-            * actor.mMovement;
-        // try to pop outside of the world before doing anything else if we're inside of it
-        if (!actor.mIsOnGround || actor.mIsOnSlope)
-            velocity += actor.mInertia;
-
-        // because of the internal collision box offset hack, and the fact that we're moving the collision box manually,
-        // we need to replicate part of the collision box's transform process from scratch
-        osg::Vec3f refPosition = tempPosition + verticalHalfExtent;
-        osg::Vec3f goodPosition = refPosition;
-
-        auto gatherContacts = [&](osg::Vec3d newOffset) -> ContactCollectionCallback {
-            goodPosition = refPosition + addMarginToDelta(newOffset);
-            {
-                ContactCollectionCallback callback(velocity);
-                actor.mStep->penetration(*actor.mOwner, goodPosition, [&](const osg::Vec3f& normal, float depth) {
-                    callback.accumulate(normal, -depth);
-                });
-                return callback;
-            }
-        };
-
-        // check whether we're inside the world with our collision box with manually-derived offset
-        auto contactCallback = gatherContacts({ 0.0, 0.0, 0.0 });
-        if (contactCallback.mDistance < -sAllowedPenetration)
-        {
-            ++actor.mStuckFrames;
-            actor.mLastStuckPosition = actor.mPosition;
-            // we are; try moving it out of the world
-            auto positionDelta = contactCallback.mContactSum;
-            // limit rejection delta to the largest known individual rejections
-            if (std::abs(positionDelta.x()) > contactCallback.mMaxX)
-                positionDelta *= contactCallback.mMaxX / std::abs(positionDelta.x());
-            if (std::abs(positionDelta.y()) > contactCallback.mMaxY)
-                positionDelta *= contactCallback.mMaxY / std::abs(positionDelta.y());
-            if (std::abs(positionDelta.z()) > contactCallback.mMaxZ)
-                positionDelta *= contactCallback.mMaxZ / std::abs(positionDelta.z());
-
-            auto contactCallback2 = gatherContacts(positionDelta);
-            // successfully moved further out from contact (does not have to be in open space, just less inside of
-            // things)
-            if (contactCallback2.mDistance > contactCallback.mDistance)
-                tempPosition = goodPosition - verticalHalfExtent;
-            // try again but only upwards (fixes some bad coc floors)
-            else
-            {
-                // upwards-only offset
-                auto contactCallback3 = gatherContacts({ 0.0, 0.0, std::abs(positionDelta.z()) });
-                // success
-                if (contactCallback3.mDistance > contactCallback.mDistance)
-                    tempPosition = goodPosition - verticalHalfExtent;
-                else
-                // try again but fixed distance up
-                {
-                    auto contactCallback4 = gatherContacts({ 0.0, 0.0, 10.0 });
-                    // success
-                    if (contactCallback4.mDistance > contactCallback.mDistance)
-                        tempPosition = goodPosition - verticalHalfExtent;
-                }
-            }
-        }
-        else
-        {
-            actor.mStuckFrames = 0;
-            actor.mLastStuckPosition = { 0, 0, 0 };
-        }
-
-        actor.mPosition = tempPosition;
+        Physics::CharacterSettings settings;
+        settings.mHeight = 2 * actor.mHalfExtentsZ;
+        settings.mCollisionMargin = sCollisionMargin;
+        Physics::CharacterMotion motion{ .mPosition = actor.mPosition, .mInertia = actor.mInertia,
+            .mIsOnGround = actor.mIsOnGround, .mIsOnSlope = actor.mIsOnSlope };
+        const auto& p = actor.mLastStuckPosition;
+        Physics::RecoveryState state{ actor.mStuckFrames, { p.x(), p.y(), p.z() } };
+        Physics::recoverCharacter(ActorWorld(actor), settings, motion, state, actor.mMovement,
+            actor.mRotation.y(), actor.mRotation.x());
+        actor.mPosition = motion.mPosition;
+        actor.mStuckFrames = state.mAttempts;
+        const auto& last = state.mLastPosition;
+        actor.mLastStuckPosition.set(last.mX, last.mY, last.mZ);
     }
 }

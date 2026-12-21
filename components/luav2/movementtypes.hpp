@@ -14,6 +14,7 @@ namespace LuaV2
         bool mGrounded = false;
         float mFatigue = -1;
         bool mFlying = false;
+        Physics::RecoveryState mRecovery;
     };
 
     enum class Stance : unsigned char

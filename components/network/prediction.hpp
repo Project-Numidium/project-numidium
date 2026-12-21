@@ -16,7 +16,8 @@ namespace Network
     class Prediction
     {
     public:
-        Prediction(ActorId id, Physics::Point feet, Physics::Point inertia = {});
+        Prediction(ActorId id, Physics::Point feet, Physics::Point inertia = {},
+            Physics::RecoveryState recovery = {});
         using Submit = std::function<std::uint32_t(const LuaV2::Movement&)>;
         void advance(const LuaV2::MovementService& rules, double elapsed, LuaV2::Movement input, const Submit& submit);
         std::optional<LuaV2::Movement> reconcile(
@@ -36,6 +37,7 @@ namespace Network
         osg::Vec3f mLastStep;
         osg::Vec3f mCorrection;
         Physics::Point mInertia;
+        Physics::RecoveryState mRecovery;
         bool mGrounded = false;
         double mRemaining = 0;
         bool mJump = false;

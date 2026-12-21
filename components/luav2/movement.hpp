@@ -15,6 +15,10 @@ namespace LuaV2
 {
     class Runtime;
     class World;
+    struct ObjectState;
+
+    // Feet Z below which a Morrowind actor swims. Uses the rendered height, never the camera.
+    std::optional<float> swimLevel(const World& world, const ObjectState& actor, float height);
 
     Movement readMovementRequest(lua_State* lua);
 
@@ -29,7 +33,7 @@ namespace LuaV2
         Physics::Point spawn(Physics::Point anchor, std::string_view cell = {}, bool tryAnchor = false,
             std::string_view actorId = {}) const;
         std::optional<MovementDelta> simulate(const Movement& movement, double seconds, Physics::Point position,
-            Physics::Point inertia, std::string_view actorId = {}) const;
+            Physics::Point inertia, std::string_view actorId = {}, Physics::RecoveryState recovery = {}) const;
         bool allows(std::string_view character, const Movement& movement) const;
 
     private:

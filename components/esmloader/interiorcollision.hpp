@@ -16,6 +16,7 @@ namespace EsmLoader
     Physics::InteractionMeshLoader cacheInteractionMeshes(Physics::InteractionMeshLoader load);
     std::shared_ptr<const Resource::CollisionShape> loadInteractionMesh(
         const Resource::CollisionShape& body, const VFS::Manager& vfs);
+    void loadActorHeights(InteriorCell& interior, const VFS::Manager& vfs);
     void loadCollision(InteriorCell& interior, const VFS::Manager& vfs);
     Physics::Point itemBase(std::string_view model, const VFS::Manager& vfs);
 }

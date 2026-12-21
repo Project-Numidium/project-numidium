@@ -43,6 +43,8 @@ namespace Physics
     public:
         virtual ~CharacterWorld() = default;
         virtual CharacterHit sweep(const osg::Vec3f& from, const osg::Vec3f& to, bool shortTrace = false) const = 0;
+        // Solid environment only, excluding other actors and projectiles.
+        virtual void penetrations(const osg::Vec3f&, const PenetrationSink&) const {}
         virtual void contact(const CharacterHit&) const {}
     };
 
@@ -61,6 +63,9 @@ namespace Physics
         bool mWalkingOnWater = false;
         BodyHandle mStandingOn{};
     };
+
+    void recoverCharacter(const CharacterWorld& world, const CharacterSettings& settings, CharacterMotion& actor,
+        RecoveryState& state, const osg::Vec3f& movement, float yaw, float pitch);
 
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch);
 

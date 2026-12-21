@@ -607,6 +607,17 @@ namespace Physics::Jolt
         const auto scale = JPH::Vec3::sReplicate(1);
         if (query.mOverlap)
         {
+            if (query.mPenetrations)
+            {
+                JPH::CollideShapeSettings overlap;
+                overlap.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+                JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> contacts;
+                world.CollideShape(shape, scale, transform, overlap, start, contacts, {}, {}, accept);
+                for (const auto& contact : contacts.mHits)
+                    if (contact.mPenetrationDepth > 0 && !contact.mPenetrationAxis.IsNearZero())
+                        (*query.mPenetrations)(point(-contact.mPenetrationAxis.Normalized()), contact.mPenetrationDepth);
+                return contacts.HadHit() ? std::optional<Hit>(Hit{}) : std::nullopt;
+            }
             JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> collector;
             world.CollideShape(shape, scale, transform, {}, start, collector, {}, {}, accept);
             if (collector.HadHit())
@@ -616,7 +627,9 @@ namespace Physics::Jolt
         JPH::ShapeCastSettings settings;
         settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
         settings.mUseShrunkenShapeAndConvexRadius = true;
-        settings.mReturnDeepestPoint = !query.mCylinder;
+        // For a horizontal sweep starting inside a wall Jolt otherwise reports
+        // the sweep direction as the penetration axis, even on departure.
+        settings.mReturnDeepestPoint = !query.mCylinder || delta.GetZ() == 0;
         const auto sweep = JPH::RShapeCast::sFromWorldTransform(shape, scale, transform, delta);
         struct Collector final : JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector>
         {
@@ -637,6 +650,11 @@ namespace Physics::Jolt
                     const auto& axis = result.mPenetrationAxis;
                     const auto up = axis.GetZ() < 0 ? -axis : axis;
                     const auto normal = up.NormalizedOr(JPH::Vec3::sZero());
+                    // Recovery ignores walls we are already leaving. A horizontal sweep
+                    // must also be free to separate, while still collecting the opposite wall.
+                    if (mMotion.GetZ() == 0 && normal.GetZ() <= mWalkable && result.mPenetrationDepth > 0
+                        && axis.Dot(mMotion) < 0 && result.mContactPointOn2.Dot(mMotion) < 0)
+                        return;
                     const float rimRise = mConvexRadius * (1 - normal.GetZ());
                     // At triangle edges the two reported points can be displaced
                     // from one another even along the contact normal. Compare the

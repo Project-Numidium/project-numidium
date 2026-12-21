@@ -283,7 +283,7 @@ namespace Network
                 mActors[state.mNetworkId] = { state.mNetworkId, static_cast<std::int32_t>(state.mPosition.mX),
                     static_cast<std::int32_t>(state.mPosition.mY), state.mRevision,
                     static_cast<std::int32_t>(state.mPosition.mZ), state.mRotation.mZ, state.mRotation.mX, state.mInertia,
-                    state.mGrounded, state.mTravelSequence };
+                    state.mGrounded, state.mTravelSequence, state.mRecovery };
             }
         }
 

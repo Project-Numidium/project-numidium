@@ -41,6 +41,14 @@ namespace LuaV2
 {
     namespace
     {
+        // Use the same simulation pose as movement. The displayed model can still be
+        // interpolating through the waterline after a correction or a cell transition.
+        bool swimming(const World& world, const ObjectState& actor, float feetZ)
+        {
+            const auto level = swimLevel(world, actor, actor.mBounds.mHeight);
+            return level && feetZ < *level;
+        }
+
         Point position(const World& world, Network::ActorId id)
         {
             const auto actor = world.find("actor:" + std::to_string(id));
@@ -164,7 +172,7 @@ namespace LuaV2
             addGameSetting(*mWorld, setting);
         if (!session.isSinglePlayer())
         {
-            mPrediction.emplace(mLocal, position(*mWorld, mLocal), mAccepted.mInertia);
+            mPrediction.emplace(mLocal, position(*mWorld, mLocal), mAccepted.mInertia, mAccepted.mRecovery);
             client.runtime().withState([&](lua_State* lua) { mRules.loadRules(lua, *mWorld); });
         }
         updateMenuAccess(actor->mState.mAttributes);
@@ -186,7 +194,7 @@ namespace LuaV2
 
         beginSceneFrame(0);
         const Movement initial;
-        mPresentation->observe(actor, player, &initial, accepted.mGrounded);
+        mPresentation->observe(actor, player, swimming(*mWorld, actor->mState, feet.mZ), &initial, accepted.mGrounded);
         mPresentation->finishFrame();
     }
 
@@ -319,7 +327,7 @@ namespace LuaV2
             world.changeToCell(ESM::RefId::deserializeText(node->mState.mName), transform(accepted), false);
             mAccepted = accepted;
             if (mPrediction)
-                mPrediction.emplace(mLocal, position(*mWorld, mLocal), accepted.mInertia);
+                mPrediction.emplace(mLocal, position(*mWorld, mLocal), accepted.mInertia, accepted.mRecovery);
             mLocalSpeed = 0;
             mLocalGrounded = accepted.mGrounded;
         }
@@ -743,7 +751,7 @@ namespace LuaV2
                 applyEquipment(ptr, gear->mState, true);
                 resident.mGearRevision = gear->mState.mRevision;
             }
-            mPresentation->observe(node, ptr);
+            mPresentation->observe(node, ptr, swimming(*mWorld, node->mState, node->mState.mPosition.mZ));
         }
     }
 
@@ -801,7 +809,8 @@ namespace LuaV2
             remote.mRotation.z() += wrap(actor.mYaw - remote.mRotation.z()) * blend;
             remote.mPtr = world.moveObject(remote.mPtr, remote.mPosition);
             world.rotateObject(remote.mPtr, remote.mRotation);
-            mPresentation->observe(node, remote.mPtr);
+            mPresentation->observe(node, remote.mPtr,
+                swimming(*mWorld, node->mState, node->mState.mPosition.mZ));
         }
     }
 
@@ -1017,6 +1026,11 @@ namespace LuaV2
                 state.mPitch = accepted.mPitch;
             }
         }
+        const auto swimmingNow = [&] {
+            return swimming(*mWorld, actor->mState,
+                mPrediction ? mPrediction->position().z() : actor->mState.mPosition.mZ);
+        };
+        state.mSwimming = swimmingNow();
         state.mGrounded = mPrediction ? mPrediction->grounded() : mLocalGrounded;
         state.mCurrentSpeed = mPrediction ? mPrediction->speed() : mLocalSpeed;
 
@@ -1079,7 +1093,7 @@ namespace LuaV2
             world.moveObject(player, { feet.mX, feet.mY, feet.mZ });
             world.rotateObject(player, { pose.mActor.mPitch, 0, pose.mActor.mYaw });
         }
-        mPresentation->observe(mWorld->find("actor:" + std::to_string(mLocal)), player, &input,
+        mPresentation->observe(actor, player, swimmingNow(), &input,
             mPrediction ? mPrediction->grounded() : mLocalGrounded, mPrediction ? mPrediction->speed() : mLocalSpeed);
         mPresentation->finishFrame();
     }

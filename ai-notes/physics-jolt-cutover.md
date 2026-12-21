@@ -94,6 +94,18 @@ With native precision, all eight compass directions and jumping produced zero di
 
 On the rebuilt Windows client a replay of the downhill and uphill inputs reached Y -70104 before the jump. Z rose from 222 to over 273, returned to 222 and the actor could move both ways again. The source snapshot was unchanged. No save is required for either permanent slope test. The Windows build and 20 CTests passed. The unchanged strict checks still report the stair and seam cases, three radius-8 target differences, standing identity, exterior spawn and headwind issues.
 
+### Swimming and shared penetration recovery
+
+OpenMW `1643e55d60` sets the feet threshold to the cell water level minus the actor's rendered height times `fSwimHeightScale`. Above it an unsupported actor falls and cannot gain altitude by looking up. Below it pitch steers swimming, gravity stops accumulating, and an upward step that would leave the water loses its vertical component. The same boundary drives movement and the displayed swimming state. The shared solver needs the level even on an entry tick that starts above the water.
+
+Read the humanoid and beast skeleton bounds once during content loading. Streamed cells can be registered before their collision scenes exist. Preserve the loaded heights when restoring old snapshots and leave the two derived fields out of the SQLite simulation data. Apply race, sex and reference scaling independently of the collision hull. If a model height is unavailable, use the existing movement bounds. Controls and animation use simulated feet, including the predicted position in multiplayer.
+
+The observed Morrowind player model height was 133 and the installed scale was 0.9. From feet Z -75 in water at zero, the third-person replay entered `idleswim` at -123.22, dove with `swimwalkforward`, and stayed in `idleswim` at -119.77 after rising. The old half-height rule stopped the ascent near -60 with an airborne pose. The uphill turn, jump and landing also passed on the archived slope snapshot. The source snapshots were unchanged.
+
+`Physics::recoverCharacter` now owns the pre-step for graphical workers, NPCs and shared player simulation. Each adapter supplies solid contacts. Ignore separating contacts, bound the summed push by the largest individual axis displacements, then try vertical corrections if needed. Accept only a reduction in maximum penetration. Stop after ten attempts until the actor moves ten units. Keep the existing straight-up clearance rule separate. Horizontal Jolt sweeps need the actual penetration axis to distinguish a wall being left from a second wall ahead.
+
+Network protocol 41 carries player recovery attempts and the last blocked position in full snapshots and corrections. Prediction restores them before replay. Upgrade client and server together. No save conversion is needed. `apps/numidium_server/testphysics.cpp` covers the rendered waterline, partial immersion, swimming at the surface, restored cells, NPC placement, separating and opposing walls, retry limits and replay. Run the Windows preset and strict comparisons above. The old stair, seam, radius-8, spawn, standing identity and headwind comparison failures remain visible.
+
 ## Strict results to retain
 
 The frozen OpenMW `1643e55d60` and Numidium controls in `apps/numidium_server/physicsparity/references` replace the need to build a second backend. The historical replay and external OpenMW patch can be recovered at `a1defa440f`. The local source captures include `ai-tests/physics-baseline-xs1xbt7t` and `ai-tests/standing-ot_ay_57`. Motion hashes exclude timing. The comparison scripts independently verify current Jolt repeatability.

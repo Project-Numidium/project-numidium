@@ -150,8 +150,7 @@ function Attacks:ChooseAnimation(attack, direction)
     local path = Attacks.GetPath(attack.Actor, stats)
 
     if attack.Actor:IsA('Creature') and not attack.Weapon then
-        local water = attack.Actor.Parent:GetAttribute('WaterLevel')
-        local swimming = water and attack.Actor.Position.Z + 60 < water
+        local swimming = attack.Actor.IsSwimming
         local options = self:CreatureClips(path, if swimming then 'swimattack' else 'attack')
 
         if swimming and #options == 0 then

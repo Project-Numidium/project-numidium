@@ -262,6 +262,7 @@ namespace EsmLoader
             {
                 const auto& data = record.mData;
                 fields["IsPlayable"] = bool(data.mFlags & T::Playable);
+                fields["IsBeast"] = bool(data.mFlags & T::Beast);
                 fields["MaleHeight"] = double(data.mMaleHeight);
                 fields["FemaleHeight"] = double(data.mFemaleHeight);
                 fields["MaleWeight"] = double(data.mMaleWeight);
