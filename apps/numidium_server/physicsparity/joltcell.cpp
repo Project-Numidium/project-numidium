@@ -10,6 +10,8 @@
 
 #include <cmath>
 #include <future>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -275,7 +277,6 @@ namespace
 void verifyJoltRuntime()
 {
     using namespace Physics;
-    Jolt::enableWorldQueries();
     verifyClientQueries();
     const Occupant actor{ { 20, 0, 0 }, { 4, 20 } };
     const Query rayToActor{ { 0, 0, 10 }, { 40, 0, 10 } };
@@ -412,8 +413,7 @@ void verifyJoltQueries()
     throw std::runtime_error("Accepted stale body handle");
 }
 
-// Compare the same installed, ESM-loaded shapes in two isolated query worlds.
-// Cast through the center of each reference bounding box, including occluders.
+// Replay the exact original installed cell casts, including occluders.
 int compareJoltCell(const char* config)
 {
     const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
@@ -422,7 +422,8 @@ int compareJoltCell(const char* config)
         throw std::invalid_argument("No collision geometry in requested cell");
 
     const auto& geometry = cell->mGeometry;
-    Physics::Scene original(geometry);
+    std::ifstream samples(std::filesystem::path(__FILE__).parent_path() / "references"
+        / (cell->mLand ? "seyda.txt" : "census.txt"));
     Physics::Jolt::Scene candidate;
     for (const auto& body : geometry)
     {
@@ -447,12 +448,17 @@ int compareJoltCell(const char* config)
         int hits = 0;
         for (const auto& body : geometry)
         {
-            const auto bounds = original.getBounds(original.handle(body.mId)).value();
-            const Physics::Point from{ (bounds.mMin.mX + bounds.mMax.mX) / 2,
-                (bounds.mMin.mY + bounds.mMax.mY) / 2, bounds.mMax.mZ + 128 };
-            const Physics::Point to{ from.mX, from.mY, bounds.mMin.mZ - 128 };
+            Physics::Point from;
+            float r, z, fraction;
+            unsigned id, targetId;
+            if (!(samples >> id >> r >> from.mX >> from.mY >> from.mZ >> z >> targetId >> fraction)
+                || r != radius || id != body.mId)
+                throw std::runtime_error("Missing or mismatched cell control");
+            const Physics::Point to{ from.mX, from.mY, z };
             const Physics::Query query{ from, to, radius };
-            const auto a = original.cast(query);
+            std::optional<Physics::Hit> a;
+            if (fraction < 1)
+                a = Physics::Hit{ {}, {}, fraction, targetId };
             const auto b = candidate.cast(query);
             hits += a.has_value();
             const bool mismatch = a.has_value() != b.has_value();
@@ -481,5 +487,8 @@ int compareJoltCell(const char* config)
         if (hits == 0)
             throw std::runtime_error("Empty reference probe set");
     }
+    std::string trailing;
+    if (samples >> trailing)
+        throw std::runtime_error("Incomplete cell replay");
     return failed ? 1 : 0;
 }

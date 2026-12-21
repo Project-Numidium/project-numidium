@@ -1,17 +1,9 @@
+#include "geometry.hpp"
 #include "operators.hpp"
-#include <components/physics/backend/bullet/navigation.hpp>
-#include <components/nifbullet/bulletnifloader.hpp>
 #include <memory>
 
 #include <components/detournavigator/recastmesh.hpp>
 #include <components/detournavigator/recastmeshbuilder.hpp>
-
-#include <BulletCollision/CollisionDispatch/btCollisionObject.h>
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
-#include <BulletCollision/CollisionShapes/btBvhTriangleMeshShape.h>
-#include <BulletCollision/CollisionShapes/btCompoundShape.h>
-#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
-#include <BulletCollision/CollisionShapes/btTriangleMesh.h>
 
 #include <DetourCommon.h>
 
@@ -50,6 +42,7 @@ namespace
 {
     using namespace testing;
     using namespace DetourNavigator;
+    using namespace DetourNavigator::Tests;
 
     struct DetourNavigatorRecastMeshBuilderTest : Test
     {
@@ -75,13 +68,34 @@ namespace
         source->mChildren.push_back({ mesh, osg::Matrixf::translate(1, 2, 3), { 2, 3, 1 }, 17 });
         source->mAnimatedShapes.emplace(17, 0);
         source->mAvoid.push_back({ mesh, osg::Matrixf::scale(-1, 1, 1), { 1, 2, 1 }, 18 });
-        const auto instance = Resource::makeInstance(NifBullet::buildShape(source));
-        instance->setLocalScaling({ 2, 2, 2 });
-        const auto shapes = Physics::Bullet::navigationInstance(instance);
+        const auto instance = std::make_shared<Resource::CollisionShapeInstance>(source);
+        instance->setScale(2);
+        const auto shapes = Resource::CollisionShapeInstance::navigation(instance);
         const auto transform = osg::Matrixd::rotate(0.7, osg::Vec3d(0, 0, 1)) * osg::Matrixd::translate(7, -3, 5);
         const auto compare = [&](const Physics::NavigationShape& view, AreaType area) {
             auto native = view;
             native.mSource.reset();
+            native.mTriangles = [&](const osg::Matrixd& pose, osg::Vec2f low, osg::Vec2f high,
+                                    const Physics::NavigationShape::Emit& emit) {
+                const auto& child = (view.mAvoid ? instance->mGeometry->mAvoid : instance->mGeometry->mChildren).at(0);
+                for (const auto& face : mesh->mTriangles)
+                {
+                    Physics::NavigationShape::Triangle triangle;
+                    osg::BoundingBoxd bounds;
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const auto v = mesh->mVertices[face[i]];
+                        const osg::Vec3d scaled(
+                            v.x() * child.mScale.x(), v.y() * child.mScale.y(), v.z() * child.mScale.z());
+                        const auto point = ((scaled * osg::Matrixd(child.mTransform)) * 2.) * pose;
+                        triangle[2 - i] = point;
+                        bounds.expandBy(point);
+                    }
+                    if (bounds.xMax() >= low.x() && bounds.yMax() >= low.y() && bounds.xMin() <= high.x()
+                        && bounds.yMin() <= high.y())
+                        emit(triangle);
+                }
+            };
             RecastMeshBuilder before(mBounds);
             RecastMeshBuilder after(mBounds);
             before.addObject(native, transform, area, mObjectTransform);
@@ -92,12 +106,12 @@ namespace
             EXPECT_EQ(expected->getMesh().getIndices(), actual->getMesh().getIndices());
             EXPECT_EQ(expected->getMesh().getAreaTypes(), actual->getMesh().getAreaTypes());
             ASSERT_EQ(actual->getMeshSources().size(), 1u);
-            EXPECT_EQ(actual->getMeshSources().front().mShape.get(), source.get());
+            EXPECT_EQ(actual->getMeshSources().front().mShape.get(), instance->mGeometry.get());
         };
         compare(shapes.mSolid, AreaType_ground);
         compare(shapes.mAvoid, AreaType_null);
-        auto& compound = static_cast<btCompoundShape&>(*instance->mCollisionShape);
-        compound.updateChildTransform(0, btTransform(btQuaternion({ 1, 0, 0 }, 0.5), { 5, 0, 7 }));
+        instance->animate(
+            0, osg::Matrixf::rotate(0.5f, osg::Vec3f(1, 0, 0)) * osg::Matrixf::translate(5, 0, 7), { 2, 3, 1 });
         compare(shapes.mSolid, AreaType_ground);
         mBounds = { { 1000, 1000 }, { 1010, 1010 } };
         compare(shapes.mSolid, AreaType_ground);
@@ -114,19 +128,24 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_bhv_triangle_mesh_shape)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture shape(mesh);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -1, -1, 0, // vertex 0
-                -1, 1, 0, // vertex 1
-                1, -1, 0, // vertex 2
+                -1,
+                -1,
+                0, // vertex 0
+                -1,
+                1,
+                0, // vertex 1
+                1,
+                -1,
+                0, // vertex 2
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0 }));
@@ -135,18 +154,24 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_bhv_triangle_mesh_shape)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                0, 0, 3, // vertex 0
-                0, 4, 3, // vertex 1
-                2, 0, 3, // vertex 2
+                0,
+                0,
+                3, // vertex 0
+                0,
+                4,
+                3, // vertex 1
+                2,
+                0,
+                3, // vertex 2
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0 }));
@@ -155,18 +180,25 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_heightfield_terrian_shape)
     {
-        const std::array<btScalar, 4> heightfieldData{ { 0, 0, 0, 0 } };
-        btHeightfieldTerrainShape shape(2, 2, heightfieldData.data(), 1, 0, 0, 2, PHY_FLOAT, false);
+        const std::array<double, 4> heightfieldData{ { 0, 0, 0, 0 } };
+        GeometryFixture shape(2, heightfieldData.data(), 0);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -0.5, -0.5, 0, // vertex 0
-                -0.5, 0.5, 0, // vertex 1
-                0.5, -0.5, 0, // vertex 2
-                0.5, 0.5, 0, // vertex 3
+                -0.5,
+                -0.5,
+                0, // vertex 0
+                -0.5,
+                0.5,
+                0, // vertex 1
+                0.5,
+                -0.5,
+                0, // vertex 2
+                0.5,
+                0.5,
+                0, // vertex 3
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 0, 1, 2, 2, 1, 3 }));
@@ -175,37 +207,76 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_box_shape_should_produce_12_triangles)
     {
-        btBoxShape shape(btVector3(1, 1, 2));
+        GeometryFixture shape(osg::Vec3f(1, 1, 2));
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -1, -1, -2, // vertex 0
-                -1, -1, 2, // vertex 1
-                -1, 1, -2, // vertex 2
-                -1, 1, 2, // vertex 3
-                1, -1, -2, // vertex 4
-                1, -1, 2, // vertex 5
-                1, 1, -2, // vertex 6
-                1, 1, 2, // vertex 7
+                -1,
+                -1,
+                -2, // vertex 0
+                -1,
+                -1,
+                2, // vertex 1
+                -1,
+                1,
+                -2, // vertex 2
+                -1,
+                1,
+                2, // vertex 3
+                1,
+                -1,
+                -2, // vertex 4
+                1,
+                -1,
+                2, // vertex 5
+                1,
+                1,
+                -2, // vertex 6
+                1,
+                1,
+                2, // vertex 7
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(),
             std::vector<int>({
-                0, 1, 5, // triangle 0
-                0, 2, 3, // triangle 1
-                0, 4, 6, // triangle 2
-                1, 3, 7, // triangle 3
-                2, 6, 7, // triangle 4
-                3, 1, 0, // triangle 5
-                4, 5, 7, // triangle 6
-                5, 4, 0, // triangle 7
-                6, 2, 0, // triangle 8
-                7, 3, 2, // triangle 9
-                7, 5, 1, // triangle 10
-                7, 6, 4, // triangle 11
+                0,
+                1,
+                5, // triangle 0
+                0,
+                2,
+                3, // triangle 1
+                0,
+                4,
+                6, // triangle 2
+                1,
+                3,
+                7, // triangle 3
+                2,
+                6,
+                7, // triangle 4
+                3,
+                1,
+                0, // triangle 5
+                4,
+                5,
+                7, // triangle 6
+                5,
+                4,
+                0, // triangle 7
+                6,
+                2,
+                0, // triangle 8
+                7,
+                3,
+                2, // triangle 9
+                7,
+                5,
+                1, // triangle 10
+                7,
+                6,
+                4, // triangle 11
             }))
             << recastMesh->getMesh().getIndices();
         EXPECT_EQ(recastMesh->getMesh().getAreaTypes(), std::vector<AreaType>(12, AreaType_ground));
@@ -213,53 +284,104 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_compound_shape)
     {
-        btTriangleMesh mesh1;
-        mesh1.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape triangle1(&mesh1, true);
-        btBoxShape box(btVector3(1, 1, 2));
-        btTriangleMesh mesh2;
-        mesh2.addTriangle(btVector3(1, 1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape triangle2(&mesh2, true);
-        btCompoundShape shape;
-        shape.addChildShape(btTransform::getIdentity(), &triangle1);
-        shape.addChildShape(btTransform::getIdentity(), &box);
-        shape.addChildShape(btTransform::getIdentity(), &triangle2);
+        TestMesh mesh1;
+        mesh1.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture triangle1(mesh1);
+        GeometryFixture box(osg::Vec3f(1, 1, 2));
+        TestMesh mesh2;
+        mesh2.addTriangle(osg::Vec3f(1, 1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture triangle2(mesh2);
+        GeometryFixture shape;
+        shape.add(osg::Matrixd::identity(), triangle1);
+        shape.add(osg::Matrixd::identity(), box);
+        shape.add(osg::Matrixd::identity(), triangle2);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -1, -1, -2, // vertex 0
-                -1, -1, 0, // vertex 1
-                -1, -1, 2, // vertex 2
-                -1, 1, -2, // vertex 3
-                -1, 1, 0, // vertex 4
-                -1, 1, 2, // vertex 5
-                1, -1, -2, // vertex 6
-                1, -1, 0, // vertex 7
-                1, -1, 2, // vertex 8
-                1, 1, -2, // vertex 9
-                1, 1, 0, // vertex 10
-                1, 1, 2, // vertex 11
+                -1,
+                -1,
+                -2, // vertex 0
+                -1,
+                -1,
+                0, // vertex 1
+                -1,
+                -1,
+                2, // vertex 2
+                -1,
+                1,
+                -2, // vertex 3
+                -1,
+                1,
+                0, // vertex 4
+                -1,
+                1,
+                2, // vertex 5
+                1,
+                -1,
+                -2, // vertex 6
+                1,
+                -1,
+                0, // vertex 7
+                1,
+                -1,
+                2, // vertex 8
+                1,
+                1,
+                -2, // vertex 9
+                1,
+                1,
+                0, // vertex 10
+                1,
+                1,
+                2, // vertex 11
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(),
             std::vector<int>({
-                0, 2, 8, // triangle 0
-                0, 3, 5, // triangle 1
-                0, 6, 9, // triangle 2
-                2, 5, 11, // triangle 3
-                3, 9, 11, // triangle 4
-                5, 2, 0, // triangle 5
-                6, 8, 11, // triangle 6
-                7, 4, 1, // triangle 7
-                7, 4, 10, // triangle 8
-                8, 6, 0, // triangle 9
-                9, 3, 0, // triangle 10
-                11, 5, 3, // triangle 11
-                11, 8, 2, // triangle 12
-                11, 9, 6, // triangle 13
+                0,
+                2,
+                8, // triangle 0
+                0,
+                3,
+                5, // triangle 1
+                0,
+                6,
+                9, // triangle 2
+                2,
+                5,
+                11, // triangle 3
+                3,
+                9,
+                11, // triangle 4
+                5,
+                2,
+                0, // triangle 5
+                6,
+                8,
+                11, // triangle 6
+                7,
+                4,
+                1, // triangle 7
+                7,
+                4,
+                10, // triangle 8
+                8,
+                6,
+                0, // triangle 9
+                9,
+                3,
+                0, // triangle 10
+                11,
+                5,
+                3, // triangle 11
+                11,
+                8,
+                2, // triangle 12
+                11,
+                9,
+                6, // triangle 13
             }))
             << recastMesh->getMesh().getIndices();
         EXPECT_EQ(recastMesh->getMesh().getAreaTypes(), std::vector<AreaType>(14, AreaType_ground));
@@ -267,20 +389,26 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_compound_shape)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape triangle(&mesh, true);
-        btCompoundShape shape;
-        shape.addChildShape(btTransform::getIdentity(), &triangle);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture triangle(mesh);
+        GeometryFixture shape;
+        shape.add(osg::Matrixd::identity(), triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                0, 0, 3, // vertex 0
-                0, 4, 3, // vertex 1
-                2, 0, 3, // vertex 2
+                0,
+                0,
+                3, // vertex 0
+                0,
+                4,
+                3, // vertex 1
+                2,
+                0,
+                3, // vertex 2
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0 }));
@@ -289,21 +417,26 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_transformed_compound_shape_with_transformed_bhv_triangle_shape)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape triangle(&mesh, true);
-        btCompoundShape shape;
-        shape.addChildShape(
-            btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3)), &triangle);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture triangle(mesh);
+        GeometryFixture shape;
+        shape.add(osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3), triangle);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity().scaled(btVector3(1, 2, 3)), btVector3(1, 2, 3))), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::scale(1, 2, 3) * osg::Matrixd::translate(1, 2, 3)),
+            AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                1, 2, 12, // vertex 0
-                1, 10, 12, // vertex 1
-                3, 2, 12, // vertex 2
+                1,
+                2,
+                12, // vertex 0
+                1,
+                10,
+                12, // vertex 1
+                3,
+                2,
+                12, // vertex 2
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0 }));
@@ -312,22 +445,33 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, without_bounds_add_bhv_triangle_shape_should_not_filter_by_bounds)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -3, -3, 0, // vertex 0
-                -3, -2, 0, // vertex 1
-                -2, -3, 0, // vertex 2
-                -1, -1, 0, // vertex 3
-                -1, 1, 0, // vertex 4
-                1, -1, 0, // vertex 5
+                -3,
+                -3,
+                0, // vertex 0
+                -3,
+                -2,
+                0, // vertex 1
+                -2,
+                -3,
+                0, // vertex 2
+                -1,
+                -1,
+                0, // vertex 3
+                -1,
+                1,
+                0, // vertex 4
+                1,
+                -1,
+                0, // vertex 5
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0, 5, 4, 3 }));
@@ -338,19 +482,24 @@ namespace
     {
         mBounds.mMin = osg::Vec2f(-3, -3);
         mBounds.mMax = osg::Vec2f(-2, -2);
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -3, -3, 0, // vertex 0
-                -3, -2, 0, // vertex 1
-                -2, -3, 0, // vertex 2
+                -3,
+                -3,
+                0, // vertex 0
+                -3,
+                -2,
+                0, // vertex 1
+                -2,
+                -3,
+                0, // vertex 2
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0 }));
@@ -362,20 +511,26 @@ namespace
     {
         mBounds.mMin = osg::Vec2f(-5, -5);
         mBounds.mMax = osg::Vec2f(5, -2);
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(0, -1, -1), btVector3(0, -1, -1), btVector3(0, 1, -1));
-        mesh.addTriangle(btVector3(0, -3, -3), btVector3(0, -3, -2), btVector3(0, -2, -3));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(0, -1, -1), osg::Vec3f(0, -1, -1), osg::Vec3f(0, 1, -1));
+        mesh.addTriangle(osg::Vec3f(0, -3, -3), osg::Vec3f(0, -3, -2), osg::Vec3f(0, -2, -3));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(1, 0, 0), static_cast<btScalar>(-osg::PI_4)))), AreaType_ground, mObjectTransform);
+        builder.addObject(
+            shape.view(), (osg::Matrixd::rotate(-osg::PI_4, osg::Vec3d(1, 0, 0))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
                 std::vector<float>({
-                    0, -4.24264049530029296875f, 4.44089209850062616169452667236328125e-16f, // vertex 0
-                    0, -3.535533905029296875f, -0.707106769084930419921875f, // vertex 1
-                    0, -3.535533905029296875f, 0.707106769084930419921875f, // vertex 2
+                    0,
+                    -4.24264049530029296875f,
+                    4.44089209850062616169452667236328125e-16f, // vertex 0
+                    0,
+                    -3.535533905029296875f,
+                    -0.707106769084930419921875f, // vertex 1
+                    0,
+                    -3.535533905029296875f,
+                    0.707106769084930419921875f, // vertex 2
                 })))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 1, 2, 0 }));
@@ -387,20 +542,26 @@ namespace
     {
         mBounds.mMin = osg::Vec2f(-5, -5);
         mBounds.mMax = osg::Vec2f(-3, 5);
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, 0, -1), btVector3(-1, 0, 1), btVector3(1, 0, -1));
-        mesh.addTriangle(btVector3(-3, 0, -3), btVector3(-3, 0, -2), btVector3(-2, 0, -3));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, 0, -1), osg::Vec3f(-1, 0, 1), osg::Vec3f(1, 0, -1));
+        mesh.addTriangle(osg::Vec3f(-3, 0, -3), osg::Vec3f(-3, 0, -2), osg::Vec3f(-2, 0, -3));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(0, 1, 0), static_cast<btScalar>(osg::PI_4)))), AreaType_ground, mObjectTransform);
+        builder.addObject(
+            shape.view(), (osg::Matrixd::rotate(osg::PI_4, osg::Vec3d(0, 1, 0))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
                 std::vector<float>({
-                    -4.24264049530029296875f, 0, 4.44089209850062616169452667236328125e-16f, // vertex 0
-                    -3.535533905029296875f, 0, -0.707106769084930419921875f, // vertex 1
-                    -3.535533905029296875f, 0, 0.707106769084930419921875f, // vertex 2
+                    -4.24264049530029296875f,
+                    0,
+                    4.44089209850062616169452667236328125e-16f, // vertex 0
+                    -3.535533905029296875f,
+                    0,
+                    -0.707106769084930419921875f, // vertex 1
+                    -3.535533905029296875f,
+                    0,
+                    0.707106769084930419921875f, // vertex 2
                 })))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 1, 2, 0 }));
@@ -412,20 +573,26 @@ namespace
     {
         mBounds.mMin = osg::Vec2f(-5, -5);
         mBounds.mMax = osg::Vec2f(-1, -1);
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        mesh.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        GeometryFixture shape(mesh);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform(btQuaternion(btVector3(0, 0, 1), static_cast<btScalar>(osg::PI_4)))), AreaType_ground, mObjectTransform);
+        builder.addObject(
+            shape.view(), (osg::Matrixd::rotate(osg::PI_4, osg::Vec3d(0, 0, 1))), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_THAT(recastMesh->getMesh().getVertices(),
             Pointwise(FloatNear(1e-5f),
                 std::vector<float>({
-                    -1.41421353816986083984375f, -1.1102230246251565404236316680908203125e-16f, 0, // vertex 0
-                    1.1102230246251565404236316680908203125e-16f, -1.41421353816986083984375f, 0, // vertex 1
-                    1.41421353816986083984375f, 1.1102230246251565404236316680908203125e-16f, 0, // vertex 2
+                    -1.41421353816986083984375f,
+                    -1.1102230246251565404236316680908203125e-16f,
+                    0, // vertex 0
+                    1.1102230246251565404236316680908203125e-16f,
+                    -1.41421353816986083984375f,
+                    0, // vertex 1
+                    1.41421353816986083984375f,
+                    1.1102230246251565404236316680908203125e-16f,
+                    0, // vertex 2
                 })))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 0, 1 }));
@@ -434,26 +601,36 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, flags_values_should_be_corresponding_to_added_objects)
     {
-        btTriangleMesh mesh1;
-        mesh1.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape shape1(&mesh1, true);
-        btTriangleMesh mesh2;
-        mesh2.addTriangle(btVector3(-3, -3, 0), btVector3(-3, -2, 0), btVector3(-2, -3, 0));
-        btBvhTriangleMeshShape shape2(&mesh2, true);
+        TestMesh mesh1;
+        mesh1.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture shape1(mesh1);
+        TestMesh mesh2;
+        mesh2.addTriangle(osg::Vec3f(-3, -3, 0), osg::Vec3f(-3, -2, 0), osg::Vec3f(-2, -3, 0));
+        GeometryFixture shape2(mesh2);
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape1),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape2),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_null, mObjectTransform);
+        builder.addObject(shape1.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape2.view(), (osg::Matrixd::identity()), AreaType_null, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -3, -3, 0, // vertex 0
-                -3, -2, 0, // vertex 1
-                -2, -3, 0, // vertex 2
-                -1, -1, 0, // vertex 3
-                -1, 1, 0, // vertex 4
-                1, -1, 0, // vertex 5
+                -3,
+                -3,
+                0, // vertex 0
+                -3,
+                -2,
+                0, // vertex 1
+                -2,
+                -3,
+                0, // vertex 2
+                -1,
+                -1,
+                0, // vertex 3
+                -1,
+                1,
+                0, // vertex 4
+                1,
+                -1,
+                0, // vertex 5
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0, 5, 4, 3 }));
@@ -471,21 +648,28 @@ namespace
 
     TEST_F(DetourNavigatorRecastMeshBuilderTest, add_bhv_triangle_mesh_shape_with_duplicated_vertices)
     {
-        btTriangleMesh mesh;
-        mesh.addTriangle(btVector3(-1, -1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        mesh.addTriangle(btVector3(1, 1, 0), btVector3(-1, 1, 0), btVector3(1, -1, 0));
-        btBvhTriangleMeshShape shape(&mesh, true);
+        TestMesh mesh;
+        mesh.addTriangle(osg::Vec3f(-1, -1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        mesh.addTriangle(osg::Vec3f(1, 1, 0), osg::Vec3f(-1, 1, 0), osg::Vec3f(1, -1, 0));
+        GeometryFixture shape(mesh);
 
         RecastMeshBuilder builder(mBounds);
-        builder.addObject(Physics::Bullet::navigationShape(nullptr, shape),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), AreaType_ground, mObjectTransform);
+        builder.addObject(shape.view(), (osg::Matrixd::identity()), AreaType_ground, mObjectTransform);
         const auto recastMesh = std::move(builder).create(mVersion);
         EXPECT_EQ(recastMesh->getMesh().getVertices(),
             std::vector<float>({
-                -1, -1, 0, // vertex 0
-                -1, 1, 0, // vertex 1
-                1, -1, 0, // vertex 2
-                1, 1, 0, // vertex 3
+                -1,
+                -1,
+                0, // vertex 0
+                -1,
+                1,
+                0, // vertex 1
+                1,
+                -1,
+                0, // vertex 2
+                1,
+                1,
+                0, // vertex 3
             }))
             << recastMesh->getMesh().getVertices();
         EXPECT_EQ(recastMesh->getMesh().getIndices(), std::vector<int>({ 2, 1, 0, 2, 1, 3 }));
@@ -511,9 +695,15 @@ namespace
     {
         constexpr std::size_t size = 3;
         constexpr std::array<float, size * size> heights{ {
-            0, 1, 2, // row 0
-            3, 4, 5, // row 1
-            6, 7, 8, // row 2
+            0,
+            1,
+            2, // row 0
+            3,
+            4,
+            5, // row 1
+            6,
+            7,
+            8, // row 2
         } };
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = 1000;
@@ -539,9 +729,15 @@ namespace
     {
         constexpr std::size_t size = 3;
         constexpr std::array<float, size * size> heights{ {
-            0, 1, 2, // row 0
-            3, 4, 5, // row 1
-            6, 7, 8, // row 2
+            0,
+            1,
+            2, // row 0
+            3,
+            4,
+            5, // row 1
+            6,
+            7,
+            8, // row 2
         } };
         const osg::Vec2i cellPosition(1, 2);
         const int cellSize = 1000;
@@ -567,9 +763,15 @@ namespace
     {
         constexpr std::size_t size = 3;
         constexpr std::array<float, 3 * 3> heights{ {
-            0, 1, 2, // row 0
-            3, 4, 5, // row 1
-            6, 7, 8, // row 2
+            0,
+            1,
+            2, // row 0
+            3,
+            4,
+            5, // row 1
+            6,
+            7,
+            8, // row 2
         } };
         const osg::Vec2i cellPosition(0, 0);
         const int cellSize = 1000;
@@ -586,8 +788,10 @@ namespace
         expected.mMinHeight = 0;
         expected.mMaxHeight = 8;
         expected.mHeights = {
-            4, 5, // row 0
-            7, 8, // row 1
+            4,
+            5, // row 0
+            7,
+            8, // row 1
         };
         expected.mOriginalSize = 3;
         expected.mMinX = 1;

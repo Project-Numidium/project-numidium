@@ -1,4 +1,4 @@
-# Keep upstream options local to Jolt. The game and normal tests continue using Bullet.
+# Keep upstream options local to Jolt.
 function(numidium_add_jolt)
     include(FetchContent)
     set(revision 0373ec0dd762e4bc2f6acdb08371ee84fa23c6db) # v5.3.0

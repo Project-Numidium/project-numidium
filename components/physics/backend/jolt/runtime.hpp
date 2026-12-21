@@ -6,8 +6,6 @@
 
 namespace Physics::Jolt
 {
-    // Called by the dedicated opt-in entry points before any scene or worker starts.
-    void enableWorldQueries();
     std::string queryProfile();
     std::unique_ptr<WorldQueries> createWorldQueries(const char* owner);
 

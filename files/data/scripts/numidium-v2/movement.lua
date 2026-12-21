@@ -1,4 +1,4 @@
--- Trusted movement policy. Bullet and the shared character solver handle all contact queries.
+-- Trusted movement policy. Jolt and the shared character solver handle all contact queries.
 local settings, game = ...
 local hasMovementSettings = settings.fminwalkspeed and settings.fmaxwalkspeed and settings.fbaserunmultiplier
 

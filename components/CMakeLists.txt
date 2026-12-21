@@ -75,21 +75,11 @@ add_component_dir (navigation
     )
 
 add_component_dir (physics
-    character characterworld kinematic navigation query scenequery trianglemesh types worldqueries
+    character characterworld kinematic navigation navigationloader query scenequery trianglemesh types worldqueries
     )
 
-if (NUMIDIUM_JOLT_ONLY)
-    add_component_dir (physics providerscene)
-else()
-    add_component_dir (physics cast scene)
-    add_component_dir (resource bulletshapemanager bulletshape foreachbulletobject)
-endif()
-
-if (NOT NUMIDIUM_JOLT_ONLY)
-    add_component_dir (physics/backend/bullet
-        navigation
-        )
-endif()
+add_component_dir (physics scene)
+add_component_dir (resource foreachcollisionobject)
 
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
@@ -228,15 +218,6 @@ add_component_dir (bsa
     bsafile compressedbsafile ba2gnrlfile ba2dx10file ba2file memorystream
     )
 
-if (NOT NUMIDIUM_JOLT_ONLY)
-    add_component_dir (bullethelpers
-        collisionobject
-        heightfield
-        operators
-        processtrianglecallback
-        transformboundingbox
-        )
-endif()
 
 add_component_dir (vfs
     manager archive bsaarchive filesystemarchive pathutil registerarchives
@@ -272,11 +253,6 @@ add_component_dir (sptosg
     sptloader
     )
 
-if (NOT NUMIDIUM_JOLT_ONLY)
-    add_component_dir (nifbullet
-        bulletnifloader
-        )
-endif()
 
 add_component_dir (toutf8
     tablesgen
@@ -709,7 +685,7 @@ if (MSVC)
     )
 endif()
 
-include_directories(${BULLET_INCLUDE_DIRS} ${CMAKE_CURRENT_BINARY_DIR})
+include_directories(${CMAKE_CURRENT_BINARY_DIR})
 
 if (NUMIDIUM_USE_SYSTEM_SQLITE3)
     find_package(SQLite3 REQUIRED)
@@ -778,9 +754,6 @@ else()
     target_link_libraries(components yaml-cpp)
 endif()
 
-if (NOT NUMIDIUM_JOLT_ONLY)
-    target_link_libraries(components ${BULLET_LIBRARIES})
-endif()
 
 if (USE_QT)
     add_library(components_qt STATIC ${COMPONENT_QT_FILES})
@@ -819,7 +792,6 @@ endif()
 set(COMPONENT_FILES ${COMPONENT_FILES} PARENT_SCOPE)
 
 target_compile_definitions(components PUBLIC
-    BT_USE_DOUBLE_PRECISION
     $<$<NOT:$<BOOL:${NUMIDIUM_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
 )
 

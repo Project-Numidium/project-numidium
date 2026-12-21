@@ -1843,8 +1843,14 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
     LuaV2::Point escortStart{};
     for (int tick = 0; tick < 1800; ++tick)
     {
+        // The first AITravel builds navigation tiles on background threads. Give
+        // those jobs the same wall time as the live server during the speed test.
+        // Keep the simulation ticks, measurement window and speed checks fixed.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
         world.stepPlayer(id, {}, runtime.movement(), 0.05);
         runtime.step(0.05);
+        if (travelStart >= 0 && tick <= travelStart + 19)
+            std::this_thread::sleep_until(deadline);
         if (const auto& line = player->mState.mSpeech)
         {
             if (line->mRevision != voiceRevision)

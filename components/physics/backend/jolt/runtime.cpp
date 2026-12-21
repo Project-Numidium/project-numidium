@@ -196,10 +196,9 @@ namespace Physics::Jolt
         return "Jolt world casts (process total) " + std::to_string(count) + "\nMean cast time (ns) "
             + std::to_string(count ? nanos / count : 0);
     }
+}
 
-    void enableWorldQueries()
-    {
-        WorldQueries::sCreate = createWorldQueries;
-        std::clog << "Experimental Jolt world queries enabled.\n";
-    }
+std::unique_ptr<Physics::WorldQueries> Physics::WorldQueries::create(const char* owner)
+{
+    return Jolt::createWorldQueries(owner);
 }

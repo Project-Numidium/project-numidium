@@ -132,7 +132,7 @@ namespace Physics::Jolt
                     return false;
                 const auto p = body.GetPosition();
                 const auto half = body.GetShape()->GetLocalBounds().mMax;
-                // Bullet treats a shape that first touches at fraction one as a miss.
+                // First contact at the end of the sweep is a miss.
                 const auto outside = [](double a, double b, double center, double extent) {
                     return (a < center - extent && b <= center - extent)
                         || (a > center + extent && b >= center + extent);
@@ -623,19 +623,31 @@ namespace Physics::Jolt
             JPH::Vec3 mMotion;
             bool mSphere;
             float mHalfHeight;
+            float mConvexRadius;
             float mWalkable;
             float mTolerance;
 
             void AddHit(const JPH::ShapeCastResult& result) override
             {
-                // A departing upright hull can still touch its support at the start. Reject
-                // just this candidate before it clips the collector's search for a blocker.
-                // Jolt's penetration axis points from the hull into the other shape.
-                const auto& axis = result.mPenetrationAxis;
-                if (mHalfHeight > 0 && result.mFraction == 0 && result.mPenetrationDepth <= mTolerance
-                    && result.mContactPointOn2.GetZ() <= -mHalfHeight + mTolerance
-                    && -axis.GetZ() > mWalkable * axis.Length() && axis.Dot(mMotion) <= 0)
-                    return;
+                if (mHalfHeight > 0 && result.mFraction == 0)
+                {
+                    // Two-sided triangles can flip the axis to oppose an upward cast.
+                    // Only orient it as support at the foot of the cylinder, including
+                    // the rise of the rounded rim on a walkable slope.
+                    const auto& axis = result.mPenetrationAxis;
+                    const auto up = axis.GetZ() < 0 ? -axis : axis;
+                    const auto normal = up.NormalizedOr(JPH::Vec3::sZero());
+                    const float rimRise = mConvexRadius * (1 - normal.GetZ());
+                    // Jolt measures the full distance between witnesses. At large
+                    // coordinates their lateral separation can exceed the collision
+                    // tolerance even on a flat contact. Both must lie at the height
+                    // of the supporting point on the rounded cylinder.
+                    const float foot = -mHalfHeight + rimRise;
+                    if (normal.GetZ() > mWalkable && up.Dot(mMotion) >= 0
+                        && std::abs(result.mContactPointOn1.GetZ() - foot) <= mTolerance
+                        && std::abs(result.mContactPointOn2.GetZ() - foot) <= mTolerance)
+                        return; // Continue collecting obstructions beyond the initial contact.
+                }
 
                 // Points are relative to the sphere center at the sweep start.
                 // Discard strictly separating overlaps before selecting the closest hit.
@@ -646,6 +658,7 @@ namespace Physics::Jolt
         } collector;
         collector.mMotion = delta;
         collector.mHalfHeight = query.mCylinder ? h / 2 : 0;
+        collector.mConvexRadius = query.mCylinder ? cylinderConvexRadius(r, h) : 0;
         collector.mWalkable = std::cos(query.mMaxSlope * std::numbers::pi_v<float> / 180);
         collector.mTolerance = settings.mCollisionTolerance;
         collector.mSphere = !box && !query.mCylinder && h <= 2 * r;

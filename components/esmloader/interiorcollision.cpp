@@ -35,7 +35,7 @@ namespace EsmLoader
 
         Physics::Transform pose(const ESM::Position& position)
         {
-            // Match MWWorld::Scene. OSG and Bullet compose quaternion products in opposite orders.
+            // Match MWWorld::Scene. Compose rotations in OSG order.
             const auto rotation = Misc::Convert::makeOsgQuat(position);
             return { { position.pos[0], position.pos[1], position.pos[2] },
                 { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()), static_cast<float>(rotation.z()),

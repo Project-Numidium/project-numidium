@@ -1,7 +1,4 @@
 #include <components/debug/debugging.hpp>
-#ifdef NUMIDIUM_JOLT_RUNTIME
-#include <components/physics/backend/jolt/runtime.hpp>
-#endif
 #include <components/fallback/fallback.hpp>
 #include <components/fallback/validate.hpp>
 #include <components/files/configurationmanager.hpp>
@@ -214,9 +211,6 @@ namespace
 int runApplication(int argc, char* argv[])
 {
     Platform::init();
-#ifdef NUMIDIUM_JOLT_RUNTIME
-    Physics::Jolt::enableWorldQueries();
-#endif
 
 #ifdef __APPLE__
     setenv("OSG_GL_TEXTURE_STORAGE", "OFF", 0);

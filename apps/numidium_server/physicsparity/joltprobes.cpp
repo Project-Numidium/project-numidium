@@ -32,11 +32,11 @@ namespace
 
     struct Worlds
     {
-        Scene mBullet;
+        Scene mServer;
         Jolt::Scene mJolt;
 
         explicit Worlds(const Geometry& geometry)
-            : mBullet(geometry)
+            : mServer(geometry)
         {
             for (const auto& body : geometry)
                 mJolt.add(body.mId, *body.mShape, body.mTransform, body.mLayer, body.mScale);
@@ -111,7 +111,7 @@ namespace
         return hit;
     }
 
-    bool movement(const char* name, const Geometry& geometry, osg::Vec3f feet, osg::Vec3f input, int ticks)
+    bool movement(const char* name, const Geometry& geometry, osg::Vec3f feet, osg::Vec3f input, int ticks, const osg::Vec3f& expected)
     {
         Worlds worlds(geometry);
         const auto run = [&](const auto& scene, const char* label) {
@@ -135,8 +135,9 @@ namespace
             std::cout << '\n';
             return samples;
         };
-        const auto a = run(worlds.mBullet, "Bullet");
+        const auto a = run(worlds.mServer, "server scene");
         const auto b = run(worlds.mJolt, "Jolt");
+        const bool endpoint = (b.back().mPosition - expected).length() <= 0.1f;
         std::optional<WorkerWorld> worker;
         CharacterMotion graphical;
         CharacterSettings settings;
@@ -159,7 +160,7 @@ namespace
                     || left.mIsOnGround != graphical.mIsOnGround || left.mIsOnSlope != graphical.mIsOnSlope
                     || bool(left.mStandingOn) != bool(graphical.mStandingOn)
                     || (left.mStandingOn
-                        && worlds.mBullet.placement(left.mStandingOn) != worker->placement(graphical.mStandingOn)))
+                        && worlds.mServer.placement(left.mStandingOn) != worker->placement(graphical.mStandingOn)))
                 {
                     std::cout << "FAIL worker " << name << " tick=" << i << '\n';
                     return false;
@@ -169,10 +170,10 @@ namespace
                 || left.mIsOnGround != right.mIsOnGround || left.mIsOnSlope != right.mIsOnSlope
                 || bool(left.mStandingOn) != bool(right.mStandingOn)
                 || (left.mStandingOn
-                    && worlds.mBullet.placement(left.mStandingOn) != worlds.mJolt.placement(right.mStandingOn)))
+                    && worlds.mServer.placement(left.mStandingOn) != worlds.mJolt.placement(right.mStandingOn)))
                 return false;
         }
-        return true;
+        return endpoint;
     }
 
     // Distinguish ordering effects from changes at adjacent representable coordinates.
@@ -197,30 +198,31 @@ namespace
                     end += next - value;
                     value = next;
                 }
-                std::cout << ' ' << id(worlds.mBullet.cast(q)) << '/' << id(worlds.mJolt.cast(q));
+                std::cout << ' ' << id(worlds.mServer.cast(q)) << '/' << id(worlds.mJolt.cast(q));
             }
             std::cout << '\n';
         }
     }
 
-    bool paired(const Geometry& geometry, const Query& query)
+    // Saved control results for these small probes remain independent of both live Jolt paths.
+    bool paired(const Geometry& geometry, const Query& query, unsigned placement, float fraction)
     {
         Worlds worlds(geometry);
-        std::cout << "Combined, then each placement independently (Bullet followed by Jolt)\n";
-        const auto a = trace(worlds.mBullet, query);
+        std::cout << "Combined, then each placement independently (server scene followed by Jolt)\n";
+        const auto a = trace(worlds.mServer, query);
         const auto b = trace(worlds.mJolt, query);
         for (const auto& body : geometry)
         {
             const BodyFilter accept = [&](std::uint32_t id) { return id == body.mId; };
             auto isolated = query;
             isolated.mFilter = &accept;
-            trace(worlds.mBullet, isolated);
+            trace(worlds.mServer, isolated);
             trace(worlds.mJolt, isolated);
         }
-        if (a && b && a->mBodyId != b->mBodyId)
+        if (a && b && (a->mBodyId != b->mBodyId || b->mBodyId != placement))
             sensitivity(geometry, query);
-        return a && b && a->mBodyId == b->mBodyId
-            && std::abs(a->mFraction - b->mFraction) * std::hypot(query.mFrom.mX - query.mTo.mX,
+        return a && b && a->mBodyId == b->mBodyId && b->mBodyId == placement
+            && std::max(std::abs(a->mFraction - b->mFraction), std::abs(b->mFraction - fraction)) * std::hypot(query.mFrom.mX - query.mTo.mX,
                 query.mFrom.mY - query.mTo.mY, query.mFrom.mZ - query.mTo.mZ) <= 0.1f;
     }
 
@@ -231,7 +233,7 @@ namespace
         if (!cell)
             throw std::invalid_argument("No cell loaded");
         // The probe origin can be a third placement whose bounds define the vertical segment.
-        const auto probe = [&](std::uint32_t origin, std::uint32_t target, std::uint32_t occluder) {
+        const auto probe = [&](std::uint32_t origin, std::uint32_t target, std::uint32_t occluder, float fraction) {
             Geometry pair;
             const Body* anchor = nullptr;
             for (const auto& body : cell->mGeometry)
@@ -248,10 +250,32 @@ namespace
             const Point from{ (bounds.mMin.mX + bounds.mMax.mX) / 2, (bounds.mMin.mY + bounds.mMax.mY) / 2,
                 bounds.mMax.mZ + 128 };
             std::cout << "Placement " << origin << '\n';
-            const bool pass = paired(pair, { from, { from.mX, from.mY, bounds.mMin.mZ - 128 }, 8 });
+            const bool pass = paired(pair, { from, { from.mX, from.mY, bounds.mMin.mZ - 128 }, 8 }, target, fraction);
             std::cout << (pass ? "OK " : "FAIL ") << origin << '\n';
             return pass;
         };
+        if (cell->mCellName == "Imperial Prison Ship")
+        {
+            // AITravel on the deck and its 40-degree ramp. The guard must be able
+            // to rise from touching the floor without losing downward support.
+            Scene scene(cell->mGeometry);
+            bool pass = true;
+            for (Point start : { Point{ 36.011646f, 814.838562f, 174.795532f },
+                     Point{ 8.454105f, 1143.186768f, -30.111610f },
+                     Point{ -108.648064f, 1187.776489f, 174.220749f } })
+            {
+                for (float dz : { -2.f, 2.f })
+                {
+                    const Point end{ start.mX, start.mY, start.mZ + dz };
+                    const auto hit = trace(scene, { start, end, 29.28f, 133, false, true });
+                    if (dz < 0)
+                        pass &= hit && hit->mNormal.mZ > 0 && hit->mFraction * -dz <= 0.1f;
+                    else
+                        pass &= !hit;
+                }
+            }
+            return pass;
+        }
         if (cell->mCellName == "Balmora, Guild of Mages")
         {
             // First divergent player hull on the walk / run-back loopback route.
@@ -270,7 +294,7 @@ namespace
                          Point{ start.mX, start.mY, start.mZ - 64 } })
                 {
                     const Query query{ start, end, 16, 120, false, true };
-                    const auto a = trace(worlds.mBullet, query);
+                    const auto a = trace(worlds.mServer, query);
                     pass &= worker.check(query, a);
                     const auto b = trace(worlds.mJolt, query);
                     const float distance = std::hypot(end.mY - start.mY, end.mZ - start.mZ);
@@ -280,14 +304,14 @@ namespace
                 }
                 const Query approach{ { start.mX, start.mY, start.mZ + 10 }, { start.mX, start.mY, start.mZ - 20 },
                     16, 120, false, true };
-                const auto a = trace(worlds.mBullet, approach);
+                const auto a = trace(worlds.mServer, approach);
                 pass &= worker.check(approach, a);
                 const auto b = trace(worlds.mJolt, approach);
                 pass = pass && a && b && std::abs(a->mFraction - b->mFraction) * 30 <= 0.1f;
                 const auto check = [&](const char* name, const Geometry& geometry, Query query,
                                        std::optional<std::uint32_t> expected) {
                     Worlds pair(geometry);
-                    const auto left = trace(pair.mBullet, query);
+                    const auto left = trace(pair.mServer, query);
                     pass &= WorkerWorld(geometry, query.mFrom).check(query, left);
                     const auto right = trace(pair.mJolt, query);
                     const auto length = std::hypot(query.mTo.mX - query.mFrom.mX,
@@ -315,15 +339,15 @@ namespace
                 const Point below{ start.mX, start.mY, start.mZ - 1 };
                 check("rug-landing", { body }, { jump, below, 16, 120, false, true }, body.mId);
                 const auto floor = box(4, { start.mX, start.mY, start.mZ - 72 }, { 500, 500, 4 });
-                const auto walk = [&](const char* name, float y, float z, float speed) {
-                    const bool ok = movement(name, { body, floor }, { start.mX, y, z }, { 0, speed, 0 }, 70);
+                const auto walk = [&](const char* name, float y, float z, float speed, const osg::Vec3f& end) {
+                    const bool ok = movement(name, { body, floor }, { start.mX, y, z }, { 0, speed, 0 }, 70, end);
                     std::cout << (ok ? "OK " : "FAIL ") << name << '\n';
                     pass &= ok;
                 };
-                walk("rug-walk-off", start.mY, start.mZ - 60, -120);
-                walk("rug-step-on", -420, start.mZ - 67, 120);
+                walk("rug-walk-off", start.mY, start.mZ - 60, -120, { -467, -438.409882f, -256.709869f });
+                walk("rug-step-on", -420, start.mZ - 67, 120, { -467, -280, -248.709869f });
                 const Query embedded{ below, below, 16, 120, true, true };
-                const bool overlap = worlds.mBullet.cast(embedded).has_value() && worlds.mJolt.cast(embedded).has_value();
+                const bool overlap = worlds.mServer.cast(embedded).has_value() && worlds.mJolt.cast(embedded).has_value();
                 std::cout << (overlap ? "OK " : "FAIL ") << "rug-overlap\n";
                 pass &= overlap;
                 std::cout << (pass ? "OK " : "FAIL ") << "guild-runback\n";
@@ -333,13 +357,28 @@ namespace
         }
         if (cell->mLand)
         {
-            const bool window = probe(113846, 113846, 113825);
-            const bool plank = probe(113980, 113973, 113828);
-            const bool door = probe(113833, 113829, 113832);
-            return window && plank && door;
+            const bool window = probe(113846, 113846, 113825, 0.344581336f);
+            const bool plank = probe(113980, 113973, 113828, 0.155903146f);
+            const bool door = probe(113833, 113829, 113832, 0.f);
+            // The returning dock guard must be able to rise from a walkable
+            // triangle without ignoring a real overlap below the surface.
+            const Scene scene(cell->mGeometry);
+            const Point start{ -9859.441406f, -72533.953125f, 165.498520f };
+            const auto vertical = [&](float offset, float dz) {
+                Point from = start;
+                from.mZ += offset;
+                return trace(scene, { from, { from.mX, from.mY, from.mZ + dz }, 16, 120, false, true });
+            };
+            const auto floor = vertical(0, -2);
+            const auto rise = vertical(0, 2);
+            const auto overlap = vertical(-0.1f, 2);
+            const bool dock = floor && floor->mFraction == 0 && floor->mNormal.mZ > 0 && !rise
+                && overlap && overlap->mFraction == 0;
+            std::cout << (dock ? "OK " : "FAIL ") << "dock-guard\n";
+            return window && plank && door && dock;
         }
-        const bool chair = probe(119628, 119628, 119507);
-        const bool pillar = probe(481437, 481431, 481434);
+        const bool chair = probe(119628, 119628, 119507, 0.386231631f);
+        const bool pillar = probe(481437, 481431, 481434, 0.24231869f);
         return chair && pillar;
     }
 }
@@ -403,7 +442,7 @@ void verifyJoltPrediction()
             if (clientSweeps < 120 || serverSweeps < 120)
                 throw std::runtime_error("Movement missed the Jolt provider");
             if (!((result - reference).length() < 0.01f))
-                throw std::runtime_error("Jolt prediction endpoint diverged from Bullet");
+                throw std::runtime_error("Jolt prediction endpoint diverged from server scene");
             std::cout << "Jolt cylinder sweeps client=" << clientSweeps << " server=" << serverSweeps << '\n';
         }
     }
@@ -423,9 +462,9 @@ int compareJoltProbes(const char* config)
     {
         const auto floor = box(1, { 0, 0, -4 }, { 8192, 8192, 4 });
         record("stairs", movement("stairs", { floor, box(2, { 0, 80, 8 }, { 80, 24, 8 }) },
-            { 0, 40, 1 }, { 0, 100, 0 }, 1));
+            { 0, 40, 1 }, { 0, 100, 0 }, 1, { 0, 39.7999992f, 1 }));
         record("stair-approach", movement("approach", { floor, box(2, { 0, 80, 8 }, { 80, 24, 8 }) },
-            { 0, 38.3333321f, 1 }, { 0, 100, 0 }, 2));
+            { 0, 38.3333321f, 1 }, { 0, 100, 0 }, 2, { 0, 39.7999992f, 1 }));
         // Sweep along the same tangent at neighboring heights. Retain the reference
         // classification for both directions, including when both casts miss.
         const Worlds riser({ box(2, { 0, 80, 8 }, { 80, 24, 8 }) });
@@ -434,31 +473,34 @@ int compareJoltProbes(const char* config)
             for (float delta : { 34.f, -64.f })
             {
                 const Query q{ { 0, 40, float(z) }, { 0, 40, z + delta }, 16, 120, false, true };
-                const auto a = trace(riser.mBullet, q);
+                const auto a = trace(riser.mServer, q);
                 const auto b = trace(riser.mJolt, q);
-                if (a.has_value() != b.has_value())
+                const bool expected = delta > 0 ? (z == 61 || z == 63 || z == 64) : z == 62;
+                if (a.has_value() != b.has_value() || b.has_value() != expected)
                     sensitivity({ box(2, { 0, 80, 8 }, { 80, 24, 8 }) }, q);
-                record("tangent", a.has_value() == b.has_value()
+                record("tangent", a.has_value() == b.has_value() && b.has_value() == expected
+                    && (!b || (b->mBodyId == 2 && std::abs(b->mFraction * delta) <= 0.1f))
                     && (!a || (a->mBodyId == b->mBodyId && std::abs((a->mFraction - b->mFraction) * delta) <= 0.1f)));
             }
         }
         const Geometry seam{ box(1, { 0, -450, -4 }, { 512, 512, 4 }),
             box(2, { 0, 574, -4 }, { 512, 512, 4 }) };
-        for (float y : { 51.6666756f, 53.3333435f, 55.0000114f, 56.6666794f })
-            record("seam", paired(seam, { { 0, y, 61 }, { 0, y, -3 }, 16, 120, false, true }));
+        for (const auto& [y, id] : { std::pair{ 51.6666756f, 2u }, { 53.3333435f, 1u }, { 55.0000114f, 1u },
+                 { 56.6666794f, 2u } })
+            record("seam", paired(seam, { { 0, y, 61 }, { 0, y, -3 }, 16, 120, false, true }, id, 1.f / 64));
         // The sphere begins embedded in the upper surface. Leaving it must still
         // find the lower surface, while motion into it should report fraction zero.
         const Geometry slabs{ floor, box(2, { 0, 0, 104 }, { 64, 64, 4 }) };
-        record("sphere-leaving", paired(slabs, { { 0, 0, 95 }, { 0, 0, -20 }, 8 }));
-        record("sphere-entering", paired(slabs, { { 0, 0, 95 }, { 0, 0, 120 }, 8 }));
+        record("sphere-leaving", paired(slabs, { { 0, 0, 95 }, { 0, 0, -20 }, 8 }, 1, 0.756521761f));
+        record("sphere-entering", paired(slabs, { { 0, 0, 95 }, { 0, 0, 120 }, 8 }, 2, 0.f));
         const auto left = box(2, { -47, 80, 80 }, { 32, 4, 80 });
         const auto right = box(3, { 47, 80, 80 }, { 32, 4, 80 });
         const Query enter{ { 0, 70.0000076f, 61 }, { 0, 71.6666718f, 61 }, 16, 120, false, true };
-        record("doorway-order", paired({ floor, left, right }, enter));
-        record("doorway-reversed", paired({ floor, right, left }, enter));
-        record("blocked", movement("blocked", { floor, left, right }, { 0, 70.0000076f, 1 }, { 0, 100, 0 }, 2));
+        record("doorway-order", paired({ floor, left, right }, enter, 2, 0.27901718f));
+        record("doorway-reversed", paired({ floor, right, left }, enter, 2, 0.27901718f));
+        record("blocked", movement("blocked", { floor, left, right }, { 0, 70.0000076f, 1 }, { 0, 100, 0 }, 2, { -0.054167442f, 69.9071655f, 1 }));
         record("corner", movement("corner", { floor, box(2, { 50, 100, 80 }, { 4, 260, 80 }),
-            box(3, { 0, 100, 80 }, { 128, 4, 80 }, -0.45) }, { 29.658577f, 62.4644432f, 1 }, { 90, 90, 0 }, 1));
+            box(3, { 0, 100, 80 }, { 128, 4, 80 }, -0.45) }, { 29.658577f, 62.4644432f, 1 }, { 90, 90, 0 }, 1, { 29.5715828f, 63.0819931f, 1 }));
     }
     return failures != 0;
 }

@@ -266,7 +266,7 @@ namespace Network
         }
         if (mHasPhysics)
         {
-            // Cell.Physics handles remain valid across eviction of the Bullet scene.
+            // Cell.Physics handles remain valid across eviction of the physics scene.
             mObjects->mCellCasts[id] = [this, id](const Physics::Query& query) -> std::optional<Physics::Hit> {
                 if (!loadRegion(id))
                     return {};
@@ -628,7 +628,7 @@ namespace Network
                     physics->setTransform(state.mNetworkId, pose, settled);
             }
 
-            // Replicate transitions only. Normal ticks change Bullet, not the object baseline.
+            // Replicate transitions only. Normal ticks only change the physics scene.
             if (settled)
             {
                 state.mMotion.reset();

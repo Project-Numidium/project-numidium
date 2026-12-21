@@ -12,9 +12,6 @@
 
 #include <components/files/configurationmanager.hpp>
 #include <components/network/content.hpp>
-#ifdef NUMIDIUM_JOLT_RUNTIME
-#include <components/physics/backend/jolt/runtime.hpp>
-#endif
 #include <components/network/server.hpp>
 
 namespace
@@ -104,9 +101,6 @@ int main(int argc, char** argv)
         if (bindOverride)
             config.mBindAddress = *bindOverride;
         const auto port = portOverride.value_or(config.mPort);
-#ifdef NUMIDIUM_JOLT_RUNTIME
-        Physics::Jolt::enableWorldQueries();
-#endif
         std::optional<Network::WorldSave> save;
         std::optional<Network::WorldSession> world;
         if (!config.mContent.empty())

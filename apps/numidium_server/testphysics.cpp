@@ -147,7 +147,7 @@ namespace
             require(hit && reference && hit->mBody == door && hit->mBodyId == reference->mBodyId
                     && hit->mNormal == reference->mNormal && hit->mFraction == reference->mFraction
                     && hit->mPosition == reference->mPosition,
-                "New scene cast diverged from Bullet");
+                "New scene cast diverged from the expected hit");
         };
         compare(scene.rayCast(from, to), { from, to });
         compare(scene.rayCast(from, to, {}, true), { from, to, 0, 0, false, false, nullptr, true });

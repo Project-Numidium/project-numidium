@@ -108,7 +108,8 @@ def audit(binary, link_map, dumpbin, isolated):
         counts = Counter()
         paths = set()
         for log in root.parent.rglob("*.tlog"):
-            kind = log.name.lower().split(".")
+            # VS MultiToolTask writes Microsoft.Build.CPPTasks.CL.read.* in place of CL.read.*.
+            kind = log.name.lower().removeprefix("microsoft.build.cpptasks.").split(".")
             if kind[0] == "lib-link":
                 kind[0] = "lib"
             if len(kind) < 3 or kind[0] not in ("cl", "link", "lib") or kind[1] != "read":

@@ -252,7 +252,7 @@ namespace Physics
                 continue; // velocity updated, calculate nextpos again
             }
 
-            // Avoid normalizing near-zero displacements in Bullet.
+            // Avoid normalizing near-zero displacements in collision queries.
             if ((newPosition - nextpos).length2() <= 0.0001)
                 break;
             const auto tracer = world.sweep(newPosition, nextpos, actor.mIsOnGround);

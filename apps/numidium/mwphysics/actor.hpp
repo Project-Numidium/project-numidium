@@ -14,29 +14,16 @@
 #include <osg/Quat>
 #include <osg/Vec3f>
 
-#ifndef NUMIDIUM_JOLT_ONLY
-class btCollisionShape;
-class btCollisionWorld;
-class btConvexShape;
-#endif
 
 namespace Resource
 {
-#ifdef NUMIDIUM_JOLT_ONLY
     struct CollisionShape;
-#else
-    struct BulletShape;
-#endif
 }
 
 namespace MWPhysics
 {
     class PhysicsTaskScheduler;
-#ifdef NUMIDIUM_JOLT_ONLY
     using ActorShape = Resource::CollisionShape;
-#else
-    using ActorShape = Resource::BulletShape;
-#endif
 
     class Actor final : public CollisionOwner
     {
@@ -56,9 +43,6 @@ namespace MWPhysics
 
         bool getCollisionMode() const { return mInternalCollisionMode; }
 
-#ifndef NUMIDIUM_JOLT_ONLY
-        btConvexShape* getConvexShape() const { return mConvexShape; }
-#endif
 
         /**
          * Enables or disables the *external* collision body. If disabled, other actors will not collide with this
@@ -159,9 +143,6 @@ namespace MWPhysics
         const osg::Vec3f& getLastStuckPosition() const { return mLastStuckPosition; }
         void setLastStuckPosition(osg::Vec3f position) { mLastStuckPosition = position; }
 
-#ifndef NUMIDIUM_JOLT_ONLY
-        bool canMoveToWaterSurface(float waterlevel, const btCollisionWorld* world) const;
-#endif
 
         bool isActive() const { return mActive; }
 
@@ -173,9 +154,6 @@ namespace MWPhysics
         MWWorld::Ptr mStandingOnPtr;
         /// Removes then re-adds the collision object to the dynamics world
         void updateCollisionMask();
-#ifndef NUMIDIUM_JOLT_ONLY
-        void addCollisionMask(int collisionMask);
-#endif
 
         /// Returns the mesh translation, scaled and rotated as necessary
         osg::Vec3f getScaledMeshTranslation() const;
@@ -187,10 +165,6 @@ namespace MWPhysics
 
         DetourNavigator::CollisionShapeType mCollisionShapeType;
 
-#ifndef NUMIDIUM_JOLT_ONLY
-        std::unique_ptr<btCollisionShape> mShape;
-        btConvexShape* mConvexShape;
-#endif
 
         osg::Vec3f mMeshTranslation;
         osg::Vec3f mOriginalHalfExtents;

@@ -9,16 +9,16 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from baseline import BUILD, NATIVE, REFERENCE, ROOT, SCRATCH, invoke
+from baseline import BUILD, REFERENCES, ROOT, SCRATCH, invoke
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jolt", action="store_true", help="also require the opt-in Jolt traces")
-    parser.add_argument("--worker", type=Path, help="also check the isolated graphical solver against both controls")
+    parser.add_argument("--build", type=Path, default=BUILD)
     args = parser.parse_args()
-    if args.worker and not args.jolt:
-        parser.error("--worker requires --jolt")
+    build = args.build.resolve()
+    jolt = build / "numidium-physics-jolt.exe"
+    solver = build / "numidium-physics-worker.exe"
     directory = Path(tempfile.mkdtemp(prefix="standing-", dir=SCRATCH))
     print("Artifacts in", directory)
     module = ROOT / "files/data/scripts/numidium-v2/morrowind/mwscript/functions/queries.lua"
@@ -39,21 +39,23 @@ def main():
             raise RuntimeError(f"Missing or unstable {name} trace")
         return runs[0]
 
-    workers = capture("openmw-worker", REFERENCE, "--worker")
-    if len(workers) != 6 or workers != capture("native-worker", NATIVE, "--worker"):
+    def frozen(name):
+        with (REFERENCES / f"standing-{name}.csv").open(newline="", encoding="utf-8") as stream:
+            return list(csv.reader(stream))
+
+    workers = frozen("openmw-worker")
+    if len(workers) != 6 or workers != frozen("native-worker"):
         raise RuntimeError("Native worker control diverged from OpenMW")
     traces = {
-        "openmw": capture("openmw", REFERENCE, "--standing"),
-        "native": capture("native", NATIVE, "--standing"),
-        "v2": capture("v2", NATIVE, "--standing-v2", module),
+        "openmw": frozen("openmw"),
+        "native": frozen("native"),
+        "v2": capture("v2", jolt, "--standing-v2", module),
+        "jolt": capture("jolt", jolt, "--standing"),
+        "worker": capture("worker", jolt, "--standing-worker"),
+        "solver": capture("solver", solver, "--worker-solver"),
     }
-    if args.jolt:
-        traces["jolt"] = capture("jolt", BUILD / "numidium-physics-jolt.exe", "--standing")
-        traces["worker"] = capture("worker", BUILD / "numidium-physics-jolt.exe", "--standing-worker")
-        solver = BUILD / "numidium-physics-worker.exe"
-        traces["solver"] = capture("solver", solver, "--worker-solver")
-        if args.worker:
-            traces["isolated"] = capture("isolated", args.worker.resolve(strict=True), "--worker-solver")
+    if traces["v2"] != frozen("v2"):
+        raise RuntimeError("Script-visible standing flags changed from the frozen control")
     expected = []
     for offset in ("-32", "-0.125", "0", "0.125", "32"):
         # Frozen independently on 1643e55d60 and Numidium/Bullet before worker dispatch changed.
@@ -101,33 +103,30 @@ def main():
         return runs[0]
 
     # Compare the post-move standing object independently of the pre-move support probe.
-    upstream = moving("openmw", REFERENCE)
-    native = moving("native", NATIVE)
+    upstream = frozen("openmw-moving")[1:]
+    native = frozen("native-moving")[1:]
     for name, baseline in (("openmw", upstream), ("native", native)):
         for tick, row in enumerate(baseline):
             on_a = tick < 27 or tick in (30, 34, 36, 38, 39, 40)
             if row[1] != str(tick) or row[5:] != ["1", str(int(on_a)), str(int(not on_a))]:
                 raise RuntimeError(f"Frozen {name} crossing changed on tick {tick}: {row}")
-    if args.jolt:
-        candidates = {
-            "jolt": moving("jolt", BUILD / "numidium-physics-jolt.exe"),
-            "solver": capture("solver-moving", solver, "--crossing")[1:],
-        }
-        if args.worker:
-            candidates["isolated"] = capture("isolated-moving", args.worker.resolve(strict=True), "--crossing")[1:]
-        for label, candidate in candidates.items():
-            for reference, baseline in (("openmw", upstream), ("native", native)):
-                if len(candidate) != len(baseline):
-                    raise RuntimeError(f"Incomplete {label} crossing")
-                poses, flags = [], []
-                for row, control in zip(candidate, baseline):
-                    if row[1] != control[1] or not math.dist(list(map(float, row[2:5])),
-                                                           list(map(float, control[2:5]))) <= 0.1:
-                        poses.append(control[1])
-                    if row[5:] != control[5:]:
-                        flags.append(control[1])
-                print(label, "vs", reference, "pose differences", poses, "ground/identity differences", flags)
-                failed |= bool(poses or flags)
+    candidates = {
+        "jolt": moving("jolt", jolt),
+        "solver": capture("solver-moving", solver, "--crossing")[1:],
+    }
+    for label, candidate in candidates.items():
+        for reference, baseline in (("openmw", upstream), ("native", native)):
+            if len(candidate) != len(baseline):
+                raise RuntimeError(f"Incomplete {label} crossing")
+            poses, flags = [], []
+            for row, control in zip(candidate, baseline):
+                if row[1] != control[1] or not math.dist(list(map(float, row[2:5])),
+                                                       list(map(float, control[2:5]))) <= 0.1:
+                    poses.append(control[1])
+                if row[5:] != control[5:]:
+                    flags.append(control[1])
+            print(label, "vs", reference, "pose differences", poses, "ground/identity differences", flags)
+            failed |= bool(poses or flags)
     return int(failed)
 
 

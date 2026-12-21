@@ -34,7 +34,7 @@ declare -rA GROUPED_DEPS=(
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev
     libxkbcommon-dev libwayland-dev libgl-dev libudev-dev libdbus-1-dev
     libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev
-    libunshield-dev libtinyxml-dev libbullet-dev liblz4-dev libpng-dev libjpeg-dev
+    libunshield-dev libtinyxml-dev liblz4-dev libpng-dev libjpeg-dev
     librecast-dev libsqlite3-dev ca-certificates libicu-dev
     libyaml-cpp-dev libqt6svg6 libqt6svg6-dev libfreetype6-dev
   "
@@ -71,8 +71,6 @@ declare -rA GROUPED_DEPS=(
     libboost-iostreams1.83.0
     libboost-program-options1.83.0
     libboost-system1.83.0
-    libbullet3.24
-    libbullet3.24t64-dbgsym
     libc6-dbg
     libcollada-dom2.5-dp0
     libfreetype6

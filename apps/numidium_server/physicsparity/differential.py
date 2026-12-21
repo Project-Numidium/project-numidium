@@ -1,4 +1,4 @@
-"""Differential gate for the opt-in Jolt replay. Keep the pinned Bullet gates independent."""
+"""Differential gate for the Jolt replay against the frozen Numidium control."""
 
 import argparse
 import csv
@@ -20,8 +20,8 @@ def main():
     jolt = args.jolt.resolve()
     directory = Path(tempfile.mkdtemp(prefix="physics-jolt-", dir=baseline.SCRATCH))
     print("Artifacts in", directory, flush=True)
-    baseline.capture(directory, "server", baseline.SERVER, ["--physics-parity"], baseline.BULLET)
-    baseline.capture(directory, "server-queries", baseline.SERVER, ["--physics-interactions"], baseline.QUERIES)
+    baseline.reference(directory, "server", baseline.BULLET)
+    baseline.reference(directory, "server-queries", baseline.QUERIES)
 
     def replay(name, *arguments):
         result = baseline.invoke(directory, jolt, *arguments)

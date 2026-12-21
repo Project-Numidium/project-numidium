@@ -1,22 +1,16 @@
+#include "geometry.hpp"
 #include "operators.hpp"
-#include <components/physics/backend/bullet/navigation.hpp>
 #include "settings.hpp"
 
-#include <components/bullethelpers/heightfield.hpp>
 #include <components/detournavigator/navigatorimpl.hpp>
 #include <components/detournavigator/navigatorutils.hpp>
 #include <components/detournavigator/navmeshdb.hpp>
 #include <components/esm3/loadland.hpp>
 #include <components/loadinglistener/loadinglistener.hpp>
 #include <components/misc/rng.hpp>
-#include <components/resource/bulletshape.hpp>
 
 #include <osg/io_utils>
 #include <osg/ref_ptr>
-
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
-#include <BulletCollision/CollisionShapes/btCompoundShape.h>
-#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -63,24 +57,64 @@ namespace
         Loading::Listener mListener;
         const osg::Vec2i mCellPosition{ 0, 0 };
         const float mEndTolerance = 0;
-        const btTransform mTransform{ btMatrix3x3::getIdentity(), btVector3(256, 256, 0) };
+        const osg::Matrixd mTransform{ osg::Matrixd::translate(osg::Vec3d(256, 256, 0)) };
         const ObjectTransform mObjectTransform{ ESM::Position{ { 256, 256, 0 }, { 0, 0, 0 } }, 0.0f };
     };
 
     constexpr std::array<float, 5 * 5> defaultHeightfieldData{ {
-        0, 0, 0, 0, 0, // row 0
-        0, -25, -25, -25, -25, // row 1
-        0, -25, -100, -100, -100, // row 2
-        0, -25, -100, -100, -100, // row 3
-        0, -25, -100, -100, -100, // row 4
+        0,
+        0,
+        0,
+        0,
+        0, // row 0
+        0,
+        -25,
+        -25,
+        -25,
+        -25, // row 1
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 2
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 3
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 4
     } };
 
-    constexpr std::array<btScalar, 5 * 5> defaultHeightfieldDataScalar{ {
-        0, 0, 0, 0, 0, // row 0
-        0, -25, -25, -25, -25, // row 1
-        0, -25, -100, -100, -100, // row 2
-        0, -25, -100, -100, -100, // row 3
-        0, -25, -100, -100, -100, // row 4
+    constexpr std::array<double, 5 * 5> defaultHeightfieldDataScalar{ {
+        0,
+        0,
+        0,
+        0,
+        0, // row 0
+        0,
+        -25,
+        -25,
+        -25,
+        -25, // row 1
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 2
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 3
+        0,
+        -25,
+        -100,
+        -100,
+        -100, // row 4
     } };
 
     template <class T, std::size_t size>
@@ -93,14 +127,10 @@ namespace
     }
 
     template <std::size_t size>
-    std::unique_ptr<btHeightfieldTerrainShape> makeSquareHeightfieldTerrainShape(
-        const std::array<btScalar, size>& values, btScalar heightScale = 1, int upAxis = 2,
-        PHY_ScalarType heightDataType = PHY_FLOAT, bool flipQuadEdges = false)
+    std::unique_ptr<GeometryFixture> makeSquareHeightfieldTerrainShape(const std::array<double, size>& values)
     {
-        const int width = static_cast<int>(std::sqrt(size));
-        const auto [minHeight, maxHeight] = getMinMaxHeight(values);
-        return std::make_unique<btHeightfieldTerrainShape>(
-            width, width, values.data(), heightScale, minHeight, maxHeight, upAxis, heightDataType, flipQuadEdges);
+        const auto [low, high] = getMinMaxHeight(values);
+        return std::make_unique<GeometryFixture>(static_cast<int>(std::sqrt(size)), values.data(), (low + high) / 2);
     }
 
     template <std::size_t size>
@@ -115,33 +145,23 @@ namespace
         };
     }
 
-    template <class T>
-    std::shared_ptr<const Resource::BulletShapeInstance> makeBulletShapeInstance(std::unique_ptr<T>&& shape)
-    {
-        auto bulletShape = std::make_shared<Resource::BulletShape>();
-        bulletShape->mCollisionShape.reset(std::move(shape).release());
-        return std::make_shared<Resource::BulletShapeInstance>(bulletShape);
-    }
-
-    template <class T>
     class CollisionShapeInstance
     {
+        std::shared_ptr<GeometryFixture> mShape;
+
     public:
-        CollisionShapeInstance(std::unique_ptr<T>&& shape)
-            : mInstance(makeBulletShapeInstance(std::move(shape)))
+        CollisionShapeInstance(std::unique_ptr<GeometryFixture> shape)
+            : mShape(std::move(shape))
         {
         }
-
-        T& shape() const { return static_cast<T&>(*mInstance->mCollisionShape); }
-        const std::shared_ptr<const Resource::BulletShapeInstance>& instance() const { return mInstance; }
-
-    private:
-        std::shared_ptr<const Resource::BulletShapeInstance> mInstance;
+        GeometryFixture& shape() const { return *mShape; }
+        Physics::NavigationInstance instance() const { return shape().instance(); }
     };
 
-    btVector3 getHeightfieldShift(const osg::Vec2i& cellPosition, int cellSize, float minHeight, float maxHeight)
+    osg::Vec3d getHeightfieldShift(const osg::Vec2i& cellPosition, int cellSize, float minHeight, float maxHeight)
     {
-        return BulletHelpers::getHeightfieldShift(cellPosition.x(), cellPosition.x(), cellSize, minHeight, maxHeight);
+        return osg::Vec3d(
+            (cellPosition.x() + 0.5) * cellSize, (cellPosition.y() + 0.5) * cellSize, (maxHeight + minHeight) * 0.5);
     }
 
     TEST_F(DetourNavigatorNavigatorTest, find_path_for_empty_should_return_empty)
@@ -216,9 +236,8 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(
-            btTransform(btMatrix3x3::getIdentity(), btVector3(0, 0, 0)), new btBoxShape(btVector3(20, 20, 100)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
@@ -236,8 +255,8 @@ namespace
 
         {
             auto updateGuard = mNavigator->makeUpdateGuard();
-            mNavigator->addObject(ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-                Physics::Bullet::navigationPose(mTransform), updateGuard.get());
+            mNavigator->addObject(ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform),
+                mTransform, updateGuard.get());
             mNavigator->update(mPlayerPosition, updateGuard.get());
         }
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -261,15 +280,13 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(
-            btTransform(btMatrix3x3::getIdentity(), btVector3(0, 0, 0)), new btBoxShape(btVector3(20, 20, 100)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(mTransform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -284,11 +301,10 @@ namespace
                 Vec3fEq(460, 56.66664886474609375, 1.99999392032623291015625)))
             << mPath;
 
-        compound.shape().updateChildTransform(0, btTransform(btMatrix3x3::getIdentity(), btVector3(1000, 0, 0)));
+        compound.shape().mSource->mChildren.at(0).mTransform = (osg::Matrixd::translate(osg::Vec3d(1000, 0, 0)));
 
         mNavigator->updateObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(mTransform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -307,26 +323,46 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, for_overlapping_heightfields_objects_should_use_higher)
     {
         CollisionShapeInstance heightfield1(makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar));
-        heightfield1.shape().setLocalScaling(btVector3(128, 128, 1));
+        heightfield1.shape().setScale(osg::Vec3d(128, 128, 1));
 
-        const std::array<btScalar, 5 * 5> heightfieldData2{ {
-            -25, -25, -25, -25, -25, // row 0
-            -25, -25, -25, -25, -25, // row 1
-            -25, -25, -25, -25, -25, // row 2
-            -25, -25, -25, -25, -25, // row 3
-            -25, -25, -25, -25, -25, // row 4
+        const std::array<double, 5 * 5> heightfieldData2{ {
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 0
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 1
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 2
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 3
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 4
         } };
         CollisionShapeInstance heightfield2(makeSquareHeightfieldTerrainShape(heightfieldData2));
-        heightfield2.shape().setLocalScaling(btVector3(128, 128, 1));
+        heightfield2.shape().setScale(osg::Vec3d(128, 128, 1));
 
         const ObjectTransform objectTransform{ ESM::Position{ { 256, 256, -50 }, { 0, 0, 0 } }, 0.0f };
-        const btTransform transform{ btMatrix3x3::getIdentity(), btVector3(256, 256, -50) };
+        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(256, 256, -50)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&heightfield1.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield1.instance()), objectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
-        mNavigator->addObject(ObjectId(&heightfield2.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield2.instance()), objectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+        mNavigator->addObject(ObjectId(&heightfield1.shape()), ObjectShapes(heightfield1.instance(), objectTransform),
+            transform, nullptr);
+        mNavigator->addObject(ObjectId(&heightfield2.shape()), ObjectShapes(heightfield2.instance(), objectTransform),
+            transform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -346,11 +382,31 @@ namespace
         const int cellSize1 = heightfieldTileSize * static_cast<int>(surface1.mSize - 1);
 
         const std::array<float, 5 * 5> heightfieldData2{ {
-            -25, -25, -25, -25, -25, // row 0
-            -25, -25, -25, -25, -25, // row 1
-            -25, -25, -25, -25, -25, // row 2
-            -25, -25, -25, -25, -25, // row 3
-            -25, -25, -25, -25, -25, // row 4
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 0
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 1
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 2
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 3
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 4
         } };
         const HeightfieldSurface surface2 = makeSquareHeightfieldSurface(heightfieldData2);
         const int cellSize2 = heightfieldTileSize * static_cast<int>(surface2.mSize - 1);
@@ -371,31 +427,44 @@ namespace
 
     TEST_F(DetourNavigatorNavigatorTest, path_should_be_around_avoid_shape)
     {
-        auto bulletShape = std::make_shared<Resource::BulletShape>();
 
-        std::unique_ptr<btHeightfieldTerrainShape> shapePtr
-            = makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar);
-        shapePtr->setLocalScaling(btVector3(128, 128, 1));
-        bulletShape->mCollisionShape.reset(shapePtr.release());
+        std::unique_ptr<GeometryFixture> shapePtr = makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar);
+        shapePtr->setScale(osg::Vec3d(128, 128, 1));
 
-        std::array<btScalar, 5 * 5> heightfieldDataAvoid{ {
-            -25, -25, -25, -25, -25, // row 0
-            -25, -25, -25, -25, -25, // row 1
-            -25, -25, -25, -25, -25, // row 2
-            -25, -25, -25, -25, -25, // row 3
-            -25, -25, -25, -25, -25, // row 4
+        std::array<double, 5 * 5> heightfieldDataAvoid{ {
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 0
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 1
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 2
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 3
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 4
         } };
-        std::unique_ptr<btHeightfieldTerrainShape> shapeAvoidPtr
-            = makeSquareHeightfieldTerrainShape(heightfieldDataAvoid);
-        shapeAvoidPtr->setLocalScaling(btVector3(128, 128, 1));
-        bulletShape->mAvoidCollisionShape.reset(shapeAvoidPtr.release());
-
-        auto instance = std::make_shared<const Resource::BulletShapeInstance>(bulletShape);
+        std::unique_ptr<GeometryFixture> shapeAvoidPtr = makeSquareHeightfieldTerrainShape(heightfieldDataAvoid);
+        shapeAvoidPtr->setScale(osg::Vec3d(128, 128, 1));
+        shapePtr->mSource->mAvoid = shapeAvoidPtr->mSource->mChildren;
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(instance->mCollisionShape.get()), ObjectShapes(Physics::Bullet::navigationInstance(instance), mObjectTransform),
-            Physics::Bullet::navigationPose(mTransform), nullptr);
+            ObjectId(shapePtr.get()), ObjectShapes(shapePtr->instance(), mObjectTransform), mTransform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -414,11 +483,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, path_should_be_over_water_ground_lower_than_water_with_only_swim_flag)
     {
         std::array<float, 5 * 5> heightfieldData{ {
-            -50, -50, -50, -50, 0, // row 0
-            -50, -100, -150, -100, -50, // row 1
-            -50, -150, -200, -150, -100, // row 2
-            -50, -100, -150, -100, -100, // row 3
-            0, -50, -100, -100, -100, // row 4
+            -50,
+            -50,
+            -50,
+            -50,
+            0, // row 0
+            -50,
+            -100,
+            -150,
+            -100,
+            -50, // row 1
+            -50,
+            -150,
+            -200,
+            -150,
+            -100, // row 2
+            -50,
+            -100,
+            -150,
+            -100,
+            -100, // row 3
+            0,
+            -50,
+            -100,
+            -100,
+            -100, // row 4
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -446,13 +535,55 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, path_should_be_over_water_when_ground_cross_water_with_swim_and_walk_flags)
     {
         std::array<float, 7 * 7> heightfieldData{ {
-            0, 0, 0, 0, 0, 0, 0, // row 0
-            0, -100, -100, -100, -100, -100, 0, // row 1
-            0, -100, -150, -150, -150, -100, 0, // row 2
-            0, -100, -150, -200, -150, -100, 0, // row 3
-            0, -100, -150, -150, -150, -100, 0, // row 4
-            0, -100, -100, -100, -100, -100, 0, // row 5
-            0, 0, 0, 0, 0, 0, 0, // row 6
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 1
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 2
+            0,
+            -100,
+            -150,
+            -200,
+            -150,
+            -100,
+            0, // row 3
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 4
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 5
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 6
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -480,13 +611,55 @@ namespace
         path_should_be_over_water_when_ground_cross_water_with_max_int_cells_size_and_swim_and_walk_flags)
     {
         std::array<float, 7 * 7> heightfieldData{ {
-            0, 0, 0, 0, 0, 0, 0, // row 0
-            0, -100, -100, -100, -100, -100, 0, // row 1
-            0, -100, -150, -150, -150, -100, 0, // row 2
-            0, -100, -150, -200, -150, -100, 0, // row 3
-            0, -100, -150, -150, -150, -100, 0, // row 4
-            0, -100, -100, -100, -100, -100, 0, // row 5
-            0, 0, 0, 0, 0, 0, 0, // row 6
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 1
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 2
+            0,
+            -100,
+            -150,
+            -200,
+            -150,
+            -100,
+            0, // row 3
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 4
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 5
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 6
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -513,13 +686,55 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, path_should_be_over_ground_when_ground_cross_water_with_only_walk_flag)
     {
         std::array<float, 7 * 7> heightfieldData{ {
-            0, 0, 0, 0, 0, 0, 0, // row 0
-            0, -100, -100, -100, -100, -100, 0, // row 1
-            0, -100, -150, -150, -150, -100, 0, // row 2
-            0, -100, -150, -200, -150, -100, 0, // row 3
-            0, -100, -150, -150, -150, -100, 0, // row 4
-            0, -100, -100, -100, -100, -100, 0, // row 5
-            0, 0, 0, 0, 0, 0, 0, // row 6
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 1
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 2
+            0,
+            -100,
+            -150,
+            -200,
+            -150,
+            -100,
+            0, // row 3
+            0,
+            -100,
+            -150,
+            -150,
+            -150,
+            -100,
+            0, // row 4
+            0,
+            -100,
+            -100,
+            -100,
+            -100,
+            -100,
+            0, // row 5
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 6
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -545,15 +760,14 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_object_remove_and_update_then_find_path_should_return_path)
     {
         CollisionShapeInstance heightfield(makeSquareHeightfieldTerrainShape(defaultHeightfieldDataScalar));
-        heightfield.shape().setLocalScaling(btVector3(128, 128, 1));
+        heightfield.shape().setScale(osg::Vec3d(128, 128, 1));
 
         const ObjectTransform objectTransform{ ESM::Position{ { 256, 256, -50 }, { 0, 0, 0 } }, 0.0f };
-        const btTransform transform{ btMatrix3x3::getIdentity(), btVector3(256, 256, -50) };
+        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(256, 256, -50)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&heightfield.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield.instance()), objectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+            ObjectId(&heightfield.shape()), ObjectShapes(heightfield.instance(), objectTransform), transform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -562,8 +776,7 @@ namespace
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
         mNavigator->addObject(
-            ObjectId(&heightfield.shape()), ObjectShapes(Physics::Bullet::navigationInstance(heightfield.instance()), objectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+            ObjectId(&heightfield.shape()), ObjectShapes(heightfield.instance(), objectTransform), transform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -608,12 +821,42 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_then_find_random_point_around_circle_should_return_position)
     {
         const std::array<float, 6 * 6> heightfieldData{ {
-            0, 0, 0, 0, 0, 0, // row 0
-            0, -25, -25, -25, -25, -25, // row 1
-            0, -25, -1000, -1000, -100, -100, // row 2
-            0, -25, -1000, -1000, -100, -100, // row 3
-            0, -25, -100, -100, -100, -100, // row 4
-            0, -25, -100, -100, -100, -100, // row 5
+            0,
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            -25,
+            -25,
+            -25,
+            -25,
+            -25, // row 1
+            0,
+            -25,
+            -1000,
+            -1000,
+            -100,
+            -100, // row 2
+            0,
+            -25,
+            -1000,
+            -1000,
+            -100,
+            -100, // row 3
+            0,
+            -25,
+            -100,
+            -100,
+            -100,
+            -100, // row 4
+            0,
+            -25,
+            -100,
+            -100,
+            -100,
+            -100, // row 5
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -645,11 +888,11 @@ namespace
 
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
-        const btVector3 shift = getHeightfieldShift(mCellPosition, cellSize, surface.mMinHeight, surface.mMaxHeight);
+        const osg::Vec3d shift = getHeightfieldShift(mCellPosition, cellSize, surface.mMinHeight, surface.mMaxHeight);
 
-        std::vector<CollisionShapeInstance<btBoxShape>> boxes;
+        std::vector<CollisionShapeInstance> boxes;
         std::generate_n(
-            std::back_inserter(boxes), 100, [] { return std::make_unique<btBoxShape>(btVector3(20, 20, 100)); });
+            std::back_inserter(boxes), 100, [] { return std::make_unique<GeometryFixture>(osg::Vec3d(20, 20, 100)); });
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
 
@@ -657,24 +900,22 @@ namespace
 
         for (std::size_t i = 0; i < boxes.size(); ++i)
         {
-            const btScalar diameter = static_cast<btScalar>(i) * 10;
-            const btTransform transform(
-                btMatrix3x3::getIdentity(), btVector3(shift.x() + diameter, shift.y() + diameter, diameter));
+            const double diameter = static_cast<double>(i) * 10;
+            const osg::Matrixd transform
+                = osg::Matrixd::translate(osg::Vec3d(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->addObject(
-                ObjectId(&boxes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(boxes[i].instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
         }
 
         std::this_thread::sleep_for(std::chrono::microseconds(1));
 
         for (std::size_t i = 0; i < boxes.size(); ++i)
         {
-            const btScalar diameter = static_cast<btScalar>(i) * 10 + 1;
-            const btTransform transform(
-                btMatrix3x3::getIdentity(), btVector3(shift.x() + diameter, shift.y() + diameter, diameter));
+            const double diameter = static_cast<double>(i) * 10 + 1;
+            const osg::Matrixd transform
+                = osg::Matrixd::translate(osg::Vec3d(shift.x() + diameter, shift.y() + diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&boxes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(boxes[i].instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectId(&boxes[i].shape()), ObjectShapes(boxes[i].instance(), mObjectTransform), transform, nullptr);
         }
 
         mNavigator->update(mPlayerPosition, nullptr);
@@ -694,19 +935,18 @@ namespace
 
     TEST_F(DetourNavigatorNavigatorTest, update_changed_multiple_times_object_should_delay_navmesh_change)
     {
-        std::vector<CollisionShapeInstance<btBoxShape>> shapes;
+        std::vector<CollisionShapeInstance> shapes;
         std::generate_n(
-            std::back_inserter(shapes), 100, [] { return std::make_unique<btBoxShape>(btVector3(64, 64, 64)); });
+            std::back_inserter(shapes), 100, [] { return std::make_unique<GeometryFixture>(osg::Vec3d(64, 64, 64)); });
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
 
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
-            const btScalar diameter = static_cast<btScalar>(i) * 32;
-            const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
+            const double diameter = static_cast<double>(i) * 32;
+            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
             mNavigator->addObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -714,22 +954,20 @@ namespace
         const auto start = std::chrono::steady_clock::now();
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
-            const btScalar diameter = static_cast<btScalar>(i) * 32 + 1;
-            const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
+            const double diameter = static_cast<double>(i) * 32 + 1;
+            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
         for (std::size_t i = 0; i < shapes.size(); ++i)
         {
-            const btScalar diameter = static_cast<btScalar>(i) * 32 + 2;
-            const btTransform transform(btMatrix3x3::getIdentity(), btVector3(diameter, diameter, diameter));
+            const double diameter = static_cast<double>(i) * 32 + 2;
+            const osg::Matrixd transform = osg::Matrixd::translate(osg::Vec3d(diameter, diameter, diameter));
             mNavigator->updateObject(
-                ObjectId(&shapes[i].shape()), ObjectShapes(Physics::Bullet::navigationInstance(shapes[i].instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectId(&shapes[i].shape()), ObjectShapes(shapes[i].instance(), mObjectTransform), transform, nullptr);
         }
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
@@ -764,18 +1002,18 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance oscillatingBox(std::make_unique<btBoxShape>(btVector3(20, 20, 20)));
-        const btVector3 oscillatingBoxShapePosition(288, 288, 400);
-        CollisionShapeInstance borderBox(std::make_unique<btBoxShape>(btVector3(50, 50, 50)));
+        CollisionShapeInstance oscillatingBox(std::make_unique<GeometryFixture>(osg::Vec3d(20, 20, 20)));
+        const osg::Vec3d oscillatingBoxShapePosition(288, 288, 400);
+        CollisionShapeInstance borderBox(std::make_unique<GeometryFixture>(osg::Vec3d(50, 50, 50)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(ObjectId(&oscillatingBox.shape()),
-            ObjectShapes(Physics::Bullet::navigationInstance(oscillatingBox.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition)), nullptr);
+            ObjectShapes(oscillatingBox.instance(), mObjectTransform),
+            (osg::Matrixd::translate(oscillatingBoxShapePosition)), nullptr);
         // add this box to make navmesh bound box independent from oscillatingBoxShape rotations
-        mNavigator->addObject(ObjectId(&borderBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(borderBox.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(btTransform(btMatrix3x3::getIdentity(), oscillatingBoxShapePosition + btVector3(0, 0, 200))), nullptr);
+        mNavigator->addObject(ObjectId(&borderBox.shape()), ObjectShapes(borderBox.instance(), mObjectTransform),
+            (osg::Matrixd::translate(oscillatingBoxShapePosition + osg::Vec3d(0, 0, 200))), nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -787,11 +1025,10 @@ namespace
 
         for (int n = 0; n < 10; ++n)
         {
-            const btTransform transform(
-                btQuaternion(btVector3(0, 0, 1), n * 2 * osg::PI / 10), oscillatingBoxShapePosition);
+            const osg::Matrixd transform = osg::Matrixd::rotate(n * 2 * osg::PI / 10, osg::Vec3d(0, 0, 1))
+                * osg::Matrixd::translate(oscillatingBoxShapePosition);
             mNavigator->updateObject(ObjectId(&oscillatingBox.shape()),
-                ObjectShapes(Physics::Bullet::navigationInstance(oscillatingBox.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+                ObjectShapes(oscillatingBox.instance(), mObjectTransform), transform, nullptr);
             mNavigator->update(mPlayerPosition, nullptr);
             mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
         }
@@ -824,15 +1061,14 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(btTransform(btMatrix3x3::getIdentity(), btVector3(204, -204, 0)),
-            new btBoxShape(btVector3(200, 200, 1000)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(
+            osg::Matrixd::translate(osg::Vec3d(204, -204, 0)), GeometryFixture(osg::Vec3d(200, 200, 1000)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(mTransform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -851,15 +1087,14 @@ namespace
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(defaultHeightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
 
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(btTransform(btMatrix3x3::getIdentity(), btVector3(204, -204, 0)),
-            new btBoxShape(btVector3(100, 100, 1000)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(
+            osg::Matrixd::translate(osg::Vec3d(204, -204, 0)), GeometryFixture(osg::Vec3d(100, 100, 1000)));
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addHeightfield(mCellPosition, cellSize, surface, nullptr);
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(mTransform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), mTransform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -910,7 +1145,7 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_for_very_big_object_should_be_limited)
     {
         const float size = static_cast<float>((1 << 22) - 1);
-        CollisionShapeInstance bigBox(std::make_unique<btBoxShape>(btVector3(size, size, 1)));
+        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(osg::Vec3d(size, size, 1)));
         const ObjectTransform objectTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
@@ -920,8 +1155,8 @@ namespace
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(bigBox.instance()), objectTransform),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
+        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
+            (osg::Matrixd::identity()), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -960,7 +1195,7 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, update_should_be_limited_by_cell_grid_bounds)
     {
         const float size = static_cast<float>((1 << 22) - 1);
-        CollisionShapeInstance bigBox(std::make_unique<btBoxShape>(btVector3(size, size, 1)));
+        CollisionShapeInstance bigBox(std::make_unique<GeometryFixture>(osg::Vec3d(size, size, 1)));
         const ObjectTransform objectTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
@@ -973,8 +1208,8 @@ namespace
 
         mNavigator->updateBounds(mWorldspace, cellGridBounds, playerPosition, nullptr);
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
-        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(bigBox.instance()), objectTransform),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
+        mNavigator->addObject(ObjectId(&bigBox.shape()), ObjectShapes(bigBox.instance(), objectTransform),
+            (osg::Matrixd::identity()), nullptr);
 
         bool updated = false;
         std::condition_variable updateFinished;
@@ -1013,11 +1248,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, find_path_should_return_path_around_steep_mountains)
     {
         const std::array<float, 5 * 5> heightfieldData{ {
-            0, 0, 0, 0, 0, // row 0
-            0, 0, 0, 0, 0, // row 1
-            0, 0, 1000, 0, 0, // row 2
-            0, 0, 1000, 0, 0, // row 3
-            0, 0, 0, 0, 0, // row 4
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            0,
+            0,
+            0,
+            0, // row 1
+            0,
+            0,
+            1000,
+            0,
+            0, // row 2
+            0,
+            0,
+            1000,
+            0,
+            0, // row 3
+            0,
+            0,
+            0,
+            0,
+            0, // row 4
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -1045,11 +1300,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, find_path_should_return_path_around_steep_cliffs)
     {
         const std::array<float, 5 * 5> heightfieldData{ {
-            0, 0, 0, 0, 0, // row 0
-            0, 0, 0, 0, 0, // row 1
-            0, 0, -1000, 0, 0, // row 2
-            0, 0, -1000, 0, 0, // row 3
-            0, 0, 0, 0, 0, // row 4
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            0,
+            0,
+            0,
+            0, // row 1
+            0,
+            0,
+            -1000,
+            0,
+            0, // row 2
+            0,
+            0,
+            -1000,
+            0,
+            0, // row 3
+            0,
+            0,
+            0,
+            0,
+            0, // row 4
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -1077,11 +1352,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, find_path_should_return_path_with_checkpoints)
     {
         const std::array<float, 5 * 5> heightfieldData{ {
-            0, 0, 0, 0, 0, // row 0
-            0, 0, 0, 0, 0, // row 1
-            0, 0, 1000, 0, 0, // row 2
-            0, 0, 1000, 0, 0, // row 3
-            0, 0, 0, 0, 0, // row 4
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            0,
+            0,
+            0,
+            0, // row 1
+            0,
+            0,
+            1000,
+            0,
+            0, // row 2
+            0,
+            0,
+            1000,
+            0,
+            0, // row 3
+            0,
+            0,
+            0,
+            0,
+            0, // row 4
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -1114,11 +1409,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, find_path_should_skip_unreachable_checkpoints)
     {
         const std::array<float, 5 * 5> heightfieldData{ {
-            0, 0, 0, 0, 0, // row 0
-            0, 0, 0, 0, 0, // row 1
-            0, 0, 1000, 0, 0, // row 2
-            0, 0, 1000, 0, 0, // row 3
-            0, 0, 0, 0, 0, // row 4
+            0,
+            0,
+            0,
+            0,
+            0, // row 0
+            0,
+            0,
+            0,
+            0,
+            0, // row 1
+            0,
+            0,
+            1000,
+            0,
+            0, // row 2
+            0,
+            0,
+            1000,
+            0,
+            0, // row 3
+            0,
+            0,
+            0,
+            0,
+            0, // row 4
         } };
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
         const int cellSize = heightfieldTileSize * static_cast<int>(surface.mSize - 1);
@@ -1238,16 +1553,14 @@ namespace
 
     TEST_F(DetourNavigatorNavigatorTest, should_not_post_jobs_for_tiles_outside_processing_range)
     {
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(
-            btTransform(btMatrix3x3::getIdentity(), btVector3(0, 0, 0)), new btBoxShape(btVector3(20, 20, 100)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
 
-        const btTransform transform{ btMatrix3x3::getIdentity(), btVector3(100512, 256, 0) };
+        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(100512, 256, 0)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), transform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -1256,16 +1569,14 @@ namespace
 
     TEST_F(DetourNavigatorNavigatorTest, should_add_jobs_for_tiles_when_they_get_in_range)
     {
-        CollisionShapeInstance compound(std::make_unique<btCompoundShape>());
-        compound.shape().addChildShape(
-            btTransform(btMatrix3x3::getIdentity(), btVector3(0, 0, 0)), new btBoxShape(btVector3(20, 20, 100)));
+        CollisionShapeInstance compound(std::make_unique<GeometryFixture>());
+        compound.shape().add(osg::Matrixd::translate(osg::Vec3d(0, 0, 0)), GeometryFixture(osg::Vec3d(20, 20, 100)));
 
-        const btTransform transform{ btMatrix3x3::getIdentity(), btVector3(100512, 256, 0) };
+        const osg::Matrixd transform{ osg::Matrixd::translate(osg::Vec3d(100512, 256, 0)) };
 
         ASSERT_TRUE(mNavigator->addAgent(mAgentBounds));
         mNavigator->addObject(
-            ObjectId(&compound.shape()), ObjectShapes(Physics::Bullet::navigationInstance(compound.instance()), mObjectTransform),
-            Physics::Bullet::navigationPose(transform), nullptr);
+            ObjectId(&compound.shape()), ObjectShapes(compound.instance(), mObjectTransform), transform, nullptr);
         mNavigator->update(mPlayerPosition, nullptr);
         mNavigator->wait(WaitConditionType::allJobsDone, &mListener);
 
@@ -1280,11 +1591,31 @@ namespace
     TEST_F(DetourNavigatorNavigatorTest, should_handle_lifted_heightfield)
     {
         constexpr std::array<float, 5 * 5> heightfieldData{ {
-            1000, 1000, 1000, 1000, 1000, // row 0
-            1000, 1025, 1025, 1025, 1025, // row 1
-            1000, 1025, 1100, 1100, 1100, // row 2
-            1000, 1025, 1100, 1100, 1100, // row 3
-            1000, 1025, 1100, 1100, 1100, // row 4
+            1000,
+            1000,
+            1000,
+            1000,
+            1000, // row 0
+            1000,
+            1025,
+            1025,
+            1025,
+            1025, // row 1
+            1000,
+            1025,
+            1100,
+            1100,
+            1100, // row 2
+            1000,
+            1025,
+            1100,
+            1100,
+            1100, // row 3
+            1000,
+            1025,
+            1100,
+            1100,
+            1100, // row 4
         } };
 
         const HeightfieldSurface surface = makeSquareHeightfieldSurface(heightfieldData);
@@ -1499,7 +1830,7 @@ namespace
     struct AddObject
     {
         const float mSize = 8192;
-        CollisionShapeInstance<btBoxShape> mBox{ std::make_unique<btBoxShape>(btVector3(mSize, mSize, 1)) };
+        CollisionShapeInstance mBox{ std::make_unique<GeometryFixture>(osg::Vec3d(mSize, mSize, 1)) };
         const ObjectTransform mTransform{
             .mPosition = ESM::Position{ .pos = { 0, 0, 0 }, .rot{ 0, 0, 0 } },
             .mScale = 1.0f,
@@ -1507,8 +1838,8 @@ namespace
 
         void operator()(Navigator& navigator) const
         {
-            navigator.addObject(ObjectId(&mBox.shape()), ObjectShapes(Physics::Bullet::navigationInstance(mBox.instance()), mTransform),
-            Physics::Bullet::navigationPose(btTransform::getIdentity()), nullptr);
+            navigator.addObject(ObjectId(&mBox.shape()), ObjectShapes(mBox.instance(), mTransform),
+                (osg::Matrixd::identity()), nullptr);
         }
     };
 

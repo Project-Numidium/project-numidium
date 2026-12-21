@@ -983,6 +983,6 @@ void verifyGameplayContacts(const char* config)
         ++total;
     }
     std::cout << "Melee outcome changes " << changed << '/' << total << '\n';
-    require(inputs.eof() && total == (cell->mLand ? 137 : 75), "Missing melee poses");
+    require(inputs.eof() && total == (cell->mLand ? 137u : 75u), "Missing melee poses");
     require(!changed, "Melee outcome differs from the frozen control");
 }

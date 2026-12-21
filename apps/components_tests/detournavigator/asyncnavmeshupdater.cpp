@@ -1,3 +1,4 @@
+#include "geometry.hpp"
 #include "settings.hpp"
 #include <memory>
 
@@ -9,8 +10,6 @@
 #include <components/files/conversion.hpp>
 #include <components/loadinglistener/loadinglistener.hpp>
 #include <components/testing/util.hpp>
-
-#include <BulletCollision/CollisionShapes/btBoxShape.h>
 
 #include <DetourNavMesh.h>
 
@@ -32,20 +31,19 @@ namespace
         recastMeshManager.addHeightfield(cellPosition, cellSize, HeightfieldPlane{ 0 }, nullptr);
     }
 
-    void addObject(const btBoxShape& shape, TileCachedRecastMeshManager& recastMeshManager)
+    void addObject(const GeometryFixture& shape, TileCachedRecastMeshManager& recastMeshManager)
     {
         const ObjectId id(&shape);
-        auto bulletShape = std::make_shared<Resource::BulletShape>();
+        auto source = shape.mSource;
         constexpr VFS::Path::NormalizedView test("test.nif");
-        bulletShape->mFileName = test;
-        bulletShape->mFileHash = "test_hash";
+        source->mFileName = test;
+        source->mFileHash = "test_hash";
         ObjectTransform objectTransform;
         std::fill(std::begin(objectTransform.mPosition.pos), std::end(objectTransform.mPosition.pos), 0.1f);
         std::fill(std::begin(objectTransform.mPosition.rot), std::end(objectTransform.mPosition.rot), 0.2f);
         objectTransform.mScale = 3.14f;
-        const CollisionShape collisionShape(
-            std::make_shared<Resource::BulletShapeInstance>(bulletShape), shape, objectTransform);
-        recastMeshManager.addObject(id, collisionShape, btTransform::getIdentity(), AreaType_ground, nullptr);
+        const CollisionShape collisionShape(shape.view(), objectTransform);
+        recastMeshManager.addObject(id, collisionShape, osg::Matrixd::identity(), AreaType_ground, nullptr);
     }
 
     struct DetourNavigatorAsyncNavMeshUpdaterTest : Test
@@ -56,7 +54,7 @@ namespace
         const AgentBounds mAgentBounds{ CollisionShapeType::Aabb, { 29, 29, 66 } };
         const TilePosition mPlayerTile{ 0, 0 };
         const ESM::RefId mWorldspace = ESM::RefId::stringRefId("sys::default");
-        const btBoxShape mBox{ btVector3(100, 100, 20) };
+        const GeometryFixture mBox{ osg::Vec3d(100, 100, 20) };
         Loading::Listener mListener;
     };
 

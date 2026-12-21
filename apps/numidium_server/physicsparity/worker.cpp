@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <string_view>
 
-#ifdef NUMIDIUM_JOLT_ONLY
 MWPhysics::ActorFrameData::ActorFrameData(bool grounded, bool flying, float swimLevel)
     : mIsOnGround(grounded)
     , mIsOnSlope(false)
@@ -36,12 +35,50 @@ MWPhysics::WorldFrameData::WorldFrameData(osg::Vec3f direction)
     , mStormDirection(direction)
 {
 }
-#endif
 
 namespace PhysicsParity
 {
     // Drive the same ActorWorld dispatch as the graphical scheduler without a TES3
     // world, native collision object, rendering loop or changes to the live game.
+    void extraMotion()
+    {
+        using namespace MWPhysics;
+        const WorldFrameData world(osg::Vec3f{});
+        for (std::string_view name : { "water-walk", "unstuck", "actor-contact" })
+        {
+            PtrHolder player({}, {}), floor({}, {}), other({}, {});
+            ClientQueries<PtrHolder> registry(Physics::WorldQueries::create("solver-fixture"));
+            Resource::CollisionShape shape;
+            shape.mRoot = Physics::Box{ { 8192, 8192, 4 } };
+            registry.add(floor, CollisionType_World, CollisionType_Actor, shape, { { 0, 0, -4 } });
+            registry.sync(player, CollisionType_Actor, CollisionType_World | CollisionType_Actor | CollisionType_Water,
+                { { 0, 0, 61 } }, { 16, 16, 60 }, true);
+            if (name == "actor-contact")
+                registry.sync(other, CollisionType_Actor, CollisionType_Actor, { { 0, 90, 60 } }, { 16, 16, 60 }, true);
+            WorkerQueries<PtrHolder> step(registry, name == "water-walk" ? std::optional<float>(20) : std::nullopt);
+            ActorFrameData actor(true, false, std::numeric_limits<float>::lowest());
+            actor.mOwner = &player;
+            actor.mStep = &step;
+            actor.mPosition = { 0, 0, name == "water-walk" ? 21.f : name == "unstuck" ? -4.f : 1.f };
+            for (int tick = 0; tick < 120; ++tick)
+            {
+                actor.mMovement = { 0, 90, 0 };
+                actor.mStandingPlacement = {};
+                step.publish(player, { { 0, actor.mPosition.y(), actor.mPosition.z() + 60 } });
+                if (name == "unstuck")
+                    MovementSolver::unstuck(actor);
+                MovementSolver::move(actor, 1.f / 60, world);
+                if (name == "water-walk" && (!actor.mWalkingOnWater || !actor.mStandingPlacement
+                        || step.owner(actor.mStandingPlacement)))
+                    throw std::runtime_error("Lost the supporting water plane");
+                if (name == "unstuck" && actor.mPosition.z() < 0)
+                    throw std::runtime_error("Actor remained inside the floor");
+                if (name == "actor-contact" && (actor.mPosition.y() > 58.1f || (tick == 119 && actor.mPosition.y() < 55)))
+                    throw std::runtime_error("Actor collision did not stop at the other hull");
+            }
+        }
+    }
+
     void workerSolver(bool crossing)
     {
         using namespace MWPhysics;
@@ -67,11 +104,7 @@ namespace PhysicsParity
             registry.add(b, CollisionType_World, CollisionType_Actor, shape, { { 0, seam + size, -4 } });
             registry.sync(player, CollisionType_Actor, CollisionType_World, { { 0, y, 61 } }, { 16, 16, 60 }, true);
             WorkerQueries<PtrHolder> step(registry, {});
-#ifdef NUMIDIUM_JOLT_ONLY
             ActorFrameData actor(true, false, std::numeric_limits<float>::lowest());
-#else
-            ActorFrameData actor(nullptr, true, false, std::numeric_limits<float>::lowest());
-#endif
             actor.mOwner = &player;
             actor.mStep = &step;
             actor.mPosition = { 0, y, 1 };
@@ -80,11 +113,7 @@ namespace PhysicsParity
                 actor.mStandingPlacement = {};
                 actor.mMovement = { 0, crossing ? 100.f : 0.f, 0 };
                 step.publish(player, { { actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z() + 60 } });
-#ifdef NUMIDIUM_JOLT_ONLY
                 MovementSolver::move(actor, dt, world);
-#else
-                MovementSolver::move(actor, dt, nullptr, world);
-#endif
                 const auto* owner = step.owner(actor.mStandingPlacement);
                 if (!actor.mIsOnGround || (owner != &a && owner != &b)
                     || registry.resolve(actor.mStandingPlacement.mIndex) != owner)
@@ -97,11 +126,7 @@ namespace PhysicsParity
             {
                 actor.mPosition = { 0, y, -4 };
                 actor.mMovement = { 0, 90, 0 };
-#ifdef NUMIDIUM_JOLT_ONLY
                 MovementSolver::unstuck(actor);
-#else
-                MovementSolver::unstuck(actor, nullptr);
-#endif
                 if (!(actor.mPosition.z() >= 0))
                     throw std::runtime_error("Worker failed to recover from the floor");
             }
@@ -109,14 +134,17 @@ namespace PhysicsParity
     }
 }
 
-#ifdef NUMIDIUM_JOLT_ONLY
 int main(int argc, char** argv)
 {
     try
     {
+        if (argc == 2 && std::string_view(argv[1]) == "--extra-motion")
+        {
+            PhysicsParity::extraMotion();
+            return 0;
+        }
         if (argc != 2 || (std::string_view(argv[1]) != "--worker-solver" && std::string_view(argv[1]) != "--crossing"))
             return 2;
-        Physics::Jolt::enableWorldQueries();
         PhysicsParity::workerSolver(std::string_view(argv[1]) == "--crossing");
         return 0;
     }
@@ -126,4 +154,3 @@ int main(int argc, char** argv)
         return 1;
     }
 }
-#endif

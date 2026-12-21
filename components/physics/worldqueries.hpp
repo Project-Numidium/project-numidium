@@ -46,13 +46,7 @@ namespace Physics
         virtual std::array<BodyHandle, 2> addClientTerrain(
             const Resource::Heightfield& field, const Transform& transform) = 0;
 
-        using Factory = std::unique_ptr<WorldQueries> (*)(const char* owner);
-        static inline Factory sCreate = nullptr;
-
-        static std::unique_ptr<WorldQueries> create(const char* owner)
-        {
-            return sCreate ? sCreate(owner) : nullptr;
-        }
+        static std::unique_ptr<WorldQueries> create(const char* owner);
     };
 }
 #endif
