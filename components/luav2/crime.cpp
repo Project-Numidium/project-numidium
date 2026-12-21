@@ -16,7 +16,6 @@ namespace LuaV2
     {
         void projectViewerData(World& world, ObjectState& object, const ObjectPtr& viewer);
         int globalValue(lua_State* lua);
-        int requestConversation(lua_State* lua);
         int findContainer(lua_State* lua);
         int transferItems(lua_State* lua);
         int itemValue(lua_State* lua);
@@ -37,8 +36,6 @@ namespace LuaV2
         setFunction<globalValue>(lua, "Global", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<itemValue>(lua, "Value", 1);
-        lua_pushlightuserdata(lua, &view);
-        setFunction<requestConversation>(lua, "RequestConversation", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<findContainer>(lua, "FindContainer", 1);
         loadText(lua, sOwnership, "morrowind/ownership.lua");
@@ -164,15 +161,6 @@ namespace LuaV2
             const auto value = values.find(item->mState.mRecord);
             lua_pushinteger(lua, value == values.end() ? 0 : value->second);
             return 1;
-        }
-
-        int requestConversation(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            const auto actor = checkObject(lua, 1, view);
-            const auto npc = checkObject(lua, 2, view);
-            view.world().mRequestedConversations.try_emplace(actor->mState.mId, npc->mState.mId);
-            return 0;
         }
 
         int findContainer(lua_State* lua)

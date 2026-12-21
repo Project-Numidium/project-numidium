@@ -33,9 +33,8 @@ function Detection:GetRoll(observer, actor)
     return roll.Value
 end
 
-function Detection:CanObserve(observer, actor)
-    if observer.ClassName == 'Actor' or observer:GetAttribute('Dead') or observer:GetAttribute('Disabled')
-        or observer:GetAttribute('Companion') or not observer.Parent or not actor.Parent then
+function Detection:SharesSpace(observer, actor)
+    if not observer.Parent or not actor.Parent then
         return false
     end
 
@@ -43,11 +42,20 @@ function Detection:CanObserve(observer, actor)
         return false
     end
 
+    return self.Combat.Native.CanInteract(actor, observer)
+end
+
+function Detection:CanObserve(observer, actor)
+    if observer.ClassName == 'Actor' or observer:GetAttribute('Dead') or observer:GetAttribute('Disabled')
+        or observer:GetAttribute('Companion') then
+        return false
+    end
+
     if observer:GetAttribute('Package') == 'Follow' and observer:GetAttribute('Target') == self.Combat.Native.Identity(actor) then
         return false
     end
 
-    return self.Combat.Native.CanInteract(actor, observer)
+    return self:SharesSpace(observer, actor)
 end
 
 function Detection.IsSneaking(actor)
@@ -120,11 +128,13 @@ function Detection:CanSee(observer, actor, distance)
     return self.Combat.HasLineOfSight(observer, actor) and self:IsAware(observer, actor, distance)
 end
 
+function Detection.IsMagicallyHidden(actor)
+    return (actor:GetAttribute('Invisibility') or 0) > 0 or (actor:GetAttribute('Chameleon') or 0) >= 75
+end
+
 -- Already engaged opponents can lose a magically hidden target even during pursuit.
 function Detection:LostTarget(observer, actor)
-    local hidden = (actor:GetAttribute('Invisibility') or 0) > 0 or (actor:GetAttribute('Chameleon') or 0) >= 75
-
-    return hidden and not self:IsAware(observer, actor, self.Combat.Distance(observer, actor), true)
+    return Detection.IsMagicallyHidden(actor) and not self:IsAware(observer, actor, self.Combat.Distance(observer, actor), true)
 end
 
 function Detection:CheckObservers(actor)

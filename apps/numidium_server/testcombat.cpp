@@ -247,6 +247,89 @@ namespace
         });
     }
 
+    void verifyAmbientGreetings(SessionMode mode)
+    {
+        auto content = arena();
+        addVoice(*content, "hello");
+        auto& lines = content->mDialogues.at(ESM::RefId::stringRefId("hello")).mInfo;
+        lines.front().mResultScript = "ForceGreeting";
+        auto& silent = lines.emplace_front();
+        silent.mRace = ESM::RefId::stringRefId("Imperial");
+        silent.mSelects = { { .mValue = 0, .mFunction = ESM::DialogueCondition::Function_Hello,
+            .mComparison = ESM::DialogueCondition::Comp_Eq } };
+        auto& npc = content->mInventory.mPlaced.front();
+        npc.mMorrowind = MorrowindActor{ .mRace = "Imperial" };
+        npc.mPosition = { 180, 0, 0 };
+        content->mInventory.mCombatStats[npc.mRecord]["Hello"] = 30.;
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Visitor")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto speaker = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        const auto advance = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i)
+                scripts.step(0.05);
+        };
+
+        actor->mState.mPosition = { -1, 0, 0 };
+        advance(12);
+        actor->mState.mPosition = {};
+        world.inventory().mCellLineOfSight = [](const ObjectState&, Point, Point, std::uint32_t) { return false; };
+        advance(12);
+        world.inventory().mCellLineOfSight = {};
+        graph.setAttribute(actor, "Chameleon", 75., true);
+        advance(12);
+        graph.setAttribute(actor, "Chameleon", std::nullopt, true);
+        graph.setAttribute(speaker, "Hello", 0., false);
+        advance(12);
+        require(graph.mVoice(speaker, actor, "hello", 55).mPath.empty(), "Silent Hello fell through to a generic line");
+        graph.setAttribute(speaker, "Hello", 30., false);
+        advance(5);
+        require(countVoices(graph, "hello") == 0, "Greeted without two qualifying proximity checks");
+        advance(6);
+        const auto& flags = speaker->mState.mAttributes;
+        require(countVoices(graph, "hello") == 1 && flags.contains("Greeting"), "Missing nearby Hello line");
+        require(graph.mRequestedConversations.contains(actor->mState.mId)
+                && graph.mRequestedConversations.at(actor->mState.mId) == speaker->mState.mId,
+            "Hello result script did not request a conversation with the listener");
+        advance(90);
+        require(!flags.contains("Greeting") && speaker->mState.mRotation.mZ < -1.f, "Greeting did not turn and finish");
+        actor->mState.mPosition = { -331, 0, 0 };
+        advance(6);
+        actor->mState.mPosition = {};
+        advance(12);
+        require(countVoices(graph, "hello") == 1, "Repeated greeting before the reset distance");
+        actor->mState.mPosition = { -332, 0, 0 };
+        advance(6);
+        actor->mState.mPosition = {};
+        advance(12);
+        require(countVoices(graph, "hello") == 2, "Did not greet again after leaving and returning");
+        graph.setAttribute(speaker, "ConversationTarget", actor->mState.mId, true);
+        advance(6);
+        require(!flags.contains("Greeting"), "Conversation did not interrupt the greeting gesture");
+        graph.setAttribute(speaker, "ConversationTarget", std::nullopt, true);
+        advance(12);
+        require(countVoices(graph, "hello") == 2, "Repeated greeting immediately after conversation");
+
+        if (mode == SessionMode::Multiplayer)
+        {
+            const auto guest = world.createCharacter(AccountId::generate(), "Guest")->mActor.mId;
+            world.addPlayer(world.players().at(guest));
+            graph.find("actor:" + std::to_string(guest))->mState.mPosition = {};
+            advance(100);
+            const auto& events = graph.mReplication.mOutgoing;
+            require(countVoices(graph, "hello") == 3
+                    && std::count_if(events.begin(), events.end(), [&](const auto& event) {
+                           return event.mName == "Numidium.Voice" && event.mPlayer == "player:" + std::to_string(guest);
+                       }) == 1,
+                "Expected a separate greeting for the newly arrived guest");
+        }
+    }
+
     auto countSounds(const World& graph, const std::string& id)
     {
         const auto& events = graph.mReplication.mOutgoing;
@@ -1012,6 +1095,8 @@ void verifyCombatRules()
         "Accepted client-supplied strength");
     verifyMapMagic(Network::SessionMode::Private);
     verifyMapMagic(Network::SessionMode::Multiplayer);
+    verifyAmbientGreetings(Network::SessionMode::Private);
+    verifyAmbientGreetings(Network::SessionMode::Multiplayer);
     verifyInterception();
     verifyDialogueFilters();
     verifyDisposition();

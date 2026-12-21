@@ -1,4 +1,5 @@
-local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3, Attacks, Detection, Targeting, Respawn = ...
+local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3,
+    Attacks, Detection, Targeting, Respawn, Greetings = ...
 
 -- Morrowind uses a tighter facing tolerance for ranged attacks.
 local meleeTolerance = math.rad(3)
@@ -921,6 +922,7 @@ function Combat:Step(delta, commands)
 end
 
 local combat = Combat.new()
+local greetings = Greetings.new(Native, combat.Detection, settings)
 local respawn = if not Native.IsPrivate then Respawn.new(combat, SimulationService, Native, Vector3) else nil
 
 Crime:Initialize(combat, SimulationService, settings)
@@ -982,6 +984,7 @@ end
 
 local function Step(delta, commands)
     combat:Step(delta, commands)
+    greetings:Step(delta, combat.Actors, combat.Players)
 
     if respawn then
         respawn:Step(delta)

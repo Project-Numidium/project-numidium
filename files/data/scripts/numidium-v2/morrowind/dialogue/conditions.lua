@@ -434,11 +434,8 @@ function Conditions:Matches(info)
         return false
     end
 
-    if self.Roll then
-        if info.Sound == '' then
-            return false
-        end
-    elseif info.Response == '' or #info.Response > 2048 then
+    -- Silent Voice records can deliberately suppress later generic responses.
+    if not self.Roll and (info.Response == '' or #info.Response > 2048) then
         return false
     end
 

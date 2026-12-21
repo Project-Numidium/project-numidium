@@ -2307,6 +2307,18 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 throw std::runtime_error("Wrong facing after leaving the Census Office");
             std::cout << "First courtyard movement packet preserved the Census Office exit heading.\n";
             travel("Seyda Neen, Census and Excise Office", approach);
+            const auto firstVoice = graph->mReplication.mOutgoing.size();
+            for (int tick = 0; tick < 14; ++tick)
+                runtime.step(0.05);
+            const auto& events = graph->mReplication.mOutgoing;
+            if (std::none_of(events.begin() + firstVoice, events.end(), [&](const auto& event) {
+                    return event.mName == "Numidium.Voice" && event.mArguments.size() >= 3
+                        && std::get<LuaV2::EventObject>(event.mArguments[0]).mId == captain->mState.mId
+                        && !std::get<std::string>(event.mArguments[1]).empty()
+                        && !std::get<std::string>(event.mArguments[2]).empty();
+                }))
+                throw std::runtime_error("Missing ambient voiced greeting from Sellus Gravius");
+            std::cout << "Sellus Gravius spoke a proximity greeting before activation.\n";
         }
         else if (stage == 4 && !player->mState.mInteraction)
         {

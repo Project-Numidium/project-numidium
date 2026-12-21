@@ -144,6 +144,11 @@ function native.InterruptPackage(actor)
     native.StopMoving(actor)
 end
 
+function native.IsReturning(actor)
+    local agent = agents[actor]
+    return agent and agent.ReturnTo ~= nil
+end
+
 local function SetGoal(actor, position)
     for _, axis in {'X', 'Y', 'Z'} do
         actor:SetAttribute('Goal' .. axis, if position then position[axis] else nil)
@@ -216,26 +221,27 @@ function SimulationService:PlayVoice(actor, path)
     voiceEvent:FireAllClients(actor, path)
 end
 
-function native.Say(speaker, listener, topic)
+function native.Say(speaker, listener, topic, recipient)
     local path, subtitle = native.Voice(speaker, listener, topic, math.random(0, 99))
 
     if not path then
-        return
+        return false
     end
 
     -- A replicated string is limited to 512 bytes. Reassemble before displaying UTF-8.
-    if #subtitle <= 512 then
-        voiceEvent:FireAllClients(speaker, path, subtitle)
-        return
-    end
+    local parts = {subtitle:sub(1, 512)}
 
-    local parts = {}
-
-    for start = 1, #subtitle, 512 do
+    for start = 513, #subtitle, 512 do
         table.insert(parts, subtitle:sub(start, start + 511))
     end
 
-    voiceEvent:FireAllClients(speaker, path, table.unpack(parts))
+    if recipient then
+        voiceEvent:FireClient(recipient, speaker, path, table.unpack(parts))
+    else
+        voiceEvent:FireAllClients(speaker, path, table.unpack(parts))
+    end
+
+    return true
 end
 
 function SimulationService:PlaySound3D(source, soundId, volume, pitch)
@@ -662,7 +668,7 @@ local function OnStep(delta)
                 continue
             end
 
-            if object:GetAttribute('ConversationTarget') or object:GetAttribute('Stagger')
+            if object:GetAttribute('ConversationTarget') or object:GetAttribute('Greeting') or object:GetAttribute('Stagger')
                 or (object:GetAttribute('Paralyze') or 0) > 0 then
                 native.StopMoving(object)
                 continue

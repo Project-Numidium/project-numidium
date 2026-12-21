@@ -459,14 +459,31 @@ function ActorController:UpdateIdle(delta)
     end
 
     self.IdleTime += delta
+    local gesture
 
-    if self.IdleTime >= 20 and Services.SoundService.IsVoiceDone(self.Actor) then
+    if self.Actor:GetAttribute('Greeting') then
+        -- Repeat idle2 during a greeting and let the last gesture finish naturally.
         self.IdleTime = 0
-        self.IdleGesture = self:CreateTrack('idle' .. math.random(2, 9), gesturePriority, BlendMask.All)
-
-        if self.IdleGesture then
-            self.IdleGesture:Play()
+        if self.IdleGesture and self.IdleGesture.Name == 'idle2' and self.IdleGesture.IsPlaying then
+            return
         end
+
+        gesture = 'idle2'
+    elseif self.IdleTime >= 20 and Services.SoundService.IsVoiceDone(self.Actor) then
+        gesture = 'idle' .. math.random(2, 9)
+    else
+        return
+    end
+
+    if self.IdleGesture then
+        self.IdleGesture:Stop()
+    end
+
+    self.IdleTime = 0
+    self.IdleGesture = self:CreateTrack(gesture, gesturePriority, BlendMask.All)
+
+    if self.IdleGesture then
+        self.IdleGesture:Play()
     end
 end
 
@@ -774,7 +791,9 @@ function AnimationController.OnVoice(actor, path, ...)
         return
     end
 
-    Services.SoundService.PlayVoice(path, actor)
+    if path ~= '' then
+        Services.SoundService.PlayVoice(path, actor)
+    end
 
     if dialogue and Services.SettingsService.Interface.Subtitles then
         local subtitle = table.concat({...})

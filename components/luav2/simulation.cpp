@@ -806,7 +806,8 @@ namespace LuaV2
             const auto line = lookup(checkObject(lua, 1, view), checkObject(lua, 2, view), checkString(lua, 3),
                 luaL_checkinteger(lua, 4));
             const auto& path = line.mPath;
-            if (path.empty() || path.size() > 256 || path.find("..") != std::string::npos || path.find(':') != std::string::npos)
+            if ((path.empty() && line.mSubtitle.empty()) || path.size() > 256
+                || path.find("..") != std::string::npos || path.find(':') != std::string::npos)
                 return 0;
             pushString(lua, path);
             pushString(lua, line.mSubtitle.size() <= 2048 ? line.mSubtitle : std::string{});

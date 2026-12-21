@@ -210,11 +210,17 @@ function Engine.SelectVoice(speaker, actor, topic, roll)
     local context = session:Context(nil, nil, roll)
     local info = session:Find(context, dialogue, false)
 
-    if info then
-        return info.Sound, session:Format(info)
+    if not info then
+        return nil
     end
 
-    return nil
+    local subtitle = session:Format(info)
+
+    if State.Bridge and info.ResultScript ~= '' then
+        State.Bridge.Execute(actor, speaker, info.ResultScript)
+    end
+
+    return info.Sound, subtitle
 end
 
 return Engine

@@ -76,6 +76,22 @@ function State.RegisterCommands(service, bridge)
     State.ScriptService = service
     State.Bridge = bridge
 
+    service:RegisterCommand('ForceGreeting', function(context)
+        local actor = context.Actor
+        local speaker = context.Target
+
+        if not speaker or not speaker:IsA('Actor') or speaker:GetAttribute('Disabled') then
+            return
+        end
+
+        if actor:GetAttribute('Werewolf')
+            and service:GetObjectLocal(actor, speaker, 'allowwerewolfforcegreeting') == nil then
+            return
+        end
+
+        Native.RequestConversation(actor, speaker)
+    end)
+
     service:RegisterFunction('GetDeadCount', function(_, id)
         return DeadCount(id)
     end)

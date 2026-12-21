@@ -74,10 +74,6 @@ return function(service, simulation, Vector3, WeatherService)
         end
     end)
 
-    service:RegisterCommand('SetHello', function(context, value)
-        context.Target:SetAttribute('Hello', value)
-    end)
-
     service:RegisterCommand('ChangeWeather', function(context, region, weather)
         local state = WeatherService:GetRegionWeather(region)
         local profile = WeatherService:GetProfiles()[weather + 1]

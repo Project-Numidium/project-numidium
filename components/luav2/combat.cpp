@@ -42,6 +42,7 @@ namespace LuaV2
         int recharge(lua_State* lua);
         int gain(lua_State* lua);
         int visible(lua_State* lua);
+        int requestConversation(lua_State* lua);
     }
 
     void pushActorOperations(lua_State* lua, WorldBindings& view)
@@ -64,6 +65,8 @@ namespace LuaV2
         setFunction<gain>(lua, "Gain", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<visible>(lua, "Visible", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<requestConversation>(lua, "RequestConversation", 1);
     }
 
     void registerCombat(Runtime& runtime, WorldBindings& view, Role role, const RegistryRef& simulation,
@@ -158,7 +161,9 @@ namespace LuaV2
             call(lua, 0, 1);
             loadText(lua, sRespawn, "morrowind/respawn.lua");
             call(lua, 0, 1);
-            call(lua, 12, 3);
+            loadText(lua, sGreetings, "morrowind/greetings.lua");
+            call(lua, 0, 1);
+            call(lua, 13, 3);
             RegistryRef combat(lua, -1);
             lua_pop(lua, 1);
             view.mChangeStat = RegistryRef(lua, -1);
@@ -510,6 +515,15 @@ namespace LuaV2
                 return 2;
             pushString(lua, governing->second);
             return 3;
+        }
+
+        int requestConversation(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto actor = checkObject(lua, 1, view);
+            const auto speaker = checkObject(lua, 2, view);
+            view.world().mRequestedConversations.try_emplace(actor->mState.mId, speaker->mState.mId);
+            return 0;
         }
 
         int visible(lua_State* lua)
