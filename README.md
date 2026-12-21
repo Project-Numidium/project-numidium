@@ -39,7 +39,8 @@ Architectural Changes from OpenMW
 ---------------------------------
 
 There are many to list, but here are some of the major ones:
-- Move to SDL3 from SDL2
+- Moved to SDL3 from SDL2
+- Migrated to Jolt from Bullet
 - LuaJIT and Sol to Luau
   - Migration from OpenMW's script contexts in favor of Server/Client contexts only
 - Project Numidium engine refactored to be Server/Client-aware engine architecture
