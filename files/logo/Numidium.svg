@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+<title>Project Numidium — Mechanical Moon and Star</title>
+<defs>
+<linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="150" y1="513" x2="714" y2="90"><stop offset="0%" stop-color="#ffe480"/><stop offset="15%" stop-color="#f9bd42"/><stop offset="36%" stop-color="#ffd561"/><stop offset="49%" stop-color="#ffcc50"/><stop offset="65%" stop-color="#fff08d"/><stop offset="78%" stop-color="#fad45d"/><stop offset="90%" stop-color="#f9bf43"/><stop offset="100%" stop-color="#edb33a"/></linearGradient>
+<linearGradient id="brass" gradientUnits="userSpaceOnUse" x1="256" y1="560" x2="243" y2="820"><stop offset="0%" stop-color="#c5881c"/><stop offset="50%" stop-color="#da9c2c"/><stop offset="100%" stop-color="#e9ac37"/></linearGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="300" y1="800" x2="1150" y2="834"><stop offset="0%" stop-color="#ffce55"/><stop offset="13%" stop-color="#ffe681"/><stop offset="21%" stop-color="#ffe78c"/><stop offset="32%" stop-color="#fbc959"/><stop offset="49%" stop-color="#f6ba40"/><stop offset="60%" stop-color="#ffcd51"/><stop offset="72%" stop-color="#fff293"/><stop offset="85%" stop-color="#fbd062"/><stop offset="100%" stop-color="#efad31"/></linearGradient>
+<linearGradient id="inner" gradientUnits="userSpaceOnUse" x1="450" y1="108" x2="462" y2="850"><stop offset="0%" stop-color="#996109"/><stop offset="59%" stop-color="#965d06"/><stop offset="73%" stop-color="#a76b0c"/><stop offset="100%" stop-color="#e0a231"/></linearGradient>
+<linearGradient id="lower" gradientUnits="userSpaceOnUse" x1="357" y1="804" x2="297" y2="1038"><stop offset="0%" stop-color="#915605"/><stop offset="54%" stop-color="#b87610"/><stop offset="100%" stop-color="#d89927"/></linearGradient>
+<linearGradient id="base" gradientUnits="userSpaceOnUse" x1="783" y1="960" x2="827" y2="1135"><stop offset="0%" stop-color="#874c02"/><stop offset="54%" stop-color="#a86c0a"/><stop offset="100%" stop-color="#975a05"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="113" y1="700" x2="350" y2="700"><stop offset="0%" stop-color="#764101"/><stop offset="49%" stop-color="#643500"/><stop offset="100%" stop-color="#955706"/></linearGradient>
+<linearGradient id="fork" gradientUnits="userSpaceOnUse" x1="181" y1="324" x2="267" y2="368"><stop offset="0%" stop-color="#6e3b01"/><stop offset="100%" stop-color="#915404"/></linearGradient>
+<linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="454" y1="466" x2="1125" y2="477"><stop offset="0%" stop-color="#e7a331"/><stop offset="19%" stop-color="#ffeb8a"/><stop offset="43%" stop-color="#f8c352"/><stop offset="53%" stop-color="#ffdb75"/><stop offset="64%" stop-color="#f4b845"/><stop offset="82%" stop-color="#ffe582"/><stop offset="100%" stop-color="#dfa330"/></linearGradient>
+<linearGradient id="up" gradientUnits="userSpaceOnUse" x1="729" y1="289" x2="807" y2="408"><stop offset="0%" stop-color="#f3b83d"/><stop offset="100%" stop-color="#ffda71"/></linearGradient>
+<linearGradient id="down" gradientUnits="userSpaceOnUse" x1="754" y1="566" x2="837" y2="753"><stop offset="0%" stop-color="#d39525"/><stop offset="25%" stop-color="#f5bd46"/><stop offset="100%" stop-color="#e4a634"/></linearGradient>
+<linearGradient id="shade" gradientUnits="userSpaceOnUse" x1="788" y1="188" x2="859" y2="493"><stop offset="0%" stop-color="#a56609"/><stop offset="100%" stop-color="#ca9023"/></linearGradient>
+<linearGradient id="tip" gradientUnits="userSpaceOnUse" x1="805" y1="549" x2="865" y2="601"><stop offset="0%" stop-color="#d59b29"/><stop offset="100%" stop-color="#a6680b"/></linearGradient>
+<linearGradient id="socket" gradientUnits="userSpaceOnUse" x1="801" y1="414" x2="809" y2="565"><stop offset="0%" stop-color="#551300"/><stop offset="49%" stop-color="#7b1f00"/><stop offset="100%" stop-color="#591100"/></linearGradient>
+<linearGradient id="ruby" gradientUnits="userSpaceOnUse" x1="769" y1="446" x2="837" y2="526"><stop offset="0%" stop-color="#f65b03"/><stop offset="100%" stop-color="#e33900"/></linearGradient>
+</defs>
+<g id="Crescent">
+<path fill="url(#edge)" d="M834 104 C633 43 443 123 335 236 L246 235 183 332 224 400 231 400 208 456 128 456 88 565 128 625 181 625 Q179 666 187 711 L101 713 107 819 154 874 241 874 Q263 918 294 955 L209 956 289 1060 368 1060 C578 1222 858 1141 993 1004 Q1141 870 1167 668 C1100 834 944 948 780 957 C553 967 367 757 367 552 C368 318 573 111 834 104Z" />
+<clipPath id="bound"><path d="M834 104 C633 43 443 123 335 236 L246 235 183 332 224 400 231 400 208 456 128 456 88 565 128 625 181 625 Q179 666 187 711 L101 713 107 819 154 874 241 874 Q263 918 294 955 L209 956 289 1060 368 1060 C578 1222 858 1141 993 1004 Q1141 870 1167 668 C1100 834 944 948 780 957 C553 967 367 757 367 552 C368 318 573 111 834 104Z"/></clipPath><g clip-path="url(#bound)">
+<path fill="url(#fork)" d="M179 330H292L231 400H221Z" />
+<path fill="url(#lower)" d="M214 812L467 771L601 995L493 1105Q439 1084 388 1042H287L215 957H302Q245 890 214 812Z" />
+<path fill="url(#base)" d="M492 1105L590 996L1170 655C1141 943 831 1239 492 1105Z" />
+<path fill="url(#gold)" d="M263 564C263 313 527 61 835 104L830 39H90V569L186 562Q173 642 189 714L107 714L116 813L331 808Q265 701 263 564Z" />
+<path fill="url(#brass)" d="M186 562L265 562Q269 698 330 808L116 814L107 715H190Q174 646 186 562Z" />
+<path fill="url(#inner)" d="M263 563C263 313 527 61 835 104C572 109 367 327 368 552Q366 689 462 801L390 858Q258 719 263 563Z" />
+<path fill="url(#rim)" d="M263 562Q265 725 390 856L463 800C655 1045 994 1009 1168 664C1094 888 910 1044 717 1044C473 1044 263 814 263 562Z" />
+<path fill="none" stroke="#ffe487" stroke-width="2.4" d="M834 104C527 61 263 313 263 563C263 814 473 1044 717 1044C910 1044 1094 888 1168 664"/>
+<path fill="url(#fork)" d="M181 330L274 330Q247 369 231 400H221Z" />
+<path fill="none" stroke="#ffea90" stroke-width="2.5" d="M186 330H275M94 562H263M108 714H190M126 458H210L231 401M250 238H337"/>
+<path fill="#bb7e16" d="M181 332L246 235L251 240L193 330Z M87 565L126 456L132 461L97 562Z M100 713L108 715L116 814L106 819Z M210 956L221 957L287 1042L289 1060Z" />
+<path fill="#ffe183" d="M273 330Q234 390 206 457L212 457Q237 392 276 330Z" />
+</g></g>
+<g id="Compass-star">
+<path fill="#905506" d="M451 492L744 416L804 155L864 416L1136 490L863 560L804 851L745 564Z" />
+<path fill="url(#beam)" d="M451 492L744 416L804 155L864 416L1136 490L881 488L807 565L735 488Z" />
+<path fill="url(#up)" d="M744 416L804 155L809 413L776 447Z" />
+<path fill="url(#shade)" d="M804 155L864 416L841 447L808 413Z" />
+<path fill="#ffda76" d="M744 416L776 447L735 488Z M841 447L864 416L854 459Z" />
+<path fill="url(#tip)" d="M736 488L809 562L881 488L863 560L804 851L745 564Z" />
+<path fill="url(#down)" d="M745 564L777 531L809 564L804 851Z" />
+<path fill="url(#shade)" d="M808 564L840 531L863 560L804 851Z" />
+<path fill="#bd801a" d="M736 488L776 530L745 564Z" />
+<path fill="none" stroke="#ffe489" stroke-width="2" d="M451 492L736 487L809 413L881 487L1137 490 M809 413L803 154 M736 488L809 566L881 487 M809 566L803 850"/>
+<path fill="url(#socket)" d="M736 488L809 413L880 488L809 563Z" />
+<path fill="url(#ruby)" d="M764 488L809 442L853 488L809 534Z" />
+</g>
+</svg>
