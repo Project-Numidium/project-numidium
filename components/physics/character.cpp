@@ -415,10 +415,12 @@ namespace Physics
                         }
                         else
                         {
-                            newPosition.z() = tracer.mEndPos.z();
-                            tracer
-                                = world.sweep(newPosition, newPosition + osg::Vec3f(0, 0, 2 * settings.mGroundOffset));
-                            newPosition = (newPosition + tracer.mEndPos) / 2.0;
+                            // The downward sweep already cleared the gap to the floor. Start
+                            // the lift here, since placing the hull flush against a rounded
+                            // slope can make every following sweep hit at fraction zero.
+                            const auto top = tracer.mEndPos + osg::Vec3f(0, 0, 2 * settings.mGroundOffset);
+                            const auto clearance = world.sweep(newPosition, top);
+                            newPosition = (tracer.mEndPos + clearance.mEndPos) / 2.f;
                         }
                     }
                 }

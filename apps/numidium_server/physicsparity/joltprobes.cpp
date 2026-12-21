@@ -299,6 +299,32 @@ namespace
             settings.mExtraSteps = true;
             settings.mUpwardEscape = 0.004f;
             const SweepWorld stairs(cast, settings, {});
+            // Just downhill of the join, pushing into the wall and releasing
+            // could leave the hull unable to separate in any direction.
+            for (const auto& [degrees, ticks] : { std::pair{ 180.f, 8 }, std::pair{ 187.f, 1 } })
+            {
+                CharacterMotion actor{ .mPosition = { 2211, 7478, 14272 } };
+                RecoveryState recovery;
+                const auto advance = [&](osg::Vec3f input) {
+                    const auto& feet = actor.mPosition;
+                    actor.mIsOnGround = stairs.supported({ feet.x(), feet.y(), feet.z() });
+                    actor.mIsOnSlope = false;
+                    recoverCharacter(stairs, settings, actor, recovery, input, 0, 0);
+                    moveCharacter(stairs, settings, actor, characterVelocity(actor, input, 0, 0), 1.f / 60);
+                };
+                const float yaw = degrees * std::numbers::pi_v<float> / 180;
+                for (int tick = 0; tick < 3; ++tick)
+                    advance({});
+                for (int tick = 0; tick < ticks; ++tick)
+                    advance({ 154.552f * std::sin(yaw), 154.552f * std::cos(yaw), 0 });
+                for (int tick = 0; tick < 3; ++tick)
+                    advance({});
+                const float y = actor.mPosition.y();
+                for (int tick = 0; tick < 4; ++tick)
+                    advance({ 0, 150, 0 });
+                if (actor.mPosition.y() - y < 9 || !actor.mIsOnGround || actor.mIsOnSlope)
+                    throw std::runtime_error("Failed to walk away from the Andrano stair wall");
+            }
             // A replicated position on the connector must still count as supported
             // when the following tick reconstructs the grounded state.
             const Point connector{ 2183.880615f, 7603.509277f, 14283.01953f };
