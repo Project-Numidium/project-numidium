@@ -267,7 +267,7 @@ local Feedback = require('scripts.numidium-v2.morrowind.ui.inventory.feedback')
 local feedback = Feedback.new(fixture.UI.Root)
 ui.Debug = false
 Prepare(chest)
-dagger.Parent = {Parent = chest}
+dagger.Parent = {Parent = chest, IsA = function(_, kind) return kind == 'Inventory' end}
 feedback:ShowItem(dagger)
 assert(feedback.Tooltip.Shown and feedback.Tooltip.Background.ColorTint == '#260000')
 chest.Record.RecordId = 'public_chest'
@@ -277,7 +277,17 @@ assert(feedback.Tooltip.Background.ColorTint == '#000000')
 feedback:ShowItem(nil)
 assert(not chest.Changed.Handler and not dagger.Changed.Handler)
 
+dagger.Parent = {IsA = function(_, kind) return kind == 'Cell' end}
+dagger.Morrowind.OwnerGlobalValue = 0
+feedback:ShowItem(dagger)
+assert(feedback.InWorld and feedback.Tooltip.Background.ColorTint == '#260000')
+dagger.Morrowind.OwnerGlobalValue = 1
+dagger.Changed.Handler('ViewerData')
+feedback:Update(0.1)
+assert(feedback.Tooltip.Background.ColorTint == '#000000')
+
 feedback:Drag('test.dds')
+assert(not feedback.InWorld and not dagger.Changed.Handler)
 assert(feedback.DragLayer.Overlay and feedback.DragLayer.Raised and feedback.Icon.Visible)
 feedback:Drag(nil)
 assert(not feedback.Icon.Visible)

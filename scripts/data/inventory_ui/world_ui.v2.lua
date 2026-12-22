@@ -145,7 +145,7 @@ local function TestTakeAll()
     controller:Request('TakeAll', controller.Container)
 end
 
-local function ClickWorldItem(record, x)
+local function ProjectWorldItem(record, x)
     local width, height = Numidium.UI.GetViewportSize()
 
     for _, item in actor.Parent:GetChildren() do
@@ -153,12 +153,42 @@ local function ClickWorldItem(record, x)
             local minimum, maximum = item:GetBoundingBox()
             local point = assert(Services.RenderService:ViewportPointFromWorld((minimum + maximum) / 2))
 
-            controller:PickupInWorld(point.X * width, point.Y * height)
-            return item
+            return item, point.X * width, point.Y * height
         end
     end
 
     error('Missing world item ' .. record)
+end
+
+local function ClickWorldItem(record, x)
+    local item, px, py = ProjectWorldItem(record, x)
+
+    controller:PickupInWorld(px, py)
+    return item
+end
+
+local function TestWorldHover()
+    local feedback = controller.Feedback
+    local tooltip = feedback.Tooltip
+    local first, x, y = ProjectWorldItem('bk_firmament', 153)
+    local second, otherX, otherY = ProjectWorldItem('bk_firmament', 193)
+
+    assert(Services.SettingsService.Interface.TooltipDelay == 1)
+    controller:UpdateWorldHover(x, y)
+    assert(feedback.InWorld and feedback.Item == first)
+    tooltip:Update(0.75)
+    assert(not tooltip.Root.Visible)
+
+    -- Moving across the same mesh keeps the timer. A second copy starts a new one.
+    controller:UpdateWorldHover(x + 1, y)
+    tooltip:Update(0.25)
+    assert(tooltip.Root.Visible)
+    controller:UpdateWorldHover(otherX, otherY)
+    assert(feedback.Item == second and not tooltip.Root.Visible and tooltip.Elapsed == 0)
+
+    controller:UpdateWorldHover(100, 450)
+    assert(not feedback.Item and not tooltip.Elapsed)
+    controller:UpdateWorldHover(x, y)
 end
 
 local book
@@ -231,11 +261,17 @@ Services.RunService.PreRender:Connect(function()
             panel.Window.Root.Position = Numidium.UI.LayoutVector.new(0, 0, 0, 365)
         end
     elseif frame == 30 then
+        TestWorldHover()
         book = ClickWorldItem('bk_firmament', 153)
+        assert(not controller.Feedback.Tooltip.Elapsed)
         assert(controller.Pending and not controller.Selection)
     elseif frame == 34 then
         assert(book.Parent == actor.Inventory and not dialogue.Prompt)
         assert(controller.Selection.Item == book and controller.Feedback.Icon.Visible)
+        local _, x, y = ProjectWorldItem('bk_firmament', 193)
+
+        controller:UpdateWorldHover(x, y)
+        assert(not controller.Feedback.Item)
         controller:DropOnList(controller.Windows.Player)
         assert(not controller.Selection and book.Parent == actor.Inventory)
 

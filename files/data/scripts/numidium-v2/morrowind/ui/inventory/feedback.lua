@@ -49,6 +49,7 @@ function Feedback:WatchItem(item)
     end
 
     self.Item = item
+    self.InWorld = false
     self.Source = nil
 
     if not item then
@@ -58,8 +59,14 @@ function Feedback:WatchItem(item)
 
     self.ItemConnection = item.Changed:Connect(function() self.Dirty = true end)
 
-    local inventory = item.Parent
-    local holder = inventory and inventory.Parent
+    local parent = item.Parent
+
+    if parent and parent:IsA('Cell') then
+        self.InWorld = true
+        return
+    end
+
+    local holder = parent and parent.Parent
 
     if holder and holder:IsA('Container') then
         self.Source = holder
@@ -91,10 +98,10 @@ function Feedback:ShowItem(item, anchor)
     self.Dirty = false
     self.FullHelp = fullHelp
 
-    local highlight = gameplay.HighlightOwnedItems and self.Source ~= nil
+    local highlight = gameplay.HighlightOwnedItems and (self.InWorld or self.Source ~= nil)
         and self.Ownership:WouldSteal(self.Player.Actor, item, self.Source)
 
-    self.View:RenderItem(item, false, highlight)
+    self.View:RenderItem(item, self.InWorld, highlight)
 
     if changed then
         self.Tooltip:Show(anchor)

@@ -74,6 +74,8 @@ function InventoryController:Mount()
         self.Shift, self.Control = false, false
         self:CancelSelection()
     end)
+    UserInputService.PointerLeft:Connect(function() self.PointerOutside = true end)
+    UserInputService.PointerEntered:Connect(function() self.PointerOutside = false end)
     UserInputService.PointerDown:Connect(function(event)
         if event.ButtonName == 'Right' and self.Capture then
             self:CancelOrClose()
@@ -283,15 +285,15 @@ function InventoryController:GetWorldRay(x, y, action)
     return Ray.new(origin, destination - origin)
 end
 
-function InventoryController:PickupInWorld(x, y)
+function InventoryController:GetPickupTarget(x, y)
     if self.Selection or not self.Windows.PlayerWindow.Root.Visible or not self.Player.IsValid then
-        return
+        return nil
     end
 
     local actor = self.Player.Actor
 
     if not actor or not actor.Inventory then
-        return
+        return nil
     end
 
     local ray = self:GetWorldRay(x, y, 'Pickup')
@@ -299,10 +301,37 @@ function InventoryController:PickupInWorld(x, y)
     local item = hit and hit.Object
 
     if not item or not item:IsA('Item') or not item.Parent or not item.Parent:IsA('Cell') then
+        return nil
+    end
+
+    return item, hit.Position
+end
+
+function InventoryController:UpdateWorldHover(x, y)
+    local feedback = self.Feedback
+
+    if feedback.ErrorTime then
         return
     end
 
-    self:Request('Pickup', item, item.Count, actor.Inventory, nil, nil, hit.Position)
+    local item = self:GetPickupTarget(x, y)
+
+    if item and item.Name ~= '' and not item:GetAttribute('Disabled') then
+        if item ~= feedback.Item then
+            feedback:ShowItem(item)
+        end
+    elseif feedback.InWorld then
+        feedback:ShowItem(nil)
+    end
+end
+
+function InventoryController:PickupInWorld(x, y)
+    local item, point = self:GetPickupTarget(x, y)
+
+    if item then
+        self:ShowTooltip(nil)
+        self:Request('Pickup', item, item.Count, self.Player.Actor.Inventory, nil, nil, point)
+    end
 end
 
 function InventoryController:GetDropTarget(x, y)
@@ -619,6 +648,11 @@ function InventoryController:Update(dt)
     if self.Selection then
         local _, point = self:GetDropTarget(UIService:GetPointerPosition())
         self:SetPlacementCursor(point ~= nil)
+    elseif interactive and not self.PointerOutside and UserInputService:IsWindowFocused()
+        and UserInputService:GetLastInputDevice() ~= Numidium.Enum.InputDevice.Controller then
+        self:UpdateWorldHover(UIService:GetPointerPosition())
+    elseif self.Feedback.InWorld then
+        self:ShowTooltip(nil)
     end
 
     self.Feedback:Update(dt)
