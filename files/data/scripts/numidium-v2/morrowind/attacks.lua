@@ -1,8 +1,10 @@
 -- Only SERVER advances attacks. CLIENT receives phase changes and seeks the matching key range.
+local Records = ...
 local Attacks = {}
 Attacks.__index = Attacks
 
 local directions = {'chop', 'slash', 'thrust'}
+local soundTypes = {moan = 4, roar = 5, scream = 6}
 local groups = {
     [0] = 'shortbladeonehand', 'weapononehand', 'weapontwohand', 'bluntonehand',
     'blunttwohand', 'weapontwowide', 'weapontwowide', 'bluntonehand', 'blunttwohand',
@@ -115,18 +117,57 @@ function Attacks:PrepareEquipment(actor, opponent)
     end
 end
 
-function Attacks.GetPath(actor, stats)
-    if actor:IsA('Creature') then
-        local model = if stats.Model ~= '' then stats.Model else actor.Record and actor.Record.Model
-        local path = string.lower(model or ''):gsub('\\', '/'):gsub('^meshes/', '')
-        local directory, file = path:match('^(.-)([^/]+)%.nif$')
+function Attacks:ResolveSound(actor, name)
+    local kind = soundTypes[name]
 
-        if file then
-            return 'meshes/' .. directory .. 'x' .. file .. '.kf'
+    if not kind then
+        return nil
+    end
+
+    if not self.Generators then
+        self.Generators = {}
+
+        for _, record in Records.SoundGenerators:GetAll() do
+            local id = string.lower(record.CreatureId)
+            local groups = self.Generators[id] or {}
+
+            groups[record.Type] = groups[record.Type] or {}
+            table.insert(groups[record.Type], record.SoundId)
+            self.Generators[id] = groups
         end
     end
 
-    return 'meshes/xbase_anim.kf'
+    local id = string.lower(self.Combat.Native.RecordId(actor))
+    local sounds = (self.Generators[id] or {})[kind] or (self.Generators[''] or {})[kind]
+
+    return if sounds then sounds[math.random(#sounds)] else nil
+end
+
+function Attacks:QueueSounds(attack, start, stop)
+    if not start or not stop or not attack.Actor:IsA('Creature') then
+        return
+    end
+
+    attack.Sounds = {}
+    attack.NextSound = 1
+
+    for _, event in self.Simulation:GetAnimationEvents(attack.Path, start, stop) do
+        local sound = event.Text:match('^sound: (.+)')
+        local name, volume, pitch = event.Text:match('^soundgen: (%S+)%s*(%S*)%s*(%S*)')
+
+        if name then
+            sound = self:ResolveSound(attack.Actor, name)
+        end
+
+        if sound and sound ~= '' then
+            table.insert(attack.Sounds, {
+                Time = (event.Time - start) / attack.Speed,
+                Id = sound,
+                Volume = tonumber(volume) or 1,
+                Pitch = tonumber(pitch) or 1,
+            })
+        end
+    end
 end
 
 function Attacks:CreatureClips(path, prefix)
@@ -147,7 +188,7 @@ end
 function Attacks:ChooseAnimation(attack, direction)
     local data = attack.Data
     local stats = if attack.Weapon and attack.Actor:IsA('Creature') then self.Combat.Native.Stats(attack.Actor) else data
-    local path = Attacks.GetPath(attack.Actor, stats)
+    local path = self.Combat.Native.AnimationPath(attack.Actor, stats)
 
     if attack.Actor:IsA('Creature') and not attack.Weapon then
         local swimming = attack.Actor.IsSwimming
@@ -163,6 +204,7 @@ function Attacks:ChooseAnimation(attack, direction)
             attack.Group = if choice then choice.Group else 'attack1'
             attack.Index = if choice then choice.Index else 1
             attack.Keys = if choice then choice.Keys else {}
+            attack.Path = path
             attack.Kind = 'natural'
             return
         end
@@ -205,6 +247,46 @@ function Attacks.CanReadyWeapon(actor)
 
     -- Characters that skip the tutorial have no inventory menu flag.
     return actor.ClassName ~= 'Actor' or actor:GetAttribute('InventoryMenuEnabled') ~= false
+end
+
+function Attacks:PlayCastAnimation(actor, duration, range, spellId, enchantmentId)
+    if self.Simulation:PlayAnimation(actor, 'spellcast', duration, nil, 2) then
+        actor:SetAttribute('CastRange', range, true)
+        actor:SetAttribute('CastSpell', spellId, true)
+        actor:SetAttribute('CastEnchantment', enchantmentId, true)
+    end
+end
+
+function Attacks:BeginCast(actor, target, id, touch)
+    if self.Active[actor] or (actor:GetAttribute('AnimationPriority') or 0) >= 2 then
+        return false
+    end
+
+    local path = self.Combat.Native.AnimationPath(actor, self.Combat.Native.Stats(actor))
+    local keys = self.Simulation:GetAnimationKeys(path, 'spellcast')
+    local range = if touch then 'touch' else 'target'
+    local start, stop = keys[range .. ' start'], keys[range .. ' stop']
+    local release = keys[range .. ' release']
+    local duration = if start and stop and stop > start then math.min(30, stop - start) else 0.9
+
+    local cast = {
+        Actor = actor,
+        Target = target,
+        Cell = actor.Parent,
+        Group = 'spellcast',
+        Path = path,
+        Spell = id,
+        Released = true,
+        Speed = 1,
+        Elapsed = 0,
+        HitAt = if release and start then math.clamp(release - start, 0, duration) else duration * 0.5,
+        EndAt = duration,
+    }
+
+    self.Active[actor] = cast
+    self:QueueSounds(cast, start, stop)
+    self:PlayCastAnimation(actor, duration, range, id)
+    return true
 end
 
 function Attacks:Begin(actor, direction, target, autoStrength)
@@ -272,8 +354,9 @@ function Attacks:Begin(actor, direction, target, autoStrength)
     if attack.Index then
         -- Creature clips without a wind-up section run once, straight through the hit.
         attack.Strength = math.min(1, 0.1 + (autoStrength or math.random()))
-        attack.HitAt = Attacks.Interval(attack, 'start', 'hit', 0.25)
+        attack.HitAt = Attacks.Interval(attack, 'start', 'hit', if attack.Keys.start then 0 else 0.25)
         attack.EndAt = math.max(attack.HitAt, Attacks.Interval(attack, 'start', 'stop', 0.6))
+        self:QueueSounds(attack, attack.Keys.start, attack.Keys.stop)
         attack.Released = true
         actor:SetAttribute('AttackStrength', attack.Strength, true)
         actor:SetAttribute('AttackPhase', 'Strike', true)
@@ -352,7 +435,7 @@ function Attacks:Cancel(actor)
 end
 
 function Attacks:ClearPose(actor, group)
-    for _, key in {'AttackPhase', 'AttackType', 'AttackStrength', 'AttackSpeed'} do
+    for _, key in {'AttackPhase', 'AttackType', 'AttackStrength', 'AttackSpeed', 'CastRange', 'CastSpell', 'CastEnchantment'} do
         actor:SetAttribute(key, nil, true)
     end
 
@@ -366,9 +449,15 @@ end
 function Attacks:IsInterrupted(actor, attack)
     if not actor.IsValid or actor.Parent ~= attack.Cell or actor:GetAttribute('Disabled')
         or actor:GetAttribute('Dead') or actor:GetAttribute('PlayerControlsDisabled')
-        or not Attacks.CanReadyWeapon(actor) or actor:GetAttribute('Stagger')
+        or (not attack.Spell and not Attacks.CanReadyWeapon(actor)) or actor:GetAttribute('Stagger')
         or (actor:GetAttribute('Paralyze') or 0) > 0 then
         return true
+    end
+
+    if attack.Spell then
+        local target = attack.Target
+        return not target.IsValid or target:GetAttribute('Dead') or actor.Parent ~= target.Parent
+            or actor:GetAttribute('PlayerMagicDisabled') or not self.Combat.Native.CanInteract(actor, target)
     end
 
     if not attack.Hit then
@@ -390,6 +479,17 @@ function Attacks:Step(delta)
 
         attack.Elapsed += delta
 
+        while attack.Sounds and attack.Sounds[attack.NextSound] do
+            local sound = attack.Sounds[attack.NextSound]
+
+            if sound.Time > attack.Elapsed then
+                break
+            end
+
+            self.Simulation:PlaySound3D(actor, sound.Id, sound.Volume, sound.Pitch)
+            attack.NextSound += 1
+        end
+
         if not attack.Released then
             local strength = attack.AutoStrength
 
@@ -402,9 +502,14 @@ function Attacks:Step(delta)
 
         if attack.Released and not attack.Hit and attack.Elapsed >= attack.HitAt then
             attack.Hit = true
-            self.Combat:Attack(attack)
 
-            if not attack.Index and not attack.Ranged then
+            if attack.Spell then
+                self.Combat.Magic:Cast(actor, attack.Target, 'Cast', attack.Spell)
+            else
+                self.Combat:Attack(attack)
+            end
+
+            if not attack.Spell and not attack.Index and not attack.Ranged then
                 actor:SetAttribute('AttackPhase', 'Recovery', true)
                 self.Simulation:PlayAnimation(actor, attack.Group, math.max(0.01, attack.EndAt - attack.HitAt), nil, 2)
             end

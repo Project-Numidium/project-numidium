@@ -11,7 +11,7 @@ local function Value(group, key)
     return if stat then stat.Modified or stat.Base or 0 else 0
 end
 
-local function Evaluate(records, spell, stats)
+local function Evaluate(records, spell, stats, magicSkill)
     local enchantment = not stats
     local school = 'Mysticism'
     local lowest = math.huge
@@ -33,7 +33,8 @@ local function Evaluate(records, spell, stats)
             end
 
             local area = (effect.Area or 0) * 0.05
-            local difficulty = 2 * (if stats then Value(stats.Skills, key) else 0) - scale * (0.1 * magnitude * duration + area)
+            local skill = magicSkill or (if stats then Value(stats.Skills, key) else 0)
+            local difficulty = 2 * skill - scale * (0.1 * magnitude * duration + area)
 
             if difficulty < lowest then
                 lowest = difficulty
@@ -92,10 +93,10 @@ function Rules.PowerAvailable(used, date)
     return not used or date.DaysPassed * 24 + date.Hour >= used + 24
 end
 
-function Rules.Spell(records, spell, stats, sound, starting)
-    local total, school = Evaluate(records, spell, stats)
+function Rules.Spell(records, spell, stats, sound, starting, magicSkill)
+    local total, school = Evaluate(records, spell, stats, magicSkill)
     local cost = if bit32.btest(spell.Flags, 1) then math.round(total) else spell.Cost
-    local chance = 2 * Value(stats.Skills, school) + Value(stats.Attributes, 'Willpower') / 5
+    local chance = 2 * (magicSkill or Value(stats.Skills, school)) + Value(stats.Attributes, 'Willpower') / 5
         + Value(stats.Attributes, 'Luck') / 10 - cost - (sound or 0)
 
     if not starting then
@@ -115,7 +116,8 @@ end
 
 function Rules.CastChance(records, actor, spell)
     local stats = actor.Morrowind.Stats
-    local cost, chance, school = Rules.Spell(records, spell, stats, actor:GetAttribute('Sound'))
+    local magicSkill = if actor.ClassName == 'Creature' and actor.Record then actor.Record.Magic else nil
+    local cost, chance, school = Rules.Spell(records, spell, stats, actor:GetAttribute('Sound'), false, magicSkill)
     local freeCast = actor:GetAttribute('GodMode') == true
     local silenced = (actor:GetAttribute('Silence') or 0) > 0
 

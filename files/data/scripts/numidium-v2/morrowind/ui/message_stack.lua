@@ -29,6 +29,11 @@ local function CurrentBinding(key)
 end
 
 local function GameString(key)
+    if key == 'sMagicTargetResistsWeapons' then
+        local text = Services.L10NService:GetGameString(key, 'This weapon has no effect.')
+        return if text == 'Your weapon has no effect.' then 'This weapon has no effect.' else text
+    end
+
     return Services.L10NService:GetGameString(key, '#{' .. key .. '}')
 end
 

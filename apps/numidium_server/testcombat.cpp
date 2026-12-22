@@ -708,6 +708,119 @@ namespace
             "An opponent already in combat lost its evasion");
     }
 
+    void verifyWeaponResistance(double flags, std::string enchantment, bool resisted, bool miss = false)
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& target = catalog.mPlaced.front();
+        target.mKind = Kind::Creature;
+        target.mMorrowind.emplace();
+        target.mPosition = { 50, 0, 0 };
+        target.mAttributes["PlayerFightingDisabled"] = true;
+        catalog.mRecords[target.mRecord] = target;
+        catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
+            .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+        catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 10. }, { "Max", 10. } };
+        catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
+
+        auto records = std::make_shared<RecordCatalog>();
+        records->insert({ &MorrowindRecords::Weapon, "blade", {}, {},
+            { { "Flags", flags }, { "EnchantmentId", std::move(enchantment) } } });
+        records->insert({ &MorrowindRecords::Creature, "target", {}, {}, {},
+            { { "Spells", { std::string("immunity") } } } });
+        records->insert({ &MorrowindRecords::Spell, "immunity", {}, {}, { { "Type", 1. } }, {},
+            { { "Effects", { { { "EffectId", std::string("ResistNormalWeapons") }, { "Min", 100. } } } } } });
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, scripts, {}, content);
+        world.startObjects();
+        SessionScripts runtime(world, SessionMode::Private);
+        const auto* player = world.createCharacter(AccountId::generate(), "Fighter");
+        world.addPlayer(*player);
+        auto& graph = *world.graph();
+        const auto fighter = graph.find("actor:" + std::to_string(player->mActor.mId));
+        fighter->mState.mRotation.mZ = east;
+        graph.setAttribute(fighter, miss ? "Blind" : "FortifyAttack", 500., true);
+        const auto blade = graph.find("stack:1");
+        require(blade && world.inventory().execute(fighter->mState.mId, { .mAction = InventoryAction::Equip,
+            .mTarget = blade->mState.mId, .mSlot = "CarriedRight", .mRevision = blade->mState.mRevision }, true),
+            "Could not equip resistance test weapon");
+        graph.mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::Attack, {} });
+        for (int i = 0; i < 20; ++i)
+            runtime.step(0.05);
+        const auto creature = graph.find("500");
+        require(number(creature, "ResistNormalWeapons") == 100 && number(creature, "CombatRevision") > 0,
+            "Creature did not receive its ability or the weapon hit");
+        require((number(creature, "Health") == 100) == (resisted || miss), "Incorrect normal weapon resistance");
+        if (miss)
+            require(std::get<std::string>(creature->mState.mAttributes.at("CombatEvent")) == "Miss",
+                "Expected a failed melee hit roll");
+        const auto& events = graph.mReplication.mOutgoing;
+        const auto warnings = std::count_if(events.begin(), events.end(), [&](const auto& event) {
+            return event.mName == "Numidium.Notification"
+                && event.mPlayer == "player:" + std::to_string(player->mActor.mId)
+                && std::get<std::string>(event.mArguments.at(0)) == "#{sMagicTargetResistsWeapons}";
+        });
+        require(warnings == (resisted ? 1 : 0), "Incorrect immunity warning count for attacking player");
+    }
+
+    void verifyActorCast(Kind kind)
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& caster = catalog.mPlaced.front();
+        caster.mKind = kind;
+        caster.mMorrowind.emplace();
+        caster.mPosition = { 70, 0, 0 };
+        caster.mRotation.mZ = -east;
+        caster.mModel = "r/caster.nif";
+        caster.mAttributes = { { "Fight", 100. } };
+        catalog.mActors[caster.mRecord].mSpells = { "touch" };
+        if (kind == Kind::NPC)
+            catalog.mActors[caster.mRecord].mSkills["Destruction"] = 100;
+        catalog.mRecords[caster.mRecord] = caster;
+        auto records = std::make_shared<RecordCatalog>();
+        const auto& type = kind == Kind::NPC ? MorrowindRecords::NPC : MorrowindRecords::Creature;
+        records->insert({ &type, "target", {}, {}, { { "Magic", 100. } },
+            { { "Spells", { std::string("touch") } } } });
+        records->insert({ &MorrowindRecords::MagicEffect, "DamageHealth", {}, {},
+            { { "Flags", 16. }, { "SchoolId", std::string("Destruction") }, { "BaseCost", 5. } } });
+        records->insert({ &MorrowindRecords::Spell, "touch", "Touch", {},
+            { { "Type", 0. }, { "Cost", 5. }, { "Flags", 0. } }, {},
+            { { "Effects", { { { "EffectId", std::string("DamageHealth") }, { "Range", 1. } } } } } });
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            return { .mGroups = { { "spellcast", { { "touch start", 1.f }, { "touch release", 1.5f },
+                { "touch stop", 2.f } } } } };
+        };
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        const auto* player = world.createCharacter(AccountId::generate(), "Target");
+        world.addPlayer(*player);
+        auto& graph = *world.graph();
+        const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
+        const auto creature = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        for (int i = 0; i < 60 && !creature->mState.mAttributes.contains("CastRange"); ++i)
+            scripts.step(0.05);
+        require(creature->mState.mAttributes.contains("CastRange")
+                && std::get<std::string>(creature->mState.mAttributes.at("CastSpell")) == "touch",
+            "AI caster did not publish its spell for presentation");
+        for (int i = 0; i < 9; ++i)
+            scripts.step(0.05);
+        require(number(actor, "Health") == 100, "AI cast before release");
+        scripts.step(0.05);
+        scripts.step(0.05);
+        require(number(actor, "Health") == 98 && number(creature, "Magicka") == 95,
+            "AI did not release its spell once using its own magic skill");
+        graph.setAttribute(creature, "PlayerMagicDisabled", true, true);
+        for (int i = 0; i < 12; ++i)
+            scripts.step(0.05);
+        require(!creature->mState.mAttributes.contains("CastSpell"), "Cast presentation outlived the animation");
+    }
+
     void verifyAttackTiming()
     {
         auto content = arena();
@@ -728,9 +841,10 @@ namespace
         content->mLoadAnimationKeys = [&](std::string_view path) -> World::AnimationKeys {
             ++loads;
             if (path == "meshes/r/xrat.kf")
-                return { { "attack3", { { "start", 10.f }, { "hit", 10.5f }, { "stop", 11.f } } } };
-            return { { "weapononehand", { { "slash start", 1.f }, { "slash min attack", 1.125f },
-                { "slash max attack", 1.5f }, { "slash min hit", 1.625f }, { "slash hit", 2.f } } } };
+                return { .mGroups = { { "attack3", { { "start", 10.f }, { "hit", 10.5f }, { "stop", 11.f } } } },
+                    .mEvents = { { 10.2f, "sound: growl" }, { 10.8f, "sound: swish" } } };
+            return { .mGroups = { { "weapononehand", { { "slash start", 1.f }, { "slash min attack", 1.125f },
+                { "slash max attack", 1.5f }, { "slash min hit", 1.625f }, { "slash hit", 2.f } } } } };
         };
         WorldSave save{ "attack-tests", { { "combat.esm" }, "Arena" } };
         WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
@@ -808,8 +922,12 @@ namespace
             "Creature used a missing animation");
         advance(8);
         require(number(fighter, "Health") == 100, "Creature damage preceded the hit key");
+        require(countSounds(*graph, "growl") == 1 && countSounds(*graph, "swish") == 0,
+            "Creature attack sounds did not follow their keys");
         advance(4);
         require(number(fighter, "Health") < 95, "Creature attack used the wrong damage range");
+        advance(5);
+        require(countSounds(*graph, "swish") == 1, "Lost the creature's follow-through sound");
         require(loads == 2, "Keyframe data was not shared between attacks");
 
         store->saveChanges(world);
@@ -1106,6 +1224,13 @@ void verifyCombatRules()
     verifyAssaultWitness();
     verifySneakAttack();
     verifyAttackTiming();
+    verifyWeaponResistance(0, {}, true);
+    verifyWeaponResistance(0, {}, true, true);
+    verifyWeaponResistance(1, {}, false);
+    verifyWeaponResistance(2, {}, false);
+    verifyWeaponResistance(0, "enchanted", false);
+    verifyActorCast(Kind::Creature);
+    verifyActorCast(Kind::NPC);
     verifyCombat(Network::SessionMode::Private);
     verifyCombat(Network::SessionMode::Multiplayer);
 }

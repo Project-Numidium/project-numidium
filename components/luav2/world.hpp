@@ -296,7 +296,12 @@ namespace LuaV2
         bool mCombatEnabled = false;
         std::optional<CombatRequest> mPredictedAttack;
 
-        using AnimationKeys = std::map<std::string, std::map<std::string, float>>;
+        struct AnimationKeys
+        {
+            std::map<std::string, std::map<std::string, float>> mGroups;
+            std::vector<std::pair<float, std::string>> mEvents;
+            std::function<float(std::string_view, float, float)> mVelocity;
+        };
         std::function<AnimationKeys(std::string_view)> mLoadAnimationKeys;
         std::map<std::string, AnimationKeys> mAnimationKeys;
         std::function<bool(std::string_view)> mTimePassage;

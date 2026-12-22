@@ -31,6 +31,8 @@ namespace LuaV2
         void placePendingActors(WorldBindings& view);
         void stepIdleActors(WorldBindings& view, float dt);
         int getAnimationKeys(lua_State* lua);
+        int getAnimationEvents(lua_State* lua);
+        int getAnimationVelocity(lua_State* lua);
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
         int setCellPinned(lua_State* lua);
@@ -150,6 +152,10 @@ namespace LuaV2
             setFunction<relocateActor>(lua, "RelocateActor", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationKeys>(lua, "GetAnimationKeys", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getAnimationEvents>(lua, "GetAnimationEvents", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getAnimationVelocity>(lua, "GetAnimationVelocity", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<turnTowards>(lua, "TurnTowards", 1);
             simulation = RegistryRef(lua, -1);
@@ -493,27 +499,68 @@ namespace LuaV2
             return 1;
         }
 
-        int getAnimationKeys(lua_State* lua)
+        const World::AnimationKeys& animationFile(lua_State* lua)
         {
             auto& world = bindings(lua).world();
             const std::string path(checkString(lua, 2));
+            if (path.empty() || path.size() > 512)
+                throw std::invalid_argument("Expected animation path");
+            auto [file, inserted] = world.mAnimationKeys.try_emplace(path);
+            if (inserted && world.mLoadAnimationKeys)
+                file->second = world.mLoadAnimationKeys(path);
+            return file->second;
+        }
+
+        int getAnimationKeys(lua_State* lua)
+        {
+            const auto& groups = animationFile(lua).mGroups;
             const std::string group(checkString(lua, 3));
-            if (path.empty() || path.size() > 512 || group.empty() || group.size() > 128)
-                throw std::invalid_argument("Expected animation path and group");
+            if (group.empty() || group.size() > 128)
+                throw std::invalid_argument("Expected animation group");
             lua_newtable(lua);
-            if (world.mLoadAnimationKeys)
+            if (auto it = groups.find(group); it != groups.end())
+                for (const auto& [name, seconds] : it->second)
+                {
+                    lua_pushnumber(lua, seconds);
+                    lua_setfield(lua, -2, name.c_str());
+                }
+            lua_setreadonly(lua, -1, true);
+            return 1;
+        }
+
+        int getAnimationEvents(lua_State* lua)
+        {
+            const auto& events = animationFile(lua).mEvents;
+            const auto start = checkNumber(lua, 3);
+            const auto stop = checkNumber(lua, 4);
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& [time, text] : events)
             {
-                auto [file, inserted] = world.mAnimationKeys.try_emplace(path);
-                if (inserted)
-                    file->second = world.mLoadAnimationKeys(path);
-                if (auto it = file->second.find(group); it != file->second.end())
-                    for (const auto& [name, seconds] : it->second)
-                    {
-                        lua_pushnumber(lua, seconds);
-                        lua_setfield(lua, -2, name.c_str());
-                    }
+                if (time < start || time > stop)
+                    continue;
+                lua_newtable(lua);
+                lua_pushnumber(lua, time);
+                lua_setfield(lua, -2, "Time");
+                pushString(lua, text);
+                lua_setfield(lua, -2, "Text");
+                lua_setreadonly(lua, -1, true);
+                lua_rawseti(lua, -2, ++index);
             }
             lua_setreadonly(lua, -1, true);
+            return 1;
+        }
+
+        int getAnimationVelocity(lua_State* lua)
+        {
+            const auto& file = animationFile(lua);
+            const auto bone = checkString(lua, 3);
+            const float start = static_cast<float>(checkNumber(lua, 4));
+            const float stop = static_cast<float>(checkNumber(lua, 5));
+            if (!std::isfinite(start) || !std::isfinite(stop) || stop <= start)
+                throw std::invalid_argument("Expected a positive animation interval");
+            const float speed = file.mVelocity ? file.mVelocity(bone, start, stop) : 0.f;
+            lua_pushnumber(lua, std::isfinite(speed) ? speed : 0.f);
             return 1;
         }
 

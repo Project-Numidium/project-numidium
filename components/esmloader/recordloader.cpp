@@ -238,6 +238,7 @@ namespace EsmLoader
             {
                 fields["Level"] = double(record.mData.mLevel);
                 fields["Soul"] = double(record.mData.mSoul);
+                fields["Magic"] = double(record.mData.mMagic);
                 fields["Scale"] = double(record.mScale);
                 fields["Flags"] = double(record.mFlags);
             }
@@ -248,6 +249,9 @@ namespace EsmLoader
                 constexpr const char* units[] = { "None", "Feet", "Level", "Percentage", "Points", "TimesInt" };
                 fields["MagnitudeUnit"] = std::string(units[record.getMagnitudeDisplayType()]);
                 fields["NameSetting"] = std::string(ESM::MagicEffect::refIdToGmstString(record.mId));
+                fields["CastingId"] = id(record.mCasting);
+                fields["ParticleTexture"] = std::string(record.mParticle.getOriginal());
+                fields["CastSoundId"] = id(record.mCastSound);
                 fields["SchoolId"] = gameplayKey(record.mData.mSchool);
                 fields["BaseCost"] = double(record.mData.mBaseCost);
             }

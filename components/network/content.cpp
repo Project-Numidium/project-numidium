@@ -23,7 +23,8 @@
 #include <components/files/openfile.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
-#include <components/nif/extra.hpp>
+#include <components/nifosg/nifloader.hpp>
+#include <components/sceneutil/keyframe.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/debug/debuglog.hpp>
 #include <cmath>
@@ -39,43 +40,44 @@ namespace Network::Content
         // Read just the timing information. Dedicated servers have no animation scene or renderer.
         LuaV2::World::AnimationKeys loadAnimationKeys(const VFS::Manager& vfs, std::string_view name)
         {
-            LuaV2::World::AnimationKeys groups;
+            LuaV2::World::AnimationKeys result;
             const VFS::Path::Normalized path(name);
             if (!path.value().ends_with(".kf"))
-                return groups;
+                return result;
             try
             {
                 auto stream = vfs.find(path);
                 if (!stream)
-                    return groups;
+                    return result;
                 Nif::NIFFile file(path);
                 Nif::Reader(file, nullptr).parse(std::move(stream));
-                for (const auto& record : file.mRecords)
+                auto clip = std::make_shared<SceneUtil::KeyframeHolder>();
+                NifOsg::Loader::loadKf(file, *clip);
+                for (const auto& [time, text] : clip->mTextKeys)
                 {
-                    if (record->mRecordType != Nif::RC_NiTextKeyExtraData)
+                    if (!std::isfinite(time))
                         continue;
-                    for (const auto& key : static_cast<const Nif::NiTextKeyExtraData&>(*record).mList)
-                    {
-                        if (!std::isfinite(key.mTime))
-                            continue;
-                        std::vector<std::string> lines;
-                        Misc::StringUtils::split(key.mText, lines, "\r\n");
-                        for (auto& line : lines)
-                        {
-                            Misc::StringUtils::trim(line);
-                            Misc::StringUtils::lowerCaseInPlace(line);
-                            const auto separator = line.find(": ");
-                            if (separator != std::string::npos)
-                                groups[line.substr(0, separator)][line.substr(separator + 2)] = key.mTime;
-                        }
-                    }
+                    result.mEvents.emplace_back(time, text);
+                    const auto separator = text.find(": ");
+                    if (separator != std::string::npos)
+                        result.mGroups[text.substr(0, separator)][text.substr(separator + 2)] = time;
                 }
+                result.mVelocity = [clip](std::string_view bone, float start, float stop) {
+                    for (const auto& [name, controller] : clip->mKeyframeControllers)
+                    {
+                        if (!Misc::StringUtils::ciEqual(name, bone))
+                            continue;
+                        const auto delta = controller->getTranslation(stop) - controller->getTranslation(start);
+                        return std::hypot(delta.x(), delta.y()) / (stop - start);
+                    }
+                    return 0.f;
+                };
             }
             catch (const std::exception& error)
             {
                 Log(Debug::Warning) << "Cannot read animation keys for " << name << ": " << error.what();
             }
-            return groups;
+            return result;
         }
     }
 

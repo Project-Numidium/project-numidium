@@ -154,7 +154,8 @@ namespace LuaV2
             view.mCrime.push(lua);
             Math::pushVector3Library(lua);
             loadText(lua, sAttacks, "morrowind/attacks.lua");
-            call(lua, 0, 1);
+            MorrowindRecords::pushCollections(lua, view);
+            call(lua, 1, 1);
             loadText(lua, sDetection, "morrowind/detection.lua");
             call(lua, 0, 1);
             loadText(lua, sTargeting, "morrowind/targeting.lua");
@@ -565,13 +566,13 @@ namespace LuaV2
             const auto bag = world.find("inventory:" + actor->mState.mId);
             const auto action = checkString(lua, 2);
             const std::string id(checkString(lua, 3));
-            if (!bag)
+            if (!bag && (action != "Cast" || actor->mState.mKind == Kind::Actor))
                 return 0;
             std::string sourceId = id;
             ObjectPtr item;
             if (action == "Cast")
             {
-                const auto entry = catalog.mActors.find(bag->mState.mRecord);
+                const auto entry = catalog.mActors.find(actor->mState.mRecord);
                 if (actor->mState.mKind == Kind::Actor ? !inventory.knowsSpell(bag, id)
                     : entry == catalog.mActors.end() || !entry->second.mSpells.contains(id))
                     return 0;

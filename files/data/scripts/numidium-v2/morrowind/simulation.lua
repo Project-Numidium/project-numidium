@@ -11,6 +11,38 @@ local function Distance(a, b)
     return (a - b).Magnitude
 end
 
+function native.AnimationPath(actor, stats)
+    if actor:IsA('Creature') then
+        local model = if stats.Model ~= '' then stats.Model else actor.Record and actor.Record.Model
+        local path = string.lower(model or ''):gsub('\\', '/'):gsub('^meshes/', '')
+        local directory, file = path:match('^(.-)([^/]+)%.nif$')
+
+        if file then
+            return 'meshes/' .. directory .. 'x' .. file .. '.kf'
+        end
+    end
+
+    return 'meshes/xbase_anim.kf'
+end
+
+local function ClipSpeed(path, group)
+    local keys = SimulationService:GetAnimationKeys(path, group)
+    local start = keys['loop start'] or keys.start
+    local stop = keys['loop stop'] or keys.stop
+
+    if not start or not stop or stop <= start then
+        return 0
+    end
+
+    local speed = SimulationService:GetAnimationVelocity(path, 'bip01', start, stop)
+
+    if speed == 0 then
+        speed = SimulationService:GetAnimationVelocity(path, 'root bone', start, stop)
+    end
+
+    return speed
+end
+
 local function GetWalkSpeed(actor, agent)
     if not agent.BaseSpeed then
         local stats = native.Stats(actor)
@@ -19,6 +51,12 @@ local function GetWalkSpeed(actor, agent)
         agent.BaseAthletics = stats.Athletics or 0
         agent.BaseWeight = stats.BaseInventoryWeight or 0
         agent.RaceWeight = stats.RaceWeight or 1
+
+        if actor:IsA('Creature') and not actor:GetAttribute('Flying') then
+            local path = native.AnimationPath(actor, stats)
+            agent.WalkVelocity = ClipSpeed(path, 'walkforward')
+            agent.RunVelocity = ClipSpeed(path, 'runforward')
+        end
     end
 
     local speed = actor:GetAttribute('Speed') or agent.BaseSpeed
@@ -90,8 +128,12 @@ local function GetMovementSpeed(actor, running)
     local scale = (actor:GetAttribute('Scale') or 1) * agent.RaceWeight
     local speed = walk * scale
 
-    -- Creatures use their walking speed even when playing the run animation.
-    if running and actor:IsA('NPC') then
+    -- Ground creatures play both clips at a rate derived from the walk cycle.
+    -- The run cycle covers a different distance at that same playback rate.
+    if running and agent.RunVelocity and agent.RunVelocity > 1 and walk > 0 then
+        local rate = if agent.WalkVelocity > 1 then walk / agent.WalkVelocity else 1
+        speed = agent.RunVelocity * rate * scale
+    elseif running and actor:IsA('NPC') then
         local athletics = actor:GetAttribute('Athletics') or agent.BaseAthletics
         speed *= (settings.fbaserunmultiplier or 1.75) + athletics * 0.01 * (settings.fathleticsrunbonus or 1)
     end
@@ -281,6 +323,12 @@ local function UpdateAnimation(actor)
     end
 
     if finish and finish <= simulationSeconds then
+        if actor:GetAttribute('CastSpell') or actor:GetAttribute('CastEnchantment') then
+            actor:SetAttribute('CastSpell', nil, true)
+            actor:SetAttribute('CastEnchantment', nil, true)
+            actor:SetAttribute('CastRange', nil, true)
+        end
+
         actor:SetAttribute('AnimationPriority', nil)
         actor:SetAttribute('AnimationEnd', nil, true)
         actor:SetAttribute('Animation', nil, true)

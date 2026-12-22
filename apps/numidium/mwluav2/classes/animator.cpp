@@ -6,6 +6,7 @@
 #include "../../mwworld/inventorystore.hpp"
 
 #include <components/esm3/loadweap.hpp>
+#include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/lower.hpp>
 
 #include <cmath>
@@ -35,6 +36,7 @@ namespace LuaV2
         int readAnimator(lua_State* lua);
         int writeAnimator(lua_State* lua);
         int hasAnimation(lua_State* lua);
+        int playEffect(lua_State* lua);
         int loadAnimation(lua_State* lua);
         int lookAt(lua_State* lua);
         int setEquipmentAnimation(lua_State* lua);
@@ -190,6 +192,8 @@ namespace LuaV2
                 pushFunction<loadAnimation>(lua);
             else if (key == "HasAnimation")
                 pushFunction<hasAnimation>(lua);
+            else if (key == "PlayEffect")
+                pushFunction<playEffect>(lua);
             else if (key == "LookAt")
                 pushFunction<lookAt>(lua);
             else if (key == "LookTarget")
@@ -314,6 +318,25 @@ namespace LuaV2
         {
             auto& actor = requireActor(animator(lua).mActor);
             lua_pushboolean(lua, actor.mAnimation->hasAnimation(checkString(lua, 2)));
+            return 1;
+        }
+
+        int playEffect(lua_State* lua)
+        {
+            auto& animation = *requireActor(animator(lua).mActor).mAnimation;
+            auto model = VFS::Path::toNormalized(checkString(lua, 2));
+            const auto bone = lua_isnoneornil(lua, 3) ? std::string_view{} : checkString(lua, 3);
+            const auto texture = lua_isnoneornil(lua, 4) ? std::string_view{} : checkString(lua, 4);
+            if (model.value().empty() || (!bone.empty() && !animation.hasNode(bone)))
+            {
+                lua_pushboolean(lua, false);
+                return 1;
+            }
+
+            if (!model.value().starts_with("meshes/"))
+                model = Misc::ResourceHelpers::correctMeshPath(model);
+            animation.addEffect(model.value(), {}, false, bone, texture);
+            lua_pushboolean(lua, true);
             return 1;
         }
 

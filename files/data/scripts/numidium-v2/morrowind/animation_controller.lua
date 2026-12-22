@@ -1,5 +1,6 @@
 local Services = Numidium.Services
 local AnimationService = Services.AnimationService
+local Records = Numidium.Morrowind.Records
 local BlendMask = AnimationService.BlendMask
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 
@@ -42,6 +43,7 @@ function ActorController.new(animator, previous)
     self.Animator = animator
     self.Actor = animator.Actor
     self.FirstPerson = animator.FirstPerson
+    self.LastCastStart = previous and previous.LastCastStart
     self.Stance = previous and previous.Stance
     self.Equipment = if previous then previous.Equipment else ''
     self.RawGroup = if previous then previous.RawGroup else ''
@@ -437,8 +439,9 @@ function ActorController:UpdateMotion(delta)
 
     if self.Motion and state == 'Moving' and self.Velocity > 1 then
         local strideScale = self.Actor:GetAttribute('StrideScale') or 1
+        local limit = if self.Actor:IsA('Creature') then 10 else 4
 
-        self.Motion.Speed = math.clamp(self.Animator.Speed / (self.Velocity * strideScale), 0.15, 4)
+        self.Motion.Speed = math.clamp(self.Animator.Speed / (self.Velocity * strideScale), 0.15, limit)
     end
 
     self:UpdateIdle(delta)
@@ -512,6 +515,12 @@ function ActorController:CreateAction(name)
     end
 
     if name == 'spellcast' then
+        local range = self.Actor:GetAttribute('CastRange')
+
+        if range then
+            return self:CreateWeaponTrack(name, range .. ' start', range .. ' stop')
+        end
+
         return self:CreateWeaponTrack(name, 'target start', 'target stop')
             or self:CreateWeaponTrack(name, 'self start', 'self stop')
     end
@@ -638,6 +647,56 @@ function ActorController:ContinueSwing(phase, name, direction, strength)
     return true
 end
 
+function ActorController:PlayCastingEffects()
+    local spell = self.Actor:GetAttribute('CastSpell')
+    local enchantment = self.Actor:GetAttribute('CastEnchantment')
+    local source = (spell and Records.Spells:Get(spell)) or (enchantment and Records.Enchantments:Get(enchantment))
+
+    if not source then
+        return
+    end
+
+    -- Morrowind plays each distinct cast model and its sound once per cast.
+    local played = {}
+    local lastEffect
+
+    for _, entry in source.Effects do
+        local effect = Records.MagicEffects:Get(entry.EffectId)
+
+        if not effect then
+            continue
+        end
+
+        lastEffect = effect
+        local id = if effect.CastingId == '' then 'VFX_DefaultCast' else effect.CastingId
+        local visual = Records.Statics:Get(id)
+
+        if not visual or visual.Model == '' then
+            continue
+        end
+
+        local model = string.lower(visual.Model)
+
+        if played[model] then
+            continue
+        end
+
+        played[model] = true
+        self.Animator:PlayEffect(model, nil, effect.ParticleTexture)
+
+        local sound = if effect.CastSoundId == '' then effect.SchoolId .. ' Cast' else effect.CastSoundId
+        Services.SoundService:PlaySoundOn(sound, self.Actor)
+    end
+
+    -- The final effect supplies the particles for both hands, even if its cast model was shared.
+    local hands = Records.Statics:Get('VFX_Hands')
+
+    if lastEffect and hands then
+        self.Animator:PlayEffect(hands.Model, 'Bip01 L Hand', lastEffect.ParticleTexture)
+        self.Animator:PlayEffect(hands.Model, 'Bip01 R Hand', lastEffect.ParticleTexture)
+    end
+end
+
 function ActorController:UpdateAction()
     local name = self.Actor:GetAttribute('Animation')
     local startTime = self.Actor:GetAttribute('AnimationStart')
@@ -653,7 +712,10 @@ function ActorController:UpdateAction()
         phase = 'Windup'
     end
 
-    if self:ContinueSwing(phase, name, direction, strength) then
+    -- Two consecutive natural attacks can use the same group, even across a single network tick.
+    local newClip = direction == 'natural' and startTime ~= self.ActionStart
+
+    if not newClip and self:ContinueSwing(phase, name, direction, strength) then
         return
     end
 
@@ -671,7 +733,7 @@ function ActorController:UpdateAction()
     end
 
     if self.ActionName == name and self.Phase == phase and self.Direction == direction
-        and (self.ActionStart == startTime or (phase and self.Action and self.Action.IsPlaying)) then
+        and (self.ActionStart == startTime or (not newClip and phase and self.Action and self.Action.IsPlaying)) then
         return
     end
 
@@ -700,6 +762,11 @@ function ActorController:UpdateAction()
 
     if not finish or self.Animator.SimulationTime >= finish then
         return
+    end
+
+    if name == 'spellcast' and self.LastCastStart ~= startTime then
+        self.LastCastStart = startTime
+        self:PlayCastingEffects()
     end
 
     local track = self:CreateAction(name)

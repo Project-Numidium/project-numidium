@@ -104,6 +104,8 @@ function Combat:Initialize(actor)
                 self.Magic:Modify(actor, effect, 1)
             end
         end
+    else
+        self.Magic:InitializeActor(actor)
     end
 
     self.Ready[actor] = true
@@ -442,6 +444,39 @@ function Combat:PublishOutcomes(delta)
     end
 end
 
+-- The default Morrowind rules allow either launcher or ammunition to bypass resistance.
+local function IsNormalWeapon(item)
+    local record = item and item.Record
+
+    if not record then
+        return item ~= nil
+    end
+
+    local magical, silver = 0x01, 0x02
+    return not bit32.btest(record.Flags or 0, magical + silver) and (record.EnchantmentId or '') == ''
+end
+
+function Combat:ApplyWeaponResistance(actor, target, hit)
+    if not hit.NormalWeapon then
+        return hit.Damage
+    end
+
+    local resistance = (target:GetAttribute('ResistNormalWeapons') or 0)
+        - (target:GetAttribute('WeaknessToNormalWeapons') or 0)
+
+    if resistance >= 100 then
+        local player = hit.Player and Native.PlayerForActor(actor)
+
+        if player then
+            self.Notifications:FireClient(player, '#{sMagicTargetResistsWeapons}')
+        end
+
+        return 0
+    end
+
+    return hit.Damage * (1 - resistance / 100)
+end
+
 function Combat:ResolveHit(actor, target, hit)
     if not actor or not target or not target:IsA('Actor') or target:GetAttribute('Dead')
         or not Native.CanInteract(actor, target) or (not hit.Projectile and actor:GetAttribute('Dead')) then
@@ -469,7 +504,12 @@ function Combat:ResolveHit(actor, target, hit)
         avoidance += self:AgilityBonus(target) * Combat.FatigueTerm(target) + (target:GetAttribute('Sanctuary') or 0)
     end
 
-    if math.random(100) > math.round(hit.Accuracy - avoidance) then
+    local missed = math.random(100) > math.round(hit.Accuracy - avoidance)
+
+    -- Melee contact reveals immunity even on a failed skill roll. A missed projectile never connects.
+    local damage = if missed and hit.Projectile then 0 else self:ApplyWeaponResistance(actor, target, hit)
+
+    if missed then
         if hit.Player then
             SimulationService:PlaySound3D(target, 'miss')
         end
@@ -494,9 +534,7 @@ function Combat:ResolveHit(actor, target, hit)
         self.Progression:Use(actor, hit.Skill, 1)
     end
 
-    local damage = hit.Damage
-
-    if unaware and not hit.Projectile then
+    if damage > 0 and unaware and not hit.Projectile then
         damage *= settings.fcombatcriticalstrikemult or 4
         local player = Native.PlayerForActor(actor)
 
@@ -509,7 +547,7 @@ function Combat:ResolveHit(actor, target, hit)
         damage *= settings.fcombatkodamagemult or 1.5
     end
 
-    if unaware and (not hit.Unarmed or down) and not (hit.Projectile and knockedDown) then
+    if damage > 0 and unaware and (not hit.Unarmed or down) and not (hit.Projectile and knockedDown) then
         SimulationService:PlaySound3D(target, 'critical damage')
     end
 
@@ -622,6 +660,7 @@ function Combat:Attack(attack)
     local strength = attack.Strength
     local damage = Combat.DamageRange(data, attack.Kind, attack.Index, strength)
     local weight = if weapon then weapon.Weight else 0
+    local normalWeapon = IsNormalWeapon(weapon) and (not attack.Ammo or IsNormalWeapon(attack.Ammo))
     local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
     local cost = (settings.ffatigueattackbase or 1) + load * (settings.ffatigueattackmult or 0)
         + weight * strength * (settings.fweaponfatiguemult or 0)
@@ -676,6 +715,7 @@ function Combat:Attack(attack)
         Strength = strength,
         Weight = weight,
         Unarmed = unarmed,
+        NormalWeapon = normalWeapon,
         Damage = math.max(0, damage),
     }
 
@@ -726,12 +766,18 @@ function Combat:Request(actor, target, action, source)
     end
 
     if action == 'Cast' or action == 'Enchantment' then
-        if self.Attacks.Active[actor] or (action == 'Cast' and actor:GetAttribute('PlayerMagicDisabled'))
-            or not self.Magic:Cast(actor, target, action, source) then
+        if self.Attacks.Active[actor] or (action == 'Cast' and actor:GetAttribute('PlayerMagicDisabled')) then
             return false
         end
 
-        SimulationService:PlayAnimation(actor, 'spellcast', 0.9, nil, 2)
+        local accepted, enchantmentId = self.Magic:Cast(actor, target, action, source)
+
+        if not accepted then
+            return false
+        end
+
+        local spellId = if action == 'Cast' then source else nil
+        self.Attacks:PlayCastAnimation(actor, 0.9, nil, spellId, enchantmentId)
         Native.Save(actor, 'Cooldown', {Remaining = 1}, true)
         return true
     end
@@ -832,6 +878,12 @@ function Combat:UpdateOpponent(actor, delta, think)
         return
     end
 
+    if self.Attacks.Active[actor] and self.Attacks.Active[actor].Spell then
+        Native.StopMoving(actor)
+        Native.FaceTarget(actor, target, delta)
+        return
+    end
+
     if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
         or self.Detection:LostTarget(actor, target) then
         Native.StopMoving(actor)
@@ -841,6 +893,11 @@ function Combat:UpdateOpponent(actor, delta, think)
     local weapon = actor.Equipment:GetItem('CarriedRight')
     local data = if weapon then Native.Stats(weapon) else {}
     local reach = self:Reach(actor, data)
+
+    if think and not self.Attacks.Active[actor] and self.Magic:TryOffensiveSpell(actor, target) then
+        Native.StopMoving(actor)
+        return
+    end
 
     if Combat.Distance(actor, target) > math.min(1024, reach * 0.9) then
         Native.RunTo(actor, target.Position, delta)

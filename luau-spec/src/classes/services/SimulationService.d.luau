@@ -2,6 +2,9 @@
 export type SimulationService = {
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
+    GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
+    -- Horizontal speed of a bone in model units per second.
+    GetAnimationVelocity: (self: SimulationService, path: string, bone: string, startTime: number, endTime: number) -> number,
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.

@@ -31,6 +31,8 @@ declare extern type Animator with
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
     function LookAt(self, target: Actor?): ()
     function HasAnimation(self, name: string): boolean
+    --- Play a one-shot effect on the actor or a named bone. Returns false for an empty model or missing bone.
+    function PlayEffect(self, model: string, bone: string?, texture: string?): boolean
     --- Drive equipped model controllers from this group. Use an empty name to clear it.
     function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack

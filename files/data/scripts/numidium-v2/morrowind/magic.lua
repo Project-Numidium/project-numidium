@@ -16,6 +16,7 @@ function Magic.new(combat, service, simulation)
     self.Service = service
     self.Detection = MagicDetection.new(self.Native, simulation, Records, Enum, Rules)
     self.Initialized = setmetatable({}, {__mode = 'k'})
+    self.Offense = setmetatable({}, {__mode = 'k'})
 
     local forget = self.Native.ReplicationService:CreateEvent('Numidium.ForgetSpell')
     forget.OnServerEvent:Connect(function(player, id)
@@ -102,6 +103,92 @@ function Magic:ApplyAbilities(actor, inherited, restored)
     end
 
     self.Combat:SaveVitals(actor, true)
+end
+
+-- Placed actors keep their authored vitals. Only the player uses the chargen formulas.
+function Magic:InitializeActor(actor)
+    local record = actor.Record
+
+    if not record or not actor.Morrowind then
+        return
+    end
+
+    local inherited = Rules.Inherited(Records, actor)
+    local spells = record.Spells or {}
+
+    for _, id in spells do
+        inherited[string.lower(id)] = true
+    end
+
+    for id, amount in AbilityBonuses(inherited) do
+        if id:match('^Resist') or id:match('^Weakness') or id == 'Reflect' or id == 'SpellAbsorption'
+            or id == 'Chameleon' or id == 'Sanctuary' or id == 'Invisibility' then
+            actor:SetAttribute(id, amount, true)
+        end
+    end
+
+    for _, id in spells do
+        local spell = Records.Spells:Get(id)
+
+        if not spell or spell.Type ~= Enum.SpellType.Spell then
+            continue
+        end
+
+        local offensive, touch = false, false
+
+        for _, effect in spell.Effects do
+            local data = Records.MagicEffects:Get(effect.EffectId)
+            touch = touch or effect.Range == 1
+
+            if effect.Range ~= 0 and data and bit32.btest(data.Flags, 0x10) then
+                offensive = true
+            end
+        end
+
+        if offensive then
+            self.Offense[actor] = self.Offense[actor] or {}
+            table.insert(self.Offense[actor], {Spell = spell, Touch = touch})
+        end
+    end
+end
+
+function Magic:TryOffensiveSpell(actor, target)
+    local spells = self.Offense[actor]
+    local combat = self.Combat
+
+    if not spells or actor:GetAttribute('PlayerMagicDisabled') or actor:GetAttribute('Fatigue') <= 0
+        or not combat.Targeting.IsFacing(actor, target, math.rad(5))
+        or self.Native.Load(actor).Cooldown or not combat.HasLineOfSight(actor, target) then
+        return false
+    end
+
+    local active = {}
+    local caster = self.Native.Identity(actor)
+
+    for key, effect in self.Native.Load(target) do
+        if key:match('^Effect') and effect.SpellId and effect.Caster == caster then
+            active[effect.SpellId] = true
+        end
+    end
+
+    local best, score = nil, 0
+
+    for _, option in spells do
+        local spell = option.Spell
+
+        if active[spell.RecordId] or (option.Touch and combat.Targeting:Touch(actor, target) ~= target) then
+            continue
+        end
+
+        local cost, chance = Rules.CastChance(Records, actor, spell)
+        local rating = math.max(1, cost) * chance
+
+        if rating > score then
+            best, score = option, rating
+        end
+    end
+
+    return best ~= nil and combat.Attacks:BeginCast(actor, target, best.Spell.RecordId, best.Touch)
 end
 
 function Magic:InitializeSpellbook(actor)
@@ -386,6 +473,7 @@ function Magic:Launch(actor, target, source, action)
 
         effect.Power = math.max(1, math.random(low, high))
         effect.Source = source.Name
+        effect.SpellId = source.SpellId
 
         if effect.Range == 0 or action == 'Consume' then
             self:Impact(actor, actor, effect)
@@ -426,6 +514,7 @@ function Magic:Cast(actor, target, action, id)
     end
 
     local cost = math.clamp(source.Cost, 0, 1000000)
+    local enchantmentId
 
     if action == 'Cast' then
         local spell = Records.Spells:Get(id)
@@ -434,6 +523,7 @@ function Magic:Cast(actor, target, action, id)
 
         if spell and actor.Morrowind then
             source.Name = spell.Name
+            source.SpellId = spell.RecordId
             cost, chance, school = Rules.CastChance(Records, actor, spell)
             source.Cost = cost
         end
@@ -474,6 +564,7 @@ function Magic:Cast(actor, target, action, id)
         local enchantment = source.Item.Record and source.Item.Record.Enchantment
 
         if enchantment then
+            enchantmentId = enchantment.RecordId
             cost = Rules.EnchantmentCost(Records, enchantment)
         end
 
@@ -491,7 +582,7 @@ function Magic:Cast(actor, target, action, id)
     end
 
     self:Launch(actor, touched or target, source, action)
-    return true
+    return true, enchantmentId
 end
 
 return Magic
