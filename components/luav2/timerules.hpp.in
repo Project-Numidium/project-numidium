@@ -13,6 +13,12 @@ namespace LuaV2
     constexpr char sCrime[] = R"luau(@crime_source@)luau";
     constexpr char sDetection[] = R"luau(@detection_source@)luau";
     constexpr char sGreetings[] = R"luau(@greetings_source@)luau";
+    constexpr char sCombatWeapons[] = R"luau(@combat_weapons_source@)luau";
+    constexpr char sCombatSpells[] = R"luau(@combat_spells_source@)luau";
+    constexpr char sCombatEffects[] = R"luau(@combat_effects_source@)luau";
+    constexpr char sCombatMovement[] = R"luau(@combat_movement_source@)luau";
+    constexpr char sCombatTargets[] = R"luau(@combat_targets_source@)luau";
+    constexpr char sCombatController[] = R"luau(@combat_controller_source@)luau";
     constexpr char sAttacks[] = R"luau(@attacks_source@)luau";
     constexpr char sTargeting[] = R"luau(@targeting_source@)luau";
     constexpr char sRespawn[] = R"luau(@respawn_source@)luau";

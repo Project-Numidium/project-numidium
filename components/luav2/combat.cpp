@@ -105,6 +105,8 @@ namespace LuaV2
             lua_pushlightuserdata(lua, &view);
             setFunction<forgetSpell>(lua, "ForgetSpell", 1);
             view.world().mCombatEnabled = true;
+            if (!lua_checkstack(lua, 32))
+                throw std::runtime_error("Unable to reserve combat module stack");
             loadText(lua, sCombat, "morrowind/combat.lua");
             lua_pushvalue(lua, -2);
             simulation.push(lua);
@@ -164,7 +166,19 @@ namespace LuaV2
             call(lua, 0, 1);
             loadText(lua, sGreetings, "morrowind/greetings.lua");
             call(lua, 0, 1);
-            call(lua, 13, 3);
+            loadText(lua, sCombatController, "morrowind/combat/controller.lua");
+            loadText(lua, sCombatWeapons, "morrowind/combat/weapons.lua");
+            call(lua, 0, 1);
+            loadText(lua, sCombatSpells, "morrowind/combat/spells.lua");
+            call(lua, 0, 1);
+            loadText(lua, sCombatEffects, "morrowind/combat/effects.lua");
+            call(lua, 0, 1);
+            loadText(lua, sCombatMovement, "morrowind/combat/movement.lua");
+            call(lua, 0, 1);
+            loadText(lua, sCombatTargets, "morrowind/combat/targets.lua");
+            call(lua, 0, 1);
+            call(lua, 5, 1);
+            call(lua, 14, 3);
             RegistryRef combat(lua, -1);
             lua_pop(lua, 1);
             view.mChangeStat = RegistryRef(lua, -1);

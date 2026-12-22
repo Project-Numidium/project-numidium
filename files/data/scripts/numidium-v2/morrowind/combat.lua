@@ -1,9 +1,5 @@
 local CombatService, SimulationService, Native, Progression, Magic, settings, Crime, Vector3,
-    Attacks, Detection, Targeting, Respawn, Greetings = ...
-
--- Morrowind uses a tighter facing tolerance for ranged attacks.
-local meleeTolerance = math.rad(3)
-local rangedTolerance = math.rad(0.5)
+    Attacks, Detection, Targeting, Respawn, Greetings, Controller = ...
 
 local armorSlots = {
     Cuirass = 0.3, CarriedLeft = 0.1, Helmet = 0.1, Greaves = 0.1, Boots = 0.1,
@@ -20,6 +16,9 @@ Combat.__index = Combat
 function Combat.new()
     local self = setmetatable({}, Combat)
     self.Native = Native
+    self.Settings = settings
+    self.Simulation = SimulationService
+    self.WeaponSkills = combatSkills
     self.Crime = Crime
     self.Detection = Detection.new(self, settings)
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
@@ -28,6 +27,7 @@ function Combat.new()
     self.Attacks = Attacks.new(self, SimulationService)
     self.Targeting = Targeting.new(Native)
     self.Magic = Magic.new(self, CombatService, SimulationService)
+    self.AI = Controller.new(self)
     self.Progression = Progression.new(Native, settings)
     self.Difficulty = 0
     self.Actors = {}
@@ -166,6 +166,8 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
 
     if stat == 'Health' and nextValue == 0 and not actor:GetAttribute('Dead') then
         self:RecordDeath(actor, attacker)
+        self.Engaged[actor] = nil
+        self.AI:Reset(actor)
         actor:SetAttribute('Dead', true, true)
         actor:SetAttribute('InCombat', false, true)
         actor:SetAttribute('CombatTarget', nil, true)
@@ -203,12 +205,18 @@ end
 function Combat:Engage(actor, target)
     Native.InterruptPackage(actor)
     Native.InterruptPackage(target)
+    self.AI.Targets:Remember(actor, target)
+    self.AI.Targets:Remember(target, actor)
     self.Attacks:PrepareEquipment(actor, target)
     self.Attacks:PrepareEquipment(target, actor)
     self.Engaged[actor] = target
-    self.Engaged[target] = actor
     actor:SetAttribute('CombatTarget', target.Id, true)
-    target:SetAttribute('CombatTarget', actor.Id, true)
+
+    if not self.Engaged[target] or target.ClassName == 'Actor' then
+        self.Engaged[target] = actor
+        target:SetAttribute('CombatTarget', actor.Id, true)
+    end
+
     actor:SetAttribute('InCombat', true, true)
     target:SetAttribute('InCombat', true, true)
 end
@@ -219,6 +227,7 @@ function Combat:Disengage(actor, target)
     end
 
     self.Engaged[actor] = nil
+    self.AI:Reset(actor)
     Native.StopMoving(actor)
     actor:SetAttribute('InCombat', false, true)
     actor:SetAttribute('CombatTarget', nil, true)
@@ -283,9 +292,9 @@ function Combat.ArmorClass(item, slot)
     return 'Heavy'
 end
 
-function Combat:Armor(target)
+function Combat:Armor(target, evaluateOnly)
     local rating = target:GetAttribute('Shield') or 0
-    local roll = math.random()
+    local roll = if evaluateOnly then -1 else math.random()
     local selected, material
 
     if target.ClassName == 'Creature' then
@@ -446,7 +455,7 @@ function Combat:PublishOutcomes(delta)
 end
 
 -- The default Morrowind rules allow either launcher or ammunition to bypass resistance.
-local function IsNormalWeapon(item)
+function Combat.IsNormalWeapon(item)
     local record = item and item.Record
 
     if not record then
@@ -457,7 +466,15 @@ local function IsNormalWeapon(item)
     return not bit32.btest(record.Flags or 0, magical + silver) and (record.EnchantmentId or '') == ''
 end
 
+function Combat.IsSilver(item)
+    return item and item.Record and bit32.btest(item.Record.Flags or 0, 2)
+end
+
 function Combat:ApplyWeaponResistance(actor, target, hit)
+    if hit.Silver and target:GetAttribute('Werewolf') then
+        return hit.Damage * (settings.fwerewolfsilverweapondamagemult or 2)
+    end
+
     if not hit.NormalWeapon then
         return hit.Damage
     end
@@ -476,6 +493,19 @@ function Combat:ApplyWeaponResistance(actor, target, hit)
     end
 
     return hit.Damage * (1 - resistance / 100)
+end
+
+function Combat:Avoidance(target, unaware)
+    local down = target:GetAttribute('KnockedDown') or (target:GetAttribute('Paralyze') or 0) > 0
+    local magic = settings.fcombatinvisomult or 0.2
+    local avoidance = math.min(100, magic * (target:GetAttribute('Chameleon') or 0))
+        + math.min(100, magic * (target:GetAttribute('Invisibility') or 0))
+
+    if not down and not unaware then
+        avoidance += self:AgilityBonus(target) * Combat.FatigueTerm(target) + (target:GetAttribute('Sanctuary') or 0)
+    end
+
+    return avoidance
 end
 
 function Combat:ResolveHit(actor, target, hit)
@@ -497,15 +527,7 @@ function Combat:ResolveHit(actor, target, hit)
 
     local knockedDown = target:GetAttribute('KnockedDown')
     local down = knockedDown or (target:GetAttribute('Paralyze') or 0) > 0
-    local magic = settings.fcombatinvisomult or 0.2
-    local avoidance = math.min(100, magic * (target:GetAttribute('Chameleon') or 0))
-        + math.min(100, magic * (target:GetAttribute('Invisibility') or 0))
-
-    if not down and not unaware then
-        avoidance += self:AgilityBonus(target) * Combat.FatigueTerm(target) + (target:GetAttribute('Sanctuary') or 0)
-    end
-
-    local missed = math.random(100) > math.round(hit.Accuracy - avoidance)
+    local missed = math.random(100) > math.round(hit.Accuracy - self:Avoidance(target, unaware))
 
     -- Melee contact reveals immunity even on a failed skill roll. A missed projectile never connects.
     local damage = if missed and hit.Projectile then 0 else self:ApplyWeaponResistance(actor, target, hit)
@@ -613,13 +635,21 @@ function Combat:ResolveHit(actor, target, hit)
         self:Notify(target, 'Hit')
     end
 
+    if hit.ProjectileEnchantment then
+        local source = Native.Source(actor, 'Strike', hit.ProjectileEnchantment)
+
+        if source and source.Type == 1 then
+            self.Magic:Launch(actor, target, source, 'Strike')
+        end
+    end
+
     if actor and hit.Weapon then
         local weapon = actor.Equipment:GetItem('CarriedRight')
 
         if weapon and weapon.Id == hit.Weapon then
             local source = Native.Source(actor, 'Enchantment', weapon.Id)
 
-            if source and source.Type == 1 and self.Magic:SpendCharge(weapon, math.max(1, source.Cost), false) then
+            if source and source.Type == 1 and self.Magic:SpendCharge(weapon, self.Magic:ChargeCost(actor, weapon, source.Cost), false) then
                 self.Magic:Launch(actor, target, source, 'Strike')
             end
         end
@@ -656,12 +686,15 @@ function Combat:Attack(attack)
     local actor, target = attack.Actor, attack.Target
     local weapon, data = attack.Weapon, attack.Data
     local skill = combatSkills[data.Type] or 'HandToHand'
-    local skillLevel = data.Combat or self:Stat(actor, skill)
+    local skillLevel = if actor:IsA('Creature') then Native.Stats(actor).Combat or 40 else self:Stat(actor, skill)
     local unarmed = not weapon and (not attack.Index or data.Bipedal)
     local strength = attack.Strength
     local damage = Combat.DamageRange(data, attack.Kind, attack.Index, strength)
     local weight = if weapon then weapon.Weight else 0
-    local normalWeapon = IsNormalWeapon(weapon) and (not attack.Ammo or IsNormalWeapon(attack.Ammo))
+    local normalWeapon = Combat.IsNormalWeapon(weapon) and (not attack.Ammo or Combat.IsNormalWeapon(attack.Ammo))
+    local silver = Combat.IsSilver(weapon) or Combat.IsSilver(attack.Ammo)
+    local projectile = attack.Ammo or (if data.Type == 11 then weapon else nil)
+    local enchantment = projectile and projectile.Record and projectile.Record.EnchantmentId
     local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
     local cost = (settings.ffatigueattackbase or 1) + load * (settings.ffatigueattackmult or 0)
         + weight * strength * (settings.fweaponfatiguemult or 0)
@@ -687,6 +720,7 @@ function Combat:Attack(attack)
         damage *= condition * modifier
 
         if data.Type == 11 then
+            damage *= 2
             Native.Spend(weapon, 0, 0, true)
             weapon = nil
         end
@@ -717,6 +751,8 @@ function Combat:Attack(attack)
         Weight = weight,
         Unarmed = unarmed,
         NormalWeapon = normalWeapon,
+        Silver = silver,
+        ProjectileEnchantment = if enchantment and enchantment ~= '' then 'enchantment:' .. string.lower(enchantment) else nil,
         Damage = math.max(0, damage),
     }
 
@@ -840,87 +876,11 @@ function Combat:UpdateObject(object, delta)
     end
 end
 
-function Combat:UpdateOpponent(actor, delta, think)
-    local target = self.Engaged[actor]
-
-    if not target then
-        if actor:GetAttribute('InCombat') then
-            Native.StopMoving(actor)
-            actor:SetAttribute('InCombat', false, true)
-            actor:SetAttribute('CombatTarget', nil, true)
-        end
-
-        if not think or actor.ClassName == 'Actor' or actor:GetAttribute('Scripted') or Crime.Pursuits[actor]
-            or (actor:GetAttribute('Fight') or Native.Stats(actor).Fight or 0) < 90 then
-            return
-        end
-
-        for _, player in self.Players do
-            if not player:GetAttribute('Dead') and self:InRange(actor, player, 768)
-                and self.Detection:IsAware(actor, player, Combat.Distance(actor, player)) then
-                self:Engage(actor, player)
-                return
-            end
-        end
-
-        return
-    end
-
-    if not target.IsValid or target:GetAttribute('Dead') or actor:GetAttribute('Dead')
-        or actor.Parent ~= target.Parent or not Native.CanInteract(actor, target) or Combat.Distance(actor, target) > 2048 then
-        self.Engaged[actor] = nil
-        Native.StopMoving(actor)
-        actor:SetAttribute('InCombat', false, true)
-        actor:SetAttribute('CombatTarget', nil, true)
-        return
-    end
-
-    if actor.ClassName == 'Actor' then
-        return
-    end
-
-    if self.Attacks.Active[actor] and self.Attacks.Active[actor].Spell then
-        Native.StopMoving(actor)
-        Native.FaceTarget(actor, target, delta)
-        return
-    end
-
-    if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
-        or self.Detection:LostTarget(actor, target) then
-        Native.StopMoving(actor)
-        return
-    end
-
-    local weapon = actor.Equipment:GetItem('CarriedRight')
-    local data = if weapon then Native.Stats(weapon) else {}
-    local reach = self:Reach(actor, data)
-
-    if think and not self.Attacks.Active[actor] and self.Magic:TryOffensiveSpell(actor, target) then
-        Native.StopMoving(actor)
-        return
-    end
-
-    if Combat.Distance(actor, target) > math.min(1024, reach * 0.9) then
-        Native.RunTo(actor, target.Position, delta)
-        return
-    end
-
-    Native.StopMoving(actor)
-    local angle = Native.FaceTarget(actor, target, delta)
-    local tolerance = if combatSkills[data.Type] == 'Marksman' then rangedTolerance else meleeTolerance
-
-    if think and angle and angle <= tolerance and not self.Attacks.Active[actor]
-        and self:Request(actor, target, 'AI', Attacks.BestDirection(data)) then
-        self.Attacks.Active[actor].FacingTolerance = tolerance
-        self:TryVoice(actor, target, 'attack', settings.ivoiceattackodds or 10)
-    end
-end
-
 function Combat:Step(delta, commands)
     local objects = Native.Active()
     local think = self.NextDecision <= 0
 
-    self.NextDecision = if think then 0.25 else self.NextDecision - delta
+    self.NextDecision = (if think then 0.25 else self.NextDecision) - delta
     self.Actors, self.Players, self.ById = {}, {}, {}
 
     for _, object in objects do
@@ -972,11 +932,12 @@ function Combat:Step(delta, commands)
                 actor:SetAttribute('Fatigue', math.min(actor:GetAttribute('MaxFatigue'), actor:GetAttribute('Fatigue') + delta))
             end
 
-            self:UpdateOpponent(actor, delta, think)
+            self.AI:Step(actor, delta, think)
         end
     end
 
     self:PublishOutcomes(delta)
+    self.AI.Effects:Flush()
 end
 
 local combat = Combat.new()

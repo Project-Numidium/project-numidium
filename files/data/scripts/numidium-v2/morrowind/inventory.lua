@@ -81,7 +81,8 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
         return target.Parent == actor.Inventory
     end
 
-    if target:GetAttribute("Cursed") or target:GetAttribute("Bound") then
+    if target:GetAttribute("Cursed") or (target:GetAttribute("Bound") and action ~= "Destroy"
+        and action ~= "Equip" and action ~= "Unequip") then
         return false
     end
 

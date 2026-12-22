@@ -156,6 +156,16 @@ local function MoveTo(actor, destination, delta, running, wander)
     SetLocomotion(actor, moving, running)
 end
 
+function native.Strafe(actor, right, forward, delta)
+    local speed, walk, scale = GetMovementSpeed(actor, true)
+    local velocity = Vector3.new(right, forward, 0) * speed
+    local moved = SimulationService:MoveRelative(actor, velocity, delta)
+
+    actor:SetAttribute('StrideScale', scale, true)
+    actor:SetAttribute('WalkSpeed', walk * scale, true)
+    SetLocomotion(actor, moved == true, true)
+end
+
 function native.RunTo(actor, destination, delta)
     MoveTo(actor, destination, delta, true, false)
 end

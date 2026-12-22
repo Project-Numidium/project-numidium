@@ -20,6 +20,8 @@ export type SimulationService = {
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
     Destroy: (self: SimulationService, object: WorldObject) -> (),
     SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    --- SERVER. Step a non-player actor through collision with local velocity (right, forward, up), preserving yaw.
+    MoveRelative: (self: SimulationService, actor: Actor, velocity: Vector3, deltaSeconds: number) -> boolean?,
     --- Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.
     TurnTowards: (self: SimulationService, actor: Actor, position: Vector3, deltaSeconds: number, movementSpeed: number) -> number?,
     LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),

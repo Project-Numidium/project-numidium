@@ -159,10 +159,6 @@ function ActorController:UpdateEquipment()
     local animator = self.Animator
     local stance = animator.Stance
 
-    if stance == 'Nothing' and self.Actor:GetAttribute('InCombat') and self.Actor.ClassName == 'NPC' then
-        stance = 'Weapon'
-    end
-
     local group = if stance == 'Nothing' then '' else animator.EquipmentGroup
 
     if self.Configured and stance == self.Stance and group == self.RawGroup then

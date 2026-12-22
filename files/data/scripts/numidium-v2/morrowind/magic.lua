@@ -18,7 +18,8 @@ function Magic.new(combat, service, simulation)
     self.Service = service
     self.Detection = MagicDetection.new(self.Native, simulation, Records, Enum, Rules)
     self.Initialized = setmetatable({}, {__mode = 'k'})
-    self.Offense = setmetatable({}, {__mode = 'k'})
+    self.Records = Records
+    self.Rules = Rules
     self.Hit = self.Native.ReplicationService:CreateEvent('Numidium.MagicHit')
 
     self.Native.Inventory.EquipmentChanged:Connect(function(change)
@@ -199,69 +200,6 @@ function Magic:InitializeActor(actor)
             actor:SetAttribute(id, amount, true)
         end
     end
-
-    for _, id in spells do
-        local spell = Records.Spells:Get(id)
-
-        if not spell or spell.Type ~= Enum.SpellType.Spell then
-            continue
-        end
-
-        local offensive, touch = false, false
-
-        for _, effect in spell.Effects do
-            local data = Records.MagicEffects:Get(effect.EffectId)
-            touch = touch or effect.Range == 1
-
-            if effect.Range ~= 0 and data and bit32.btest(data.Flags, 0x10) then
-                offensive = true
-            end
-        end
-
-        if offensive then
-            self.Offense[actor] = self.Offense[actor] or {}
-            table.insert(self.Offense[actor], {Spell = spell, Touch = touch})
-        end
-    end
-end
-
-function Magic:TryOffensiveSpell(actor, target)
-    local spells = self.Offense[actor]
-    local combat = self.Combat
-
-    if not spells or actor:GetAttribute('PlayerMagicDisabled') or actor:GetAttribute('Fatigue') <= 0
-        or not combat.Targeting.IsFacing(actor, target, math.rad(5))
-        or self.Native.Load(actor).Cooldown or not combat.HasLineOfSight(actor, target) then
-        return false
-    end
-
-    local active = {}
-    local caster = self.Native.Identity(actor)
-
-    for key, effect in self.Native.Load(target) do
-        if key:match('^Effect') and effect.SpellId and effect.Caster == caster then
-            active[effect.SpellId] = true
-        end
-    end
-
-    local best, score = nil, 0
-
-    for _, option in spells do
-        local spell = option.Spell
-
-        if active[spell.RecordId] or (option.Touch and combat.Targeting:Touch(actor, target) ~= target) then
-            continue
-        end
-
-        local cost, chance = Rules.CastChance(Records, actor, spell)
-        local rating = math.max(1, cost) * chance
-
-        if rating > score then
-            best, score = option, rating
-        end
-    end
-
-    return best ~= nil and combat.Attacks:BeginCast(actor, target, best.Spell.RecordId, best.Touch)
 end
 
 function Magic:InitializeSpellbook(actor)
@@ -326,6 +264,14 @@ function Magic:HasStuntedMagicka(actor)
     end
 
     return false
+end
+
+function Magic:ChargeCost(actor, item, fallback)
+    local skill = actor:GetAttribute('Enchant') or self.Native.Stats(actor).Enchant or 10
+    local enchantment = item.Record and item.Record.Enchantment
+    local cost = if enchantment then Rules.EnchantmentCost(Records, enchantment) else fallback
+
+    return Rules.Charge(cost, skill)
 end
 
 function Magic:SpendCharge(item, charge, consume)
@@ -402,6 +348,13 @@ function Magic:Modify(target, effect, sign)
     target:SetAttribute(stat, base + sign * amount, true)
 end
 
+function Magic.ResistanceMultiplier(target, effect)
+    local resistance = target:GetAttribute(effect.Resistance or 'ResistMagicka') or 0
+    local weakness = target:GetAttribute(effect.Weakness or 'WeaknessToMagicka') or 0
+
+    return math.clamp(1 + (weakness - resistance) / 100, 0, 10)
+end
+
 function Magic:Inflict(caster, target, effect, reflected)
     if not target:IsA('Actor') then
         self:ApplyLock(caster, target, effect, effect.Power)
@@ -423,10 +376,7 @@ function Magic:Inflict(caster, target, effect, reflected)
             end
         end
 
-        local resistance = target:GetAttribute(effect.Resistance or 'ResistMagicka') or 0
-        local weakness = target:GetAttribute(effect.Weakness or 'WeaknessToMagicka') or 0
-
-        effect.Power *= math.clamp(1 + (weakness - resistance) / 100, 0, 10)
+        effect.Power *= Magic.ResistanceMultiplier(target, effect)
     end
 
     if effect.Power <= 0 then
@@ -441,9 +391,11 @@ function Magic:Inflict(caster, target, effect, reflected)
         self.Detection:ApplyTravelEffect(target, effect.Id)
     elseif effect.Duration <= 0 and vitalEffects[effect.Id] then
         self:ApplyVital(caster, target, effect, 1)
-    elseif effect.Id == 'Dispel' or effect.Id == 'CurePoison' then
+    elseif effect.Id == 'Dispel' or effect.Id == 'CurePoison' or effect.Id == 'CureParalyzation' then
         for key, active in self.Native.Load(target) do
-            if key:match('^Effect') and (effect.Id == 'Dispel' or active.Id == 'Poison') then
+            if key:match('^Effect') and ((effect.Id == 'Dispel' and math.random(100) <= effect.Power)
+                or (effect.Id == 'CurePoison' and active.Id == 'Poison')
+                or (effect.Id == 'CureParalyzation' and active.Id == 'Paralyze')) then
                 self:Remove(target, key, active)
             end
         end
@@ -457,9 +409,8 @@ function Magic:Inflict(caster, target, effect, reflected)
         effect.Remaining = math.max(1, effect.Duration)
         effect.Caster = if caster then self.Native.Identity(caster) else nil
 
-        if not vitalEffects[effect.Id] then
-            effect.Modifier = true
-            self:Modify(target, effect, 1)
+        if not vitalEffects[effect.Id] and not self.Combat.AI.Effects:Apply(target, effect) then
+            return
         end
 
         self.Native.Save(target, key, effect, true)
@@ -478,9 +429,7 @@ function Magic:Inflict(caster, target, effect, reflected)
 end
 
 function Magic:Remove(target, key, effect)
-    if not vitalEffects[effect.Id] then
-        self:Modify(target, effect, -1)
-    end
+    self.Combat.AI.Effects:Remove(target, effect)
 
     self.Native.Save(target, key, nil, true)
 
@@ -494,6 +443,14 @@ function Magic:Tick(target, key, effect, delta)
 
     if vitalEffects[effect.Id] then
         self:ApplyVital(caster, target, effect, math.min(delta, effect.Remaining))
+    end
+
+    if effect.Wear then
+        self.Combat.AI.Effects:Wear(target, effect, math.min(delta, effect.Remaining))
+    end
+
+    if (effect.Summon or effect.BoundItem) and target:GetAttribute('Dead') then
+        effect.Remaining = 0
     end
 
     effect.Remaining -= delta
@@ -647,15 +604,14 @@ function Magic:Cast(actor, target, action, id)
         end
 
         source.Name = source.Item.Name
-        local skill = actor:GetAttribute('Enchant') or self.Native.Stats(actor).Enchant or 10
+        source.SpellId = self.Native.RecordId(source.Item)
         local enchantment = source.Item.Record and source.Item.Record.Enchantment
 
         if enchantment then
             enchantmentId = enchantment.RecordId
-            cost = Rules.EnchantmentCost(Records, enchantment)
         end
 
-        local charge = if source.Type == 0 then 0 else Rules.Charge(cost, skill)
+        local charge = if source.Type == 0 then 0 else self:ChargeCost(actor, source.Item, cost)
 
         if not self:SpendCharge(source.Item, charge, source.Type == 0) then
             return false
@@ -666,6 +622,10 @@ function Magic:Cast(actor, target, action, id)
 
     if source.Item and not source.Name then
         source.Name = source.Item.Name
+    end
+
+    if action == 'Consume' then
+        source.SpellId = id:gsub('^record:', '')
     end
 
     self:Launch(actor, touched or target, source, action)

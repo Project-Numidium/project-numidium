@@ -1,0 +1,201 @@
+local Weapons, Spells, Effects, Movement, Targets = ...
+
+local Controller = {}
+Controller.__index = Controller
+
+function Controller.new(combat)
+    local self = setmetatable({}, Controller)
+    self.Combat = combat
+    self.Native = combat.Native
+    self.Weapons = Weapons.new(combat)
+    self.Spells = Spells.new(combat)
+    self.Effects = Effects.new(combat)
+    self.Movement = Movement.new(combat)
+    self.Targets = Targets.new(combat)
+    self.States = setmetatable({}, {__mode = 'k'})
+
+    return self
+end
+
+function Controller:Reset(actor)
+    self.States[actor] = nil
+    self.Targets:Forget(actor)
+
+    if actor.ClassName ~= 'Actor' and actor:GetAttribute('Stance') then
+        actor:SetAttribute('Stance', nil, true)
+    end
+end
+
+function Controller:Choose(actor, target, distance)
+    local identity = self.Native.Identity(actor)
+    local context = {
+        Actor = actor,
+        Target = target,
+        Items = if actor.Inventory then actor.Inventory:GetItems() else {},
+        Underwater = Movement.Underwater(actor, 0.75) or Movement.Underwater(target, 0.75),
+        OutsideReach = distance >= self.Movement:OpponentReach(target),
+        Self = Spells.Active(self.Native.Load(actor), identity),
+        Enemy = Spells.Active(self.Native.Load(target), identity),
+    }
+
+    context.Ammo = self.Weapons:FindAmmo(context)
+
+    -- Strict comparisons preserve inventory order on ties, with natural attacks as fallback.
+    local best = {Kind = 'Weapon', Score = 0, Confidence = 0, Data = {}}
+    best = self.Spells:ChooseItem(context, best)
+    best = self.Weapons:Choose(context, best)
+    best = self.Spells:ChooseSpell(context, best)
+
+    if self.Movement:ShouldFlee(context, best) then
+        return {Kind = 'Flee'}
+    end
+
+    best.Ranged = best.Ranged or best.Range == 'target'
+    best.Reach = self.Movement:Reach(actor, best)
+    return best
+end
+
+function Controller:Prepare(actor, state, action)
+    local stance = 'Nothing'
+
+    if action.Kind == 'Weapon' then
+        if not self.Weapons:Equip(actor, action) then
+            return false
+        end
+
+        stance = 'Weapon'
+    elseif action.Kind == 'Cast' or action.Kind == 'Enchantment' then
+        stance = 'Spell'
+    elseif action.Kind == 'Flee' and (not state.Action or state.Action.Kind ~= 'Flee') then
+        self.Combat:TryVoice(actor, state.Target, 'flee', 100)
+    end
+
+    if actor:GetAttribute('Stance') ~= stance then
+        actor:SetAttribute('Stance', stance, true)
+    end
+
+    state.Action = action
+    state.Cooldown = if action.Kind == 'Flee' then 3 else 0.25
+    return true
+end
+
+-- The AI samples an attack in proportion to average damage. The player's
+-- "always use best attack" preference remains deterministic.
+function Controller:Direction(data)
+    if not data.Type then
+        return self.Combat.Attacks.BestDirection(data)
+    end
+
+    local slash = math.floor(((data.SlashMin or 0) + (data.SlashMax or 0)) / 2)
+    local chop = math.floor((data.Min + data.Max) / 2)
+    local thrust = math.floor(((data.ThrustMin or 0) + (data.ThrustMax or 0)) / 2)
+    local roll = math.random() * (slash + chop + thrust)
+
+    if roll < slash then
+        return 'slash'
+    elseif roll < slash + thrust then
+        return 'thrust'
+    end
+
+    return 'chop'
+end
+
+function Controller:Execute(actor, state)
+    local action = state.Action
+    local target = state.Target
+    local combat = self.Combat
+
+    if action.Kind == 'Weapon' or action.Kind == 'Cast' then
+        if state.Delay and state.Delay > 0 then
+            state.Delay -= 0.25
+            return
+        end
+
+        if action.Kind == 'Weapon' then
+            if not combat:Request(actor, target, 'AI', self:Direction(action.Data)) then
+                return
+            end
+
+            combat.Attacks.Active[actor].FacingTolerance = self.Movement.Tolerance(action)
+        elseif not combat.Attacks:BeginCast(actor, target, action.Source, action.Range) then
+            return
+        end
+
+        local settings = combat.Settings
+        local delay = if actor:IsA('NPC') then settings.fcombatdelaynpc else settings.fcombatdelaycreature
+        state.Delay = (delay or 0) + math.min(0.9, math.random(0, 99) * 0.01)
+
+        if action.Kind == 'Weapon' or action.Range == 'target' then
+            combat:TryVoice(actor, target, 'attack', settings.ivoiceattackodds or 10)
+        end
+    elseif action.Kind == 'Consume' then
+        if action.Item.IsValid and action.Item.Parent == actor.Inventory and action.Item.Count > 0
+            and combat:Request(actor, actor, 'Consume', action.Source) then
+            self.Native.Spend(action.Item, 0, 0, true)
+            state.Cooldown = 0.75
+        end
+    elseif combat:Request(actor, target, 'Enchantment', action.Source) then
+        state.Cooldown = 0.75
+    end
+end
+
+function Controller:Step(actor, delta, think)
+    local combat = self.Combat
+    local target = self.Targets:Update(actor, think)
+
+    if not target or actor.ClassName == 'Actor' then
+        return
+    end
+
+    local state = self.States[actor]
+
+    if not state or state.Target ~= target then
+        state = {Target = target, Cooldown = 0, Stuck = 0, Dodge = 0}
+        self.States[actor] = state
+    end
+
+    state.Cooldown -= delta
+
+    -- A surprise hit may stagger the defender before its first decision tick.
+    -- Resolve its loadout immediately, but never start an attack during hit recovery.
+    if not state.Action and actor:GetAttribute('Stagger') and not combat.Attacks.Active[actor] then
+        local action = self:Choose(actor, target, self.Movement.Distance(actor, target))
+
+        self:Prepare(actor, state, action)
+    end
+
+    if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
+        or actor:GetAttribute('PlayerControlsDisabled') or actor:GetAttribute('Fatigue') <= 0
+        or combat.Detection:LostTarget(actor, target) then
+        self.Native.StopMoving(actor)
+        return
+    end
+
+    local attack = combat.Attacks.Active[actor]
+
+    if attack then
+        self.Native.StopMoving(actor)
+        self.Native.FaceTarget(actor, target, delta)
+        return
+    end
+
+    local distance = self.Movement.Distance(actor, target)
+    local decide = state.Cooldown <= 0.00001 and (think or not state.Action) and not self.Native.Load(actor).Cooldown
+
+    if decide and not self:Prepare(actor, state, self:Choose(actor, target, distance)) then
+        state.Action = nil
+        self.Native.StopMoving(actor)
+        return
+    end
+
+    if not state.Action then
+        self.Native.StopMoving(actor)
+        return
+    end
+
+    if self.Movement:Update(actor, state, distance, delta, decide) and decide then
+        self:Execute(actor, state)
+    end
+end
+
+return Controller

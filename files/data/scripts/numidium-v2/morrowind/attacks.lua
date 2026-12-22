@@ -49,12 +49,12 @@ function Attacks.BestDirection(data)
 end
 
 function Attacks:PrepareEquipment(actor, opponent)
-    if not actor:IsA('NPC') or actor:GetAttribute('InCombat') or not actor.Inventory then
+    if actor.ClassName == 'Actor' or actor:GetAttribute('InCombat') or not actor.Inventory then
         return
     end
 
     local native = self.Combat.Native
-    local armor, ammunition, weapons = {}, {}, {}
+    local armor = {}
 
     native.Inventory:Resolve(actor.Inventory, opponent:GetAttribute('Level') or 1)
 
@@ -63,15 +63,7 @@ function Attacks:PrepareEquipment(actor, opponent)
             continue
         end
 
-        if item:IsA('Weapon') then
-            local data = native.Stats(item)
-
-            if data.Type == 12 or data.Type == 13 then
-                ammunition[data.Type] = item
-            elseif groups[data.Type] then
-                table.insert(weapons, {Item = item, Data = data})
-            end
-        elseif item:IsA('Armor') and item.Record then
+        if actor:IsA('NPC') and item:IsA('Armor') and item.Record then
             local slot = native.Equipment.GetSlots(item, native.Enum)[1]
             local rating = native.Stats(item).Armor or 0
 
@@ -81,34 +73,7 @@ function Attacks:PrepareEquipment(actor, opponent)
         end
     end
 
-    local best, ammo
-    local bestScore = 0
-
-    for _, choice in weapons do
-        local data = choice.Data
-        local projectile = if data.Type == 9 or data.Type == 10 then ammunition[data.Type + 3] else nil
-
-        if not projectile and (data.Type == 9 or data.Type == 10) then
-            continue
-        end
-
-        local score = math.max(data.Max, data.SlashMax or 0, data.ThrustMax or 0) * (data.Speed or 1)
-
-        if score > bestScore then
-            best, ammo = choice.Item, projectile
-            bestScore = score
-        end
-    end
-
     local equipment = actor.Equipment
-
-    if best and not equipment:GetItem('CarriedRight') then
-        if ammo and not equipment:GetItem('Ammunition') then
-            native.Inventory:Execute(actor, 'Equip', ammo, nil, nil, 'Ammunition')
-        end
-
-        native.Inventory:Execute(actor, 'Equip', best, nil, nil, 'CarriedRight')
-    end
 
     for slot, choice in armor do
         if not equipment:GetItem(slot) then
@@ -257,14 +222,13 @@ function Attacks:PlayCastAnimation(actor, duration, range, spellId, enchantmentI
     end
 end
 
-function Attacks:BeginCast(actor, target, id, touch)
+function Attacks:BeginCast(actor, target, id, range)
     if self.Active[actor] or (actor:GetAttribute('AnimationPriority') or 0) >= 2 then
         return false
     end
 
     local path = self.Combat.Native.AnimationPath(actor, self.Combat.Native.Stats(actor))
     local keys = self.Simulation:GetAnimationKeys(path, 'spellcast')
-    local range = if touch then 'touch' else 'target'
     local start, stop = keys[range .. ' start'], keys[range .. ' stop']
     local release = keys[range .. ' release']
     local duration = if start and stop and stop > start then math.min(30, stop - start) else 0.9

@@ -764,6 +764,180 @@ namespace
         require(warnings == (resisted ? 1 : 0), "Incorrect immunity warning count for attacking player");
     }
 
+    void verifyCombatDecisions(SessionMode mode)
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& npc = catalog.mPlaced.front();
+        npc.mPosition = { 70, 0, 0 };
+        npc.mRotation.mZ = -east;
+        npc.mAttributes = { { "Fight", 100. }, { "Health", 5. }, { "FortifyAttack", 200. } };
+        catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
+            .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+        catalog.mRecords["record:worn"] = { .mKind = Kind::Weapon, .mRecord = "record:worn",
+            .mStack = ItemStack{ .mCondition = 1, .mType = 1 } };
+        catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 2. }, { "Max", 2. } };
+        catalog.mCombatStats["record:worn"] = { { "Type", 1. }, { "Condition", 100. }, { "Min", 8. }, { "Max", 20. } };
+        catalog.mMagic["record:medicine"].mEffects = { { "RestoreHealth", {}, 0, 0, 0, 90, 90 } };
+        catalog.mContents[npc.mRecord].mEntries = { { "record:worn", 1 }, { "record:blade", 1 }, { "record:medicine", 1 } };
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Target")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto fighter = graph.find("500");
+        graph.mActiveCells.insert(fighter->mState.mParent);
+        for (int i = 0; i < 10; ++i)
+            scripts.step(0.05);
+        require(number(fighter, "Health") == 95 && !graph.equipped("500", "CarriedRight"),
+            "Injured fighter did not prioritize healing and wait for the potion cooldown");
+        for (int i = 0; i < 20; ++i)
+            scripts.step(0.05);
+        auto weapon = graph.equipped("500", "CarriedRight");
+        require(weapon && weapon->mState.mRecord == "record:blade" && number(fighter, "Health") == 95,
+            "AI failed to account for weapon condition or consumed the same potion twice");
+        graph.setAttribute(fighter, "Flee", 100., true);
+        for (int i = 0; i < 60; ++i)
+            scripts.step(0.05);
+        require(fighter->mState.mAttributes.at("Stance") == Value(std::string("Nothing"))
+                && !fighter->mState.mAttributes.contains("AttackPhase"),
+            "Fleeing actor continued to attack");
+    }
+
+    void verifyCombatScroll()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& mage = catalog.mPlaced.front();
+        mage.mPosition = { 70, 0, 0 };
+        mage.mRotation.mZ = -east;
+        mage.mAttributes = { { "Fight", 100. }, { "Silence", 100. } };
+        catalog.mRecords["record:scroll"] = { .mKind = Kind::Book, .mName = "Scroll", .mRecord = "record:scroll",
+            .mStack = ItemStack{} };
+        catalog.mEnchantments["record:scroll"] = "scroll";
+        catalog.mMagic["enchantment:scroll"] = { 0, 0, { { "DamageHealth", {}, 1, 0, 0, 9, 9 } } };
+        catalog.mContents[mage.mRecord].mEntries = { { "record:scroll", 1 } };
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Opponent")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        graph.mActiveCells.insert(actor->mState.mParent);
+        for (int i = 0; i < 12; ++i)
+            scripts.step(0.05);
+        require(number(actor, "Health") == 91 && number(graph.find("500"), "Magicka") == 100,
+            "Silenced actor failed to use a scroll");
+        for (int i = 0; i < 20; ++i)
+            scripts.step(0.05);
+        require(graph.find("500")->mState.mAttributes.at("Stance") == Value(std::string("Weapon")),
+            "AI did not switch back to melee after consuming its scroll");
+    }
+
+    void verifyCombatSummoning()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& caster = catalog.mPlaced.front();
+        caster.mMorrowind.emplace();
+        caster.mAttributes = { { "Fight", 100. } };
+        catalog.mActors[caster.mRecord].mSpells = { "conjure" };
+        catalog.mRecords[caster.mRecord] = caster;
+        catalog.mRecords["record:scamp"] = { .mKind = Kind::Creature, .mRecord = "record:scamp" };
+        catalog.mRecords["record:dagger"] = { .mKind = Kind::Weapon, .mRecord = "record:dagger",
+            .mStack = ItemStack{ .mCondition = 100, .mType = 0 } };
+        catalog.mCombatStats["record:dagger"] = { { "Type", 0. }, { "Condition", 100. }, { "Min", 1. }, { "Max", 5. } };
+        catalog.mMagic["spell:conjure"] = { 0, 5,
+            { { "SummonScamp", {}, 0, 0, 2, 1, 1 }, { "BoundDagger", {}, 0, 0, 2, 1, 1 } } };
+
+        auto records = std::make_shared<RecordCatalog>();
+        records->insert({ &MorrowindRecords::NPC, "target", {}, {}, {}, { { "Spells", { std::string("conjure") } } } });
+        records->insert({ &MorrowindRecords::Creature, "scamp", {}, {}, { { "Flags", 64. } } });
+        records->insert({ &MorrowindRecords::Weapon, "dagger", {}, {}, { { "Flags", 1. }, { "Type", 0. } } });
+        records->insert({ &MorrowindRecords::GameSetting, "smagicscampid", {}, {}, { { "Value", std::string("scamp") } } });
+        records->insert({ &MorrowindRecords::GameSetting, "smagicbounddaggerid", {}, {}, { { "Value", std::string("dagger") } } });
+        records->insert({ &MorrowindRecords::Spell, "conjure", {}, {},
+            { { "Type", 0. }, { "Cost", 5. }, { "Flags", 4. } }, {},
+            { { "Effects", { { { "EffectId", std::string("SummonScamp") } },
+                { { "EffectId", std::string("BoundDagger") } } } } } });
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Opponent")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto mage = graph.find("500");
+        graph.mActiveCells.insert(mage->mState.mParent);
+        for (int i = 0; i < 28; ++i)
+            scripts.step(0.05);
+        require(number(mage, "Magicka") == 95, "AI failed to cast a self buff or cast it twice");
+        const auto ally = graph.find(std::to_string(0xff000001u));
+        const auto dagger = graph.equipped("500", "CarriedRight");
+        require(ally && ally->mState.mAttributes.contains("CombatTarget"), "Summon did not assist its caster");
+        require(dagger && dagger->mState.mRecord == "record:dagger", "Bound weapon was not equipped");
+        graph.setAttribute(mage, "PlayerMagicDisabled", true, true);
+        for (int i = 0; i < 40; ++i)
+            scripts.step(0.05);
+        require(!ally->mValid && !dagger->mValid && !graph.equipped("500", "CarriedRight"),
+            "Temporary combat objects survived effect expiration");
+    }
+
+    void verifyRangedTargetSelection()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& archer = catalog.mPlaced.front();
+        archer.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
+        archer.mRotation.mZ = -east;
+        auto records = std::make_shared<RecordCatalog>();
+        const auto weapon = [&](std::string name, int type, double damage) {
+            const auto key = "record:" + name;
+            catalog.mRecords[key] = { .mKind = Kind::Weapon, .mRecord = key,
+                .mStack = ItemStack{ .mCondition = 100, .mType = type } };
+            catalog.mCombatStats[key] = { { "Type", double(type) }, { "Condition", 100. },
+                { "Min", damage }, { "Max", damage } };
+            catalog.mContents[archer.mRecord].mEntries.push_back({ key, 1 });
+            records->insert({ &MorrowindRecords::Weapon, name, {}, {}, { { "Type", double(type) }, { "Flags", 0. } } });
+        };
+        weapon("bow", 9, 10);
+        weapon("arrow", 12, 5);
+        weapon("weak", 12, 1);
+        weapon("bolt", 13, 50);
+        weapon("sword", 1, 3);
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, SessionMode::Multiplayer);
+        auto& graph = *world.graph();
+        const auto addPlayer = [&](const char* name, float x) {
+            const auto id = world.createCharacter(AccountId::generate(), name)->mActor.mId;
+            world.addPlayer(world.players().at(id));
+            const auto actor = graph.find("actor:" + std::to_string(id));
+            actor->mState.mPosition = { x, 0, 0 };
+            return actor;
+        };
+        const auto far = addPlayer("First", -250);
+        const auto nearPlayer = addPlayer("Second", 60);
+        graph.mActiveCells.insert(far->mState.mParent);
+        for (int i = 0; i < 6; ++i)
+            scripts.step(0.05);
+        const auto npc = graph.find("500");
+        require(npc->mState.mAttributes.at("CombatTarget") == Value(nearPlayer->mState.mId),
+            "AI selected the first player instead of the closer threat");
+        const auto ammo = graph.equipped("500", "Ammunition");
+        require(ammo && ammo->mState.mRecord == "record:arrow", "Archer selected weak or incompatible ammunition");
+        for (int i = 0; i < 120; ++i)
+            scripts.step(0.05);
+        const auto blade = graph.equipped("500", "CarriedRight");
+        require(blade && blade->mState.mRecord == "record:sword", "Archer did not switch after running out of arrows");
+    }
+
     void verifyActorCast(Kind kind)
     {
         auto content = arena();
@@ -1251,6 +1425,11 @@ void verifyCombatRules()
     verifyWeaponResistance(1, {}, false);
     verifyWeaponResistance(2, {}, false);
     verifyWeaponResistance(0, "enchanted", false);
+    verifyCombatDecisions(Network::SessionMode::Private);
+    verifyCombatDecisions(Network::SessionMode::Multiplayer);
+    verifyCombatScroll();
+    verifyCombatSummoning();
+    verifyRangedTargetSelection();
     verifyActorCast(Kind::Creature);
     verifyActorCast(Kind::NPC);
     verifyCombat(Network::SessionMode::Private);

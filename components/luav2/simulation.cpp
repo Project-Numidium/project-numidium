@@ -38,6 +38,7 @@ namespace LuaV2
         int setCellPinned(lua_State* lua);
         int voice(lua_State* lua);
         int turnTowards(lua_State* lua);
+        int moveRelative(lua_State* lua);
         int move(lua_State* lua);
         int spawn(lua_State* lua);
         int destroy(lua_State* lua);
@@ -158,6 +159,8 @@ namespace LuaV2
             setFunction<getAnimationVelocity>(lua, "GetAnimationVelocity", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<turnTowards>(lua, "TurnTowards", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<moveRelative>(lua, "MoveRelative", 1);
             simulation = RegistryRef(lua, -1);
             loadText(lua, sSimulation, "morrowind/simulation.lua");
             lua_pushvalue(lua, -2);
@@ -889,6 +892,30 @@ namespace LuaV2
                 world.put(std::move(next));
             }
             lua_pushnumber(lua, std::abs(angle - turn));
+            return 1;
+        }
+
+        int moveRelative(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto actor = checkObject(lua, 2, view);
+            const auto& state = actor->mState;
+            const auto velocity = vector(Math::readPoint(lua, 3, 1000000));
+            const auto dt = static_cast<float>(checkNumber(lua, 4));
+            if ((state.mKind != Kind::NPC && state.mKind != Kind::Creature) || world.mEvaluating
+                || !(dt > 0 && dt <= 0.25f) || !world.mActiveCells.contains(state.mParent)
+                || !world.mNavigation || !world.castFor(state.mParent) || view.mMovedActors.contains(actor))
+                return 0;
+
+            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
+            if (!navigator)
+                return 0;
+
+            const Point previous = state.mPosition;
+            stepActor(view, actor, navigator->shape(), dt, velocity, state.mRotation.mZ);
+            view.mMovedActors.insert(actor);
+            lua_pushboolean(lua, previous != state.mPosition);
             return 1;
         }
 
