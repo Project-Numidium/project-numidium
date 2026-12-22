@@ -87,6 +87,13 @@ def write_chargen_prompt(profile, scenario):
         cell += subrecord(b"DATA", struct.pack("<3i", 1, 0, 0))
         cell += subrecord(b"FRMR", struct.pack("<I", 1)) + subrecord(b"NAME", b"crate_02\0")
         cell += subrecord(b"DATA", struct.pack("<6f", 173, -263, 70, 0, 0, 0))
+        # Keep the pickup targets in view above the crate, clear of room geometry.
+        for index, x in enumerate((153, 193), 2):
+            cell += subrecord(b"FRMR", struct.pack("<I", index)) + subrecord(b"NAME", b"bk_firmament\0")
+            cell += subrecord(b"DATA", struct.pack("<6f", x, -267, 194, 0, 0, 0))
+            cell += subrecord(b"FRMR", struct.pack("<I", index + 2)) + subrecord(b"NAME", b"ingred_bread_01\0")
+            cell += subrecord(b"NAM9", struct.pack("<i", 3))
+            cell += subrecord(b"DATA", struct.pack("<6f", x, -267, 212, 0, 0, 0))
         plugin += record(b"CELL", cell)
     if scenario == "presets":
         # A playable plugin class with no matching levelup texture.

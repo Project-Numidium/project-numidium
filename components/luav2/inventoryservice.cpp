@@ -181,8 +181,8 @@ namespace LuaV2
                 throw std::invalid_argument("Invalid slot");
             if (!lua_isnoneornil(lua, index + 5))
             {
-                if (result.mAction != Action::Drop)
-                    throw std::invalid_argument("Only Drop accepts a placement point");
+                if (result.mAction != Action::Drop && result.mAction != Action::Pickup)
+                    throw std::invalid_argument("Only Drop and Pickup accept a world point");
                 result.mFocus.mHit = Math::readPoint(lua, index + 5, 1e8);
             }
             return result;

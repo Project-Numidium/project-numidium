@@ -640,12 +640,17 @@ namespace
         const auto owner = graph.find(actor);
         const auto run = [&](InventoryRequest request) { return inventory.execute(actor, request, false); };
         const InventoryRequest pickup{ Action::Pickup, "paper:0" };
+        const auto directPickup = [&] {
+            InventoryRequest request{ Action::Pickup, "paper:0", bag };
+            request.mDestinationRevision = graph.find(bag)->mState.mRevision;
+            return run(request);
+        };
         const InventoryRequest open{ Action::Open, "chest" };
 
         require(run(open), "A missing inventory flag must allow normal play");
         const auto hat = findItem(graph, "inventory:chest", "Hat");
         graph.setAttribute(owner, "InventoryMenuEnabled", false, true);
-        require(!run(pickup) && !run(open), "Disabled inventory allowed pickup or container access");
+        require(!run(pickup) && !directPickup() && !run(open), "Disabled inventory allowed pickup or container access");
         require(!run({ Action::Transfer, hat->mState.mId, bag }) && !run({ Action::TakeAll, "inventory:chest" }),
             "Disabled inventory allowed looting an already open container");
         inventory.checkAccess();
@@ -659,6 +664,9 @@ namespace
         require(inventory.execute(actor, { Action::Destroy, gift->mState.mId }, true), "Blocked scripted removal");
 
         graph.setAttribute(owner, "InventoryMenuEnabled", true, true);
+        graph.setAttribute(owner, "KnockedDown", true, true);
+        require(!directPickup(), "Knocked down actor picked up a world item");
+        graph.setAttribute(owner, "KnockedDown", false, true);
         require(run(pickup) && run(open), "Inventory actions did not resume after unlock");
     }
 
@@ -768,14 +776,21 @@ namespace
         graph.mActiveCells.insert(cell);
         scripts.step(0.05);
         auto& inventory = world.inventory();
-        const auto take = [&](std::string key, std::string owner) {
+        const auto take = [&](std::string key, std::string owner, bool direct = false) {
             auto loot = inventory.prototype("record:hat");
             loot.mId = key;
             loot.mParent = cell;
             loot.mStack->mOwner = owner;
             inventory.place(std::move(loot));
-            require(inventory.execute(actor->mState.mId, { Action::Pickup, key, {}, {}, 1 }, false),
-                "Owned world pickup rejected");
+            InventoryRequest request{ Action::Pickup, key };
+            if (direct)
+            {
+                request.mDestination = bag;
+                request.mDestinationRevision = graph.find(bag)->mState.mRevision;
+                request.mFocus.mHit = graph.find(key)->mState.mPosition;
+            }
+            require(inventory.execute(actor->mState.mId, request, false), "Owned world pickup rejected");
+            require(graph.find(key)->mState.mParent == bag, "Pickup lost the identity of the carried stack");
         };
         const auto bounty = [&] {
             const auto& stats = actor->mState.mAttributes;
@@ -802,7 +817,7 @@ namespace
             checkedSight = from.mZ == observer.mPosition.mZ + 152 && to.mZ == actor->mState.mPosition.mZ + 114;
             return checkedSight;
         };
-        take("seen", "merchant");
+        take("seen", "merchant", true);
         inventory.mCellLineOfSight = {};
         require(checkedSight && bounty() == 5 && ledger.at("Stolen/hat").at("Owner:merchant") == Value(2.),
             "Guard failed to report the witnessed theft");

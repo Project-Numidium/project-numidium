@@ -145,6 +145,25 @@ local function TestTakeAll()
     controller:Request('TakeAll', controller.Container)
 end
 
+local function ClickWorldItem(record, x)
+    local width, height = Numidium.UI.GetViewportSize()
+
+    for _, item in actor.Parent:GetChildren() do
+        if item:IsA('Item') and item.Record.RecordId == record and item.Position.X == x then
+            local minimum, maximum = item:GetBoundingBox()
+            local point = assert(Services.RenderService:ViewportPointFromWorld((minimum + maximum) / 2))
+
+            controller:PickupInWorld(point.X * width, point.Y * height)
+            return item
+        end
+    end
+
+    error('Missing world item ' .. record)
+end
+
+local book
+local breadStack
+
 -- Give the renderer and the private SERVER time to commit before checking their results.
 local frame = 0
 
@@ -205,12 +224,46 @@ Services.RunService.PreRender:Connect(function()
         assert(#transfers == 2 and transfers[2].Action == 'Drop' and transfers[2].Items[1].Count == 1)
         assert(ItemSounds.GetDropSound(transfers[2].Items[1].Record) == 'Item Ingredient Down')
         assert(not controller.Selection and not controller.Feedback.Icon.Visible)
+        -- Keep the centre of the view clear of all four inventory windows.
+        controller.Windows.PlayerWindow.Root.Position = Numidium.UI.LayoutVector.new(0, 0, 0, 365)
+
+        for _, panel in controller.Windows.Panels do
+            panel.Window.Root.Position = Numidium.UI.LayoutVector.new(0, 0, 0, 365)
+        end
+    elseif frame == 30 then
+        book = ClickWorldItem('bk_firmament', 153)
+        assert(controller.Pending and not controller.Selection)
+    elseif frame == 34 then
+        assert(book.Parent == actor.Inventory and not dialogue.Prompt)
+        assert(controller.Selection.Item == book and controller.Feedback.Icon.Visible)
+        controller:DropOnList(controller.Windows.Player)
+        assert(not controller.Selection and book.Parent == actor.Inventory)
+
+        breadStack = ClickWorldItem('ingred_bread_01', 153)
+    elseif frame == 38 then
+        assert(controller.Selection.Item == breadStack and controller.Selection.Count == 3)
+        controller:OnKeyDown({ScanCodeName = 'Escape'})
+        assert(not controller.Selection and breadStack.Parent == actor.Inventory)
+        assert(not controller.Feedback.Icon.Visible and not controller.Quantity.Selection)
+
+        breadStack = ClickWorldItem('ingred_bread_01', 193)
+    elseif frame == 42 then
+        assert(controller.Selection.Item == breadStack and controller.Selection.Count == 3)
+        controller:DropInWorld(400, 10)
+    elseif frame == 46 then
+        assert(not controller.Selection and breadStack.Parent == actor.Parent and breadStack.Count == 3)
+        book = ClickWorldItem('bk_firmament', 193)
+        assert(controller.Pending)
         controller:Close()
+    elseif frame == 50 then
+        assert(book.Parent == actor.Inventory and not controller.Pending)
+        assert(not controller.Selection and not controller.Feedback.Icon.Visible)
+        assert(CountItems('bk_firmament') == 2)
         dialogue:Render({Title = 'Merchant', Text = 'Choose', Options = {'Yes', 'No'}, CanClose = false})
         assert(dialogue.Modal.Root.Visible and not dialogue.Close.Root.Visible)
         dialogue:Choose(0)
         assert(dialogue.Modal.Root.Visible)
-    elseif frame == 32 then
+    elseif frame == 54 then
         dialogue:Refresh()
         assert(not dialogue.Modal.Root.Visible)
         print('INVENTORY_UI_PASSED')

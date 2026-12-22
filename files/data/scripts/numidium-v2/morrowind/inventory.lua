@@ -94,7 +94,19 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
         return false
     end
 
-    if (action == "Pickup" or action == "Use") and target:IsA("Book") then
+    -- Clicking a world item with the inventory open requests the stack directly.
+    -- Ordinary activation has no explicit destination and opens the reader first.
+    if action == "Pickup" then
+        if destination and destination ~= actor.Inventory then
+            return false
+        end
+
+        if actor:GetAttribute("KnockedDown") or (actor:GetAttribute("Paralyze") or 0) > 0 then
+            return false
+        end
+    end
+
+    if (action == "Use" or (action == "Pickup" and not destination)) and target:IsA("Book") then
         if action == "Use" and actor:GetAttribute("InCombat") then
             return false
         end

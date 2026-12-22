@@ -15,6 +15,8 @@ export type InventoryService = {
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
 
     --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
+    --- Pickup accepts a world hit point for reach validation. In Morrowind, pass the actor's inventory
+    --- as destination to take the stack directly, including books. Omit it for ordinary activation.
     --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
     Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,

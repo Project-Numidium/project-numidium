@@ -3,6 +3,7 @@ local PhysicsService = Services.PhysicsService
 local RenderService = Services.RenderService
 local Ray = Numidium.Ray
 local placementOptions = table.freeze({ Visual = true, IgnoreActors = true })
+local pickupOptions = table.freeze({ Visual = true, IgnoreActors = false })
 local InventoryService = Services.InventoryService
 local InventoryViewService = Services.InventoryViewService
 local UserInputService = Services.UserInputService
@@ -26,12 +27,14 @@ end
 
 function InventoryController.new(mapController, panels)
     local self = setmetatable({}, InventoryController)
+    local distance = Numidium.Morrowind.Records.GameSettings:Get('iMaxActivateDist')
 
     self.Windows = Windows.new(mapController, panels)
     self.Panels = panels or self.Windows.Root
     self.Feedback = Feedback.new(self.Windows.Root)
     self.Quantity = Quantity.new()
     self.Player = assert(Services.PlayerService.LocalPlayer)
+    self.PickupDistance = if distance then distance.Value else 192
 
     return self
 end
@@ -76,6 +79,8 @@ function InventoryController:Mount()
             self:CancelOrClose()
         elseif event.ButtonName == 'Left' and self.Selection then
             self:DropInWorld(UIService:GetPointerPosition())
+        elseif event.ButtonName == 'Left' and windows.Root.Visible and windows.Root.Enabled then
+            self:PickupInWorld(UIService:GetPointerPosition())
         end
     end)
 
@@ -181,14 +186,23 @@ function InventoryController:SelectItem(item, event)
 end
 
 function InventoryController:Hold(selection)
+    ItemSounds.PlayPickup(selection.Item.Record)
+    self:StartDrag(selection)
+end
+
+function InventoryController:StartDrag(selection)
     self.Selection = selection
     selection.Dragging = true
 
-    ItemSounds.PlayPickup(selection.Item.Record)
     self.Feedback:Drag(self.Windows.Player:GetInfo(selection.Item).Icon)
 end
 
 function InventoryController:CancelSelection()
+    -- An in-flight pickup still belongs to the player if the UI closes before the reply.
+    if self.Pending and self.Pending.Action == 'Pickup' then
+        self.Pending.Pickup = nil
+    end
+
     self:SetPlacementCursor(false)
     self.Quantity:Cancel()
     self.Selection = nil
@@ -227,12 +241,12 @@ function InventoryController:DropAt(x, y)
     end
 end
 
-function InventoryController:GetDropTarget(x, y)
+function InventoryController:GetWorldRay(x, y, action)
     local windows = self.Windows
 
-    if not self.Selection or self.Pending or not windows.Root.Visible or not windows.Root.Enabled
-        or self.Selection.Inventory ~= self.Player.Actor.Inventory or Services.InteractionService:GetCurrent() then
-        return false
+    if self.Pending or self.Quantity.Selection or not windows.Root.Visible or not windows.Root.Enabled
+        or Services.InteractionService:GetCurrent() then
+        return nil
     end
 
     local width, height = Numidium.UI.GetViewportSize()
@@ -240,18 +254,69 @@ function InventoryController:GetDropTarget(x, y)
     if x < 0 or y < 0 or x >= width or y >= height or UIService:IsPointOverUI(x, y)
         or Controls.Contains(windows.PlayerWindow.Root, x, y)
         or (self.Container and Controls.Contains(windows.ContainerWindow.Root, x, y)) then
-        return false
+        return nil
     end
 
     local u, v = x / width, y / height
     local origin = RenderService:WorldPointFromViewport(u, v)
-    local destination = RenderService:WorldPointFromViewport(u, v, Placement.Depth)
 
-    if not origin or not destination or origin == destination then
+    if not origin then
+        return nil
+    end
+
+    local depth = Placement.Depth
+
+    if action == 'Pickup' then
+        -- Include the third-person camera offset. SERVER checks reach from the actor's eyes.
+        local actor = self.Player.Actor
+        local eyes = actor.Position + Numidium.Vector3.new(0, 0, actor.CollisionHeight)
+
+        depth = self.PickupDistance + (origin - eyes).Magnitude
+    end
+
+    local destination = RenderService:WorldPointFromViewport(u, v, depth)
+
+    if not destination or origin == destination then
+        return nil
+    end
+
+    return Ray.new(origin, destination - origin)
+end
+
+function InventoryController:PickupInWorld(x, y)
+    if self.Selection or not self.Windows.PlayerWindow.Root.Visible or not self.Player.IsValid then
+        return
+    end
+
+    local actor = self.Player.Actor
+
+    if not actor or not actor.Inventory then
+        return
+    end
+
+    local ray = self:GetWorldRay(x, y, 'Pickup')
+    local hit = ray and PhysicsService:Raycast(ray, pickupOptions)
+    local item = hit and hit.Object
+
+    if not item or not item:IsA('Item') or not item.Parent or not item.Parent:IsA('Cell') then
+        return
+    end
+
+    self:Request('Pickup', item, item.Count, actor.Inventory, nil, nil, hit.Position)
+end
+
+function InventoryController:GetDropTarget(x, y)
+    if not self.Selection or self.Selection.Inventory ~= self.Player.Actor.Inventory then
         return false
     end
 
-    local hit = PhysicsService:Raycast(Ray.new(origin, destination - origin), placementOptions)
+    local ray = self:GetWorldRay(x, y, 'Drop')
+
+    if not ray then
+        return false
+    end
+
+    local hit = PhysicsService:Raycast(ray, placementOptions)
 
     return true, if Placement.IsSurface(hit) then hit.Position else nil
 end
@@ -325,6 +390,7 @@ function InventoryController:Request(action, item, count, destination, slot, car
             Action = action,
             Container = self.Container,
             Carry = carry,
+            Pickup = if action == 'Pickup' then item else nil,
             Dragging = self.Selection and self.Selection.Item == item and self.Selection.Dragging
                 and (action ~= 'Unequip' or carry ~= nil),
         }
@@ -342,6 +408,25 @@ function InventoryController:OnResolved(result)
     end
 
     self.Pending = nil
+
+    if pending.Action == 'Pickup' then
+        local item = pending.Pickup
+        local actor = self.Player.Actor
+
+        if not item or not actor or not self.Windows.Root.Visible or not self.Windows.Root.Enabled
+            or not self.Windows.PlayerWindow.Root.Visible or Services.InteractionService:GetCurrent() then
+            return
+        end
+
+        if result.Applied and item.IsValid and item.Parent == actor.Inventory then
+            -- TransactionCommitted already played the pickup sound. Use the new stack revision.
+            self:StartDrag(CreateSelection(item))
+        elseif not result.Applied then
+            self.Feedback:ShowError()
+        end
+
+        return
+    end
 
     -- A player can put the item down before the unequip reply arrives.
     local carry = pending.Carry
