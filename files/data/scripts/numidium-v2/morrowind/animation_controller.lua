@@ -1,7 +1,7 @@
 local Services = Numidium.Services
 local AnimationService = Services.AnimationService
-local Records = Numidium.Morrowind.Records
 local BlendMask = AnimationService.BlendMask
+local MagicVisuals = require('scripts.numidium-v2.morrowind.magic_visuals')
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 
 -- Layer order follows the Morrowind skeleton. A drawn weapon takes precedence over
@@ -44,6 +44,7 @@ function ActorController.new(animator, previous)
     self.Actor = animator.Actor
     self.FirstPerson = animator.FirstPerson
     self.LastCastStart = previous and previous.LastCastStart
+    self.MagicVisuals = MagicVisuals.new(animator)
     self.Stance = previous and previous.Stance
     self.Equipment = if previous then previous.Equipment else ''
     self.RawGroup = if previous then previous.RawGroup else ''
@@ -647,56 +648,6 @@ function ActorController:ContinueSwing(phase, name, direction, strength)
     return true
 end
 
-function ActorController:PlayCastingEffects()
-    local spell = self.Actor:GetAttribute('CastSpell')
-    local enchantment = self.Actor:GetAttribute('CastEnchantment')
-    local source = (spell and Records.Spells:Get(spell)) or (enchantment and Records.Enchantments:Get(enchantment))
-
-    if not source then
-        return
-    end
-
-    -- Morrowind plays each distinct cast model and its sound once per cast.
-    local played = {}
-    local lastEffect
-
-    for _, entry in source.Effects do
-        local effect = Records.MagicEffects:Get(entry.EffectId)
-
-        if not effect then
-            continue
-        end
-
-        lastEffect = effect
-        local id = if effect.CastingId == '' then 'VFX_DefaultCast' else effect.CastingId
-        local visual = Records.Statics:Get(id)
-
-        if not visual or visual.Model == '' then
-            continue
-        end
-
-        local model = string.lower(visual.Model)
-
-        if played[model] then
-            continue
-        end
-
-        played[model] = true
-        self.Animator:PlayEffect(model, nil, effect.ParticleTexture)
-
-        local sound = if effect.CastSoundId == '' then effect.SchoolId .. ' Cast' else effect.CastSoundId
-        Services.SoundService:PlaySoundOn(sound, self.Actor)
-    end
-
-    -- The final effect supplies the particles for both hands, even if its cast model was shared.
-    local hands = Records.Statics:Get('VFX_Hands')
-
-    if lastEffect and hands then
-        self.Animator:PlayEffect(hands.Model, 'Bip01 L Hand', lastEffect.ParticleTexture)
-        self.Animator:PlayEffect(hands.Model, 'Bip01 R Hand', lastEffect.ParticleTexture)
-    end
-end
-
 function ActorController:UpdateAction()
     local name = self.Actor:GetAttribute('Animation')
     local startTime = self.Actor:GetAttribute('AnimationStart')
@@ -766,7 +717,7 @@ function ActorController:UpdateAction()
 
     if name == 'spellcast' and self.LastCastStart ~= startTime then
         self.LastCastStart = startTime
-        self:PlayCastingEffects()
+        self.MagicVisuals:PlayCast()
     end
 
     local track = self:CreateAction(name)
@@ -796,12 +747,16 @@ function ActorController:Update(delta)
         end
 
         -- First-person arms have no full-body death. Wait for the camera to change rigs.
-        return not self.FirstPerson and (not self.Death or self.Death.Progress >= 0.999 or not self.Death.IsPlaying)
+        local finished = not self.FirstPerson and (not self.Death or self.Death.Progress >= 0.999 or not self.Death.IsPlaying)
+
+        self.MagicVisuals:UpdateLoops(finished)
+        return finished
     elseif self.Death then
         self.Death:Stop()
         self.Death = nil
     end
 
+    self.MagicVisuals:UpdateLoops(false)
     self:UpdateEquipment()
     self:UpdateOffhand()
     self:UpdateMotion(delta)
@@ -875,8 +830,10 @@ end
 
 function AnimationController:Mount()
     local voiceEvent = Services.ReplicationService:GetEvent('Numidium.Voice')
+    local magicHit = Services.ReplicationService:GetEvent('Numidium.MagicHit')
 
     voiceEvent.OnClientEvent:Connect(AnimationController.OnVoice)
+    magicHit.OnClientEvent:Connect(MagicVisuals.OnHit)
 
     Services.RunService.PreRender:Connect(function(delta)
         if not Services.UIService:IsPaused() then

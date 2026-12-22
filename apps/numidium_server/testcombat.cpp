@@ -776,6 +776,10 @@ namespace
         caster.mModel = "r/caster.nif";
         caster.mAttributes = { { "Fight", 100. } };
         catalog.mActors[caster.mRecord].mSpells = { "touch" };
+        auto& effects = catalog.mMagic.at("spell:touch").mEffects;
+        effects.push_back({ "Shield", {}, 1, 0, 1, 1, 1 });
+        effects.push_back({ "Shield", {}, 1, 0, 2, 1, 1 });
+        effects.push_back({ "FireDamage", {}, 1, 0, 0, 5, 5 });
         if (kind == Kind::NPC)
             catalog.mActors[caster.mRecord].mSkills["Destruction"] = 100;
         catalog.mRecords[caster.mRecord] = caster;
@@ -785,6 +789,7 @@ namespace
             { { "Spells", { std::string("touch") } } } });
         records->insert({ &MorrowindRecords::MagicEffect, "DamageHealth", {}, {},
             { { "Flags", 16. }, { "SchoolId", std::string("Destruction") }, { "BaseCost", 5. } } });
+        records->insert({ &MorrowindRecords::MagicEffect, "Shield", {}, {}, { { "Flags", 32. } } });
         records->insert({ &MorrowindRecords::Spell, "touch", "Touch", {},
             { { "Type", 0. }, { "Cost", 5. }, { "Flags", 0. } }, {},
             { { "Effects", { { { "EffectId", std::string("DamageHealth") }, { "Range", 1. } } } } } });
@@ -802,6 +807,7 @@ namespace
         auto& graph = *world.graph();
         const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
         const auto creature = graph.find("500");
+        graph.setAttribute(actor, "ResistFire", 100., true);
         graph.mActiveCells.insert(actor->mState.mParent);
         for (int i = 0; i < 60 && !creature->mState.mAttributes.contains("CastRange"); ++i)
             scripts.step(0.05);
@@ -816,9 +822,25 @@ namespace
         require(number(actor, "Health") == 98 && number(creature, "Magicka") == 95,
             "AI did not release its spell once using its own magic skill");
         graph.setAttribute(creature, "PlayerMagicDisabled", true, true);
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 24; ++i)
             scripts.step(0.05);
         require(!creature->mState.mAttributes.contains("CastSpell"), "Cast presentation outlived the animation");
+        require(std::get<std::string>(actor->mState.mAttributes.at("LoopingMagicEffects")) == "Shield",
+            "The longer of two identical effects should keep the visual alive");
+        for (int i = 0; i < 20; ++i)
+            scripts.step(0.05);
+        require(!actor->mState.mAttributes.contains("LoopingMagicEffects"), "Expired effect left a looping visual");
+
+        std::vector<std::string> hits;
+        for (const auto& event : graph.mReplication.mOutgoing)
+            if (event.mName == "Numidium.MagicHit")
+            {
+                require(std::get<EventObject>(event.mArguments.at(0)).mId == actor->mState.mId,
+                    "Magic impact delivered to the wrong actor");
+                hits.push_back(std::get<std::string>(event.mArguments.at(1)));
+            }
+        require(hits == std::vector<std::string>{ "DamageHealth", "Shield", "Shield" },
+            "Expected one hit per applied effect in order, excluding fully resisted effects and ticks");
     }
 
     void verifyAttackTiming()

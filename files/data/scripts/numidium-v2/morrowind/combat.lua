@@ -108,6 +108,7 @@ function Combat:Initialize(actor)
         self.Magic:InitializeActor(actor)
     end
 
+    self.Magic:PublishVisuals(actor, saved)
     self.Ready[actor] = true
 end
 

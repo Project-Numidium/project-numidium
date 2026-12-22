@@ -37,6 +37,7 @@ namespace LuaV2
         int writeAnimator(lua_State* lua);
         int hasAnimation(lua_State* lua);
         int playEffect(lua_State* lua);
+        int stopEffect(lua_State* lua);
         int loadAnimation(lua_State* lua);
         int lookAt(lua_State* lua);
         int setEquipmentAnimation(lua_State* lua);
@@ -194,6 +195,8 @@ namespace LuaV2
                 pushFunction<hasAnimation>(lua);
             else if (key == "PlayEffect")
                 pushFunction<playEffect>(lua);
+            else if (key == "StopEffect")
+                pushFunction<stopEffect>(lua);
             else if (key == "LookAt")
                 pushFunction<lookAt>(lua);
             else if (key == "LookTarget")
@@ -321,12 +324,21 @@ namespace LuaV2
             return 1;
         }
 
+        std::string loopId(lua_State* lua, int index)
+        {
+            const auto key = checkString(lua, index);
+            if (key.empty())
+                throw std::invalid_argument("Expected a non-empty effect key");
+            return "luau/" + std::string(key);
+        }
+
         int playEffect(lua_State* lua)
         {
             auto& animation = *requireActor(animator(lua).mActor).mAnimation;
             auto model = VFS::Path::toNormalized(checkString(lua, 2));
             const auto bone = lua_isnoneornil(lua, 3) ? std::string_view{} : checkString(lua, 3);
             const auto texture = lua_isnoneornil(lua, 4) ? std::string_view{} : checkString(lua, 4);
+            const auto id = lua_isnoneornil(lua, 5) ? std::string{} : loopId(lua, 5);
             if (model.value().empty() || (!bone.empty() && !animation.hasNode(bone)))
             {
                 lua_pushboolean(lua, false);
@@ -335,9 +347,16 @@ namespace LuaV2
 
             if (!model.value().starts_with("meshes/"))
                 model = Misc::ResourceHelpers::correctMeshPath(model);
-            animation.addEffect(model.value(), {}, false, bone, texture);
+            animation.addEffect(model.value(), id, !id.empty(), bone, texture);
             lua_pushboolean(lua, true);
             return 1;
+        }
+
+        int stopEffect(lua_State* lua)
+        {
+            auto& animation = *requireActor(animator(lua).mActor).mAnimation;
+            animation.removeEffect(loopId(lua, 2));
+            return 0;
         }
 
         int loadAnimation(lua_State* lua)

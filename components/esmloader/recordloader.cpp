@@ -252,6 +252,8 @@ namespace EsmLoader
                 fields["CastingId"] = id(record.mCasting);
                 fields["ParticleTexture"] = std::string(record.mParticle.getOriginal());
                 fields["CastSoundId"] = id(record.mCastSound);
+                fields["HitId"] = id(record.mHit);
+                fields["HitSoundId"] = id(record.mHitSound);
                 fields["SchoolId"] = gameplayKey(record.mData.mSchool);
                 fields["BaseCost"] = double(record.mData.mBaseCost);
             }

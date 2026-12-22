@@ -2,6 +2,8 @@ local Records, Enum, Rules, MagicDetection = ...
 local Magic = {}
 Magic.__index = Magic
 
+local continuousVfx = 0x20
+
 local vitalEffects = {
     FireDamage = 'Health', FrostDamage = 'Health', ShockDamage = 'Health', Poison = 'Health',
     DamageHealth = 'Health', DamageFatigue = 'Fatigue', DamageMagicka = 'Magicka',
@@ -17,6 +19,11 @@ function Magic.new(combat, service, simulation)
     self.Detection = MagicDetection.new(self.Native, simulation, Records, Enum, Rules)
     self.Initialized = setmetatable({}, {__mode = 'k'})
     self.Offense = setmetatable({}, {__mode = 'k'})
+    self.Hit = self.Native.ReplicationService:CreateEvent('Numidium.MagicHit')
+
+    self.Native.Inventory.EquipmentChanged:Connect(function(change)
+        self:OnEquipmentChanged(change)
+    end)
 
     local forget = self.Native.ReplicationService:CreateEvent('Numidium.ForgetSpell')
     forget.OnServerEvent:Connect(function(player, id)
@@ -33,6 +40,72 @@ function Magic.new(combat, service, simulation)
     end)
 
     return self
+end
+
+local function IsContinuous(id)
+    local record = Records.MagicEffects:Get(id)
+    return record and bit32.btest(record.Flags or 0, continuousVfx)
+end
+
+local function AddContinuousEffects(visuals, source)
+    for _, entry in source.Effects do
+        if IsContinuous(entry.EffectId) then
+            visuals[entry.EffectId] = true
+        end
+    end
+end
+
+-- Only the visible effect IDs are public. Durations, magnitudes and sources stay private.
+-- Rebuild on changes so overlapping sources share a loop until the last one expires.
+function Magic:PublishVisuals(actor, saved)
+    local visuals = {}
+
+    for key, effect in saved or self.Native.Load(actor) do
+        if key:match('^Effect') and effect.Remaining > 0 and IsContinuous(effect.Id) then
+            visuals[effect.Id] = true
+        end
+    end
+
+    for _, source in Rules.ConstantEffects(Records, Enum, actor) do
+        AddContinuousEffects(visuals, source)
+    end
+
+    if actor.ClassName ~= 'Actor' and actor.Record then
+        for _, id in actor.Record.Spells or {} do
+            local spell = Records.Spells:Get(id)
+
+            if spell and spell.Type == Enum.SpellType.Ability then
+                AddContinuousEffects(visuals, spell)
+            end
+        end
+    end
+
+    local ids = {}
+
+    for id in visuals do
+        table.insert(ids, id)
+    end
+
+    table.sort(ids)
+    local value = if #ids > 0 then table.concat(ids, ' ') else nil
+
+    if actor:GetAttribute('LoopingMagicEffects') ~= value then
+        actor:SetAttribute('LoopingMagicEffects', value, true)
+    end
+end
+
+function Magic:OnEquipmentChanged(change)
+    local actor = change.Actor
+    local record = change.Item and change.Item.Record
+    local enchantment = record and record.Enchantment
+
+    if change.Action == 'Equip' and enchantment and enchantment.Type == Enum.EnchantmentType.ConstantEffect then
+        for _, effect in enchantment.Effects do
+            self.Hit:FireAllClients(actor, effect.EffectId)
+        end
+    end
+
+    self:PublishVisuals(actor)
 end
 
 local function AbilityBonuses(inherited)
@@ -203,6 +276,9 @@ function Magic:InitializeSpellbook(actor)
 
     local inherited = Rules.Inherited(Records, actor)
     local previous = self.Native.Load(actor, 'StartingMagic')
+
+    self:PublishVisuals(actor)
+
     if previous.Granted then
         self:ApplyAbilities(actor, inherited, true)
         self.Initialized[actor] = true
@@ -387,7 +463,14 @@ function Magic:Inflict(caster, target, effect, reflected)
         end
 
         self.Native.Save(target, key, effect, true)
+
+        if IsContinuous(effect.Id) then
+            self:PublishVisuals(target)
+        end
     end
+
+    -- Emit once after protection checks, never on subsequent damage ticks or save restoration.
+    self.Hit:FireAllClients(target, effect.Id)
 
     if not target:GetAttribute('Dead') then
         self.Combat:Notify(target, 'Magic')
@@ -400,6 +483,10 @@ function Magic:Remove(target, key, effect)
     end
 
     self.Native.Save(target, key, nil, true)
+
+    if IsContinuous(effect.Id) then
+        self:PublishVisuals(target)
+    end
 end
 
 function Magic:Tick(target, key, effect, delta)

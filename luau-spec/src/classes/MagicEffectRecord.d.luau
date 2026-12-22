@@ -6,6 +6,8 @@ declare extern type MagicEffectRecord extends Record with
     read CastingId: string
     read ParticleTexture: string
     read CastSoundId: string
+    read HitId: string
+    read HitSoundId: string
     read SchoolId: string
     read BaseCost: number
     read Speed: number

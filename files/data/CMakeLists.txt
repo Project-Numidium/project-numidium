@@ -138,6 +138,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/equipment.lua
     scripts/numidium-v2/morrowind/placement.lua
     scripts/numidium-v2/morrowind/animation_controller.lua
+    scripts/numidium-v2/morrowind/magic_visuals.lua
     scripts/numidium-v2/morrowind/ui/dialogue.lua
     scripts/numidium-v2/morrowind/ui/rest_dialog.lua
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
