@@ -110,9 +110,13 @@ namespace Network
             if (!loadRegion(id))
                 return {};
             const auto* region = readRegion(id);
+            auto settings = mObjects->mCharacterSettings;
             if (const auto it = region->mActorShapes.find(actor); it != region->mActorShapes.end())
-                return mScenes.at(id)->navigation(it->second);
-            return mScenes.at(id)->navigation();
+            {
+                settings.mRadius = it->second.mRadius;
+                settings.mHeight = it->second.mHeight;
+            }
+            return mScenes.at(id)->navigation(settings);
         };
         static const LuaV2::InventoryCatalog empty;
         mInventory = std::make_shared<LuaV2::InventorySystem>(
@@ -497,7 +501,6 @@ namespace Network
 
     void WorldSession::prepareSpawn(const LuaV2::MovementService& rules)
     {
-        mPlayerBounds = rules.playerBounds();
         if (!mHasPhysics)
             return;
         mObjects->mMarkerPlacement = [this](std::string_view cell, std::string_view marker) {
@@ -759,7 +762,7 @@ namespace Network
             .mInertia = actor.mInertia,
             .mRecovery = actor.mRecovery,
             .mGrounded = actor.mGrounded,
-            .mBounds = mPlayerBounds,
+            .mBounds = { mObjects->mCharacterSettings.mRadius, mObjects->mCharacterSettings.mHeight },
             .mMorrowind = previous ? previous->mState.mMorrowind : player ? player->mMorrowind : std::nullopt });
     }
 

@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
 #define NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
 
+#include <components/physics/character.hpp>
 #include <components/physics/kinematic.hpp>
 #include <components/physics/query.hpp>
 
@@ -269,6 +270,8 @@ namespace LuaV2
         std::function<void()> mPlaceActors;
         std::function<bool(std::string_view)> mHasCell;
         std::function<bool(std::string_view, bool)> mPinCell;
+        // Movement rules are shared by players and simulated actors. Models override only the hull dimensions.
+        Physics::CharacterSettings mCharacterSettings;
         std::function<std::shared_ptr<const Navigation::Navigator>(std::string_view, std::uint32_t)> mNavigation;
         std::set<std::string> mActiveCells;
         struct Crossing

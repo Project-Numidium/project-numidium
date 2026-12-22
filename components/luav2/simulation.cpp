@@ -381,7 +381,7 @@ namespace LuaV2
                 if (node != actor && sharesSpace(cell, node->mState.mParent) && isSolidActor(node->mState)
                     && world.mReplication.interacts(actor, node))
                     others.push_back({ node->mState.mPosition, node->mState.mBounds });
-            Physics::CharacterSettings settings;
+            auto settings = world.mCharacterSettings;
             if (world.mNavigation)
             {
                 if (const auto navigator = world.mNavigation(cell, state.mNetworkId))

@@ -800,6 +800,43 @@ namespace
             "NPC failed to return after combat");
     }
 
+    void verifyActorStairs()
+    {
+        // A narrow bevel joins the floor to the stair ramp. At creature speed a single
+        // frame's sweep lands on the steep face and cannot see the walkable slope beyond it.
+        auto mesh = std::make_shared<Physics::TriangleMesh>();
+        mesh->mVertices = { { -180, -128, 0 }, { -180, 128, 0 }, { 0, -128, 0 }, { 0, 128, 0 },
+            { 2, -128, 12 }, { 2, 128, 12 }, { 200, -128, 112 }, { 200, 128, 112 } };
+        mesh->mTriangles = { { 0, 2, 3 }, { 0, 3, 1 }, { 2, 4, 5 }, { 2, 5, 3 }, { 4, 6, 7 }, { 4, 7, 5 } };
+        auto ramp = std::make_shared<Resource::CollisionShape>();
+        ramp->mRoot = mesh;
+        auto content = std::make_shared<EsmLoader::Interior>();
+        content->mCellName = "Stairs";
+        content->mGeometry = { { 1, ramp, {} } };
+        content->mActorShapes[12] = { .mRadius = 29.28f, .mHeight = 133 };
+
+        WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fminwalkspeed"] = 100.;
+        graph.mGameSettings["fmaxwalkspeed"] = 100.;
+        graph.mGameSettings["fbaserunmultiplier"] = 1.5;
+        SessionScripts runtime(world);
+        require(graph.mPinCell("Stairs", true), "Could not activate the stair cell");
+        graph.mUpdateRegions();
+        const auto& creature = graph.mNavigation("cell:Stairs", 12)->shape();
+        require(creature.mRadius == 29.28f && creature.mHeight == 133, "Lost the creature's model bounds");
+        for (const auto id : { 10u, 12u })
+        {
+            const auto& shape = graph.mNavigation("cell:Stairs", id)->shape();
+            const Physics::SweepWorld sweeps(graph.castFor("cell:Stairs"), shape, {});
+            Physics::CharacterMotion motion{ .mPosition = { -60, 0, 1 }, .mIsOnGround = true };
+            for (int i = 0; i < 150; ++i)
+                Physics::moveCharacter(sweeps, shape, motion, { 58.1f, 0, 0 }, 1.f / 60);
+            require(motion.mPosition.x() > 60 && motion.mPosition.z() > 45, "Actor stalled at the foot of the stairs");
+        }
+    }
+
     void verifyActorPlacement()
     {
         using LuaV2::Kind;
@@ -1267,6 +1304,7 @@ void verifyPhysics()
     verifyExteriorCrossing();
     verifyNavigation();
     verifyActorPlacement();
+    verifyActorStairs();
     verifyCombatMovement();
     verifyPresentationClock();
     verifySimulationCheckpoints();

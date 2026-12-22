@@ -111,7 +111,6 @@ namespace Network
         const EsmLoader::InteriorCell* readRegion(const std::string& id);
         void registerCell(const std::string& id, const EsmLoader::InteriorCell& cell);
         bool mHasPhysics = false;
-        Physics::ActorBounds mPlayerBounds;
         bool travel(
             const LuaV2::ObjectPtr& actor, const LuaV2::Destination& destination, const LuaV2::MovementService& rules);
         std::set<CharacterId> mChangedPositions;

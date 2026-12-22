@@ -43,7 +43,7 @@ namespace LuaV2
         loadText(lua, sMorrowindMovement, "morrowind/locomotion.lua");
         call(lua, 0, 1);
         call(lua, 2, 2);
-        mSettings = {};
+        Physics::CharacterSettings settings;
         if (!lua_isnil(lua, -2))
         {
             const auto read = [&](const char* key, bool optional = false) {
@@ -54,21 +54,22 @@ namespace LuaV2
                     throw std::invalid_argument("Invalid character settings");
                 return value;
             };
-            mSettings.mRadius = read("Radius");
-            mSettings.mHeight = read("Height");
-            mSettings.mStepUp = read("StepUp");
-            mSettings.mStepDown = read("StepDown");
-            mSettings.mMaxSlope = read("MaxSlope");
-            mSettings.mGravity = read("Gravity");
-            mSettings.mUpwardEscape = read("UpwardEscape", true);
-            if (mSettings.mUpwardEscape > mSettings.mCollisionMargin)
+            settings.mRadius = read("Radius");
+            settings.mHeight = read("Height");
+            settings.mStepUp = read("StepUp");
+            settings.mStepDown = read("StepDown");
+            settings.mMaxSlope = read("MaxSlope");
+            settings.mGravity = read("Gravity");
+            settings.mUpwardEscape = read("UpwardEscape", true);
+            if (settings.mUpwardEscape > settings.mCollisionMargin)
                 throw std::invalid_argument("UpwardEscape exceeds the character collision margin");
-            if (mSettings.mRadius <= 0 || mSettings.mHeight < 2 * mSettings.mRadius || mSettings.mMaxSlope >= 90)
+            if (settings.mRadius <= 0 || settings.mHeight < 2 * settings.mRadius || settings.mMaxSlope >= 90)
                 throw std::invalid_argument("Invalid character dimensions or slope");
             lua_rawgetfield(lua, -2, "ExtraSteps");
-            mSettings.mExtraSteps = checkBoolean(lua, -1);
+            settings.mExtraSteps = checkBoolean(lua, -1);
             lua_pop(lua, 1);
         }
+        world.mCharacterSettings = settings;
         mSimulate = RegistryRef(lua, -1);
         lua_pop(lua, 2);
     }
@@ -241,7 +242,7 @@ namespace LuaV2
         const auto actor = mWorld->find(actorId);
         const auto others = occupants(*mWorld, actor, cell);
         const auto cast = mWorld->actorCast(actor, cell);
-        return Physics::SweepWorld(cast, mSettings, others).findSpawn(anchor, tryAnchor);
+        return Physics::SweepWorld(cast, mWorld->mCharacterSettings, others).findSpawn(anchor, tryAnchor);
     }
 
     std::optional<MovementDelta> MovementService::simulate(
@@ -255,7 +256,8 @@ namespace LuaV2
             const auto actor = mWorld->find(actorId);
             const auto others = occupants(*mWorld, actor);
             const auto cast = actor ? mWorld->actorCast(actor, actor->mState.mParent) : mWorld->mCast;
-            const Physics::SweepWorld scene(cast, mSettings, others);
+            const auto& settings = mWorld->mCharacterSettings;
+            const Physics::SweepWorld scene(cast, settings, others);
             Physics::CharacterMotion motion;
             motion.mPosition.set(position.mX, position.mY, position.mZ);
             motion.mIsOnGround = cast && inertia.mZ <= 0 && scene.supported(position);
@@ -275,7 +277,7 @@ namespace LuaV2
                     pushAttributes(lua, actor->mPrivate);
                     if (const auto cell = mWorld->find(actor->mState.mParent))
                         pushAttributes(lua, cell->mState.mAttributes);
-                    if (const auto level = swimLevel(*mWorld, actor->mState, mSettings.mHeight))
+                    if (const auto level = swimLevel(*mWorld, actor->mState, settings.mHeight))
                     {
                         lua_pushnumber(lua, *level);
                         lua_setfield(lua, -2, "SwimLevel");
@@ -296,12 +298,12 @@ namespace LuaV2
 
             const auto start = motion.mPosition;
             if (cast)
-                Physics::recoverCharacter(scene, mSettings, motion, recovery, local, movement.mYaw, movement.mPitch);
+                Physics::recoverCharacter(scene, settings, motion, recovery, local, movement.mYaw, movement.mPitch);
             const auto velocity = Physics::characterVelocity(motion, local, movement.mYaw, movement.mPitch);
             if (!cast)
                 return MovementDelta{ velocity.x() * seconds, velocity.y() * seconds, 0, {}, true, fatigue };
 
-            Physics::moveCharacter(scene, mSettings, motion, velocity, static_cast<float>(seconds));
+            Physics::moveCharacter(scene, settings, motion, velocity, static_cast<float>(seconds));
             const auto displacement = motion.mPosition - start;
             if (!std::isfinite(displacement.length2()) || !(motion.mInertia.length2() <= 4096.f * 4096.f))
                 return {};

@@ -39,7 +39,7 @@ namespace EsmLoader
         std::vector<Placement> mPlacements;
         Physics::Geometry mGeometry;
         std::vector<Placement> mActorModels;
-        std::map<std::uint32_t, Physics::CharacterSettings> mActorShapes;
+        std::map<std::uint32_t, Physics::ActorBounds> mActorShapes;
         std::map<std::uint32_t, Physics::Transform> mOpenDoors;
         std::optional<float> mWaterLevel;
         std::string mCellName;

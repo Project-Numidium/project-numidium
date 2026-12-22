@@ -29,7 +29,6 @@ namespace LuaV2
         std::optional<Movement> takeRequest();
         void registerServer(Runtime& runtime, World& world);
         void loadRules(lua_State* lua, World& world);
-        Physics::ActorBounds playerBounds() const { return { mSettings.mRadius, mSettings.mHeight }; }
         Physics::Point spawn(Physics::Point anchor, std::string_view cell = {}, bool tryAnchor = false,
             std::string_view actorId = {}) const;
         std::optional<MovementDelta> simulate(const Movement& movement, double seconds, Physics::Point position,
@@ -42,7 +41,6 @@ namespace LuaV2
         static int registerValidator(lua_State* lua);
         World* mWorld = nullptr;
         LuaUtil::Binding::RegistryRef mSimulate;
-        Physics::CharacterSettings mSettings;
         std::vector<LuaUtil::Binding::RegistryRef> mValidators;
     };
 }
