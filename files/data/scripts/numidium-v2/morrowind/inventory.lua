@@ -40,7 +40,15 @@ function Inventory.CanEquip(item, slot)
 end
 
 function Inventory.CanAccess(holder)
-    if holder:GetAttribute("Locked") or holder:GetAttribute("Trapped") or holder:GetAttribute("Disabled") then
+    if holder:GetAttribute("Disabled") then
+        return false
+    end
+
+    if holder:GetAttribute("Locked") then
+        return false, "Locked"
+    end
+
+    if holder:GetAttribute("Trapped") then
         return false
     end
 

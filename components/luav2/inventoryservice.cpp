@@ -276,10 +276,11 @@ namespace LuaV2
             };
             view.world().mInventoryRule = [&view](const ObjectPtr& actor, const InventoryRequest& input,
                                               const ObjectPtr& item, const ObjectPtr& destination) {
-                WorldEvaluation guard(view.world());
                 std::optional<World::InventoryDecision> result;
+                std::string reason;
                 try
                 {
+                    WorldEvaluation guard(view.world());
                     runProtected(view.mDecideInventory.state(), [&](lua_State* state) {
                         view.mDecideInventory.push(state);
                         view.push(state, actor);
@@ -293,7 +294,14 @@ namespace LuaV2
                             Math::push(state, Math::vector3(*input.mFocus.mHit));
                         else
                             lua_pushnil(state);
-                        call(state, 8, 1);
+                        const bool opening = input.mAction == Action::Open;
+                        call(state, 8, opening ? 2 : 1);
+                        if (opening)
+                        {
+                            if (lua_type(state, -1) == LUA_TSTRING)
+                                reason = checkString(state, -1);
+                            lua_pop(state, 1);
+                        }
                         if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Equip")
                             result = World::InventoryDecision{ Action::Equip };
                         else if (input.mAction == Action::Use && lua_type(state, -1) == LUA_TSTRING
@@ -311,7 +319,10 @@ namespace LuaV2
                 catch (const std::exception& error)
                 {
                     Log(Debug::Error) << "Inventory rule rejected request: " << error.what();
+                    return std::optional<World::InventoryDecision>{};
                 }
+                if (!result && !reason.empty())
+                    view.reportActivationRejection(item, reason);
                 return result;
             };
         }

@@ -1,7 +1,11 @@
 local doorSwingSeconds = 1
 
 local function ChooseDoorAction(door)
-    if door:GetAttribute('Locked') or door:GetAttribute('Trapped') then
+    if door:GetAttribute('Locked') then
+        return 'Reject', 'Locked'
+    end
+
+    if door:GetAttribute('Trapped') then
         return 'Reject'
     end
 

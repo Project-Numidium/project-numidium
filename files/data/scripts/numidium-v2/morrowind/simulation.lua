@@ -304,6 +304,20 @@ function SimulationService:PlaySound3D(source, soundId, volume, pitch)
     soundEvent:FireAllClients(source, soundId, volume or 1, pitch or 1)
 end
 
+local function OnActivationRejected(target, reason)
+    if reason ~= 'Locked' then
+        return
+    end
+
+    if target:IsA('Door') then
+        SimulationService:PlaySound3D(target, 'LockedDoor')
+    elseif target:IsA('Container') then
+        SimulationService:PlaySound3D(target, 'LockedChest')
+    end
+end
+
+native.ActivationRejected:Connect(OnActivationRejected)
+
 function SimulationService:PlayAnimation(actor, name, duration, marker, priority)
     assert(actor:IsA('Actor') and type(name) == 'string' and #name > 0 and #name <= 64)
     assert(duration > 0 and duration <= 3600 and (not marker or (marker >= 0 and marker <= duration)))

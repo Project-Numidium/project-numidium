@@ -91,10 +91,11 @@ namespace LuaV2
     {
         if (!mView || mView->world().mEvaluating)
             return ActivationDecision::Reject;
-        WorldEvaluation evaluation(mView->world());
         ActivationDecision decision = ActivationDecision::Reject;
+        std::string detail;
         try
         {
+            WorldEvaluation evaluation(mView->world());
             runProtected(mDecide.state(), [&](lua_State* lua) {
                 mDecide.push(lua);
                 lua_newtable(lua);
@@ -108,8 +109,8 @@ namespace LuaV2
                 lua_setfield(lua, -2, "Target");
                 lua_setreadonly(lua, -1, true);
                 call(lua, 1, 2);
-                if (action && !lua_isnil(lua, -1))
-                    *action = checkString(lua, -1);
+                if (!lua_isnil(lua, -1))
+                    detail = checkString(lua, -1);
                 lua_pop(lua, 1);
                 decision = readDecision(lua);
             });
@@ -117,8 +118,25 @@ namespace LuaV2
         catch (const std::exception& error)
         {
             Log(Debug::Error) << "SERVER rejected activation: " << error.what();
+            return ActivationDecision::Reject;
         }
+        if (decision == ActivationDecision::Reject)
+            mView->reportActivationRejection(mView->world().find(request.mTarget), detail);
+        else if (action)
+            *action = std::move(detail);
         return decision;
+    }
+
+    void WorldBindings::reportActivationRejection(const ObjectPtr& target, std::string_view reason)
+    {
+        // Rule evaluation is read-only. Dispatch explicit feedback only after leaving that scope.
+        if (!target || !target->mValid || reason.empty() || world().mEvaluating)
+            return;
+        mActivationRejected.emitArguments([&](lua_State* lua) {
+            push(lua, target);
+            pushString(lua, reason);
+            return 2;
+        });
     }
 
     void WorldBindings::dispatchActivation(const ActivationEvent& event)

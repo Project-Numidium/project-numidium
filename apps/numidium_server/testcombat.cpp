@@ -338,6 +338,54 @@ namespace
         });
     }
 
+    void verifyLockedSounds(SessionMode mode)
+    {
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, arena());
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto* player = world.createCharacter(AccountId::generate(), "Explorer");
+        world.addPlayer(*player);
+        const auto id = player->mActor.mId;
+        const std::string actor = "actor:" + std::to_string(id);
+        auto& graph = *world.graph();
+        const auto door = graph.find("502");
+        const auto chest = graph.find("501");
+        graph.setAttribute(door, "Locked", true, true);
+        const auto activate = [&] {
+            return world.activate(id, { 502, door->mState.mRevision, 1 }, scripts.activation());
+        };
+        const auto open = [&] {
+            return world.inventory().execute(actor, { InventoryAction::Open, "501" }, false);
+        };
+        const auto soundedAt = [&](const ObjectPtr& source, const std::string& sound) {
+            return countSounds(graph, sound) == 1
+                && std::get<EventObject>(graph.mReplication.mOutgoing.back().mArguments.at(0)).mId == source->mState.mId;
+        };
+
+        const auto character = graph.find(actor);
+        const auto start = character->mState.mPosition;
+        character->mState.mPosition.mX += 1000;
+        require(activate() == ActivationDecision::Reject && !open(), "Activated a distant lock");
+        character->mState.mPosition = start;
+        require(!graph.mInventoryRule(character, { InventoryAction::CheckAccess, "501" }, chest, {}),
+            "Allowed passive access to a locked container");
+        require(!countSounds(graph, "LockedDoor") && !countSounds(graph, "LockedChest"),
+            "A distant or passive check played a lock sound");
+
+        require(activate() == ActivationDecision::Reject && !door->mState.mOpen && soundedAt(door, "LockedDoor"),
+            "Locked door did not play a single spatial lock sound");
+        require(!open() && !graph.find("inventory:501")->mState.mResolved && soundedAt(chest, "LockedChest"),
+            "Locked container did not play a single spatial lock sound");
+        graph.setAttribute(door, "Locked", false, true);
+        graph.setAttribute(chest, "Locked", false, true);
+        graph.setAttribute(chest, "Trapped", true, true);
+        require(!open() && countSounds(graph, "LockedChest") == 1, "Trap played a lock sound");
+        graph.setAttribute(chest, "Trapped", false, true);
+        require(activate() == ActivationDecision::Standard && open(), "Unlocked object failed to open");
+        require(countSounds(graph, "LockedDoor") == 1 && countSounds(graph, "LockedChest") == 1,
+            "Successful activation played a lock sound");
+    }
+
     void verifyDialogueFilters()
     {
         using C = ESM::DialogueCondition;
@@ -1412,6 +1460,8 @@ void verifyCombatRules()
     verifyAmbientGreetings(Network::SessionMode::Private);
     verifyAmbientGreetings(Network::SessionMode::Multiplayer);
     verifyInterception();
+    verifyLockedSounds(Network::SessionMode::Private);
+    verifyLockedSounds(Network::SessionMode::Multiplayer);
     verifyDialogueFilters();
     verifyDisposition();
     verifyCombatFacing();

@@ -35,6 +35,8 @@ namespace LuaV2
         void dispatchRemote(const RemoteMessage& message);
         RuntimeSignal mCharacterDied;
         RuntimeSignal mActivated;
+        RuntimeSignal mActivationRejected;
+        void reportActivationRejection(const ObjectPtr& target, std::string_view reason);
         RuntimeSignal mTravelStarting;
         void dispatchActivation(const ActivationEvent& event);
         RuntimeSignal mInventoryCommitted;

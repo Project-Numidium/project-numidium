@@ -181,6 +181,8 @@ namespace LuaV2
             setFunction<requestAutosave>(lua, "RequestAutosave", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<canInteract>(lua, "CanInteract", 1);
+            view.mActivationRejected.push(lua);
+            lua_setfield(lua, -2, "ActivationRejected");
             view.mReplicationService.push(lua);
             lua_setfield(lua, -2, "ReplicationService");
             lua_pushlightuserdata(lua, &view);
