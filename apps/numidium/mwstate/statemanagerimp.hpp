@@ -35,7 +35,7 @@ namespace MWState
         explicit StateManager(std::function<void(bool)> startServerWorld);
 
         void beginGameplay();
-        void prepareWorldSession(std::string_view cell, const ESM::Position& position);
+        void prepareWorldSession(std::string_view cell, const ESM::Position& position, bool thirdPerson);
         bool hasWorldSession() const { return mHasWorldSession; }
 
         void setStateChangedCallback(std::function<void()> callback) { mOnStateChanged = std::move(callback); }

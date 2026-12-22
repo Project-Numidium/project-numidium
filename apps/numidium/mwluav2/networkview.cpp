@@ -14,6 +14,7 @@
 #include "../mwmechanics/movement.hpp"
 #include "../mwphysics/raycasting.hpp"
 #include "../mwrender/animation.hpp"
+#include "../mwrender/camera.hpp"
 #include "../mwrender/renderingmanager.hpp"
 #include "../mwstate/statemanagerimp.hpp"
 #include "../mwworld/cell.hpp"
@@ -159,7 +160,9 @@ namespace LuaV2
         if (files.size() != session.content().size() + mContentOffset)
             throw std::runtime_error("Client and session content indices disagree");
 
-        state.prepareWorldSession(cell->mState.mName, transform(mAccepted));
+        const auto view = actor->mState.mAttributes.find("InitialThirdPerson");
+        state.prepareWorldSession(cell->mState.mName, transform(mAccepted),
+            view != actor->mState.mAttributes.end() && view->second == Value(true));
         auto& world = *MWBase::Environment::get().getWorld();
         mPlayerPrototype = *world.getPlayerPtr().get<ESM::NPC>()->mBase;
         mPlayerPrototype.mId = {};
@@ -179,6 +182,8 @@ namespace LuaV2
         mPresentation = std::make_shared<ActorPresentation>();
         updateEnvironment(0);
         presentDestination(mAccepted);
+        // Discard deferred orbit rotation from the previous session before the first input sample.
+        world.getCamera()->instantTransition();
     }
 
     void NetworkView::presentDestination(const Network::ActorState& accepted)
@@ -1068,6 +1073,7 @@ namespace LuaV2
         }
         mSneaking = input.mSneak;
         input.mStance = mStance == "Weapon" ? Stance::Weapon : mStance == "Spell" ? Stance::Spell : Stance::Relaxed;
+        input.mThirdPerson = world.getCamera()->controller().mPrimary == MWRender::Camera::Mode::ThirdPerson;
         if (mPrediction)
         {
             mPrediction->advance(mRules, seconds, input, [&](const Movement& sample) {

@@ -16,6 +16,9 @@ namespace Network
         std::int32_t mY = 0;
         std::int32_t mZ = 0;
         std::string mCell;
+        float mYaw = 0;
+        float mPitch = 0;
+        bool mThirdPerson = false;
     };
 
     // These keys survive disconnects. Runtime actors and input sequences never enter the roster.

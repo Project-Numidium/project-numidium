@@ -49,7 +49,7 @@ namespace Network
         for (const auto& [id, position] : mIdentity.mPositions)
             if (!characters.contains(id) || position.mX < -positionLimit || position.mX > positionLimit
                 || position.mY < -positionLimit || position.mY > positionLimit || position.mZ < -positionLimit
-                || position.mZ > positionLimit)
+                || position.mZ > positionLimit || !LuaV2::Movement{ .mYaw = position.mYaw, .mPitch = position.mPitch }.valid())
                 throw std::invalid_argument("Invalid multiplayer character position");
     }
 
@@ -106,7 +106,8 @@ namespace Network
                     && other.mX == position.mX && other.mY == position.mY && other.mZ == position.mZ;
             }))
             position = mSpawn;
-        const ActivePlayer player{ account, character, ActorState{ id, position.mX, position.mY, 0, position.mZ } };
+        const ActivePlayer player{ account, character,
+            ActorState{ id, position.mX, position.mY, 0, position.mZ, position.mYaw, position.mPitch } };
         return &mPlayers.emplace(id, player).first->second;
     }
 

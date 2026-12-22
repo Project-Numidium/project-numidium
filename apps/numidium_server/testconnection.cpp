@@ -539,6 +539,16 @@ namespace
             },
             "Character never moved");
 
+        // Turning in place and changing the camera must survive a restart without another step forward.
+        first.send(makeMovement({ 8, { .mYaw = 2.25f, .mPitch = -.25f, .mThirdPerson = true } }));
+        waitFor(
+            transport, server,
+            [&] {
+                first.poll();
+                return first.actors().at(*first.actorId()).mMovementSequence == 8;
+            },
+            "Character never turned");
+
         Client other(transport, config.mPort, makeHello(content.fingerprint(), AccountId::generate()), true);
         waitForChoice(other);
         if (!other.characters().empty())
@@ -575,12 +585,34 @@ namespace
         returning.selectCharacter(fara);
         if (waitForSpawn(returning, 10) != fara)
             throw std::runtime_error("Selected the wrong character");
+        const auto& facing = returning.actors().at(*returning.actorId());
+        const auto actor = returning.world()->find("actor:" + std::to_string(facing.mId));
+        if (facing.mYaw != 2.25f || facing.mPitch != -.25f || !actor->mState.mAttributes.contains("InitialThirdPerson"))
+            throw std::runtime_error("Returning character lost facing or third-person view");
 
         server.reset();
         server.emplace(transport, config.mPort, content, save);
         Client automatic(transport, config.mPort, hello);
         if (waitForSpawn(automatic, 10) != fara)
             throw std::runtime_error("Automatic admission did not resume the last character");
+
+        // Version 5 stored the cell and coordinates without any camera or facing data.
+        server.reset();
+        const auto directory = save.mUserData / "multiplayer" / "worlds" / save.mConfig.mWorldId->toString();
+        Sqlite3::makeDb((directory / "world.sqlite3").string(), R"(
+            ALTER TABLE characters DROP COLUMN yaw;
+            ALTER TABLE characters DROP COLUMN pitch;
+            ALTER TABLE characters DROP COLUMN third_person;
+            UPDATE world SET version = 5;
+        )");
+        server.emplace(transport, config.mPort, content, save);
+        Client migrated(transport, config.mPort, hello);
+        if (waitForSpawn(migrated, 10) != fara)
+            throw std::runtime_error("Lost selected character migrating a version 5 world");
+        const auto& legacy = migrated.actors().at(*migrated.actorId());
+        if (legacy.mYaw != 0 || legacy.mPitch != 0
+            || migrated.world()->find("actor:" + std::to_string(legacy.mId))->mState.mAttributes.contains("InitialThirdPerson"))
+            throw std::runtime_error("Incorrect camera defaults for a version 5 world");
         std::cout << "Verified private character lists, selection, rejection, and persistent positions.\n";
     }
 
@@ -948,11 +980,26 @@ namespace
             throw std::runtime_error("Private movement created a save");
         if (session.worldName() != "Bitter Coast")
             throw std::runtime_error("Private world name lost during creation");
+        const auto checkView = [&](float yaw, float pitch, bool thirdPerson) {
+            const auto id = session.assignment()->mActor;
+            const auto& client = session.connectedClient();
+            const auto& pose = client.actors().at(id);
+            const auto actor = client.world()->find("actor:" + std::to_string(id));
+            const auto& attributes = actor->mState.mAttributes;
+            const bool third = attributes.contains("InitialThirdPerson")
+                && attributes.at("InitialThirdPerson") == LuaV2::Value(true);
+            if (pose.mYaw != yaw || pose.mPitch != pitch || third != thirdPerson)
+                throw std::runtime_error("Snapshot lost player facing or camera mode");
+        };
+        session.advanceLocal(1.0 / 60, { .mYaw = 1.125f, .mPitch = -0.375f, .mThirdPerson = true });
+        session.poll(1.0 / 60);
         const std::vector<char> preview{ 'j', 'p', 'g' };
         const auto slot = session.saveSnapshot("Arrival", "Manual", {}, preview, 1);
         if (session.screenshot({ worldId, profileId, slot }) != preview)
             throw std::runtime_error("Lost snapshot preview");
         session.saveSnapshot("Revised", "Manual", slot, preview, 1);
+        session.advanceLocal(1.0 / 60, { .mYaw = -2.f, .mPitch = .5f });
+        session.poll(1.0 / 60);
         session.saveSnapshot("Quick 1", "Quick", {}, {}, 1);
         session.saveSnapshot("Quick 2", "Quick", {}, {}, 1);
         session.saveSnapshot("Automatic", "Auto", {}, {}, 1);
@@ -977,6 +1024,7 @@ namespace
         }
         session.play({ worldId, profileId, slot });
         expect(Type::Connected);
+        checkView(1.125f, -0.375f, true);
         if (session.worldName() != "Bitter Coast" || session.assignment()->mCharacter != profileId
             || session.profiles(worldId).size() != 1 || session.profiles(worldId).front().mName == "Velyn"
             || session.screenshot({ worldId, profileId, {} }) != preview)
@@ -985,6 +1033,7 @@ namespace
         expect(Type::Disconnected);
         session.play({ worldId, profileId, {} });
         expect(Type::Connected);
+        checkView(-2.f, .5f, false);
         if (!session.screenshot({ worldId, profileId, {} }).empty() || session.profiles(worldId).at(0).mName != "Velyn")
             throw std::runtime_error("Loading without saving overwrote the latest private checkpoint");
         session.disconnect();
@@ -1133,9 +1182,9 @@ namespace
             || !other || other->mState.mInteraction || other->mState.mSpeech)
             throw std::runtime_error("Private voice lost its speaker or leaked to another player");
 
-        auto pose = makeMovement({ 1, { .mSneak = true, .mStance = LuaV2::Stance::Spell } });
+        auto pose = makeMovement({ 1, { .mSneak = true, .mStance = LuaV2::Stance::Spell, .mThirdPerson = true } });
         const auto input = readMovement(pose);
-        if (!input || !input->mInput.mSneak || input->mInput.mStance != LuaV2::Stance::Spell)
+        if (!input || !input->mInput.mSneak || input->mInput.mStance != LuaV2::Stance::Spell || !input->mInput.mThirdPerson)
             throw std::runtime_error("Failed to transmit actor stance");
         pose[headerSize + 6] = 24;
         if (readMovement(pose))

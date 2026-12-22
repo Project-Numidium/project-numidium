@@ -23,7 +23,7 @@ namespace Network
         using Persistence::Query;
         using Persistence::writeRow;
 
-        constexpr int formatVersion = 5;
+        constexpr int formatVersion = 6;
 
         constexpr char schema[] = R"(
             CREATE TABLE world (
@@ -53,6 +53,9 @@ namespace Network
                 y INTEGER NOT NULL,
                 z INTEGER NOT NULL,
                 cell TEXT NOT NULL DEFAULT '',
+                yaw REAL NOT NULL DEFAULT 0,
+                pitch REAL NOT NULL DEFAULT 0,
+                third_person INTEGER NOT NULL DEFAULT 0 CHECK (third_person IN (0, 1)),
                 placed INTEGER NOT NULL CHECK (placed IN (0, 1)),
                 UNIQUE(account, slot),
                 UNIQUE(account, name)
@@ -334,25 +337,28 @@ namespace Network
 
         const DoorState state = content.door().mId ? readDoor(content.door().mId) : DoorState{};
         WorldIdentity identity{ *config.mWorldId, {}, {} };
-        const char* sql
-            = "SELECT account, character, slot, name, x, y, z, placed, cell FROM characters ORDER BY account, slot";
-        if (version == 4)
-            sql = "SELECT account, character, slot, name, x, y, z, placed, '' FROM characters ORDER BY account, slot";
+        const char* sql = "SELECT account, character, slot, name, x, y, z, placed, cell, yaw, pitch, third_person "
+                          "FROM characters ORDER BY account, slot";
         if (version == 1)
-            sql = "SELECT account, character, 0, 'Player', 0, 0, 0, 1, '' FROM characters";
+            sql = "SELECT account, character, 0, 'Player', 0, 0, 0, 1, '', 0.0, 0.0, 0 FROM characters";
         else if (version < 4)
-            sql = "SELECT account, character, slot, name, x, y, 0, 1, '' FROM characters ORDER BY account, slot";
+            sql = "SELECT account, character, slot, name, x, y, 0, 1, '', 0.0, 0.0, 0 FROM characters ORDER BY account, slot";
+        else if (version == 4)
+            sql = "SELECT account, character, slot, name, x, y, z, placed, '', 0.0, 0.0, 0 FROM characters ORDER BY account, slot";
+        else if (version == 5)
+            sql = "SELECT account, character, slot, name, x, y, z, placed, cell, 0.0, 0.0, 0 FROM characters ORDER BY account, slot";
         Sqlite3::Statement roster(db, Query{ sql });
         while (Sqlite3::executeStep(db, roster))
         {
             std::string accountText, characterText, name, location;
-            std::int64_t slot, x, y, z, placed;
-            auto row = std::tie(accountText, characterText, slot, name, x, y, z, placed, location);
+            std::int64_t slot, x, y, z, placed, thirdPerson;
+            float yaw, pitch;
+            auto row = std::tie(accountText, characterText, slot, name, x, y, z, placed, location, yaw, pitch, thirdPerson);
             Sqlite3::getColumns(db, *roster.mHandle, row);
             const auto account = AccountId::parse(accountText);
             const auto character = CharacterId::parse(characterText);
             if (!account || !character || !std::in_range<std::int32_t>(x) || !std::in_range<std::int32_t>(y)
-                || !std::in_range<std::int32_t>(z) || (placed != 0 && placed != 1))
+                || !std::in_range<std::int32_t>(z) || (placed != 0 && placed != 1) || (thirdPerson != 0 && thirdPerson != 1))
                 throw std::runtime_error("Invalid multiplayer character");
             auto& list = identity.mCharacters[*account];
             if (list.size() >= maxCharacters || !std::cmp_equal(slot, list.size()))
@@ -375,7 +381,7 @@ namespace Network
             if (placed && (version >= 4 || !content.interior() || content.interior()->mGeometry.empty()))
                 identity.mPositions.emplace(*character,
                     WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
-                        static_cast<std::int32_t>(z), location });
+                        static_cast<std::int32_t>(z), location, yaw, pitch, thirdPerson != 0 });
         }
 
         WorldSession restored(content.fingerprint(), state, std::move(identity), content.scripts(),
@@ -423,10 +429,10 @@ namespace Network
             const auto it = positions.find(character.mId);
             const auto position = it == positions.end() ? WorldPosition{} : it->second;
             writeRow(*mDatabase,
-                "INSERT INTO characters (character, account, slot, name, x, y, z, placed, cell) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO characters (character, account, slot, name, x, y, z, placed, cell, yaw, pitch, third_person) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 character.mId.toString(), account.toString(), slot++, character.mName, position.mX, position.mY,
-                position.mZ, int(it != positions.end()), position.mCell);
+                position.mZ, int(it != positions.end()), position.mCell, position.mYaw, position.mPitch, int(position.mThirdPerson));
         }
     }
 
@@ -479,8 +485,10 @@ namespace Network
         for (const CharacterId& character : world.changedPositions())
         {
             const auto& position = world.identity().mPositions.at(character);
-            writeRow(*mDatabase, "UPDATE characters SET x = ?, y = ?, z = ?, placed = 1, cell = ? WHERE character = ?",
-                position.mX, position.mY, position.mZ, position.mCell, character.toString());
+            writeRow(*mDatabase, "UPDATE characters SET x = ?, y = ?, z = ?, placed = 1, cell = ?, "
+                "yaw = ?, pitch = ?, third_person = ? WHERE character = ?",
+                position.mX, position.mY, position.mZ, position.mCell, position.mYaw, position.mPitch,
+                int(position.mThirdPerson), character.toString());
         }
         transaction.commit();
     }

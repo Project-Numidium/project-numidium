@@ -32,7 +32,7 @@ namespace Network
         packet[headerSize + 4] = encodeAxis(input.mForward);
         packet[headerSize + 5] = encodeAxis(input.mRight);
         packet[headerSize + 6] = (input.mRun ? 1 : 0) | (input.mSneak ? 2 : 0) | (input.mJump ? 4 : 0)
-            | (static_cast<unsigned>(input.mStance) << 3);
+            | (static_cast<unsigned>(input.mStance) << 3) | (input.mThirdPerson ? 0x20 : 0);
         writeUnsigned(packet.data() + headerSize + 7, std::bit_cast<std::uint32_t>(input.mYaw));
         writeUnsigned(packet.data() + headerSize + 11, std::bit_cast<std::uint32_t>(input.mPitch));
         writeUnsigned(packet.data() + headerSize + 15, movement.mTravelSequence);
@@ -45,14 +45,15 @@ namespace Network
             return {};
         const auto sequence = readUnsigned<std::uint32_t>(bytes.data() + headerSize);
         const auto flags = bytes[headerSize + 6];
-        if (sequence == 0 || flags >= 24 || bytes[headerSize + 4] == 255 || bytes[headerSize + 5] == 255)
+        if (sequence == 0 || (flags & 0xc0) || bytes[headerSize + 4] == 255 || bytes[headerSize + 5] == 255)
             return {};
         const auto forward = decodeAxis(bytes[headerSize + 4]);
         const auto right = decodeAxis(bytes[headerSize + 5]);
         const auto yaw = std::bit_cast<float>(readUnsigned<std::uint32_t>(bytes.data() + headerSize + 7));
         const auto pitch = std::bit_cast<float>(readUnsigned<std::uint32_t>(bytes.data() + headerSize + 11));
         LuaV2::Movement input{ forward, right, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, yaw, pitch };
-        input.mStance = static_cast<LuaV2::Stance>(flags >> 3);
+        input.mStance = static_cast<LuaV2::Stance>((flags >> 3) & 3);
+        input.mThirdPerson = (flags & 0x20) != 0;
         if (!input.valid())
             return {};
         return MovementIntent{ sequence, input, readUnsigned<std::uint32_t>(bytes.data() + headerSize + 15) };

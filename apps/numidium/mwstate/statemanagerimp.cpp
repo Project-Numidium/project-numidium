@@ -73,7 +73,7 @@ MWState::StateManager::State MWState::StateManager::getState() const
     return mState;
 }
 
-void MWState::StateManager::prepareWorldSession(std::string_view cell, const ESM::Position& position)
+void MWState::StateManager::prepareWorldSession(std::string_view cell, const ESM::Position& position, bool thirdPerson)
 {
     if (mState != State_NoGame || mNewGameRequest)
         throw std::logic_error("Cannot attach a session while changing worlds");
@@ -86,8 +86,10 @@ void MWState::StateManager::prepareWorldSession(std::string_view cell, const ESM
     {
         world.setupPlayer();
         world.renderPlayer();
-        world.getCamera()->reset();
-        world.getCamera()->controller() = {};
+        auto& camera = *world.getCamera();
+        camera.controller() = {};
+        camera.controller().mPrimary = thirdPerson ? MWRender::Camera::Mode::ThirdPerson : MWRender::Camera::Mode::FirstPerson;
+        camera.setMode(camera.controller().mPrimary, true);
         world.changeToCell(ESM::RefId::deserializeText(cell), position, false);
         env.getWindowManager()->updatePlayer();
     }

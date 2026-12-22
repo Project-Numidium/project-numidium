@@ -676,6 +676,12 @@ namespace Network
         }
         mInventory->addActor("actor:" + id, "record:player", initializeInventory);
         mObjects->addPlayer("player:" + id, player.mCharacter.toString(), "actor:" + id, name);
+        if (mIdentity.mPositions.at(player.mCharacter).mThirdPerson)
+        {
+            const auto actor = mObjects->find("actor:" + id);
+            mObjects->mReplication.setAttributeScope(actor, "InitialThirdPerson", LuaV2::ReplicationScope::Owner);
+            mObjects->setAttribute(actor, "InitialThirdPerson", true, true);
+        }
     }
 
     bool WorldSession::travel(
@@ -718,7 +724,8 @@ namespace Network
         player.mRemainder = {};
         if (actor->mState.mParent != scene->first)
             mObjects->mCrossings.push_back({ actor, mObjects->find(actor->mState.mParent), actor->mState.mPosition });
-        mIdentity.mPositions.at(player.mCharacter) = { state.mX, state.mY, state.mZ, scene->first };
+        auto& saved = mIdentity.mPositions.at(player.mCharacter);
+        saved = { state.mX, state.mY, state.mZ, scene->first, state.mYaw, state.mPitch, saved.mThirdPerson };
         updateActor(state, actor->mState.mName);
         mChangedPositions.insert(player.mCharacter);
         // Commit travel-related simulation changes with the destination and any fare.
@@ -1052,7 +1059,7 @@ namespace Network
             {
                 const auto yaw = movement.mYaw;
                 const auto pitch = movement.mPitch;
-                movement = { .mYaw = yaw, .mPitch = pitch, .mHasFacing = true };
+                movement = { .mYaw = yaw, .mPitch = pitch, .mHasFacing = true, .mThirdPerson = movement.mThirdPerson };
             }
             else if (disabled("PlayerJumpingDisabled"))
                 input->mInput.mJump = false;
@@ -1108,9 +1115,11 @@ namespace Network
         }
         if (actor == previous)
             return {};
-        if (actor.mX != previous.mX || actor.mY != previous.mY || actor.mZ != previous.mZ)
-            mChangedPositions.insert(active.mCharacter);
         auto& saved = mIdentity.mPositions.at(active.mCharacter);
+        const bool thirdPerson = input ? input->mInput.mThirdPerson : saved.mThirdPerson;
+        if (actor.mX != previous.mX || actor.mY != previous.mY || actor.mZ != previous.mZ
+            || actor.mYaw != previous.mYaw || actor.mPitch != previous.mPitch || thirdPerson != saved.mThirdPerson)
+            mChangedPositions.insert(active.mCharacter);
         if (saved.mCell.starts_with("cell:Esm3ExteriorCell:"))
         {
             constexpr double size = ESM::Land::REAL_SIZE;
@@ -1140,6 +1149,9 @@ namespace Network
         saved.mX = actor.mX;
         saved.mY = actor.mY;
         saved.mZ = actor.mZ;
+        saved.mYaw = actor.mYaw;
+        saved.mPitch = actor.mPitch;
+        saved.mThirdPerson = thirdPerson;
         if (const auto node = mObjects->find("actor:" + std::to_string(id)))
             updateActor(actor, node->mState.mName);
         return actor;

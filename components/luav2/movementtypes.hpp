@@ -36,6 +36,8 @@ namespace LuaV2
         float mPitch = 0;
         bool mHasFacing = false;
         Stance mStance = Stance::Relaxed;
+        // Persist the player's preferred view independently of temporary camera modes.
+        bool mThirdPerson = false;
 
         bool valid() const;
     };

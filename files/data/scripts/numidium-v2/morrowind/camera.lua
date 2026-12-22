@@ -89,6 +89,7 @@ function Camera:UpdatePOV(state)
     elseif self.HoldTime > 0 then
         if self.HoldTime < holdThreshold and canToggle then
             view.PrimaryMode = if view.PrimaryMode == Mode.FirstPerson then Mode.ThirdPerson else Mode.FirstPerson
+            self.ForcedFirstPerson = false
         end
 
         view.Mode = view.PrimaryMode
@@ -429,7 +430,9 @@ function Camera:OnInputStep(state)
     if state.InventoryEnabled then
         local previousMode = view.Mode
 
-        if not view.QueuedMode and (previousMode == Mode.FirstPerson or previousMode == Mode.ThirdPerson) then
+        -- An obstruction changes the displayed view temporarily, not the player's saved preference.
+        if not self.ForcedFirstPerson and not view.QueuedMode
+            and (previousMode == Mode.FirstPerson or previousMode == Mode.ThirdPerson) then
             view.PrimaryMode = previousMode
         end
 
