@@ -352,6 +352,13 @@ function ActorController:GetMotion(delta)
         return name, 'Air', mask
     end
 
+    -- The speaker has stopped. As they face the listener, smoothed walking
+    -- velocity can briefly look like a sidestep and delay the greeting gesture.
+    if self.Actor:GetAttribute('Greeting') then
+        self.TurnTime = 0
+        return nil, 'Idle'
+    end
+
     if animator.Speed > 3 and (animator.Forward ~= 0 or animator.Right ~= 0) then
         local direction = self:GetDirection()
         local gait = if animator.Running then 'run' else 'walk'
