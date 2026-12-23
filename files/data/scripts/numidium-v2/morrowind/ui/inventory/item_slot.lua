@@ -5,7 +5,9 @@ local Button = require('scripts.numidium-v2.ui.components.button')
 local Signal = require('scripts.numidium-v2.signal')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local ItemFrames = require('scripts.numidium-v2.morrowind.ui.components.textures').ItemFrames
-local fill = LayoutVector.new(1, 0, 1, 0)
+local side = 42
+local iconSize = LayoutVector.new(0, 32, 0, 32)
+local shadowColor = Numidium.Colors:FromHex('#000000')
 
 local ItemSlot = {}
 ItemSlot.__index = ItemSlot
@@ -16,21 +18,28 @@ function ItemSlot.new()
 
     self.Root = button.Root
     self.Root.Name = 'ItemSlot'
-    self.Root.Size = LayoutVector.new(0, 40, 0, 40)
-    self.Root.Padding = UI.Insets.new(2, 2, 2, 2)
+    self.Root.Size = LayoutVector.new(0, side, 0, side)
     self.Activated = button.Activated
     self.Highlighted = Signal.new()
 
-    -- The frame uses the upper-left 44 pixels of a 64-pixel texture.
+    -- The frame texture already includes the gap between adjacent slots.
     local clip = UI.Frame.new()
-    clip.Size = fill
+    clip.Size = LayoutVector.new(1, 0, 1, 0)
     clip.Parent = self.Root
 
+    -- MW_ItemIcon maps the upper-left 44 pixels of a 64-pixel texture onto the full slot.
     self.Decoration = Image.new(clip, '', LayoutVector.new(64 / 44, 0, 64 / 44, 0))
-    self.Icon = Image.new(self.Root, '', LayoutVector.new(1, -4, 1, -4))
-    self.Icon.Position = LayoutVector.new(0, 2, 0, 2)
 
-    self.Count = UI.Morrowind.Label.new(self.Root, '', fill)
+    self.Shadow = Image.new(self.Root, '', iconSize)
+    self.Shadow.Position = LayoutVector.new(0, 9, 0, 9)
+    self.Shadow.ColorTint = shadowColor
+    self.Shadow.Opacity = 0.5
+
+    self.Icon = Image.new(self.Root, '', iconSize)
+    self.Icon.Position = LayoutVector.new(0, 5, 0, 5)
+
+    self.Count = UI.Morrowind.Label.new(self.Root, '', LayoutVector.new(0, 32, 0, 18))
+    self.Count.Position = LayoutVector.new(0, 5, 0, 19)
     self.Count.TextAlignH = Enum.Alignment.End
     self.Count.TextAlignV = Enum.Alignment.End
 
@@ -55,6 +64,7 @@ function ItemSlot:SetItem(item, info)
     end
 
     self.Item = item
+    self.Shadow.Source = info.Icon
     self.Icon.Source = info.Icon
     self.Count.Text = if item.Count > 1 then tostring(item.Count) else ''
 
@@ -71,4 +81,4 @@ function ItemSlot:SetItem(item, info)
     end
 end
 
-return table.freeze({new = ItemSlot.new})
+return table.freeze({new = ItemSlot.new, Side = side})

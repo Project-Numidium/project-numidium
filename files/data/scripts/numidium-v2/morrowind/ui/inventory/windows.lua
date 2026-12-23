@@ -147,7 +147,7 @@ function Windows:CreatePlayerWindow()
 
     local list = UI.Morrowind.Box.new(items)
     list.GridRow = 2
-    self.Player.Root.Parent = Layout.Cell(list, UI.Insets.new(3, 3, 3, 3))
+    self.Player.Root.Parent = Layout.Cell(list, UI.Insets.new(3, 3, 4, 4))
 
     self:CreateSearchBar(items)
 end

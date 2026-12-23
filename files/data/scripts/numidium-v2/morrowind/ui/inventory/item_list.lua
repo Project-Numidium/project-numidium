@@ -8,7 +8,8 @@ local ItemSlot = require('scripts.numidium-v2.morrowind.ui.inventory.item_slot')
 local Equipment = require('scripts.numidium-v2.morrowind.equipment')
 local InventoryViewService = Numidium.Services.InventoryViewService
 local ScrollBar = require('scripts.numidium-v2.morrowind.ui.components.scroll_bar')
-local side = 40
+local side = ItemSlot.Side
+local scrollbarSpace = ScrollBar.Thickness + 2
 local typeOrder = {
     Weapon = 1, Armor = 2, Clothing = 3, Potion = 4, Ingredient = 5, Apparatus = 6,
     Book = 7, Light = 8, Miscellaneous = 9, Lockpick = 10, Repair = 11, Probe = 12,
@@ -247,7 +248,7 @@ function ItemList:LayoutSlots(size)
     local rows = math.max(1, math.floor(size.Y / side))
 
     if math.ceil(#self.Items / rows) * side > size.X then
-        rows = math.max(1, math.floor((size.Y - ScrollBar.Thickness) / side))
+        rows = math.max(1, math.floor((size.Y - scrollbarSpace) / side))
     end
 
     local columns = math.max(1, math.ceil(#self.Items / rows))
