@@ -41,11 +41,8 @@ function Conversation.new(target, submit)
     root.Name = 'DialogueWindow'
     root.Overlay = true
     root.ZIndex = 58
-    root.Size = LayoutVector.new(0.7, 0, 0.45, 0)
-    root.MinWidth = 410
-    root.MinHeight = 200
-    root.Position = LayoutVector.new(0.15, 0, 0.5, 0)
     root.Parent = UI.Root
+    window.UseSavedBounds('Dialogue')
 
     local content = root:FindFirstDescendantByName('InnerContent')
     local body = Layout.Grid(content, {GridTrack.Fraction(1), GridTrack.Pixels(166)},

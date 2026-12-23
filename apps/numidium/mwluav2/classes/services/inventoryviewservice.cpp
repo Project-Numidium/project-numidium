@@ -167,7 +167,9 @@ namespace LuaV2
                 return MWGui::makeInventoryContainerWindowSettingValues();
             if (name == "Container")
                 return MWGui::makeContainerWindowSettingValues();
-            throw std::invalid_argument("Unknown inventory window");
+            if (name == "Dialogue")
+                return MWGui::makeDialogueWindowSettingValues();
+            throw std::invalid_argument("Unknown window layout");
         }
 
         int toggleMaximized(lua_State* lua)

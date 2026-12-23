@@ -2,6 +2,7 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local GridTrack = UI.GridTrack
+local InventoryViewService = Numidium.Services.InventoryViewService
 local preRender = Numidium.Services.RunService.PreRender
 
 local handles = {
@@ -71,6 +72,7 @@ function WindowDrag.new(root, caption, cursors, borderWidth, options)
     end
 
     return {
+        UseSavedBounds = function(name) self:UseSavedBounds(name) end,
         FitViewport = function() self:FitViewport() end,
         CancelDrag = function() self.Drag = nil end,
     }
@@ -109,6 +111,30 @@ function WindowDrag:ClampToViewport(width, height)
     self:SetBounds(left, top, left + clampedWidth, top + clampedHeight)
 end
 
+function WindowDrag:UseSavedBounds(name)
+    if self.LayoutName == name then
+        return
+    end
+
+    self.LayoutName = name
+    self.ViewportParent = nil
+    self:FitViewport()
+end
+
+function WindowDrag:RestoreBounds()
+    local x, y, width, height = InventoryViewService:GetWindowBounds(self.LayoutName)
+    local screenWidth, screenHeight = self.ViewportWidth, self.ViewportHeight
+
+    -- Round normalized values back to pixels so repeated opens never lose a pixel.
+    width = math.min(screenWidth, math.max(self.MinWidth, math.round(width * screenWidth)))
+    height = math.min(screenHeight, math.max(self.MinHeight, math.round(height * screenHeight)))
+    x = math.clamp(math.round(x * screenWidth), 0, screenWidth - width)
+    y = math.clamp(math.round(y * screenHeight), 0, screenHeight - height)
+
+    self.Root.Size = LayoutVector.new(0, width, 0, height)
+    self.Root.Position = LayoutVector.new(0, x, 0, y)
+end
+
 function WindowDrag:FitViewport()
     local parent = self.Root.Parent
 
@@ -126,7 +152,9 @@ function WindowDrag:FitViewport()
     self.ViewportWidth, self.ViewportHeight, self.ViewportParent = width, height, parent
     self.Drag = nil
 
-    if self.Margin and not self.UserAdjusted then
+    if self.LayoutName then
+        self:RestoreBounds()
+    elseif self.Margin and not self.UserAdjusted then
         local availableWidth, availableHeight = math.max(0, width - 2 * self.Margin), math.max(0, height - 2 * self.Margin)
         local clampedWidth = math.min(self.Options.InitialWidth or availableWidth, availableWidth)
         local clampedHeight = math.min(self.Options.InitialHeight or availableHeight, availableHeight)
@@ -169,6 +197,7 @@ function WindowDrag:MoveWindow(event)
     end
 
     self:SetBounds(left, top, right, bottom)
+    return left, top, right - left, bottom - top
 end
 
 function WindowDrag:IsActiveDrag(handle, event)
@@ -181,6 +210,13 @@ function WindowDrag:BeginDrag(handle, horizontal, vertical, event)
     end
 
     self:FitViewport()
+
+    if self.LayoutName and handle == self.Caption and event.Clicks == 2 then
+        InventoryViewService:ToggleMaximized(self.LayoutName)
+        self:RestoreBounds()
+        return
+    end
+
     self:ClampToViewport(self.ViewportWidth, self.ViewportHeight)
     self.Drag = {
         Handle = handle, Device = event.DeviceId, X = event.UiX, Y = event.UiY, Bounds = self:GetBounds(),
@@ -201,13 +237,16 @@ function WindowDrag:ConnectDrag(handle, horizontal, vertical)
 
     handle.PointerUp:Connect(function(event)
         if event.ButtonName == 'Left' and self:IsActiveDrag(handle, event) then
-            self:MoveWindow(event)
+            local x, y, width, height = self:MoveWindow(event)
             self.Drag = nil
 
-            if self.Options.OnBoundsChanged then
-                local position, size = self.Root.AbsolutePosition, self.Root.AbsoluteSize
+            if self.LayoutName and self.ViewportWidth > 0 and self.ViewportHeight > 0 then
+                InventoryViewService:SetWindowBounds(self.LayoutName, x / self.ViewportWidth, y / self.ViewportHeight,
+                    width / self.ViewportWidth, height / self.ViewportHeight)
+            end
 
-                self.Options.OnBoundsChanged(position.X, position.Y, size.X, size.Y)
+            if self.Options.OnBoundsChanged then
+                self.Options.OnBoundsChanged(x, y, width, height)
             end
         end
     end)

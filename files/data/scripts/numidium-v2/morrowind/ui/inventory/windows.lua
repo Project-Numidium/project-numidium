@@ -39,64 +39,14 @@ function Windows.new(mapController, parent)
     return self
 end
 
-local function SaveBounds(name, x, y, width, height)
-    local screenWidth, screenHeight = UI.GetViewportSize()
-
-    InventoryViewService:SetWindowBounds(name, x / screenWidth, y / screenHeight, width / screenWidth, height / screenHeight)
-end
-
-local function RestoreBounds(root, name, minimumWidth, minimumHeight)
-    local x, y, width, height = InventoryViewService:GetWindowBounds(name)
-    local screenWidth, screenHeight = UI.GetViewportSize()
-
-    width = math.min(screenWidth, math.max(minimumWidth, math.floor(width * screenWidth)))
-    height = math.min(screenHeight, math.max(minimumHeight, math.floor(height * screenHeight)))
-    x = math.clamp(math.floor(x * screenWidth), 0, screenWidth - width)
-    y = math.clamp(math.floor(y * screenHeight), 0, screenHeight - height)
-
-    root.Size = LayoutVector.new(0, width, 0, height)
-    root.Position = LayoutVector.new(0, x, 0, y)
-end
-
-function Windows:RestoreLayout(hasContainer)
-    local width, height = UI.GetViewportSize()
-    local name = if hasContainer then 'InventoryContainer' else 'Inventory'
-
-    if self.LayoutName == name and self.Width == width and self.Height == height then
-        return
-    end
-
-    self.Width, self.Height = width, height
-    self.LayoutName = name
-
-    RestoreBounds(self.PlayerWindow.Root, name, 340, 190)
-
-    for _, panel in self.Panels do
-        RestoreBounds(panel.Window.Root, panel.Name, panel.MinimumWidth, panel.MinimumHeight)
-    end
-
-    if hasContainer then
-        RestoreBounds(self.ContainerWindow.Root, 'Container', 255, 140)
-    end
-end
-
 local function EnableStacking(root)
     -- An overlay gives the entire window its own draw order, including text and child panels.
     root.Overlay = true
     root.PointerDown:Connect(function() root:BringToFront() end)
 end
 
-function Windows:BindCaption(window, name)
+local function BindPanel(window, name)
     EnableStacking(window.Root)
-    local caption = window.Root:FindFirstDescendantByName('Caption')
-
-    caption.PointerDown:Connect(function(event)
-        if event.ButtonName == 'Left' and event.Clicks == 2 then
-            window.CancelDrag()
-            InventoryViewService:ToggleMaximized(name or self.LayoutName)
-            self.Width = nil
-        end
-    end)
 
     window.PinnedChanged:Connect(function(pinned)
         InventoryViewService:SetPinned(pinned, name)
@@ -109,18 +59,16 @@ function Windows:AddPanel(name, component, width, height, ...)
         Pinned = InventoryViewService:IsPinned(name),
         MinimumWidth = width,
         MinimumHeight = height,
-        OnBoundsChanged = function(...) SaveBounds(name, ...) end,
     })
 
     window.Root.Name = name
     window.Root.Parent = self.Root
-    self:BindCaption(window, name)
+    window.UseSavedBounds(name)
+    BindPanel(window, name)
 
     local panel = component.new(window, ...)
     panel.Window = window
     panel.Name = name
-    panel.MinimumWidth = width
-    panel.MinimumHeight = height
     table.insert(self.Panels, panel)
 end
 
@@ -174,7 +122,6 @@ function Windows:CreatePlayerWindow()
         Pinned = InventoryViewService:IsPinned(),
         MinimumWidth = 340,
         MinimumHeight = 190,
-        OnBoundsChanged = function(...) SaveBounds(self.LayoutName, ...) end,
     })
     local root = window.Root
 
@@ -182,7 +129,7 @@ function Windows:CreatePlayerWindow()
     root.Name = 'Inventory'
     root.Parent = self.Root
 
-    self:BindCaption(window)
+    BindPanel(window)
 
     local body = Layout.Grid(root:FindFirstDescendantByName('InnerContent'),
         {GridTrack.Pixels(152), GridTrack.Fraction(1)}, {GridTrack.Fraction(1)}, UI.Insets.new(6, 6, 6, 6))
@@ -299,7 +246,6 @@ function Windows:CreateContainerWindow()
     local window = UI.Morrowind.TitledWindow.new('', {
         MinimumWidth = 255,
         MinimumHeight = 140,
-        OnBoundsChanged = function(...) SaveBounds('Container', ...) end,
     })
     local root = window.Root
 
@@ -308,6 +254,7 @@ function Windows:CreateContainerWindow()
     root.Name = 'Container'
     root.Visible = false
     root.Parent = self.Root
+    window.UseSavedBounds('Container')
 
     local body = Layout.Grid(root:FindFirstDescendantByName('InnerContent'),
         {GridTrack.Fraction(1)}, {GridTrack.Fraction(1), GridTrack.Pixels(24)}, UI.Insets.new(6, 6, 6, 6))
@@ -328,7 +275,8 @@ function Windows:Update(actor, container, dt)
     local inventory = actor.Inventory
     local gear = actor.Equipment
 
-    self:RestoreLayout(container ~= nil)
+    self.PlayerWindow.UseSavedBounds(if container then 'InventoryContainer' else 'Inventory')
+
     local interactive = self.Root.Enabled
     local pinned = InventoryViewService:IsPinned()
 

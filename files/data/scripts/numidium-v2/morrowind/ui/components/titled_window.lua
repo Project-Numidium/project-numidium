@@ -57,6 +57,7 @@ function TitledWindow.new(title, options)
         PinnedChanged = self.PinnedChanged.Event,
         SetPinned = function(pinned) self:SetPinned(pinned) end,
         RefreshAppearance = function() self:RefreshAppearance() end,
+        UseSavedBounds = interaction.UseSavedBounds,
         FitViewport = interaction.FitViewport,
         CancelDrag = interaction.CancelDrag,
     })
