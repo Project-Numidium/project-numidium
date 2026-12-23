@@ -244,14 +244,6 @@ namespace MWClass
         return true;
     }
 
-    bool Door::allowTelekinesis(const MWWorld::ConstPtr& ptr) const
-    {
-        if (ptr.getCellRef().getTeleport() && !ptr.getCellRef().isLocked() && ptr.getCellRef().getTrap().empty())
-            return false;
-        else
-            return true;
-    }
-
     ESM::RefId Door::getScript(const MWWorld::ConstPtr& ptr) const
     {
         const MWWorld::LiveCellRef<ESM::Door>* ref = ptr.get<ESM::Door>();

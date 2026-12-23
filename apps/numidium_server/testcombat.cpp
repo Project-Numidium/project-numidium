@@ -172,6 +172,33 @@ namespace
         require(recalled, "Recall did not use the saved position and heading");
     }
 
+    void verifyTelekinesis(SessionMode mode)
+    {
+        auto content = arena();
+        content->mInventory.mMagic["spell:veil"] = { 0, 5, { { "Telekinesis", {}, 0, 0, 2, 10, 10 } } };
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mContentNames.push_back("Morrowind.esm");
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto* player = world.createCharacter(AccountId::generate(), "Mystic");
+        world.addPlayer(*player);
+        auto& graph = *world.graph();
+        const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
+        const auto container = graph.find("501");
+        const auto npc = graph.find("500");
+        const float base = graph.mActivationDistance;
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Cast, "veil" });
+        scripts.step(0.05);
+        require(graph.interactionReach(actor->mState, container->mState) == base + 220,
+            "Casting Telekinesis did not extend container reach");
+        require(graph.interactionReach(actor->mState, npc->mState) == base, "Telekinesis extended NPC reach");
+        for (int i = 0; i < 50; ++i)
+            scripts.step(0.05);
+        require(graph.interactionReach(actor->mState, container->mState) == base,
+            "Telekinesis still applied after spell expiry");
+    }
+
     void verifyMeleeReach()
     {
         // Same depth as base_anim.nif. A reach of 1 extends 128 units past both bodies.
@@ -1768,6 +1795,8 @@ void verifyCombatRules()
     require(!Network::readCombatRequest(forged), "A client appended a target to a spell request");
     require(!Network::readCombatRequest(Network::makeCombatRequest({ 5, LuaV2::CombatAction::ReleaseAttack, "1" })),
         "Accepted client-supplied strength");
+    verifyTelekinesis(Network::SessionMode::Private);
+    verifyTelekinesis(Network::SessionMode::Multiplayer);
     verifyMapMagic(Network::SessionMode::Private);
     verifyMapMagic(Network::SessionMode::Multiplayer);
     verifyAmbientGreetings(Network::SessionMode::Private);

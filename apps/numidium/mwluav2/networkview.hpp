@@ -70,7 +70,7 @@ namespace LuaV2
         MWWorld::CellStore* remoteCell(Network::ActorId id) const;
         std::map<std::string, MWWorld::CellStore*> mLoadedCells;
         std::string mCell;
-        void activateFocus();
+        void activateFocus(Client& client);
         void updateRemotes(float dt);
         void applyEquipment(const MWWorld::Ptr& ptr, const ObjectState& gear, bool resident = false);
         void updateItems();

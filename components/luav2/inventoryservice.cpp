@@ -74,7 +74,7 @@ namespace LuaV2
             const auto actor = checkObject(lua, 2, view);
             if (!isA(actor->mState.mKind, "Actor"))
                 throw std::invalid_argument("Expected an actor");
-            lua_pushnumber(lua, itemReach(view.world().mActivationDistance, actor->mState.mBounds.mRadius));
+            lua_pushnumber(lua, view.itemReachFor(actor));
             return 1;
         }
 
@@ -308,7 +308,7 @@ namespace LuaV2
                             Math::push(state, Math::vector3(*input.mFocus.mHit));
                         else
                             lua_pushnil(state);
-                        lua_pushnumber(state, itemReach(view.world().mActivationDistance, actor->mState.mBounds.mRadius));
+                        lua_pushnumber(state, input.mAction == Action::Drop ? view.itemReachFor(actor) : 0.f);
                         const bool opening = input.mAction == Action::Open;
                         call(state, 9, opening ? 2 : 1);
                         if (opening)

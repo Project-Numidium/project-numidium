@@ -54,6 +54,7 @@ namespace LuaV2
             const std::shared_ptr<ActorPresentation>& presentation);
         void dispatchInput();
         void updateNetwork(float dt);
+        MWWorld::Ptr updateFocusObject();
         void preRender(float dt, const MWWorld::Ptr& focus);
 
     private:

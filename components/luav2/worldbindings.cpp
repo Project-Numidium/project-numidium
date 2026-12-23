@@ -1,6 +1,7 @@
 #include "worldbindings.hpp"
 
 #include "bundle.hpp"
+#include "call.hpp"
 #include "morrowindrecords.hpp"
 #include "recordservice.hpp"
 #include "inventoryservice.hpp"
@@ -10,7 +11,11 @@
 #include <components/misc/strings/lower.hpp>
 #include <components/navigation/navigator.hpp>
 
+#include <components/debug/debuglog.hpp>
+#include <luav2/activationrules.hpp>
+
 #include <algorithm>
+#include <cmath>
 
 namespace LuaV2
 {
@@ -46,6 +51,7 @@ namespace LuaV2
             mWorld->mCombatEnabled = false;
             mWorld->mTimePassage = {};
             mWorld->mRestAction = {};
+            mWorld->mReachBonus = {};
             mWorld->mCanInteract = {};
             mWorld->mInteractionRule = {};
             mWorld->mInteract = {};
@@ -107,11 +113,52 @@ namespace LuaV2
         registerGameRecords(lua, scripts);
     }
 
+    float WorldBindings::itemReachFor(const ObjectPtr& actor)
+    {
+        return itemReach(world().mActivationDistance, actor->mState.mBounds.mRadius) + reachBonus(actor);
+    }
+
+    float WorldBindings::reachBonus(const ObjectPtr& actor, const ObjectPtr& target)
+    {
+        if (!actor || !mReachBonus)
+            return 0.f;
+
+        WorldEvaluation guard(world());
+        float bonus = 0.f;
+        try
+        {
+            runProtected(mReachBonus.state(), [&](lua_State* lua) {
+                mReachBonus.push(lua);
+                push(lua, actor);
+                push(lua, target);
+                call(lua, 2, 1);
+                const float value = static_cast<float>(checkNumber(lua, -1));
+                if (std::isfinite(value) && value > 0.f)
+                    bonus = value;
+            });
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Error) << "Interaction reach check failed: " << error.what();
+        }
+        return bonus;
+    }
+
     void WorldBindings::registerGameRecords(lua_State* lua, const Bundle& scripts)
     {
         if (!std::ranges::any_of(scripts.mContentNames,
                 [](const auto& file) { return Misc::StringUtils::ciEqual(file, "Morrowind.esm"); }))
             return;
+
+        loadText(lua, sTes3Reach, "morrowind/interaction_reach.lua");
+        call(lua, 0, 1);
+        mReachBonus = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
+        if (mWorld->authority())
+            mWorld->mReachBonus = [this](const ObjectPtr& actor, const ObjectPtr& target) {
+                return reachBonus(actor, target);
+            };
+
         lua_newtable(lua);
         MorrowindRecords::pushCollections(lua, *this);
         lua_setfield(lua, -2, "Records");

@@ -1,6 +1,7 @@
 #ifndef GAME_MWWORLD_WORLDIMP_H
 #define GAME_MWWORLD_WORLDIMP_H
 
+#include <functional>
 #include <memory>
 
 #include <osg/BoundingBox>
@@ -153,6 +154,7 @@ namespace MWWorld
 
         void preloadSpells();
 
+        MWWorld::Ptr resolveFocus(const std::function<float(const Ptr&)>& bonus);
         MWWorld::Ptr getFocusObject(float maxDistance, bool ignorePlayer = true);
 
         void PCDropped(const Ptr& item);
@@ -174,8 +176,6 @@ namespace MWWorld
         void loadGroundcoverFiles(const Files::Collections& fileCollections,
             const std::vector<std::string>& groundcoverFiles, ToUTF8::Utf8Encoder* encoder,
             Loading::Listener* listener);
-
-        float feetToGameUnits(float feet);
 
         MWWorld::ConstPtr getClosestMarker(const MWWorld::ConstPtr& ptr, const ESM::RefId& id);
         MWWorld::ConstPtr getClosestMarkerFromExteriorPosition(const osg::Vec3f& worldPos, const ESM::RefId& id);
@@ -401,7 +401,7 @@ namespace MWWorld
 
         void update(float duration, bool paused);
 
-        MWWorld::Ptr updateFocusObject();
+        MWWorld::Ptr updateFocusObject(const std::function<float(const Ptr&)>& bonus = {});
         osg::BoundingBox getObjectBounds(const MWWorld::Ptr& object) const;
 
         MWWorld::Ptr placeObject(

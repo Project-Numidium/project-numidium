@@ -56,6 +56,9 @@ namespace LuaV2
         LuaUtil::Binding::RegistryRef mInventoryService;
         LuaUtil::Binding::RegistryRef mDecideInventory;
         LuaUtil::Binding::RegistryRef mCapacity;
+        float reachBonus(const ObjectPtr& actor, const ObjectPtr& target = {});
+        float itemReachFor(const ObjectPtr& actor);
+        LuaUtil::Binding::RegistryRef mReachBonus;
         LuaUtil::Binding::RegistryRef mCanInteract;
         LuaUtil::Binding::RegistryRef mInteractionRule;
         LuaUtil::Binding::RegistryRef mInteract;

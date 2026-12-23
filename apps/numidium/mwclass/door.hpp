@@ -45,9 +45,6 @@ namespace MWClass
 
         bool canLock(const MWWorld::ConstPtr& ptr) const override;
 
-        bool allowTelekinesis(const MWWorld::ConstPtr& ptr) const override;
-        ///< Return whether this class of object can be activated with telekinesis
-
         ESM::RefId getScript(const MWWorld::ConstPtr& ptr) const override;
         ///< Return name of the script attached to ptr
 

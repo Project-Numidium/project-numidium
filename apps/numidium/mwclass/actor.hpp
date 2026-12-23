@@ -52,9 +52,6 @@ namespace MWClass
         ///< Returns total weight of objects inside this object (including modifications from magic
         /// effects). Throws an exception, if the object can't hold other objects.
 
-        bool allowTelekinesis(const MWWorld::ConstPtr& ptr) const override;
-        ///< Return whether this class of object can be activated with telekinesis
-
         bool isActor() const override;
 
         /// Return current movement speed.

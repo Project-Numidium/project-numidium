@@ -259,6 +259,23 @@ namespace LuaV2
         }
     }
 
+    MWWorld::Ptr Client::updateFocusObject()
+    {
+        auto& world = static_cast<MWWorld::World&>(*MWBase::Environment::get().getWorld());
+        if (!mUi.mWorldScope)
+            return world.updateFocusObject();
+
+        auto& view = *mUi.mWorldScope->worldBindings();
+        const auto player = view.world().find(view.mLocalPlayer);
+        const auto actor = player ? view.world().find(player->mState.mActor) : nullptr;
+        return world.updateFocusObject([&](const MWWorld::Ptr& focus) {
+            if (focus.isEmpty())
+                return view.reachBonus(actor);
+            const auto target = view.world().find(mNetwork.objectId(focus));
+            return target ? view.reachBonus(actor, target) : 0.f;
+        });
+    }
+
     void Client::preRender(float dt, const MWWorld::Ptr& focus)
     {
         try

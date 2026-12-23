@@ -883,8 +883,7 @@ namespace Network
 
         const auto& feet = actor.mPosition;
         auto point = target.mPosition;
-        const float distance = target.mStack ? LuaV2::itemReach(mObjects->mActivationDistance, actor.mBounds.mRadius)
-                                             : mObjects->mActivationDistance;
+        const float distance = mObjects->interactionReach(actor, target);
         if (!mHasPhysics)
             return std::hypot(feet.mX - point.mX, feet.mY - point.mY, feet.mZ - point.mZ) <= distance;
         if (!loadRegion(actor.mParent))

@@ -159,8 +159,7 @@ namespace LuaV2
             return mInReach(actor, target, focus);
         const auto& a = actor.mPosition;
         const auto& b = target.mPosition;
-        const float distance = target.mStack ? itemReach(mWorld.mActivationDistance, actor.mBounds.mRadius)
-                                             : mWorld.mActivationDistance;
+        const float distance = mWorld.interactionReach(actor, target);
         if (!sharesSpace(actor.mParent, target.mParent)
             || std::hypot(a.mX - b.mX, a.mY - b.mY, a.mZ - b.mZ) > distance)
             return false;

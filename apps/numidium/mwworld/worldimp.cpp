@@ -838,6 +838,11 @@ namespace MWWorld
 
     MWWorld::Ptr World::getFocusObject()
     {
+        return resolveFocus({});
+    }
+
+    MWWorld::Ptr World::resolveFocus(const std::function<float(const Ptr&)>& bonus)
+    {
         if (MWBase::Environment::get().getStateManager()->getState() == MWBase::StateManager::State_NoGame)
             return {};
 
@@ -854,14 +859,15 @@ namespace MWWorld
             maxDistance = getMaxActivationDistance();
 
         const MWWorld::Ptr player = mPlayer->getPlayer();
-        const float telekinesisMagnitude = player.getClass()
-                                               .getCreatureStats(player)
-                                               .getMagicEffects()
-                                               .getOrDefault(ESM::MagicEffect::Telekinesis)
-                                               .getMagnitude();
-        const float extra = feetToGameUnits(telekinesisMagnitude);
+        const float extra = bonus ? bonus({}) : 0.f;
         if (inGui)
-            return getFocusObject(maxDistance + extra, true);
+        {
+            const auto focus = getFocusObject(maxDistance + extra, true);
+            if (extra > 0 && !focus.isEmpty() && mDistanceToFocusObject > maxDistance
+                && mDistanceToFocusObject > maxDistance + bonus(focus))
+                return {};
+            return focus;
+        }
 
         // The crosshair must be able to pick up what the inventory cursor can place.
         // Cast once for both ranges, then enforce the appropriate limit for the hit.
@@ -885,8 +891,8 @@ namespace MWWorld
             mDistanceToFocusObject = static_cast<float>((osg::Vec3d(mFocusRay.mHitPos) - camera->getPosition()).length())
                 - camera->getCameraDistance();
 
-        if (focusObject.getClass().allowTelekinesis(focusObject))
-            limit += extra;
+        if (extra > 0 && mDistanceToFocusObject > limit)
+            limit += bonus(focusObject);
         if (mDistanceToFocusObject > limit)
         {
             mFocusRay = {};
@@ -1578,12 +1584,12 @@ namespace MWWorld
         MWBase::Environment::get().getSoundManager()->setListenerPosDir(listenerPos, forward, up, underwater);
     }
 
-    MWWorld::Ptr World::updateFocusObject()
+    MWWorld::Ptr World::updateFocusObject(const std::function<float(const Ptr&)>& bonus)
     {
         MWWorld::Ptr object;
         try
         {
-            object = getFocusObject();
+            object = resolveFocus(bonus);
         }
         catch (const std::exception& e)
         {
@@ -3154,13 +3160,6 @@ namespace MWWorld
         if (mWeatherStore->mPresentation && !mWeatherManager->getWeather())
             adjustSky();
         mWeatherManager->update(paused, mTimeManager->getRenderingTimeStamp(), isCellExterior() || isCellQuasiExterior());
-    }
-
-    float World::feetToGameUnits(float feet)
-    {
-        // Original engine rounds size upward
-        static const float unitsPerFoot = std::ceil(Constants::UnitsPerFoot);
-        return feet * unitsPerFoot;
     }
 
     MWWorld::Ptr World::getPlayerPtr()

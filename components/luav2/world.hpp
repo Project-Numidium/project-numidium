@@ -194,6 +194,8 @@ namespace LuaV2
         std::set<std::uint32_t> mSuppressedPlacements;
         InventorySystem* mInventorySystem = nullptr;
         float mActivationDistance = 192;
+        std::function<float(const ObjectPtr&, const ObjectPtr&)> mReachBonus;
+        float interactionReach(const ObjectState& actor, const ObjectState& target) const;
         float mDoorSwingSeconds = 1;
         std::string mPhysicsCell;
         Physics::Cast mCast;

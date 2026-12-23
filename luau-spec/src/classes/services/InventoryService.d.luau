@@ -1,5 +1,5 @@
 export type InventoryService = {
-    --- Maximum distance from the top centre of the actor to a world item or placement surface.
+    --- Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.
     --- Visibility and inventory permissions are checked separately on the server.
     GetItemReach: (self: InventoryService, actor: Actor) -> number,
     --- SERVER only. Populate a lazy inventory once without opening it for a player.

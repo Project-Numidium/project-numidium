@@ -51,6 +51,12 @@ namespace LuaV2
         return true;
     }
 
+    float World::interactionReach(const ObjectState& actor, const ObjectState& target) const
+    {
+        const float base = target.mStack ? itemReach(mActivationDistance, actor.mBounds.mRadius) : mActivationDistance;
+        return base + (mReachBonus ? mReachBonus(find(actor.mId), find(target.mId)) : 0.f);
+    }
+
     ObjectPtr World::find(std::string_view id) const
     {
         const auto it = mObjects.find(id);

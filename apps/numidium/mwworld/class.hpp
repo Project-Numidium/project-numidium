@@ -317,9 +317,6 @@ namespace MWWorld
 
         virtual bool isSoulGem(const MWWorld::ConstPtr& ptr) const { return false; }
 
-        virtual bool allowTelekinesis(const MWWorld::ConstPtr& ptr) const { return true; }
-        ///< Return whether this class of object can be activated with telekinesis
-
         virtual Ptr copyToCell(const ConstPtr& ptr, CellStore& cell, int count) const;
 
         // Similar to `copyToCell`, but preserves RefNum and moves LuaScripts.

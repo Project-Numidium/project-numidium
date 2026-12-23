@@ -1618,6 +1618,52 @@ static void verifyGroundPlacement(Network::WorldSession& world, const LuaV2::Obj
         throw std::runtime_error("Could reach the platter from too far away");
     if (!graph->mExecuteInventory(viewer.mId, take, false) || state.mParent != take.mDestination)
         throw std::runtime_error("Could not retrieve the platter without moving");
+
+    // Keep the same real surface and shorten normal reach so both operations need magic.
+    const float normal = graph->mActivationDistance;
+    graph->mActivationDistance = 100;
+    drop.mRevision = state.mRevision;
+    if (graph->mExecuteInventory(viewer.mId, drop, false))
+        throw std::runtime_error("Distant placement accepted without Telekinesis");
+
+    graph->setAttribute(actor, "Telekinesis", 3., true);
+    graph->setAttribute(actor, "ConstantTelekinesis", 2., true);
+    if (graph->interactionReach(viewer, viewer) != 100)
+        throw std::runtime_error("Telekinesis extended actor interaction");
+    LuaV2::ObjectState door;
+    door.mKind = LuaV2::Kind::Door;
+    door.mId = "test-reach-door";
+    door.mParent = viewer.mParent;
+    const auto target = graph->put(std::move(door));
+    if (graph->interactionReach(viewer, target->mState) != 210)
+        throw std::runtime_error("Telekinesis should add 22 units per foot");
+    graph->setAttribute(target, "Teleport", true, true);
+    if (graph->interactionReach(viewer, target->mState) != 100)
+        throw std::runtime_error("Telekinesis allowed remote travel");
+    for (const auto* flag : { "Locked", "Trapped" })
+    {
+        graph->setAttribute(target, flag, true, true);
+        if (graph->interactionReach(viewer, target->mState) != 210)
+            throw std::runtime_error("Telekinesis did not reach a locked or trapped door");
+        graph->setAttribute(target, flag, std::nullopt, true);
+    }
+    graph->remove(target->mState.mId);
+
+    if (!graph->mExecuteInventory(viewer.mId, drop, false) || state.mParent != viewer.mParent)
+        throw std::runtime_error("Could not place the platter with Telekinesis");
+    take.mRevision = state.mRevision;
+    take.mDestinationRevision = graph->find(take.mDestination)->mState.mRevision;
+    take.mFocus.mHit = state.mPosition;
+    graph->setAttribute(actor, "Telekinesis", std::nullopt, true);
+    if (graph->mExecuteInventory(viewer.mId, take, false))
+        throw std::runtime_error("Expired Telekinesis still extended pickup");
+    graph->setAttribute(actor, "Telekinesis", 3., true);
+    if (!graph->mExecuteInventory(viewer.mId, take, false) || state.mParent != take.mDestination)
+        throw std::runtime_error("Could not retrieve the platter with Telekinesis");
+    graph->setAttribute(actor, "Telekinesis", std::nullopt, true);
+    graph->setAttribute(actor, "ConstantTelekinesis", std::nullopt, true);
+    graph->mActivationDistance = normal;
+    std::cout << "Verified Telekinesis reach for placement, pickup, actors and doors.\n";
     if (!graph->mExecuteInventory(viewer.mId, { Action::Destroy, state.mId, {}, {}, 1, state.mRevision }, true))
         throw std::runtime_error("Could not clean up platter test item");
     std::cout << "Placed and recovered a Limeware Platter without moving.\n";

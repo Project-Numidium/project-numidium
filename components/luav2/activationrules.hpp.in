@@ -12,5 +12,6 @@ namespace LuaV2
     constexpr char sTes3DialogueConditions[] = R"luau(@TES3_DIALOGUE_CONDITIONS_SOURCE@)luau";
     constexpr char sTes3Dialogue[] = R"luau(@TES3_DIALOGUE_SOURCE@)luau";
     constexpr char sActivationService[] = R"luau(@ACTIVATION_SERVICE_SOURCE@)luau";
+    constexpr char sTes3Reach[] = R"luau(@TES3_REACH_SOURCE@)luau";
     constexpr char sTes3Activation[] = R"luau(@TES3_ACTIVATION_SOURCE@)luau";
 }

@@ -907,10 +907,10 @@ namespace LuaV2
                     mWorld->mSelectedMagic });
     }
 
-    void NetworkView::activateFocus()
+    void NetworkView::activateFocus(Client& client)
     {
         auto& world = *MWBase::Environment::get().getWorld();
-        const auto focus = world.getFocusObject();
+        const auto focus = client.updateFocusObject();
         const auto target = objectId(focus);
         if (target.empty())
             return;
@@ -997,7 +997,7 @@ namespace LuaV2
         state.mCameraEnabled = state.mCameraEnabled && !state.mDead && !disabled("PlayerLookingDisabled") && !arrived;
         state.mSession = mSessionId;
         if (!connection.travelPending() && state.mEnabled && std::ranges::find(presses, MWInput::A_Activate) != presses.end())
-            activateFocus();
+            activateFocus(client);
 
         // Keep displaying the departure pose while the ordered destination snapshot is in flight.
         // Network polling and loading must continue, but no input may carry across the handoff.

@@ -57,11 +57,6 @@ namespace MWClass
         return (weight < 0) ? 0.0f : weight;
     }
 
-    bool Actor::allowTelekinesis(const MWWorld::ConstPtr& ptr) const
-    {
-        return false;
-    }
-
     bool Actor::isActor() const
     {
         return true;

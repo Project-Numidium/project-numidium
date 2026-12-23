@@ -48,18 +48,28 @@ local function IsContinuous(id)
     return record and bit32.btest(record.Flags or 0, continuousVfx)
 end
 
-local function AddContinuousEffects(visuals, source)
+local function CollectConstantEffects(visuals, source)
+    local telekinesis = 0
+
     for _, entry in source.Effects do
+        if entry.EffectId == 'Telekinesis' then
+            telekinesis += entry.Min or 0
+        end
+
         if IsContinuous(entry.EffectId) then
             visuals[entry.EffectId] = true
         end
     end
+
+    return telekinesis
 end
 
--- Only the visible effect IDs are public. Durations, magnitudes and sources stay private.
+-- Timed modifiers are applied and removed by Modify. Equipment and abilities
+-- are rebuilt separately so changing gear never removes an active spell.
 -- Rebuild on changes so overlapping sources share a loop until the last one expires.
-function Magic:PublishVisuals(actor, saved)
+function Magic:PublishEffects(actor, saved)
     local visuals = {}
+    local constantTelekinesis = 0
 
     for key, effect in saved or self.Native.Load(actor) do
         if key:match('^Effect') and effect.Remaining > 0 and IsContinuous(effect.Id) then
@@ -68,7 +78,7 @@ function Magic:PublishVisuals(actor, saved)
     end
 
     for _, source in Rules.ConstantEffects(Records, Enum, actor) do
-        AddContinuousEffects(visuals, source)
+        constantTelekinesis += CollectConstantEffects(visuals, source)
     end
 
     if actor.ClassName ~= 'Actor' and actor.Record then
@@ -76,9 +86,13 @@ function Magic:PublishVisuals(actor, saved)
             local spell = Records.Spells:Get(id)
 
             if spell and spell.Type == Enum.SpellType.Ability then
-                AddContinuousEffects(visuals, spell)
+                constantTelekinesis += CollectConstantEffects(visuals, spell)
             end
         end
+    end
+
+    if (actor:GetAttribute('ConstantTelekinesis') or 0) ~= constantTelekinesis then
+        actor:SetAttribute('ConstantTelekinesis', constantTelekinesis, true)
     end
 
     local ids = {}
@@ -106,7 +120,7 @@ function Magic:OnEquipmentChanged(change)
         end
     end
 
-    self:PublishVisuals(actor)
+    self:PublishEffects(actor)
 end
 
 local function AbilityBonuses(inherited)
@@ -215,7 +229,7 @@ function Magic:InitializeSpellbook(actor)
     local inherited = Rules.Inherited(Records, actor)
     local previous = self.Native.Load(actor, 'StartingMagic')
 
-    self:PublishVisuals(actor)
+    self:PublishEffects(actor)
 
     if previous.Granted then
         self:ApplyAbilities(actor, inherited, true)
@@ -416,7 +430,7 @@ function Magic:Inflict(caster, target, effect, reflected)
         self.Native.Save(target, key, effect, true)
 
         if IsContinuous(effect.Id) then
-            self:PublishVisuals(target)
+            self:PublishEffects(target)
         end
     end
 
@@ -434,7 +448,7 @@ function Magic:Remove(target, key, effect)
     self.Native.Save(target, key, nil, true)
 
     if IsContinuous(effect.Id) then
-        self:PublishVisuals(target)
+        self:PublishEffects(target)
     end
 end
 

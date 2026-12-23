@@ -556,7 +556,7 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
     MWWorld::Ptr focus;
     {
         ScopedProfile<UserStatsType::Focus> profile(statsEpoch, frameNumber, frameStats);
-        focus = mWorld->updateFocusObject();
+        focus = mClient->updateFocusObject();
     }
 
     mClient->preRender(frametime, focus);
