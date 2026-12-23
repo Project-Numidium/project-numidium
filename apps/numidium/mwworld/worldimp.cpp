@@ -9,6 +9,7 @@
 
 
 #include <components/debug/debuglog.hpp>
+#include <components/luav2/inventorytypes.hpp>
 
 #include <components/esm3/cellref.hpp>
 #include <components/esm3/esmreader.hpp>
@@ -858,12 +859,37 @@ namespace MWWorld
                                                .getMagicEffects()
                                                .getOrDefault(ESM::MagicEffect::Telekinesis)
                                                .getMagnitude();
-        MWWorld::Ptr focusObject = getFocusObject(maxDistance + feetToGameUnits(telekinesisMagnitude), true);
+        const float extra = feetToGameUnits(telekinesisMagnitude);
+        if (inGui)
+            return getFocusObject(maxDistance + extra, true);
 
-        if (!focusObject.isEmpty() && mDistanceToFocusObject > maxDistance
-            && !focusObject.getClass().allowTelekinesis(focusObject) && !inGui)
+        // The crosshair must be able to pick up what the inventory cursor can place.
+        // Cast once for both ranges, then enforce the appropriate limit for the hit.
+        const auto half = getHalfExtents(player);
+        const auto eyes = player.getRefData().getPosition().asVec3() + osg::Vec3f(0, 0, 2 * half.z());
+        const float reach = LuaV2::itemReach(maxDistance, std::max(half.x(), half.y()));
+        const auto* camera = mRendering->getCamera();
+        const float offset = static_cast<float>((camera->getPosition() - osg::Vec3d(eyes)).length());
+        const float depth = std::max(maxDistance, reach + offset - camera->getCameraDistance());
+        MWWorld::Ptr focusObject = getFocusObject(depth + extra, true);
+        if (focusObject.isEmpty())
+            return {};
+
+        float limit = maxDistance;
+        if (focusObject.getClass().isItem(focusObject))
         {
-            mFocusRay.mHitObject = MWWorld::Ptr();
+            limit = reach;
+            mDistanceToFocusObject = (mFocusRay.mHitPos - eyes).length();
+        }
+        else
+            mDistanceToFocusObject = static_cast<float>((osg::Vec3d(mFocusRay.mHitPos) - camera->getPosition()).length())
+                - camera->getCameraDistance();
+
+        if (focusObject.getClass().allowTelekinesis(focusObject))
+            limit += extra;
+        if (mDistanceToFocusObject > limit)
+        {
+            mFocusRay = {};
             return {};
         }
         return focusObject;

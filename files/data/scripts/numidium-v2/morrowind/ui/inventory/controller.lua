@@ -27,14 +27,12 @@ end
 
 function InventoryController.new(mapController, panels)
     local self = setmetatable({}, InventoryController)
-    local distance = Numidium.Morrowind.Records.GameSettings:Get('iMaxActivateDist')
 
     self.Windows = Windows.new(mapController, panels)
     self.Panels = panels or self.Windows.Root
     self.Feedback = Feedback.new(self.Windows.Root)
     self.Quantity = Quantity.new()
     self.Player = assert(Services.PlayerService.LocalPlayer)
-    self.PickupDistance = if distance then distance.Value else 192
 
     return self
 end
@@ -243,12 +241,12 @@ function InventoryController:DropAt(x, y)
     end
 end
 
-function InventoryController:GetWorldRay(x, y, action)
+function InventoryController:TraceWorld(x, y, options)
     local windows = self.Windows
 
     if self.Pending or self.Quantity.Selection or not windows.Root.Visible or not windows.Root.Enabled
         or Services.InteractionService:GetCurrent() then
-        return nil
+        return false
     end
 
     local width, height = Numidium.UI.GetViewportSize()
@@ -256,33 +254,36 @@ function InventoryController:GetWorldRay(x, y, action)
     if x < 0 or y < 0 or x >= width or y >= height or UIService:IsPointOverUI(x, y)
         or Controls.Contains(windows.PlayerWindow.Root, x, y)
         or (self.Container and Controls.Contains(windows.ContainerWindow.Root, x, y)) then
-        return nil
+        return false
     end
 
     local u, v = x / width, y / height
     local origin = RenderService:WorldPointFromViewport(u, v)
 
     if not origin then
-        return nil
+        return false
     end
 
-    local depth = Placement.Depth
-
-    if action == 'Pickup' then
-        -- Include the third-person camera offset. SERVER checks reach from the actor's eyes.
-        local actor = self.Player.Actor
-        local eyes = actor.Position + Numidium.Vector3.new(0, 0, actor.CollisionHeight)
-
-        depth = self.PickupDistance + (origin - eyes).Magnitude
-    end
-
+    -- Cast far enough to cover the actor's reach even in third person. Camera depth
+    -- alone would extend reach towards the corners of the viewport.
+    local actor = self.Player.Actor
+    local eyes = Placement.GetOrigin(actor, Numidium.Vector3)
+    local reach = InventoryService:GetItemReach(actor)
+    local depth = reach + (origin - eyes).Magnitude
     local destination = RenderService:WorldPointFromViewport(u, v, depth)
 
     if not destination or origin == destination then
-        return nil
+        return false
     end
 
-    return Ray.new(origin, destination - origin)
+    local hit = PhysicsService:Raycast(Ray.new(origin, destination - origin), options)
+
+    if hit and (hit.Position - eyes).Magnitude <= reach then
+        return true, hit
+    end
+
+    -- A valid world click beyond reach still drops the item at the actor's feet.
+    return true, nil
 end
 
 function InventoryController:GetPickupTarget(x, y)
@@ -296,8 +297,7 @@ function InventoryController:GetPickupTarget(x, y)
         return nil
     end
 
-    local ray = self:GetWorldRay(x, y, 'Pickup')
-    local hit = ray and PhysicsService:Raycast(ray, pickupOptions)
+    local _, hit = self:TraceWorld(x, y, pickupOptions)
     local item = hit and hit.Object
 
     if not item or not item:IsA('Item') or not item.Parent or not item.Parent:IsA('Cell') then
@@ -339,15 +339,9 @@ function InventoryController:GetDropTarget(x, y)
         return false
     end
 
-    local ray = self:GetWorldRay(x, y, 'Drop')
+    local overWorld, hit = self:TraceWorld(x, y, placementOptions)
 
-    if not ray then
-        return false
-    end
-
-    local hit = PhysicsService:Raycast(ray, placementOptions)
-
-    return true, if Placement.IsSurface(hit) then hit.Position else nil
+    return overWorld, if Placement.IsSurface(hit) then hit.Position else nil
 end
 
 function InventoryController:SetPlacementCursor(active)

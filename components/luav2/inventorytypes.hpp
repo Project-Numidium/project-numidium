@@ -9,6 +9,13 @@
 
 namespace LuaV2
 {
+    // Loose items can be handled at arm's reach beyond the actor's collision radius.
+    // Both cursor placement and pickup measure from the top centre of the actor.
+    constexpr float itemReach(float activationDistance, float radius)
+    {
+        return activationDistance > 0 ? activationDistance + radius : 0.f;
+    }
+
     struct ItemStack
     {
         std::uint32_t mCount = 1;

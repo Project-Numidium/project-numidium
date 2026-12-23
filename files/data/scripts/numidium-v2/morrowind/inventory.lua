@@ -64,7 +64,7 @@ function Inventory.CanInteract(actor)
     return actor:GetAttribute("InventoryMenuEnabled") ~= false
 end
 
-function Inventory.Decide(actor, action, target, destination, slot, count, nativeItemUse, point)
+function Inventory.Decide(actor, action, target, destination, slot, count, nativeItemUse, point, reach)
     -- Scripted grants and removals are independent of the player's menu access.
     if action ~= "Create" and action ~= "Destroy" and not Inventory.CanInteract(actor) then
         return false
@@ -118,7 +118,7 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
     local receiving = action == "TakeAll" or (action == "Transfer" and destination == actor.Inventory)
 
     if action == "Drop" then
-        return Placement.ResolveDrop(actor, point, Vector3)
+        return Placement.ResolveDrop(actor, point, Vector3, reach)
     end
 
     if action == "Unequip" then

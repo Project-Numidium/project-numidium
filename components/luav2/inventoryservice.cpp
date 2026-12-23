@@ -68,6 +68,16 @@ namespace LuaV2
             };
         }
 
+        int getItemReach(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto actor = checkObject(lua, 2, view);
+            if (!isA(actor->mState.mKind, "Actor"))
+                throw std::invalid_argument("Expected an actor");
+            lua_pushnumber(lua, itemReach(view.world().mActivationDistance, actor->mState.mBounds.mRadius));
+            return 1;
+        }
+
         int request(lua_State* lua);
         int execute(lua_State* lua);
         int resolve(lua_State* lua);
@@ -114,6 +124,8 @@ namespace LuaV2
     {
         runtime.registerService(Role::Client, "InventoryService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &view);
+            setFunction<getItemReach>(lua, "GetItemReach", 1);
+            lua_pushlightuserdata(lua, &view);
             setFunction<request>(lua, "Request", 1);
             view.mInventoryCommitted.push(lua);
             lua_setfield(lua, -2, "TransactionCommitted");
@@ -125,6 +137,8 @@ namespace LuaV2
             lua_setfield(lua, -2, "Resolved");
         });
         runtime.registerService(Role::Server, "InventoryService", [&](lua_State* lua) {
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getItemReach>(lua, "GetItemReach", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<execute>(lua, "Execute", 1);
             view.mItemConsumed.push(lua);
@@ -294,8 +308,9 @@ namespace LuaV2
                             Math::push(state, Math::vector3(*input.mFocus.mHit));
                         else
                             lua_pushnil(state);
+                        lua_pushnumber(state, itemReach(view.world().mActivationDistance, actor->mState.mBounds.mRadius));
                         const bool opening = input.mAction == Action::Open;
-                        call(state, 8, opening ? 2 : 1);
+                        call(state, 9, opening ? 2 : 1);
                         if (opening)
                         {
                             if (lua_type(state, -1) == LUA_TSTRING)

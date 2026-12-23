@@ -11,10 +11,9 @@ namespace LuaV2
 {
     using Action = InventoryAction;
 
-    InventorySystem::InventorySystem(World& world, const InventoryCatalog& catalog, float reach)
+    InventorySystem::InventorySystem(World& world, const InventoryCatalog& catalog)
         : mWorld(world)
         , mCatalog(catalog)
-        , mReach(reach)
     {
         for (const auto& state : catalog.mPlaced)
             place(state);
@@ -160,8 +159,10 @@ namespace LuaV2
             return mInReach(actor, target, focus);
         const auto& a = actor.mPosition;
         const auto& b = target.mPosition;
+        const float distance = target.mStack ? itemReach(mWorld.mActivationDistance, actor.mBounds.mRadius)
+                                             : mWorld.mActivationDistance;
         if (!sharesSpace(actor.mParent, target.mParent)
-            || std::hypot(a.mX - b.mX, a.mY - b.mY, a.mZ - b.mZ) > mReach)
+            || std::hypot(a.mX - b.mX, a.mY - b.mY, a.mZ - b.mZ) > distance)
             return false;
         if (mCellLineOfSight)
             return mCellLineOfSight(actor, { a.mX, a.mY, a.mZ + 48 }, { b.mX, b.mY, b.mZ + 4 }, target.mNetworkId);

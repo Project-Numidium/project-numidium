@@ -200,7 +200,8 @@ end
         auto bell = graph->put({ .mId = "bell1", .mKind = Kind::Activator, .mParent = "cell:Test",
             .mRecord = "record:bell" });
         InventoryCatalog catalog;
-        InventorySystem inventory(*graph, catalog, 100);
+        graph->mActivationDistance = 100;
+        InventorySystem inventory(*graph, catalog);
         graph->mInventorySystem = &inventory;
         Runtime runtime(Role::Server, scripts);
         auto& view = runtime.bindWorld(graph, {});

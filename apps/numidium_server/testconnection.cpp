@@ -1582,6 +1582,47 @@ namespace
     }
 }
 
+static void verifyGroundPlacement(Network::WorldSession& world, const LuaV2::ObjectPtr& actor)
+{
+    using Action = LuaV2::InventoryAction;
+    const auto graph = world.graph();
+    const auto& viewer = actor->mState;
+    // Looking down at the floor, the surface lies beyond the base activation distance
+    // from the eye, but within reach of the actor's collision perimeter.
+    if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 74, -379, 193 }, 0, true })
+        || viewer.mPosition.mX != 74 || viewer.mPosition.mY != -379)
+        throw std::runtime_error("Cannot approach the Census Office floor");
+    const auto floor = graph->mInteractionRay(actor, { -74, -316, 210 }, { -74, -316, 180 });
+    if (!floor)
+        throw std::runtime_error("Missing floor under platter");
+
+    const auto original = graph->find("119554");
+    if (!original)
+        throw std::runtime_error("Missing Limeware Platter");
+    auto platter = world.inventory().prototype(original->mState.mRecord);
+    platter.mId = "platter-test";
+    platter.mParent = "inventory:" + viewer.mId;
+    const auto item = world.inventory().place(std::move(platter));
+    const auto& state = item->mState;
+    LuaV2::InventoryRequest drop{ Action::Drop, state.mId, {}, {}, 1, state.mRevision };
+    drop.mFocus.mHit = floor->mPosition;
+    if (!graph->mExecuteInventory(viewer.mId, drop, false) || state.mParent != viewer.mParent)
+        throw std::runtime_error("Could not place the platter within reach");
+
+    LuaV2::InventoryRequest take{ Action::Pickup, state.mId, "inventory:" + viewer.mId, {}, 1, state.mRevision };
+    take.mDestinationRevision = graph->find(take.mDestination)->mState.mRevision;
+    take.mFocus.mHit = state.mPosition;
+    auto distant = viewer;
+    distant.mPosition.mX += 50;
+    if (world.inventory().mInReach(distant, state, take.mFocus))
+        throw std::runtime_error("Could reach the platter from too far away");
+    if (!graph->mExecuteInventory(viewer.mId, take, false) || state.mParent != take.mDestination)
+        throw std::runtime_error("Could not retrieve the platter without moving");
+    if (!graph->mExecuteInventory(viewer.mId, { Action::Destroy, state.mId, {}, {}, 1, state.mRevision }, true))
+        throw std::runtime_error("Could not clean up platter test item");
+    std::cout << "Placed and recovered a Limeware Platter without moving.\n";
+}
+
 static void verifyBookshelf(Network::WorldSession& world, const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& player)
 {
     // The bookshelf uses a solid movement hull across all three open shelves.
@@ -2288,6 +2329,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             const auto& attributes = door->mState.mAttributes;
             if (!approachedDoorGuard)
             {
+                verifyGroundPlacement(world, actor);
                 verifyBookshelf(world, actor, player);
                 if (attributes.at("Locked") != LuaV2::Value(true) || attributes.at("LockLevel") != LuaV2::Value(100.0))
                     throw std::runtime_error("Expected a level 100 lock before approaching the guard");

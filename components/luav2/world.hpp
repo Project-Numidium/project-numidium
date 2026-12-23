@@ -193,6 +193,7 @@ namespace LuaV2
         // CLIENT must also hide placements already supplied by local content.
         std::set<std::uint32_t> mSuppressedPlacements;
         InventorySystem* mInventorySystem = nullptr;
+        float mActivationDistance = 192;
         float mDoorSwingSeconds = 1;
         std::string mPhysicsCell;
         Physics::Cast mCast;

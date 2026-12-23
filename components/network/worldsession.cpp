@@ -31,12 +31,6 @@ namespace Network
         , mSaveFingerprint(saveFingerprint.value_or(fingerprint))
         , mDoor(door)
     {
-        if (mWorldContent)
-        {
-            const auto setting = mWorldContent->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
-            if (setting != mWorldContent->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
-                mActivationDistance = setting->second.mValue.getInteger();
-        }
     }
 
     void WorldSession::startObjects()
@@ -44,6 +38,12 @@ namespace Network
         using LuaV2::Kind;
         // WorldSession can be copied before hosting. Each live server needs its own graph.
         mObjects = std::make_shared<LuaV2::World>();
+        if (mWorldContent)
+        {
+            const auto setting = mWorldContent->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
+            if (setting != mWorldContent->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
+                mObjects->mActivationDistance = static_cast<float>(setting->second.mValue.getInteger());
+        }
         if (mScripts)
             mObjects->mRecords = mScripts->mRecords;
         mObjects->put({ .mId = "simulation", .mName = "Simulation" });
@@ -133,7 +133,7 @@ namespace Network
         };
         static const LuaV2::InventoryCatalog empty;
         mInventory = std::make_shared<LuaV2::InventorySystem>(
-            *mObjects, mWorldContent ? mWorldContent->mInventory : empty, static_cast<float>(mActivationDistance));
+            *mObjects, mWorldContent ? mWorldContent->mInventory : empty);
         if (mHasPhysics)
         {
             mObjects->mInteractionRay = [this](const LuaV2::ObjectPtr& actor, Physics::Point from, Physics::Point to)
@@ -883,17 +883,19 @@ namespace Network
 
         const auto& feet = actor.mPosition;
         auto point = target.mPosition;
+        const float distance = target.mStack ? LuaV2::itemReach(mObjects->mActivationDistance, actor.mBounds.mRadius)
+                                             : mObjects->mActivationDistance;
         if (!mHasPhysics)
-            return std::hypot(feet.mX - point.mX, feet.mY - point.mY, feet.mZ - point.mZ) <= mActivationDistance;
+            return std::hypot(feet.mX - point.mX, feet.mY - point.mY, feet.mZ - point.mZ) <= distance;
         if (!loadRegion(actor.mParent))
             return false;
 
         const auto& scene = *mScenes.at(actor.mParent);
         const auto filter = mObjects->collisionFilter(mObjects->find(actor.mId));
         const Physics::Point eyes{ feet.mX, feet.mY, feet.mZ + actor.mBounds.mHeight };
-        // The render eye and collision capsule differ slightly. Only grant the extra margin
-        // for a server-confirmed surface, never just because the client supplied coordinates.
-        constexpr float margin = 8.f;
+        // Loose items use the same strict limit as placement. Other interactions allow
+        // for the render eye offset on a server-confirmed surface.
+        const float margin = target.mStack ? 0.f : 8.f;
         if (LuaV2::isA(target.mKind, "Actor"))
         {
             // Actors have upright bounds instead of a static collision mesh.
@@ -910,7 +912,7 @@ namespace Network
         }
         else if (target.mNetworkId != 0)
         {
-            if (const auto reachable = scene.canReachBody(eyes, target.mNetworkId, static_cast<float>(mActivationDistance), filter, focus.mHit, margin))
+            if (const auto reachable = scene.canReachBody(eyes, target.mNetworkId, distance, filter, focus.mHit, margin))
                 return *reachable;
         }
 
@@ -919,12 +921,12 @@ namespace Network
         {
             const auto& hit = *focus.mHit;
             if (std::hypot(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ) <= 16.f
-                && std::hypot(eyes.mX - hit.mX, eyes.mY - hit.mY, eyes.mZ - hit.mZ) <= mActivationDistance + margin
+                && std::hypot(eyes.mX - hit.mX, eyes.mY - hit.mY, eyes.mZ - hit.mZ) <= distance
                 && scene.hasInteractionLineOfSight(eyes, hit, target.mNetworkId, filter)
                 && scene.hasInteractionLineOfSight(hit, point, target.mNetworkId, filter))
                 return true;
         }
-        return std::hypot(eyes.mX - point.mX, eyes.mY - point.mY, eyes.mZ - point.mZ) <= mActivationDistance
+        return std::hypot(eyes.mX - point.mX, eyes.mY - point.mY, eyes.mZ - point.mZ) <= distance
             && scene.hasInteractionLineOfSight(eyes, point, target.mNetworkId, filter);
     }
 

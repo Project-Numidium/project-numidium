@@ -123,7 +123,6 @@ namespace Network
         ContentFingerprint mFingerprint;
         ContentFingerprint mSaveFingerprint;
         DoorState mDoor;
-        int mActivationDistance = 192;
     };
 }
 

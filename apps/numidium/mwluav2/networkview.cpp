@@ -164,6 +164,7 @@ namespace LuaV2
         state.prepareWorldSession(cell->mState.mName, transform(mAccepted),
             view != actor->mState.mAttributes.end() && view->second == Value(true));
         auto& world = *MWBase::Environment::get().getWorld();
+        mWorld->mActivationDistance = world.getMaxActivationDistance();
         mPlayerPrototype = *world.getPlayerPtr().get<ESM::NPC>()->mBase;
         mPlayerPrototype.mId = {};
         mPlayerPrototype.mScript = {};

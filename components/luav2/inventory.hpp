@@ -126,7 +126,7 @@ namespace LuaV2
     class InventorySystem
     {
     public:
-        InventorySystem(World& world, const InventoryCatalog& catalog, float reach);
+        InventorySystem(World& world, const InventoryCatalog& catalog);
         ObjectPtr place(ObjectState state);
         void addActor(const std::string& actor, const std::string& record, bool resolve);
         void leave(const std::string& actor);
@@ -213,7 +213,6 @@ namespace LuaV2
         void applyRecord(ObjectState state);
         const InventoryCatalog& mCatalog;
         std::unique_ptr<InventoryCatalog> mExtendedCatalog;
-        const float mReach;
         std::map<std::string, std::string, std::less<>> mViews;
         std::mt19937 mRandom{ std::random_device{}() };
         std::uint64_t mNextId = 1;
