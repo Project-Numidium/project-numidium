@@ -220,7 +220,6 @@ export type InteractionViewPage = {
     Text: string,
     Options: { string },
     CanClose: boolean,
-    Hours: boolean,
     Disposition: number?,
 }
 
@@ -528,6 +527,15 @@ declare extern type Actor extends WorldObject with
     read CollisionHeight: number
     --- Horizontal radius of the actor's collision shape, in world units.
     read CollisionRadius: number
+    --- Physical half-extent along the model's forward axis, in world units.
+    read CollisionHalfDepth: number
+    read IsGrounded: boolean
+    --- Whether water covers the actor's feet.
+    read IsUnderwater: boolean
+    --- Whether the centre of the collision shape is below water.
+    read IsSwimming: boolean
+    --- SERVER movement mode from the last physics step.
+    read IsFlying: boolean?
     --- SERVER scene ray using this actor's collision filter and interaction meshes. Returns nil without a scene.
     read RaycastInteraction: ((self: Actor, ray: Ray) -> RaycastResult?)
         & ((self: Actor, origin: Vector3, destination: Vector3) -> RaycastResult?)
@@ -666,6 +674,10 @@ declare extern type Animator with
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
     function LookAt(self, target: Actor?): ()
     function HasAnimation(self, name: string): boolean
+    --- Play once, or supply a non-empty key to loop once per bone. Returns false for an empty model or missing bone.
+    function PlayEffect(self, model: string, bone: string?, texture: string?, loopKey: string?): boolean
+    --- Stop all attachments with this loop key on the actor.
+    function StopEffect(self, loopKey: string): ()
     --- Drive equipped model controllers from this group. Use an empty name to clear it.
     function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack
@@ -924,6 +936,7 @@ end
 declare extern type CreatureRecord extends ActorRecord with
     read Type: number
     read Soul: number
+    read Magic: number
     read Scale: number
 end
 
@@ -1331,6 +1344,11 @@ declare extern type MagicEffectRecord extends Record with
     read Icon: string
     read MagnitudeUnit: "None" | "Feet" | "Level" | "Percentage" | "Points" | "TimesInt"
     read NameSetting: string
+    read CastingId: string
+    read ParticleTexture: string
+    read CastSoundId: string
+    read HitId: string
+    read HitSoundId: string
     read SchoolId: string
     read BaseCost: number
     read Speed: number
@@ -2185,11 +2203,14 @@ export type InteractionViewService = {
     Enable: (self: InteractionViewService) -> (),
     GetRevision: (self: InteractionViewService) -> number,
     GetPage: (self: InteractionViewService) -> InteractionViewPage?,
-    Choose: (self: InteractionViewService, revision: number, index: number, hours: number?) -> boolean,
+    Choose: (self: InteractionViewService, revision: number, index: number) -> boolean,
 }
 
 -- src/classes/services/InventoryService.d.luau
 export type InventoryService = {
+    --- Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.
+    --- Visibility and inventory permissions are checked separately on the server.
+    GetItemReach: (self: InventoryService, actor: Actor) -> number,
     --- SERVER only. Populate a lazy inventory once without opening it for a player.
     Resolve: ((self: InventoryService, inventory: Inventory, level: number?) -> ())?,
     --- SERVER only. Fired for each acquired stack after the entire transaction succeeds.
@@ -2206,6 +2227,8 @@ export type InventoryService = {
         transfers: { { Item: Item, Recipient: Inventory?, Count: number } }) -> boolean)?,
 
     --- CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.
+    --- Pickup accepts a world hit point for reach validation. In Morrowind, pass the actor's inventory
+    --- as destination to take the stack directly, including books. Omit it for ordinary activation.
     --- Drop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.
     Request: ((self: InventoryService, action: InventoryAction, target: Object?, count: number?, destination: Object?, slot: string?, point: Vector3?) -> number?)?,
     Resolved: Signal<InventoryResult>?,
@@ -2240,8 +2263,8 @@ export type InventoryViewService = {
     IsPinned: (self: InventoryViewService, window: string?) -> boolean,
     SetPinned: (self: InventoryViewService, pinned: boolean, window: string?) -> (),
     --- Position and size as fractions of the viewport, in x, y, width, height order.
-    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map") -> (number, number, number, number),
-    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map", x: number, y: number, width: number, height: number) -> (),
+    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue") -> (number, number, number, number),
+    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue", x: number, y: number, width: number, height: number) -> (),
     GetArmorRating: (self: InventoryViewService) -> number,
     ResolveIcon: (self: InventoryViewService, icon: string) -> string,
 }
@@ -2699,12 +2722,17 @@ export type SettingsService = {
 export type SimulationService = {
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
+    GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
+    -- Horizontal speed of a bone in model units per second.
+    GetAnimationVelocity: (self: SimulationService, path: string, bone: string, startTime: number, endTime: number) -> number,
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
     TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
+    --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
+    RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
     GetActiveObjects: (self: SimulationService) -> {Object},
@@ -2712,6 +2740,8 @@ export type SimulationService = {
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
     Destroy: (self: SimulationService, object: WorldObject) -> (),
     SetPackage: (self: SimulationService, actor: Actor, packageName: string, target: Actor?, destination: Vector3?, radius: number?) -> (),
+    --- SERVER. Step a non-player actor through collision with local velocity (right, forward, up), preserving yaw.
+    MoveRelative: (self: SimulationService, actor: Actor, velocity: Vector3, deltaSeconds: number) -> boolean?,
     --- Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.
     TurnTowards: (self: SimulationService, actor: Actor, position: Vector3, deltaSeconds: number, movementSpeed: number) -> number?,
     LookAt: (self: SimulationService, actor: Actor, target: Actor?) -> (),
@@ -2744,6 +2774,10 @@ export type TimeService = {
     --- SERVER only. Advances calendar time if all time passage handlers approve.
     PassTime: ((self: TimeService, source: string, hours: number) -> boolean)?,
 
+    --- SERVER. Fired after an approved calendar jump, in game hours.
+    TimePassed: Signal<(string, number)>?,
+    --- SERVER. Wall seconds processed while private gameplay and simulation timers are paused.
+    PausedStep: Signal<number>?,
     OnTimePassageRequested: TimeRequest?,
     OnRestRequested: TimeRequest?,
     --- CLIENT only. Keep the handle until Release. Hosted and joined worlds return nil.
@@ -2886,7 +2920,7 @@ export type MessageModalOptions = {
 }
 
 export type MessageModal = {
-    Root: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,
+    Root: Frame, Panel: Frame, Content: Frame, Open: (focus: Widget?, restoreFocus: Widget?) -> (), Close: () -> boolean,
 }
 
 -- src/interfaces/morrowind/MorrowindUI.d.luau
@@ -2949,6 +2983,8 @@ export type TitledWindow = {
     --- Fired when the player toggles the pin. SetPinned updates the display silently.
     PinnedChanged: Signal<boolean>,
     SetPinned: (pinned: boolean) -> (),
+    --- Restore and track this layout in the client's window settings after parenting the window.
+    UseSavedBounds: (name: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue") -> (),
     Root: Frame, Heading: TextLabel, FitViewport: () -> (), CancelDrag: () -> (), RefreshAppearance: () -> (),
 }
 

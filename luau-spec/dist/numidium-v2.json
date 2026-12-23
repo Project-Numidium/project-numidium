@@ -1957,21 +1957,10 @@
           }
         },
         {
-          "name": "Hours",
-          "source": {
-            "file": "src/datatypes/InteractionViewPage.d.luau",
-            "line": 7
-          },
-          "type": {
-            "kind": "Primitive",
-            "name": "boolean"
-          }
-        },
-        {
           "name": "Disposition",
           "source": {
             "file": "src/datatypes/InteractionViewPage.d.luau",
-            "line": 8
+            "line": 7
           },
           "type": {
             "kind": "Optional",
@@ -5321,10 +5310,77 @@
           }
         },
         {
-          "name": "Encumbrance",
+          "name": "CollisionHalfDepth",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 8
+          },
+          "description": "Physical half-extent along the model's forward axis, in world units.",
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "IsGrounded",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsUnderwater",
           "source": {
             "file": "src/classes/Actor.d.luau",
             "line": 11
+          },
+          "description": "Whether water covers the actor's feet.",
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsSwimming",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 13
+          },
+          "description": "Whether the centre of the collision shape is below water.",
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsFlying",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 15
+          },
+          "description": "SERVER movement mode from the last physics step.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          }
+        },
+        {
+          "name": "Encumbrance",
+          "source": {
+            "file": "src/classes/Actor.d.luau",
+            "line": 20
           },
           "description": "Effective carried weight, available when the actor's load is known.",
           "readOnly": true,
@@ -5340,7 +5396,7 @@
           "name": "Animator",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 13
+            "line": 22
           },
           "description": "Present on CLIENT while the actor is rendered.",
           "readOnly": true,
@@ -5356,7 +5412,7 @@
           "name": "Morrowind",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 14
+            "line": 23
           },
           "readOnly": true,
           "type": {
@@ -5371,7 +5427,7 @@
           "name": "Inventory",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 15
+            "line": 24
           },
           "readOnly": true,
           "type": {
@@ -5386,7 +5442,7 @@
           "name": "Equipment",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 16
+            "line": 25
           },
           "readOnly": true,
           "type": {
@@ -5403,7 +5459,7 @@
           "name": "RaycastInteraction",
           "source": {
             "file": "src/classes/Actor.d.luau",
-            "line": 8
+            "line": 17
           },
           "description": "SERVER scene ray using this actor's collision filter and interaction meshes. Returns nil without a scene.",
           "parameters": [
@@ -6712,10 +6768,81 @@
           ]
         },
         {
-          "name": "SetEquipmentAnimation",
+          "name": "PlayEffect",
           "source": {
             "file": "src/classes/Animator.d.luau",
             "line": 35
+          },
+          "description": "Play once, or supply a non-empty key to loop once per bone. Returns false for an empty model or missing bone.",
+          "parameters": [
+            {
+              "name": "model",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "bone",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            },
+            {
+              "name": "texture",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            },
+            {
+              "name": "loopKey",
+              "type": {
+                "kind": "Optional",
+                "value": {
+                  "kind": "Primitive",
+                  "name": "string"
+                }
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "StopEffect",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 37
+          },
+          "description": "Stop all attachments with this loop key on the actor.",
+          "parameters": [
+            {
+              "name": "loopKey",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "SetEquipmentAnimation",
+          "source": {
+            "file": "src/classes/Animator.d.luau",
+            "line": 39
           },
           "description": "Drive equipped model controllers from this group. Use an empty name to clear it.",
           "parameters": [
@@ -6740,7 +6867,7 @@
           "name": "LoadAnimation",
           "source": {
             "file": "src/classes/Animator.d.luau",
-            "line": 36
+            "line": 40
           },
           "parameters": [
             {
@@ -9067,10 +9194,22 @@
           }
         },
         {
-          "name": "Scale",
+          "name": "Magic",
           "source": {
             "file": "src/classes/CreatureRecord.d.luau",
             "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Scale",
+          "source": {
+            "file": "src/classes/CreatureRecord.d.luau",
+            "line": 5
           },
           "readOnly": true,
           "type": {
@@ -12894,7 +13033,7 @@
           }
         },
         {
-          "name": "SchoolId",
+          "name": "CastingId",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 6
@@ -12906,10 +13045,70 @@
           }
         },
         {
-          "name": "BaseCost",
+          "name": "ParticleTexture",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
             "line": 7
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "CastSoundId",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "HitId",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "HitSoundId",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "SchoolId",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "BaseCost",
+          "source": {
+            "file": "src/classes/MagicEffectRecord.d.luau",
+            "line": 12
           },
           "readOnly": true,
           "type": {
@@ -12921,7 +13120,7 @@
           "name": "Speed",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
-            "line": 8
+            "line": 13
           },
           "readOnly": true,
           "type": {
@@ -12933,7 +13132,7 @@
           "name": "Flags",
           "source": {
             "file": "src/classes/MagicEffectRecord.d.luau",
-            "line": 9
+            "line": 14
           },
           "readOnly": true,
           "type": {
@@ -22052,16 +22251,6 @@
                 "kind": "Primitive",
                 "name": "number"
               }
-            },
-            {
-              "name": "hours",
-              "type": {
-                "kind": "Optional",
-                "value": {
-                  "kind": "Primitive",
-                  "name": "number"
-                }
-              }
             }
           ],
           "returns": [
@@ -22088,7 +22277,7 @@
           "name": "Resolve",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 3
+            "line": 6
           },
           "description": "SERVER only. Populate a lazy inventory once without opening it for a player.",
           "type": {
@@ -22129,7 +22318,7 @@
           "name": "ItemTaken",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 5
+            "line": 8
           },
           "description": "SERVER only. Fired for each acquired stack after the entire transaction succeeds.",
           "type": {
@@ -22216,7 +22405,7 @@
           "name": "EquipmentRequested",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 9
+            "line": 12
           },
           "description": "SERVER only. Called after validation, before an equip, unequip or full drop of equipped gear.\nReturn false to deny or \"Handled\" to finish without changing equipment. Errors veto the request.",
           "type": {
@@ -22231,7 +22420,7 @@
           "name": "EquipmentChanged",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 12
+            "line": 15
           },
           "description": "SERVER only. Fires after slot changes, including forced removal, breakage and consumption.\nItem is nil if the stack no longer exists. ItemId always identifies the original stack.",
           "type": {
@@ -22300,7 +22489,7 @@
           "name": "TransferItems",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 14
+            "line": 17
           },
           "description": "SERVER only. Move stacks atomically, bypassing ordinary access rules. Omit Recipient to remove items.",
           "type": {
@@ -22371,9 +22560,9 @@
           "name": "Request",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 19
+            "line": 24
           },
-          "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.\nDrop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.",
+          "description": "CLIENT only. Returns a sequence for Resolved. Opening targets a holder, TakeAll targets an inventory.\nPickup accepts a world hit point for reach validation. In Morrowind, pass the actor's inventory\nas destination to take the stack directly, including books. Omit it for ordinary activation.\nDrop accepts a proposed world surface point. Omit it to drop at the actor's feet. Supply the slot for equipped items.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -22460,7 +22649,7 @@
           "name": "Resolved",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 20
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -22480,7 +22669,7 @@
           "name": "TransactionCommitted",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 23
+            "line": 28
           },
           "description": "CLIENT only. Includes local stack changes and visible world pickups and drops by other actors.\nDelivered before the corresponding Resolved event. A read prompt only commits on Take.",
           "type": {
@@ -22501,7 +22690,7 @@
           "name": "ItemsAcquired",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 25
+            "line": 30
           },
           "description": "CLIENT only. The subset of transactions that added items, including scripted Create grants.",
           "type": {
@@ -22522,7 +22711,7 @@
           "name": "Opened",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 27
+            "line": 32
           },
           "description": "CLIENT only. Fires when another inventory becomes accessible. Check IsValid and IsResolved while viewing it.",
           "type": {
@@ -22543,7 +22732,7 @@
           "name": "ItemConsumed",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 29
+            "line": 34
           },
           "description": "Multiplayer SERVER only. Fires once after consuming one item. Single-player uses native effects.",
           "type": {
@@ -22579,7 +22768,7 @@
           "name": "Execute",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 31
+            "line": 36
           },
           "description": "SERVER only. Create takes a record ID. Other actions take live objects.",
           "type": {
@@ -22694,7 +22883,7 @@
           "name": "RegisterHandler",
           "source": {
             "file": "src/classes/services/InventoryService.d.luau",
-            "line": 33
+            "line": 38
           },
           "description": "SERVER only. Returning false or raising an error rejects the action.",
           "type": {
@@ -22780,7 +22969,31 @@
           }
         }
       ],
-      "methods": [],
+      "methods": [
+        {
+          "name": "GetItemReach",
+          "source": {
+            "file": "src/classes/services/InventoryService.d.luau",
+            "line": 4
+          },
+          "description": "Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.\nVisibility and inventory permissions are checked separately on the server.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          ]
+        }
+      ],
       "functions": [],
       "events": [],
       "source": {
@@ -23037,6 +23250,10 @@
                   {
                     "kind": "Literal",
                     "value": "Map"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Dialogue"
                   }
                 ]
               }
@@ -23096,6 +23313,10 @@
                   {
                     "kind": "Literal",
                     "value": "Map"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Dialogue"
                   }
                 ]
               }
@@ -28199,10 +28420,108 @@
           ]
         },
         {
+          "name": "GetAnimationEvents",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 5
+          },
+          "parameters": [
+            {
+              "name": "path",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "startTime",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "endTime",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Array",
+              "element": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  },
+                  {
+                    "name": "Text",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GetAnimationVelocity",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 7
+          },
+          "description": "Horizontal speed of a bone in model units per second.",
+          "parameters": [
+            {
+              "name": "path",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "bone",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "startTime",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "endTime",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          ]
+        },
+        {
           "name": "SetCellPinned",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 6
+            "line": 9
           },
           "description": "SERVER only. Keep a cell active without players until unpinned or the session ends.",
           "parameters": [
@@ -28232,7 +28551,7 @@
           "name": "GetMarkerPlacement",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 8
+            "line": 11
           },
           "description": "SERVER. The placed marker's position and yaw in radians, even in an inactive cell.",
           "parameters": [
@@ -28272,7 +28591,7 @@
           "name": "TeleportPlayer",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 10
+            "line": 13
           },
           "description": "SERVER. Load the destination and move a player to a valid standing position near the requested point.",
           "parameters": [
@@ -28313,10 +28632,40 @@
           ]
         },
         {
+          "name": "RelocateActor",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 15
+          },
+          "description": "Place a non-player actor near a point in its active cell, resolving ground and occupancy.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "position",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
           "name": "GetObjectsInRadius",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 12
+            "line": 17
           },
           "description": "Placed objects within a 3D radius in the specified active cells, independent of collision shapes.",
           "parameters": [
@@ -28359,7 +28708,7 @@
           "name": "GetActiveObjects",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 13
+            "line": 18
           },
           "parameters": [],
           "returns": [
@@ -28376,7 +28725,7 @@
           "name": "Spawn",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 15
+            "line": 20
           },
           "description": "Ground actors settle on spawn by default. Pass false to keep an airborne starting position.",
           "parameters": [
@@ -28423,7 +28772,7 @@
           "name": "Destroy",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 16
+            "line": 21
           },
           "parameters": [
             {
@@ -28440,7 +28789,7 @@
           "name": "SetPackage",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 17
+            "line": 22
           },
           "parameters": [
             {
@@ -28491,10 +28840,50 @@
           "returns": []
         },
         {
+          "name": "MoveRelative",
+          "source": {
+            "file": "src/classes/services/SimulationService.d.luau",
+            "line": 24
+          },
+          "description": "SERVER. Step a non-player actor through collision with local velocity (right, forward, up), preserving yaw.",
+          "parameters": [
+            {
+              "name": "actor",
+              "type": {
+                "kind": "Reference",
+                "name": "Actor"
+              }
+            },
+            {
+              "name": "velocity",
+              "type": {
+                "kind": "Reference",
+                "name": "Vector3"
+              }
+            },
+            {
+              "name": "deltaSeconds",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            }
+          ]
+        },
+        {
           "name": "TurnTowards",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 19
+            "line": 26
           },
           "description": "Smoothly turn a simulated NPC or creature in place. Returns remaining yaw in radians, or nil if unavailable.",
           "parameters": [
@@ -28541,7 +28930,7 @@
           "name": "LookAt",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 20
+            "line": 27
           },
           "parameters": [
             {
@@ -28568,7 +28957,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 21
+            "line": 28
           },
           "parameters": [
             {
@@ -28592,7 +28981,7 @@
           "name": "PlaySound3D",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 23
+            "line": 30
           },
           "description": "Play a one-shot sound at the source for clients receiving that object.",
           "parameters": [
@@ -28637,7 +29026,7 @@
           "name": "PlayAnimation",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 24
+            "line": 31
           },
           "parameters": [
             {
@@ -28696,7 +29085,7 @@
           "name": "AnimationMarker",
           "source": {
             "file": "src/classes/services/SimulationService.d.luau",
-            "line": 25
+            "line": 32
           },
           "type": {
             "kind": "Reference",
@@ -29007,10 +29396,61 @@
           }
         },
         {
+          "name": "TimePassed",
+          "source": {
+            "file": "src/classes/services/TimeService.d.luau",
+            "line": 7
+          },
+          "description": "SERVER. Fired after an approved calendar jump, in game hours.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Pack",
+                  "returns": [
+                    {
+                      "kind": "Primitive",
+                      "name": "string"
+                    },
+                    {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PausedStep",
+          "source": {
+            "file": "src/classes/services/TimeService.d.luau",
+            "line": 9
+          },
+          "description": "SERVER. Wall seconds processed while private gameplay and simulation timers are paused.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "OnTimePassageRequested",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 6
+            "line": 10
           },
           "type": {
             "kind": "Optional",
@@ -29024,7 +29464,7 @@
           "name": "OnRestRequested",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 7
+            "line": 11
           },
           "type": {
             "kind": "Optional",
@@ -29038,7 +29478,7 @@
           "name": "Pause",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 9
+            "line": 13
           },
           "description": "CLIENT only. Keep the handle until Release. Hosted and joined worlds return nil.",
           "type": {
@@ -29070,7 +29510,7 @@
           "name": "GetTime",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 10
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -29098,7 +29538,7 @@
           "name": "SetTimeScale",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 11
+            "line": 15
           },
           "type": {
             "kind": "Optional",
@@ -29128,7 +29568,7 @@
           "name": "SetPauseWhenEmpty",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 12
+            "line": 16
           },
           "type": {
             "kind": "Optional",
@@ -29158,7 +29598,7 @@
           "name": "Delay",
           "source": {
             "file": "src/classes/services/TimeService.d.luau",
-            "line": 14
+            "line": 18
           },
           "description": "Runs once after the given number of simulation seconds. Returns a cancellation function.",
           "type": {
@@ -30918,6 +31358,17 @@
           }
         },
         {
+          "name": "Panel",
+          "source": {
+            "file": "src/interfaces/morrowind/MessageModal.d.luau",
+            "line": 12
+          },
+          "type": {
+            "kind": "Reference",
+            "name": "Frame"
+          }
+        },
+        {
           "name": "Content",
           "source": {
             "file": "src/interfaces/morrowind/MessageModal.d.luau",
@@ -32121,7 +32572,7 @@
           "name": "Root",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 13
+            "line": 15
           },
           "type": {
             "kind": "Reference",
@@ -32132,7 +32583,7 @@
           "name": "Heading",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 13
+            "line": 15
           },
           "type": {
             "kind": "Reference",
@@ -32160,10 +32611,57 @@
           "returns": []
         },
         {
+          "name": "UseSavedBounds",
+          "source": {
+            "file": "src/interfaces/morrowind/TitledWindow.d.luau",
+            "line": 14
+          },
+          "description": "Restore and track this layout in the client's window settings after parenting the window.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Union",
+                "types": [
+                  {
+                    "kind": "Literal",
+                    "value": "Inventory"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "InventoryContainer"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Container"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Stats"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Magic"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Map"
+                  },
+                  {
+                    "kind": "Literal",
+                    "value": "Dialogue"
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "FitViewport",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [],
           "returns": []
@@ -32172,7 +32670,7 @@
           "name": "CancelDrag",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [],
           "returns": []
@@ -32181,7 +32679,7 @@
           "name": "RefreshAppearance",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [],
           "returns": []
