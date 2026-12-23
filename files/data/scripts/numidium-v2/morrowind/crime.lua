@@ -685,16 +685,22 @@ function Crime:GoToJail(actor)
 end
 
 function Crime:StartCombat(npc, actor)
-    if not self:IsArresting(npc, actor) then
+    local starting = not npc:GetAttribute('InCombat')
+
+    if self:IsArresting(npc, actor) then
+        for pursuer, offender in self.Pursuits do
+            if offender == actor then
+                self:StopPursuit(pursuer)
+                self.Combat:Engage(pursuer, actor)
+            end
+        end
+    else
         self.Combat:Engage(npc, actor)
-        return
     end
 
-    for pursuer, offender in self.Pursuits do
-        if offender == actor then
-            self:StopPursuit(pursuer)
-            self.Combat:Engage(pursuer, actor)
-        end
+    -- Only the initiating actor speaks, even when other guards join the fight.
+    if starting then
+        self.Combat:TryVoice(npc, actor, 'attack', 100)
     end
 end
 

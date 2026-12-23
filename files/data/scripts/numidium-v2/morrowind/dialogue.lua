@@ -14,6 +14,15 @@ function Dialogue.CanInteract(actor, target)
         return true
     end
 
+    -- StartCombat can precede Goodbye in the same result script. Keep the
+    -- closing response available only to the player already in this dialogue.
+    local conversation = conversations[actor]
+
+    if conversation and conversation.Target == target and conversation.Finished
+        and target:GetAttribute('ConversationTarget') == actor.Id then
+        return true
+    end
+
     local pursuit = Crime.Pursuits[target]
 
     if target:GetAttribute('InCombat') or (pursuit and pursuit ~= actor) then

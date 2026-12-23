@@ -125,11 +125,29 @@ function MessageStack:RefreshRows()
     end
 end
 
+function MessageStack:ShowSubtitle(text)
+    if text == '' then
+        return
+    end
+
+    local conversation = self.Dialogue and self.Dialogue:GetConversation()
+
+    if conversation then
+        conversation:AppendNotification('DialogueSubtitle', text)
+    else
+        self:Show(text)
+    end
+end
+
 function MessageStack:Show(text)
     -- Journal updates from scripts outside the current response also belong in the transcript.
-    if text == journalEntry and self.Conversation then
-        self.Conversation:AppendJournal()
-        return
+    if text == journalEntry and self.Dialogue then
+        local conversation = self.Dialogue:GetConversation()
+
+        if conversation then
+            conversation:AppendJournal()
+            return
+        end
     end
 
     if text == '' or self.Limit <= 0 then

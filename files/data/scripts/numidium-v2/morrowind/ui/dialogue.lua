@@ -60,7 +60,7 @@ function Dialogue:RefreshSpeech()
     self.Speaker = line.Speaker
 
     if Services.SettingsService.Interface.Subtitles then
-        self.Messages:Show(line.Text)
+        self.Messages:ShowSubtitle(line.Text)
     end
 
     Services.SoundService.PlayVoice(line.File, line.Speaker)
@@ -68,6 +68,7 @@ end
 
 function Dialogue:Mount()
     InteractionViewService:Enable()
+    self.Messages.Dialogue = self
 
     self.Player:GetPropertyChangedSignal('Speech'):Connect(function() self:RefreshSpeech() end)
     self:RefreshSpeech()
@@ -113,18 +114,27 @@ function Dialogue:OnInventoryTransaction(event)
         return
     end
 
-    -- Transactions can arrive before the Interaction change signal for the same response.
+    local conversation = self:GetConversation()
+
+    if conversation then
+        conversation:AppendInventoryChange(event)
+    end
+end
+
+-- Voice and inventory events can arrive before the Interaction change signal.
+-- Show the response first so its notifications follow it in the transcript.
+function Dialogue:GetConversation()
     local page = InteractionService:GetCurrent()
 
     if not page or not page.Data.Dialogue or InteractionViewService:GetPage() then
-        return
+        return nil
     end
 
     if not self.Conversation or self.Conversation.Target ~= page.Target or self.Page.Revision ~= page.Revision then
         self:Render(page)
     end
 
-    self.Conversation:AppendInventoryChange(event)
+    return self.Conversation
 end
 
 function Dialogue:Choose(index, text)
@@ -177,7 +187,6 @@ function Dialogue:Render(page)
     self.Page = page
 
     local data = page and page.Data
-    self.Messages.Conversation = nil
 
     if self.Conversation and (not page or page.Target ~= self.Conversation.Target) then
         self.Conversation:Destroy()
@@ -191,7 +200,6 @@ function Dialogue:Render(page)
             self.Conversation = Conversation.new(page.Target, function(index) self:Choose(index) end)
         end
 
-        self.Messages.Conversation = self.Conversation
         self.Conversation:Show(page)
         return
     end

@@ -607,7 +607,8 @@ namespace
     {
         Pay,
         Jail,
-        Resist
+        Resist,
+        ScriptedResist
     };
 
     auto arrestScene()
@@ -636,6 +637,24 @@ namespace
         auto& catalog = content->mInventory;
         const bool canPay = outcome == ArrestOutcome::Pay;
         catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", canPay ? 40u : 39u });
+        if (outcome == ArrestOutcome::ScriptedResist)
+        {
+            using C = ESM::DialogueCondition;
+            addVoice(*content, "attack");
+            catalog.mPlaced.back().mMorrowind->mRace = "Imperial";
+            catalog.mRecords["record:player"].mMorrowind.emplace();
+            auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+            greeting.mType = ESM::Dialogue::Greeting;
+            auto& resist = greeting.mInfo.emplace_back();
+            resist.mActor = ESM::RefId::stringRefId("guard");
+            resist.mSelects = { { .mValue = 2, .mFunction = C::Function_Choice, .mComparison = C::Comp_Eq } };
+            resist.mResponse = "Outlaw!";
+            resist.mResultScript = "StartCombat Player\nGoodbye";
+            auto& arrest = greeting.mInfo.emplace_back();
+            arrest.mActor = ESM::RefId::stringRefId("guard");
+            arrest.mResponse = "Halt";
+            arrest.mResultScript = "Choice \"Go to jail\" 1 \"Resist arrest\" 2";
+        }
 
         WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
         world.startObjects();
@@ -666,6 +685,20 @@ namespace
         const auto revision = page->mRevision;
         world.updateInteraction(id, {});
         require(page && page->mRevision == revision, "Civilian combat interrupted the arrest choices");
+        if (outcome == ArrestOutcome::ScriptedResist)
+        {
+            world.updateInteraction(id, InteractionChoice{ revision, 2 });
+            world.updateInteraction(id, {});
+            require(page && page->mText == "Outlaw!" && page->mOptions.size() == 1
+                    && page->mOptions.front() == "Goodbye" && page->canClose(),
+                "StartCombat interrupted the scripted Goodbye");
+            require(countVoices(graph, "attack") == 1, "Expected one guard challenge with its subtitle");
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
+            require(!page && !graph.mCanInteract(actor, guard)
+                    && guard->mState.mAttributes.at("CombatTarget") == Value(actor->mState.mId),
+                "Goodbye allowed further interaction with the hostile guard");
+            return;
+        }
         if (outcome == ArrestOutcome::Resist)
         {
             world.updateInteraction(id, InteractionChoice{ revision, 2 });
@@ -1674,7 +1707,7 @@ void verifyCombatRules()
     verifyDialogueFilters();
     verifyDisposition();
     verifyCombatFacing();
-    for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist })
+    for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist, ArrestOutcome::ScriptedResist })
     {
         verifyCivilianArrest(Network::SessionMode::Private, outcome);
         verifyCivilianArrest(Network::SessionMode::Multiplayer, outcome);

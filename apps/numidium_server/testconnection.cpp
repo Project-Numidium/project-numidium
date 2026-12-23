@@ -2597,7 +2597,18 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 world.updateInteraction(id, LuaV2::InteractionChoice{ warning->mRevision, 3 });
                 if (guard->mPrivate.contains("Pursuing") || !guard->mState.mAttributes.contains("CombatTarget"))
                     throw std::runtime_error("Census Office guard failed to fight after resisting arrest");
-                std::cout << "Census Office guard offered arrest and fought after resistance.\n";
+                if (!warning || warning->mText.empty() || warning->mOptions.size() != 1
+                    || warning->mOptions.front() != "Goodbye" || !warning->canClose()
+                    || warning->mData.at("Finished") != LuaV2::Value(true))
+                    throw std::runtime_error("Resist Arrest discarded the guard's closing response");
+                const auto goodbyeRevision = warning->mRevision;
+                world.updateInteraction(id, {});
+                if (!warning || warning->mRevision != goodbyeRevision)
+                    throw std::runtime_error("Combat dismissed Goodbye before the player answered");
+                world.updateInteraction(id, LuaV2::InteractionChoice{ goodbyeRevision, 1 });
+                if (warning || graph->mCanInteract(actor, guard) || !guard->mState.mAttributes.contains("CombatTarget"))
+                    throw std::runtime_error("Goodbye did not end the conversation with the hostile guard");
+                std::cout << "Census Office guard kept the arrest response open until Goodbye and remained hostile.\n";
                 return;
             }
         }

@@ -826,7 +826,7 @@ function AnimationController.OnVoice(actor, path, ...)
         if subtitle ~= '' then
             local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 
-            MessageStack.Get():Show(subtitle)
+            MessageStack.Get():ShowSubtitle(subtitle)
         end
     end
 end
