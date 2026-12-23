@@ -14,7 +14,13 @@ function Dialogue.CanInteract(actor, target)
         return true
     end
 
-    if target:GetAttribute('InCombat') then
+    local pursuit = Crime.Pursuits[target]
+
+    if target:GetAttribute('InCombat') or (pursuit and pursuit ~= actor) then
+        return false
+    end
+
+    if Crime:WantsArrest(target, actor) and not Crime:IsArresting(target, actor) then
         return false
     end
 

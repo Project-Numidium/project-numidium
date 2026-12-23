@@ -610,7 +610,7 @@ namespace
         Resist
     };
 
-    void verifyCivilianArrest(SessionMode mode, ArrestOutcome outcome)
+    auto arrestScene()
     {
         auto content = arena();
         auto& catalog = content->mInventory;
@@ -625,9 +625,16 @@ namespace
         catalog.mRecords[witness.mRecord] = witness;
         catalog.mCombatStats[witness.mRecord]["Alarm"] = 100.;
         catalog.mPlaced.push_back(witness);
-        const bool canPay = outcome == ArrestOutcome::Pay;
         catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous, .mName = "Gold",
             .mRecord = "record:gold_001", .mStack = ItemStack{} };
+        return content;
+    }
+
+    void verifyCivilianArrest(SessionMode mode, ArrestOutcome outcome)
+    {
+        auto content = arrestScene();
+        auto& catalog = content->mInventory;
+        const bool canPay = outcome == ArrestOutcome::Pay;
         catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", canPay ? 40u : 39u });
 
         WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
@@ -682,6 +689,127 @@ namespace
             }
             scripts.step(0.05);
         }
+    }
+
+    void verifyConcurrentArrests(bool disconnectFirst)
+    {
+        using C = ESM::DialogueCondition;
+        auto content = arrestScene();
+        auto& catalog = content->mInventory;
+        catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", 40 });
+        catalog.mRecords["record:player"].mMorrowind.emplace();
+        catalog.mPlaced.front().mPosition = { 0, 0, 0 };
+        catalog.mPlaced.front().mAttributes["PlayerFightingDisabled"] = true;
+        content->mScripts.mScripts.emplace("test", "begin test\nend test\n");
+
+        auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+        greeting.mType = ESM::Dialogue::Greeting;
+        auto& paid = greeting.mInfo.emplace_back();
+        paid.mActor = ESM::RefId::stringRefId("guard");
+        paid.mSelects = { { .mValue = 1, .mFunction = C::Function_Choice, .mComparison = C::Comp_Eq } };
+        paid.mResponse = "Paid";
+        paid.mResultScript = "player->RemoveItem gold_001 40\nSetPCCrimeLevel 0\nPayFine";
+        auto& arrest = greeting.mInfo.emplace_back();
+        arrest.mActor = ESM::RefId::stringRefId("guard");
+        arrest.mSelects = { { .mValue = 1, .mFunction = C::Function_Alarmed, .mComparison = C::Comp_Eq } };
+        arrest.mResponse = "Halt";
+        arrest.mResultScript = "Choice \"Pay\" 1";
+        auto& victim = greeting.mInfo.emplace_back();
+        victim.mActor = ESM::RefId::stringRefId("target");
+        victim.mSelects = {
+            { .mValue = 1, .mFunction = C::Function_Attacked, .mComparison = C::Comp_Eq },
+            { .mValue = 1, .mFunction = C::Function_Alarmed, .mComparison = C::Comp_Eq },
+            { .mValue = 1, .mFunction = C::Function_ShouldAttack, .mComparison = C::Comp_Eq },
+        };
+        victim.mResponse = "Offender";
+        victim.mResultScript = "if ( GetAttacked == 0 )\nplayer->ModReputation 1\nendif";
+        auto& peaceful = greeting.mInfo.emplace_back();
+        peaceful.mResponse = "Peaceful";
+        peaceful.mSelects = {
+            { .mValue = 0, .mFunction = C::Function_Attacked, .mComparison = C::Comp_Eq },
+            { .mValue = 0, .mFunction = C::Function_Alarmed, .mComparison = C::Comp_Eq },
+            { .mValue = 0, .mFunction = C::Function_ShouldAttack, .mComparison = C::Comp_Eq },
+        };
+        peaceful.mResultScript = "if ( GetAttacked == 1 )\nplayer->ModReputation 1\nendif";
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, SessionMode::Multiplayer);
+        auto& graph = *world.graph();
+        const auto addPlayer = [&](const char* name, float x, float yaw) {
+            const auto id = world.createCharacter(AccountId::generate(), name)->mActor.mId;
+            world.addPlayer(world.players().at(id));
+            const auto actor = graph.find("actor:" + std::to_string(id));
+            actor->mState.mPosition = { x, 0, 0 };
+            actor->mState.mRotation.mZ = yaw;
+            graph.setAttribute(actor, "FortifyAttack", 200., true);
+            return id;
+        };
+        const auto firstId = addPlayer("First", -50, east);
+        const auto secondId = addPlayer("Second", 50, -east);
+        const auto first = graph.find("actor:" + std::to_string(firstId));
+        const auto second = graph.find("actor:" + std::to_string(secondId));
+        const auto guard = graph.find("503");
+        const auto civilian = graph.find("500");
+        graph.mActiveCells.insert(first->mState.mParent);
+        scripts.step(0.05);
+
+        const auto punch = [&](const ObjectPtr& actor) {
+            graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
+            for (int i = 0; i < 16; ++i)
+                scripts.step(0.05);
+        };
+        // Probe the ESM filters directly, bypassing the usual ban on talking to a fighting NPC.
+        const auto checkGreeting = [&](const ObjectPtr& actor, std::string_view expected) {
+            const auto page = graph.mInteract(actor, civilian, -1);
+            require(page && page->mText == expected, "The victim confused the two players' crime histories");
+            require(!actor->mMechanics.contains("Reputation"), "MWScript GetAttacked disagreed with the dialogue filter");
+        };
+        punch(first);
+        checkGreeting(second, "Peaceful");
+        punch(second);
+        require(number(first, "Bounty") == 40 && number(second, "Bounty") == 40,
+            "Both players must be charged for assaulting the same civilian");
+        checkGreeting(first, "Offender");
+        checkGreeting(second, "Offender");
+        require(!graph.mCanInteract(second, guard), "A queued offender could interrupt the first arrest");
+
+        const auto resolve = [&](auto id, bool disconnect) {
+            world.updateInteraction(id, {});
+            const auto player = "player:" + std::to_string(id);
+            const auto& page = graph.find(player)->mState.mInteraction;
+            require(page && page->mText == "Halt", "Guard did not confront the expected offender");
+            if (disconnect)
+            {
+                world.removePlayer(id);
+                graph.removePlayer(player);
+                return;
+            }
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
+            require(page && page->mText == "Paid", "Guard did not accept the fine");
+            for (int i = 0; i < 6; ++i)
+                scripts.step(0.05);
+            require(!guard->mPrivate.contains("Pursuing"), "The next arrest interrupted the payment dialogue");
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, 0 });
+        };
+        resolve(firstId, disconnectFirst);
+        for (int i = 0; i < 12; ++i)
+            scripts.step(0.05);
+        require(number(second, "Bounty") == 40
+                && guard->mPrivate.at("Pursuing") == Value(second->mState.mId)
+                && civilian->mState.mAttributes.at("CombatTarget") == Value(second->mState.mId),
+            "Ending one arrest cleared the other player's assault or prevented the next pursuit");
+        if (!disconnectFirst)
+        {
+            require(number(first, "Bounty") == 0, "The first player's fine was not cleared");
+            checkGreeting(first, "Peaceful");
+        }
+        checkGreeting(second, "Offender");
+        resolve(secondId, false);
+        checkGreeting(second, "Peaceful");
+        require(number(second, "Bounty") == 0 && !guard->mPrivate.contains("Pursuing")
+                && !civilian->mState.mAttributes.contains("CombatTarget"),
+            "The second offender remained wanted after payment");
     }
 
     void verifyGuardAssault(SessionMode mode)
@@ -1551,6 +1679,8 @@ void verifyCombatRules()
         verifyCivilianArrest(Network::SessionMode::Private, outcome);
         verifyCivilianArrest(Network::SessionMode::Multiplayer, outcome);
     }
+    verifyConcurrentArrests(false);
+    verifyConcurrentArrests(true);
     verifyGuardAssault(Network::SessionMode::Private);
     verifyGuardAssault(Network::SessionMode::Multiplayer);
     verifyAssaultWitness();

@@ -65,7 +65,7 @@ local function EnemiesNearby(player, actor)
         local target = other:GetAttribute('Target')
         local follower = other:GetAttribute('Package') == 'Follow' and (target == identity or target == 'player')
 
-        if combat.Engaged[other] == actor or other:GetAttribute('Pursuing') == actor.Id
+        if combat.Engaged[other] == actor or crime:WantsArrest(other, actor)
             or (not follower and crime:ShouldAttack(actor, other, native.Stats(other), nil, knownWerewolf)) then
             return true
         end

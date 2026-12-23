@@ -342,9 +342,9 @@ function Conditions:Value(name)
     elseif name == 'Detected' then
         return Crime.Combat and Crime.Combat.Detection:IsAware(speaker, actor, Crime.Combat.Distance(speaker, actor))
     elseif name == 'Alarmed' then
-        return speaker:GetAttribute('AlarmedBy') == actor.Id or speaker:GetAttribute('Pursuing') == actor.Id
+        return Crime:IsAlarmed(speaker, actor)
     elseif name == 'Attacked' then
-        return speaker:GetAttribute('Attacked') == true
+        return Crime:WasAttacked(speaker, actor)
     elseif name == 'ShouldAttack' then
         return self:ShouldAttack()
     end

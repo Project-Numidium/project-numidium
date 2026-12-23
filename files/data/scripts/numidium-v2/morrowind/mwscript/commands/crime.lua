@@ -56,7 +56,7 @@ return function(service, crime)
     end
 
     service:RegisterFunction('GetAttacked', function(context)
-        return context.Target:GetAttribute('Attacked') == true
+        return crime:WasAttacked(context.Target, context.Actor)
     end)
 
     service:RegisterFunction('IsWerewolf', function(context)

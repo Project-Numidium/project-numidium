@@ -173,8 +173,8 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
         actor:SetAttribute('CombatTarget', nil, true)
         actor:SetAttribute('Animation', nil, true)
 
-        if attacker and actor:IsA('NPC') and actor:GetAttribute('AssaultedBy') == Native.Identity(attacker) then
-            Crime:ReportMurder(attacker, actor)
+        if attacker and actor:IsA('NPC') then
+            Crime:OnNpcKilled(attacker, actor)
         end
 
         self.Attacks:Cancel(actor)
@@ -190,14 +190,10 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
 end
 
 function Combat:OnAttack(actor, target)
-    target:SetAttribute('Attacked', true)
-
-    if actor.ClassName == 'Actor' and target:IsA('NPC') then
-        Crime:ReportAssault(actor, target)
-    end
+    Crime:OnAttack(actor, target)
 
     -- The alarm can start pursuit or combat. Neither response cancels the hit itself.
-    if not Crime.Pursuits[target] and self.Engaged[target] ~= actor then
+    if not Crime:WantsArrest(target, actor) and self.Engaged[target] ~= actor then
         self:Engage(actor, target)
     end
 end

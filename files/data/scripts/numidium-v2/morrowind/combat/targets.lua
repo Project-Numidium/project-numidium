@@ -20,6 +20,11 @@ function Targets:Remember(actor, enemy)
     self.Threats[actor] = threats
 end
 
+function Targets:Remembers(actor, enemy)
+    local threats = self.Threats[actor]
+    return threats ~= nil and threats[enemy] == true
+end
+
 function Targets:Forget(actor, enemy)
     local threats = self.Threats[actor]
 
@@ -117,7 +122,8 @@ function Targets:Update(actor, think)
         self.Native.StopMoving(actor)
         actor:SetAttribute('InCombat', false, true)
         actor:SetAttribute('CombatTarget', nil, true)
-        combat.AI:Reset(actor)
+        -- Losing one opponent (including a disconnect) leaves the others eligible.
+        combat.AI:Reset(actor, current)
     end
 
     return target

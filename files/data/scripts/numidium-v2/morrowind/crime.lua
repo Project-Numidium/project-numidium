@@ -22,7 +22,9 @@ end
 
 function Crime.new()
     local self = setmetatable({}, Crime)
+    self.Incidents = setmetatable({}, {__mode = 'k'})
     self.Pursuits = {}
+    self.Waiting = {}
     self.FineOffers = setmetatable({}, {__mode = 'k'})
     self.Settings = {}
 
@@ -31,6 +33,37 @@ function Crime.new()
     end)
 
     return self
+end
+
+-- Each character has a separate history with each witness or victim.
+-- Bounties and disposition are saved separately from these live encounters.
+function Crime:GetOrCreateIncident(actor, npc)
+    local incidents = self.Incidents[actor]
+
+    if not incidents then
+        incidents = setmetatable({}, {__mode = 'k'})
+        self.Incidents[actor] = incidents
+    end
+
+    if not incidents[npc] then
+        incidents[npc] = {}
+    end
+
+    return incidents[npc]
+end
+
+function Crime:WasAttacked(npc, actor)
+    local incidents = self.Incidents[actor]
+    local incident = incidents and incidents[npc]
+
+    return incident ~= nil and incident.Attacked == true
+end
+
+function Crime:IsAlarmed(npc, actor)
+    local incidents = self.Incidents[actor]
+    local incident = incidents and incidents[npc]
+
+    return self:WantsArrest(npc, actor) or (incident ~= nil and incident.Alarmed == true)
 end
 
 function Crime:Initialize(combat, simulation, settings)
@@ -47,7 +80,8 @@ end
 function Crime:ShouldAttack(actor, speaker, stats, disposition, knownWerewolf)
     local creature = speaker:IsA('Creature')
 
-    if speaker:GetAttribute('CombatTarget') == actor.Id then
+    if speaker:GetAttribute('CombatTarget') == actor.Id
+        or (self.Combat and self.Combat.AI.Targets:Remembers(speaker, actor)) then
         return true
     end
 
@@ -126,15 +160,35 @@ function Crime:CanReport(actor, npc, victim)
         and self.Combat.Detection:CanObserve(npc, actor)
 end
 
-function Crime:StartPursuit(npc, actor)
-    local current = self.Pursuits[npc]
-    if current and current.IsValid then
+function Crime:WantsArrest(guard, actor)
+    local waiting = self.Waiting[guard]
+    return self.Pursuits[guard] == actor or (waiting ~= nil and table.find(waiting, actor) ~= nil)
+end
+
+function Crime:StartPursuit(guard, actor)
+    self.Combat.Native.InterruptPackage(guard)
+    self.Pursuits[guard] = actor
+    guard:SetAttribute('Pursuing', actor.Id)
+end
+
+function Crime:QueueArrest(guard, actor)
+    local waiting = self.Waiting[guard] or {}
+    table.insert(waiting, actor)
+    self.Waiting[guard] = waiting
+end
+
+function Crime:RequestArrest(guard, actor)
+    if self:WantsArrest(guard, actor) then
         return
     end
 
-    self.Combat.Native.InterruptPackage(npc)
-    self.Pursuits[npc] = actor
-    npc:SetAttribute('Pursuing', actor.Id)
+    if not self.Pursuits[guard] and not self.Waiting[guard] and not guard:GetAttribute('InCombat')
+        and not guard:GetAttribute('ConversationTarget') then
+        self:StartPursuit(guard, actor)
+        return
+    end
+
+    self:QueueArrest(guard, actor)
 end
 
 function Crime:React(actor, witness, offense, disposition)
@@ -147,7 +201,7 @@ function Crime:React(actor, witness, offense, disposition)
     local penalty = if victim then offense.VictimDisposition or offense.Disposition else offense.Disposition
     local fight = if victim then offense.VictimFight or offense.Fight else offense.Fight
 
-    npc:SetAttribute('AlarmedBy', actor.Id)
+    self:GetOrCreateIncident(actor, npc).Alarmed = true
 
     fight += (50 - penalty) * (settings.ffightdispmult or 1)
     fight += (settings.ifightdistancebase or 0) - witness.Distance * (settings.ffightdistancemultiplier or 0)
@@ -182,7 +236,7 @@ function Crime:React(actor, witness, offense, disposition)
     end
 
     if pursue then
-        self:StartPursuit(npc, actor)
+        self:RequestArrest(npc, actor)
     elseif hostile then
         self.Combat:Engage(npc, actor)
     end
@@ -212,14 +266,25 @@ function Crime:ReportPropertyCrime(actor, victim, owner, value, sleeping)
     })
 end
 
-function Crime:ReportAssault(actor, victim)
-    if self.Pursuits[victim] or victim:GetAttribute('InCombat') or victim:GetAttribute('Werewolf')
+function Crime:OnAttack(actor, victim)
+    if actor.ClassName ~= 'Actor' then
+        return
+    end
+
+    local incident = self:GetOrCreateIncident(actor, victim)
+    incident.Attacked = true
+
+    if not victim:IsA('NPC') then
+        return
+    end
+
+    if self:WantsArrest(victim, actor) or victim:GetAttribute('Werewolf')
         or (victim:GetAttribute('Vampirism') or 0) > 0
         or self:ShouldAttack(actor, victim, Native.Stats(victim), nil, Native.Global(actor, 'pcknownwerewolf')) then
         return
     end
 
-    victim:SetAttribute('AssaultedBy', self.Combat.Native.Identity(actor))
+    incident.Assaulted = true
     self:Report(actor, {
         Kind = 'Assault',
         Victim = victim,
@@ -231,7 +296,13 @@ function Crime:ReportAssault(actor, victim)
     })
 end
 
-function Crime:ReportMurder(actor, victim)
+function Crime:OnNpcKilled(actor, victim)
+    local incidents = self.Incidents[actor]
+
+    if not incidents or not incidents[victim] or not incidents[victim].Assaulted then
+        return
+    end
+
     self:Report(actor, {
         Kind = 'Murder',
         Victim = victim,
@@ -390,9 +461,61 @@ end
 
 function Crime:StopPursuit(guard)
     self.Pursuits[guard] = nil
+
     if guard.IsValid then
         guard:SetAttribute('Pursuing', nil)
-        self.Combat.Native.StopMoving(guard)
+
+        if not guard:GetAttribute('InCombat') then
+            self.Combat.Native.StopMoving(guard)
+        end
+    end
+end
+
+local function IsWanted(actor)
+    return actor.IsValid and not actor:GetAttribute('Dead') and (actor:GetAttribute('Bounty') or 0) > 0
+end
+
+function Crime:NextOffender(guard, waiting)
+    if self.Pursuits[guard] or guard:GetAttribute('InCombat') or guard:GetAttribute('ConversationTarget') then
+        return nil
+    end
+
+    local radius = self.Settings.falarmradius or 2000
+
+    for index, actor in waiting do
+        if self:CanReport(actor, guard) and self.Combat.Distance(guard, actor) <= radius
+            and not self.Combat.Detection:LostTarget(guard, actor) then
+            return table.remove(waiting, index)
+        end
+    end
+
+    return nil
+end
+
+-- A guard deals with one offender at a time. An absent offender should
+-- never hold up the next arrest or interrupt an existing conversation.
+function Crime:ResumePursuits()
+    for guard, waiting in self.Waiting do
+        if not guard.IsValid or guard:GetAttribute('Dead') then
+            self.Waiting[guard] = nil
+            continue
+        end
+
+        for index = #waiting, 1, -1 do
+            if not IsWanted(waiting[index]) then
+                table.remove(waiting, index)
+            end
+        end
+
+        local actor = self:NextOffender(guard, waiting)
+
+        if actor then
+            self:StartPursuit(guard, actor)
+        end
+
+        if #waiting == 0 then
+            self.Waiting[guard] = nil
+        end
     end
 end
 
@@ -404,6 +527,8 @@ function Crime:Update(delta, think)
             end
         end
 
+        self:ResumePursuits()
+
         local threshold = self.Settings.icrimethreshold or 1000
         for _, actor in self.Combat.Players do
             local bounty = actor:GetAttribute('Bounty') or 0
@@ -413,13 +538,13 @@ function Crime:Update(delta, think)
 
             for _, guard in self.Combat.Actors do
                 if guard:IsA('NPC') and IsGuard(guard) and not guard:GetAttribute('InCombat')
-                    and not self.Pursuits[guard] and self:CanReport(actor, guard)
+                    and not self.Pursuits[guard] and not self:WantsArrest(guard, actor) and self:CanReport(actor, guard)
                     and self.Combat.Distance(guard, actor) < (self.Settings.falarmradius or 2000)
                     and self.Combat.Detection:CanSee(guard, actor, self.Combat.Distance(guard, actor)) then
                     if bounty >= threshold * (self.Settings.icrimethresholdmultiplier or 5) then
                         self.Combat:Engage(guard, actor)
                     else
-                        self:StartPursuit(guard, actor)
+                        self:RequestArrest(guard, actor)
                     end
                 end
             end
@@ -427,10 +552,18 @@ function Crime:Update(delta, think)
     end
 
     for guard, actor in self.Pursuits do
-        if not guard.IsValid or not actor.IsValid or not self:IsArresting(guard, actor)
-            or actor:GetAttribute('Dead') or guard:GetAttribute('InCombat') or not self:CanReport(actor, guard) then
+        if not guard.IsValid or guard:GetAttribute('Dead') or not IsWanted(actor) then
             self:StopPursuit(guard)
-        elseif guard:GetAttribute('ConversationTarget') or self.Combat.Detection:LostTarget(guard, actor) then
+            continue
+        end
+
+        local unavailable = guard:GetAttribute('InCombat') or not self:CanReport(actor, guard)
+        local lost = not unavailable and self.Combat.Detection:LostTarget(guard, actor)
+
+        if unavailable or (lost and self.Waiting[guard] and not guard:GetAttribute('ConversationTarget')) then
+            self:StopPursuit(guard)
+            self:QueueArrest(guard, actor)
+        elseif guard:GetAttribute('ConversationTarget') or lost then
             self.Combat.Native.StopMoving(guard)
         elseif self.Combat.Distance(guard, actor) <= 100 and self.Combat.HasLineOfSight(guard, actor) then
             self.Combat.Native.StopMoving(guard)
@@ -512,29 +645,28 @@ function Crime:Settle(actor, fee, days)
 end
 
 function Crime:ClearCharges(actor)
+    self.Incidents[actor] = nil
     self.FineOffers[actor] = nil
     self:SetBounty(actor, 0)
     Native.Save(actor, 'CrimeDisposition', nil, true)
 
-    local identity = self.Combat.Native.Identity(actor)
+    -- A victim can retaliate without going through the alarm response.
     for _, npc in self.Combat.Actors do
-        if npc.IsValid and npc:GetAttribute('AlarmedBy') == actor.Id then
-            npc:SetAttribute('AlarmedBy', nil)
-        end
-
-        if npc.IsValid and npc:GetAttribute('AssaultedBy') == identity then
-            npc:SetAttribute('AssaultedBy', nil)
-            npc:SetAttribute('Attacked', nil)
-        end
-
-        -- Victims can retaliate directly, without going through the alarm response.
         if npc.IsValid and npc:IsA('NPC') then
-            if self.Combat.Engaged[npc] == actor then
-                npc:SetAttribute('Attacked', nil)
-            end
-
             self.Combat:Disengage(npc, actor)
             self.Combat:Disengage(actor, npc)
+        end
+    end
+
+    for guard, waiting in self.Waiting do
+        local index = table.find(waiting, actor)
+
+        if index then
+            table.remove(waiting, index)
+        end
+
+        if #waiting == 0 then
+            self.Waiting[guard] = nil
         end
     end
 
