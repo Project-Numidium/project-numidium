@@ -213,25 +213,6 @@ namespace MWGui
         };
     }
 
-    WindowSettingValues makeMapWindowSettingValues()
-    {
-        return WindowSettingValues{
-            .mRegular = WindowRectSettingValues {
-                .mX = Settings::windows().mMapX,
-                .mY = Settings::windows().mMapY,
-                .mW = Settings::windows().mMapW,
-                .mH = Settings::windows().mMapH,
-            },
-            .mMaximized = WindowRectSettingValues {
-                .mX = Settings::windows().mMapMaximizedX,
-                .mY = Settings::windows().mMapMaximizedY,
-                .mW = Settings::windows().mMapMaximizedW,
-                .mH = Settings::windows().mMapMaximizedH,
-            },
-            .mIsMaximized = Settings::windows().mMapMaximized,
-        };
-    }
-
     WindowSettingValues makePostprocessorWindowSettingValues()
     {
         return WindowSettingValues{

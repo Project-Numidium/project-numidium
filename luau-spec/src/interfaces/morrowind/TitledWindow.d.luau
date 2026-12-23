@@ -10,7 +10,8 @@ export type TitledWindow = {
     --- Fired when the player toggles the pin. SetPinned updates the display silently.
     PinnedChanged: Signal<boolean>,
     SetPinned: (pinned: boolean) -> (),
-    --- Restore and track this layout in the client's window settings after parenting the window.
-    UseSavedBounds: (name: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue") -> (),
+    --- After parenting, restore and track a namespaced layout such as MyMod.Inspector.
+    --- Set Position and Size first to provide initial bounds for a custom window.
+    UseSavedBounds: (name: string) -> (),
     Root: Frame, Heading: TextLabel, FitViewport: () -> (), CancelDrag: () -> (), RefreshAppearance: () -> (),
 }

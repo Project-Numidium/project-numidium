@@ -63,7 +63,7 @@ function Windows:AddPanel(name, component, width, height, ...)
 
     window.Root.Name = name
     window.Root.Parent = self.Root
-    window.UseSavedBounds(name)
+    window.UseSavedBounds('Morrowind.' .. name)
     BindPanel(window, name)
 
     local panel = component.new(window, ...)
@@ -254,7 +254,7 @@ function Windows:CreateContainerWindow()
     root.Name = 'Container'
     root.Visible = false
     root.Parent = self.Root
-    window.UseSavedBounds('Container')
+    window.UseSavedBounds('Morrowind.Container')
 
     local body = Layout.Grid(root:FindFirstDescendantByName('InnerContent'),
         {GridTrack.Fraction(1)}, {GridTrack.Fraction(1), GridTrack.Pixels(24)}, UI.Insets.new(6, 6, 6, 6))
@@ -275,7 +275,7 @@ function Windows:Update(actor, container, dt)
     local inventory = actor.Inventory
     local gear = actor.Equipment
 
-    self.PlayerWindow.UseSavedBounds(if container then 'InventoryContainer' else 'Inventory')
+    self.PlayerWindow.UseSavedBounds(if container then 'Morrowind.InventoryContainer' else 'Morrowind.Inventory')
 
     local interactive = self.Root.Enabled
     local pinned = InventoryViewService:IsPinned()

@@ -125,7 +125,7 @@ add_numidium_dir (mwluav2
 add_numidium_dir (mwluav2/classes/services
     cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice mapservice playercontrolservice l10nservice loadingservice menuservice networkservice
     characterreview morrowindcharacterservice renderservice rendertextureservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
-    uiservice userinput userinputservice vfsservice
+    uiservice userinput userinputservice vfsservice windowlayouts
     )
 
 add_numidium_dir (mwluav2/classes

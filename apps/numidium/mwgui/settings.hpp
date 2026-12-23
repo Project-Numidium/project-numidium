@@ -31,7 +31,6 @@ namespace MWGui
     WindowSettingValues makeInventoryBarterWindowSettingValues();
     WindowSettingValues makeInventoryCompanionWindowSettingValues();
     WindowSettingValues makeInventoryContainerWindowSettingValues();
-    WindowSettingValues makeMapWindowSettingValues();
     WindowSettingValues makePostprocessorWindowSettingValues();
     WindowSettingValues makeSpellsWindowSettingValues();
     WindowSettingValues makeStatsWindowSettingValues();

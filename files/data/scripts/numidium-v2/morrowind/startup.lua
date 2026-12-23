@@ -62,6 +62,10 @@ local function WatchNativeMenus()
 end
 
 function Startup.StartWorldUI()
+    local WindowLayouts = require('scripts.numidium-v2.morrowind.ui.window_layouts')
+
+    WindowLayouts.ImportPreferences()
+
     if Numidium.Services.WeatherService then
         local WeatherController = require('scripts.numidium-v2.morrowind.weather_controller')
         local weather = WeatherController.new()

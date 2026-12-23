@@ -39,17 +39,8 @@ namespace Settings
         SettingValue<bool> mSpellsPin{ mIndex, "Windows", "spells pin" };
         SettingValue<bool> mSpellsHidden{ mIndex, "Windows", "spells hidden" };
         SettingValue<bool> mSpellsMaximized{ mIndex, "Windows", "spells maximized" };
-        SettingValue<float> mMapX{ mIndex, "Windows", "map x" };
-        SettingValue<float> mMapY{ mIndex, "Windows", "map y" };
-        SettingValue<float> mMapW{ mIndex, "Windows", "map w" };
-        SettingValue<float> mMapH{ mIndex, "Windows", "map h" };
-        SettingValue<float> mMapMaximizedX{ mIndex, "Windows", "map maximized x" };
-        SettingValue<float> mMapMaximizedY{ mIndex, "Windows", "map maximized y" };
-        SettingValue<float> mMapMaximizedW{ mIndex, "Windows", "map maximized w" };
-        SettingValue<float> mMapMaximizedH{ mIndex, "Windows", "map maximized h" };
         SettingValue<bool> mMapPin{ mIndex, "Windows", "map pin" };
         SettingValue<bool> mMapHidden{ mIndex, "Windows", "map hidden" };
-        SettingValue<bool> mMapMaximized{ mIndex, "Windows", "map maximized" };
         SettingValue<float> mInventoryX{ mIndex, "Windows", "inventory x" };
         SettingValue<float> mInventoryY{ mIndex, "Windows", "inventory y" };
         SettingValue<float> mInventoryW{ mIndex, "Windows", "inventory w" };

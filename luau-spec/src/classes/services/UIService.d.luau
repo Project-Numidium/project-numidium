@@ -1,5 +1,15 @@
---- Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree.
+--- CLIENT window layouts, input and focus. Each input capture is scoped to a widget subtree.
 export type UIService = {
+    --- Return x, y, width and height as viewport fractions, then whether the window is maximized.
+    --- Unset coordinates are nil so Luau can supply the defaults. Layout IDs are case-sensitive,
+    --- dot-separated names such as MyMod.Tools.Inspector (letters, digits, underscores and hyphens).
+    GetWindowBounds: (self: UIService, name: string) -> (number?, number?, number?, number?, boolean),
+    --- Save the active layout on this client. The rectangle must fit within the viewport.
+    SetWindowBounds: (self: UIService, name: string, x: number, y: number, width: number, height: number) -> (),
+    --- Switch between independent regular and maximized layouts and return the new maximized state.
+    ToggleMaximized: (self: UIService, name: string) -> boolean,
+    --- Copy previously saved [Windows] preferences into missing fields without replacing newer values.
+    ImportWindowLayout: (self: UIService, name: string, previousName: string) -> (),
     IsHUDVisible: (self: UIService) -> boolean,
     IsFullHelpEnabled: (self: UIService) -> boolean,
     SetCrosshairHighlighted: (self: UIService, highlighted: boolean) -> (),

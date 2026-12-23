@@ -23146,27 +23146,10 @@
           ]
         },
         {
-          "name": "ToggleMaximized",
-          "source": {
-            "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 12
-          },
-          "parameters": [
-            {
-              "name": "window",
-              "type": {
-                "kind": "Primitive",
-                "name": "string"
-              }
-            }
-          ],
-          "returns": []
-        },
-        {
           "name": "IsPinned",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 13
+            "line": 12
           },
           "parameters": [
             {
@@ -23191,7 +23174,7 @@
           "name": "SetPinned",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 14
+            "line": 13
           },
           "parameters": [
             {
@@ -23215,148 +23198,10 @@
           "returns": []
         },
         {
-          "name": "GetWindowBounds",
-          "source": {
-            "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 16
-          },
-          "description": "Position and size as fractions of the viewport, in x, y, width, height order.",
-          "parameters": [
-            {
-              "name": "window",
-              "type": {
-                "kind": "Union",
-                "types": [
-                  {
-                    "kind": "Literal",
-                    "value": "Inventory"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "InventoryContainer"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Container"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Stats"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Magic"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Map"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Dialogue"
-                  }
-                ]
-              }
-            }
-          ],
-          "returns": [
-            {
-              "kind": "Primitive",
-              "name": "number"
-            },
-            {
-              "kind": "Primitive",
-              "name": "number"
-            },
-            {
-              "kind": "Primitive",
-              "name": "number"
-            },
-            {
-              "kind": "Primitive",
-              "name": "number"
-            }
-          ]
-        },
-        {
-          "name": "SetWindowBounds",
-          "source": {
-            "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 17
-          },
-          "parameters": [
-            {
-              "name": "window",
-              "type": {
-                "kind": "Union",
-                "types": [
-                  {
-                    "kind": "Literal",
-                    "value": "Inventory"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "InventoryContainer"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Container"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Stats"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Magic"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Map"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Dialogue"
-                  }
-                ]
-              }
-            },
-            {
-              "name": "x",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            },
-            {
-              "name": "y",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            },
-            {
-              "name": "width",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            },
-            {
-              "name": "height",
-              "type": {
-                "kind": "Primitive",
-                "name": "number"
-              }
-            }
-          ],
-          "returns": []
-        },
-        {
           "name": "GetArmorRating",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 18
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -23370,7 +23215,7 @@
           "name": "ResolveIcon",
           "source": {
             "file": "src/classes/services/InventoryViewService.d.luau",
-            "line": 19
+            "line": 15
           },
           "parameters": [
             {
@@ -29658,7 +29503,7 @@
           "name": "NativeCloseBlocked",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 19
+            "line": 29
           },
           "description": "Application CLIENT only. A native window refused a request to close.",
           "type": {
@@ -29674,7 +29519,7 @@
           "name": "Notification",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 21
+            "line": 31
           },
           "description": "World CLIENT only. A localized, non-interactive engine message for the game's UI.",
           "type": {
@@ -29694,10 +29539,155 @@
       ],
       "methods": [
         {
+          "name": "GetWindowBounds",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 6
+          },
+          "description": "Return x, y, width and height as viewport fractions, then whether the window is maximized.\nUnset coordinates are nil so Luau can supply the defaults. Layout IDs are case-sensitive,\ndot-separated names such as MyMod.Tools.Inspector (letters, digits, underscores and hyphens).",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Optional",
+              "value": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetWindowBounds",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 8
+          },
+          "description": "Save the active layout on this client. The rectangle must fit within the viewport.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "width",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            },
+            {
+              "name": "height",
+              "type": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "ToggleMaximized",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 10
+          },
+          "description": "Switch between independent regular and maximized layouts and return the new maximized state.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "ImportWindowLayout",
+          "source": {
+            "file": "src/classes/services/UIService.d.luau",
+            "line": 12
+          },
+          "description": "Copy previously saved [Windows] preferences into missing fields without replacing newer values.",
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            },
+            {
+              "name": "previousName",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
           "name": "IsHUDVisible",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 3
+            "line": 13
           },
           "parameters": [],
           "returns": [
@@ -29711,7 +29701,7 @@
           "name": "IsFullHelpEnabled",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 4
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -29725,7 +29715,7 @@
           "name": "SetCrosshairHighlighted",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 5
+            "line": 15
           },
           "parameters": [
             {
@@ -29742,7 +29732,7 @@
           "name": "CaptureInput",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 8
+            "line": 18
           },
           "description": "Suspend gameplay input and restrict interaction to this widget and its children.\nCaptures can nest. Release a capture or hide, detach or destroy its root to restore the previous one.",
           "parameters": [
@@ -29775,7 +29765,7 @@
           "name": "GetPointerPosition",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 10
+            "line": 20
           },
           "description": "Current pointer position in UI coordinates.",
           "parameters": [],
@@ -29794,7 +29784,7 @@
           "name": "IsPointOverUI",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 12
+            "line": 22
           },
           "description": "Hit-test UI coordinates against interactive widgets, independent of pointer capture.",
           "parameters": [
@@ -29824,7 +29814,7 @@
           "name": "GetFocusedWidget",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 14
+            "line": 24
           },
           "description": "The keyboard or controller focus in this screen, if any.",
           "parameters": [],
@@ -29842,7 +29832,7 @@
           "name": "IsInputCaptured",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 16
+            "line": 26
           },
           "description": "True while a Luau capture exists, including while temporarily covered by native UI.",
           "parameters": [],
@@ -29857,7 +29847,7 @@
           "name": "IsNativeUIActive",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 17
+            "line": 27
           },
           "parameters": [],
           "returns": [
@@ -29871,7 +29861,7 @@
           "name": "IsPaused",
           "source": {
             "file": "src/classes/services/UIService.d.luau",
-            "line": 23
+            "line": 33
           },
           "description": "The current simulation pause state in a running local game.",
           "parameters": [],
@@ -29889,7 +29879,7 @@
         "file": "src/classes/services/UIService.d.luau",
         "line": 2
       },
-      "description": "Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree."
+      "description": "CLIENT window layouts, input and focus. Each input capture is scoped to a widget subtree."
     },
     {
       "name": "UserInputService",
@@ -32572,7 +32562,7 @@
           "name": "Root",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 15
+            "line": 16
           },
           "type": {
             "kind": "Reference",
@@ -32583,7 +32573,7 @@
           "name": "Heading",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 15
+            "line": 16
           },
           "type": {
             "kind": "Reference",
@@ -32614,44 +32604,15 @@
           "name": "UseSavedBounds",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 14
+            "line": 15
           },
-          "description": "Restore and track this layout in the client's window settings after parenting the window.",
+          "description": "After parenting, restore and track a namespaced layout such as MyMod.Inspector.\nSet Position and Size first to provide initial bounds for a custom window.",
           "parameters": [
             {
               "name": "name",
               "type": {
-                "kind": "Union",
-                "types": [
-                  {
-                    "kind": "Literal",
-                    "value": "Inventory"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "InventoryContainer"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Container"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Stats"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Magic"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Map"
-                  },
-                  {
-                    "kind": "Literal",
-                    "value": "Dialogue"
-                  }
-                ]
+                "kind": "Primitive",
+                "name": "string"
               }
             }
           ],
@@ -32661,7 +32622,7 @@
           "name": "FitViewport",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 15
+            "line": 16
           },
           "parameters": [],
           "returns": []
@@ -32670,7 +32631,7 @@
           "name": "CancelDrag",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 15
+            "line": 16
           },
           "parameters": [],
           "returns": []
@@ -32679,7 +32640,7 @@
           "name": "RefreshAppearance",
           "source": {
             "file": "src/interfaces/morrowind/TitledWindow.d.luau",
-            "line": 15
+            "line": 16
           },
           "parameters": [],
           "returns": []

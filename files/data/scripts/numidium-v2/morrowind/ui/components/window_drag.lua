@@ -2,7 +2,8 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local GridTrack = UI.GridTrack
-local InventoryViewService = Numidium.Services.InventoryViewService
+local WindowLayouts = require('scripts.numidium-v2.morrowind.ui.window_layouts')
+local UIService = Numidium.Services.UIService
 local preRender = Numidium.Services.RunService.PreRender
 
 local handles = {
@@ -116,14 +117,39 @@ function WindowDrag:UseSavedBounds(name)
         return
     end
 
+    if not self.LayoutName then
+        self.InitialPosition = self.Root.Position
+        self.InitialSize = self.Root.Size
+    end
+
     self.LayoutName = name
     self.ViewportParent = nil
     self:FitViewport()
 end
 
 function WindowDrag:RestoreBounds()
-    local x, y, width, height = InventoryViewService:GetWindowBounds(self.LayoutName)
+    local x, y, width, height, maximized = UIService:GetWindowBounds(self.LayoutName)
     local screenWidth, screenHeight = self.ViewportWidth, self.ViewportHeight
+    local defaults = WindowLayouts.GetDefaults(self.LayoutName, maximized)
+
+    if screenWidth <= 0 or screenHeight <= 0 then
+        return
+    end
+
+    -- Custom windows keep the layout supplied by their author until the first adjustment.
+    if not defaults then
+        defaults = {
+            X = self.InitialPosition.XScale + self.InitialPosition.XOffset / screenWidth,
+            Y = self.InitialPosition.YScale + self.InitialPosition.YOffset / screenHeight,
+            Width = self.InitialSize.XScale + self.InitialSize.XOffset / screenWidth,
+            Height = self.InitialSize.YScale + self.InitialSize.YOffset / screenHeight,
+        }
+    end
+
+    x = x or defaults.X
+    y = y or defaults.Y
+    width = width or defaults.Width
+    height = height or defaults.Height
 
     -- Round normalized values back to pixels so repeated opens never lose a pixel.
     width = math.min(screenWidth, math.max(self.MinWidth, math.round(width * screenWidth)))
@@ -212,7 +238,7 @@ function WindowDrag:BeginDrag(handle, horizontal, vertical, event)
     self:FitViewport()
 
     if self.LayoutName and handle == self.Caption and event.Clicks == 2 then
-        InventoryViewService:ToggleMaximized(self.LayoutName)
+        UIService:ToggleMaximized(self.LayoutName)
         self:RestoreBounds()
         return
     end
@@ -241,7 +267,7 @@ function WindowDrag:ConnectDrag(handle, horizontal, vertical)
             self.Drag = nil
 
             if self.LayoutName and self.ViewportWidth > 0 and self.ViewportHeight > 0 then
-                InventoryViewService:SetWindowBounds(self.LayoutName, x / self.ViewportWidth, y / self.ViewportHeight,
+                UIService:SetWindowBounds(self.LayoutName, x / self.ViewportWidth, y / self.ViewportHeight,
                     width / self.ViewportWidth, height / self.ViewportHeight)
             end
 

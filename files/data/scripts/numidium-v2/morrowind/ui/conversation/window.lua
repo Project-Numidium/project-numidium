@@ -42,7 +42,7 @@ function Conversation.new(target, submit)
     root.Overlay = true
     root.ZIndex = 58
     root.Parent = UI.Root
-    window.UseSavedBounds('Dialogue')
+    window.UseSavedBounds('Morrowind.Dialogue')
 
     local content = root:FindFirstDescendantByName('InnerContent')
     local body = Layout.Grid(content, {GridTrack.Fraction(1), GridTrack.Pixels(166)},

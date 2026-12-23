@@ -2259,12 +2259,8 @@ export type InventoryViewService = {
     --- Toggle a panel while the inventory is open.
     ToggleVisible: (self: InventoryViewService, window: string) -> (),
     IsVisible: (self: InventoryViewService, window: string) -> boolean,
-    ToggleMaximized: (self: InventoryViewService, window: string) -> (),
     IsPinned: (self: InventoryViewService, window: string?) -> boolean,
     SetPinned: (self: InventoryViewService, pinned: boolean, window: string?) -> (),
-    --- Position and size as fractions of the viewport, in x, y, width, height order.
-    GetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue") -> (number, number, number, number),
-    SetWindowBounds: (self: InventoryViewService, window: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue", x: number, y: number, width: number, height: number) -> (),
     GetArmorRating: (self: InventoryViewService) -> number,
     ResolveIcon: (self: InventoryViewService, icon: string) -> string,
 }
@@ -2790,8 +2786,18 @@ export type TimeService = {
 }
 
 -- src/classes/services/UIService.d.luau
---- Input and focus for application CLIENT interfaces. Each capture is scoped to a widget subtree.
+--- CLIENT window layouts, input and focus. Each input capture is scoped to a widget subtree.
 export type UIService = {
+    --- Return x, y, width and height as viewport fractions, then whether the window is maximized.
+    --- Unset coordinates are nil so Luau can supply the defaults. Layout IDs are case-sensitive,
+    --- dot-separated names such as MyMod.Tools.Inspector (letters, digits, underscores and hyphens).
+    GetWindowBounds: (self: UIService, name: string) -> (number?, number?, number?, number?, boolean),
+    --- Save the active layout on this client. The rectangle must fit within the viewport.
+    SetWindowBounds: (self: UIService, name: string, x: number, y: number, width: number, height: number) -> (),
+    --- Switch between independent regular and maximized layouts and return the new maximized state.
+    ToggleMaximized: (self: UIService, name: string) -> boolean,
+    --- Copy previously saved [Windows] preferences into missing fields without replacing newer values.
+    ImportWindowLayout: (self: UIService, name: string, previousName: string) -> (),
     IsHUDVisible: (self: UIService) -> boolean,
     IsFullHelpEnabled: (self: UIService) -> boolean,
     SetCrosshairHighlighted: (self: UIService, highlighted: boolean) -> (),
@@ -2983,8 +2989,9 @@ export type TitledWindow = {
     --- Fired when the player toggles the pin. SetPinned updates the display silently.
     PinnedChanged: Signal<boolean>,
     SetPinned: (pinned: boolean) -> (),
-    --- Restore and track this layout in the client's window settings after parenting the window.
-    UseSavedBounds: (name: "Inventory" | "InventoryContainer" | "Container" | "Stats" | "Magic" | "Map" | "Dialogue") -> (),
+    --- After parenting, restore and track a namespaced layout such as MyMod.Inspector.
+    --- Set Position and Size first to provide initial bounds for a custom window.
+    UseSavedBounds: (name: string) -> (),
     Root: Frame, Heading: TextLabel, FitViewport: () -> (), CancelDrag: () -> (), RefreshAppearance: () -> (),
 }
 

@@ -1,5 +1,7 @@
 #include "uiservice.hpp"
 
+#include "windowlayouts.hpp"
+
 #include "../../enums/enums.hpp"
 #include "../widget.hpp"
 
@@ -75,6 +77,7 @@ namespace LuaV2
         setFunction<isFullHelpEnabled>(lua, "IsFullHelpEnabled");
         setFunction<setCrosshairHighlighted>(lua, "SetCrosshairHighlighted");
         setFunction<isPaused>(lua, "IsPaused");
+        registerWindowLayouts(lua);
         if (screen->mContext.mApplication)
         {
             auto& blocked = screen->mContext.mNativeCloseBlocked;

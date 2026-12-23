@@ -1,5 +1,17 @@
 --!strict
 
+local function _windowLayout(window: TitledWindow)
+    local ui = Numidium.Services.UIService
+    local name = "Example.Tools.Inspector"
+    local x, y, width, height, maximized = ui:GetWindowBounds(name)
+    if not maximized then
+        ui:SetWindowBounds(name, x or 0, y or 0, width or 0.4, height or 0.5)
+    end
+    local expanded: boolean = ui:ToggleMaximized(name)
+    window.UseSavedBounds(name)
+    return expanded
+end
+
 local function _actorStats(actor: Actor)
     local physics = Numidium.Services.PhysicsService
     local combat = Numidium.Services.CombatService
