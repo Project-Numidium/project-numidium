@@ -204,14 +204,17 @@ namespace Network
         };
         mObjects->mInventorySystem = mInventory.get();
         mObjects->mMarkerContainer = [this](const auto& actor, std::string_view marker, std::string_view record,
-                                         bool relocate) -> LuaV2::ObjectPtr {
+                                         LuaV2::Destination& placement) -> LuaV2::ObjectPtr {
             if (!mWorldContent)
                 return {};
-            const auto destination = mWorldContent->closestMarker(
+            const auto closest = mWorldContent->closestMarker(
                 actor->mState.mParent.substr(5), actor->mState.mPosition, marker);
-            if (!destination)
+            if (!closest)
                 return {};
-            const auto cell = "cell:" + destination->mCell;
+            placement = closest->mPlacement;
+            if (closest->mLinkedCell.empty())
+                return {};
+            const auto cell = "cell:" + closest->mLinkedCell;
             if (!loadCellObjects(cell))
                 return {};
             const auto recordId = "record:" + std::string(record);
@@ -220,8 +223,6 @@ namespace Network
                 if (node->mState.mParent != cell || node->mState.mKind != LuaV2::Kind::Container
                     || node->mState.mRecord != recordId)
                     continue;
-                if (relocate && (!mObjects->mTravel || !mObjects->mTravel(actor, *destination)))
-                    throw std::runtime_error("Could not travel to marker in " + cell);
                 return node;
             }
             return {};

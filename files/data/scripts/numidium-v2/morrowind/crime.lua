@@ -619,7 +619,8 @@ function Crime:Settle(actor, fee, days)
         return false
     end
 
-    local evidence = Native.FindContainer(actor, 'prisonmarker', 'stolen_goods', days > 0)
+    -- Stolen goods go inside the linked jail. The player is released at the outdoor marker.
+    local evidence, cell, position, yaw = Native.FindContainer(actor, 'prisonmarker', 'stolen_goods')
     local ledgers = if evidence then Confiscate(actor, items, evidence, transfers) else {}
 
     if #transfers > 0 and not InventoryService:TransferItems(actor, transfers) then
@@ -638,6 +639,12 @@ function Crime:Settle(actor, fee, days)
     if days > 0 then
         self.Combat.Progression:ServeJail(actor, days)
         self.Combat.Native.TimeService:PassTime('Jail', days * 24)
+
+        local player = self.Combat.Native.PlayerForActor(actor)
+
+        if player and cell and not self.Simulation:TeleportPlayer(player, cell, position, yaw) then
+            print('Could not release the player at the prison marker in ' .. cell)
+        end
     end
 
     self:ClearCharges(actor)

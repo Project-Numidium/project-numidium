@@ -31,6 +31,12 @@ namespace EsmLoader
 
     struct CellIndex;
 
+    struct Marker
+    {
+        LuaV2::Destination mPlacement;
+        std::string mLinkedCell;
+    };
+
     struct CellContent
     {
         ESM::FormId mDoor{};
@@ -63,7 +69,7 @@ namespace EsmLoader
         std::function<Physics::Point(std::string_view)> mItemBase;
         std::optional<std::string> resolveCell(std::string_view name) const;
         std::optional<LuaV2::Destination> markerPlacement(std::string_view cell, std::string_view marker) const;
-        std::optional<LuaV2::Destination> closestMarker(
+        std::optional<Marker> closestMarker(
             std::string_view cell, LuaV2::Point origin, std::string_view marker) const;
         CellContent readCell(std::string_view name) const;
         std::map<std::string, double> mPlayerAttributes;

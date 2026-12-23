@@ -28,7 +28,7 @@ namespace EsmLoader
         return {};
     }
 
-    std::optional<LuaV2::Destination> WorldContent::closestMarker(
+    std::optional<Marker> WorldContent::closestMarker(
         std::string_view cell, LuaV2::Point origin, std::string_view marker) const
     {
         if (!mIndex)
@@ -75,23 +75,23 @@ namespace EsmLoader
             }
         }
         float best = std::numeric_limits<float>::max();
-        std::optional<LuaV2::Destination> result;
+        std::optional<Marker> result;
         for (const auto& [lowerBound, id] : candidates)
         {
             if (lowerBound >= best)
                 break;
             for (const auto& [key, ref] : readReferences(*mIndex, id))
             {
-                if (!ref.mTeleport || ref.mDestCell.empty() || ref.mRefID != ESM::RefId::stringRefId(marker))
+                if (ref.mRefID != ESM::RefId::stringRefId(marker))
                     continue;
                 const auto& pos = ref.mPos.pos;
                 const auto distance = std::hypot(pos[0] - origin.mX, pos[1] - origin.mY, pos[2] - origin.mZ);
-                const auto destination = resolveCell(ref.mDestCell);
-                if (destination && distance < best)
+                if (distance < best)
                 {
                     best = distance;
-                    const auto& door = ref.mDoorDest;
-                    result = LuaV2::Destination{ *destination, { door.pos[0], door.pos[1], door.pos[2] }, door.rot[2], true };
+                    // A marker's location and the cell linked by its door are independent.
+                    result = Marker{ { id.serializeText(), { pos[0], pos[1], pos[2] }, ref.mPos.rot[2], true },
+                        ref.mTeleport ? resolveCell(ref.mDestCell).value_or("") : "" };
                 }
             }
         }

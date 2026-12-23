@@ -230,7 +230,7 @@ namespace LuaV2
         std::function<void(const ObjectPtr&, const ObjectPtr&, const ObjectPtr&, const ObjectState&, unsigned)> mItemTaken;
         std::function<double(const ObjectPtr&, const std::string&)> mReadGlobal;
         std::function<void(ObjectState&, const ObjectPtr&)> mProjectViewerData;
-        std::function<ObjectPtr(const ObjectPtr&, std::string_view, std::string_view, bool)> mMarkerContainer;
+        std::function<ObjectPtr(const ObjectPtr&, std::string_view, std::string_view, Destination&)> mMarkerContainer;
         struct VoiceLine
         {
             std::string mPath;

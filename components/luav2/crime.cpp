@@ -3,6 +3,7 @@
 #include "call.hpp"
 #include "combat.hpp"
 #include "inventory.hpp"
+#include "datatypes/math.hpp"
 
 #include <components/misc/strings/algorithm.hpp>
 #include <cmath>
@@ -168,8 +169,14 @@ namespace LuaV2
             auto& view = bindings(lua);
             const auto actor = checkObject(lua, 1, view);
             auto& find = view.world().mMarkerContainer;
-            view.push(lua, find ? find(actor, checkString(lua, 2), checkString(lua, 3), checkBoolean(lua, 4)) : nullptr);
-            return 1;
+            Destination placement;
+            view.push(lua, find ? find(actor, checkString(lua, 2), checkString(lua, 3), placement) : nullptr);
+            if (placement.mCell.empty())
+                return 1;
+            pushString(lua, placement.mCell);
+            Math::push(lua, Math::vector3(placement.mPosition));
+            lua_pushnumber(lua, placement.mYaw);
+            return 4;
         }
 
         int transferItems(lua_State* lua)

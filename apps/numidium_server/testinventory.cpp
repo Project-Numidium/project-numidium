@@ -827,7 +827,7 @@ namespace
         world.updateInteraction(id, {});
         const auto& page = player->mState.mInteraction;
         require(page && page->mOptions.size() == 3, "Guard did not confront the player");
-        graph.mMarkerContainer = [&](const auto&, auto, auto, bool) { return graph.find("evidence"); };
+        graph.mMarkerContainer = [&](const auto&, auto, auto, auto&) { return graph.find("evidence"); };
         world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
         require(!page && bounty() == 0 && !ledger.contains("Stolen/hat") && graph.totalWeight(bag) == 4
                 && graph.totalWeight("inventory:evidence") == 8 && findItem(graph, bag, "Gold")->mState.mStack->mCount == 4,

@@ -2467,7 +2467,10 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                         throw std::runtime_error(std::string("Missing menu unlock for ") + menu);
                 runtime.step(0.05);
                 checkGangplankRails(false);
-                if (!graph->mMarkerContainer(actor, "prisonmarker", "stolen_goods", false))
+                LuaV2::Destination placement;
+                const auto evidenceChest = graph->mMarkerContainer(actor, "prisonmarker", "stolen_goods", placement);
+                if (!evidenceChest || evidenceChest->mState.mParent != "cell:Seyda Neen, Census and Excise Office"
+                    || placement.mCell != "Esm3ExteriorCell:-2:-9")
                     throw std::runtime_error("Could not find the prison evidence chest for Seyda Neen");
                 std::cout << "Released into " << actor->mState.mParent << "\n";
 
@@ -2548,6 +2551,11 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                     || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(0.)
                     || actor->mMechanics.contains("Stolen/ingred_bread_01"))
                     throw std::runtime_error("Jail sentence failed: " + (result ? result->mText : "none"));
+                const auto release = graph->mMarkerPlacement("Esm3ExteriorCell:-2:-9", "prisonmarker");
+                const auto& feet = actor->mState.mPosition;
+                if (!release || actor->mState.mParent != "cell:" + release->mCell
+                    || std::hypot(feet.mX - release->mPosition.mX, feet.mY - release->mPosition.mY) > 1)
+                    throw std::runtime_error("Jail did not release the player at the exterior prison marker");
                 std::cout << "Guard dialogue accepted a fine and later sent the player to " << actor->mState.mParent << "\n";
 
                 auto sourceDb = Sqlite3::makeDb(":memory:", "PRAGMA foreign_keys=ON;");
