@@ -20,8 +20,16 @@ function Targets:Remember(actor, enemy)
     self.Threats[actor] = threats
 end
 
-function Targets:Forget(actor)
-    self.Threats[actor] = nil
+function Targets:Forget(actor, enemy)
+    local threats = self.Threats[actor]
+
+    if threats and enemy then
+        threats[enemy] = nil
+    end
+
+    if not enemy or (threats and not next(threats)) then
+        self.Threats[actor] = nil
+    end
 end
 
 function Targets:Valid(actor, enemy)

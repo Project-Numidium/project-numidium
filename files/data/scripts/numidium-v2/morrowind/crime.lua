@@ -23,7 +23,7 @@ end
 function Crime.new()
     local self = setmetatable({}, Crime)
     self.Pursuits = {}
-    self.Hostile = {}
+    self.FineOffers = setmetatable({}, {__mode = 'k'})
     self.Settings = {}
 
     InventoryService.ItemTaken:Connect(function(event)
@@ -184,7 +184,6 @@ function Crime:React(actor, witness, offense, disposition)
     if pursue then
         self:StartPursuit(npc, actor)
     elseif hostile then
-        self.Hostile[npc] = actor
         self.Combat:Engage(npc, actor)
     end
 end
@@ -330,11 +329,7 @@ function Crime:SetBounty(actor, value)
     self.Combat:SaveVitals(actor, true)
 end
 
-function Crime:PrepareDialogue(actor)
-    if not self.ScriptService then
-        return
-    end
-
+local function CountGold(actor)
     local gold = 0
     for _, item in actor.Inventory:GetItems() do
         if RecordId(item) == 'gold_001' then
@@ -342,6 +337,15 @@ function Crime:PrepareDialogue(actor)
         end
     end
 
+    return gold
+end
+
+function Crime:PrepareDialogue(actor)
+    if not self.ScriptService then
+        return
+    end
+
+    local gold = CountGold(actor)
     local bounty = actor:GetAttribute('Bounty') or 0
     local minimum = if bounty > 0 then 1 else 0
     local turnIn = math.max(minimum, math.floor(bounty * (self.Settings.fcrimegoldturninmult or 1)))
@@ -352,6 +356,8 @@ function Crime:PrepareDialogue(actor)
     self.ScriptService:SetCharacterGlobal(actor, 'PCHasCrimeGold', if gold >= bounty then 1 else 0)
     self.ScriptService:SetCharacterGlobal(actor, 'PCHasTurnIn', if gold >= turnIn then 1 else 0)
     self.ScriptService:SetCharacterGlobal(actor, 'PCHasGoldDiscount', if gold >= discount then 1 else 0)
+
+    return gold >= bounty, gold >= turnIn
 end
 
 function Crime:Reclaim(actor, merchant, item)
@@ -395,12 +401,6 @@ function Crime:Update(delta, think)
         for _, guard in self.Combat.Actors do
             if guard:GetAttribute('Pursuing') and not self.Pursuits[guard] then
                 self:StopPursuit(guard)
-            end
-        end
-
-        for npc, actor in self.Hostile do
-            if not actor.IsValid or not npc.IsValid or self.Combat.Engaged[npc] ~= actor then
-                self.Hostile[npc] = nil
             end
         end
 
@@ -512,6 +512,7 @@ function Crime:Settle(actor, fee, days)
 end
 
 function Crime:ClearCharges(actor)
+    self.FineOffers[actor] = nil
     self:SetBounty(actor, 0)
     Native.Save(actor, 'CrimeDisposition', nil, true)
 
@@ -525,16 +526,15 @@ function Crime:ClearCharges(actor)
             npc:SetAttribute('AssaultedBy', nil)
             npc:SetAttribute('Attacked', nil)
         end
-    end
 
-    for npc, offender in self.Hostile do
-        if offender == actor then
-            if npc.IsValid then
+        -- Victims can retaliate directly, without going through the alarm response.
+        if npc.IsValid and npc:IsA('NPC') then
+            if self.Combat.Engaged[npc] == actor then
                 npc:SetAttribute('Attacked', nil)
             end
 
-            self.Hostile[npc] = nil
             self.Combat:Disengage(npc, actor)
+            self.Combat:Disengage(actor, npc)
         end
     end
 
@@ -561,7 +561,6 @@ function Crime:StartCombat(npc, actor)
     for pursuer, offender in self.Pursuits do
         if offender == actor then
             self:StopPursuit(pursuer)
-            self.Hostile[pursuer] = actor
             self.Combat:Engage(pursuer, actor)
         end
     end
@@ -569,21 +568,29 @@ end
 
 function Crime:Arrest(actor, guard, choice)
     local bounty = actor:GetAttribute('Bounty')
+    local offer = self.FineOffers[actor]
+    local action = offer and offer[choice]
 
-    if choice == 2 then
+    if action == 'Jail' then
         if self:GoToJail(actor) then
             return nil
         end
-    elseif choice == 3 then
+    elseif action == 'Resist' then
+        self.FineOffers[actor] = nil
         self:StartCombat(guard, actor)
 
         return nil
-    elseif choice == 1 and self:Settle(actor, bounty, 0) then
+    elseif action == 'Pay' and self:Settle(actor, bounty, 0) then
         return nil
     end
 
-    local message = if choice == 1 then 'You do not have enough gold.' else 'You have committed a crime.'
-    return message, {string.format('Pay fine (%d gold)', bounty), 'Go to jail', 'Resist arrest'}
+    if CountGold(actor) >= bounty then
+        self.FineOffers[actor] = {'Pay', 'Jail', 'Resist'}
+        return 'You have committed a crime.', {string.format('Pay fine (%d gold)', bounty), 'Go to jail', 'Resist arrest'}
+    end
+
+    self.FineOffers[actor] = {'Jail', 'Resist'}
+    return 'You do not have enough gold.', {'Go to jail', 'Resist arrest'}
 end
 
 local crime = Crime.new()

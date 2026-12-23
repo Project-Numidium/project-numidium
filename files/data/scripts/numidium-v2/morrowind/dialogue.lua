@@ -7,6 +7,20 @@ local conversations = setmetatable({}, { __mode = 'k' })
 local Dialogue = {}
 Dialogue.__index = Dialogue
 
+-- This applies both when a conversation opens and while its choices are pending.
+-- A civilian fighting back must not prevent a pursuing guard from making an arrest.
+function Dialogue.CanInteract(actor, target)
+    if target:IsA('Door') then
+        return true
+    end
+
+    if target:GetAttribute('InCombat') then
+        return false
+    end
+
+    return not actor:GetAttribute('InCombat') or Crime:IsArresting(target, actor)
+end
+
 function Dialogue.RegisterActivationRule(_, rule)
     assert(type(rule) == 'function', 'Expected an interaction rule')
     assert(#activationRules < 128, 'Too many interaction rules')
@@ -121,18 +135,29 @@ function Dialogue:TopicState(info)
         -- A familiar answer can lead to something new with a different speaker.
         for _, match in ipairs(Keywords.Find(Keywords.Normalize(info.Text), self.Responses)) do
             if not self.Responses[match.Topic].Known then
-                return 'Available'
+                return 'Normal'
             end
         end
 
-        return 'Exhausted'
+        return 'Read'
     end
 
-    return if info.Specific then 'Specific' else 'Available'
+    return if info.Specific then 'Unique' else 'Normal'
 end
 
 function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
-    Crime:PrepareDialogue(self.Actor)
+    local canPay, canTurnIn = Crime:PrepareDialogue(self.Actor)
+
+    -- Guard greetings test the player's funds. Their choice results assume
+    -- the offered fine is still affordable when the answer arrives.
+    if answer and Crime:IsArresting(self.Target, self.Actor)
+        and (self.CanPay ~= canPay or self.CanTurnIn ~= canTurnIn) then
+        topic = ''
+        answer = nil
+    end
+
+    self.CanPay = canPay
+    self.CanTurnIn = canTurnIn
 
     if not selectedInfo then
         local context = self.Engine:Context(self.Trade.Disposition, answer)
@@ -161,6 +186,33 @@ function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
     return self:ShowTopics(response)
 end
 
+function Dialogue:BuildSidebar(data)
+    self.Options = table.clone(self.Trade.Services)
+    data.Services = #self.Options
+    self.PersuadeIndex = nil
+
+    -- Keep the 63 topic styles in one 512-byte field so the captions and
+    -- controls on a choice page fit within the 96-field metadata limit.
+    local styles = {}
+
+    for _, name in ipairs(self.Topics) do
+        if #self.Options == 63 then
+            break
+        end
+
+        table.insert(self.Options, name)
+        table.insert(styles, self:TopicState(self.Responses[name]))
+    end
+
+    data.TopicStyles = table.concat(styles, ',')
+
+    if self.Target:IsA('NPC') then
+        self.PersuadeIndex = #self.Options + 1
+        data.Persuasion = self.PersuadeIndex
+        table.insert(self.Options, 'Persuasion')
+    end
+end
+
 function Dialogue:ShowTopics(response)
     local data = {
         Dialogue = true,
@@ -174,33 +226,21 @@ function Dialogue:ShowTopics(response)
 
     self.Heading = nil
     self.JournalUpdated = false
+    self:BuildSidebar(data)
+
+    -- Answers are the only valid choice indices. A greeting can start with
+    -- a question, so the client may have no earlier sidebar to display.
+    if self.Finished or #self.Choices > 0 then
+        for index, caption in ipairs(self.Options) do
+            data['Sidebar' .. index] = caption
+        end
+    end
 
     if self.Finished then
         return response, {'Goodbye'}, data
-    end
-
-    if #self.Choices > 0 then
+    elseif #self.Choices > 0 then
         data.Answering = true
         return response, self.Choices, data
-    end
-
-    self.Options = table.clone(self.Trade.Services)
-    data.Services = #self.Options
-    self.PersuadeIndex = nil
-
-    for _, name in ipairs(self.Topics) do
-        if #self.Options == 63 then
-            break
-        end
-
-        table.insert(self.Options, name)
-        data['Topic' .. #self.Options] = self:TopicState(self.Responses[name])
-    end
-
-    if self.Target:IsA('NPC') then
-        self.PersuadeIndex = #self.Options + 1
-        data.Persuasion = self.PersuadeIndex
-        table.insert(self.Options, 'Persuasion')
     end
 
     return response or '', self.Options, data
@@ -214,8 +254,12 @@ function Dialogue:Choose(index)
         return nil
     end
 
-    if self.Answers[index] then
-        return self:ReadResponse(self.Topic, self.Answers[index])
+    if #self.Choices > 0 then
+        if self.Answers[index] then
+            return self:ReadResponse(self.Topic, self.Answers[index])
+        end
+
+        return nil
     end
 
     if self.Persuading then
@@ -322,4 +366,4 @@ function Dialogue.Interact(actor, target, choice)
 end
 
 return Dialogue.RegisterHandler, Dialogue.Interact, Dialogue.RegisterCommands,
-    Dialogue.RegisterActivationRule, Dialogue.CanActivate, Engine.SelectVoice
+    Dialogue.RegisterActivationRule, Dialogue.CanActivate, Engine.SelectVoice, Dialogue.CanInteract

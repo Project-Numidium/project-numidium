@@ -193,7 +193,6 @@ namespace MWGui
         , mCursorVisible(true)
         , mCursorActive(true)
         , mCursorInteractionEnabled(false)
-        , mPlayerBounty(-1)
         , mGuiModes()
         , mGarbageDialogs()
         , mShown(GW_ALL)
@@ -1102,18 +1101,8 @@ namespace MWGui
         if (!gameRunning)
             return;
 
-        // We should display message about crime only once per frame, even if there are several crimes.
-        // Otherwise we will get message spam when stealing several items via Take All button.
         const MWWorld::Ptr player = MWMechanics::getPlayer();
         const MWWorld::Class& playerCls = player.getClass();
-        int currentBounty = playerCls.getNpcStats(player).getBounty();
-        if (currentBounty != mPlayerBounty)
-        {
-            if (mPlayerBounty >= 0 && currentBounty > mPlayerBounty)
-                messageBox("#{sCrimeMessage}");
-
-            mPlayerBounty = currentBounty;
-        }
 
         MWBase::LuaManager::ActorControls* playerControls
             = MWBase::Environment::get().getLuaManager()->getActorControls(player);
@@ -2027,8 +2016,6 @@ namespace MWGui
 
     void WindowManager::clear()
     {
-        mPlayerBounty = -1;
-
         for (const auto& window : mWindows)
         {
             window->clear();

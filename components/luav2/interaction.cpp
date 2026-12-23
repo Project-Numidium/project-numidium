@@ -19,6 +19,7 @@ namespace LuaV2
     namespace
     {
         int getCurrent(lua_State* lua);
+        bool canInteract(WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target);
         bool evaluateInteractionRule(WorldBindings& view, const ObjectPtr& player, const ObjectPtr& target,
             std::string_view action);
         int getSpeech(lua_State* lua);
@@ -52,7 +53,12 @@ namespace LuaV2
             view.mCrime.push(lua);
             loadText(lua, sTes3Keywords, "morrowind/keywords.lua");
             call(lua, 0, 1);
-            call(lua, 4, 6);
+            call(lua, 4, 7);
+            view.mCanInteract = RegistryRef(lua, -1);
+            lua_pop(lua, 1);
+            view.world().mCanInteract = [&view](const ObjectPtr& actor, const ObjectPtr& target) {
+                return canInteract(view, actor, target);
+            };
             view.mSelectVoice = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.world().mVoice = [&view](const auto& speaker, const auto& actor, auto topic, int roll) {
@@ -174,6 +180,27 @@ namespace LuaV2
         {
             auto& view = bindings(lua);
             return pushSpeech(lua, view, view.world().find(view.mLocalPlayer));
+        }
+
+        bool canInteract(WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target)
+        {
+            WorldEvaluation guard(view.world());
+            bool allowed = false;
+            try
+            {
+                runProtected(view.mCanInteract.state(), [&](lua_State* lua) {
+                    view.mCanInteract.push(lua);
+                    view.push(lua, actor);
+                    view.push(lua, target);
+                    call(lua, 2, 1);
+                    allowed = checkBoolean(lua, -1);
+                });
+            }
+            catch (const std::exception& error)
+            {
+                Log(Debug::Error) << "Interaction permission check failed: " << error.what();
+            }
+            return allowed;
         }
 
         bool evaluateInteractionRule(WorldBindings& view, const ObjectPtr& player, const ObjectPtr& target,

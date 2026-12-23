@@ -222,19 +222,23 @@ function Combat:Engage(actor, target)
 end
 
 function Combat:Disengage(actor, target)
-    if not actor.IsValid or self.Engaged[actor] ~= target then
+    local attack = self.Attacks.Active[actor]
+
+    if attack and (attack.Target == target or (not attack.Target and self.Engaged[actor] == target)) then
+        self.Attacks:Cancel(actor)
+    end
+
+    if self.Engaged[actor] ~= target then
+        -- A different opponent may have taken priority since the assault.
+        self.AI.Targets:Forget(actor, target)
         return
     end
 
     self.Engaged[actor] = nil
-    self.AI:Reset(actor)
+    self.AI:Reset(actor, target)
     Native.StopMoving(actor)
     actor:SetAttribute('InCombat', false, true)
     actor:SetAttribute('CombatTarget', nil, true)
-
-    if self.Engaged[target] == actor then
-        self:Disengage(target, actor)
-    end
 end
 
 function Combat.HasLineOfSight(observer, target)

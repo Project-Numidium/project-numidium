@@ -2482,13 +2482,41 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
 
                 travel("Seyda Neen, Census and Excise Office", { 126, 140, 211 });
                 runtime.step(0.05);
-                if (!world.inventory().execute(actor->mState.mId,
-                        { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
-                    throw std::runtime_error("Could not set up test fine");
+                const auto emptyPurse = [&] {
+                    for (const auto& [key, item] : graph->objects())
+                    {
+                        const auto& state = item->mState;
+                        if (state.mParent != "inventory:" + actor->mState.mId || state.mRecord != "record:gold_001")
+                            continue;
+                        if (!world.inventory().execute(actor->mState.mId,
+                                { LuaV2::InventoryAction::Destroy, key, {}, {}, state.mStack->mCount, state.mRevision }, true))
+                            throw std::runtime_error("Could not remove test gold");
+                        break;
+                    }
+                };
+                const auto fundFine = [&] {
+                    if (!world.inventory().execute(actor->mState.mId,
+                            { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 100 }, true))
+                        throw std::runtime_error("Could not set up test fine");
+                };
+                emptyPurse();
                 const auto arrest = stealBread("test:fine");
+                const auto broke = graph->mInteract(actor, arrest, -1);
+                if (!broke || broke->mOptions.size() != 2 || broke->mOptions[0].find("Jail") == std::string::npos
+                    || broke->mOptions[1].find("Resist") == std::string::npos)
+                    throw std::runtime_error("Unexpected guard choices without gold: " + (broke ? broke->mText : "none"));
+                fundFine();
                 const auto offer = graph->mInteract(actor, arrest, -1);
-                if (!offer || offer->mOptions.size() != 3 || offer->mOptions[0].find("Pay") == std::string::npos)
+                if (!offer || offer->mText == broke->mText || offer->mOptions.size() != 3
+                    || offer->mOptions[0].find("Pay") == std::string::npos)
                     throw std::runtime_error("Missing payment choices: " + (offer ? offer->mText : "none"));
+                emptyPurse();
+                const auto expired = graph->mInteract(actor, arrest, 1);
+                if (!expired || expired->mOptions != broke->mOptions || actor->mState.mAttributes.at("Bounty") == LuaV2::Value(0.))
+                    throw std::runtime_error("Guard accepted an unaffordable fine");
+                fundFine();
+                if (!graph->mInteract(actor, arrest, -1))
+                    throw std::runtime_error("Could not resume arrest");
                 const auto receipt = graph->mInteract(actor, arrest, 1);
                 if (!receipt || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(0.)
                     || actor->mMechanics.contains("Stolen/ingred_bread_01"))

@@ -821,15 +821,13 @@ namespace
         inventory.mCellLineOfSight = {};
         require(checkedSight && bounty() == 5 && ledger.at("Stolen/hat").at("Owner:merchant") == Value(2.),
             "Guard failed to report the witnessed theft");
+        require(inventory.execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 9 }, true),
+            "Missing test payment");
         scripts.step(0.05);
         world.updateInteraction(id, {});
         const auto& page = player->mState.mInteraction;
         require(page && page->mOptions.size() == 3, "Guard did not confront the player");
-        world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
-        require(page && bounty() == 5, "An unpaid fine cleared the bounty");
         graph.mMarkerContainer = [&](const auto&, auto, auto, bool) { return graph.find("evidence"); };
-        require(inventory.execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 9 }, true),
-            "Missing test payment");
         world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
         require(!page && bounty() == 0 && !ledger.contains("Stolen/hat") && graph.totalWeight(bag) == 4
                 && graph.totalWeight("inventory:evidence") == 8 && findItem(graph, bag, "Gold")->mState.mStack->mCount == 4,
@@ -847,8 +845,9 @@ namespace
             "Merchant paid for stolen merchandise or failed to report theft");
         scripts.step(0.05);
         world.updateInteraction(id, {});
-        require(page && page->mOptions.size() == 3, "No response to sale of stolen goods");
-        world.updateInteraction(id, InteractionChoice{ page->mRevision, 3 });
+        require(page && page->mOptions.size() == 2 && page->mOptions.front() == "Go to jail",
+            "Guard offered payment without enough gold");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 2 });
         require(!page && bounty() == 5 && actor->mState.mAttributes.at("InCombat") == Value(true),
             "Resisting arrest did not start combat");
     }

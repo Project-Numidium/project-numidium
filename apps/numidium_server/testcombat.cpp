@@ -603,6 +603,87 @@ namespace
             "NPC failed to face and hit the target on its next swing");
     }
 
+    enum class ArrestOutcome
+    {
+        Pay,
+        Jail,
+        Resist
+    };
+
+    void verifyCivilianArrest(SessionMode mode, ArrestOutcome outcome)
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& civilian = catalog.mPlaced.front();
+        civilian.mPosition = { 50, 0, 0 };
+        civilian.mAttributes.erase("Scripted");
+        civilian.mMorrowind = MorrowindActor{ .mClass = "Commoner", .mBaseDisposition = 50 };
+
+        ObjectState witness{ .mId = "503", .mKind = Kind::NPC, .mName = "Guard", .mParent = "cell:Arena",
+            .mRecord = "record:guard", .mPosition = { 0, 70, 0 }, .mNetworkId = 503 };
+        witness.mMorrowind = MorrowindActor{ .mClass = "Guard", .mBaseDisposition = 50 };
+        catalog.mRecords[witness.mRecord] = witness;
+        catalog.mCombatStats[witness.mRecord]["Alarm"] = 100.;
+        catalog.mPlaced.push_back(witness);
+        const bool canPay = outcome == ArrestOutcome::Pay;
+        catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous, .mName = "Gold",
+            .mRecord = "record:gold_001", .mStack = ItemStack{} };
+        catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", canPay ? 40u : 39u });
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Offender")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto player = graph.find("player:" + std::to_string(id));
+        const auto guard = graph.find("503");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        actor->mState.mRotation.mZ = east;
+        graph.setAttribute(actor, "FortifyAttack", 200., true);
+        scripts.step(0.05);
+        graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
+        for (int i = 0; i < 16; ++i)
+            scripts.step(0.05);
+
+        require(actor->mState.mAttributes.at("CombatTarget") == Value(std::string("500"))
+                && guard->mPrivate.contains("Pursuing"),
+            "Civilian assault did not trigger combat and a separate guard pursuit");
+        require(!graph.mCanInteract(actor, graph.find("501")), "Arrest allowed unrelated interactions during combat");
+        world.updateInteraction(id, {});
+        const auto& page = player->mState.mInteraction;
+        require(page && page->mTarget == guard->mState.mId && page->mOptions.size() == (canPay ? 3 : 2)
+                && page->mOptions.front().starts_with(canPay ? "Pay" : "Go to jail"),
+            "Combat with a civilian prevented the pursuing guard from opening arrest dialogue");
+        const auto revision = page->mRevision;
+        world.updateInteraction(id, {});
+        require(page && page->mRevision == revision, "Civilian combat interrupted the arrest choices");
+        if (outcome == ArrestOutcome::Resist)
+        {
+            world.updateInteraction(id, InteractionChoice{ revision, 2 });
+            require(!page && guard->mState.mAttributes.at("CombatTarget") == Value(actor->mState.mId),
+                "The guard did not respond to resisting arrest during civilian combat");
+            return;
+        }
+
+        world.updateInteraction(id, InteractionChoice{ revision, 1 });
+        require(!page && number(actor, "Bounty") == 0 && !guard->mPrivate.contains("Pursuing"),
+            "Settling the assault did not end the pursuit");
+        const auto victim = graph.find("500");
+        for (int i = 0; i < 40; ++i)
+        {
+            for (const auto& participant : { actor, victim })
+            {
+                const auto& state = participant->mState.mAttributes;
+                require(!state.contains("CombatTarget") && !state.contains("AttackPhase")
+                        && state.at("InCombat") == Value(false),
+                    "The civilian or offender continued combat after settling the assault");
+            }
+            scripts.step(0.05);
+        }
+    }
+
     void verifyGuardAssault(SessionMode mode)
     {
         auto content = arena();
@@ -646,8 +727,8 @@ namespace
 
         world.updateInteraction(id, {});
         const auto& page = player->mState.mInteraction;
-        require(page && page->mOptions.size() == 3, "Assault failed to open the guard's arrest dialogue");
-        world.updateInteraction(id, InteractionChoice{ page->mRevision, 3 });
+        require(page && page->mOptions.size() == 2, "Assault failed to open the guard's arrest dialogue");
+        world.updateInteraction(id, InteractionChoice{ page->mRevision, 2 });
         require(!guard->mPrivate.contains("Pursuing")
                 && guard->mState.mAttributes.at("CombatTarget") == Value(actor->mState.mId),
             "Resisting arrest did not transition the guard to combat");
@@ -1465,6 +1546,11 @@ void verifyCombatRules()
     verifyDialogueFilters();
     verifyDisposition();
     verifyCombatFacing();
+    for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist })
+    {
+        verifyCivilianArrest(Network::SessionMode::Private, outcome);
+        verifyCivilianArrest(Network::SessionMode::Multiplayer, outcome);
+    }
     verifyGuardAssault(Network::SessionMode::Private);
     verifyGuardAssault(Network::SessionMode::Multiplayer);
     verifyAssaultWitness();

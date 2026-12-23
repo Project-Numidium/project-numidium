@@ -9,6 +9,7 @@ local messageWidth = 320
 local messageTime = Numidium.Morrowind.Records.GameSettings:Get('fMessageTimePerChar')
 local secondsPerCharacter = if messageTime and type(messageTime.Value) == 'number' then messageTime.Value else 0.1
 local journalEntry = Services.L10NService:GetGameString('sJournalEntry', 'Your journal has been updated.')
+local crimeReported = Services.L10NService:GetGameString('sCrimeMessage', 'Your crime has been reported!')
 local overencumbered = Services.L10NService:GetGameString('sNotifyMessage59', '')
 local sharedStack
 
@@ -71,6 +72,8 @@ end
 
 function MessageStack:Mount()
     local notifications = Services.ReplicationService:GetEvent('Numidium.Notification')
+
+    self:UpdateBounty()
 
     notifications.OnClientEvent:Connect(function(...)
         self:Show(MessageStack.FormatMessage(table.concat({...})))
@@ -154,7 +157,24 @@ function MessageStack:Show(text)
     self:RefreshRows()
 end
 
+-- Sample the local character once per frame so Take All produces one report.
+-- An existing bounty on load or a replacement character is the starting value.
+function MessageStack:UpdateBounty()
+    local player = Services.PlayerService.LocalPlayer
+    local actor = player and player.Actor
+    local bounty = actor and actor:GetAttribute('Bounty')
+
+    if actor == self.Actor and self.Bounty and bounty and bounty > self.Bounty then
+        self:Show(crimeReported)
+    end
+
+    self.Actor = actor
+    self.Bounty = bounty
+end
+
 function MessageStack:Update(dt)
+    self:UpdateBounty()
+
     local count = #self.Messages
 
     for index = count, 1, -1 do

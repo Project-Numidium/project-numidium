@@ -14,7 +14,7 @@ local function ShowResponse(text)
         Options = {'Buy', 'Sell', 'Travel', 'little advice', 'ring', 'Persuasion'},
         Data = {
             Disposition = 45, Services = 3, Persuasion = 6,
-            Topic4 = 'Available', Topic5 = 'Exhausted',
+            TopicStyles = 'Normal,Read',
         },
     })
 end
@@ -29,6 +29,21 @@ local function CheckLayout()
         window = Conversation.new(target, function(index) selected = index end)
         window.Root.Position = Numidium.UI.LayoutVector.new(0, 8, 0, 8)
         window.Root.Size = Numidium.UI.LayoutVector.new(0, 512, 0, 202)
+        window:Show({
+            Revision = frame, CanClose = false, Text = 'You violated the law.',
+            Options = {'Pay Gold.', 'Go to Jail.', 'Resist Arrest.'},
+            Data = {
+                Disposition = 0, Answering = true, Services = 0, Persuasion = 3,
+                Sidebar1 = 'Background', Sidebar2 = 'latest rumors', Sidebar3 = 'Persuasion',
+                TopicStyles = 'Unique,Normal',
+            },
+        })
+    elseif frame == 6 then
+        assert(#window.Root:FindAllDescendantsByName('DialogueTopic') == 3)
+        assert(#window.Root:FindAllDescendantsByName('DialogueAnswer') == 3)
+        assert(window.Topics.Links.Background == 1 and not window.Topics.Links['Pay Gold.'])
+        window:SelectTopic(1)
+        assert(not selected and not window.Topics.Rows.Enabled and not window.Goodbye.Root.Enabled)
         ShowResponse('I swear they took my RING. Here is a little advice.')
     elseif frame == 12 then
         local root = window.Root
@@ -51,7 +66,10 @@ local function CheckLayout()
             CanClose = false,
             Text = 'Have you seen my ring?',
             Options = {'No.', 'Here it is.'},
-            Data = {Disposition = 45, Heading = 'ring', Answering = true, JournalUpdated = true},
+            Data = {
+                Disposition = 45, Heading = 'ring', Answering = true, JournalUpdated = true,
+                Services = 0, Sidebar1 = 'ring', TopicStyles = 'Read',
+            },
         })
     elseif frame == 23 then
         window:SelectTopic(0)
@@ -63,7 +81,7 @@ local function CheckLayout()
     elseif frame == 35 then
         local _, y = window.Scroll.GetPosition()
 
-        assert(y > 0 and #window.History == 3, 'Transcript did not scroll')
+        assert(y > 0 and #window.History == 4, 'Transcript did not scroll')
         assert(window.Goodbye.Root.Enabled and not window.Root:FindFirstDescendantByName('DialogueAnswer'))
         window.Root.Size = Numidium.UI.LayoutVector.new(0, 620, 0, 320)
     elseif frame == 48 then

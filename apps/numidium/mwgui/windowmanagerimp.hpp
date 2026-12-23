@@ -507,8 +507,6 @@ namespace MWGui
         bool mCursorActive;
         bool mCursorInteractionEnabled;
 
-        int mPlayerBounty;
-
         void setCursorVisible(bool visible) override;
 
         std::unique_ptr<MyGUI::Gui> mGui; // Gui

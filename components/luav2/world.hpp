@@ -306,6 +306,7 @@ namespace LuaV2
         std::map<std::string, AnimationKeys> mAnimationKeys;
         std::function<bool(std::string_view)> mTimePassage;
         std::function<bool(std::string_view)> mRestAction;
+        std::function<bool(const ObjectPtr&, const ObjectPtr&)> mCanInteract;
         std::function<bool(const ObjectPtr&, const ObjectPtr&, std::string_view)> mInteractionRule;
         bool allowsActivation(const ObjectPtr& player, const ObjectPtr& target, std::string_view action) const;
         std::optional<InteractionChoice> mChoice;

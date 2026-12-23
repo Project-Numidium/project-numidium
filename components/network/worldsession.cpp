@@ -922,15 +922,15 @@ namespace Network
             return deny(LuaV2::ActivationFailure::Permission);
         for (const auto& node : { actor, target })
         {
-            for (const auto key : { "Dead", "Disabled", "InCombat", "KnockedDown" })
+            for (const auto key : { "Dead", "Disabled", "KnockedDown" })
             {
-                if (target->mState.mKind == LuaV2::Kind::Door && std::string_view(key) == "InCombat")
-                    continue;
                 const auto& attributes = node->mPrivate.contains(key) ? node->mPrivate : node->mState.mAttributes;
                 if (attributes.contains(key) && attributes.at(key) == LuaV2::Value(true))
                     return deny(LuaV2::ActivationFailure::Permission);
             }
         }
+        if (mObjects->mCanInteract && !mObjects->mCanInteract(actor, target))
+            return deny(LuaV2::ActivationFailure::Permission);
         if (target->mState.mStack)
             return target->mState.mParent == "inventory:" + actor->mState.mId;
         return inReach(actor->mState, target->mState, focus) || deny(LuaV2::ActivationFailure::Reach);

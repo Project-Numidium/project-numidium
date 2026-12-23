@@ -16,7 +16,7 @@ local serviceOrder = {
     {Name = 'Train', Key = 'sServiceTrainingTitle'},
     {Name = 'Repair', Key = 'sRepair'},
 }
-local topicColors = {Specific = Text.Specific, Exhausted = Text.Exhausted, Available = Text.Normal}
+local topicColors = {Unique = Text.Specific, Read = Text.Exhausted, Normal = Text.Normal}
 
 local Topics = {}
 Topics.__index = Topics
@@ -41,11 +41,11 @@ function Topics:AddButton(caption, color, activate)
     self.Scroll.RevealOnFocus(button.Root)
 end
 
-function Topics:AddServices(page)
+function Topics:AddServices(page, captions)
     local services = {Persuasion = page.Data.Persuasion}
 
     for index = 1, page.Data.Services do
-        services[page.Options[index]] = index
+        services[captions[index]] = index
     end
 
     services.Barter = services.Buy or services.Sell
@@ -82,14 +82,6 @@ function Topics:AddServices(page)
 end
 
 function Topics:Refresh(page)
-    if page.Data.Answering or page.Data.Finished then
-        if self.Rows then
-            self.Rows.Enabled = false
-        end
-
-        return
-    end
-
     if self.Rows then
         self.Rows:Destroy()
     end
@@ -99,16 +91,31 @@ function Topics:Refresh(page)
     self.Rows.FitHeightToContent = true
     self.Links = {}
 
-    self:AddServices(page)
+    local locked = page.Data.Answering or page.Data.Finished
+    local captions = page.Options
 
-    for index, topic in ipairs(page.Options) do
-        local state = page.Data['Topic' .. index]
+    if locked then
+        captions = {}
 
-        if state then
-            self.Links[topic] = index
-            self:AddButton(topic, topicColors[state], function() self.Select(index) end)
+        while page.Data['Sidebar' .. (#captions + 1)] do
+            table.insert(captions, page.Data['Sidebar' .. (#captions + 1)])
         end
     end
+
+    self:AddServices(page, captions)
+
+    local styles = string.split(page.Data.TopicStyles, ',')
+    local lastTopic = if page.Data.Persuasion then page.Data.Persuasion - 1 else #captions
+
+    for index = page.Data.Services + 1, lastTopic do
+        local topic = captions[index]
+        local style = styles[index - page.Data.Services]
+
+        self.Links[topic] = index
+        self:AddButton(topic, topicColors[style], function() self.Select(index) end)
+    end
+
+    self.Rows.Enabled = not locked
 end
 
 return table.freeze(Topics)

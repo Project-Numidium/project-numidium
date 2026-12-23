@@ -56,6 +56,7 @@ namespace LuaV2
         LuaUtil::Binding::RegistryRef mInventoryService;
         LuaUtil::Binding::RegistryRef mDecideInventory;
         LuaUtil::Binding::RegistryRef mCapacity;
+        LuaUtil::Binding::RegistryRef mCanInteract;
         LuaUtil::Binding::RegistryRef mInteractionRule;
         LuaUtil::Binding::RegistryRef mInteract;
         LuaUtil::Binding::RegistryRef mRegisterDialogue;

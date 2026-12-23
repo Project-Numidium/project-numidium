@@ -17,9 +17,9 @@ function Controller.new(combat)
     return self
 end
 
-function Controller:Reset(actor)
+function Controller:Reset(actor, opponent)
     self.States[actor] = nil
-    self.Targets:Forget(actor)
+    self.Targets:Forget(actor, opponent)
 
     if actor.ClassName ~= 'Actor' and actor:GetAttribute('Stance') then
         actor:SetAttribute('Stance', nil, true)

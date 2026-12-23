@@ -46,6 +46,7 @@ namespace LuaV2
             mWorld->mCombatEnabled = false;
             mWorld->mTimePassage = {};
             mWorld->mRestAction = {};
+            mWorld->mCanInteract = {};
             mWorld->mInteractionRule = {};
             mWorld->mInteract = {};
             mWorld->mVoice = {};
