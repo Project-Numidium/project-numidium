@@ -172,6 +172,66 @@ namespace
         require(recalled, "Recall did not use the saved position and heading");
     }
 
+    void verifyMeleeReach()
+    {
+        // Same depth as base_anim.nif. A reach of 1 extends 128 units past both bodies.
+        const auto swing = [](Point position, bool blocked = false, float pitch = 0.f, bool second = false,
+                               double reach = 1.) {
+            auto content = arena();
+            auto& catalog = content->mInventory;
+            catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
+                .mStack = ItemStack{ .mCondition = 100, .mType = 1 } };
+            catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Reach", reach }, { "Condition", 100. },
+                { "Min", 1. }, { "Max", 5. } };
+            catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
+            content->mActorBounds = [](const auto&, const auto*) { return Physics::ActorBounds{ 29.28f, 133, 28.48f }; };
+            auto& placed = content->mInventory.mPlaced;
+            placed.front().mPosition = position;
+            if (second)
+            {
+                auto nearer = placed.front();
+                nearer.mId = "503";
+                nearer.mNetworkId = 503;
+                nearer.mPosition = { 45, 95, 0 };
+                placed.push_back(nearer);
+            }
+
+            WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+            world.startObjects();
+            auto& graph = *world.graph();
+            graph.mGameSettings["fcombatdistance"] = 128.;
+            graph.mGameSettings["fhandtohandreach"] = 0.5;
+            SessionScripts scripts(world, SessionMode::Private);
+            const auto* player = world.createCharacter(AccountId::generate(), "Fighter");
+            world.addPlayer(*player);
+            const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
+            graph.mActiveCells.insert(actor->mState.mParent);
+            actor->mState.mRotation = { pitch, 0, 0 };
+            const auto blade = graph.find("stack:1");
+            require(blade && world.inventory().execute(actor->mState.mId, { .mAction = InventoryAction::Equip,
+                .mTarget = blade->mState.mId, .mSlot = "CarriedRight", .mRevision = blade->mState.mRevision }, true),
+                "Could not equip melee fixture");
+            world.inventory().mCellLineOfSight = [blocked](const auto&, auto, auto, auto) { return !blocked; };
+            graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
+            for (int step = 0; step < 20; ++step)
+                scripts.step(0.05);
+            for (const auto& event : graph.mReplication.mOutgoing)
+                if (event.mName == "Numidium.CombatOutcome")
+                    return std::get<EventObject>(event.mArguments[0]).mId;
+            return std::string{};
+        };
+
+        require(swing({ 0, 184, 0 }) == "500" && swing({ 0, 185, 0 }).empty(), "Incorrect melee depth");
+        require(swing({ 0, 248, 0 }, false, 0, false, 1.5) == "500"
+                && swing({ 0, 249, 0 }, false, 0, false, 1.5).empty(), "Incorrect longer weapon reach");
+        require(swing({ 35, 153, -4 }) == "500", "Missed the angled SidestepTrigger approach");
+        require(swing({ 89, 100, 0 }) == "500" && swing({ 90, 100, 0 }).empty(), "Wrong horizontal tolerance");
+        require(swing({ 0, -100, 0 }).empty() && swing({ 0, 80, 128 }).empty(), "Hit behind or above reach");
+        require(swing({ 0, 130, 0 }, false, -1.4f).empty(), "Looking up ignored vertical tolerance");
+        require(swing({ 0, 100, 0 }, true).empty(), "Melee reached through a wall");
+        require(swing({ 0, 165, 0 }, false, 0, true) == "503", "Did not choose the nearest valid opponent");
+    }
+
     void verifyInterception()
     {
         auto content = arena();
@@ -1333,7 +1393,18 @@ namespace
                 { "slash max attack", 1.5f }, { "slash min hit", 1.625f }, { "slash hit", 2.f } } } } };
         };
         WorldSave save{ "attack-tests", { { "combat.esm" }, "Arena" } };
-        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        auto scripts = std::make_shared<Bundle>();
+        scripts->mContentNames.push_back("Morrowind.esm");
+        scripts->mSources.push_back({ ScriptKind::Server, "attack.v2.lua", R"(
+            local services = Numidium.Services
+            services.PlayerService.PlayerAdded:Connect(function(player)
+                local rat = services.WorldService:GetObjectById("503")
+                rat:GetAttributeChangedSignal("TestAttack"):Connect(function()
+                    assert(services.CombatService:Attack(rat, player.Actor))
+                end)
+            end)
+        )" });
+        WorldSession world({}, DoorState{ 502 }, {}, scripts, {}, content);
         auto store = std::make_unique<WorldStore>(save, world);
         world.startObjects();
         restoreInventories(store->data(), world);
@@ -1402,7 +1473,7 @@ namespace
             "Armed NPC did not wind up and release an attack");
         graph->setAttribute(npc, "Disabled", true, true);
         graph->setAttribute(fighter, "Sanctuary", 0., true);
-        graph->mCombatInputs.emplace_back(rat, CombatRequest{ 1, CombatAction::Attack, {} });
+        graph->setAttribute(rat, "TestAttack", true, true);
         advance(1);
         require(rat->mState.mAttributes.at("Animation") == Value(std::string("attack3")),
             "Creature used a missing animation");
@@ -1701,6 +1772,7 @@ void verifyCombatRules()
     verifyMapMagic(Network::SessionMode::Multiplayer);
     verifyAmbientGreetings(Network::SessionMode::Private);
     verifyAmbientGreetings(Network::SessionMode::Multiplayer);
+    verifyMeleeReach();
     verifyInterception();
     verifyLockedSounds(Network::SessionMode::Private);
     verifyLockedSounds(Network::SessionMode::Multiplayer);
@@ -1819,14 +1891,11 @@ void verifyGameplayContacts(const char* config)
         graph.setAttribute(actor, "FortifyAttack", 200., true);
         unsigned casts = 0;
         unsigned obstacle = 0;
-        graph.mCellCasts[actor->mState.mParent] = [&](const Physics::Query& query) {
-            const auto hit = clear ? std::optional<Physics::Hit>() : scene.cast(query);
-            if (query.mRadius == 8)
-            {
-                ++casts;
-                obstacle = hit ? hit->mBodyId.value_or(0) : 0;
-            }
-            return hit;
+        world.inventory().mCellLineOfSight = [&](const ObjectState&, Point a, Point b, std::uint32_t id) {
+            ++casts;
+            const auto hit = clear ? std::optional<Physics::Hit>() : scene.cast({ a, b });
+            obstacle = hit ? hit->mBodyId.value_or(0) : 0;
+            return !hit || obstacle == id;
         };
         graph.mCombatInputs.emplace_back(actor, CombatRequest{ 1, CombatAction::Attack, {} });
         for (int i = 0; i < 20; ++i)
@@ -1835,7 +1904,12 @@ void verifyGameplayContacts(const char* config)
             return event.mName == "Numidium.CombatOutcome" && event.mArguments.size() == 3
                 && std::get<EventObject>(event.mArguments[0]).mId == "500";
         });
-        require(casts && (!clear || struck), "Melee attack failed to reach targeting or its clear control");
+        // The original pose files used a swept sphere. Check these same poses against
+        // the expected eye-to-eye segment for the two 120-unit test actors.
+        const auto& end = target.mPosition;
+        const bool visible = clear || scene.hasLineOfSight({ feet.mX, feet.mY, feet.mZ + 114 },
+            { end.mX, end.mY, end.mZ + 114 }, target.mNetworkId);
+        require(casts && struck == visible, "Melee contact disagreed with the unobstructed eye segment");
         const auto overlaps = [&](const auto& p) {
             const Physics::Point center{ p.mX, p.mY, p.mZ + 60 };
             return bool(scene.cast({ center, center, 16, 120, true, true }));
@@ -1863,5 +1937,4 @@ void verifyGameplayContacts(const char* config)
     }
     std::cout << "Melee outcome changes " << changed << '/' << total << '\n';
     require(inputs.eof() && total == (cell->mLand ? 137u : 75u), "Missing melee poses");
-    require(!changed, "Melee outcome differs from the frozen control");
 }

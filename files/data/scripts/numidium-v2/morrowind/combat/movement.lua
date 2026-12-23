@@ -20,7 +20,7 @@ end
 
 function Movement.Distance(actor, target)
     local offset = target.Position - actor.Position
-    return math.max(0, offset.Magnitude - actor.CollisionRadius - target.CollisionRadius)
+    return math.max(0, offset.Magnitude - actor.CollisionHalfDepth - target.CollisionHalfDepth)
 end
 
 function Movement:OpponentReach(target)
@@ -236,7 +236,7 @@ function Movement:Update(actor, state, distance, delta, decide)
         if action.Range == 'touch' then
             close = trace:Touch(actor, target) == target
         else
-            close = trace:Melee(actor, target, action.Reach) == target
+            close = trace:CanReach(actor, target, action.Reach)
         end
     elseif close then
         close = self.Combat.HasLineOfSight(actor, target)

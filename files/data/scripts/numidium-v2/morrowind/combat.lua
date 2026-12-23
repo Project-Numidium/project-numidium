@@ -25,7 +25,7 @@ function Combat.new()
     self.Outcomes = Native.ReplicationService:CreateEvent('Numidium.CombatOutcome')
     self.RecentTargets = {}
     self.Attacks = Attacks.new(self, SimulationService)
-    self.Targeting = Targeting.new(Native)
+    self.Targeting = Targeting.new(self)
     self.Magic = Magic.new(self, CombatService, SimulationService)
     self.AI = Controller.new(self)
     self.Progression = Progression.new(Native, settings)
@@ -521,7 +521,7 @@ function Combat:ResolveHit(actor, target, hit)
     local unaware = hit.Player and actor and target.ClassName ~= 'Actor' and not target:GetAttribute('InCombat')
         and not self.Detection:IsAware(target, actor, Combat.Distance(actor, target))
 
-    if actor and not actor:GetAttribute('Dead') and actor.Parent == target.Parent then
+    if not actor:GetAttribute('Dead') and Targeting.SharesSpace(actor, target) then
         self:OnAttack(actor, target)
     end
 
@@ -729,7 +729,7 @@ function Combat:Attack(attack)
     local reach = self:Reach(actor, data)
 
     -- Once committed, a swing or shot still goes forward if the opponent dodged behind us.
-    if attack.FacingTolerance and not Targeting.IsFacing(actor, target, attack.FacingTolerance) then
+    if attack.Ranged and attack.FacingTolerance and not Targeting.IsFacing(actor, target, attack.FacingTolerance) then
         target = nil
     end
 
