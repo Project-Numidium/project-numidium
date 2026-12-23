@@ -392,12 +392,7 @@ namespace LuaV2
                 if (node != actor && sharesSpace(cell, node->mState.mParent) && isSolidActor(node->mState)
                     && world.mReplication.interacts(actor, node))
                     others.push_back({ node->mState.mPosition, node->mState.mBounds });
-            auto settings = world.mCharacterSettings;
-            if (world.mNavigation)
-            {
-                if (const auto navigator = world.mNavigation(cell, state.mNetworkId))
-                    settings = navigator->shape();
-            }
+            const auto settings = world.characterSettings(state);
             const auto cast = world.actorCast(actor, cell);
             const Physics::SweepWorld collision(cast, settings, others);
             try
@@ -675,7 +670,7 @@ namespace LuaV2
             const float random = static_cast<float>(checkNumber(lua, 4));
             if (!world.mNavigation || !(random >= 0 && random <= 1))
                 return 0;
-            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
+            const auto navigator = world.mNavigation(state.mParent, state.mBounds);
             if (!navigator)
                 return 0;
             const auto next = navigator->wanderPoint(home, vector(state.mPosition), radius, random);
@@ -689,12 +684,9 @@ namespace LuaV2
         {
             auto& world = view.world();
             const auto& state = actor->mState;
-            if (!world.mNavigation || !isSolidActor(state))
+            if (!world.mCast || !isSolidActor(state))
                 return;
-            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
-            if (!navigator)
-                return;
-            const auto& shape = navigator->shape();
+            const auto shape = world.characterSettings(state);
             view.mPlacementRule.push(lua);
             view.push(lua, actor);
             lua_pushnumber(lua, shape.mHeight);
@@ -705,7 +697,6 @@ namespace LuaV2
             call(lua, 3, 3);
 
             auto placed = state;
-            placed.mBounds = { shape.mRadius, shape.mHeight };
             if (!lua_isnil(lua, -3))
             {
                 const auto cast = world.actorCast(actor, state.mParent);
@@ -750,11 +741,10 @@ namespace LuaV2
             const auto& state = object->mState;
             const auto& pos = state.mPosition;
             const auto cast = world.actorCast(object, state.mParent);
-            const Physics::ActorBounds bounds{ settings.mRadius, settings.mHeight };
             // Resting actors still need to detect a floor moving out from under them.
             // A support sweep avoids collecting every nearby actor for each idle NPC.
             if (velocity.length2() == 0 && yaw == state.mRotation.mZ && state.mGrounded
-                && state.mInertia == Point{} && bounds == state.mBounds
+                && state.mInertia == Point{}
                 && Physics::SweepWorld(cast, settings, {}).supported(pos))
                 return;
 
@@ -790,7 +780,7 @@ namespace LuaV2
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
             if (feet == pos && inertia == state.mInertia && recovery == state.mRecovery
                 && motion.mIsOnGround == state.mGrounded
-                && yaw == state.mRotation.mZ && bounds == state.mBounds)
+                && yaw == state.mRotation.mZ)
                 return;
 
             auto next = state;
@@ -799,7 +789,6 @@ namespace LuaV2
             next.mInertia = inertia;
             next.mRecovery = recovery;
             next.mGrounded = motion.mIsOnGround;
-            next.mBounds = bounds;
             world.put(std::move(next));
         }
 
@@ -830,7 +819,7 @@ namespace LuaV2
         void stepIdleActors(WorldBindings& view, float dt)
         {
             auto& world = view.world();
-            if (!world.mNavigation || !(dt > 0 && dt <= 0.25f))
+            if (!world.mCast || !(dt > 0 && dt <= 0.25f))
                 return;
             // A missing AI goal must not suspend gravity. Walk and combat already stepped movers.
             for (const auto& [cell, actors] : view.mCellActors)
@@ -843,8 +832,9 @@ namespace LuaV2
                     if (!node->mValid || state.mParent != cell || state.mKind == Kind::Actor
                         || view.mMovedActors.contains(node) || !isSolidActor(state))
                         continue;
-                    if (const auto nav = world.mNavigation(cell, state.mNetworkId))
-                        stepActor(view, node, nav->shape(), dt, {}, state.mRotation.mZ);
+                    if (node->mNavigationAgent)
+                        node->mNavigationAgent->mSmoothedVelocity = {};
+                    stepActor(view, node, world.characterSettings(state), dt, {}, state.mRotation.mZ);
                 }
             }
         }
@@ -907,15 +897,11 @@ namespace LuaV2
             const auto dt = static_cast<float>(checkNumber(lua, 4));
             if ((state.mKind != Kind::NPC && state.mKind != Kind::Creature) || world.mEvaluating
                 || !(dt > 0 && dt <= 0.25f) || !world.mActiveCells.contains(state.mParent)
-                || !world.mNavigation || !world.castFor(state.mParent) || view.mMovedActors.contains(actor))
-                return 0;
-
-            const auto navigator = world.mNavigation(state.mParent, state.mNetworkId);
-            if (!navigator)
+                || !world.mCast || view.mMovedActors.contains(actor))
                 return 0;
 
             const Point previous = state.mPosition;
-            stepActor(view, actor, navigator->shape(), dt, velocity, state.mRotation.mZ);
+            stepActor(view, actor, world.characterSettings(state), dt, velocity, state.mRotation.mZ);
             view.mMovedActors.insert(actor);
             lua_pushboolean(lua, previous != state.mPosition);
             return 1;
@@ -936,19 +922,22 @@ namespace LuaV2
                 || !world.mNavigation || !world.castFor(current.mParent))
                 return 0;
 
-            const auto navigator = world.mNavigation(current.mParent, current.mNetworkId);
+            const auto navigator = world.mNavigation(current.mParent, current.mBounds);
             if (!navigator)
                 return 0;
             if (!object->mNavigationAgent)
                 object->mNavigationAgent = std::make_shared<Navigation::Agent>();
             if (!view.mNavigationTiles)
                 view.mNavigationTiles = std::make_unique<Navigation::TileQueue>();
+            const Navigation::SteeringSettings policy{ current.mBounds.mRadius,
+                static_cast<float>(checkNumber(lua, 6)), static_cast<float>(checkNumber(lua, 7)),
+                static_cast<float>(checkNumber(lua, 8)) };
             const auto steering = navigator->steer(*object->mNavigationAgent, vector(current.mPosition),
-                current.mRotation.mZ, goal, speed, dt, wander, view.mNavigationTiles.get());
+                current.mRotation.mZ, goal, speed, dt, wander, view.mNavigationTiles.get(), policy);
             if (!steering)
                 return 0;
 
-            stepActor(view, object, navigator->shape(), dt, steering->mVelocity, steering->mYaw);
+            stepActor(view, object, world.characterSettings(current), dt, steering->mVelocity, steering->mYaw);
             view.mMovedActors.insert(object);
             lua_pushboolean(lua, steering->mVelocity.length2() > 0);
             return 1;

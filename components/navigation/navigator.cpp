@@ -315,30 +315,47 @@ namespace Navigation
     }
 
     std::optional<Steering> Navigator::steer(Agent& agent, const osg::Vec3f& position, float yaw,
-        const osg::Vec3f& goal, float speed, float duration, bool wander, TileQueue* queue) const
+        const osg::Vec3f& goal, float speed, float duration, bool wander, TileQueue* queue, SteeringSettings policy) const
     {
-        const auto target = nextPoint(agent, position, goal, speed, duration, wander, queue);
+        const auto target = nextPoint(agent, position, goal, speed, duration, wander, queue, policy);
         if (!target)
             return {};
 
         const auto offset = *target - position;
         const float angle = static_cast<float>(Misc::normalizeAngle(std::atan2(offset.x(), offset.y()) - yaw));
         const float distance = std::hypot(offset.x(), offset.y());
-        const float nextYaw = static_cast<float>(Misc::normalizeAngle(yaw + turnDelta(angle, speed, duration, true)));
+        const float turn = turnDelta(angle, std::max(speed, policy.mMaxSpeed), duration, true);
+        const float nextYaw = static_cast<float>(Misc::normalizeAngle(yaw + turn));
 
         agent.mObstacle.update(position, *target, speed, duration);
         const bool evade = agent.mObstacle.isEvading();
         auto direction = evade ? agent.mObstacle.evasion() : smoothMovement(angle, distance * distance);
         direction.normalize();
+        if (policy.mTurning > 0 && policy.mAcceleration > 0)
+        {
+            // Smooth in world space. Otherwise a change in facing rotates the entire
+            // velocity vector immediately, even when momentum should carry through a bend.
+            const auto desired = Misc::rotateVec2f(direction, -yaw);
+            auto change = desired - agent.mSmoothedVelocity;
+            const float amount = change.length();
+            const float speedChange = std::abs(desired.length() - agent.mSmoothedVelocity.length());
+            const float limit = duration * (speedChange < amount * 0.5f ? policy.mTurning : policy.mAcceleration);
+            if (amount > limit)
+                change *= limit / amount;
+            agent.mSmoothedVelocity += change;
+            direction = Misc::rotateVec2f(agent.mSmoothedVelocity, yaw);
+        }
         const float rate = evade ? speed : std::min(distance / duration, speed);
         return Steering{ { direction.x() * rate, direction.y() * rate, 0 }, nextYaw };
     }
 
     std::optional<osg::Vec3f> Navigator::nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
-        float speed, float duration, bool wander, TileQueue* queue) const
+        float speed, float duration, bool wander, TileQueue* queue, SteeringSettings policy) const
     {
         const bool changed = agent.mNavigator.lock().get() != this || agent.mWandering != wander
             || (agent.mPrevious - position).length2() > 128 * 128 || (agent.mGoal - goal).length2() > 128 * 128;
+        if ((agent.mPrevious - position).length2() > 128 * 128)
+            agent.mSmoothedVelocity = {};
         agent.mPrevious = position;
         agent.mReaction -= duration;
         const bool react = changed || agent.mReaction <= 0;
@@ -362,7 +379,8 @@ namespace Navigation
                 agent.mRoute = std::move(*route);
             }
         }
-        updateRoute(agent.mRoute, position, pointTolerance(speed, duration, mImpl->mShape.mRadius), 1,
+        const float radius = policy.mRadius > 0 ? policy.mRadius : mImpl->mShape.mRadius;
+        updateRoute(agent.mRoute, position, pointTolerance(std::max(speed, policy.mMaxSpeed), duration, radius), 1,
             { false, react, react }, [this](const auto& a, const auto& b) { return mImpl->clear(a, b); });
         if (agent.mRoute.empty())
             return {};

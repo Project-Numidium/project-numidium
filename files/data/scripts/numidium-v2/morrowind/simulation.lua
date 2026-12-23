@@ -130,15 +130,15 @@ local function GetMovementSpeed(actor, running)
 
     -- Ground creatures play both clips at a rate derived from the walk cycle.
     -- The run cycle covers a different distance at that same playback rate.
-    if running and agent.RunVelocity and agent.RunVelocity > 1 and walk > 0 then
+    if agent.RunVelocity and agent.RunVelocity > 1 and walk > 0 then
         local rate = if agent.WalkVelocity > 1 then walk / agent.WalkVelocity else 1
         speed = agent.RunVelocity * rate * scale
-    elseif running and actor:IsA('NPC') then
+    elseif actor:IsA('NPC') then
         local athletics = actor:GetAttribute('Athletics') or agent.BaseAthletics
         speed *= (settings.fbaserunmultiplier or 1.75) + athletics * 0.01 * (settings.fathleticsrunbonus or 1)
     end
 
-    return speed, walk, scale
+    return if running then speed else walk * scale, walk, scale, speed
 end
 
 function native.FaceTarget(actor, target, delta)
@@ -147,9 +147,14 @@ function native.FaceTarget(actor, target, delta)
     return SimulationService:TurnTowards(actor, target.Position, delta, speed)
 end
 
+-- Limits on the change in normalized movement per second, as in the original NPC controller.
+local acceleration = 3
+local turning = 6
+
 local function MoveTo(actor, destination, delta, running, wander)
-    local speed, walk, scale = GetMovementSpeed(actor, running)
-    local moving = speed > 0 and native.Move(actor, destination, delta, speed, wander)
+    local speed, walk, scale, maxSpeed = GetMovementSpeed(actor, running)
+
+    local moving = speed > 0 and native.Move(actor, destination, delta, speed, wander, maxSpeed, acceleration, turning)
 
     actor:SetAttribute('StrideScale', scale, true)
     actor:SetAttribute('WalkSpeed', walk * scale, true)

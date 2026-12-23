@@ -299,7 +299,8 @@ namespace Physics
 
     std::optional<Hit> castActor(const Query& query, const Occupant& actor)
     {
-        const auto [radius, height] = actor.mBounds;
+        const float radius = actor.mBounds.mRadius;
+        const float height = actor.mBounds.mHeight;
         if (!(radius > 0 && height > 0))
             return {};
         const auto from = vector(query.mFrom);

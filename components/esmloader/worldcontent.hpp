@@ -1,5 +1,5 @@
-#ifndef NUMIDIUM_COMPONENTS_ESMLOADER_INTERIORDOOR_H
-#define NUMIDIUM_COMPONENTS_ESMLOADER_INTERIORDOOR_H
+#ifndef NUMIDIUM_COMPONENTS_ESMLOADER_WORLDCONTENT_H
+#define NUMIDIUM_COMPONENTS_ESMLOADER_WORLDCONTENT_H
 
 #include <filesystem>
 #include <functional>
@@ -31,15 +31,13 @@ namespace EsmLoader
 
     struct CellIndex;
 
-    struct InteriorCell
+    struct CellContent
     {
         ESM::FormId mDoor{};
         ESM::Position mDoorPosition{};
         std::optional<ESM::Position> mEntry;
         std::vector<Placement> mPlacements;
         Physics::Geometry mGeometry;
-        std::vector<Placement> mActorModels;
-        std::map<std::uint32_t, Physics::ActorBounds> mActorShapes;
         std::map<std::uint32_t, Physics::Transform> mOpenDoors;
         std::optional<float> mWaterLevel;
         std::string mCellName;
@@ -53,20 +51,21 @@ namespace EsmLoader
         std::map<std::uint32_t, LuaV2::ObjectState> mDoors;
     };
 
-    // One plugin catalog, with independent placements and geometry for each active interior.
-    struct Interior : InteriorCell
+    // Shared plugin records and the initial cell. Other interiors and exteriors stream from the index.
+    struct WorldContent : CellContent
     {
-        std::map<ESM::RefId, InteriorCell> mAdditionalCells;
+        std::map<ESM::RefId, CellContent> mAdditionalCells;
         std::shared_ptr<const CellIndex> mIndex;
         std::function<LuaV2::World::AnimationKeys(std::string_view)> mLoadAnimationKeys;
-        std::function<void(InteriorCell&)> mLoadCollision;
+        std::function<void(CellContent&)> mLoadCollision;
+        std::function<Physics::ActorBounds(const LuaV2::ObjectState&, const LuaV2::RecordCatalog*)> mActorBounds;
         Physics::InteractionMeshLoader mLoadInteractionMesh;
         std::function<Physics::Point(std::string_view)> mItemBase;
         std::optional<std::string> resolveCell(std::string_view name) const;
         std::optional<LuaV2::Destination> markerPlacement(std::string_view cell, std::string_view marker) const;
         std::optional<LuaV2::Destination> closestMarker(
             std::string_view cell, LuaV2::Point origin, std::string_view marker) const;
-        InteriorCell readCell(std::string_view name) const;
+        CellContent readCell(std::string_view name) const;
         std::map<std::string, double> mPlayerAttributes;
         LuaV2::InventoryCatalog mInventory;
         std::map<ESM::RefId, ESM::Dialogue> mDialogues;
@@ -74,7 +73,7 @@ namespace EsmLoader
         std::map<ESM::RefId, ESM::GameSetting> mSettings;
     };
 
-    Interior loadInterior(std::span<const std::filesystem::path> content, std::string_view cellName,
+    WorldContent loadWorldContent(std::span<const std::filesystem::path> content, std::string_view cellName,
         std::span<const std::string> additional = {}, bool normaliseRaceSpeed = false,
         const std::function<void(std::size_t, float)>& progress = {});
 }

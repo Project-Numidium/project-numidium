@@ -28,6 +28,8 @@ namespace Physics
     {
         float mRadius = 16;
         float mHeight = 120;
+        // Preserve the authored forward extent even for non-circular models.
+        float mHalfDepth = mRadius;
         bool operator==(const ActorBounds&) const = default;
     };
 

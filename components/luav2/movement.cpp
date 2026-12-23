@@ -69,6 +69,13 @@ namespace LuaV2
             settings.mExtraSteps = checkBoolean(lua, -1);
             lua_pop(lua, 1);
         }
+        if (world.mActorBounds)
+        {
+            const auto bounds = world.mActorBounds({ .mKind = Kind::Actor,
+                .mBounds = { settings.mRadius, settings.mHeight } }, world.mRecords.get());
+            settings.mRadius = bounds.mRadius;
+            settings.mHeight = bounds.mHeight;
+        }
         world.mCharacterSettings = settings;
         mSimulate = RegistryRef(lua, -1);
         lua_pop(lua, 2);
@@ -213,13 +220,7 @@ namespace LuaV2
         std::string_view id = actor.mRecord;
         if (id.starts_with("record:"))
             id.remove_prefix(7);
-        if (actor.mKind == Kind::Creature)
-        {
-            // Navigation bounds already include the placed reference scale.
-            if (const auto* creature = world.mRecords ? world.mRecords->find(id, "Creatures") : nullptr)
-                height *= static_cast<float>(field(creature->mFields, "Scale", 1.0));
-        }
-        else
+        if (actor.mKind != Kind::Creature)
         {
             const auto* npc = world.mRecords ? world.mRecords->find(id, "NPCs") : nullptr;
             const auto race = field(actor.mAttributes, "Race",
@@ -242,7 +243,8 @@ namespace LuaV2
         const auto actor = mWorld->find(actorId);
         const auto others = occupants(*mWorld, actor, cell);
         const auto cast = mWorld->actorCast(actor, cell);
-        return Physics::SweepWorld(cast, mWorld->mCharacterSettings, others).findSpawn(anchor, tryAnchor);
+        const auto settings = actor ? mWorld->characterSettings(actor->mState) : mWorld->mCharacterSettings;
+        return Physics::SweepWorld(cast, settings, others).findSpawn(anchor, tryAnchor);
     }
 
     std::optional<MovementDelta> MovementService::simulate(
@@ -256,7 +258,7 @@ namespace LuaV2
             const auto actor = mWorld->find(actorId);
             const auto others = occupants(*mWorld, actor);
             const auto cast = actor ? mWorld->actorCast(actor, actor->mState.mParent) : mWorld->mCast;
-            const auto& settings = mWorld->mCharacterSettings;
+            const auto settings = actor ? mWorld->characterSettings(actor->mState) : mWorld->mCharacterSettings;
             const Physics::SweepWorld scene(cast, settings, others);
             Physics::CharacterMotion motion;
             motion.mPosition.set(position.mX, position.mY, position.mZ);

@@ -1,8 +1,9 @@
 -- The server supplies the actor's attributes, never the movement request.
 local Locomotion = {}
 Locomotion.Character = table.freeze({
-    Height = 120,
-    Radius = 16,
+    -- Fallback when no skeleton is available. Live actors use their model bounds.
+    Height = 133,
+    Radius = 29.28,
     StepUp = 34,
     StepDown = 62,
     MaxSlope = 46,

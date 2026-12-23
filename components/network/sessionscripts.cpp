@@ -5,7 +5,7 @@
 
 #include <utility>
 
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/esmloader/recordloader.hpp>
 #include <components/luav2/recordservice.hpp>
 #include <components/luav2/bundle.hpp>
@@ -22,11 +22,11 @@ namespace Network
     {
         // The ESM reader has resolved INFO insertions, overrides and deletions.
         // Preserve that order. Scripts select responses from this private SERVER snapshot.
-        void pushDialogueCatalog(lua_State* lua, const EsmLoader::Interior& interior, const LuaV2::RecordCatalog* records)
+        void pushDialogueCatalog(lua_State* lua, const EsmLoader::WorldContent& worldData, const LuaV2::RecordCatalog* records)
         {
-            lua_createtable(lua, static_cast<int>(interior.mDialogues.size()), 0);
+            lua_createtable(lua, static_cast<int>(worldData.mDialogues.size()), 0);
             int index = 0;
-            for (const auto& [id, dialogue] : interior.mDialogues)
+            for (const auto& [id, dialogue] : worldData.mDialogues)
             {
                 lua_createtable(lua, 0, 3);
                 pushString(lua, dialogue.mStringId.empty() ? id.serializeText() : dialogue.mStringId);
@@ -73,24 +73,24 @@ namespace Network
         if (!mObjects)
             throw std::logic_error("Cannot start a SERVER runtime without a world graph");
         mRuntime.emplace(LuaV2::Role::Server, world.scripts() ? world.scripts() : std::make_shared<LuaV2::Bundle>());
-        if (const auto& interior = world.interior())
+        if (const auto& worldData = world.worldContent())
         {
-            mObjects->mLoadAnimationKeys = interior->mLoadAnimationKeys;
+            mObjects->mLoadAnimationKeys = worldData->mLoadAnimationKeys;
             // Only the server's own ordered plugins contribute to this snapshot.
             mRuntime->withState([&](lua_State* lua) {
                 lua_newtable(lua);
-                for (const auto& [id, setting] : interior->mSettings)
+                for (const auto& [id, setting] : worldData->mSettings)
                 {
                     LuaV2::addGameSetting(lua, setting);
                     LuaV2::addGameSetting(*mObjects, setting);
                 }
-                pushDialogueCatalog(lua, *interior, mObjects->mRecords.get());
+                pushDialogueCatalog(lua, *worldData, mObjects->mRecords.get());
                 lua_setfield(lua, LUA_REGISTRYINDEX, "Numidium.Tes3Dialogue");
                 LuaV2::prepareTes3Content(lua);
                 lua_pop(lua, 1);
             });
         }
-        start(world.identity().mId, {}, mode, world.interior() ? &world.interior()->mScripts : nullptr);
+        start(world.identity().mId, {}, mode, world.worldContent() ? &world.worldContent()->mScripts : nullptr);
         if (!mObjects->mSimulate)
             throw std::logic_error("SERVER simulation failed to initialize");
     }

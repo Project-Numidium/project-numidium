@@ -2,7 +2,7 @@
 
 #include <components/luav2/inventory.hpp>
 #include <components/luav2/recordcatalog.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
 #include <algorithm>
@@ -360,6 +360,8 @@ namespace Network
                                     fields[key] = it->second;
                         state.mAttributes = std::move(fields);
                     }
+                    if (world.graph()->mActorBounds && isA(state.mKind, "Actor"))
+                        state.mBounds = world.graph()->mActorBounds(state, world.graph()->mRecords.get());
                     if (state.mAttributes.contains("Disabled"))
                         world.graph()->mDisabledChanged(state);
                     node->mPrivate = readAttributes(saved.at("private"));
@@ -575,8 +577,8 @@ namespace Network
             for (const auto& name : std::get<Array>(cells->second.mData))
                 savedCells.insert(resolveCell(world, std::get<std::string>(name.mData)));
         }
-        else if (world.interior())
-            savedCells.insert("cell:" + world.interior()->mCellName);
+        else if (world.worldContent())
+            savedCells.insert("cell:" + world.worldContent()->mCellName);
         for (auto it = graph.objects().begin(); it != graph.objects().end();)
         {
             const auto item = (it++)->second;

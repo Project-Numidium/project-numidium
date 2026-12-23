@@ -5,7 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <filesystem>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/morrowindrecords.hpp>
 #include <components/network/activationprotocol.hpp>
@@ -40,9 +40,9 @@ namespace
         return std::get<double>(attrs.at(name));
     }
 
-    std::shared_ptr<EsmLoader::Interior> arena()
+    std::shared_ptr<EsmLoader::WorldContent> arena()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Arena";
         auto& catalog = content->mInventory;
         auto& player = catalog.mActors["record:player"];
@@ -217,7 +217,7 @@ namespace
             "Bolt passed through a wall");
     }
 
-    void addVoice(EsmLoader::Interior& content, const std::string& topic)
+    void addVoice(EsmLoader::WorldContent& content, const std::string& topic)
     {
         // Dialogue selectors run in the same MWScript context as the loaded game.
         content.mScripts.mScripts.emplace("test", "begin test\nend test\n");
@@ -1743,7 +1743,7 @@ void verifyGameplayContacts(const char* config)
     if (!config)
     {
         std::ifstream reference(directory / "crossing.txt");
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Crossing";
         content->mDoorPosition.pos[0] = -64;
         content->mDoorPosition.pos[1] = -64;
@@ -1797,7 +1797,7 @@ void verifyGameplayContacts(const char* config)
     }
 
     const auto loaded = Network::Content::loadWorld(Network::Content::readConfig(config));
-    const auto& cell = loaded.interior();
+    const auto& cell = loaded.worldContent();
     require(cell && !cell->mGeometry.empty(), "Missing installed cell");
     Physics::Scene scene(cell->mGeometry);
     std::cout << std::setprecision(9);

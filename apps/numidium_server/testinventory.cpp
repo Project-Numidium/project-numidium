@@ -1,4 +1,4 @@
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/morrowindrecords.hpp>
 #include <components/network/client.hpp>
@@ -24,7 +24,7 @@ namespace
 
     WorldSession fixture(const Content::Config& config, bool withGuard = false, std::shared_ptr<Bundle> scripts = {})
     {
-        auto interior = std::make_shared<EsmLoader::Interior>();
+        auto interior = std::make_shared<EsmLoader::WorldContent>();
         interior->mCellName = config.mCell;
         auto& catalog = interior->mInventory;
         catalog.mPlaced.push_back({ .mId = "987",

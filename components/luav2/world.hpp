@@ -272,7 +272,9 @@ namespace LuaV2
         std::function<bool(std::string_view, bool)> mPinCell;
         // Movement rules are shared by players and simulated actors. Models override only the hull dimensions.
         Physics::CharacterSettings mCharacterSettings;
-        std::function<std::shared_ptr<const Navigation::Navigator>(std::string_view, std::uint32_t)> mNavigation;
+        std::function<Physics::ActorBounds(const ObjectState&, const RecordCatalog*)> mActorBounds;
+        Physics::CharacterSettings characterSettings(const ObjectState& actor) const;
+        std::function<std::shared_ptr<const Navigation::Navigator>(std::string_view, Physics::ActorBounds)> mNavigation;
         std::set<std::string> mActiveCells;
         struct Crossing
         {

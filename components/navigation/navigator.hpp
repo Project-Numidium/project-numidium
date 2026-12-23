@@ -55,8 +55,17 @@ namespace Navigation
         Obstacle mObstacle;
         osg::Vec3f mGoal;
         osg::Vec3f mPrevious;
+        osg::Vec2f mSmoothedVelocity;
         float mReaction = 0;
         bool mWandering = false;
+    };
+
+    struct SteeringSettings
+    {
+        float mRadius = 0;
+        float mMaxSpeed = 0;
+        float mAcceleration = 0;
+        float mTurning = 0;
     };
 
     struct Steering
@@ -81,9 +90,11 @@ namespace Navigation
         std::optional<osg::Vec3f> wanderPoint(
             const osg::Vec3f& home, const osg::Vec3f& position, float radius, float random) const;
         std::optional<Steering> steer(Agent& agent, const osg::Vec3f& position, float yaw, const osg::Vec3f& goal,
-            float speed, float duration, bool wander, TileQueue* queue = nullptr) const;
+            float speed, float duration, bool wander, TileQueue* queue = nullptr,
+            SteeringSettings settings = {}) const;
         std::optional<osg::Vec3f> nextPoint(Agent& agent, const osg::Vec3f& position, const osg::Vec3f& goal,
-            float speed, float duration, bool wander, TileQueue* queue = nullptr) const;
+            float speed, float duration, bool wander, TileQueue* queue = nullptr,
+            SteeringSettings settings = {}) const;
 
     private:
         friend class TileQueue;

@@ -1,7 +1,7 @@
 #include "worldstore.hpp"
 #include "inventorysave.hpp"
 
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/files/conversion.hpp>
 #include <chrono>
 #include <components/misc/strings/algorithm.hpp>
@@ -370,22 +370,22 @@ namespace Network
                     location = "cell:" + config.mCell;
                 else
                 {
-                    const auto savedCell = content.interior() && location.starts_with("cell:")
-                        ? content.interior()->resolveCell(location.substr(5)) : std::nullopt;
+                    const auto savedCell = content.worldContent() && location.starts_with("cell:")
+                        ? content.worldContent()->resolveCell(location.substr(5)) : std::nullopt;
                     if (!savedCell)
                         throw std::runtime_error("Saved character requires unavailable " + location);
                     location = "cell:" + *savedCell;
                 }
             }
             // Prototype offsets relative to a test door are not cell coordinates.
-            if (placed && (version >= 4 || !content.interior() || content.interior()->mGeometry.empty()))
+            if (placed && (version >= 4 || !content.worldContent() || content.worldContent()->mGeometry.empty()))
                 identity.mPositions.emplace(*character,
                     WorldPosition{ static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
                         static_cast<std::int32_t>(z), location, yaw, pitch, thirdPerson != 0 });
         }
 
         WorldSession restored(content.fingerprint(), state, std::move(identity), content.scripts(),
-            content.saveFingerprint(), content.interior());
+            content.saveFingerprint(), content.worldContent());
         restored.setExteriorRadius(config.mExteriorRadius);
         return restored;
     }

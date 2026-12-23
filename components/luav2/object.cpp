@@ -419,6 +419,8 @@ namespace LuaV2
             }
             else if (key == "CollisionHeight" && isA(state.mKind, "Actor"))
                 lua_pushnumber(lua, state.mBounds.mHeight);
+            else if (key == "CollisionHalfDepth" && isA(state.mKind, "Actor"))
+                lua_pushnumber(lua, state.mBounds.mHalfDepth);
             else if (key == "CollisionRadius" && isA(state.mKind, "Actor"))
                 lua_pushnumber(lua, state.mBounds.mRadius);
             else if (key == "Encumbrance" && isA(state.mKind, "Actor"))

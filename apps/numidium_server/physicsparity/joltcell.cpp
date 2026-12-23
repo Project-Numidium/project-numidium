@@ -1,7 +1,7 @@
 #include <apps/numidium/mwphysics/clientqueries.hpp>
 #include <apps/numidium/mwphysics/occupancy.hpp>
 #include <apps/numidium/mwphysics/workerqueries.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/network/content.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
@@ -445,7 +445,7 @@ void verifyJoltQueries()
 int compareJoltCell(const char* config)
 {
     const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
-    const auto& cell = world.interior();
+    const auto& cell = world.worldContent();
     if (!cell || cell->mGeometry.empty())
         throw std::invalid_argument("No collision geometry in requested cell");
 

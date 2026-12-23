@@ -13,7 +13,7 @@
 #include <components/esm3/esmwriter.hpp>
 #include <components/esm3/loadcell.hpp>
 #include <components/esm3/loaddoor.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/navigation/navigator.hpp>
 #include <components/network/activationprotocol.hpp>
@@ -361,7 +361,7 @@ namespace
         config.mCell = "Esm3ExteriorCell:-1:0";
         config.mAdditionalCells.clear();
         const auto content = Content::loadWorld(config);
-        auto scene = std::make_shared<EsmLoader::Interior>(*content.interior());
+        auto scene = std::make_shared<EsmLoader::WorldContent>(*content.worldContent());
         // Keep the terrain collision, but choose a spawn just west of the boundary.
         scene->mLand.reset();
         scene->mWaterLevel.reset();
@@ -1173,13 +1173,21 @@ namespace
         if (readObjectUpdate(makeObjectUpdate(npc, false, {})))
             throw std::runtime_error("Accepted invalid actor radius");
 
+        LuaV2::ObjectState body{ .mId = "actor:1", .mKind = LuaV2::Kind::Actor, .mBounds = { 29.28f, 133, 28.48f } };
+        for (const auto* viewer : { "mine", "other" })
+        {
+            const auto updateBody = readObjectUpdate(makeObjectUpdate(body, false, viewer));
+            if (!updateBody || updateBody->mState.mBounds != body.mBounds)
+                throw std::runtime_error("Player collision bounds lost during replication");
+        }
+
         LuaV2::ObjectState listener{ .mId = "player:1", .mKind = LuaV2::Kind::Player, .mCharacter = "mine" };
         listener.mInteraction = LuaV2::Interaction{ "mwscript:Name", 2, "Name", { "OK" } };
         listener.mSpeech = LuaV2::Speech{ 1, "npc", "line.wav", "Listen" };
         const auto own = readObjectUpdate(makeObjectUpdate(listener, false, "mine"));
         const auto other = readObjectUpdate(makeObjectUpdate(listener, false, "other"));
-        if (!own || own->mState.mInteraction != listener.mInteraction || own->mState.mSpeech != listener.mSpeech
-            || !other || other->mState.mInteraction || other->mState.mSpeech)
+        if (!own || !other || own->mState.mInteraction != listener.mInteraction || own->mState.mSpeech != listener.mSpeech
+            || other->mState.mInteraction || other->mState.mSpeech)
             throw std::runtime_error("Private voice lost its speaker or leaked to another player");
 
         auto pose = makeMovement({ 1, { .mSneak = true, .mStance = LuaV2::Stance::Spell, .mThirdPerson = true } });
@@ -1830,7 +1838,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
     world.startObjects();
     auto graph = world.graph();
     // This prison transport marker is just outside the captain's door.
-    const auto& exterior = *world.interior();
+    const auto& exterior = *world.worldContent();
     constexpr std::uint32_t prisonMarker = 474482;
     if (std::ranges::find(exterior.mGeometry, prisonMarker, &Physics::Body::mId) != exterior.mGeometry.end())
         throw std::runtime_error("Invisible prison marker has a collision body");
@@ -1916,6 +1924,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
     int travelStart = -1;
     bool approachedDoorGuard = false;
     LuaV2::Point escortStart{};
+    double peakSpeed = 0;
     for (int tick = 0; tick < 1800; ++tick)
     {
         // The first AITravel builds navigation tiles on background threads. Give
@@ -2011,7 +2020,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 }
                 else if (page->mTarget == "mwscript:BirthSign")
                 {
-                    const auto& signs = world.interior()->mScripts.mOptions.at("BirthSign");
+                    const auto& signs = world.worldContent()->mScripts.mOptions.at("BirthSign");
                     const auto sign = signs.begin()->first;
                     world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, 1, {}, { "missing sign" } });
                     if (!page || actor->mState.mAttributes.contains("BirthSign"))
@@ -2027,7 +2036,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                             guard->mState.mPosition.mY + 73093) > 108)
                         throw std::runtime_error("Dock guard did not walk to the gangplank");
 
-                    const auto& parts = world.interior()->mScripts.mBodyParts;
+                    const auto& parts = world.worldContent()->mScripts.mBodyParts;
                     LuaV2::InteractionChoice choice{ page->mRevision, 2, {}, { "dark elf", "Female", "", "" } };
                     for (const auto& [key, part] : parts)
                         if (part.mRace == "dark elf" && part.mFemale)
@@ -2072,7 +2081,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 if (tick < 198 || voiceCount != 1)
                     throw std::runtime_error("Guard timer ignored the name menu or interrupted Jiub");
                 travelStart = tick;
-                const auto navigation = graph->mNavigation(guard->mState.mParent, guard->mState.mNetworkId);
+                const auto navigation = graph->mNavigation(guard->mState.mParent, guard->mState.mBounds);
                 const auto& shape = navigation->shape();
                 std::cout << tick << " Guard started AITravel with radius " << shape.mRadius
                           << " and height " << shape.mHeight << ".\n";
@@ -2080,21 +2089,24 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (tick > 204 && travelStart < 0)
                 throw std::runtime_error("Guard timer paused during speech");
         }
-        // Measure actual displacement on the first straight stretch, after the initial turn.
-        else if (tick == travelStart + 9 || tick == travelStart + 19)
+        // Measure the cruising speed separately from the displacement through the initial turn.
+        else if (tick >= travelStart + 9 && tick <= travelStart + 19)
         {
             const auto guard = graph->find("397568");
             if (!guard)
                 throw std::runtime_error("Missing prison ship escort");
             const auto& pos = guard->mState.mPosition;
-            if (tick == travelStart + 9)
-                escortStart = pos;
-            else
+            if (tick > travelStart + 9)
             {
-                const auto speed = std::hypot(pos.mX - escortStart.mX, pos.mY - escortStart.mY) / 0.5;
-                if (std::abs(speed - expectedSpeed) > 1)
-                    throw std::runtime_error("Unexpected prison ship escort speed " + std::to_string(speed));
-                std::cout << "Prison ship escort covered " << speed << " units per second.\n";
+                const double speed = std::hypot(pos.mX - escortStart.mX, pos.mY - escortStart.mY) / 0.05;
+                peakSpeed = std::max(peakSpeed, speed);
+            }
+            escortStart = pos;
+            if (tick == travelStart + 19)
+            {
+                if (std::abs(peakSpeed - expectedSpeed) > 1)
+                    throw std::runtime_error("Unexpected prison ship escort speed " + std::to_string(peakSpeed));
+                std::cout << "Prison ship escort reached " << peakSpeed << " units per second.\n";
             }
         }
 
@@ -2125,10 +2137,10 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 || guard->mState.mAttributes.at("Package") != LuaV2::Value(std::string("Idle")))
                 continue;
 
-            // A carryable lantern is in reach before the hatch, while inventory is still locked.
+            // Approach the lantern from the aisle, clear of the table and the escort.
             const auto lantern = graph->find("474373");
             if (!lantern || !lantern->mState.mStack
-                || !graph->mTravel(actor, { "Imperial Prison Ship", { 55, -80, 90 }, 0, true })
+                || !graph->mTravel(actor, { "Imperial Prison Ship", { -43, -97, 109 }, 0, true })
                 || !world.inventory().mInReach(actor->mState, lantern->mState, {}))
                 throw std::runtime_error("Could not reach the prison ship lantern");
             if (graph->mExecuteInventory(actor->mState.mId, { LuaV2::InventoryAction::Pickup, lantern->mState.mId,
@@ -2216,7 +2228,10 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
             if (std::hypot(pos.mX + 9944, pos.mY + 72481) > 32)
                 continue;
             std::cout << "Dock guard walked to the gangplank and returned to the Census Office.\n";
-            travel("Seyda Neen, Census and Excise Office", { 238, -175, 211 });
+            // Stand on the floor next to Socucius, inside his 100-unit greeting trigger.
+            if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 180, -111, 193 }, 0, true }))
+                throw std::runtime_error("Cannot approach Socucius");
+            ++stage;
         }
         else if (stage == 2 && flags.contains("Class") && flags.contains("BirthSign"))
         {
@@ -2226,7 +2241,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                     && object->mState.mAttributes.contains("Disabled")
                     && object->mState.mAttributes.at("Disabled") == LuaV2::Value(false))
                 {
-                    if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 149, -230, 210 } }))
+                    if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 180, -111, 193 }, 0, true }))
                         throw std::runtime_error("Cannot approach the papers");
                     if (flags.at("InventoryMenuEnabled") != LuaV2::Value(false))
                         throw std::runtime_error("Inventory was already enabled before activating the papers");
@@ -2276,7 +2291,7 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 verifyBookshelf(world, actor, player);
                 if (attributes.at("Locked") != LuaV2::Value(true) || attributes.at("LockLevel") != LuaV2::Value(100.0))
                     throw std::runtime_error("Expected a level 100 lock before approaching the guard");
-                if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 126, 140, 211 } }))
+                if (!graph->mTravel(actor, { "Seyda Neen, Census and Excise Office", { 126, 140, 211 }, 0, true }))
                     throw std::runtime_error("Cannot approach the Census Office guard");
                 approachedDoorGuard = true;
                 continue;
@@ -2787,7 +2802,7 @@ int main(int argc, char** argv)
         if (world)
         {
             verifyAdmission(transport, server, port, fingerprint, firstAccount, first, second);
-            if (world->interior() && !world->interior()->mGeometry.empty())
+            if (world->worldContent() && !world->worldContent()->mGeometry.empty())
                 verifyReplicatedJump(transport, server, first, second);
             else
             {

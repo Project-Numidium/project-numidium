@@ -3,7 +3,7 @@
 #include <apps/numidium/mwphysics/workerqueries.hpp>
 #include <components/physics/backend/jolt/runtime.hpp>
 
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/network/content.hpp>
 #include <components/physics/backend/jolt/scene.hpp>
@@ -264,7 +264,7 @@ namespace
     bool installed(const char* config)
     {
         const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
-        const auto& cell = world.interior();
+        const auto& cell = world.worldContent();
         if (!cell)
             throw std::invalid_argument("No cell loaded");
         // The probe origin can be a third placement whose bounds define the vertical segment.
@@ -569,7 +569,7 @@ void traceWorkerStanding()
 void verifyJoltPrediction()
 {
     using namespace Network;
-    auto cell = std::make_shared<EsmLoader::Interior>();
+    auto cell = std::make_shared<EsmLoader::WorldContent>();
     cell->mCellName = "Prediction";
     cell->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
     WorldSession initial({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, cell);

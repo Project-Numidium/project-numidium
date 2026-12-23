@@ -200,7 +200,8 @@ namespace Physics::Jolt
     std::optional<Hit> traceActor(const Query& query, const Occupant& actor)
     {
         ensureRuntime();
-        const auto [radius, height] = actor.mBounds;
+        const float radius = actor.mBounds.mRadius;
+        const float height = actor.mBounds.mHeight;
         Resource::CollisionShape source;
         source.mRoot = Cylinder{ radius, height };
         const auto cylinder = buildShape(source);
@@ -386,7 +387,8 @@ namespace Physics::Jolt
 
     bool Scene::overlaps(BodyHandle handle, const Transform& pose, const Occupant& actor) const
     {
-        const auto [r, h] = actor.mBounds;
+        const float r = actor.mBounds.mRadius;
+        const float h = actor.mBounds.mHeight;
         const Point center{ actor.mFeet.mX, actor.mFeet.mY, actor.mFeet.mZ + h / 2 };
         const auto base = position(center);
         const auto hull = queryHull({ center, center, r, h, true, true });
@@ -540,8 +542,8 @@ namespace Physics::Jolt
         const auto end = position(query.mTo);
         const auto r = query.mRadius;
         const auto h = query.mHeight;
-        if (!(r >= 0 && r <= 1e5f && h >= 0 && h <= 2e5f && (h == 0 || (r > 0 && h >= 2 * r)))
-            || ((query.mOverlap || query.mCylinder) && (r == 0 || h < 2 * r)))
+        if (!(r >= 0 && r <= 1e5f && h >= 0 && h <= 2e5f && (h == 0 || (r > 0 && (query.mCylinder || h >= 2 * r))))
+            || ((query.mOverlap || query.mCylinder) && (r == 0 || h == 0)))
             throw std::invalid_argument("Invalid physics dimensions");
         if (!query.mOverlap && start == end)
             return {};

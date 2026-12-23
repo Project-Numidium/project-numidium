@@ -606,7 +606,7 @@ add_component_dir(sqlite3
 )
 
 add_component_dir(esmloader
-    interiordoor interiorcollision inventory recordloader
+    worldcontent cellindex cellloader markers actorrecords actorbounds cellcollision inventory recordloader
     lessbyid
     load
     esmdata

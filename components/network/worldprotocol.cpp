@@ -166,16 +166,13 @@ namespace Network
             out.integer(state.mTravelSequence);
             out.point(state.mInertia);
             writeRecovery(out, state.mRecovery);
-            out.integer(static_cast<std::uint8_t>(state.mGrounded));
         }
-        if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
+        if (isA(state.mKind, "Actor"))
         {
             out.integer(static_cast<std::uint8_t>(state.mGrounded));
             out.integer(std::bit_cast<std::uint32_t>(state.mBounds.mRadius));
             out.integer(std::bit_cast<std::uint32_t>(state.mBounds.mHeight));
-        }
-        if (isA(state.mKind, "Actor"))
-        {
+            out.integer(std::bit_cast<std::uint32_t>(state.mBounds.mHalfDepth));
             out.integer(static_cast<std::uint8_t>(state.mMorrowind.has_value()));
             if (state.mMorrowind)
             {
@@ -536,17 +533,17 @@ namespace Network
                     state.mTravelSequence = in.integer<std::uint32_t>();
                     state.mInertia = in.point();
                     state.mRecovery = readRecovery(in);
-                    state.mGrounded = in.flag();
                     if (std::hypot(state.mInertia.mX, state.mInertia.mY, state.mInertia.mZ) > 4096)
                         return {};
                 }
-                if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
+                if (isA(state.mKind, "Actor"))
                 {
                     state.mGrounded = in.flag();
-                    auto& [radius, height] = state.mBounds;
+                    auto& [radius, height, depth] = state.mBounds;
                     radius = std::bit_cast<float>(in.integer<std::uint32_t>());
                     height = std::bit_cast<float>(in.integer<std::uint32_t>());
-                    if (!(radius > 0 && radius <= 256 && height >= 2 * radius && height <= 1024))
+                    depth = std::bit_cast<float>(in.integer<std::uint32_t>());
+                    if (!(radius > 0 && radius <= 256 && height > 0 && height <= 1024 && depth > 0 && depth <= radius))
                         throw InvalidPacket{};
                 }
                 if (isA(state.mKind, "Actor") && in.flag())

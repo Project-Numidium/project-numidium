@@ -1,5 +1,5 @@
-#include "interiorcollision.hpp"
-#include "interiordoor.hpp"
+#include "cellcollision.hpp"
+#include "worldcontent.hpp"
 
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
@@ -20,7 +20,7 @@ namespace EsmLoader
 {
     namespace
     {
-        Physics::Body terrain(const InteriorCell& cell)
+        Physics::Body terrain(const CellContent& cell)
         {
             constexpr int side = ESM::Land::LAND_SIZE;
             constexpr float step = ESM::Land::REAL_SIZE / (side - 1);
@@ -123,59 +123,11 @@ namespace EsmLoader
         return {};
     }
 
-    void loadActorHeights(InteriorCell& cell, const VFS::Manager& vfs)
+    void loadCollision(CellContent& cell, const VFS::Manager& vfs)
     {
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
         Resource::CollisionShapeManager shapes(&vfs, files, 0);
-        // Replicate the authored vertical extent independently of the movement cylinder.
-        // All NPCs share these two skeletons, with race and reference scaling applied later.
-        const auto readHeight = [&](const char* name, const char* key) {
-            const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(name));
-            if (!vfs.exists(path))
-                return;
-            if (const auto shape = shapes.getShape(path))
-            {
-                const float height = 2 * shape->mCollisionBox.mExtents.z();
-                if (height > 0 && height <= 1024)
-                    cell.mEnvironment[key] = double(height);
-            }
-        };
-        readHeight("base_anim.nif", "HumanoidHeight");
-        readHeight("base_animkna.nif", "BeastHeight");
-    }
-
-    void loadCollision(InteriorCell& cell, const VFS::Manager& vfs)
-    {
-        ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
-        Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
-        Resource::CollisionShapeManager shapes(&vfs, files, 0);
-        for (const auto& actor : cell.mActorModels)
-        {
-            const auto path = Misc::ResourceHelpers::correctMeshPath(actor.mModel);
-            if (!path.value().ends_with(".nif") || !vfs.exists(path))
-                continue;
-            try
-            {
-                const auto shape = shapes.getShape(path);
-                if (!shape)
-                    continue;
-                auto half = shape->mCollisionBox.mExtents;
-                if (half.length2() == 0 && shape->hasCollision())
-                {
-                    const auto extent = Physics::Scene::localBounds(shape).mHalfExtents;
-                    half = osg::Vec3f(extent.mX, extent.mY, extent.mZ);
-                }
-                const float radius = std::max(half.x(), half.y()) * actor.mScale;
-                const float height = 2 * half.z() * actor.mScale;
-                if (radius > 0 && radius <= 256 && height >= 2 * radius && height <= 1024)
-                    cell.mActorShapes[actor.mId] = { .mRadius = radius, .mHeight = height };
-            }
-            catch (const std::exception& error)
-            {
-                Log(Debug::Warning) << "Cannot read actor bounds from " << path.value() << ": " << error.what();
-            }
-        }
         Physics::Geometry geometry;
         cell.mOpenDoors.clear();
         if (cell.mLand)

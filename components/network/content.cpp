@@ -14,8 +14,9 @@
 #include <boost/program_options.hpp>
 #include <openssl/evp.h>
 
-#include <components/esmloader/interiorcollision.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/actorbounds.hpp>
+#include <components/esmloader/cellcollision.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/files/collections.hpp>
 #include <components/files/configfileparser.hpp>
 #include <components/files/configurationmanager.hpp>
@@ -273,7 +274,7 @@ namespace Network::Content
         return prepareSources(content, nullptr, false).mFingerprint;
     }
 
-    static void loadServerCollision(const Config& config, EsmLoader::Interior& interior)
+    static void loadServerCollision(const Config& config, EsmLoader::WorldContent& worldData)
     {
         Files::PathContainer directories(config.mData.begin(), config.mData.end());
         if (directories.empty())
@@ -300,13 +301,13 @@ namespace Network::Content
         };
         auto assets = std::make_shared<Assets>();
         VFS::registerArchives(&assets->mVfs, files, archives, true, {}, &assets->mEncoder.getStatelessEncoder());
-        EsmLoader::loadActorHeights(interior, assets->mVfs);
-        interior.mLoadInteractionMesh = [assets](const auto& body) {
+        EsmLoader::loadActorBounds(worldData, assets->mVfs);
+        worldData.mLoadInteractionMesh = [assets](const auto& body) {
             return EsmLoader::loadInteractionMesh(body, assets->mVfs);
         };
-        interior.mLoadAnimationKeys = [assets](auto path) { return loadAnimationKeys(assets->mVfs, path); };
-        interior.mItemBase = [assets](auto path) { return EsmLoader::itemBase(path, assets->mVfs); };
-        interior.mLoadCollision = [assets](auto& cell) { EsmLoader::loadCollision(cell, assets->mVfs); };
+        worldData.mLoadAnimationKeys = [assets](auto path) { return loadAnimationKeys(assets->mVfs, path); };
+        worldData.mItemBase = [assets](auto path) { return EsmLoader::itemBase(path, assets->mVfs); };
+        worldData.mLoadCollision = [assets](auto& cell) { EsmLoader::loadCollision(cell, assets->mVfs); };
     }
 
     Network::WorldSession loadWorld(const Config& config, const VFS::Manager* vfs, const LoadProgress& progress)
@@ -315,40 +316,40 @@ namespace Network::Content
             progress({ LoadStage::Content });
         ContentFingerprint saveFingerprint;
         auto manifest = prepareSources(config.mContent, &saveFingerprint, true, progress);
-        auto interior = std::make_shared<EsmLoader::Interior>(EsmLoader::loadInterior(config.mContent, config.mCell,
+        auto worldData = std::make_shared<EsmLoader::WorldContent>(EsmLoader::loadWorldContent(config.mContent, config.mCell,
             config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells)));
         if (vfs)
         {
-            EsmLoader::loadActorHeights(*interior, *vfs);
-            interior->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
-            interior->mItemBase = [vfs](auto path) { return EsmLoader::itemBase(path, *vfs); };
-            interior->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };
-            interior->mLoadInteractionMesh = [vfs](const auto& body) {
+            EsmLoader::loadActorBounds(*worldData, *vfs);
+            worldData->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
+            worldData->mItemBase = [vfs](auto path) { return EsmLoader::itemBase(path, *vfs); };
+            worldData->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };
+            worldData->mLoadInteractionMesh = [vfs](const auto& body) {
                 return EsmLoader::loadInteractionMesh(body, *vfs);
             };
         }
-        else if (interior->mLand || !interior->mPlacements.empty() || !interior->mAdditionalCells.empty())
-            loadServerCollision(config, *interior);
-        if (interior->mLoadInteractionMesh)
-            interior->mLoadInteractionMesh = EsmLoader::cacheInteractionMeshes(std::move(interior->mLoadInteractionMesh));
+        else if (worldData->mLand || !worldData->mPlacements.empty() || !worldData->mAdditionalCells.empty())
+            loadServerCollision(config, *worldData);
+        if (worldData->mLoadInteractionMesh)
+            worldData->mLoadInteractionMesh = EsmLoader::cacheInteractionMeshes(std::move(worldData->mLoadInteractionMesh));
         if (progress)
             progress({ LoadStage::Collision });
-        if (interior->mLoadCollision)
+        if (worldData->mLoadCollision)
         {
-            interior->mLoadCollision(*interior);
-            for (auto& [key, cell] : interior->mAdditionalCells)
-                interior->mLoadCollision(cell);
+            worldData->mLoadCollision(*worldData);
+            for (auto& [key, cell] : worldData->mAdditionalCells)
+                worldData->mLoadCollision(cell);
         }
-        if (interior->mGeometry.empty() && (!interior->mPlacements.empty() || !interior->mDoor.isSet()))
-            throw std::runtime_error("No solid collision geometry in the selected interior");
-        for (const auto& [key, cell] : interior->mAdditionalCells)
+        if (worldData->mGeometry.empty() && (!worldData->mPlacements.empty() || !worldData->mDoor.isSet()))
+            throw std::runtime_error("No solid collision geometry in the selected cell");
+        for (const auto& [key, cell] : worldData->mAdditionalCells)
             if (cell.mGeometry.empty())
                 throw std::runtime_error("No solid collision geometry in " + cell.mCellName);
-        const DoorState door{ interior->mDoor.isSet() ? interior->mDoor.toUint32() : 0 };
+        const DoorState door{ worldData->mDoor.isSet() ? worldData->mDoor.toUint32() : 0 };
         if (progress)
             progress({ LoadStage::World });
         Network::WorldSession world(manifest.mFingerprint, door, {}, std::move(manifest.mScripts),
-            saveFingerprint, std::move(interior));
+            saveFingerprint, std::move(worldData));
         world.setExteriorRadius(config.mExteriorRadius);
         return world;
     }

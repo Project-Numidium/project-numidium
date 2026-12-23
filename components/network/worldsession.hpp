@@ -16,8 +16,8 @@
 
 namespace EsmLoader
 {
-    struct Interior;
-    struct InteriorCell;
+    struct WorldContent;
+    struct CellContent;
 }
 
 namespace LuaV2
@@ -36,7 +36,7 @@ namespace Network
             std::shared_ptr<const LuaV2::Bundle> scripts = {});
         WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
             std::shared_ptr<const LuaV2::Bundle> scripts = {}, std::optional<ContentFingerprint> saveFingerprint = {},
-            std::shared_ptr<const EsmLoader::Interior> interior = {});
+            std::shared_ptr<const EsmLoader::WorldContent> content = {});
 
         void startObjects();
         void stepKinematics(double seconds);
@@ -68,7 +68,7 @@ namespace Network
             ActorId id, std::optional<MovementIntent> input, const LuaV2::MovementService& rules, double seconds);
         void addPlayer(const ActivePlayer& player, bool initializeInventory = true);
         const auto& graph() const { return mObjects; }
-        const auto& interior() const { return mInterior; }
+        const auto& worldContent() const { return mWorldContent; }
         const auto& scripts() const { return mScripts; }
         ContentFingerprint fingerprint() const { return mFingerprint; }
         ContentFingerprint saveFingerprint() const { return mSaveFingerprint; }
@@ -96,9 +96,9 @@ namespace Network
         std::map<std::string, MovingBody> mMovingBodies;
         void updateRegions();
         bool loadRegion(const std::string& id);
-        const EsmLoader::InteriorCell* loadGeometry(const std::string& id);
+        const EsmLoader::CellContent* loadGeometry(const std::string& id);
         std::set<std::string> neighbors(const std::string& id, int radius) const;
-        std::map<std::string, std::shared_ptr<EsmLoader::InteriorCell>> mLoaded;
+        std::map<std::string, std::shared_ptr<EsmLoader::CellContent>> mLoaded;
         std::map<std::uint32_t, LuaV2::Destination> mPortals;
         // Inactive snapshots are excluded from Luau queries and replication but included in checkpoints.
         std::map<std::string, std::vector<LuaV2::ObjectPtr>> mDormant;
@@ -108,8 +108,8 @@ namespace Network
         int mExteriorRadius = 1;
         std::set<std::uint32_t> mDisabledBodies;
         std::map<std::string, std::shared_ptr<Physics::Scene>> mScenes;
-        const EsmLoader::InteriorCell* readRegion(const std::string& id);
-        void registerCell(const std::string& id, const EsmLoader::InteriorCell& cell);
+        const EsmLoader::CellContent* readRegion(const std::string& id);
+        void registerCell(const std::string& id, const EsmLoader::CellContent& cell);
         bool mHasPhysics = false;
         bool travel(
             const LuaV2::ObjectPtr& actor, const LuaV2::Destination& destination, const LuaV2::MovementService& rules);
@@ -119,7 +119,7 @@ namespace Network
         std::shared_ptr<LuaV2::InventorySystem> mInventory;
         std::string mCell;
         std::shared_ptr<const LuaV2::Bundle> mScripts;
-        std::shared_ptr<const EsmLoader::Interior> mInterior;
+        std::shared_ptr<const EsmLoader::WorldContent> mWorldContent;
         ContentFingerprint mFingerprint;
         ContentFingerprint mSaveFingerprint;
         DoorState mDoor;

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <components/esm3/loadland.hpp>
 #include <components/debug/debuglog.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/activation.hpp>
 #include <components/luav2/movement.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -23,18 +23,18 @@ namespace Network
 
     WorldSession::WorldSession(ContentFingerprint fingerprint, DoorState door, WorldIdentity identity,
         std::shared_ptr<const LuaV2::Bundle> scripts, std::optional<ContentFingerprint> saveFingerprint,
-        std::shared_ptr<const EsmLoader::Interior> interior)
+        std::shared_ptr<const EsmLoader::WorldContent> content)
         : PlayerRoster(std::move(identity))
         , mScripts(std::move(scripts))
-        , mInterior(std::move(interior))
+        , mWorldContent(std::move(content))
         , mFingerprint(fingerprint)
         , mSaveFingerprint(saveFingerprint.value_or(fingerprint))
         , mDoor(door)
     {
-        if (mInterior)
+        if (mWorldContent)
         {
-            const auto setting = mInterior->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
-            if (setting != mInterior->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
+            const auto setting = mWorldContent->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
+            if (setting != mWorldContent->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
                 mActivationDistance = setting->second.mValue.getInteger();
         }
     }
@@ -47,7 +47,7 @@ namespace Network
         if (mScripts)
             mObjects->mRecords = mScripts->mRecords;
         mObjects->put({ .mId = "simulation", .mName = "Simulation" });
-        const std::string cellName = mInterior ? mInterior->mCellName : "Interior";
+        const std::string cellName = mWorldContent ? mWorldContent->mCellName : "Interior";
         mCell = "cell:" + cellName;
         mScenes.clear();
         mMovingBodies.clear();
@@ -60,18 +60,19 @@ namespace Network
         mPortals.clear();
         mChangedPositions.clear();
         mObjects->mPhysicsCell = mCell;
-        mHasPhysics = mInterior && !mInterior->mGeometry.empty();
-        if (mInterior)
+        mHasPhysics = mWorldContent && !mWorldContent->mGeometry.empty();
+        if (mWorldContent)
         {
-            registerCell(mCell, *mInterior);
-            for (const auto& [id, region] : mInterior->mAdditionalCells)
+            mObjects->mActorBounds = mWorldContent->mActorBounds;
+            registerCell(mCell, *mWorldContent);
+            for (const auto& [id, region] : mWorldContent->mAdditionalCells)
                 registerCell("cell:" + region.mCellName, region);
             if (mHasPhysics)
                 mObjects->mCast = mObjects->mCellCasts.at(mCell);
 
-            mObjects->mHasCell = [this](std::string_view name) { return mInterior->resolveCell(name).has_value(); };
+            mObjects->mHasCell = [this](std::string_view name) { return mWorldContent->resolveCell(name).has_value(); };
             mObjects->mPinCell = [this](std::string_view name, bool pinned) {
-                const auto resolved = mInterior->resolveCell(name);
+                const auto resolved = mWorldContent->resolveCell(name);
                 if (!resolved)
                     return false;
                 const auto id = "cell:" + *resolved;
@@ -104,23 +105,35 @@ namespace Network
             for (const auto& [cell, scene] : mScenes)
                 scene->setEnabled(id, !disabled);
         };
-        mObjects->mNavigation = [this](std::string_view cell, std::uint32_t actor)
+        mObjects->mNavigation = [this](std::string_view cell, Physics::ActorBounds bounds)
             -> std::shared_ptr<const Navigation::Navigator> {
             const std::string id(cell);
             if (!loadRegion(id))
                 return {};
-            const auto* region = readRegion(id);
             auto settings = mObjects->mCharacterSettings;
-            if (const auto it = region->mActorShapes.find(actor); it != region->mActorShapes.end())
+            const auto* region = readRegion(id);
+            if (region->mLand)
             {
-                settings.mRadius = it->second.mRadius;
-                settings.mHeight = it->second.mHeight;
+                // Share exterior tiles between similarly sized agents. Round up so a route
+                // never assumes less clearance than the actual movement cylinder needs.
+                const auto clearance = [](float size, float standard, float step) {
+                    if (size <= standard && size > standard - step)
+                        return standard;
+                    return std::ceil(size / step) * step;
+                };
+                settings.mRadius = clearance(bounds.mRadius, settings.mRadius, 8);
+                settings.mHeight = clearance(bounds.mHeight, settings.mHeight, 16);
+            }
+            else
+            {
+                settings.mRadius = bounds.mRadius;
+                settings.mHeight = bounds.mHeight;
             }
             return mScenes.at(id)->navigation(settings);
         };
         static const LuaV2::InventoryCatalog empty;
         mInventory = std::make_shared<LuaV2::InventorySystem>(
-            *mObjects, mInterior ? mInterior->mInventory : empty, static_cast<float>(mActivationDistance));
+            *mObjects, mWorldContent ? mWorldContent->mInventory : empty, static_cast<float>(mActivationDistance));
         if (mHasPhysics)
         {
             mObjects->mInteractionRay = [this](const LuaV2::ObjectPtr& actor, Physics::Point from, Physics::Point to)
@@ -134,12 +147,12 @@ namespace Network
                 // A drop point denotes the centre of the bottom of the rendered model.
                 auto& pos = item.mPosition;
                 const auto record = mObjects->record(item.mRecord);
-                if (record && !record->mState.mModel.empty() && mInterior->mItemBase)
+                if (record && !record->mState.mModel.empty() && mWorldContent->mItemBase)
                 {
                     const auto& model = record->mState.mModel;
                     auto [it, inserted] = bases.try_emplace(model);
                     if (inserted)
-                        it->second = mInterior->mItemBase(model);
+                        it->second = mWorldContent->mItemBase(model);
                     const auto& base = it->second;
                     const float cosine = std::cos(item.mRotation.mZ);
                     const float sine = std::sin(item.mRotation.mZ);
@@ -192,9 +205,9 @@ namespace Network
         mObjects->mInventorySystem = mInventory.get();
         mObjects->mMarkerContainer = [this](const auto& actor, std::string_view marker, std::string_view record,
                                          bool relocate) -> LuaV2::ObjectPtr {
-            if (!mInterior)
+            if (!mWorldContent)
                 return {};
-            const auto destination = mInterior->closestMarker(
+            const auto destination = mWorldContent->closestMarker(
                 actor->mState.mParent.substr(5), actor->mState.mPosition, marker);
             if (!destination)
                 return {};
@@ -214,6 +227,12 @@ namespace Network
             return {};
         };
         mObjects->mActorAttributeChanged = [this](const std::string& id, std::string_view name) {
+            if (mObjects->mActorBounds && (name == "Race" || name == "Scale"))
+            {
+                auto state = mObjects->find(id)->mState;
+                state.mBounds = mObjects->mActorBounds(state, mObjects->mRecords.get());
+                mObjects->put(std::move(state));
+            }
             if (name == "Strength" || name == "Feather" || name == "Burden")
                 mInventory->updateLoad(id);
         };
@@ -222,7 +241,7 @@ namespace Network
         // Worlds without a content index can supply a stand-alone door.
         if (mDoor.mId && !mObjects->find(std::to_string(mDoor.mId)))
         {
-            const auto position = mInterior ? mInterior->mDoorPosition : ESM::Position{};
+            const auto position = mWorldContent ? mWorldContent->mDoorPosition : ESM::Position{};
             mObjects->put({ .mId = std::to_string(mDoor.mId),
                 .mKind = Kind::Door,
                 .mName = "Door",
@@ -247,7 +266,7 @@ namespace Network
         mExteriorRadius = static_cast<int>(radius);
     }
 
-    void WorldSession::registerCell(const std::string& id, const EsmLoader::InteriorCell& cell)
+    void WorldSession::registerCell(const std::string& id, const EsmLoader::CellContent& cell)
     {
         mLiveCells.insert(id);
         const auto node = mObjects->put({ .mId = id, .mKind = LuaV2::Kind::Cell, .mName = cell.mCellName });
@@ -256,7 +275,7 @@ namespace Network
         {
             // A streamed cell may be registered before its collision scene is built.
             for (const auto* key : { "HumanoidHeight", "BeastHeight" })
-                if (const auto it = mInterior->mEnvironment.find(key); it != mInterior->mEnvironment.end())
+                if (const auto it = mWorldContent->mEnvironment.find(key); it != mWorldContent->mEnvironment.end())
                     node->mState.mAttributes[key] = it->second;
             mObjects->setAttribute(node, "WaterLevel", static_cast<double>(*cell.mWaterLevel), true);
         }
@@ -285,24 +304,24 @@ namespace Network
         }
     }
 
-    const EsmLoader::InteriorCell* WorldSession::readRegion(const std::string& id)
+    const EsmLoader::CellContent* WorldSession::readRegion(const std::string& id)
     {
-        if (!mInterior || !id.starts_with("cell:"))
+        if (!mWorldContent || !id.starts_with("cell:"))
             return nullptr;
         if (id == mCell)
-            return mInterior.get();
+            return mWorldContent.get();
         if (const auto cached = mLoaded.find(id); cached != mLoaded.end())
             return cached->second.get();
 
         const auto name = id.substr(5);
         const auto key = name.starts_with("Esm3ExteriorCell:") ? ESM::RefId::deserializeText(name)
                                                               : ESM::RefId::stringRefId(name);
-        if (const auto it = mInterior->mAdditionalCells.find(key); it != mInterior->mAdditionalCells.end())
+        if (const auto it = mWorldContent->mAdditionalCells.find(key); it != mWorldContent->mAdditionalCells.end())
             return &it->second;
-        if (!mInterior->mIndex || !mInterior->resolveCell(name))
+        if (!mWorldContent->mIndex || !mWorldContent->resolveCell(name))
             return nullptr;
 
-        auto cell = std::make_shared<EsmLoader::InteriorCell>(mInterior->readCell(name));
+        auto cell = std::make_shared<EsmLoader::CellContent>(mWorldContent->readCell(name));
         return mLoaded.emplace(id, std::move(cell)).first->second.get();
     }
 
@@ -369,7 +388,7 @@ namespace Network
     std::set<std::string> WorldSession::neighbors(const std::string& id, int radius) const
     {
         std::set<std::string> result{ id };
-        if (!mInterior || !mInterior->mIndex || !id.starts_with("cell:Esm3ExteriorCell:"))
+        if (!mWorldContent || !mWorldContent->mIndex || !id.starts_with("cell:Esm3ExteriorCell:"))
             return result;
 
         const auto key = ESM::RefId::deserializeText(id.substr(5));
@@ -387,11 +406,11 @@ namespace Network
         return result;
     }
 
-    const EsmLoader::InteriorCell* WorldSession::loadGeometry(const std::string& id)
+    const EsmLoader::CellContent* WorldSession::loadGeometry(const std::string& id)
     {
         const auto* cell = readRegion(id);
-        if (cell && cell->mGeometry.empty() && mLoaded.contains(id) && mInterior->mLoadCollision)
-            mInterior->mLoadCollision(*mLoaded.at(id));
+        if (cell && cell->mGeometry.empty() && mLoaded.contains(id) && mWorldContent->mLoadCollision)
+            mWorldContent->mLoadCollision(*mLoaded.at(id));
         return cell;
     }
 
@@ -444,7 +463,7 @@ namespace Network
             }
 
             auto scene = std::make_shared<Physics::Scene>(
-                geometry, cell->mPathgrid, std::move(grids), mInterior->mLoadInteractionMesh);
+                geometry, cell->mPathgrid, std::move(grids), mWorldContent->mLoadInteractionMesh);
             for (const auto& body : geometry)
                 if (mDisabledBodies.contains(body.mId))
                     scene->setEnabled(body.mId, false);
@@ -484,7 +503,7 @@ namespace Network
             mObjects->mPlaceActors();
 
         // Followers transfer during the next simulation step, after active cells are updated.
-        if (mInterior && mInterior->mIndex)
+        if (mWorldContent && mWorldContent->mIndex)
         {
             std::erase_if(mLiveCells, [&](const auto& id) {
                 if (active.contains(id) || std::ranges::any_of(mObjects->mCrossings, [&](const auto& crossing) {
@@ -504,13 +523,13 @@ namespace Network
         if (!mHasPhysics)
             return;
         mObjects->mMarkerPlacement = [this](std::string_view cell, std::string_view marker) {
-            return mInterior->markerPlacement(cell, marker);
+            return mWorldContent->markerPlacement(cell, marker);
         };
         mObjects->mTravel
             = [this, &rules](const auto& actor, const auto& destination) { return travel(actor, destination, rules); };
-        const auto& entry = mInterior->mEntry ? *mInterior->mEntry : mInterior->mDoorPosition;
+        const auto& entry = mWorldContent->mEntry ? *mWorldContent->mEntry : mWorldContent->mDoorPosition;
         const auto findSpawn = [&]() -> LuaV2::Point {
-            if (!mInterior->mLand)
+            if (!mWorldContent->mLand)
                 return rules.spawn({ entry.pos[0], entry.pos[1], entry.pos[2] }, mCell);
 
             // A cell center may be inside a building, cliff or tree. Search dry land first.
@@ -524,7 +543,7 @@ namespace Network
                             if (std::max(std::abs(x), std::abs(y)) != radius)
                                 continue;
                             const auto index = (side / 2 + y) * side + side / 2 + x;
-                            const float z = mInterior->mLand->mHeights[index];
+                            const float z = mWorldContent->mLand->mHeights[index];
                             if ((z < 0) != allowWater)
                                 continue;
                             try
@@ -671,10 +690,10 @@ namespace Network
         if (mHasPhysics && !loadRegion(location))
             throw std::runtime_error("Could not load player location " + location);
         updateActor(player.mActor, name);
-        if (mInterior)
+        if (mWorldContent)
         {
             const auto actor = mObjects->find("actor:" + id);
-            for (const auto& [key, value] : mInterior->mPlayerAttributes)
+            for (const auto& [key, value] : mWorldContent->mPlayerAttributes)
                 mObjects->setAttribute(actor, key, value, true);
         }
         mInventory->addActor("actor:" + id, "record:player", initializeInventory);
@@ -691,9 +710,9 @@ namespace Network
         const LuaV2::ObjectPtr& actor, const LuaV2::Destination& destination, const LuaV2::MovementService& rules)
     {
         const auto it = mPlayers.find(actor->mState.mNetworkId);
-        if (!mInterior || it == mPlayers.end() || !std::isfinite(destination.mYaw))
+        if (!mWorldContent || it == mPlayers.end() || !std::isfinite(destination.mYaw))
             return false;
-        const auto name = mInterior->resolveCell(destination.mCell);
+        const auto name = mWorldContent->resolveCell(destination.mCell);
         if (!name || !loadRegion("cell:" + *name))
             return false;
         const auto scene = mScenes.find("cell:" + *name);
@@ -746,7 +765,7 @@ namespace Network
             static_cast<float>(actor.mY + remainder.mY), static_cast<float>(actor.mZ + remainder.mZ) }
                                      : Physics::Point{ static_cast<float>(actor.mX), static_cast<float>(actor.mY),
                                            static_cast<float>(actor.mZ) };
-        const auto* records = mInterior ? &mInterior->mInventory.mRecords : nullptr;
+        const auto* records = mWorldContent ? &mWorldContent->mInventory.mRecords : nullptr;
         const auto* player = records && records->contains("record:player") ? &records->at("record:player") : nullptr;
         const auto previous = mObjects->find("actor:" + std::to_string(actor.mId));
         mObjects->put({ .mId = "actor:" + std::to_string(actor.mId),
@@ -762,7 +781,8 @@ namespace Network
             .mInertia = actor.mInertia,
             .mRecovery = actor.mRecovery,
             .mGrounded = actor.mGrounded,
-            .mBounds = { mObjects->mCharacterSettings.mRadius, mObjects->mCharacterSettings.mHeight },
+            .mBounds = previous ? previous->mState.mBounds
+                                : Physics::ActorBounds{ mObjects->mCharacterSettings.mRadius, mObjects->mCharacterSettings.mHeight },
             .mMorrowind = previous ? previous->mState.mMorrowind : player ? player->mMorrowind : std::nullopt });
     }
 

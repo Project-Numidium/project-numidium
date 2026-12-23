@@ -1,7 +1,8 @@
 #include "physicsparity/prediction.hpp"
 
-#include <components/esmloader/interiorcollision.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esm3/landrecorddata.hpp>
+#include <components/esmloader/cellcollision.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/morrowindrecords.hpp>
 #include <components/navigation/navigator.hpp>
@@ -325,7 +326,7 @@ namespace
     {
         const auto& graph = world.graph();
         const auto door = graph->find("3");
-        const auto navigation = graph->mNavigation("cell:Physics", 0);
+        const auto navigation = graph->mNavigation("cell:Physics", {});
         const Physics::Query throughDoor{ { -10, 0, 80 }, { 10, 0, 80 } };
         const Physics::Query middle{ { -10, 50, 80 }, { 10, 50, 80 } };
         require(graph->mCast(throughDoor).has_value(), "Missing closed door");
@@ -334,7 +335,7 @@ namespace
         require(start.mMotion && graph->mCast(throughDoor), "Door collision jumped straight to open");
         world.stepKinematics(0.5);
         require(!graph->mCast(throughDoor) && graph->mCast(middle), "Collision missed the intermediate pose");
-        require(navigation && graph->mNavigation("cell:Physics", 0) == navigation, "Swing invalidated navigation");
+        require(navigation && graph->mNavigation("cell:Physics", {}) == navigation, "Swing invalidated navigation");
         require(makeObjectDelta(start, door->mState, "", world.motionTime()).empty(), "Per-frame door update");
         const auto snapshot = readObjectUpdate(makeObjectUpdate(door->mState, false, "", false, world.motionTime()));
         require(snapshot && snapshot->mState.mMotion && snapshot->mState.mMotion->sample(0) == 0.5f
@@ -368,7 +369,7 @@ namespace
         world.stepKinematics(1);
         require(!door->mState.mMotion && !graph->mCast(throughDoor) && other.graph()->mCast(throughDoor),
             "Door did not settle independently of other worlds");
-        require(graph->mNavigation("cell:Physics", 0) != navigation, "Settled door retained stale navigation");
+        require(graph->mNavigation("cell:Physics", {}) != navigation, "Settled door retained stale navigation");
     }
 
     void verifyCharacterSupport()
@@ -502,7 +503,7 @@ namespace
 
     void verifyWaterEntry()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Water";
         content->mWaterLevel = 0.f;
         content->mEnvironment["HumanoidHeight"] = 133.0;
@@ -587,10 +588,11 @@ namespace
 {
     void verifyExteriorCrossing()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         const auto westId = ESM::RefId::esm3ExteriorCell(-1, 0);
         const auto eastId = ESM::RefId::esm3ExteriorCell(0, 0);
         content->mCellName = westId.serializeText();
+        content->mLand = std::make_shared<ESM::LandRecordData>();
         // The first valid spawn is 64 units east of the anchor, still in the west cell.
         content->mDoorPosition.pos[0] = -96;
         content->mDoorPosition.pos[1] = 64;
@@ -607,6 +609,15 @@ namespace
         world.addPlayer(*player);
         const auto& actor = player->mActor;
         const auto node = world.graph()->find("actor:" + std::to_string(actor.mId));
+        const auto& navigation = world.graph()->mNavigation;
+        const auto& cell = node->mState.mParent;
+        const auto mesh = navigation(cell, { 33, 150 });
+        require(mesh && mesh == navigation(cell, { 34, 152 }) && mesh != navigation(cell, { 41, 152 }),
+            "Exterior navigation clearance did not share compatible meshes");
+        LuaV2::ObjectState sized;
+        sized.mBounds = { 33, 150 };
+        const auto shape = world.graph()->characterSettings(sized);
+        require(shape.mRadius == 33 && shape.mHeight == 150, "Navigation rounding leaked into collision");
         const auto walk = [&](LuaV2::Movement direction, int steps) {
             for (int i = 0; i < steps; ++i)
             {
@@ -630,6 +641,18 @@ namespace
         walk({ .mForward = -1 }, 20);
         require(actor.mY >= 0 && actor.mY < 32, "Movement crossed into an unconfigured exterior");
         checkCell(content->mCellName);
+    }
+
+    void verifyPassageClearance()
+    {
+        const Physics::CharacterSettings settings{ .mRadius = 29.28f, .mHeight = 133 };
+        Physics::Scene corridor({ box(2, { -32, 0, 64 }, { 8, 80, 64 }),
+            box(3, { 32, 0, 64 }, { 8, 80, 64 }) });
+        const Physics::Point center{ 0, 0, 68 };
+        require(corridor.cast({ center, center, settings.mRadius, settings.mHeight, true, true })
+                && !corridor.cast({ center, center, 16, 120, true, true })
+                && !corridor.cast({ center, center, 20, 25, true, true }),
+            "Passage did not respect individual body dimensions");
     }
 
     void verifyNavigation()
@@ -698,6 +721,14 @@ namespace
         const auto steering = navigator->steer(agent, {}, osg::PIf, { 200, 120, 0 }, 100, 0.05f, false);
         require(steering && steering->mVelocity.length2() == 0 && std::abs(steering->mYaw) > 2.5f,
             "Actor moved backward while turning to face a path");
+        Navigation::Agent turning;
+        const Navigation::SteeringSettings policy{ 29.28f, 180, 3, 6 };
+        const auto initial = navigator->steer(turning, {}, 0, { 200, 120, 0 }, 100, 0.05f, false, nullptr, policy);
+        require(initial && initial->mVelocity.length() <= 15.01f, "Path movement skipped the acceleration limit");
+        turning.mSmoothedVelocity = { 0, 1 };
+        const auto bend = navigator->steer(turning, {}, 0, { 200, 120, 0 }, 100, 0.05f, false, nullptr, policy);
+        require(bend && (bend->mVelocity - osg::Vec3f(0, 100, 0)).length() <= 30.01f,
+            "Path velocity snapped to the next segment");
         require(scene.navigation() == navigator && scene.navigation({ .mRadius = 30 }) != navigator,
             "Navigation cache ignored actor size");
         const Physics::Query floor{ { 200, 0, 50 }, { 200, 0, -50 } };
@@ -750,7 +781,7 @@ namespace
 
     void verifyCombatMovement()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Arena";
         content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
         auto& inventory = content->mInventory;
@@ -810,10 +841,10 @@ namespace
         mesh->mTriangles = { { 0, 2, 3 }, { 0, 3, 1 }, { 2, 4, 5 }, { 2, 5, 3 }, { 4, 6, 7 }, { 4, 7, 5 } };
         auto ramp = std::make_shared<Resource::CollisionShape>();
         ramp->mRoot = mesh;
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Stairs";
         content->mGeometry = { { 1, ramp, {} } };
-        content->mActorShapes[12] = { .mRadius = 29.28f, .mHeight = 133 };
+        const Physics::ActorBounds humanoid{ 29.28f, 133, 28.48f };
 
         WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
         world.startObjects();
@@ -824,11 +855,11 @@ namespace
         SessionScripts runtime(world);
         require(graph.mPinCell("Stairs", true), "Could not activate the stair cell");
         graph.mUpdateRegions();
-        const auto& creature = graph.mNavigation("cell:Stairs", 12)->shape();
+        const auto& creature = graph.mNavigation("cell:Stairs", humanoid)->shape();
         require(creature.mRadius == 29.28f && creature.mHeight == 133, "Lost the creature's model bounds");
-        for (const auto id : { 10u, 12u })
+        for (const auto bounds : { Physics::ActorBounds{}, humanoid })
         {
-            const auto& shape = graph.mNavigation("cell:Stairs", id)->shape();
+            const auto& shape = graph.mNavigation("cell:Stairs", bounds)->shape();
             const Physics::SweepWorld sweeps(graph.castFor("cell:Stairs"), shape, {});
             Physics::CharacterMotion motion{ .mPosition = { -60, 0, 1 }, .mIsOnGround = true };
             for (int i = 0; i < 150; ++i)
@@ -840,13 +871,14 @@ namespace
     void verifyActorPlacement()
     {
         using LuaV2::Kind;
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Deck";
         content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }),
             box(2, { 0, 0, 76 }, { 64, 64, 4 }) };
         content->mWaterLevel = 40.f;
-        content->mActorShapes[12] = { .mRadius = 8, .mHeight = 32 };
-        content->mActorShapes[16] = content->mActorShapes[12];
+        content->mActorBounds = [](const auto& actor, const auto*) {
+            return actor.mNetworkId == 12 || actor.mNetworkId == 16 ? Physics::ActorBounds{ 8, 32 } : actor.mBounds;
+        };
         auto& inventory = content->mInventory;
         inventory.mRecords["record:guard"] = { .mKind = Kind::NPC, .mRecord = "record:guard" };
         inventory.mRecords["record:animal"] = { .mKind = Kind::Creature, .mRecord = "record:animal" };
@@ -960,7 +992,7 @@ namespace
 
     void verifySimulationCheckpoints()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Clock";
         content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
         content->mScripts.mGlobals["random100"] = { 's', 0 };
@@ -1044,7 +1076,7 @@ namespace
 
     void verifySimulation()
     {
-        auto content = std::make_shared<EsmLoader::Interior>();
+        auto content = std::make_shared<EsmLoader::WorldContent>();
         content->mCellName = "Test";
         content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }), box(2, { 100, 0, 100 }, { 8, 70, 100 }) };
         content->mEnvironment = { { "Region", std::string("Test") }, { "Chance4", 100.0 } };
@@ -1197,7 +1229,7 @@ namespace
         require(!replication.project(npc->mState, outsider).mAttributes.contains("Secret"),
             "Private attribute reached another character");
         const auto variant = std::get<std::string>(attributes.at("Copy"));
-        const auto route = world.graph()->mNavigation("cell:Test", 0)->findRoute({ -200, 0, 1 }, { 240, 0, 1 });
+        const auto route = world.graph()->mNavigation("cell:Test", {})->findRoute({ -200, 0, 1 }, { 240, 0, 1 });
         require(std::ranges::any_of(route, [](auto point) { return std::abs(point.y()) > 60; }),
             "Navigation did not route around the wall");
         const auto seconds = std::get<double>(clock->mState.mAttributes.at("Seconds"));
@@ -1302,6 +1334,7 @@ void verifyPhysics()
     verifySceneCollision();
     verifyInteractionMeshCache();
     verifyExteriorCrossing();
+    verifyPassageClearance();
     verifyNavigation();
     verifyActorPlacement();
     verifyActorStairs();
@@ -1328,7 +1361,7 @@ void verifyPhysics()
     writeUnsigned(corrupt.data() + headerSize + 11, std::bit_cast<std::uint32_t>(2.f));
     require(!readMovement(corrupt), "Invalid pitch admitted");
 
-    auto interior = std::make_shared<EsmLoader::Interior>();
+    auto interior = std::make_shared<EsmLoader::WorldContent>();
     interior->mCellName = "Physics";
     auto& upper = interior->mAdditionalCells[ESM::RefId::stringRefId("Upper")];
     upper.mCellName = "Upper";
@@ -1595,7 +1628,7 @@ void verifyStreaming(Network::Content::Config config)
     const auto account = AccountId::generate();
     WorldSave save{ "streaming-tests", config };
     auto world = Content::loadWorld(config);
-    const auto& cells = world.interior();
+    const auto& cells = world.worldContent();
     require(cells && cells->mPathgrid && cells->mPathgrid->mPoints.at(1).mX == -8192 + 100,
         "Exterior pathgrid was not translated to world coordinates");
     const auto origin = cells->readCell("Esm3ExteriorCell:0:0");
@@ -1688,8 +1721,8 @@ void verifyStreaming(Network::Content::Config config)
 void verifyInterior(const Network::Content::Config& config)
 {
     auto world = Network::Content::loadWorld(config);
-    require(!world.interior()->mGeometry.empty(), "No NIF geometry in the selected interior");
-    const auto& catalog = world.interior()->mInventory;
+    require(!world.worldContent()->mGeometry.empty(), "No NIF geometry in the selected interior");
+    const auto& catalog = world.worldContent()->mInventory;
     require(catalog.mContents.contains("record:player") && catalog.mRecords.contains("record:gold_001"),
         "Missing TES3 inventory records");
     std::cout << catalog.mPlaced.size() << " placed items and inventory holders" << std::endl;
@@ -1706,7 +1739,7 @@ void verifyInterior(const Network::Content::Config& config)
         server.step(0.05);
     require(world.graph()->find("simulation")->mState.mAttributes.contains("Seconds"),
         "World simulation stopped on real content");
-    std::cout << world.interior()->mGeometry.size() << " bodies, spawn " << actor.mX << ", " << actor.mY << ", "
+    std::cout << world.worldContent()->mGeometry.size() << " bodies, spawn " << actor.mX << ", " << actor.mY << ", "
               << actor.mZ << std::endl;
     verifyJump(world, server, *player);
     const std::string id = "actor:" + std::to_string(actor.mId);
@@ -1770,7 +1803,7 @@ void verifyDialogue(const Network::Content::Config& config)
     const auto id = character->mActor.mId;
     const auto player = world.graph()->find("player:" + std::to_string(id));
     const auto actor = world.graph()->find(player->mState.mActor);
-    const auto& placed = world.interior()->mInventory.mPlaced;
+    const auto& placed = world.worldContent()->mInventory.mPlaced;
     const auto npc = std::ranges::find(placed, "record:fargoth", &LuaV2::ObjectState::mRecord);
     require(npc != placed.end(), "Fargoth is missing");
     require(world.graph()->mTravel(actor, { config.mCell, npc->mPosition }), "Unable to approach Fargoth");
@@ -1865,7 +1898,7 @@ void verifyTravel(const Network::Content::Config& config)
     const auto id = player->mActor.mId;
     const auto customer = world.graph()->find("player:" + std::to_string(id));
     const auto actor = world.graph()->find(customer->mState.mActor);
-    const auto& catalog = world.interior()->mInventory;
+    const auto& catalog = world.worldContent()->mInventory;
     const auto& destination = config.mAdditionalCells.front();
     const auto guide = std::ranges::find_if(catalog.mPlaced, [&](const auto& npc) {
         const auto merchant = catalog.mActors.find(npc.mRecord);

@@ -298,6 +298,14 @@ namespace LuaV2
         return cell == other || (cell.starts_with(exterior) && other.starts_with(exterior));
     }
 
+    Physics::CharacterSettings World::characterSettings(const ObjectState& actor) const
+    {
+        auto settings = mCharacterSettings;
+        settings.mRadius = actor.mBounds.mRadius;
+        settings.mHeight = actor.mBounds.mHeight;
+        return settings;
+    }
+
     ObjectPtr World::put(ObjectState state)
     {
         if (state.mId.empty())
@@ -305,6 +313,8 @@ namespace LuaV2
         auto& object = mObjects[state.mId];
         if (!object)
         {
+            if (mActorBounds && isA(state.mKind, "Actor"))
+                state.mBounds = mActorBounds(state, mRecords.get());
             object = std::make_shared<Node>();
             object->mState = std::move(state);
             if (isA(object->mState.mKind, "Actor"))
@@ -371,6 +381,7 @@ namespace LuaV2
             property("Rotation", old.mRotation != state.mRotation);
             property("Transform", old.mPosition != state.mPosition || old.mRotation != state.mRotation);
             property("IsGrounded", old.mGrounded != state.mGrounded);
+            property("CollisionHalfDepth", old.mBounds.mHalfDepth != state.mBounds.mHalfDepth);
             property("CollisionHeight", old.mBounds.mHeight != state.mBounds.mHeight);
             property("CollisionRadius", old.mBounds.mRadius != state.mBounds.mRadius);
             property("IsOpen", old.mOpen != state.mOpen);

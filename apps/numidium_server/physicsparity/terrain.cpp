@@ -1,5 +1,5 @@
 #include <components/esm3/loadland.hpp>
-#include <components/esmloader/interiordoor.hpp>
+#include <components/esmloader/worldcontent.hpp>
 #include <components/network/content.hpp>
 #include <components/network/worldsession.hpp>
 #include <components/physics/worldqueries.hpp>
@@ -30,7 +30,7 @@ void verifyTerrainParity(const char* config)
     if (config)
     {
         const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
-        const auto& cell = world.interior();
+        const auto& cell = world.worldContent();
         if (!cell || !cell->mLand)
             throw std::invalid_argument("Terrain comparison requires an exterior cell with LAND");
         heights.assign(cell->mLand->mHeights.begin(), cell->mLand->mHeights.end());
