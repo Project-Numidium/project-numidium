@@ -6,8 +6,14 @@ function Targets.new(combat)
     self.Combat = combat
     self.Native = combat.Native
     self.Threats = setmetatable({}, {__mode = 'k'})
+    self.Provoked = setmetatable({}, {__mode = 'k'})
 
     return self
+end
+
+-- A hostile persuasion response can still be waiting for the player to click Goodbye.
+function Targets:Provoke(actor, enemy)
+    self.Provoked[actor] = enemy
 end
 
 function Targets:Remember(actor, enemy)
@@ -26,6 +32,10 @@ function Targets:Remembers(actor, enemy)
 end
 
 function Targets:Forget(actor, enemy)
+    if not enemy or self.Provoked[actor] == enemy then
+        self.Provoked[actor] = nil
+    end
+
     local threats = self.Threats[actor]
 
     if threats and enemy then
@@ -55,6 +65,20 @@ end
 
 function Targets:Select(actor, current)
     local combat = self.Combat
+    local provoker = self.Provoked[actor]
+
+    if provoker then
+        if actor:GetAttribute('ConversationTarget') == provoker.Id then
+            return current
+        end
+
+        self.Provoked[actor] = nil
+
+        if self:Valid(actor, provoker) then
+            return provoker
+        end
+    end
+
     local leader = self:Leader(actor)
     local threats = self.Threats[actor]
     local aggressive = not leader and not actor:GetAttribute('Summoner') and not actor:GetAttribute('Scripted')

@@ -32,7 +32,7 @@ function MessageModal.new(parent, options)
     local layer = Layout.Cell(self.Root)
     layer.ZIndex = 1
 
-    local box = MessageBox.new(true)
+    local box = MessageBox.new(true, options.Opaque)
     self.Panel = box.Root
     self.Panel.Size = fill
     self.Panel.MaxWidth = options.Width or 320

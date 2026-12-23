@@ -140,6 +140,10 @@ end
 function Dialogue:Choose(index, text)
     local page = self.Page
 
+    if page and page.Data and page.Data.Persuading and index == 0 then
+        index = 1
+    end
+
     if not page or (index == 0 and (page.Prompt or page.CanClose == false)) then
         return
     end

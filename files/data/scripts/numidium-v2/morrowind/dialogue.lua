@@ -1,4 +1,4 @@
-local Engine, Commerce, Crime, Keywords = ...
+local Engine, Commerce, Crime, Keywords, Persuasion = ...
 local ScriptService
 local handlers = {}
 local activationRules = {}
@@ -160,7 +160,7 @@ function Dialogue:TopicState(info)
     return if info.Specific then 'Unique' else 'Normal'
 end
 
-function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
+function Dialogue:ReadResponse(topic, answer, selectedInfo, persuasion)
     local canPay, canTurnIn = Crime:PrepareDialogue(self.Actor)
 
     -- Guard greetings test the player's funds. Their choice results assume
@@ -195,10 +195,15 @@ function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
         return nil
     end
 
-    local response = if selected then Keywords.Normalize(selected) else fallback or self.Target.Name
+    local response = if selected then Keywords.Normalize(selected) elseif persuasion then '' else self.Target.Name
 
     -- Results can change disposition, inventory, locals, known topics and quest stages.
     self.Trade:RefreshDisposition()
+
+    if persuasion and self.Finished and self.Engine:Context(self.Trade.Disposition):ShouldAttack() then
+        Crime.Combat.AI.Targets:Provoke(self.Target, self.Actor)
+    end
+
     self:RefreshTopics(response)
     return self:ShowTopics(response)
 end
@@ -263,9 +268,6 @@ function Dialogue:ShowTopics(response)
     return response or '', self.Options, data
 end
 
-local persuasion = {'Back', 'Admire', 'Intimidate', 'Taunt', 'Bribe 10', 'Bribe 100', 'Bribe 1000'}
-local bribePrices = {[5] = 10, [6] = 100, [7] = 1000}
-
 function Dialogue:Choose(index)
     if self.Finished then
         return nil
@@ -281,20 +283,13 @@ function Dialogue:Choose(index)
 
     if self.Persuading then
         self.Persuading = false
+        local outcome = Persuasion.Attempt(self.Trade, index, Engine.Reputation)
 
-        if index == 1 then
+        if not outcome then
             return self:ShowTopics()
         end
 
-        local result, outcome = self.Trade:Persuade(persuasion[index], bribePrices[index] or 0)
-
-        if outcome then
-            return self:ReadResponse(outcome, nil, nil, result)
-        end
-
-        self:RefreshTopics(result)
-
-        return self:ShowTopics(result)
+        return self:ReadResponse(outcome, nil, nil, true)
     end
 
     if self.Trade.Action then
@@ -315,7 +310,7 @@ function Dialogue:Choose(index)
 
     if index == self.PersuadeIndex then
         self.Persuading = true
-        return string.format('Disposition %d/100', self.Trade.Disposition), persuasion
+        return Persuasion.Open(self.Actor)
     end
 
     local service = self.Trade.Services[index]

@@ -72,9 +72,13 @@ function Crime:Initialize(combat, simulation, settings)
     self.Settings = settings
 end
 
-function Crime:GetDisposition(actor, npc)
-    local modifier = Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
-    return self.Disposition.GetDerived(actor, npc, self.Settings, modifier)
+function Crime.GetCrimeModifier(actor, npc)
+    return Native.Load(actor, 'CrimeDisposition')[npc.Id] or 0
+end
+
+function Crime:GetDisposition(actor, npc, temporary)
+    local modifier = self.GetCrimeModifier(actor, npc)
+    return self.Disposition.GetDerived(actor, npc, self.Settings, modifier + (temporary or 0))
 end
 
 function Crime:ShouldAttack(actor, speaker, stats, disposition, knownWerewolf)
@@ -400,7 +404,7 @@ function Crime:SetBounty(actor, value)
     self.Combat:SaveVitals(actor, true)
 end
 
-local function CountGold(actor)
+function Crime.CountGold(actor)
     local gold = 0
     for _, item in actor.Inventory:GetItems() do
         if RecordId(item) == 'gold_001' then
@@ -416,7 +420,7 @@ function Crime:PrepareDialogue(actor)
         return
     end
 
-    local gold = CountGold(actor)
+    local gold = Crime.CountGold(actor)
     local bounty = actor:GetAttribute('Bounty') or 0
     local minimum = if bounty > 0 then 1 else 0
     local turnIn = math.max(minimum, math.floor(bounty * (self.Settings.fcrimegoldturninmult or 1)))
@@ -729,7 +733,7 @@ function Crime:Arrest(actor, guard, choice)
         return nil
     end
 
-    if CountGold(actor) >= bounty then
+    if Crime.CountGold(actor) >= bounty then
         self.FineOffers[actor] = {'Pay', 'Jail', 'Resist'}
         return 'You have committed a crime.', {string.format('Pay fine (%d gold)', bounty), 'Go to jail', 'Resist arrest'}
     end

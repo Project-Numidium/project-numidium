@@ -6,6 +6,7 @@ local GridTrack = UI.GridTrack
 local Layout = require('scripts.numidium-v2.ui.layout')
 local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local Text = require('scripts.numidium-v2.morrowind.ui.conversation.text')
+local Persuasion = require('scripts.numidium-v2.morrowind.ui.conversation.persuasion')
 local Topics = require('scripts.numidium-v2.morrowind.ui.conversation.topics')
 local fill = LayoutVector.new(1, 0, 1, 0)
 local goodbye = Services.L10NService:GetGameString('sGoodbye', 'Goodbye')
@@ -79,7 +80,7 @@ function Conversation.new(target, submit)
 end
 
 function Conversation:SelectTopic(index)
-    if self.Page.CanClose and (index == 0 or not self.Page.Data.Finished) then
+    if not self.Persuasion and self.Page.CanClose and (index == 0 or not self.Page.Data.Finished) then
         self.Submit(index)
     end
 end
@@ -91,6 +92,16 @@ function Conversation:Show(page)
         self.Capture = Services.UIService:CaptureInput(self.Root, {Pause = true})
     end
 
+    if page.Data.Persuading then
+        if not self.Persuasion then
+            self.Persuasion = Persuasion.new(page, self.Submit)
+        end
+
+        return
+    end
+
+    local returning = self:ClosePersuasion()
+
     if self.Page and self.Page.Revision == page.Revision then
         return
     end
@@ -100,9 +111,12 @@ function Conversation:Show(page)
     self.Goodbye.SetEnabled(page.CanClose)
     self.Topics:Refresh(page)
 
+    self.FocusPersuasion = returning and page.CanClose and not page.Data.Finished
+
     if page.Text ~= '' or page.Data.JournalUpdated then
         table.insert(self.History, {
-            Heading = page.Data.Heading,
+            Heading = if returning and page.Data.Heading ~= '' then Services.L10NService:GetGameString(
+                's' .. string.gsub(page.Data.Heading, ' ', ''), page.Data.Heading) else page.Data.Heading,
             Response = page.Text,
             Notification = if page.Data.JournalUpdated then journal else nil,
             NotificationName = 'JournalUpdate',
@@ -110,7 +124,17 @@ function Conversation:Show(page)
     end
 
     self.Dirty = true
-    self.ScrollToEnd = true
+    self.ScrollToEnd = not returning or page.Text ~= '' or page.Data.JournalUpdated
+end
+
+function Conversation:ClosePersuasion()
+    if not self.Persuasion then
+        return false
+    end
+
+    self.Persuasion:Destroy()
+    self.Persuasion = nil
+    return true
 end
 
 function Conversation:AppendNotification(name, text)
@@ -145,6 +169,8 @@ function Conversation:AppendInventoryChange(event)
 end
 
 function Conversation:Hide()
+    self:ClosePersuasion()
+
     if self.Capture then
         self.Capture:Release()
         self.Capture = nil
@@ -235,6 +261,12 @@ function Conversation:UpdateLayout()
         self.Width = width
         self:RenderHistory(width)
         return
+    end
+
+    -- The nested capture releases after the rebuilt topic widgets have been laid out.
+    if self.FocusPersuasion and self.Topics.Persuasion then
+        self.FocusPersuasion = false
+        self.Topics.Persuasion:Focus()
     end
 
     if self.ScrollToEnd then

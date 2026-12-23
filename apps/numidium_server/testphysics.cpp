@@ -1877,6 +1877,20 @@ void verifyDialogue(const Network::Content::Config& config)
     require(removals == 1, "Missing or duplicate ring removal for the dialogue transcript");
     require(actor->mMechanics.at("MWJournal").at("ms_fargothring") == LuaV2::Value(100.),
         "Fargoth did not receive his ring");
+    const auto persuade = [&] {
+        require(page && page->mData.contains("Persuasion"), "No persuasion service for Fargoth");
+        choose(static_cast<std::uint8_t>(std::get<double>(page->mData.at("Persuasion"))));
+        require(page && !page->canClose() && page->mData.at("Persuading") == LuaV2::Value(true),
+            "Persuasion modal did not open");
+    };
+    persuade();
+    choose(1);
+    require(page && page->canClose() && page->mText.empty(), "Cancel lost the conversation");
+    persuade();
+    choose(2);
+    require(page && page->canClose() && !page->mText.empty() && page->mText != npc->mName
+            && std::get<std::string>(page->mData.at("Heading")).starts_with("Admire "),
+        "Fargoth did not answer using a persuasion INFO");
     choose(0);
     require(!page, "Goodbye failed");
     std::cout << "Fargoth dialogue passed" << std::endl;

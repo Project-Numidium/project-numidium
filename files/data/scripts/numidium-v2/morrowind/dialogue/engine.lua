@@ -4,6 +4,7 @@ local State = Conditions.State
 local Engine = {}
 Engine.__index = Engine
 Engine.FactionNames = State.FactionNames
+Engine.Reputation = State.Reputation
 
 local serviceIds = { Buy = 1, Sell = 1, Repair = 2, Spells = 3, Train = 4, Travel = 5, Spellmaking = 6, Enchant = 7 }
 local topics = {}

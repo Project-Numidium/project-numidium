@@ -66,12 +66,12 @@ local function FactionReaction(actor, factionId)
     return lowest or 0, if selected then ranks[selected] else 0
 end
 
-function Disposition.GetDerived(actor, npc, settings, crimeModifier)
+function Disposition.Unclamped(actor, npc, settings, crimeModifier)
     local value = Disposition.GetBase(actor, npc) + crimeModifier
     local data = npc.Morrowind
 
     if not data or not npc:IsA('NPC') or actor.ClassName ~= 'Actor' then
-        return math.clamp(value, 0, 100)
+        return value
     end
 
     local player = actor.Morrowind
@@ -105,8 +105,14 @@ function Disposition.GetDerived(actor, npc, settings, crimeModifier)
         value += settings.fdispweapondrawn or -5
     end
 
-    value += npc:GetAttribute('Charm') or 0
-    return math.clamp(math.floor(value), 0, 100)
+    return value
+end
+
+function Disposition.GetDerived(actor, npc, settings, modifier)
+    local value = Disposition.Unclamped(actor, npc, settings, modifier)
+    local charm = npc:GetAttribute('Charm') or 0
+
+    return math.clamp(math.floor(value + charm), 0, 100)
 end
 
 return table.freeze(Disposition)

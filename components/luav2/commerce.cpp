@@ -4,7 +4,6 @@
 #include "morrowindrecords.hpp"
 #include "recordservice.hpp"
 #include "worldbindings.hpp"
-#include <components/misc/strings/conversion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -190,17 +189,6 @@ namespace LuaV2
                 data["Spell:" + spell] = true;
                 transaction.mWrites.emplace_back(customer->mState, std::move(data));
             }
-        }
-        else if (action == "Persuade")
-        {
-            if (customer->mState.mRevision != revision || merchant->mState.mKind != Kind::NPC)
-                return false;
-            const auto disposition = Misc::StringUtils::toNumeric<int>(subject);
-            if (!disposition || *disposition < 0 || *disposition > 100)
-                return false;
-            auto data = customer->mPrivate;
-            data["Disposition:" + merchant->mState.mId] = double(*disposition);
-            transaction.mWrites.emplace_back(customer->mState, std::move(data));
         }
         else if (action == "Train")
         {

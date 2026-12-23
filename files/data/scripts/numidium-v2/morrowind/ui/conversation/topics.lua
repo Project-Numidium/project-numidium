@@ -39,6 +39,7 @@ function Topics:AddButton(caption, color, activate)
     button.Label.FitHeightToContent = true
 
     self.Scroll.RevealOnFocus(button.Root)
+    return button.Root
 end
 
 function Topics:AddServices(page, captions)
@@ -55,7 +56,7 @@ function Topics:AddServices(page, captions)
         local index = services[name]
 
         if index then
-            self:AddButton(L10NService:GetGameString(key, name), Text.Normal, function()
+            local button = self:AddButton(L10NService:GetGameString(key, name), Text.Normal, function()
                 if name == 'Barter' and services.Buy and services.Sell then
                     self.Expanded = not self.Expanded
                     self:Refresh(page)
@@ -63,6 +64,10 @@ function Topics:AddServices(page, captions)
                     self.Select(index)
                 end
             end)
+
+            if name == 'Persuasion' then
+                self.Persuasion = button
+            end
 
             if name == 'Barter' and self.Expanded then
                 self:AddButton(L10NService:GetGameString('sBuy', 'Buy'), Text.Heading, function() self.Select(services.Buy) end)

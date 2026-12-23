@@ -141,6 +141,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/magic_visuals.lua
     scripts/numidium-v2/morrowind/ui/dialogue.lua
     scripts/numidium-v2/morrowind/ui/rest_dialog.lua
+    scripts/numidium-v2/morrowind/ui/conversation/persuasion.lua
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
     scripts/numidium-v2/morrowind/ui/conversation/text.lua
     scripts/numidium-v2/morrowind/ui/conversation/topics.lua

@@ -333,7 +333,10 @@ function Combat:Armor(target, evaluateOnly)
 end
 
 function Combat.FatigueTerm(actor)
-    local fraction = actor:GetAttribute('Fatigue') / actor:GetAttribute('MaxFatigue')
+    local maximum = actor:GetAttribute('MaxFatigue') or 0
+    local current = actor:GetAttribute('Fatigue') or maximum
+    local fraction = if maximum < 1 then 1 else math.max(0, current / maximum)
+
     return (settings.ffatiguebase or 1.25) - (settings.ffatiguemult or 0.5) * (1 - fraction)
 end
 

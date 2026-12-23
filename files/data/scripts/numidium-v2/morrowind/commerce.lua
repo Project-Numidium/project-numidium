@@ -34,7 +34,7 @@ end
 
 function Commerce:RefreshDisposition()
     Crime.Disposition.ApplyPendingChanges(self.Actor, self.Merchant)
-    self.Disposition = Crime:GetDisposition(self.Actor, self.Merchant)
+    self.Disposition = Crime:GetDisposition(self.Actor, self.Merchant, self.TemporaryDisposition)
 end
 
 function Commerce.new(actor, merchant)
@@ -86,51 +86,6 @@ function Commerce.UseTool(actor, tool)
         elseif tool:IsA('Repair') then {'Repair'} else {'Alchemy'}
 
     return self
-end
-
-local function PersuasionRating(actor, skill)
-    local personality = Operations.Stat(actor, 'Personality') / math.max(1, Operations.Setting('fpersonalitymod') or 5)
-    local luck = Operations.Stat(actor, 'Luck') / math.max(1, Operations.Setting('fluckmod') or 10)
-
-    return Operations.Stat(actor, skill) + luck + personality
-end
-
-function Commerce:Persuade(action, price)
-    Operations.Prepare(self.Merchant)
-
-    local skill = if price > 0 then 'Mercantile' else 'Speechcraft'
-    local difference = PersuasionRating(self.Actor, skill) - PersuasionRating(self.Merchant, skill)
-    local chance = (1 - math.abs(self.Disposition - 50) * 0.02) * (difference + 50)
-
-    if price > 0 then
-        chance += Operations.Setting('fbribe' .. price .. 'mod') or 0
-    end
-
-    local margin = math.max(Operations.Setting('iperminchance') or 5, chance) - math.random(0, 99)
-    local change = math.floor((Operations.Setting('fperdierollmult') or 0.1) * margin)
-
-    if margin >= 0 then
-        change = math.max(Operations.Setting('iperminchange') or 1, change)
-    end
-
-    if action == 'Taunt' or action == 'Intimidate' then
-        change = -math.abs(change)
-    end
-
-    local base = Crime.Disposition.GetBase(self.Actor, self.Merchant)
-    local applied = math.clamp(change, -self.Disposition, 100 - self.Disposition)
-    local permanent = math.clamp(base + applied, 0, 100)
-    local revision = self.Actor.Inventory.Revision
-
-    if not Operations.Exchange(self.Actor, self.Merchant, nil, revision, price, 'Persuade', tostring(permanent)) then
-        return 'Transaction refused.'
-    end
-
-    self:RefreshDisposition()
-    local topic = if price > 0 then 'Bribe' else action
-    local result = if margin >= 0 then 'Success' else 'Fail'
-
-    return string.format('%s - %d/100', result, self.Disposition), topic .. ' ' .. result
 end
 
 function Commerce:Quote(value, action)

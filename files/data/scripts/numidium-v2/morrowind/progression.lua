@@ -21,7 +21,7 @@ function Progression:ChangeSkill(actor, skill, delta)
     return true
 end
 
-function Progression:Use(actor, skill, scale, explicit)
+function Progression:Use(actor, skill, scale, explicit, useValue)
     if (not explicit and actor.ClassName ~= 'Actor') or type(skill) ~= 'string' or not (scale > 0 and scale < math.huge) then
         return false
     end
@@ -54,7 +54,7 @@ function Progression:Use(actor, skill, scale, explicit)
     local requirement = math.max(0.01, (value + 1) * factor)
 
     -- Ordinary uses grant at most one rank and reset the meter when a rank is earned.
-    return self:AddExperience(actor, skill, gain * scale / requirement, true)
+    return self:AddExperience(actor, skill, (useValue or gain) * scale / requirement, true)
 end
 
 function Progression:PublishLevel(actor, progress)

@@ -568,6 +568,16 @@ namespace
             = MorrowindActor{ .mFaction = "guild", .mRace = "Imperial", .mBaseDisposition = 50 };
         catalog.mRecords["record:player"].mMorrowind.emplace();
         catalog.mActors["record:player"].mAttributes["Personality"] = 50;
+        catalog.mActors["record:player"].mSkills["Speechcraft"] = 15;
+        catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous, .mName = "Gold",
+            .mRecord = "record:gold_001", .mStack = ItemStack{} };
+        catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", 118 });
+        for (const auto* topic : { "Admire Success", "Intimidate Success", "Taunt Success", "Bribe Success" })
+        {
+            auto& response = content->mDialogues[ESM::RefId::stringRefId(topic)];
+            response.mType = ESM::Dialogue::Persuasion;
+            response.mInfo.emplace_back().mResponse = topic;
+        }
         auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
         greeting.mType = ESM::Dialogue::Greeting;
         auto& friendly = greeting.mInfo.emplace_back();
@@ -631,11 +641,116 @@ namespace
         graph.setAttribute(actor, "Bounty", 8., true);
         graph.setAttribute(speaker, "Charm", 10., true);
         greet(Stance::Weapon, 56);
-        graph.mInteract(actor, speaker, 1); // Persuasion
-        graph.mInteract(actor, speaker, 2); // Admire
+        const auto persuade = [&](int index, double gold, std::string_view text, double disposition) {
+            const auto menu = graph.mInteract(actor, speaker, 1);
+            require(menu && !menu->canClose() && menu->mData.at("Persuading") == Value(true)
+                    && menu->mData.at("Gold") == Value(gold) && menu->mOptions.size() == 7,
+                "Wrong persuasion options or gold");
+            const auto page = graph.mInteract(actor, speaker, index);
+            require(page && page->canClose() && page->mText == text
+                    && page->mData.at("Disposition") == Value(disposition),
+                "Wrong persuasion response or temporary disposition");
+        };
+        persuade(1, 118, "", 56); // Cancel
+        persuade(7, 118, "", 56); // Unaffordable even if a client submits it
+        persuade(2, 118, "Admire Success", 59);
         require(graph.find("inventory:" + actor->mState.mId)->mPrivate.at("Disposition:500") == Value(53.),
             "Persuasion saved temporary modifiers into base disposition");
         greet(Stance::Relaxed, 71);
+        graph.setAttribute(speaker, "Fight", 40., true);
+        graph.setAttribute(speaker, "Flee", 20., true);
+        persuade(3, 118, "Intimidate Success", 74);
+        require(speaker->mPrivate.at("Fight") == Value(37.)
+                && speaker->mPrivate.at("Flee") == Value(23.), "Intimidation ignored AI settings");
+        greet(Stance::Relaxed, 68);
+        persuade(4, 118, "Taunt Success", 65);
+        require(speaker->mPrivate.at("Fight") == Value(40.)
+                && speaker->mPrivate.at("Flee") == Value(20.), "Taunt ignored AI settings");
+        persuade(5, 118, "Bribe Success", 68);
+        persuade(6, 108, "Bribe Success", 71);
+        persuade(1, 8, "", 71);
+        unsigned received = 0;
+        for (const auto& [key, item] : graph.objects())
+        {
+            const auto& state = item->mState;
+            if (state.mParent == "inventory:500" && state.mRecord == "record:gold_001")
+                received += state.mStack->mCount;
+        }
+        require(received == 110, "The NPC did not receive the bribes");
+        require(actor->mMechanics.at("Progress").contains("Speechcraft"), "Persuasion did not train Speechcraft");
+    }
+
+    void verifyPersuasionOutcomes()
+    {
+        using C = ESM::DialogueCondition;
+        auto content = arena();
+        content->mScripts.mScripts.emplace("test", "begin test\nend test\n");
+        auto& catalog = content->mInventory;
+        auto& npc = catalog.mPlaced.front();
+        npc.mMorrowind = MorrowindActor{ .mBaseDisposition = 50 };
+        npc.mPosition = { 70, 0, 0 };
+        npc.mAttributes["Fight"] = 95.;
+        catalog.mCombatStats[npc.mRecord]["Speed"] = 40.;
+        catalog.mRecords["record:player"].mMorrowind.emplace();
+        catalog.mActors["record:player"].mSkills["Speechcraft"] = 100;
+        catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous, .mName = "Gold",
+            .mRecord = "record:gold_001", .mStack = ItemStack{} };
+        catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", 1000 });
+        auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
+        greeting.mType = ESM::Dialogue::Greeting;
+        greeting.mInfo.emplace_back().mResponse = "Hello";
+        for (const auto* topic : { "Bribe Fail", "Bribe Success", "Taunt Success" })
+        {
+            auto& response = content->mDialogues[ESM::RefId::stringRefId(topic)];
+            response.mType = ESM::Dialogue::Persuasion;
+            auto& info = response.mInfo.emplace_back();
+            info.mResponse = topic;
+            if (info.mResponse == "Taunt Success")
+            {
+                info.mSelects = { { .mValue = 1, .mFunction = C::Function_ShouldAttack, .mComparison = C::Comp_Eq } };
+                info.mResultScript = "Goodbye";
+            }
+        }
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        // Force both bribe outcomes regardless of the random roll.
+        graph.mGameSettings["iperminchance"] = -1.;
+        graph.mGameSettings["fbribe10mod"] = -1000.;
+        graph.mGameSettings["fbribe1000mod"] = 1000.;
+        graph.mGameSettings["fperdierollmult"] = 0.;
+        graph.mGameSettings["iperminchange"] = 5.;
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Visitor")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto speaker = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        const auto& page = graph.find("player:" + std::to_string(id))->mState.mInteraction;
+        world.activate(id, { 500, 0, 1 }, scripts.activation());
+        const auto choose = [&](std::uint8_t index) {
+            require(page.has_value(), "Persuasion ended the conversation");
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, index });
+        };
+        choose(1);
+        choose(5);
+        require(page && page->mText == "Bribe Fail", "Failed bribe did not use its INFO");
+        choose(1);
+        require(page && page->mData.at("Gold") == Value(1000.), "Failed bribe took the player's gold");
+        choose(7);
+        require(page && page->mText == "Bribe Success", "Large bribe did not use its INFO");
+        choose(1);
+        require(page && page->mData.at("Gold") == Value(0.), "Large bribe did not consume the full stack");
+        choose(4);
+        require(page && page->mText == "Taunt Success" && page->mData.at("Finished") == Value(true),
+            "Provoked NPC did not execute the hostile taunt response");
+        scripts.step(0.05);
+        require(!speaker->mState.mAttributes.contains("CombatTarget"), "NPC attacked before Goodbye");
+        choose(1);
+        for (int i = 0; i < 8; ++i)
+            scripts.step(0.05);
+        require(!page && speaker->mState.mAttributes.at("CombatTarget") == Value(actor->mState.mId),
+            "NPC did not attack the player who provoked them");
     }
 
     void verifyCombatFacing()
@@ -1807,6 +1922,7 @@ void verifyCombatRules()
     verifyLockedSounds(Network::SessionMode::Multiplayer);
     verifyDialogueFilters();
     verifyDisposition();
+    verifyPersuasionOutcomes();
     verifyCombatFacing();
     for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist, ArrestOutcome::ScriptedResist })
     {

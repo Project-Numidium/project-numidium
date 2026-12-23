@@ -53,7 +53,13 @@ namespace LuaV2
             view.mCrime.push(lua);
             loadText(lua, sTes3Keywords, "morrowind/keywords.lua");
             call(lua, 0, 1);
-            call(lua, 4, 7);
+            loadText(lua, sTes3Persuasion, "morrowind/dialogue/persuasion.lua");
+            view.mInventoryService.push(lua);
+            view.mCrime.push(lua);
+            constexpr const RecordType* records[]{ &MorrowindRecords::Skill };
+            RecordService::pushCollections(lua, view, records);
+            call(lua, 3, 1);
+            call(lua, 5, 7);
             view.mCanInteract = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.world().mCanInteract = [&view](const ObjectPtr& actor, const ObjectPtr& target) {
