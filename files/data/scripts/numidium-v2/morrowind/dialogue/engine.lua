@@ -66,7 +66,9 @@ function Engine:Find(context, dialogue, allowRefusal)
     end
 
     if refused and allowRefusal then
-        return self:Find(context, persuasion['info refusal'], false)
+        -- The refusal belongs to its own dialogue, not to the requested topic.
+        local refusal = self:Find(context, persuasion['info refusal'], false)
+        return refusal, true
     end
 
     return nil
@@ -111,7 +113,7 @@ function Engine:Format(info)
     return info.Response
 end
 
-function Engine:Read(topic, info)
+function Engine:Read(topic, info, isRefusal)
     if not info then
         return nil
     end
@@ -130,7 +132,7 @@ function Engine:Read(topic, info)
 
     State.Remember(self.Actor, 'MWSpeakers', self.Speaker.Id)
 
-    if topics[string.lower(topic)] and info.RecordId ~= '' then
+    if not isRefusal and topics[string.lower(topic)] and info.RecordId ~= '' then
         State.Remember(self.Actor, 'MWResponses', info.RecordId)
     end
 
@@ -155,14 +157,14 @@ function Engine:Available(disposition, response, keywords)
         end
 
         checked[id] = true
-        local info = self:Find(context, topic, true)
+        local info, isRefusal = self:Find(context, topic, true)
 
         if info then
             responses[topic.Name] = {
                 Text = info.Response,
                 Specific = info.ActorId ~= '',
                 Known = known[id] == true,
-                Read = read[info.RecordId] == true,
+                Read = not isRefusal and read[info.RecordId] == true,
             }
         end
     end

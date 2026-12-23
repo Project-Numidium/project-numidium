@@ -2567,6 +2567,9 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 std::cout << "Guard disposition " << relaxed << " dropped by 5 while the weapon was drawn.\n";
 
                 // Exercise the ESM arrest greeting after chargen, including its MWScript result.
+                actor->mMechanics["MWTopics"]["background"] = true;
+                graph->setAttribute(graph->find("inventory:" + actor->mState.mId),
+                    "Disposition:" + guard->mState.mId, 15., false);
                 const auto& position = actor->mState.mPosition;
                 actor->mState.mRotation.mZ = std::atan2(guard->mState.mPosition.mX - position.mX,
                     guard->mState.mPosition.mY - position.mY);
@@ -2581,6 +2584,16 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 if (!warning || warning->mTarget != guard->mState.mId || warning->mOptions.size() != 3
                     || warning->mOptions[2].find("Resist") == std::string::npos)
                     throw std::runtime_error("Missing arrest dialogue after assault: " + (warning ? warning->mText : "none"));
+                // Background requires 30 disposition. Info Refusal keeps it on the
+                // sidebar at low disposition, separate from the three valid choices.
+                bool hasBackground = false;
+                for (const auto& [field, value] : warning->mData)
+                    if (field.starts_with("Sidebar") && value == LuaV2::Value(std::string("Background")))
+                        hasBackground = true;
+                if (std::get<double>(warning->mData.at("Disposition")) >= 30)
+                    throw std::runtime_error("Expected a low-disposition arrest");
+                if (!hasBackground || warning->canClose())
+                    throw std::runtime_error("Missing locked Background topic during arrest");
                 world.updateInteraction(id, LuaV2::InteractionChoice{ warning->mRevision, 3 });
                 if (guard->mPrivate.contains("Pursuing") || !guard->mState.mAttributes.contains("CombatTarget"))
                     throw std::runtime_error("Census Office guard failed to fight after resisting arrest");

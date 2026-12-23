@@ -165,9 +165,11 @@ function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
     self.CanPay = canPay
     self.CanTurnIn = canTurnIn
 
+    local isRefusal = false
+
     if not selectedInfo then
         local context = self.Engine:Context(self.Trade.Disposition, answer)
-        selectedInfo = self.Engine:Select(context, topic)
+        selectedInfo, isRefusal = self.Engine:Select(context, topic)
     end
 
     self.Topic = topic
@@ -177,7 +179,7 @@ function Dialogue:ReadResponse(topic, answer, selectedInfo, fallback)
     self.Heading = if answer then '' else topic
 
     self.Reading = true
-    local selected = self.Engine:Read(topic, selectedInfo)
+    local selected = self.Engine:Read(topic, selectedInfo, isRefusal)
     self.Reading = false
 
     if not selected and topic == '' and #self.Trade.Services == 0 then

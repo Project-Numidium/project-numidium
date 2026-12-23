@@ -159,7 +159,7 @@ namespace EsmLoader
                     if (deleted)
                         result.mDialogues.erase(record.mId);
                     else if (record.mType == ESM::Dialogue::Greeting || record.mType == ESM::Dialogue::Topic
-                        || record.mType == ESM::Dialogue::Voice)
+                        || record.mType == ESM::Dialogue::Voice || record.mType == ESM::Dialogue::Persuasion)
                     {
                         topic = &result.mDialogues[record.mId];
                         topic->mType = record.mType;
