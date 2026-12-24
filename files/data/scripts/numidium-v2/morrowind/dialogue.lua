@@ -354,6 +354,16 @@ function Dialogue:Choose(index, textInput, fields)
 end
 
 function Dialogue.Interact(actor, target, choice, textInput, fields)
+    if choice > 0 and target == actor.Inventory then
+        local craft = conversations[actor]
+
+        if craft and craft.Action == 'Repair' then
+            return craft:Choose(choice, fields)
+        end
+
+        return nil
+    end
+
     if target:IsA('Item') then
         if choice == -1 then
             local craft = Commerce.UseTool(actor, target)
@@ -361,6 +371,8 @@ function Dialogue.Interact(actor, target, choice, textInput, fields)
 
             if craft.Action == 'Alchemy' then
                 return craft:BrewingPage()
+            elseif craft.Action == 'Repair' then
+                return craft:RepairPage()
             end
 
             return target.Name, craft.Services

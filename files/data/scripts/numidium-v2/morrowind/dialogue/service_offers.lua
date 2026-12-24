@@ -20,6 +20,31 @@ local function ByName(a, b)
     return a.Name < b.Name
 end
 
+function ServiceOffers:ListRepairs()
+    local offers = {}
+    local multiplier = Operations.Setting('frepairmult') or 1
+
+    for _, item in self.Trade.Actor.Inventory:GetItems() do
+        local maximum = self.Trade.RepairMaximum(item)
+
+        if maximum then
+            local ratio = math.max(1, math.floor(maximum / math.max(1, item.Record.Value)))
+            local units = math.floor((maximum - item.Condition) / ratio)
+
+            table.insert(offers, {
+                Name = string.lower(item.Name),
+                Id = item.Id,
+                Item = item,
+                Revision = item.Revision,
+                BasePrice = math.max(1, math.floor(multiplier * units)),
+            })
+        end
+    end
+
+    table.sort(offers, ByName)
+    return offers
+end
+
 function ServiceOffers:ListSpells()
     local trade = self.Trade
     local offers = {}
@@ -129,7 +154,7 @@ function ServiceOffers:Train(index, quoted)
         return self:Page(false, 'sNotifyMessage17')
     end
 
-    if not Operations.Exchange(actor, trade.Merchant, nil, self.Revision, quoted.Price, 'Train', skill) then
+    if not Operations.Exchange(actor, trade.Merchant, self.Revision, quoted.Price, 'Train', skill) then
         return self:Page()
     end
 
@@ -248,6 +273,7 @@ function ServiceOffers:Page(purchased, refusal)
     local actor = self.Trade.Actor
     local travel = self.Trade.Action == 'Travel'
     local offers = if travel then self:ListDestinations()
+        elseif self.Trade.Action == 'Repair' then self:ListRepairs()
         elseif self.Trade.Action == 'Train' then self:ListTraining() else self:ListSpells()
     local difference = Barter.PriceDifference(self.Trade) or 0
     local lastOffset = math.floor(math.max(0, #offers - 1) / pageSize) * pageSize
@@ -303,9 +329,20 @@ function ServiceOffers:Choose(index)
     elseif offer and offer.Price <= Crime.CountGold(trade.Actor) then
         if trade.Action == 'Train' then
             return self:Train(index, offer)
+        elseif trade.Action == 'Repair' then
+            local item = offer.Item
+
+            if not item.IsValid or item.Revision ~= offer.Revision or trade.Actor.Inventory.Revision ~= self.Revision
+                or not trade.RepairMaximum(item) then
+                return self:Page()
+            end
+
+            local paid = Operations.Craft('Condition', trade.Actor, trade.Merchant, nil, item, '',
+                self.Revision, offer.Price, item.Record.Health - item.Condition)
+            return self:Page(paid)
         end
 
-        local purchased = Operations.Exchange(trade.Actor, trade.Merchant, nil, self.Revision,
+        local purchased = Operations.Exchange(trade.Actor, trade.Merchant, self.Revision,
             offer.Price, trade.Action, offer.Id)
 
         if purchased and trade.Action == 'Travel' then

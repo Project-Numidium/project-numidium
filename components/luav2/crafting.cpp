@@ -129,6 +129,58 @@ namespace LuaV2
                 definitions.emplace_back(prepareRecord(*request.mProduct, true));
             }
         }
+        else if (action == "Condition")
+        {
+            // Apply one unit's condition change and its cost in the same transaction.
+            // A zero delta still spends the consumable use selected by the server.
+            const auto owned = [&](const ObjectPtr& item) {
+                return item && item->mValid && item->mState.mStack && item->mState.mParent == bag->mState.mId
+                    && item->mState.mRevision != UINT32_MAX && isItemRecord(item->mState.mRecord);
+            };
+            if (!owned(first) || tool == first || (tool && (!owned(tool) || tool->mState.mStack->mCondition <= 0)))
+                return false;
+            const int current = first->mState.mStack->mCondition;
+            const int maximum = prototype(first->mState.mRecord).mStack->mCondition;
+            if (current < 0 || current >= maximum || request.mAmount < 0)
+                return false;
+
+            // Keep the selected object's identity (including equipped and scripted references).
+            const auto changeOne = [&](const ObjectPtr& item, int condition, bool restack) {
+                auto state = item->mState;
+                if (state.mStack->mCount > 1)
+                {
+                    auto remainder = state;
+                    remainder.mId = allocateId();
+                    remainder.mNetworkId = 0;
+                    remainder.mStack->mSlot.clear();
+                    --remainder.mStack->mCount;
+                    if (mWorld.mReplication.policy(state))
+                        transaction.mSplits.emplace_back(item, remainder.mId);
+                    transaction.mWrites.emplace_back(std::move(remainder), item->mPrivate);
+                    state.mStack->mCount = 1;
+                }
+                state.mStack->mCondition = condition;
+                ++state.mRevision;
+                if (restack && state.mStack->mSlot.empty())
+                {
+                    for (const auto& [id, node] : mWorld.objects())
+                        if (node != item && node->mState.mParent == state.mParent && node->mState.mRecord == state.mRecord)
+                            transaction.mMergeTargets.push_back(node);
+                    if (mergeTransfer(transaction, state, item))
+                        return;
+                }
+                transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
+            };
+            if (request.mAmount)
+                changeOne(first, current + std::min(request.mAmount, maximum - current), true);
+            if (tool)
+            {
+                if (tool->mState.mStack->mCondition == 1)
+                    consume(tool);
+                else
+                    changeOne(tool, tool->mState.mStack->mCondition - 1, false);
+            }
+        }
         else if (!usable(tool) || !usable(first) || tool == first)
             return false;
         else
@@ -139,64 +191,39 @@ namespace LuaV2
             if (stack.mCount != 1)
                 return false;
 
-            if (action == "Repair")
+            const auto soul = catalog().mSouls.find(tool->mState.mStack->mSoul);
+            if (soul == catalog().mSouls.end() || soul->second <= 0)
+                return false;
+            if (action == "Recharge")
             {
-                auto hammer = tool->mState;
-                const auto maximum = prototype(state.mRecord).mStack->mCondition;
-                if (hammer.mKind != Kind::Repair || hammer.mStack->mCondition <= 0 || stack.mCondition < 0
-                    || stack.mCondition >= maximum || request.mAmount <= 0)
+                const int maximum = request.mAmount > 0 ? request.mAmount : maxCharge(first);
+                if (stack.mCharge < 0 || stack.mCharge >= maximum)
                     return false;
-                stack.mCondition += std::min(request.mAmount, maximum - stack.mCondition);
-                if (--hammer.mStack->mCondition == 0)
-                    consume(tool);
-                else
+                stack.mCharge = std::min(float(maximum), stack.mCharge + soul->second);
+            }
+            else if (action == "Enchant")
+            {
+                if (!knowsSpell(bag, request.mSpell) || catalog().mEnchantments.contains(state.mRecord)
+                    || !request.mProduct || !request.mEnchantment || mWorld.mDynamicRecords.size() > 4094)
+                    return false;
+                consume(tool);
+                if (!request.mFailed)
                 {
-                    if (hammer.mStack->mCount > 1)
-                    {
-                        consume(tool);
-                        hammer.mId = allocateId();
-                        hammer.mStack->mCount = 1;
-                    }
-                    ++hammer.mRevision;
-                    transaction.mWrites.emplace_back(std::move(hammer), tool->mPrivate);
+                    auto enchantment = prepareRecord(*request.mEnchantment, true);
+                    auto draft = *request.mProduct;
+                    draft.mFields["EnchantmentId"] = enchantment.mId.substr(7);
+                    auto product = prepareRecord(std::move(draft), true, &enchantment);
+                    state.mRecord = product.mId;
+                    state.mName = product.mName;
+                    stack.mCharge = float(soul->second);
+                    definitions.push_back(std::move(enchantment));
+                    definitions.push_back(std::move(product));
                 }
             }
             else
-            {
-                const auto soul = catalog().mSouls.find(tool->mState.mStack->mSoul);
-                if (soul == catalog().mSouls.end() || soul->second <= 0)
-                    return false;
-                if (action == "Recharge")
-                {
-                    const int maximum = request.mAmount > 0 ? request.mAmount : maxCharge(first);
-                    if (stack.mCharge < 0 || stack.mCharge >= maximum)
-                        return false;
-                    stack.mCharge = std::min(float(maximum), stack.mCharge + soul->second);
-                }
-                else if (action == "Enchant")
-                {
-                    if (!knowsSpell(bag, request.mSpell) || catalog().mEnchantments.contains(state.mRecord)
-                        || !request.mProduct || !request.mEnchantment || mWorld.mDynamicRecords.size() > 4094)
-                        return false;
-                    consume(tool);
-                    if (!request.mFailed)
-                    {
-                        auto enchantment = prepareRecord(*request.mEnchantment, true);
-                        auto draft = *request.mProduct;
-                        draft.mFields["EnchantmentId"] = enchantment.mId.substr(7);
-                        auto product = prepareRecord(std::move(draft), true, &enchantment);
-                        state.mRecord = product.mId;
-                        state.mName = product.mName;
-                        stack.mCharge = float(soul->second);
-                        definitions.push_back(std::move(enchantment));
-                        definitions.push_back(std::move(product));
-                    }
-                }
-                else
-                    return false;
-                if (action == "Recharge")
-                    consume(tool);
-            }
+                return false;
+            if (action == "Recharge")
+                consume(tool);
             ++state.mRevision;
             transaction.mWrites.emplace_back(std::move(state), std::move(data));
         }

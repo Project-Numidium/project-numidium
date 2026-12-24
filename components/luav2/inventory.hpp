@@ -175,7 +175,7 @@ namespace LuaV2
         std::function<bool(const ObjectPtr&, const ObjectPtr&)> mUseTool;
         void applyTraining(const ObjectPtr& actor) const;
         void prepareMerchant(const ObjectPtr& target);
-        bool exchange(const ObjectPtr& actor, const ObjectPtr& merchant, const ObjectPtr& item, std::uint32_t revision,
+        bool exchange(const ObjectPtr& actor, const ObjectPtr& merchant, std::uint32_t revision,
             int price, std::string_view action, std::string_view subject);
         auto& nextRecordId() { return mNextRecord; }
         auto& nextId() { return mNextId; }

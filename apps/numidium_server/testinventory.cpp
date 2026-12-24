@@ -110,6 +110,7 @@ namespace
         catalog.mActors["record:player"].mSkills["Block"] = 2;
         catalog.mActors["record:player"].mSkills["Sneak"] = 15;
         catalog.mSkillUse["Sneak"] = 0.1;
+        catalog.mActors["record:player"].mSkills["Armorer"] = 100;
         catalog.mActors["record:player"].mSkills["Alchemy"] = 100;
         catalog.mActors["record:player"].mSkills["Enchant"] = 110;
         catalog.mActors["record:player"].mAttributes["Agility"] = 40;
@@ -177,6 +178,7 @@ namespace
             { { "Type", 0. }, { "Weight", 4. }, { "Value", 10. }, { "Health", 100. }, { "EnchantCapacity", 30. } } });
         catalog->insert({ &Armor, "deleted", "Removed" });
         catalog->erase(Armor, "DELETED");
+        catalog->insert({ &Repair, "hammer", "Hammer", {}, { { "Quality", 1. }, { "Uses", 2. } } });
         catalog->insert({ &Apparatus, "retort", "Retort", {}, { { "Quality", 1. }, { "Type", 3. } } });
         catalog->insert({ &Apparatus, "mortar", "Mortar", {}, { { "Quality", 2. }, { "Type", 0. } } });
         catalog->insert({ &MorrowindRecords::MagicEffect, "heal", "Potion", {},
@@ -748,17 +750,57 @@ namespace
             "Pair order or optional retort bonus was lost");
         choose(first, 1);
 
-        create("hammer");
+        require(inventory.execute(actor, { Action::Create, "record:hammer", {}, {}, 2 }, true),
+            "Could not create a stack of tools");
         create("hat");
         const auto hat = findItem(graph, firstBag, "Hat");
         hat->mState.mStack->mCondition = 75;
         use("Hammer");
-        choose(first, 1);
-        choose(first, 2);
-        choose(first, 2);
-        require(
-            hat->mState.mStack->mCondition > 75 && findItem(graph, firstBag, "Hammer")->mState.mStack->mCondition == 1,
+        const auto hammer = findItem(graph, firstBag, "Hammer");
+        require(shop && shop->mTarget == firstBag && shop->mData.at("Tool") == Value(hammer->mState.mId),
+            "Using a hammer did not open inventory repair");
+        choose(first, 2, {}, { hammer->mState.mId });
+        require(hammer->mState.mStack->mCondition == 2, "Invalid repair spent a tool use");
+        choose(first, 2, {}, { hat->mState.mId });
+        require(hat->mState.mStack->mCondition > 75 && hat->mState.mStack->mCondition <= 100
+                && hammer->mState.mStack->mCondition == 1 && shop->mData.at("Result") == Value(std::string("Success")),
             "Player repair failed");
+        hat->mState.mStack->mCondition = 99;
+        choose(first, 2, {}, { hat->mState.mId });
+        const auto spare = findItem(graph, firstBag, "Hammer");
+        require(hat->mState.mStack->mCondition == 100 && !hammer->mValid && shop && spare
+                && spare->mState.mStack->mCondition == 2 && shop->mData.contains("Broken")
+                && shop->mData.at("Tool") == Value(spare->mState.mId), "Failed to select the unused spare hammer");
+        choose(first, 1);
+
+        hat->mState.mStack->mCondition = 99;
+        const CraftRequest miss{ .mAction = "Condition", .mActor = graph.find(actor), .mTool = spare, .mFirst = hat,
+            .mRevision = graph.find(firstBag)->mState.mRevision, .mAmount = 0 };
+        require(inventory.craft(miss) && !inventory.craft(miss) && spare->mState.mStack->mCondition == 1
+                && hat->mState.mStack->mCondition == 99, "A failed attempt must spend exactly one use");
+        use("Hammer");
+        choose(first, 2, {}, { hat->mState.mId });
+        require(!spare->mValid && shop && shop->mData.contains("Broken") && shop->mData.at("Tool") == Value(std::string{}),
+            "Exhausting the last hammer should leave the tool picker available");
+        choose(first, 1);
+
+        hat->mState.mStack->mCondition = 99;
+        hat->mState.mStack->mSlot = "Helmet";
+        require(world.activate(first, { 988, 0, 5 }, scripts.activation()) == ActivationDecision::Standard,
+            "Could not visit repair merchant");
+        choose(first, 2);
+        require(shop && shop->mOptions.size() == 2 && shop->mOptions[1] == hat->mState.mId
+                && shop->mData.at("Price2") == Value(1.), "Incorrect merchant repair quote");
+        ++hat->mState.mRevision;
+        choose(first, 2);
+        require(hat->mState.mStack->mCondition == 99 && goldCount(firstBag) == 9, "Accepted stale repair quote");
+        choose(first, 2);
+        require(shop && shop->mOptions.size() == 1 && hat->mState.mStack->mCondition == 100
+                && hat->mState.mStack->mSlot == "Helmet" && goldCount(firstBag) == 8,
+            "Merchant repair changed equipment or charged incorrectly");
+        hat->mState.mStack->mSlot.clear();
+        choose(first, 1);
+        choose(first, 0);
 
         create("gem");
         use("Gem");
@@ -777,7 +819,7 @@ namespace
         choose(first, 2);
         require(hat->mState.mStack->mCharge == 10 && !findItem(graph, firstBag, "Gem"), "Recharge failed");
 
-        require(world.activate(first, { 988, 0, 5 }, scripts.activation()) == ActivationDecision::Standard,
+        require(world.activate(first, { 988, 0, 6 }, scripts.activation()) == ActivationDecision::Standard,
             "Potion maker could not visit merchant");
         choose(first, 1);
         choose(first, 3, potion->mState.mId + " 1");

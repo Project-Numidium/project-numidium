@@ -180,7 +180,7 @@ namespace LuaV2
         return !due;
     }
 
-    bool InventorySystem::exchange(const ObjectPtr& actor, const ObjectPtr& merchant, const ObjectPtr& item,
+    bool InventorySystem::exchange(const ObjectPtr& actor, const ObjectPtr& merchant,
         std::uint32_t revision, int price, std::string_view action, std::string_view subject)
     {
         const auto customer = mWorld.find("inventory:" + actor->mState.mId);
@@ -231,20 +231,7 @@ namespace LuaV2
             transaction.mWrites.emplace_back(customer->mState, std::move(data));
         }
         else
-        {
-            if (action != "Repair" || !item || !item->mValid || !item->mState.mStack
-                || item->mState.mRevision != revision || item->mState.mParent != customer->mState.mId
-                || !isItemRecord(item->mState.mRecord))
-                return false;
-            auto state = item->mState;
-            auto& stack = *state.mStack;
-            const auto maximum = prototype(state.mRecord).mStack->mCondition;
-            if (stack.mCondition < 0 || stack.mCondition >= maximum || stack.mCount != 1)
-                return false;
-            ++state.mRevision;
-            stack.mCondition = maximum;
-            transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
-        }
+            return false;
         if (!stagePayment(transaction, customer, vendor, price))
             return false;
         if (destination && !mWorld.mTravel(actor, *destination))
@@ -315,14 +302,13 @@ namespace LuaV2
             auto& system = *bindings.world().mInventorySystem;
             const auto actor = checkObject(lua, 1, bindings);
             const auto trader = checkObject(lua, 2, bindings);
-            const auto item = lua_isnil(lua, 3) ? nullptr : checkObject(lua, 3, bindings);
-            const auto revision = checkNumber(lua, 4);
-            const auto price = checkNumber(lua, 5);
-            const auto action = checkString(lua, 6);
-            const auto subject = lua_isnoneornil(lua, 7) ? std::string_view{} : checkString(lua, 7);
+            const auto revision = checkNumber(lua, 3);
+            const auto price = checkNumber(lua, 4);
+            const auto action = checkString(lua, 5);
+            const auto subject = lua_isnoneornil(lua, 6) ? std::string_view{} : checkString(lua, 6);
             lua_pushboolean(lua,
                 price >= 0 && price <= INT32_MAX && revision >= 0 && revision <= UINT32_MAX
-                    && system.exchange(actor, trader, item, static_cast<std::uint32_t>(revision),
+                    && system.exchange(actor, trader, static_cast<std::uint32_t>(revision),
                         static_cast<int>(price), action, subject));
             return 1;
         }

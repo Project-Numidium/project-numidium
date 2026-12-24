@@ -10,7 +10,6 @@ local function MaximumCharge(item)
 end
 
 local stages = {
-    Repair = {'Damaged item'},
     Recharge = {'Charged item'},
     Enchant = {'Soul gem', 'Equipment', 'Spell'},
 }
@@ -55,12 +54,6 @@ function Crafting:CanUse(item, stage)
     end
 
     local equipment = item:IsA('Weapon') or item:IsA('Armor')
-
-    if stage == 'Damaged item' then
-        local maximum = item.Record.Health
-
-        return equipment and maximum and item.Condition >= 0 and item.Condition < maximum
-    end
 
     return (equipment or item:IsA('Clothing')) and not item.Record.Enchantment and item.Record.EnchantCapacity > 0
 end
@@ -162,6 +155,112 @@ local function MakePotion(name, recipe)
     end
 
     return draft
+end
+
+function Crafting.RepairMaximum(item)
+    local record = item.Record
+
+    if not record or not (item:IsA('Armor') or (item:IsA('Weapon') and record.Type < Enum.WeaponType.MarksmanThrown)) then
+        return nil
+    end
+
+    if record.Health and item.Condition >= 0 and item.Condition < record.Health then
+        return record.Health
+    end
+
+    return nil
+end
+
+function Crafting:RepairPage(result, broken)
+    local inventory = self.Actor.Inventory
+    self.Revision = inventory.Revision
+
+    if self.Tool and (not self.Tool.IsValid or self.Tool.Parent ~= inventory) then
+        self.Tool = nil
+    end
+
+    return '', {'Cancel', 'Repair', 'Select'}, {
+        Anchor = inventory,
+        Repair = true,
+        Tool = if self.Tool then self.Tool.Id else '',
+        Result = result,
+        Broken = broken,
+    }
+end
+
+local function UsableTool(item)
+    return item and item:IsA('Repair') and item.Condition > 0 and item.Record and item.Record.Quality
+end
+
+function Crafting:Repair(index, fields)
+    local actor = self.Actor
+    local inventory = actor.Inventory
+
+    if inventory.Revision ~= self.Revision or not fields or #fields ~= 1 then
+        return self:RepairPage()
+    end
+
+    local item
+
+    for _, candidate in inventory:GetItems() do
+        if candidate.Id == fields[1] then
+            item = candidate
+            break
+        end
+    end
+
+    if index == 3 and UsableTool(item) then
+        self.Tool = item
+        return self:RepairPage('Selected')
+    end
+
+    local tool = self.Tool
+
+    if index ~= 2 or not item or not Crafting.RepairMaximum(item) or not tool or not tool.IsValid
+        or tool.Parent ~= inventory or not UsableTool(tool) then
+        return self:RepairPage()
+    end
+
+    local stats = actor.Morrowind.Stats
+    local strength = stats.Attributes.Strength
+    local luck = stats.Attributes.Luck
+    local armorer = stats.Skills.Armorer
+    local rating = (if armorer then armorer.Modified else 0)
+        + 0.1 * (if strength then strength.Modified else 0) + 0.1 * (if luck then luck.Modified else 0)
+    -- The same roll controls both success and the amount restored.
+    local roll = math.random(0, 99)
+    local success = roll <= rating * Crime.Combat.FatigueTerm(actor)
+    local multiplier = Operations.Setting('frepairamountmult') or 3
+    local amount = if success then math.max(1, math.floor(multiplier * tool.Record.Quality * roll)) else 0
+    local broken = if tool.Condition == 1 then tool.Name else nil
+    local record = tool.Record
+
+    if not Operations.Craft('Condition', actor, nil, tool, item, '', self.Revision, 0, amount) then
+        return self:RepairPage()
+    end
+
+    Crime.Combat.Magic:BreakInvisibility(actor)
+
+    if success then
+        if item.IsValid and item.Script ~= '' and Crime.ScriptService then
+            Crime.ScriptService:SetObjectLocal(actor, item, 'OnPCRepair', 1)
+        end
+
+        Crime.Combat.Progression:Use(actor, 'Armorer', 1)
+    end
+
+    if broken then
+        self.Tool = nil
+
+        for _, nextTool in inventory:GetItems() do
+            if nextTool.Record == record and UsableTool(nextTool) then
+                self.Tool = nextTool
+                break
+            end
+        end
+    end
+
+    return self:RepairPage(if success then 'Success' else 'Failure', broken)
 end
 
 function Crafting:BrewingPage(message, made)
@@ -341,8 +440,6 @@ function Crafting:Confirm()
 
     if self.Action == 'Recharge' then
         self.Amount = MaximumCharge(self.First)
-    elseif self.Action == 'Repair' then
-        self.Amount = math.max(1, math.floor(Operations.Stat(self.Actor, 'Armorer') * 0.5))
     elseif self.Action == 'Enchant' then
         self:PrepareEnchantment()
     end
@@ -355,6 +452,14 @@ function Crafting:Confirm()
 end
 
 function Crafting:Choose(index, fields)
+    if self.Action == 'Repair' then
+        if index ~= 1 then
+            return self:Repair(index, fields)
+        end
+
+        return nil
+    end
+
     if self.Action == 'Alchemy' then
         if index == 2 then
             return self:Brew(fields)
