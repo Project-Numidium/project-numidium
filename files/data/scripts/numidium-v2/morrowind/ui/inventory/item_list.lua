@@ -88,7 +88,14 @@ function ItemList:Navigate(index, event)
     local key = event.ScanCodeName or event.ButtonName
     local target
 
-    if key == 'Left' or key == 'dpleft' then
+    if key == 'Tab' and self.TabExit then
+        target = index + (if event.Shift then -1 else 1)
+
+        if not self.Items[target] then
+            self.TabExit:Focus()
+            return
+        end
+    elseif key == 'Left' or key == 'dpleft' then
         target = index - self.Rows
     elseif key == 'Right' or key == 'dpright' then
         target = index + self.Rows
@@ -323,4 +330,4 @@ function ItemList:SelectFilter(filter, search)
     self.Scroll.SetPosition(0, 0)
 end
 
-return table.freeze({new = ItemList.new})
+return table.freeze({new = ItemList.new, SortItems = SortItems})

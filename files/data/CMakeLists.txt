@@ -187,6 +187,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/item_list.lua
     scripts/numidium-v2/morrowind/ui/inventory/item_slot.lua
     scripts/numidium-v2/morrowind/ui/inventory/quantity.lua
+    scripts/numidium-v2/morrowind/ui/inventory/repair.lua
     scripts/numidium-v2/morrowind/ui/inventory/feedback.lua
     scripts/numidium-v2/morrowind/ui/inventory/paper_doll.lua
     scripts/numidium-v2/morrowind/ui/inventory/panel_layout.lua

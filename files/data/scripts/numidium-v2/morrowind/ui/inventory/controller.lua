@@ -102,7 +102,7 @@ function InventoryController:Mount()
 
     local function OnInteraction()
         local page = Services.InteractionService:GetCurrent()
-        self.Brewing = page and page.Data.Alchemy
+        self.UsingTool = page and (page.Data.Alchemy or page.Data.Repair)
     end
 
     self.Player:GetPropertyChangedSignal('Interaction'):Connect(OnInteraction)
@@ -743,7 +743,7 @@ function InventoryController:Update(dt)
     local interactive = mode == 'Inventory' or self.Requested or self.Container ~= nil
     local pinned = mode == 'None' and windows:HasPinnedPanel()
 
-    if self.Brewing or mode == 'Blocked' or not actor or not actor.Inventory or not actor.Equipment or not (interactive or pinned) then
+    if self.UsingTool or mode == 'Blocked' or not actor or not actor.Inventory or not actor.Equipment or not (interactive or pinned) then
         if windows.Root.Visible then
             self:Hide()
         end

@@ -9,6 +9,7 @@ local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
 local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
 local Alchemy = require('scripts.numidium-v2.morrowind.ui.inventory.alchemy')
+local Repair = require('scripts.numidium-v2.morrowind.ui.inventory.repair')
 local Spellmaking = require('scripts.numidium-v2.morrowind.ui.conversation.spellmaking')
 local ServiceList = require('scripts.numidium-v2.morrowind.ui.conversation.service_list')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
@@ -169,7 +170,9 @@ end
 function Dialogue:Choose(index, text)
     local page = self.Page
 
-    if self.Alchemy and index == 0 then
+    if self.Repair and index == 0 then
+        return self.Repair:Cancel()
+    elseif self.Alchemy and index == 0 then
         return self.Alchemy:Cancel()
     elseif self.Barter and index == 0 then
         return self.Barter:Cancel()
@@ -243,6 +246,11 @@ function Dialogue:Render(page)
         end
     end
 
+    if self.Repair and (not data or not data.Repair or self.Repair.Inventory ~= page.Target) then
+        self.Repair:Destroy()
+        self.Repair = nil
+    end
+
     if self.Alchemy and (not data or not data.Alchemy or self.Alchemy.Target ~= page.Target) then
         self.Alchemy:Destroy()
         self.Alchemy = nil
@@ -279,6 +287,19 @@ function Dialogue:Render(page)
 
     if not page then
         self.Modal.Close()
+        return
+    end
+
+    if data and data.Repair then
+        self.Modal.Close()
+
+        if not self.Repair then
+            self.Repair = Repair.new(page.Target, function(index, fields)
+                return self:Choose(index, fields)
+            end)
+        end
+
+        self.Repair:Show(page)
         return
     end
 

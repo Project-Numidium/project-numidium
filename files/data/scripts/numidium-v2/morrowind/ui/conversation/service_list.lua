@@ -15,6 +15,11 @@ local lineHeight = Services.FontService:MeasureText('Ag').Y + 2
 local suffix = L10N:GetGameString('sgp', 'gp')
 
 local windows = {
+    Repair = {
+        Name = 'MerchantRepair', Width = 420, Height = 250,
+        TitleKey = 'sServiceRepairTitle', Title = 'Repair Service Menu',
+        PromptKey = 'sRepairServiceTitle', Prompt = 'Select item to repair',
+    },
     Train = {
         Name = 'Training', Width = 320, Height = 200,
         TitleKey = 'sServiceTrainingTitle', Title = 'Training',
@@ -56,7 +61,7 @@ function ServiceList.new(target, service, submit)
     if service == 'Train' then
         self.Tooltip = ClassTooltip.new(self.Modal.Root)
         self.Skills = ServiceList.GetSkills()
-    elseif service == 'Spells' then
+    elseif service == 'Spells' or service == 'Repair' then
         self.Tooltip = MorrowindUI.Tooltip.new(self.Modal.Root)
         self.View = TooltipView.new(self.Tooltip)
     end
@@ -113,11 +118,15 @@ function ServiceList:AddFocusTarget(root)
     table.insert(self.Buttons, root)
     local index = #self.Buttons
 
-    root.KeyDown:Connect(function(event) self:Navigate(index, event.ScanCodeName) end)
+    root.KeyDown:Connect(function(event) self:Navigate(index, event.ScanCodeName, event.Shift) end)
     root.GamepadButtonDown:Connect(function(event) self:Navigate(index, event.ButtonName) end)
 end
 
-function ServiceList:Navigate(index, key)
+function ServiceList:Navigate(index, key, shift)
+    if key == 'Tab' then
+        key = if shift then 'Up' else 'Down'
+    end
+
     if key == 'Up' or key == 'dpup' then
         self.Buttons[(index - 2) % #self.Buttons + 1]:Focus()
     elseif key == 'Down' or key == 'dpdown' then
@@ -188,6 +197,19 @@ function ServiceList:Show(page)
 
         if self.Service == 'Travel' then
             self:AddOffer(name, index, price, data.Gold)
+        elseif self.Service == 'Repair' then
+            local item = Services.WorldService:GetObjectById(name)
+
+            if not item then
+                continue
+            end
+
+            local row = self:AddOffer(item.Name, index, price, data.Gold)
+            self.Tooltip:Bind(row, function()
+                if item.IsValid then
+                    self.View:RenderItem(item, false, false)
+                end
+            end)
         elseif self.Service == 'Train' then
             local skill = self.Skills[name]
 
@@ -246,7 +268,7 @@ function ServiceList:Show(page)
         messages.Root:BringToFront()
         messages:Show(L10N:GetGameString(data.Refusal, ''))
     elseif data.Purchased then
-        Services.SoundService.playSound('Item Gold Up')
+        Services.SoundService.playSound(if self.Service == 'Repair' then 'Repair' else 'Item Gold Up')
     end
 end
 
