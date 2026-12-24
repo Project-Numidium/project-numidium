@@ -30,6 +30,7 @@ namespace LuaV2
 
         using Nodes = std::span<const std::shared_ptr<WidgetNode>>;
         void clear(Nodes nodes);
+        void prune(Nodes nodes);
         void setModalRoot(const WidgetNode* root) { mModalRoot = root; }
         void apply(Nodes nodes, const char* layer, bool visible);
 

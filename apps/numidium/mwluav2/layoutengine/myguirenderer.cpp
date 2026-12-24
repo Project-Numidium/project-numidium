@@ -7,6 +7,7 @@
 #include <cmath>
 #include <numbers>
 #include <utility>
+#include <vector>
 
 #include <MyGUI_EditBox.h>
 #include <MyGUI_Gui.h>
@@ -129,6 +130,17 @@ namespace LuaV2
                 }
             }
         }
+
+        void releaseWidget(WidgetNode& node)
+        {
+            node.mWidget = nullptr;
+            node.mRenderedParent = nullptr;
+            node.mVideo = nullptr;
+            if (node.mScriptView)
+                node.mScriptView->clear();
+            node.mTiledTexture.reset();
+            node.mDisplayedImage.reset();
+        }
     }
 
     void MyGuiRenderer::clear(Nodes nodes)
@@ -139,14 +151,33 @@ namespace LuaV2
             gui->destroyWidget(mView);
         mView = nullptr;
         for (const auto& node : nodes)
+            releaseWidget(*node);
+    }
+
+    void MyGuiRenderer::prune(Nodes nodes)
+    {
+        // apply() has already attached every reachable widget to its final parent.
+        // A remaining mismatch disconnects the entire native branch, even if
+        // Luau has already cleared its child list or the screen is hidden.
+        std::vector<WidgetNode*> retired;
+        for (const auto& node : nodes)
         {
-            node->mWidget = nullptr;
-            node->mVideo = nullptr;
-            if (node->mScriptView)
-                node->mScriptView->clear();
-            node->mTiledTexture.reset();
-            node->mDisplayedImage.reset();
+            if (!node->mWidget)
+                continue;
+            const WidgetNode* branch = nullptr;
+            for (auto* current = node.get(); current; current = current->mRenderedParent)
+                if (current->mRenderedParent != current->mParent)
+                    branch = current;
+            if (!branch)
+                continue;
+            // MyGUI destroys descendants recursively. Only destroy the highest
+            // disconnected widget, then release resources after native teardown.
+            if (branch == node.get())
+                MyGUI::Gui::getInstance().destroyWidget(node->mWidget);
+            retired.push_back(node.get());
         }
+        for (auto* node : retired)
+            releaseWidget(*node);
     }
 
     void MyGuiRenderer::apply(Nodes nodes, const char* layer, bool visible)
@@ -218,6 +249,7 @@ namespace LuaV2
         else if (node.mKind == WidgetKind::ImageLabel)
             node.mSourceChanged = true;
         registerWidget(node);
+        node.mRenderedParent = node.mParent;
         node.mDirty = true;
     }
 
@@ -322,6 +354,13 @@ namespace LuaV2
             const MyGUI::IntCoord coord(bounds.mLeft, bounds.mTop, bounds.mWidth, bounds.mHeight);
             if (!node.mWidget)
                 createWidget(node, *parent.mWidget, coord);
+            else if (node.mRenderedParent != &parent)
+            {
+                node.mWidget->attachToWidget(parent.mWidget,
+                    node.mOverlay ? MyGUI::WidgetStyle::Overlapped : MyGUI::WidgetStyle::Child);
+                node.mRenderedParent = &parent;
+                node.mDirty = true;
+            }
             updatePicking(node, mModalRoot);
             const bool resized = node.mWidget->getSize() != coord.size();
             if (node.mWidget->getCoord() != coord)

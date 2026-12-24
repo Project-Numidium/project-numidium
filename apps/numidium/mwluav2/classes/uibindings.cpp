@@ -154,7 +154,7 @@ namespace LuaV2
                     parent->mChildren.push_back(&node);
                 if (node.mParent)
                     std::erase(node.mParent->mChildren, &node);
-                screen.mRebuild |= node.mWidget != nullptr;
+                screen.mHierarchyChanged |= node.mWidget != nullptr;
                 node.mParent = parent;
             }
         }

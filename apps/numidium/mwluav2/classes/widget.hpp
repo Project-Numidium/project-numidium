@@ -125,6 +125,8 @@ namespace LuaV2
         WidgetConnections mOwnedConnections;
         LuaUtil::Binding::RegistryRef mHandle;
         WidgetNode* mParent = nullptr;
+        // Native ownership can lag behind Luau until the next screen commit.
+        WidgetNode* mRenderedParent = nullptr;
         std::vector<WidgetNode*> mChildren;
         MyGUI::Widget* mWidget = nullptr;
         CursorHandle mCursor;
@@ -191,7 +193,7 @@ namespace LuaV2
         std::vector<PendingSignal> mPendingSignals;
         std::shared_ptr<Signal> mNotification;
         bool mLoadingLayer = false;
-        bool mRebuild = false;
+        bool mHierarchyChanged = false;
     };
 
 }

@@ -66,7 +66,7 @@ namespace LuaV2
             std::erase(node.mParent->mChildren, &node);
         node.mParent = nullptr;
         node.mHandle = {};
-        mRebuild = true;
+        mHierarchyChanged |= node.mWidget != nullptr;
     }
 
     void UiRuntime::Screen::clearViewports()
@@ -105,10 +105,11 @@ namespace LuaV2
 
     void UiRuntime::Screen::commit(bool visible)
     {
-        if (std::exchange(mRebuild, false))
-            mRenderer.clear(mNodes);
-        std::erase_if(mNodes, [](const auto& node) { return node->mDestroyed; });
+        // Move surviving children before retiring their old native parents.
         mRenderer.apply(mNodes, mLoadingLayer ? "LoadingScreen" : "LuaV2UI", visible);
+        if (std::exchange(mHierarchyChanged, false))
+            mRenderer.prune(mNodes);
+        std::erase_if(mNodes, [](const auto& node) { return node->mDestroyed; });
     }
 
     BindingContext& getBindingContext(UiRuntime::Screen& screen)
