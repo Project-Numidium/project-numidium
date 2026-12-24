@@ -10,7 +10,7 @@ export type MorrowindRecords = {
     Potions: RecordDraftCollection<PotionRecord, PotionDraft>,
     Probes: RecordDraftCollection<ProbeRecord, ItemDraft<ProbeRecord>>,
     RepairTools: RecordDraftCollection<RepairRecord, ItemDraft<RepairRecord>>,
-    Weapons: RecordDraftCollection<WeaponRecord, EnchantableDraft<WeaponRecord>>,
+    Weapons: RecordDraftCollection<WeaponRecord, EnchantableDraft<WeaponRecord> & {Flags: number?}>,
     NPCs: RecordDraftCollection<NPCRecord, ActorDraft<NPCRecord>>,
     Creatures: RecordDraftCollection<CreatureRecord, ActorDraft<CreatureRecord>>,
     Activators: RecordCollection<ActivatorRecord>,

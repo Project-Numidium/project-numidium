@@ -16,8 +16,6 @@ namespace LuaV2
     {
         int craft(lua_State* lua);
         int produce(lua_State* lua);
-        int charge(lua_State* lua);
-        int soulCharge(lua_State* lua);
 
         WorldBindings& bindings(lua_State* lua)
         {
@@ -31,10 +29,6 @@ namespace LuaV2
         setFunction<craft>(lua, "Craft", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<produce>(lua, "Produce", 1);
-        lua_pushlightuserdata(lua, &view);
-        setFunction<charge>(lua, "Charge", 1);
-        lua_pushlightuserdata(lua, &view);
-        setFunction<soulCharge>(lua, "SoulCharge", 1);
         MorrowindRecords::pushEnums(lua);
         lua_setfield(lua, -2, "Enum");
         MorrowindRecords::pushCollections(lua, view);
@@ -70,13 +64,9 @@ namespace LuaV2
             || bag->mState.mRevision != request.mRevision || request.mPrice < 0)
             return false;
 
-        const auto usable = [&](const ObjectPtr& item) {
-            if (!item || !item->mValid || !item->mState.mStack || item->mState.mParent != bag->mState.mId
-                || !isItemRecord(item->mState.mRecord) || item->mState.mRevision == UINT32_MAX)
-                return false;
-            const auto& stack = *item->mState.mStack;
-            return stack.mSlot.empty() && stack.mScript.empty() && stack.mFaction.empty()
-                && (stack.mOwner.empty() || stack.mOwner == "player") && item->mState.mRecord != "record:gold_001";
+        const auto owned = [&](const ObjectPtr& item) {
+            return item && item->mValid && item->mState.mStack && item->mState.mParent == bag->mState.mId
+                && item->mState.mRevision != UINT32_MAX && isItemRecord(item->mState.mRecord);
         };
 
         Transaction transaction;
@@ -97,6 +87,37 @@ namespace LuaV2
         const auto& first = request.mFirst;
         const auto action = request.mAction;
         std::vector<ObjectState> definitions;
+        // Keep the selected identity (including equipment and script references) on the changed portion.
+        const auto split = [&](const ObjectPtr& item, std::uint32_t count) {
+            auto state = item->mState;
+            if (state.mStack->mCount > count)
+            {
+                auto remainder = state;
+                remainder.mId = allocateId();
+                remainder.mNetworkId = 0;
+                remainder.mStack->mSlot.clear();
+                remainder.mStack->mCount -= count;
+                if (mWorld.mReplication.policy(state))
+                    transaction.mSplits.emplace_back(item, remainder.mId);
+                transaction.mWrites.emplace_back(std::move(remainder), item->mPrivate);
+                state.mStack->mCount = count;
+            }
+            ++state.mRevision;
+            return state;
+        };
+        const auto write = [&](const ObjectPtr& item, ObjectState state, bool restack = true) {
+            if (restack && state.mStack->mSlot.empty())
+            {
+                transaction.mMergeTargets.clear();
+                for (const auto& [id, node] : mWorld.objects())
+                    if (node != item && node != tool && node != first && node->mState.mParent == state.mParent
+                        && node->mState.mRecord == state.mRecord)
+                        transaction.mMergeTargets.push_back(node);
+                if (mergeTransfer(transaction, state, item))
+                    return;
+            }
+            transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
+        };
         if (action == "Spellmaking")
         {
             if (!request.mVendor || request.mPrice <= 0 || !request.mProduct)
@@ -133,10 +154,6 @@ namespace LuaV2
         {
             // Apply one unit's condition change and its cost in the same transaction.
             // A zero delta still spends the consumable use selected by the server.
-            const auto owned = [&](const ObjectPtr& item) {
-                return item && item->mValid && item->mState.mStack && item->mState.mParent == bag->mState.mId
-                    && item->mState.mRevision != UINT32_MAX && isItemRecord(item->mState.mRecord);
-            };
             if (!owned(first) || tool == first || (tool && (!owned(tool) || tool->mState.mStack->mCondition <= 0)))
                 return false;
             const int current = first->mState.mStack->mCondition;
@@ -144,32 +161,10 @@ namespace LuaV2
             if (current < 0 || current >= maximum || request.mAmount < 0)
                 return false;
 
-            // Keep the selected object's identity (including equipped and scripted references).
             const auto changeOne = [&](const ObjectPtr& item, int condition, bool restack) {
-                auto state = item->mState;
-                if (state.mStack->mCount > 1)
-                {
-                    auto remainder = state;
-                    remainder.mId = allocateId();
-                    remainder.mNetworkId = 0;
-                    remainder.mStack->mSlot.clear();
-                    --remainder.mStack->mCount;
-                    if (mWorld.mReplication.policy(state))
-                        transaction.mSplits.emplace_back(item, remainder.mId);
-                    transaction.mWrites.emplace_back(std::move(remainder), item->mPrivate);
-                    state.mStack->mCount = 1;
-                }
+                auto state = split(item, 1);
                 state.mStack->mCondition = condition;
-                ++state.mRevision;
-                if (restack && state.mStack->mSlot.empty())
-                {
-                    for (const auto& [id, node] : mWorld.objects())
-                        if (node != item && node->mState.mParent == state.mParent && node->mState.mRecord == state.mRecord)
-                            transaction.mMergeTargets.push_back(node);
-                    if (mergeTransfer(transaction, state, item))
-                        return;
-                }
-                transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
+                write(item, std::move(state), restack);
             };
             if (request.mAmount)
                 changeOne(first, current + std::min(request.mAmount, maximum - current), true);
@@ -181,52 +176,70 @@ namespace LuaV2
                     changeOne(tool, tool->mState.mStack->mCondition - 1, false);
             }
         }
-        else if (!usable(tool) || !usable(first) || tool == first)
-            return false;
-        else
+        else if (action == "Transform" || action == "Charge")
         {
-            auto state = first->mState;
-            auto data = first->mPrivate;
-            auto& stack = *state.mStack;
-            if (stack.mCount != 1)
+            if (!owned(tool) || !owned(first) || tool == first || !tool->mState.mStack->mSlot.empty()
+                || tool->mState.mStack->mCount == 0 || request.mAmount < 1
+                || first->mState.mStack->mCount < static_cast<unsigned>(request.mAmount))
                 return false;
-
-            const auto soul = catalog().mSouls.find(tool->mState.mStack->mSoul);
-            if (soul == catalog().mSouls.end() || soul->second <= 0)
-                return false;
-            if (action == "Recharge")
+            if (request.mEmptyTool)
             {
-                const int maximum = request.mAmount > 0 ? request.mAmount : maxCharge(first);
-                if (stack.mCharge < 0 || stack.mCharge >= maximum)
-                    return false;
-                stack.mCharge = std::min(float(maximum), stack.mCharge + soul->second);
+                auto empty = split(tool, 1);
+                empty.mStack->mSoul.clear();
+                write(tool, std::move(empty));
             }
-            else if (action == "Enchant")
-            {
-                if (!knowsSpell(bag, request.mSpell) || catalog().mEnchantments.contains(state.mRecord)
-                    || !request.mProduct || !request.mEnchantment || mWorld.mDynamicRecords.size() > 4094)
-                    return false;
+            else
                 consume(tool);
-                if (!request.mFailed)
+            if (!request.mFailed)
+            {
+                auto state = split(first, request.mAmount);
+                if (action == "Transform")
                 {
+                    if (!request.mProduct || !request.mEnchantment || mWorld.mDynamicRecords.size() > 4094)
+                        return false;
                     auto enchantment = prepareRecord(*request.mEnchantment, true);
                     auto draft = *request.mProduct;
                     draft.mFields["EnchantmentId"] = enchantment.mId.substr(7);
                     auto product = prepareRecord(std::move(draft), true, &enchantment);
+                    // A transformed stack is a new item type. Never leave an equipment slot
+                    // advertising the old record to observers.
+                    if (!state.mStack->mSlot.empty())
+                    {
+                        const auto gear = mWorld.find("equipment:" + actor->mState.mId);
+                        if (!gear || gear->mState.mRevision == UINT32_MAX)
+                            return false;
+                        auto slots = gear->mState;
+                        if (!slots.mSlots.erase(state.mStack->mSlot))
+                            return false;
+                        ++slots.mRevision;
+                        transaction.mEquipmentChanges.push_back({ actor, first, state.mStack->mSlot, InventoryAction::Unequip });
+                        if (mWorld.mEquipmentRequested)
+                        {
+                            WorldEvaluation evaluating(mWorld);
+                            if (mWorld.mEquipmentRequested(transaction.mEquipmentChanges.back())
+                                != World::EquipmentDecision::Allow)
+                                return false;
+                        }
+                        transaction.mWrites.emplace_back(std::move(slots), gear->mPrivate);
+                        state.mStack->mSlot.clear();
+                    }
                     state.mRecord = product.mId;
                     state.mName = product.mName;
-                    stack.mCharge = float(soul->second);
+                    state.mStack->mCharge = static_cast<float>(std::get<double>(enchantment.mAttributes.at("Charge")));
                     definitions.push_back(std::move(enchantment));
                     definitions.push_back(std::move(product));
                 }
+                else
+                {
+                    if (!std::isfinite(request.mCharge) || request.mCharge < 0)
+                        return false;
+                    state.mStack->mCharge = request.mCharge;
+                }
+                write(first, std::move(state));
             }
-            else
-                return false;
-            if (action == "Recharge")
-                consume(tool);
-            ++state.mRevision;
-            transaction.mWrites.emplace_back(std::move(state), std::move(data));
         }
+        else
+            return false;
         if (request.mVendor)
         {
             const auto vendor = mWorld.find("inventory:" + request.mVendor->mState.mId);
@@ -314,11 +327,14 @@ namespace LuaV2
                 || amount > INT32_MAX)
                 throw std::invalid_argument("Invalid crafting transaction");
             CraftRequest request{ checkString(lua, 1), checkObject(lua, 2, view), optional(3), optional(4), optional(5),
-                {}, std::string(checkString(lua, 6)),
+                {}, lua_toboolean(lua, 6) != 0,
                 static_cast<std::uint32_t>(revision), static_cast<int>(price), static_cast<int>(amount) };
-            if (request.mAction == "Spellmaking")
+            request.mFailed = lua_toboolean(lua, 12) != 0;
+            if (request.mAction == "Charge")
+                request.mCharge = static_cast<float>(checkNumber(lua, 10));
+            else if (request.mAction == "Spellmaking")
                 request.mProduct = readDraft(lua, view, 10, "Spells");
-            else if (request.mAction == "Enchant" && request.mFirst)
+            else if (request.mAction == "Transform" && request.mFirst && !request.mFailed)
             {
                 const auto record = view.world().record(request.mFirst->mState.mRecord);
                 if (!record || !record->mDefinition)
@@ -326,26 +342,9 @@ namespace LuaV2
                 request.mProduct = readDraft(lua, view, 10, record->mDefinition->mType->mCollection);
                 request.mEnchantment = readDraft(lua, view, 11, "Enchantments");
             }
-            request.mFailed = lua_toboolean(lua, 12) != 0;
             lua_pushboolean(lua, view.world().mInventorySystem->craft(request));
             return 1;
         }
 
-        int charge(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            lua_pushnumber(lua, view.world().mInventorySystem->maxCharge(checkObject(lua, 1, view)));
-            return 1;
-        }
-
-        int soulCharge(lua_State* lua)
-        {
-            auto& view = bindings(lua);
-            const auto gem = checkObject(lua, 1, view);
-            const auto& souls = view.world().mInventorySystem->catalog().mSouls;
-            const auto found = souls.find(gem->mState.mStack->mSoul);
-            lua_pushinteger(lua, found == souls.end() ? 0 : found->second);
-            return 1;
-        }
     }
 }

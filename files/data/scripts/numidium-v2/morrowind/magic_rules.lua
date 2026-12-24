@@ -253,7 +253,7 @@ local function BaseChance(stats, school, cost, magicSkill)
         + Value(stats.Attributes, 'Luck') / 10 - cost
 end
 
-function Rules.SpellmakingEffects(records, known)
+function Rules.SpellmakingEffects(records, known, enchanting)
     local available = {}
 
     for _, id in known do
@@ -263,7 +263,7 @@ function Rules.SpellmakingEffects(records, known)
             for _, effect in spell.Effects do
                 local data = records.MagicEffects:Get(effect.EffectId)
 
-                if data and bit32.btest(data.Flags, 0x200) and bit32.btest(data.Flags, 0x1c0) then
+                if data and bit32.btest(data.Flags, if enchanting then 0x400 else 0x200) and bit32.btest(data.Flags, 0x1c0) then
                     available[effect.EffectId] = data
                 end
             end
@@ -364,6 +364,156 @@ end
 
 function Rules.Charge(cost, skill)
     return math.max(1, math.floor(cost - cost / 100 * (skill - 10)))
+end
+
+local function Integer(value, minimum, maximum)
+    local number = tonumber(value)
+
+    if number and number % 1 == 0 and number >= minimum and number <= maximum then
+        return number
+    end
+end
+
+function Rules.ReadEffects(records, stats, known, fields, first, enchanting, constant)
+    local effects = {}
+    local available = Rules.SpellmakingEffects(records, known, enchanting)
+
+    for index = first, #fields do
+        local parts = string.split(fields[index], '|')
+        local id = parts[1]
+        local data = available[id]
+
+        if #parts ~= 8 or not data or not Rules.CanAddEffect(effects, id, data.Flags) then
+            return
+        end
+
+        local range = Integer(parts[2], 0, 2)
+        local limit = if bit32.btest(data.Flags, 8) then 1 else 100
+        local minimum = Integer(parts[3], 1, limit)
+        local maximum = Integer(parts[4], minimum or 1, limit)
+        local duration = Integer(parts[5], 1, if bit32.btest(data.Flags, 4) then 1 else 1440)
+        local area = Integer(parts[6], 0, if range == 0 then 0 else 50)
+        local skill, attribute = parts[7], parts[8]
+
+        if not range or (constant and (range ~= 0 or duration ~= 1))
+            or (not constant and not Rules.AllowsRange(data.Flags, range)) or not minimum or not maximum or not duration or not area
+            or bit32.btest(data.Flags, 1) ~= (skill ~= '') or bit32.btest(data.Flags, 2) ~= (attribute ~= '')
+            or (skill ~= '' and not records.Skills:Get(skill)) or (attribute ~= '' and not stats.Attributes[attribute]) then
+            return
+        end
+
+        table.insert(effects, {
+            EffectId = id, Range = range, Min = minimum, Max = maximum, Duration = duration,
+            Area = area, SkillId = skill, AttributeId = attribute,
+        })
+    end
+
+    return effects
+end
+
+function Rules.CanEnchant(item)
+    local record = item and item.Record
+
+    return record and not record.Enchantment and not item:GetAttribute('Bound')
+        and (item:IsA('Armor') or item:IsA('Clothing') or item:IsA('Weapon')
+            or (item:IsA('Book') and record.IsScroll))
+end
+
+function Rules.RechargeMaximum(records, item)
+    local enchantment = item.Record and item.Record.Enchantment
+
+    if enchantment and (enchantment.Type == 1 or enchantment.Type == 2) and item.Charge >= 0 then
+        local maximum = Rules.MaximumCharge(records, enchantment)
+        return if item.Charge < maximum then maximum else nil
+    end
+end
+
+function Rules.SoulCharge(records, item)
+    local creature = item and item.Soul ~= '' and records.Creatures:Get(item.Soul)
+    return if creature then creature.Soul else 0
+end
+
+function Rules.EnchantStyles(records, enum, item, charge)
+    local style = enum.EnchantmentType
+
+    if not item or item:IsA('Book') then
+        return {style.CastOnce}
+    end
+
+    local styles = {}
+
+    if item:IsA('Weapon') then
+        local kind = item.Record.Type
+
+        if kind >= enum.WeaponType.MarksmanThrown then
+            return {style.WhenStrikes}
+        elseif kind < enum.WeaponType.MarksmanBow then
+            table.insert(styles, style.WhenStrikes)
+        end
+    end
+
+    table.insert(styles, style.WhenUsed)
+
+    if charge >= Setting(records, 'iSoulAmountForConstantEffect', 400) then
+        table.insert(styles, style.ConstantEffect)
+    end
+
+    return styles
+end
+
+function Rules.EnchantQuote(records, enum, effects, item, style, charge, stats, terms)
+    local constant = style == enum.EnchantmentType.ConstantEffect
+    local duration = Setting(records, 'fEnchantmentConstantDurationMult', 100)
+    local multiplier = Setting(records, 'fEffectCostMult', 1)
+    local cost, points, precise = 0, 0, 0
+
+    -- Capacity sums the rounded running costs. Chance uses their full precision,
+    -- while the enchanter charges only for the final running cost.
+    for _, effect in effects do
+        local data = records.MagicEffects:Get(effect.EffectId)
+        local magnitude = math.max(1, effect.Min) + math.max(1, effect.Max)
+        local units = magnitude * (if constant then duration else effect.Duration) + math.max(1, effect.Area)
+
+        cost = math.max(1, cost + units * data.BaseCost * multiplier * 0.05)
+
+        if effect.Range == 2 then
+            cost *= 1.5
+        end
+
+        precise += cost
+        points += math.floor(cost)
+    end
+
+    local count, factor = 1, 1
+
+    if item and item:IsA('Weapon') and item.Record.Type >= enum.WeaponType.MarksmanThrown
+        and terms.Projectiles > 0 and precise > 0 then
+        count = math.clamp(math.floor(charge * terms.Projectiles / precise), 1, item.Count)
+        factor = 0.125
+    end
+
+    local capacity = if item then item.Record.EnchantCapacity * 10 else 0
+    local skill = Value(stats.Skills, 'Enchant')
+    local rating = skill + 0.2 * Value(stats.Attributes, 'Intelligence') + 0.1 * Value(stats.Attributes, 'Luck')
+    local penalty = precise * Setting(records, 'fEnchantmentChanceMult', 1) * factor * count
+    local chance = (rating - penalty) * terms.Fatigue
+    local base = math.floor(cost * Setting(records, 'fEnchantmentValueMult', 1))
+    local price = Rules.ServicePrice(base, terms.Difference) * math.floor(count * factor)
+
+    if constant then
+        chance *= Setting(records, 'fEnchantmentConstantChanceMult', 1)
+    end
+
+    return {
+        Capacity = math.floor(capacity * Setting(records, 'fEnchantmentMult', 0.1)),
+        Points = points,
+        Cost = if constant then 0 else points,
+        CastCost = Rules.Charge(if constant then 0 else points, skill),
+        Charge = if constant then 0 else math.floor(charge / count),
+        Count = count,
+        Chance = math.clamp(math.floor(chance), 0, 100),
+        Price = if terms.SelfEnchant then 0 else math.max(1, price),
+    }
 end
 
 function Rules.Inherited(records, actor)

@@ -29,17 +29,21 @@ namespace LuaV2
                 return 0;
             const auto* value = std::get_if<double>(&it->second);
             if (!value || !std::isfinite(*value) || *value < 0 || *value > maximum
-                || (key != "Weight" && key != "Capacity" && std::trunc(*value) != *value))
+                || (key != "Weight" && key != "Capacity" && key != "EnchantCapacity" && std::trunc(*value) != *value))
                 throw std::invalid_argument("Invalid number for " + key);
             return *value;
         }
 
-        void validateItem(const Attributes& fields, bool enchantable, bool clothing)
+        void validateItem(const Attributes& fields, bool enchantable, bool clothing, bool weapon = false)
         {
             for (const auto& [key, value] : fields)
             {
                 if (key == "Name" || key == "Model" || key == "Icon" || (key == "EnchantmentId" && enchantable))
                     text(fields, key);
+                else if (key == "EnchantCapacity" && enchantable)
+                    number(fields, key);
+                else if (key == "Flags" && weapon)
+                    number(fields, key, UINT32_MAX);
                 else if (key == "Weight" || key == "Value")
                     number(fields, key, clothing && key == "Value" ? UINT16_MAX : 1e8);
                 else
@@ -173,7 +177,7 @@ namespace LuaV2
             if ((!source && !potion) || (source && !isItemRecord(base)))
                 throw std::invalid_argument("Expected a carryable item source");
             validateItem(fields, &type == &Armor || &type == &Clothing || &type == &Weapon || &type == &Book,
-                &type == &Clothing);
+                &type == &Clothing, &type == &Weapon);
             if (fields.contains("EnchantmentId"))
             {
                 const auto id = "record:" + text(fields, "EnchantmentId");
@@ -336,7 +340,6 @@ namespace LuaV2
             inherit(data.mActors, base, key);
             inherit(data.mContents, base, key);
             inherit(data.mCombatStats, base, key);
-            inherit(data.mSouls, base.substr(7), id);
             data.mRecords[key] = std::move(holder);
         }
         else if (group == "Spells")

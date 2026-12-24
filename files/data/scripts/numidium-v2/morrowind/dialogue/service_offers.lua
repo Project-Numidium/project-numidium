@@ -169,57 +169,6 @@ function ServiceOffers:Train(index, quoted)
     return nil
 end
 
-local function Integer(value, minimum, maximum)
-    local number = tonumber(value)
-
-    if number and number % 1 == 0 and number >= minimum and number <= maximum then
-        return number
-    end
-end
-
-local function ReadEffects(fields, trade)
-    local known = {}
-    local effects = {}
-
-    for _, spell in Operations.Services(trade.Actor, trade.Merchant, 'Known') do
-        table.insert(known, spell.Id)
-    end
-
-    local available = Rules.SpellmakingEffects(Records, known)
-    local stats = trade.Actor.Morrowind.Stats
-
-    for index = 3, #fields do
-        local parts = string.split(fields[index], '|')
-        local id = parts[1]
-        local data = available[id]
-
-        if #parts ~= 8 or not data or not Rules.CanAddEffect(effects, id, data.Flags) then
-            return
-        end
-
-        local range = Integer(parts[2], 0, 2)
-        local limit = if bit32.btest(data.Flags, 8) then 1 else 100
-        local minimum = Integer(parts[3], 1, limit)
-        local maximum = Integer(parts[4], minimum or 1, limit)
-        local duration = Integer(parts[5], 1, if bit32.btest(data.Flags, 4) then 1 else 1440)
-        local area = Integer(parts[6], 0, if range == 0 then 0 else 50)
-        local skill, attribute = parts[7], parts[8]
-
-        if not range or not Rules.AllowsRange(data.Flags, range) or not minimum or not maximum or not duration or not area
-            or bit32.btest(data.Flags, 1) ~= (skill ~= '') or bit32.btest(data.Flags, 2) ~= (attribute ~= '')
-            or (skill ~= '' and not Records.Skills:Get(skill)) or (attribute ~= '' and not stats.Attributes[attribute]) then
-            return
-        end
-
-        table.insert(effects, {
-            EffectId = id, Range = range, Min = minimum, Max = maximum, Duration = duration,
-            Area = area, SkillId = skill, AttributeId = attribute,
-        })
-    end
-
-    return effects
-end
-
 function ServiceOffers:CreateSpell(fields)
     local trade = self.Trade
     local actor = trade.Actor
@@ -230,7 +179,13 @@ function ServiceOffers:CreateSpell(fields)
         return self:Page(false, 'sNotifyMessage30')
     end
 
-    local effects = ReadEffects(fields, trade)
+    local known = {}
+
+    for _, spell in Operations.Services(actor, trade.Merchant, 'Known') do
+        table.insert(known, spell.Id)
+    end
+
+    local effects = Rules.ReadEffects(Records, actor.Morrowind.Stats, known, fields, 3)
 
     if not effects then
         return self:Page(false, 'sNotifyMessage30')
@@ -252,7 +207,7 @@ function ServiceOffers:CreateSpell(fields)
         table.insert(draft.Effects, effect)
     end
 
-    if not Operations.Craft('Spellmaking', actor, trade.Merchant, nil, nil, '', self.Revision, price, 0, draft, nil, false) then
+    if not Operations.Craft('Spellmaking', actor, trade.Merchant, nil, nil, false, self.Revision, price, 0, draft, nil, false) then
         return self:Page(false, 'sNotifyMessage18')
     end
 
@@ -337,7 +292,7 @@ function ServiceOffers:Choose(index)
                 return self:Page()
             end
 
-            local paid = Operations.Craft('Condition', trade.Actor, trade.Merchant, nil, item, '',
+            local paid = Operations.Craft('Condition', trade.Actor, trade.Merchant, nil, item, false,
                 self.Revision, offer.Price, item.Record.Health - item.Condition)
             return self:Page(paid)
         end

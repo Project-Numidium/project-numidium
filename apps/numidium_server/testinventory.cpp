@@ -69,7 +69,7 @@ namespace
             .mParent = "cell:" + config.mCell,
             .mRecord = "record:merchant",
             .mNetworkId = 988,
-            .mMorrowind = MorrowindActor{ .mBaseDisposition = 50, .mServices = 0x2E802 } });
+            .mMorrowind = MorrowindActor{ .mBaseDisposition = 50, .mServices = 0x3E802 } });
         catalog.mActors["record:merchant"].mGold = 50;
         catalog.mActors["record:merchant"].mSpells.insert("heal");
         catalog.mRecords["record:player"] = { .mKind = Kind::NPC, .mRecord = "record:player",
@@ -92,7 +92,10 @@ namespace
             .mName = "Gem",
             .mRecord = "record:gem",
             .mStack = ItemStack{ .mSoul = "rat" } };
-        catalog.mSouls["rat"] = 10;
+        catalog.mRecords["record:misc_soulgem_azura"] = { .mKind = Kind::Miscellaneous,
+            .mName = "Star",
+            .mRecord = "record:misc_soulgem_azura",
+            .mStack = ItemStack{ .mSoul = "rat" } };
         catalog.mRecords["record:leaf"] = { .mKind = Kind::Ingredient,
             .mName = "Leaf",
             .mRecord = "record:leaf",
@@ -174,6 +177,8 @@ namespace
         catalog->insert({ &Container, "crate", "Crate", {}, { { "Capacity", 25. } } });
         catalog->insert({ &NPC, "runner", "Runner" });
         catalog->insert({ &Armor, "HAT", "Old name" });
+        catalog->insert({ &Creature, "rat", "Rat", {}, { { "Soul", 10. } } });
+        catalog->insert({ &Miscellaneous, "misc_soulgem_azura", "Star" });
         catalog->insert({ &Armor, "hat", "Hat", "hat.nif",
             { { "Type", 0. }, { "Weight", 4. }, { "Value", 10. }, { "Health", 100. }, { "EnchantCapacity", 30. } } });
         catalog->insert({ &Armor, "deleted", "Removed" });
@@ -656,7 +661,7 @@ namespace
         choose(first, 2, {}, { "Healing Light", "6", heal, light });
         const auto count = graph.mDynamicRecords.size();
         const auto buyer = player(first)->mState.mActor;
-        CraftRequest unaffordable{ "Spellmaking", graph.find(buyer), graph.find("988"), {}, {}, {}, "",
+        CraftRequest unaffordable{ "Spellmaking", graph.find(buyer), graph.find("988"), {}, {}, {}, false,
             graph.find(firstBag)->mState.mRevision, 1000, 0 };
         unaffordable.mProduct = RecordDraft{ "Spells", {}, { { "Name", std::string("Unaffordable") } },
             { { { "EffectId", std::string("heal") } } } };
@@ -803,24 +808,57 @@ namespace
         choose(first, 0);
 
         create("gem");
+        const auto spent = findItem(graph, firstBag, "Gem");
+        const auto oldCount = graph.mDynamicRecords.size();
+        const CraftRequest failedEnchant{ .mAction = "Transform", .mActor = graph.find(actor),
+            .mTool = spent, .mFirst = hat, .mRevision = graph.find(firstBag)->mState.mRevision, .mAmount = 1,
+            .mFailed = true };
+        require(inventory.craft(failedEnchant) && !inventory.craft(failedEnchant) && !spent->mValid
+                && graph.mDynamicRecords.size() == oldCount && hat->mState.mRecord == "record:hat",
+            "Failed enchantment must only spend the gem once");
+        create("gem");
         use("Gem");
+        require(shop && shop->mData.contains("SoulChoice"), "Missing filled gem choice");
         choose(first, 2);
-        choose(first, 2);
-        choose(first, 2);
-        choose(first, 2);
+        const auto gem = findItem(graph, firstBag, "Gem");
+        require(shop && shop->mData.contains("Enchanting"), "Missing enchanting editor");
+        choose(first, 2, {}, { "Invalid", "0", hat->mState.mId, gem->mState.mId, "3", heal });
+        choose(first, 2, {}, { "Invalid", "0", hat->mState.mId, gem->mState.mId, "2", "heal|1|1|1|9|0||" });
+        require(gem->mValid && hat->mState.mRecord == "record:hat", "Accepted illegal style or range");
+        choose(first, 2, {}, { "Healing Hat", "0", hat->mState.mId, gem->mState.mId, "2", heal });
         const auto enchanted = hat->mState.mRecord;
         require(enchanted != "record:hat" && inventory.catalog().mEnchantments.contains(enchanted)
+                && hat->mState.mName == "Healing Hat" && hat->mState.mStack->mCharge == 10
                 && !findItem(graph, firstBag, "Gem"), "Enchant failed");
         hat->mState.mStack->mCharge = 1;
         create("gem");
         use("Gem");
         choose(first, 1);
-        choose(first, 2);
-        choose(first, 2);
-        require(hat->mState.mStack->mCharge == 10 && !findItem(graph, firstBag, "Gem"), "Recharge failed");
+        require(shop && shop->mData.contains("Recharge"), "Missing recharge window");
+        choose(first, 2, {}, { hat->mState.mId });
+        require(hat->mState.mStack->mCharge >= 1 && hat->mState.mStack->mCharge <= 10
+                && !findItem(graph, firstBag, "Gem") && shop && shop->mData.contains("Result"), "Recharge failed");
+        choose(first, 1);
 
         require(world.activate(first, { 988, 0, 6 }, scripts.activation()) == ActivationDecision::Standard,
             "Potion maker could not visit merchant");
+        create("misc_soulgem_azura");
+        create("hat");
+        const auto star = findItem(graph, firstBag, "Star");
+        const auto secondHat = findItem(graph, firstBag, "Hat");
+        choose(first, 6);
+        require(shop && shop->mData.contains("Enchanting") && shop->mData.at("SelfEnchant") == Value(false),
+            "Missing merchant enchanting service");
+        const auto balance = goldCount(firstBag);
+        choose(first, 2, {}, { "Unpaid", "0", secondHat->mState.mId, star->mState.mId, "2", heal });
+        require(shop && star->mState.mStack->mSoul == "rat" && secondHat->mState.mRecord == "record:hat"
+                && goldCount(firstBag) == balance, "Merchant accepted a forged price");
+        choose(first, 2, {}, { "Commission", "1", secondHat->mState.mId, star->mState.mId, "2", heal });
+        require(shop && !shop->mData.contains("Enchanting") && star->mValid && star->mState.mStack->mSoul.empty()
+                && secondHat->mState.mName == "Commission" && goldCount(firstBag) == balance - 1
+                && inventory.catalog().mEnchantments.at(secondHat->mState.mRecord)
+                    == inventory.catalog().mEnchantments.at(enchanted),
+            "Merchant payment, reusable soul gem or linked enchantment reuse failed");
         choose(first, 1);
         choose(first, 3, potion->mState.mId + " 1");
         choose(first, 4, "1");
@@ -879,6 +917,11 @@ namespace
                 && savedItem->mState.mRecord == savedRecord->mState.mId && savedItem->mState.mStack->mWeight == 2,
             "Lost runtime record, revision or dependent stack on restore");
         const auto& profile = restored.graph()->find(firstBag)->mPrivate;
+        const auto savedStar = findItem(*restored.graph(), firstBag, "Star");
+        require(findItem(*restored.graph(), firstBag, "Commission")
+                && findItem(*restored.graph(), firstBag, "Healing Hat")
+                && savedStar && savedStar->mState.mStack && savedStar->mState.mStack->mSoul.empty(),
+            "Lost commissioned item or refilled reusable gem during restore");
         require(profile.contains("Spell:heal") && profile.contains("Spell:" + *made)
                 && restored.inventory().catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
                 && restored.inventory().catalog().mEnchantments.contains(enchanted)

@@ -61,7 +61,6 @@ namespace EsmLoader
             catalog.mContents.erase(key);
             catalog.mActors.erase(key);
             catalog.mCombatStats.erase(key);
-            catalog.mSouls.erase(id(record.mId));
             catalog.mRecords.erase(key);
             if (deleted)
                 return;
@@ -163,7 +162,6 @@ namespace EsmLoader
                     stats["Attack3Max"] = double(record.mData.mAttack[5]);
                     for (const auto& [attribute, value] : record.mData.mAttributes)
                         merchant.mAttributes[attribute.getRefIdString()] = value;
-                    catalog.mSouls[id(record.mId)] = record.mData.mSoul;
                     merchant.mGold = std::max(0, record.mData.mGold);
                     state.mAttributes["Dead"] = record.mData.mHealth <= 0;
                 }

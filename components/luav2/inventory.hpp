@@ -64,13 +64,14 @@ namespace LuaV2
         ObjectPtr mTool;
         ObjectPtr mFirst;
         std::vector<ObjectPtr> mInputs;
-        std::string mSpell;
+        bool mEmptyTool = false;
         std::uint32_t mRevision;
         int mPrice;
         int mAmount;
         std::optional<RecordDraft> mProduct;
         std::optional<RecordDraft> mEnchantment;
         bool mFailed = false;
+        float mCharge = 0;
         std::uint32_t mAttempts = 0;
     };
 
@@ -103,7 +104,6 @@ namespace LuaV2
         std::vector<ObjectState> mPlaced;
         std::map<std::string, Merchant> mActors;
         std::map<std::string, SpellOffer> mSpells;
-        std::map<std::string, int> mSouls;
         std::map<std::string, int> mEnchantmentCharges;
         std::map<std::string, std::string> mEnchantments;
         std::map<std::string, int> mValues;

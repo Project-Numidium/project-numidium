@@ -357,7 +357,7 @@ function Dialogue.Interact(actor, target, choice, textInput, fields)
     if choice > 0 and target == actor.Inventory then
         local craft = conversations[actor]
 
-        if craft and craft.Action == 'Repair' then
+        if craft and craft.Choose and not craft.Vendor and craft.Actor == actor then
             return craft:Choose(choice, fields)
         end
 
@@ -375,7 +375,7 @@ function Dialogue.Interact(actor, target, choice, textInput, fields)
                 return craft:RepairPage()
             end
 
-            return target.Name, craft.Services
+            return craft:GemPage()
         end
 
         local craft = conversations[actor]

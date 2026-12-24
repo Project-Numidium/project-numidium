@@ -55,13 +55,7 @@ function Commerce.UseTool(actor, tool)
         return Crafting.new(actor, nil, tool, 'Repair')
     end
 
-    local self = setmetatable({}, Commerce)
-    self.Actor = actor
-    self.Tool = tool
-    self.Action = 'Tools'
-    self.Services = {'Recharge', 'Enchant'}
-
-    return self
+    return Crafting.new(actor, nil, tool, 'Tools')
 end
 
 function Commerce:ListOffers(action)
@@ -72,9 +66,11 @@ function Commerce:ListOffers(action)
 
     self.Action = action
 
-    if self.Tool or action == 'Enchant' then
-        self.Craft = Crafting.new(self.Actor, self.Merchant, self.Tool, action)
-        return self.Craft:List()
+    if action == 'Enchant' then
+        self.Craft = Crafting.new(self.Actor, self.Merchant, nil, action)
+        self.Craft.Trade = self
+        self.Craft.Difference = Barter.PriceDifference
+        return self.Craft:EnchantPage()
     end
 
     Operations.Prepare(self.Merchant)
@@ -98,19 +94,15 @@ function Commerce:Choose(index, fields)
         return self.ServiceOffers:Choose(index)
     end
 
-    if self.Action == 'Tools' then
-        return self:ListOffers(self.Services[index])
-    end
-
     if self.Craft then
-        local text, options = self.Craft:Choose(index)
+        local text, options, data = self.Craft:Choose(index, fields)
 
         if not options then
             self.Craft = nil
             self.Action = nil
         end
 
-        return text, options
+        return text, options, data
     end
 end
 

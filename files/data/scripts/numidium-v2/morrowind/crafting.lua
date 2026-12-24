@@ -1,18 +1,9 @@
 local Operations, Rules, Crime = ...
 local Records = Operations.Records
 local Enum = Operations.Enum
-local EffectFlags = {AllowEnchanting = 0x400}
+-- Zero preserves the default of enchanting one projectile at a time.
+local projectilesMultiplier = 0
 local bottles = {'standard', 'bargain', 'cheap', 'fresh', 'exclusive', 'quality'}
-
-local function MaximumCharge(item)
-    local enchantment = item.Record and item.Record.Enchantment
-    return if enchantment then Rules.MaximumCharge(Records, enchantment) else Operations.Charge(item)
-end
-
-local stages = {
-    Recharge = {'Charged item'},
-    Enchant = {'Soul gem', 'Equipment', 'Spell'},
-}
 
 local Crafting = {}
 Crafting.__index = Crafting
@@ -24,120 +15,11 @@ function Crafting.new(actor, vendor, tool, action)
     self.Tool = tool
     self.Action = action
     self.Revision = actor.Inventory.Revision
-    self.Stage = if action == 'Enchant' and tool then 2 else 1
-    self.Price = 0
-    self.Amount = 0
-
     if vendor then
         Operations.Prepare(vendor)
     end
 
     return self
-end
-
-function Crafting:CanUse(item, stage)
-    if item == self.Tool or item == self.First or item.EquippedSlot or item.Script ~= '' or item.Faction ~= ''
-        or (item.Owner ~= '' and item.Owner ~= 'player') or item:GetAttribute('Bound') or item:GetAttribute('Cursed') then
-        return false
-    end
-
-    if stage == 'Soul gem' then
-        return item.Soul ~= ''
-    end
-
-    if item.Count ~= 1 then
-        return false
-    end
-
-    if stage == 'Charged item' then
-        return item.Charge >= 0 and item.Charge < MaximumCharge(item)
-    end
-
-    local equipment = item:IsA('Weapon') or item:IsA('Armor')
-
-    return (equipment or item:IsA('Clothing')) and not item.Record.Enchantment and item.Record.EnchantCapacity > 0
-end
-
-local function GetEnchantmentCosts(effects)
-    local multiplier = Operations.Setting('feffectcostmult') or 1
-    local cost = 0
-    local points = 0
-
-    for _, effect in effects do
-        local record = Records.MagicEffects:Get(effect.EffectId)
-        local low = math.max(1, effect.Min or 0)
-        local high = math.max(1, effect.Max or 0)
-        local area = math.max(1, effect.Area or 0)
-        local duration = effect.Duration or 0
-
-        local effectCost = ((low + high) * duration + area) * record.BaseCost * multiplier * 0.05
-        cost = math.max(1, cost + effectCost)
-
-        if effect.Range == Enum.EffectRange.Target then
-            cost *= 1.5
-        end
-
-        points += math.floor(cost)
-    end
-
-    return cost, points
-end
-
-function Crafting:CanChooseSpell(spell)
-    local record = Records.Spells:Get(spell.Id)
-    if not record or #record.Effects == 0 or #record.Effects > 8 then
-        return false
-    end
-
-    for _, entry in record.Effects do
-        local effect = Records.MagicEffects:Get(entry.EffectId)
-
-        if not effect or not bit32.btest(effect.Flags, EffectFlags.AllowEnchanting) then
-            return false
-        end
-    end
-
-    local _, points = GetEnchantmentCosts(record.Effects)
-    local capacity = self.First.Record.EnchantCapacity * 10 * (Operations.Setting('fenchantmentmult') or 0.1)
-
-    return points <= math.floor(capacity)
-end
-
-function Crafting:List()
-    local stage = stages[self.Action][self.Stage]
-    self.Options = {}
-    self.Offset = 0
-
-    if stage == 'Spell' then
-        for _, spell in Operations.Services(self.Actor, self.Vendor or self.Actor, 'Known') do
-            if self:CanChooseSpell(spell) then
-                table.insert(self.Options, spell)
-            end
-        end
-    else
-        for _, item in self.Actor.Inventory:GetItems() do
-            if self:CanUse(item, stage) then
-                table.insert(self.Options, item)
-            end
-        end
-    end
-
-    return self:ShowPage()
-end
-
-function Crafting:ShowPage()
-    local captions = {'Cancel'}
-    local stage = stages[self.Action][self.Stage]
-
-    for index = self.Offset + 1, math.min(self.Offset + 60, #self.Options) do
-        table.insert(captions, self.Options[index].Name)
-    end
-
-    if self.Offset + 60 < #self.Options then
-        table.insert(captions, 'More')
-    end
-
-    return self.Action .. ' - ' .. stage, captions
 end
 
 local function MakePotion(name, recipe)
@@ -235,7 +117,7 @@ function Crafting:Repair(index, fields)
     local broken = if tool.Condition == 1 then tool.Name else nil
     local record = tool.Record
 
-    if not Operations.Craft('Condition', actor, nil, tool, item, '', self.Revision, 0, amount) then
+    if not Operations.Craft('Condition', actor, nil, tool, item, false, self.Revision, 0, amount) then
         return self:RepairPage()
     end
 
@@ -397,58 +279,228 @@ function Crafting:Brew(fields)
     return self:BrewingPage(if made > 0 then 'sPotionSuccess' else 'sNotifyMessage8', made)
 end
 
-function Crafting:PrepareEnchantment()
-    local spell = Records.Spells:Get(self.Spell.Id)
-    local cost, points = GetEnchantmentCosts(spell.Effects)
-
-    local enchantment = Records.Enchantments:CreateDraft()
-    enchantment.Type = Enum.EnchantmentType.WhenUsed
-    enchantment.Cost = points
-    enchantment.Charge = Operations.SoulCharge(self.Tool)
-
-    for _, effect in spell.Effects do
-        table.insert(enchantment.Effects, effect)
-    end
-
-    local collection = Records.Clothing
-
-    if self.First:IsA('Armor') then
-        collection = Records.Armor
-    elseif self.First:IsA('Weapon') then
-        collection = Records.Weapons
-    end
-
-    self.Product = collection:CreateDraft(self.First.Record)
-    self.Product.Name = self.First.Name .. ' + ' .. self.Spell.Name
-    self.Enchantment = enchantment
-
-    if self.Vendor then
-        self.Price = math.max(1, math.floor(cost * (Operations.Setting('fenchantmentvaluemult') or 1)))
-    else
-        local maximum = math.max(1, self.Actor:GetAttribute('MaxFatigue') or 1)
-        local fatigue = math.clamp((self.Actor:GetAttribute('Fatigue') or maximum) / maximum, 0, 1)
-        local fatigueTerm = (Operations.Setting('ffatiguebase') or 1) - (Operations.Setting('ffatiguemult') or 0) * (1 - fatigue)
-        local chance = Operations.Stat(self.Actor, 'Enchant') + 0.2 * Operations.Stat(self.Actor, 'Intelligence')
-            + 0.1 * Operations.Stat(self.Actor, 'Luck') - points * (Operations.Setting('fenchantmentchancemult') or 1)
-
-        self.Chance = math.floor(chance * fatigueTerm)
+local function FindItem(inventory, id)
+    for _, item in inventory:GetItems() do
+        if item.Id == id then
+            return item
+        end
     end
 end
 
-function Crafting:Confirm()
-    self.Chance = 100
-
-    if self.Action == 'Recharge' then
-        self.Amount = MaximumCharge(self.First)
-    elseif self.Action == 'Enchant' then
-        self:PrepareEnchantment()
+local function SoulCharge(item)
+    if not item or not item.IsValid or item.Soul == '' or not item:IsA('Miscellaneous') then
+        return 0
     end
 
-    local name = if self.Product then self.Product.Name else self.First.Name
-    local price = if self.Price > 0 then string.format(' (%d gold)', self.Price) else ''
-    self.Confirming = true
+    return Rules.SoulCharge(Records, item)
+end
 
-    return self.Action .. ' - ' .. name .. price .. '?', {'Cancel', 'Accept'}
+local function Reusable(item)
+    return item.Record and string.lower(item.Record.RecordId) == 'misc_soulgem_azura'
+end
+
+local function Notify(actor, key)
+    local combat = Crime.Combat
+    local player = combat.Native.PlayerForActor(actor)
+
+    if player then
+        combat.Notifications:FireClient(player, '#{' .. key .. '}')
+    end
+end
+
+function Crafting:GemPage()
+    if self.Actor:GetAttribute('InCombat') then
+        Notify(self.Actor, 'sInventoryMessage5')
+    elseif SoulCharge(self.Tool) <= 0 then
+        Notify(self.Actor, 'sNotifyMessage32')
+    else
+        return '', {'Recharge', 'Enchant'}, {Anchor = self.Actor.Inventory, SoulChoice = true}
+    end
+
+    return nil
+end
+
+function Crafting:RechargePage(result, broken)
+    local inventory = self.Actor.Inventory
+    self.Revision = inventory.Revision
+
+    if self.Tool and (SoulCharge(self.Tool) <= 0 or self.Tool.Parent ~= inventory) then
+        self.Tool = nil
+    end
+
+    return '', {'Cancel', 'Recharge', 'Select'}, {
+        Anchor = inventory, Recharge = true, Tool = if self.Tool then self.Tool.Id else '',
+        Result = result, Broken = broken,
+    }
+end
+
+function Crafting:Recharge(index, fields)
+    local actor = self.Actor
+    local inventory = actor.Inventory
+    local gem = self.Tool
+    local current = inventory.Revision == self.Revision and fields and #fields == 1
+    local item = current and FindItem(inventory, fields[1])
+
+    if index == 3 and SoulCharge(item) > 0 then
+        self.Tool = item
+        return self:RechargePage('Selected')
+    end
+
+    local maximum = item and Rules.RechargeMaximum(Records, item)
+    local charge = SoulCharge(gem)
+
+    if index ~= 2 or not maximum or charge <= 0 or gem.Parent ~= inventory or gem == item then
+        return self:RechargePage()
+    end
+
+    local combat = Crime.Combat
+    local stats = actor.Morrowind.Stats
+    local luck = 0.1 * (if stats.Attributes.Luck then stats.Attributes.Luck.Modified else 0)
+    local intelligence = math.clamp(0.2 * (if stats.Attributes.Intelligence then stats.Attributes.Intelligence.Modified else 0), 1, 20)
+
+    if luck < 1 or luck > 10 then
+        luck = 1
+    end
+
+    local skill = if stats.Skills.Enchant then stats.Skills.Enchant.Modified else 0
+    local rating = (skill + intelligence + luck) * combat.FatigueTerm(actor)
+    local roll = math.random(0, 99)
+    local success = roll < rating
+    local restored = if success then math.min(maximum, item.Charge + charge * roll / rating) else item.Charge
+    local broken = if gem.Count == 1 then gem.Name else nil
+
+    if Operations.Craft('Charge', actor, nil, gem, item, Reusable(gem), self.Revision, 0, 1, restored, nil, not success) then
+        combat.Magic:BreakInvisibility(actor)
+        combat.Magic:AwardEnchant(actor, 1)
+        return self:RechargePage(if success then 'Success' else 'Failure', broken)
+    end
+
+    return self:RechargePage()
+end
+
+function Crafting:Terms()
+    return {
+        SelfEnchant = self.Vendor == nil,
+        Fatigue = Crime.Combat.FatigueTerm(self.Actor),
+        Difference = if self.Trade then self.Difference(self.Trade) or 0 else 0,
+        Projectiles = projectilesMultiplier,
+    }
+end
+
+function Crafting:EnchantPage(refusal, failed)
+    local inventory = self.Actor.Inventory
+    self.Revision = inventory.Revision
+    local data = self:Terms()
+
+    if not self.Vendor then
+        data.Anchor = inventory
+    end
+
+    data.Enchanting = true
+    data.Gold = Crime.CountGold(self.Actor)
+    data.Tool = if SoulCharge(self.Tool) > 0 and self.Tool.Parent == inventory then self.Tool.Id else ''
+    data.Refusal = refusal
+    data.Failed = failed
+    data.CanClose = false
+    return '', {'Cancel', 'Create'}, data
+end
+
+function Crafting:Enchant(fields)
+    local actor = self.Actor
+    local inventory = actor.Inventory
+    local name = fields and fields[1]
+
+    if not name or #fields < 6 or #fields > 13 or self.Revision ~= inventory.Revision then
+        return self:EnchantPage('sEnchantmentMenu11')
+    elseif not name:find('%S') or #name > 240 or name:find('%c') or not utf8.len(name) then
+        return self:EnchantPage('sNotifyMessage10')
+    end
+
+    local item = FindItem(inventory, fields[3])
+    local gem = FindItem(inventory, fields[4])
+    local style = tonumber(fields[5])
+    local charge = SoulCharge(gem)
+
+    if charge <= 0 then
+        return self:EnchantPage('sNotifyMessage52')
+    elseif not Rules.CanEnchant(item) or not table.find(Rules.EnchantStyles(Records, Enum, item, charge), style) then
+        return self:EnchantPage('sNotifyMessage11')
+    end
+
+    local known = {}
+
+    for _, spell in Operations.Services(actor, self.Vendor or actor, 'Known') do
+        table.insert(known, spell.Id)
+    end
+
+    local stats = actor.Morrowind.Stats
+    local constant = style == Enum.EnchantmentType.ConstantEffect
+    local effects = Rules.ReadEffects(Records, stats, known, fields, 6, true, constant)
+
+    if not effects then
+        return self:EnchantPage('sEnchantmentMenu11')
+    end
+
+    local quote = Rules.EnchantQuote(Records, Enum, effects, item, style, charge, stats, self:Terms())
+
+    if quote.Points > quote.Capacity then
+        return self:EnchantPage('sNotifyMessage29')
+    elseif quote.Price ~= tonumber(fields[2]) or quote.Price > Crime.CountGold(actor) or quote.Price > 2147483647 then
+        return self:EnchantPage('sNotifyMessage18')
+    end
+
+    if self.Vendor then
+        for _, input in {item, gem} do
+            local original = input.Name
+
+            if Crime:Reclaim(actor, self.Vendor, input, 1) then
+                self.Trade.Confiscated = true
+                local message = Operations.Setting('snotifymessage49') or 'That belongs to me!'
+                return (message:gsub('%%s', function() return original end))
+            end
+        end
+    end
+
+    local failed = not self.Vendor and math.random(0, 99) >= quote.Chance
+    local enchantment = Records.Enchantments:CreateDraft()
+    enchantment.Type = style
+    enchantment.Cost = quote.Cost
+    enchantment.Charge = quote.Charge
+
+    for _, effect in effects do
+        table.insert(enchantment.Effects, effect)
+    end
+
+    local collection = if item:IsA('Weapon') then Records.Weapons elseif item:IsA('Armor') then Records.Armor
+        elseif item:IsA('Book') then Records.Books else Records.Clothing
+    local product = collection:CreateDraft(item.Record)
+    product.Name = name
+    product.EnchantCapacity = charge / 10
+
+    if item:IsA('Weapon') then
+        product.Flags = bit32.bor(item.Record.Flags, 1)
+    end
+
+    if not Operations.Craft('Transform', actor, self.Vendor, gem, item, Reusable(gem), self.Revision,
+        quote.Price, quote.Count, product, enchantment, failed) then
+        return self:EnchantPage('sNotifyMessage11')
+    end
+
+    local combat = Crime.Combat
+    combat.Simulation:PlaySound3D(actor, if failed then 'Enchant Fail' else 'Enchant Success')
+
+    if failed then
+        self.Tool = gem
+        return self:EnchantPage('sNotifyMessage34', true)
+    end
+
+    if not self.Vendor then
+        combat.Magic:AwardEnchant(actor, 3)
+    end
+
+    combat.Magic:PublishEffects(actor)
+    Notify(actor, 'sEnchantmentMenu12')
+    return nil
 end
 
 function Crafting:Choose(index, fields)
@@ -468,48 +520,30 @@ function Crafting:Choose(index, fields)
         return nil
     end
 
-    if self.Actor.Inventory.Revision ~= self.Revision or index == 1 then
+    if not self.Vendor and self.Actor:GetAttribute('InCombat') then
+        Notify(self.Actor, 'sInventoryMessage5')
         return nil
     end
 
-    if self.Confirming then
-        local failed = self.Chance < 100 and math.random(0, 99) >= self.Chance
-        local applied = Operations.Craft(self.Action, self.Actor, self.Vendor, self.Tool, self.First,
-            if self.Spell then self.Spell.Id else '',
-            self.Revision, self.Price, self.Amount, self.Product, self.Enchantment, failed)
-
-        if applied and failed then
-            return 'Attempt failed.', {'OK'}
-        elseif applied then
+    if self.Action == 'Tools' then
+        if self.Actor.Inventory.Revision ~= self.Revision or SoulCharge(self.Tool) == 0 then
             return nil
         end
 
-        return 'Unable to complete transaction.', {'Cancel'}
+        if index == 1 then
+            self.Action = 'Recharge'
+            return self:RechargePage()
+        elseif index == 2 then
+            self.Action = 'Enchant'
+            return self:EnchantPage()
+        end
+    elseif self.Action == 'Recharge' and index ~= 1 then
+        return self:Recharge(index, fields)
+    elseif self.Action == 'Enchant' and index == 2 then
+        return self:Enchant(fields)
     end
 
-    if index == 62 then
-        self.Offset += 60
-        return self:ShowPage()
-    end
-
-    local option = self.Options[self.Offset + index - 1]
-    local stage = stages[self.Action][self.Stage]
-
-    if stage == 'Soul gem' then
-        self.Tool = option
-    elseif stage == 'Spell' then
-        self.Spell = option
-    else
-        self.First = option
-    end
-
-    self.Stage += 1
-
-    if stages[self.Action][self.Stage] then
-        return self:List()
-    end
-
-    return self:Confirm()
+    return nil
 end
 
 return table.freeze(Crafting)
