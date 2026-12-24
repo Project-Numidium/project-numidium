@@ -100,7 +100,7 @@ namespace EsmLoader
         }
     }
 
-    Physics::Point itemBase(std::string_view model, const VFS::Manager& vfs)
+    std::optional<Physics::Scene::LocalBounds> itemBounds(std::string_view model, const VFS::Manager& vfs)
     {
         const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
         if (!path.value().ends_with(".nif"))
@@ -111,10 +111,7 @@ namespace EsmLoader
             Resource::NifFileManager files(&vfs, &encoder.getStatelessEncoder());
             Nif::CollisionLoader loader;
             if (const auto mesh = loader.loadVisualMesh(*files.get(path)))
-            {
-                const auto bounds = Physics::Scene::localBounds(mesh);
-                return { bounds.mCenter.mX, bounds.mCenter.mY, bounds.mMin.mZ };
-            }
+                return Physics::Scene::localBounds(mesh);
         }
         catch (const std::exception& error)
         {

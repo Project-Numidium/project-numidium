@@ -78,6 +78,8 @@ namespace Network
             const std::function<void()>& beforeTravel = {}, LuaV2::ActivationFailure* failure = nullptr);
 
     private:
+        std::map<std::string, std::optional<Physics::Scene::LocalBounds>> mItemBounds;
+        std::optional<Physics::Scene::LocalBounds> itemBounds(const LuaV2::ObjectState& item);
         bool inReach(const LuaV2::ObjectState& actor, const LuaV2::ObjectState& target,
             const LuaV2::InteractionFocus& focus = {});
         bool canInteract(const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& target,

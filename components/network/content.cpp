@@ -308,7 +308,7 @@ namespace Network::Content
             return EsmLoader::loadInteractionMesh(body, assets->mVfs);
         };
         worldData.mLoadAnimationKeys = [assets](auto path) { return loadAnimationKeys(assets->mVfs, path); };
-        worldData.mItemBase = [assets](auto path) { return EsmLoader::itemBase(path, assets->mVfs); };
+        worldData.mItemBounds = [assets](auto path) { return EsmLoader::itemBounds(path, assets->mVfs); };
         worldData.mLoadCollision = [assets](auto& cell) { EsmLoader::loadCollision(cell, assets->mVfs); };
     }
 
@@ -325,7 +325,7 @@ namespace Network::Content
         {
             EsmLoader::loadActorBounds(*worldData, *vfs);
             worldData->mLoadAnimationKeys = [vfs](auto path) { return loadAnimationKeys(*vfs, path); };
-            worldData->mItemBase = [vfs](auto path) { return EsmLoader::itemBase(path, *vfs); };
+            worldData->mItemBounds = [vfs](auto path) { return EsmLoader::itemBounds(path, *vfs); };
             worldData->mLoadCollision = [vfs](auto& cell) { EsmLoader::loadCollision(cell, *vfs); };
             worldData->mLoadInteractionMesh = [vfs](const auto& body) {
                 return EsmLoader::loadInteractionMesh(body, *vfs);

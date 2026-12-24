@@ -8,6 +8,7 @@
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/activation.hpp>
 #include <components/luav2/movement.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <limits>
 #include <numbers>
@@ -50,6 +51,7 @@ namespace Network
         const std::string cellName = mWorldContent ? mWorldContent->mCellName : "Interior";
         mCell = "cell:" + cellName;
         mScenes.clear();
+        mItemBounds.clear();
         mMovingBodies.clear();
         mMotionTime = 0;
         mDisabledBodies.clear();
@@ -143,22 +145,17 @@ namespace Network
                     return {};
                 return mScenes.at(cell)->castInteraction(from, to, mObjects->collisionFilter(actor));
             };
-            mInventory->mAlignPlacement = [this, bases = std::map<std::string, Physics::Point>{}](LuaV2::ObjectState& item) mutable {
+            mInventory->mAlignPlacement = [this](LuaV2::ObjectState& item) {
                 // A drop point denotes the centre of the bottom of the rendered model.
                 auto& pos = item.mPosition;
-                const auto record = mObjects->record(item.mRecord);
-                if (record && !record->mState.mModel.empty() && mWorldContent->mItemBase)
+                if (const auto bounds = itemBounds(item))
                 {
-                    const auto& model = record->mState.mModel;
-                    auto [it, inserted] = bases.try_emplace(model);
-                    if (inserted)
-                        it->second = mWorldContent->mItemBase(model);
-                    const auto& base = it->second;
+                    const auto& center = bounds->mCenter;
                     const float cosine = std::cos(item.mRotation.mZ);
                     const float sine = std::sin(item.mRotation.mZ);
-                    pos.mX -= base.mX * cosine + base.mY * sine;
-                    pos.mY -= base.mY * cosine - base.mX * sine;
-                    pos.mZ -= base.mZ;
+                    pos.mX -= center.mX * cosine + center.mY * sine;
+                    pos.mY -= center.mY * cosine - center.mX * sine;
+                    pos.mZ -= bounds->mMin.mZ;
                 }
                 if (item.mParent.starts_with("cell:Esm3ExteriorCell:"))
                 {
@@ -875,6 +872,20 @@ namespace Network
         return decision;
     }
 
+    std::optional<Physics::Scene::LocalBounds> WorldSession::itemBounds(const LuaV2::ObjectState& item)
+    {
+        if (!mWorldContent->mItemBounds)
+            return {};
+        const auto record = mObjects->record(item.mRecord);
+        const auto& model = record ? record->mState.mModel : item.mModel;
+        if (model.empty())
+            return {};
+        auto [it, inserted] = mItemBounds.try_emplace(model);
+        if (inserted)
+            it->second = mWorldContent->mItemBounds(model);
+        return it->second;
+    }
+
     bool WorldSession::inReach(const LuaV2::ObjectState& actor, const LuaV2::ObjectState& target,
         const LuaV2::InteractionFocus& focus)
     {
@@ -915,18 +926,52 @@ namespace Network
                 return *reachable;
         }
 
-        // Loose items have no solid body. Bound the offset from their authoritative origin.
-        if (focus.mHit && target.mStack)
+        const auto reachable = [&](Physics::Point position) {
+            return std::hypot(eyes.mX - position.mX, eyes.mY - position.mY, eyes.mZ - position.mZ) <= distance
+                && scene.hasInteractionLineOfSight(eyes, position, target.mNetworkId, filter);
+        };
+        if (reachable(point))
+            return true;
+        if (!target.mStack)
+            return false;
+
+        // A loose item's pivot can be buried in its support. Use the rendered model's
+        // centre as an independent sight target, still subject to the full reach check.
+        if (const auto bounds = itemBounds(target))
         {
-            const auto& hit = *focus.mHit;
-            if (std::hypot(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ) <= 16.f
-                && std::hypot(eyes.mX - hit.mX, eyes.mY - hit.mY, eyes.mZ - hit.mZ) <= distance
-                && scene.hasInteractionLineOfSight(eyes, hit, target.mNetworkId, filter)
-                && scene.hasInteractionLineOfSight(hit, point, target.mNetworkId, filter))
+            const auto& angles = target.mRotation;
+            const float rotation[] = { angles.mX, angles.mY, angles.mZ };
+            const auto orientation = Misc::Convert::makeOsgQuat(rotation);
+            const auto& center = bounds->mCenter;
+            const auto offset = orientation * osg::Vec3f(center.mX, center.mY, center.mZ);
+            point = { point.mX + offset.x(), point.mY + offset.y(), point.mZ + offset.z() };
+            if (reachable(point))
                 return true;
+            if (!focus.mHit)
+                return false;
+
+            // At maximum range or behind a shelf lip only the near face may be accessible.
+            // Constrain the reported surface to the oriented bounds before trusting it.
+            const auto& hit = *focus.mHit;
+            const auto local = orientation.inverse()
+                * osg::Vec3f(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ);
+            const auto& half = bounds->mHalfExtents;
+            constexpr float tolerance = 0.1f;
+            if (std::abs(local.x()) > half.mX + tolerance || std::abs(local.y()) > half.mY + tolerance
+                || std::abs(local.z()) > half.mZ + tolerance)
+                return false;
         }
-        return std::hypot(eyes.mX - point.mX, eyes.mY - point.mY, eyes.mZ - point.mZ) <= distance
-            && scene.hasInteractionLineOfSight(eyes, point, target.mNetworkId, filter);
+        else
+        {
+            // Retain a bounded fallback for items without render geometry.
+            if (!focus.mHit)
+                return false;
+            const auto& hit = *focus.mHit;
+            if (std::hypot(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ) > 16.f)
+                return false;
+        }
+        return reachable(*focus.mHit)
+            && scene.hasInteractionLineOfSight(*focus.mHit, point, target.mNetworkId, filter);
     }
 
     bool WorldSession::canInteract(const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& target,

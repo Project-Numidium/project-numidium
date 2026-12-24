@@ -66,7 +66,7 @@ namespace EsmLoader
         std::function<void(CellContent&)> mLoadCollision;
         std::function<Physics::ActorBounds(const LuaV2::ObjectState&, const LuaV2::RecordCatalog*)> mActorBounds;
         Physics::InteractionMeshLoader mLoadInteractionMesh;
-        std::function<Physics::Point(std::string_view)> mItemBase;
+        std::function<std::optional<Physics::Scene::LocalBounds>(std::string_view)> mItemBounds;
         std::optional<std::string> resolveCell(std::string_view name) const;
         std::optional<LuaV2::Destination> markerPlacement(std::string_view cell, std::string_view marker) const;
         std::optional<Marker> closestMarker(

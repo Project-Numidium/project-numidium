@@ -779,6 +779,41 @@ namespace
             std::this_thread::sleep_until(next);
     }
 
+    void verifyLooseItemReach()
+    {
+        auto content = std::make_shared<EsmLoader::WorldContent>();
+        content->mCellName = "Workshop";
+        content->mGeometry = { box(1, { 0, 0, 46 }, { 40, 40, 4 }), box(2, { 50, 0, 90 }, { 2, 50, 90 }) };
+        int loads = 0;
+        content->mItemBounds = [&](std::string_view) {
+            ++loads;
+            return Physics::Scene::LocalBounds{ { 0, 0, 10 }, { 6, 6, 10 }, { -6, -6, 0 } };
+        };
+        WorldSession world({}, DoorState{}, {}, {}, {}, content);
+        world.startObjects();
+        const auto& check = world.inventory().mInReach;
+        LuaV2::ObjectState viewer{ .mId = "viewer", .mKind = LuaV2::Kind::Actor, .mParent = "cell:Workshop",
+            .mPosition = { -100, 0, 0 } };
+        // The ray to the visible face is clear, but the pivot is just inside the tabletop.
+        LuaV2::ObjectState item{ .mId = "tool", .mParent = viewer.mParent, .mModel = "tool.nif",
+            .mPosition = { 0, 0, 49.95f } };
+        item.mStack.emplace();
+        const Physics::Point face{ -6, 0, 60 };
+        require(check(viewer, item, { 0, face }), "Table blocked a visible loose item");
+        require(check(viewer, item, {}), "Unfocused pickup ignored the item's visible centre");
+        viewer.mPosition.mX = 100;
+        require(!check(viewer, item, { 0, face }), "Reached a tabletop item through a wall");
+
+        viewer.mPosition = { -100, 0, -60 };
+        world.graph()->mActivationDistance = 95 - viewer.mBounds.mRadius;
+        require(check(viewer, item, { 0, face }), "Could not reach the near face of a loose item");
+        viewer.mPosition.mX = -102;
+        require(!check(viewer, item, { 0, face }), "Item bounds extended maximum pickup distance");
+        require(!check(viewer, item, { 0, Physics::Point{ -10, 0, 60 } }), "Accepted a hit outside the item");
+        world.inventory().mAlignPlacement(item);
+        require(loads == 1, "Pickup and placement did not share cached model bounds");
+    }
+
     void verifyCombatMovement()
     {
         auto content = std::make_shared<EsmLoader::WorldContent>();
@@ -1333,6 +1368,7 @@ void verifyPhysics()
     verifyCollisionGeometry();
     verifySceneCollision();
     verifyInteractionMeshCache();
+    verifyLooseItemReach();
     verifyExteriorCrossing();
     verifyPassageClearance();
     verifyNavigation();

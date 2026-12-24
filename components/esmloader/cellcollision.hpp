@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_ESMLOADER_CELLCOLLISION_HPP
 
 #include <components/physics/scene.hpp>
+#include <optional>
 #include <string_view>
 
 namespace VFS
@@ -17,6 +18,6 @@ namespace EsmLoader
     std::shared_ptr<const Resource::CollisionShape> loadInteractionMesh(
         const Resource::CollisionShape& body, const VFS::Manager& vfs);
     void loadCollision(CellContent& cell, const VFS::Manager& vfs);
-    Physics::Point itemBase(std::string_view model, const VFS::Manager& vfs);
+    std::optional<Physics::Scene::LocalBounds> itemBounds(std::string_view model, const VFS::Manager& vfs);
 }
 #endif
