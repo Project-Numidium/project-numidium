@@ -1059,7 +1059,7 @@ namespace Network
             interact(player, target, 0);
         else if (choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size()
             && (choice->mIndex != 0 || page.canClose()))
-            interact(player, target, { choice->mIndex, choice->mText });
+            interact(player, target, { choice->mIndex, choice->mText, choice->mFields });
     }
 
     std::optional<ActorState> WorldSession::stepPlayer(

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -29,8 +30,12 @@ namespace LuaV2
     {
         int mIndex;
         std::string_view mText;
+        std::span<const std::string> mFields;
 
-        InteractionInput(int index, std::string_view text = {}) : mIndex(index), mText(text) {}
+        InteractionInput(int index, std::string_view text = {}, std::span<const std::string> fields = {})
+            : mIndex(index), mText(text), mFields(fields)
+        {
+        }
     };
 
     // The actor and action are resolved by SERVER. Clients only choose a displayed option.

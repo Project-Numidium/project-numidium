@@ -426,7 +426,14 @@ namespace LuaV2
                     view.push(lua, target);
                     lua_pushinteger(lua, choice.mIndex);
                     pushString(lua, choice.mText);
-                    call(lua, 4, 3);
+                    lua_createtable(lua, static_cast<int>(choice.mFields.size()), 0);
+                    int index = 0;
+                    for (const auto& field : choice.mFields)
+                    {
+                        pushString(lua, field);
+                        lua_rawseti(lua, -2, ++index);
+                    }
+                    call(lua, 5, 3);
                     if (lua_isnil(lua, -3))
                         return;
                     auto& page = result.emplace();
