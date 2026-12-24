@@ -75,7 +75,7 @@ function MessagePrompt.ShowName(submit, initialName)
     return self
 end
 
-function MessagePrompt.ShowChoices(text, options, submit)
+function MessagePrompt.ShowChoices(text, options, submit, stack)
     local viewport = UI.Root.AbsoluteSize
     local limit = math.max(1, math.min(maxTextWidth, viewport.X - 30))
     local message = MorrowindUI.Label.new()
@@ -108,12 +108,13 @@ function MessagePrompt.ShowChoices(text, options, submit)
         rowWidth += width
     end
 
-    local vertical = rowWidth > limit
+    local vertical = stack or rowWidth > limit
     local width = math.max(size.X, if vertical then widest else rowWidth)
-    local height = if vertical then #buttons * (buttonHeight + 4) - 4 else buttonHeight
+    local gap = if stack then 10 else 4
+    local height = if vertical then #buttons * (buttonHeight + gap) - gap else buttonHeight
     local contentHeight = size.Y + 10 + height
     local scrollable = contentHeight + 20 > viewport.Y
-    local self = MessagePrompt.new(width + 30 + (if scrollable then 20 else 0), contentHeight + 20)
+    local self = MessagePrompt.new(width + 30 + (if scrollable then 20 else 0), contentHeight + (if stack then 30 else 20))
 
     self.Modal.Root.Name = 'MessagePrompt'
 
@@ -131,17 +132,32 @@ function MessagePrompt.ShowChoices(text, options, submit)
         parent = scroll.Content
     end
 
-    local body = Layout.Column(parent, 10, UI.Insets.new(11, 6, 11, 6))
+    local body = Layout.Column(parent, 10, UI.Insets.new(11, if stack then 11 else 6, 11, 6))
 
     message.Parent = body
 
-    local actions = if vertical then Layout.Column(body, 4) else Layout.Row(body, buttonGap)
+    local actions = if vertical then Layout.Column(body, gap) else Layout.Row(body, buttonGap)
     actions.Size = LayoutVector.new(1, 0, 0, height)
     actions.FlexAlignItems = Enum.Alignment.Center
     actions.FlexJustifyContent = Enum.Justification.Center
 
-    for _, button in ipairs(buttons) do
+    for index, button in ipairs(buttons) do
         button.Root.Parent = actions
+
+        if stack then
+            local function Navigate(event)
+                local key = event.ScanCodeName or event.ButtonName
+
+                if key == 'Up' or key == 'dpup' or (key == 'Tab' and event.Shift) then
+                    buttons[(index - 2) % #buttons + 1].Root:Focus()
+                elseif key == 'Down' or key == 'dpdown' or key == 'Tab' then
+                    buttons[index % #buttons + 1].Root:Focus()
+                end
+            end
+
+            button.Root.KeyDown:Connect(Navigate)
+            button.Root.GamepadButtonDown:Connect(Navigate)
+        end
     end
 
     self.Modal.Open(buttons[1].Root)

@@ -13,6 +13,10 @@ local ItemProperties = require('scripts.numidium-v2.morrowind.item_properties')
 local Text = require('scripts.numidium-v2.morrowind.ui.conversation.text')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local TooltipView = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
+local ItemFrames = require('scripts.numidium-v2.morrowind.ui.components.textures').ItemFrames
+local ItemPicker = require('scripts.numidium-v2.morrowind.ui.inventory.item_picker')
+local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
+local Records = Numidium.Morrowind.Records
 local rowHeight = 58
 local iconSize = Size.new(0, 32, 0, 32)
 local fill = Size.new(1, 0, 1, 0)
@@ -31,28 +35,33 @@ local function Panel(parent)
     return Layout.Cell(box, UI.Insets.new(4, 4, 4, 4))
 end
 
-function Repair.new(inventory, submit)
+function Repair.new(inventory, submit, recharge)
     local self = setmetatable({}, Repair)
     self.Inventory = inventory
     self.Submit = submit
     self.Modal = MW.MessageModal.new(UI.Root, {
         Width = 330, Height = 385, DimBackground = false, ZIndex = 60,
     })
-    self.Modal.Root.Name = 'Repair'
+    self.Recharge = recharge
+    self.Modal.Root.Name = if recharge then 'Recharge' else 'Repair'
     self.Tooltip = MW.Tooltip.new(self.Modal.Root)
     self.View = TooltipView.new(self.Tooltip)
 
     local body = Layout.Column(self.Modal.Content, 6, UI.Insets.new(8, 6, 8, 8))
-    local heading = Controls.CreateLabel(body, Caption('sRepairServiceTitle', 'Select item to repair'))
+    local title = if recharge then Caption('sRechargeEnchantment', 'Recharge Enchanted Item')
+        else Caption('sRepairServiceTitle', 'Select item to repair')
+    local heading = Controls.CreateLabel(body, title)
     heading.TextColor = Text.Normal
     self.Scroll = MW.ScrollPanel.new({WheelStep = rowHeight})
     self.Scroll.Root.Parent = Panel(body)
     self:CreateFooter(body)
-    self:CreatePicker()
+    self.Picker = ItemPicker.new(self.Modal, inventory, self.Tooltip, function(item) self:Inspect(item) end)
+    self.List = self.Picker.List
 
-    Services.RunService.PreRender:Connect(function() self:UpdatePicker() end, self.Modal.Root)
+    if not recharge then
+        Services.SoundService.playSound('Item Repair Up')
+    end
 
-    Services.SoundService.playSound('Item Repair Up')
     return self
 end
 
@@ -81,6 +90,8 @@ function Repair:CreateFooter(body)
     self.Uses = Controls.CreateLabel(details, '')
     self.Quality = Controls.CreateLabel(details, '')
     self.Uses.TextColor = Text.Normal
+    self.Quality.Visible = not self.Recharge
+    details.FlexJustifyContent = Numidium.Enum.Justification.Center
     self.Quality.TextColor = Text.Normal
     self.Uses.TextAlignH = Alignment.Start
     self.Quality.TextAlignH = Alignment.Start
@@ -107,90 +118,19 @@ function Repair:Inspect(item)
     end
 end
 
-function Repair:CreatePicker()
-    self.Picker = MW.MessageModal.new(self.Modal.Root, {
-        Width = 380, Height = 288, Opaque = true, DimBackground = false, Background = self.Modal.Panel,
-    })
-
-    local body = Layout.Column(self.Picker.Content, 6, UI.Insets.new(8, 8, 8, 8))
-    Controls.CreateLabel(body, Caption('sRepair', 'Repair')).TextAlignH = Alignment.Start
-    self.List = ItemList.new()
-    self.List.Root.Parent = Panel(body)
-    self.List.Activated.Event:Connect(function(item)
-        if self.Available and item and item.IsValid then
-            self:ClosePicker()
-            self:Send(3, item)
-        end
-    end)
-    self.List.Highlighted.Event:Connect(function(item, active, anchor)
-        if active and self.Available then
-            self.Tooltip:ShowAfterDelay(anchor, function() self:Inspect(item) end)
-        else
-            self.Tooltip:Hide()
-        end
-    end)
-
-    local row = Layout.Row(body)
-    row.Size = Size.new(1, 0, 0, 24)
-    local spacer = UI.Frame.new()
-    spacer.FlexGrow = 1
-    spacer.Parent = row
-    self.PickerCancel = Controls.CreateButton(row, Caption('sCancel', 'Cancel'))
-    self.List.TabExit = self.PickerCancel.Root
-    self.PickerCancel.Activated:Connect(function() self:ClosePicker() end)
-    self.PickerCancel.Root.KeyDown:Connect(function(event)
-        local count = #self.List.Items
-
-        if count > 0 and (event.ScanCodeName == 'Tab' or event.ScanCodeName == 'Up') then
-            local last = event.Shift or event.ScanCodeName == 'Up'
-            self.List.Slots[if last then count else 1].Root:Focus()
-        end
-    end)
-end
-
 function Repair:OpenPicker()
-    if self.Waiting or self.Picker.Root.Visible then
+    if self.Waiting or self.Picker:IsOpen() then
         return
     end
 
-    self.Tooltip:Hide()
-    self.FocusPicker = true
-    self.Picker.Open(nil, self.ToolButton)
-end
-
-function Repair:UpdatePicker()
-    if not self.Picker.Root.Visible then
-        return
-    end
-
-    if not self.Available or self.List.Revision ~= self.Inventory.Revision then
-        self.Available = {Items = {}, Counts = {}, Pending = {}}
-
-        for _, item in self.Inventory:GetItems() do
-            if item:IsA('Repair') and item.Condition > 0 then
-                table.insert(self.Available.Items, item)
-                self.Available.Counts[item] = item.Count
-            end
+    local title = if self.Recharge then Caption('sSoulGemsWithSouls', 'Filled Soul Gems') else Caption('sRepair', 'Repair')
+    self.Picker:Open(title, self.ToolButton, function(item)
+        if self.Recharge then
+            return item:IsA('Miscellaneous') and Rules.SoulCharge(Records, item) > 0
         end
-    end
 
-    self.List:Update(self.Inventory, self.Available)
-
-    if self.FocusPicker and self.List.Width then
-        self.FocusPicker = false
-
-        if #self.List.Items > 0 then
-            self.List:FocusFirst()
-        else
-            self.PickerCancel.Root:Focus()
-        end
-    end
-end
-
-function Repair:ClosePicker()
-    self.Available = nil
-    self.Tooltip:Hide()
-    self.Picker.Close()
+        return item:IsA('Repair') and item.Condition > 0
+    end, function(item) self:Send(3, item) end)
 end
 
 function Repair:Navigate(root)
@@ -224,12 +164,24 @@ function Repair:AddRow(item, index)
     local label = MW.Label.new(root, item.Name, Size.new(1, -8, 0, 18), Size.new(0, 8, 0, 0))
     label.TextAlignH = Alignment.Start
     label.TextColor = Text.Normal
+    if self.Recharge then
+        local background = UI.Frame.new()
+        background.Position = Size.new(0, 10, 0, 15)
+        background.Size = Size.new(0, 42, 0, 42)
+        background.Parent = root
+        Image.new(background, ItemFrames.Magic, Size.new(64 / 44, 0, 64 / 44, 0))
+    end
+
     local icon = Image.new(root, self.List:GetInfo(item).Icon, iconSize)
-    icon.Position = Size.new(0, 15, 0, 18)
+    icon.Position = Size.new(0, 15, 0, if self.Recharge then 20 else 18)
     local bar = StatBar.new(red, Size.new(1, -100, 0, 20))
     bar.Root.Position = Size.new(0, 71, 0, 20)
     bar.Root.Parent = root
-    bar:SetValue(item.Condition, item.Record.Health)
+    if self.Recharge then
+        bar:SetValue(math.floor(item.Charge), Rules.RechargeMaximum(Records, item))
+    else
+        bar:SetValue(item.Condition, item.Record.Health)
+    end
 
     button.StateChanged:Connect(function(state)
         label.TextColor = if state.Focused or state.Hovered then Text.Heading else Text.Normal
@@ -268,6 +220,10 @@ function Repair:Show(page)
     for _, item in self.Inventory:GetItems() do
         if item.Id == data.Tool then
             self.Tool = item
+        elseif self.Recharge then
+            if Rules.RechargeMaximum(Records, item) then
+                table.insert(items, item)
+            end
         elseif item:IsA('Weapon') or item:IsA('Armor') then
             local current, maximum = ItemProperties.GetCondition(item)
 
@@ -278,12 +234,18 @@ function Repair:Show(page)
     end
 
     self.Icon.Visible = self.Tool ~= nil
-    self.Uses.Text = if self.Tool then Caption('sUses', 'Uses') .. ' ' .. self.Tool.Condition else ''
-    self.Quality.Text = if self.Tool then Caption('sQuality', 'Quality') .. ' '
-        .. string.format('%.3g', self.Tool.Record.Quality) else ''
+    self.Uses.Text = ''
+    self.Quality.Text = ''
 
     if self.Tool then
         self.Icon.Source = self.List:GetInfo(self.Tool).Icon
+
+        if self.Recharge then
+            self.Uses.Text = Caption('sCharges', 'Charge:') .. ' ' .. Rules.SoulCharge(Records, self.Tool)
+        else
+            self.Uses.Text = Caption('sUses', 'Uses') .. ' ' .. self.Tool.Condition
+            self.Quality.Text = Caption('sQuality', 'Quality') .. ' ' .. string.format('%.3g', self.Tool.Record.Quality)
+        end
     end
 
     if self.Rows then
@@ -310,12 +272,14 @@ function Repair:Show(page)
     focus:Focus()
 
     if data.Result == 'Selected' then
-        Services.SoundService.playSound('Item Repair Down')
+        Services.SoundService.playSound(if self.Recharge then 'Item Misc Down' else 'Item Repair Down')
     elseif data.Result then
         local messages = MessageStack.Get()
         messages.Root:BringToFront()
 
-        if data.Result == 'Success' then
+        if self.Recharge then
+            Services.SoundService.playSound(if data.Result == 'Success' then 'Enchant Success' else 'Enchant Fail')
+        elseif data.Result == 'Success' then
             Services.SoundService.playSound('Repair')
             messages:Show(Caption('sRepairSuccess', 'You repaired the item.'))
         else
@@ -327,7 +291,7 @@ function Repair:Show(page)
             local message = Caption('sNotifyMessage51', '%s has been used up.')
             messages:Show((message:gsub('%%s', function() return data.Broken end)))
 
-            if self.Tool then
+            if self.Tool and not self.Recharge then
                 Services.SoundService.playSound('Item Repair Up')
             end
         end
@@ -335,15 +299,15 @@ function Repair:Show(page)
 end
 
 function Repair:Cancel()
-    if self.Picker.Root.Visible then
-        self:ClosePicker()
+    if self.Picker:IsOpen() then
+        self.Picker:Close()
     else
         self:Send(1)
     end
 end
 
 function Repair:Destroy()
-    self:ClosePicker()
+    self.Picker:Close()
     self.Modal.Close()
     self.Modal.Root:Destroy()
 end

@@ -145,6 +145,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/conversation/persuasion.lua
     scripts/numidium-v2/morrowind/ui/conversation/barter.lua
     scripts/numidium-v2/morrowind/ui/conversation/service_list.lua
+    scripts/numidium-v2/morrowind/ui/conversation/enchanting.lua
     scripts/numidium-v2/morrowind/ui/conversation/spellmaking.lua
     scripts/numidium-v2/morrowind/ui/conversation/effect_editor.lua
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
@@ -187,6 +188,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/item_list.lua
     scripts/numidium-v2/morrowind/ui/inventory/item_slot.lua
     scripts/numidium-v2/morrowind/ui/inventory/quantity.lua
+    scripts/numidium-v2/morrowind/ui/inventory/item_picker.lua
     scripts/numidium-v2/morrowind/ui/inventory/repair.lua
     scripts/numidium-v2/morrowind/ui/inventory/feedback.lua
     scripts/numidium-v2/morrowind/ui/inventory/paper_doll.lua

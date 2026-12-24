@@ -246,7 +246,7 @@ function Dialogue:Render(page)
         end
     end
 
-    if self.Repair and (not data or not data.Repair or self.Repair.Inventory ~= page.Target) then
+    if self.Repair and (not data or not (data.Repair or data.Recharge) or self.Repair.Inventory ~= page.Target) then
         self.Repair:Destroy()
         self.Repair = nil
     end
@@ -256,7 +256,7 @@ function Dialogue:Render(page)
         self.Alchemy = nil
     end
 
-    if self.Spellmaking and (not data or not data.Spellmaking or self.Spellmaking.Target ~= page.Target) then
+    if self.Spellmaking and (not data or not (data.Spellmaking or data.Enchanting) or self.Spellmaking.Target ~= page.Target) then
         self.Spellmaking:Destroy()
         self.Spellmaking = nil
 
@@ -290,13 +290,26 @@ function Dialogue:Render(page)
         return
     end
 
-    if data and data.Repair then
+    if data and data.SoulChoice then
+        self.Modal.Close()
+        local l10n = Services.L10NService
+        local actions = {
+            l10n:GetGameString('sRechargeEnchantment', 'Recharge Enchanted Item'),
+            l10n:GetGameString('sMake Enchantment', 'Make an Enchanted Item'),
+        }
+
+        self.Prompt = MessagePrompt.ShowChoices(l10n:GetGameString('sDoYouWantTo', 'Do you want to'),
+            actions, function(index) self:Choose(index) end, true)
+        return
+    end
+
+    if data and (data.Repair or data.Recharge) then
         self.Modal.Close()
 
         if not self.Repair then
             self.Repair = Repair.new(page.Target, function(index, fields)
                 return self:Choose(index, fields)
-            end)
+            end, data.Recharge)
         end
 
         self.Repair:Show(page)
@@ -316,13 +329,13 @@ function Dialogue:Render(page)
         return
     end
 
-    if data and data.Spellmaking then
+    if data and (data.Spellmaking or data.Enchanting) then
         self.Modal.Close()
 
         if not self.Spellmaking then
             self.Spellmaking = Spellmaking.new(page.Target, function(index, fields)
                 return self:Choose(index, fields)
-            end)
+            end, data)
         end
 
         self.Spellmaking:Show(page)

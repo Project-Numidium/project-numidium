@@ -102,7 +102,8 @@ function InventoryController:Mount()
 
     local function OnInteraction()
         local page = Services.InteractionService:GetCurrent()
-        self.UsingTool = page and (page.Data.Alchemy or page.Data.Repair)
+        self.UsingTool = page and (page.Data.Alchemy or page.Data.Repair or page.Data.SoulChoice
+            or page.Data.SelfEnchant or page.Data.Recharge)
     end
 
     self.Player:GetPropertyChangedSignal('Interaction'):Connect(OnInteraction)

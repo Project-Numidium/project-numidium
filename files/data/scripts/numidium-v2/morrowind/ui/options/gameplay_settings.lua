@@ -14,6 +14,12 @@ function GameplaySettings.new()
         LabelKey = 'HighlightOwnedItems',
     })
 
+    SettingToggle.new(rows, {
+        Group = Numidium.Services.SettingsService.Gameplay,
+        Name = 'ShowEnchantChance',
+        LabelKey = 'ShowEnchantChance',
+    })
+
     return {
         Root = rows,
         Focus = function() toggle.Root:Focus() end,

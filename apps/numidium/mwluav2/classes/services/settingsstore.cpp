@@ -65,6 +65,7 @@ namespace LuaV2
                 "always allow stealing from knocked out actors", false },
             Setting{ "Gameplay", "ShowOwned", "Game", "show owned", 0 },
             Setting{ "Gameplay", "HighlightOwnedItems", "Game", "highlight owned items", false },
+            Setting{ "Gameplay", "ShowEnchantChance", "Game", "show enchant chance", false },
             Setting{ "Gameplay", "ShowEffectDuration", "Game", "show effect duration", false },
             Setting{ "Gameplay", "ShowMeleeInfo", "Game", "show melee info", false },
             Setting{ "Gameplay", "ShowProjectileDamage", "Game", "show projectile damage", false },

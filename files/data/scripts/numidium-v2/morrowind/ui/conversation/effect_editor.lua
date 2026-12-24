@@ -34,7 +34,7 @@ function EffectEditor.NewEffect(id, flags, stat)
     }
 end
 
-function EffectEditor.new(parent, effect, editing, update, finish)
+function EffectEditor.new(parent, effect, editing, update, finish, constant)
     local self = setmetatable({}, EffectEditor)
     self.Window = Picker.new('EditEffect', 362, 310, parent)
     self.Effect = effect
@@ -56,6 +56,7 @@ function EffectEditor.new(parent, effect, editing, update, finish)
     name.FlexGrow = 1
 
     local row = self:CreateLine('Range', 42)
+    row.Visible = not constant
     self.Range = Picker.CreateButton(row, '', 50, function()
         effect.Range = NextRange(self.Flags, effect.Range)
 
@@ -79,7 +80,7 @@ function EffectEditor.new(parent, effect, editing, update, finish)
         self:AddSlider(column, 'Max', 1, 100)
     end
 
-    if not bit32.btest(self.Flags, 4) then
+    if not constant and not bit32.btest(self.Flags, 4) then
         self:AddSlider(self:CreateLine('Duration', 40), 'Duration', 1, 1440)
     end
 
@@ -98,9 +99,9 @@ function EffectEditor.new(parent, effect, editing, update, finish)
         Picker.CreateButton(footer, L10N:GetGameString('sDelete', 'Delete'), 66, function() finish('Delete') end)
     end
 
-    Picker.CreateButton(footer, Translate('OK'), 48, function() finish('OK') end)
+    local accept = Picker.CreateButton(footer, Translate('OK'), 48, function() finish('OK') end)
     Picker.CreateButton(footer, Translate('Cancel'), 70, function() finish('Cancel') end)
-    self.Window.Modal.Open(self.Range.Root)
+    self.Window.Modal.Open(if constant then accept.Root else self.Range.Root)
     return self
 end
 

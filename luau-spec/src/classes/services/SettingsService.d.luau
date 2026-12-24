@@ -15,6 +15,7 @@ export type SettingsService = {
     },
     Gameplay: SettingsWatch & {
         HighlightOwnedItems: boolean,
+        ShowEnchantChance: boolean,
         AllowStealingFromKnockedOutActors: boolean,
         ShowOwned: number,
         ShowEffectDuration: boolean,
