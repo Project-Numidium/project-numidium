@@ -58,6 +58,34 @@ local function Evaluate(records, spell, stats, magicSkill)
     return total, school
 end
 
+function Rules.PotionValue(records, potion)
+    if not potion.AutoCalculate then
+        return potion.Value
+    end
+
+    local multiplier = Setting(records, 'iAlchemyMod', 1)
+    local total = 0
+
+    for _, effect in potion.Effects do
+        local data = records.MagicEffects:Get(effect.EffectId)
+
+        if data then
+            local magnitude = if bit32.btest(data.Flags, 8) then 1 else ((effect.Min or 0) + (effect.Max or 0)) / 2
+            local duration = if bit32.btest(data.Flags, 4) then 1 else effect.Duration or 0
+            local area = math.max(1, effect.Area or 0)
+            local range = if effect.Range == 2 then 1.5 else 1
+
+            if not bit32.btest(data.Flags, 0x1000) then
+                duration = math.max(1, duration)
+            end
+
+            total += math.max(0, (0.1 * magnitude * duration + 0.05 * area) * data.BaseCost * multiplier * range)
+        end
+    end
+
+    return math.round(total)
+end
+
 function Rules.EnchantmentCost(records, enchantment)
     if not bit32.btest(enchantment.Flags, 1) then
         return enchantment.Cost

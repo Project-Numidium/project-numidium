@@ -268,7 +268,7 @@ function Dialogue:ShowTopics(response)
     return response or '', self.Options, data
 end
 
-function Dialogue:Choose(index)
+function Dialogue:Choose(index, textInput)
     if self.Finished then
         return nil
     end
@@ -290,6 +290,24 @@ function Dialogue:Choose(index)
         end
 
         return self:ReadResponse(outcome, nil, nil, true)
+    end
+
+    local barter = self.Trade.Barter
+
+    if barter then
+        local result, options, data = barter:Choose(index, textInput)
+
+        if options then
+            return result, options, data
+        end
+
+        self.Trade.Barter = nil
+        self.Finished = barter.Confiscated
+        self:RefreshTopics('')
+        local text, topics, page = self:ShowTopics(result)
+
+        page.Traded = barter.Accepted
+        return text, topics, page
     end
 
     if self.Trade.Action then
@@ -328,7 +346,7 @@ function Dialogue:Choose(index)
     return self:ReadResponse(self.Options[index])
 end
 
-function Dialogue.Interact(actor, target, choice)
+function Dialogue.Interact(actor, target, choice, textInput)
     if target:IsA('Item') then
         if choice == -1 then
             local craft = Commerce.UseTool(actor, target)
@@ -354,7 +372,7 @@ function Dialogue.Interact(actor, target, choice)
     local handler = record and handlers[string.lower(record.RecordId)]
 
     if handler then
-        return handler(actor, target, choice)
+        return handler(actor, target, choice, textInput)
     end
 
     if not target.Morrowind then
@@ -371,7 +389,7 @@ function Dialogue.Interact(actor, target, choice)
     local conversation = conversations[actor]
 
     if conversation and conversation.Target == target then
-        return conversation:Choose(choice)
+        return conversation:Choose(choice, textInput)
     end
 
     return nil

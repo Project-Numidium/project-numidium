@@ -130,6 +130,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/combat_feedback.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
     scripts/numidium-v2/morrowind/magic_rules.lua
+    scripts/numidium-v2/morrowind/barter_stock.lua
     scripts/numidium-v2/morrowind/weather_controller.lua
     scripts/numidium-v2/morrowind/map_controller.lua
     scripts/numidium-v2/morrowind/item_sounds.lua
@@ -142,6 +143,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/dialogue.lua
     scripts/numidium-v2/morrowind/ui/rest_dialog.lua
     scripts/numidium-v2/morrowind/ui/conversation/persuasion.lua
+    scripts/numidium-v2/morrowind/ui/conversation/barter.lua
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
     scripts/numidium-v2/morrowind/ui/conversation/text.lua
     scripts/numidium-v2/morrowind/ui/conversation/topics.lua

@@ -36,7 +36,7 @@ function PaperDoll.new()
     return self
 end
 
-function PaperDoll:Update(equipment)
+function PaperDoll:Update(equipment, preview)
     if not self.Viewport then
         -- Keep the projection stable while the window is laid out or resized.
         self.Viewport = RenderTextureService:CreateViewport(512, 1024)
@@ -52,10 +52,14 @@ function PaperDoll:Update(equipment)
         self.Angle = 0
     end
 
-    if self.Equipment ~= equipment or self.Revision ~= equipment.Revision then
+    local slots = preview and preview.HiddenSlots
+    local hidden = if slots then table.concat(slots, ',') else ''
+
+    if self.Equipment ~= equipment or self.Revision ~= equipment.Revision or self.Hidden ~= hidden then
+        self.Hidden = hidden
         self.Equipment = equipment
         self.Revision = equipment.Revision
-        self.Viewport:Refresh()
+        self.Viewport:Refresh(slots)
         self.RefreshHover = true
     elseif self.RefreshHover and self.Hover and not self.Press then
         self.RefreshHover = false

@@ -443,12 +443,12 @@ namespace
         const auto first = world.createCharacter(AccountId::generate(), "Customer")->mActor.mId;
         const auto second = world.createCharacter(AccountId::generate(), "Rival")->mActor.mId;
         const auto player = [&](ActorId id) { return graph.find("player:" + std::to_string(id)); };
-        const auto choose = [&](ActorId id, std::size_t index) {
+        const auto choose = [&](ActorId id, std::size_t index, std::string input = {}) {
             const auto& page = player(id)->mState.mInteraction;
             if (!page || index > page->mOptions.size())
                 throw std::runtime_error(
                     "Missing option " + std::to_string(index) + " on " + (page ? page->mText : "closed interaction"));
-            world.updateInteraction(id, InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index) });
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index), input });
         };
         for (const auto id : { first, second })
         {
@@ -459,7 +459,16 @@ namespace
             require(world.activate(id, { 988, 0, 1 }, scripts.activation()) == ActivationDecision::Standard,
                 "Merchant activation failed");
             choose(id, 1);
-            choose(id, 2);
+            const auto& page = player(id)->mState.mInteraction;
+            require(page && page->mItems.size() == 1, "Missing private merchant stock");
+            const auto stack = page->mItems.begin()->first + " 1";
+            choose(id, 2, page->mItems.begin()->first + " 2");
+            require(page && page->mItems.begin()->second.mValue == 0, "Accepted an oversized purchase");
+            choose(id, 2, stack);
+            require(page && page->mItems.begin()->second.mValue == 1, "Purchase was not staged");
+            choose(id, 3, stack);
+            require(page && page->mItems.begin()->second.mValue == 0, "Purchase was not reversed");
+            choose(id, 2, stack);
         }
         const auto firstBag = "inventory:actor:" + std::to_string(first);
         const auto secondBag = "inventory:actor:" + std::to_string(second);
@@ -470,35 +479,47 @@ namespace
                     total += node->mState.mStack->mCount;
             return total;
         };
-        choose(first, 2);
-        choose(second, 2);
+        require(goldCount(firstBag) == 45 && !findItem(graph, firstBag, "Hat"), "Preview changed inventory");
+        choose(first, 4, "-46");
+        require(player(first)->mState.mInteraction->mData.contains("Barter") && goldCount(firstBag) == 45,
+            "Unaffordable offer lost the draft or spent gold");
+        choose(first, 4, "-10");
+        choose(second, 4, "-10");
         require(goldCount(firstBag) == 35 && goldCount(secondBag) == 45 && findItem(graph, firstBag, "Hat")
                 && !findItem(graph, secondBag, "Hat"),
             "Failed to atomically settle competing offers");
-        choose(first, 4);
+        const auto reopen = [&](unsigned sequence) {
+            choose(first, 0);
+            require(world.activate(first, { 988, 0, sequence }, scripts.activation()) == ActivationDecision::Standard,
+                "Merchant dialogue did not reopen");
+        };
+        // End the conversation to discard the temporary barter disposition before testing other prices.
+        reopen(2);
+        choose(first, 3);
         choose(first, 2);
         choose(first, 2);
         require(goldCount(firstBag) == 15 && graph.find(firstBag)->mPrivate.contains("Skill:Block"),
             "Training payment or skill gain failed");
-        choose(first, 4);
+        choose(first, 3);
         choose(first, 2);
         choose(first, 2);
         require(goldCount(firstBag) == 15 && std::get<double>(graph.find(firstBag)->mPrivate.at("Skill:Block")) == 1,
             "Unpaid training changed state");
-        choose(first, 2);
-        choose(first, 2);
-        choose(first, 2);
+        choose(first, 1);
+        choose(first, 3, findItem(graph, firstBag, "Hat")->mState.mId + " 1");
+        choose(first, 4, "5");
         require(!findItem(graph, firstBag, "Hat") && goldCount(firstBag) == 20, "Merchant sale failed");
-        choose(first, 5);
+        reopen(3);
+        choose(first, 4);
         choose(first, 2);
         choose(first, 2);
         require(graph.find(firstBag)->mPrivate.contains("Spell:heal") && goldCount(firstBag) == 15,
             "Spell purchase failed");
-        choose(first, 5);
+        choose(first, 4);
         require(graph.find("player:" + std::to_string(first))->mState.mInteraction->mOptions.size() == 1,
             "Offered a spell twice");
         choose(first, 1);
-        choose(first, 6);
+        choose(first, 5);
         choose(first, 2);
         choose(first, 2);
         choose(first, 2);
@@ -837,9 +858,9 @@ namespace
         take("resale", "merchant");
         graph.setAttribute(actor, "Chameleon", 0., false);
         const auto merchant = graph.find("988");
-        const auto choose = [&](int choice) { return graph.mInteract(actor, merchant, choice); };
-        require(choose(-1) && choose(2) && choose(2), "Missing merchant sell offer");
-        const auto refused = choose(2);
+        const auto choose = [&](InteractionInput choice) { return graph.mInteract(actor, merchant, choice); };
+        require(choose(-1) && choose(1) && choose({ 3, "resale 1" }), "Missing merchant sell offer");
+        const auto refused = choose({ 4, "0" });
         require(refused && refused->mText == "That belongs to me!" && !ledger.contains("Stolen/hat")
                 && graph.totalWeight(bag) == 4 && bounty() == 5 && findItem(graph, bag, "Gold")->mState.mStack->mCount == 4,
             "Merchant paid for stolen merchandise or failed to report theft");

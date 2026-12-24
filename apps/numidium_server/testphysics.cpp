@@ -1894,6 +1894,87 @@ void verifyDialogue(const Network::Content::Config& config)
     choose(0);
     require(!page, "Goodbye failed");
     std::cout << "Fargoth dialogue passed" << std::endl;
+
+    const std::string shop = "Seyda Neen, Arrille's Tradehouse";
+    world.graph()->setAttribute(actor, "Mercantile", 25., false);
+    require(world.graph()->mTravel(actor, { shop, { -257, -261, 135 } }), "Could not enter the tradehouse");
+    const auto& objects = world.graph()->objects();
+    const auto merchant = std::ranges::find_if(objects, [](const auto& entry) {
+        return entry.second->mState.mRecord == "record:arrille" && entry.second->mState.mKind == LuaV2::Kind::NPC;
+    });
+    require(merchant != objects.end(), "Arrille is missing");
+    const auto& trader = merchant->second->mState;
+    require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:common_pants_01", {}, {}, 1 }, true),
+        "Could not supply pants");
+    const auto sale = std::ranges::find_if(objects, [&](const auto& entry) {
+        const auto& state = entry.second->mState;
+        return state.mParent == "inventory:" + actor->mState.mId && state.mRecord == "record:common_pants_01";
+    });
+    require(sale != objects.end() && world.inventory().execute(actor->mState.mId,
+        { Action::Equip, sale->first, {}, "Pants", 1, sale->second->mState.mRevision }, true), "Could not equip pants");
+    require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 1000 }, true),
+        "Could not fund barter");
+    require(world.activate(id, { trader.mNetworkId, 0, 4 }, server.activation()) == LuaV2::ActivationDecision::Standard
+            && page, "Arrille refused dialogue");
+    const auto option = std::ranges::find(page->mOptions, "Barter");
+    require(option != page->mOptions.end(), "Missing Barter service");
+    choose(static_cast<std::uint8_t>(option - page->mOptions.begin() + 1));
+    require(page && !page->mItems.empty() && page->mData.at("MerchantGold") == LuaV2::Value(800.),
+        "Missing Arrille stock or merchant gold");
+    std::cout << "Arrille offers " << page->mItems.size() << " stacks" << std::endl;
+    const auto cuirass = std::ranges::find_if(page->mItems, [&](const auto& entry) {
+        return world.graph()->find(entry.first)->mState.mName == "Iron Cuirass";
+    });
+    require(cuirass != page->mItems.end(), "Missing iron cuirass");
+    const auto armor = world.graph()->find(cuirass->first);
+    const auto origin = armor->mState.mParent;
+    const auto stage = [&](int index, const std::string& input) {
+        require(page.has_value(), "Barter closed unexpectedly");
+        world.updateInteraction(id, LuaV2::InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index), input });
+    };
+    const auto stack = std::ranges::find_if(page->mItems, [&](const auto& entry) {
+        return world.graph()->find(entry.first)->mState.mStack->mCount >= 3;
+    });
+    require(stack != page->mItems.end(), "Missing stacked merchandise");
+    const auto stackId = stack->first;
+    const auto originalCount = world.graph()->find(stackId)->mState.mStack->mCount;
+    stage(2, stackId + " 2");
+    require(page && page->mItems.at(stackId).mValue == 2, "Partial purchase was not staged");
+    stage(3, stackId + " 1");
+    require(page && page->mItems.at(stackId).mValue == 1, "Partial purchase was not reduced");
+    choose(1);
+    require(page && page->mData.contains("Dialogue") && page->mItems.empty()
+            && world.graph()->find(stackId)->mState.mStack->mCount == originalCount,
+        "Cancel failed to discard the draft");
+    const auto reopen = std::ranges::find(page->mOptions, "Barter");
+    require(reopen != page->mOptions.end(), "Missing Barter service after cancel");
+    choose(static_cast<std::uint8_t>(reopen - page->mOptions.begin() + 1));
+    stage(2, armor->mState.mId + " 1");
+    require(page && page->mItems.at(armor->mState.mId).mValue == 1 && armor->mState.mParent == origin,
+        "Purchase preview moved stock");
+    stage(4, "1");
+    require(page && page->mText == "Your offer is refused." && armor->mState.mParent == origin,
+        "Invalid counteroffer transferred goods");
+    const auto pants = world.graph()->equipped(actor->mState.mId, "Pants");
+    require(pants && pants->mState.mStack, "Missing equipped pants");
+    stage(3, pants->mState.mId + " 1");
+    require(page && page->mItems.at(pants->mState.mId).mValue == -1 && pants->mState.mStack->mSlot == "Pants",
+        "Sale preview changed equipment");
+    const int balance = static_cast<int>(std::get<double>(page->mData.at("Balance")));
+    require(balance < 0, "Iron cuirass should cost more than pants");
+    // Make a small improvement over the quote deterministic regardless of the roll.
+    world.graph()->mGameSettings["fbargainofferbase"] = 1000.;
+    const int offer = balance + 1;
+    stage(4, std::to_string(offer));
+    require(page && page->mData.at("Traded") == LuaV2::Value(true)
+            && armor->mState.mParent == "inventory:" + actor->mState.mId
+            && pants->mState.mParent == "inventory:" + trader.mId && pants->mState.mStack->mSlot.empty(),
+        "Mixed offer did not settle both sides");
+    require(actor->mMechanics.contains("Progress") && actor->mMechanics.at("Progress").contains("Mercantile")
+            && std::get<double>(actor->mMechanics.at("Progress").at("Mercantile")) > 0.,
+        "Successful negotiation did not award Mercantile experience");
+    choose(0);
+    std::cout << "Arrille mixed barter passed at " << -offer << " gold" << std::endl;
 }
 
 void verifyTravel(const Network::Content::Config& config)

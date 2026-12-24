@@ -103,6 +103,8 @@ return table.freeze({
     ItemFrames = table.freeze({
         Equipped = 'textures/menu_icon_equip.dds',
         Magic = 'textures/menu_icon_magic.dds',
+        Barter = 'textures/menu_icon_barter.dds',
+        MagicBarter = 'textures/menu_icon_magic_barter.dds',
         MagicEquipped = 'textures/menu_icon_magic_equip.dds',
     }),
     ScrollTextures = table.freeze(scrollTextures),

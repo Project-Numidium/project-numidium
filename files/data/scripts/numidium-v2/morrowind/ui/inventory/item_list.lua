@@ -223,7 +223,7 @@ local function SortItems(left, right)
     return left.Id < right.Id
 end
 
-function ItemList:Refresh(inventory)
+function ItemList:Refresh(inventory, preview)
     -- A replicated change can replace the stack beneath a held pointer.
     if self.Press then
         self.CancelledPress = true
@@ -231,17 +231,26 @@ function ItemList:Refresh(inventory)
         self.Dragging = false
     end
 
+    self.Preview = preview
     self.Inventory = inventory
     self.Revision = inventory.Revision
     self.Items = {}
 
-    for _, item in inventory:GetItems() do
+    local items = if preview then preview.Items else inventory:GetItems()
+
+    for _, item in items do
         if item:IsA('Item') and self:Matches(item) then
             table.insert(self.Items, item)
         end
     end
 
-    table.sort(self.Items, SortItems)
+    table.sort(self.Items, function(left, right)
+        if preview and preview.Pending[left] ~= preview.Pending[right] then
+            return preview.Pending[left] == true
+        end
+
+        return SortItems(left, right)
+    end)
 end
 
 function ItemList:LayoutSlots(size)
@@ -264,7 +273,10 @@ function ItemList:LayoutSlots(size)
         slot.Root.Visible = true
         slot.Root.GridColumn = math.ceil(index / rows)
         slot.Root.GridRow = (index - 1) % rows + 1
-        slot:SetItem(item, self:GetInfo(item))
+        local preview = self.Preview
+        local count = if preview then preview.Counts[item] else item.Count
+
+        slot:SetItem(item, self:GetInfo(item), count, preview and preview.Pending[item])
     end
 
     for index = #self.Items + 1, #self.Slots do
@@ -273,12 +285,12 @@ function ItemList:LayoutSlots(size)
     end
 end
 
-function ItemList:Update(inventory)
+function ItemList:Update(inventory, preview)
     local size = self.Root.AbsoluteSize
-    local changed = inventory ~= self.Inventory or inventory.Revision ~= self.Revision
+    local changed = preview ~= self.Preview or inventory ~= self.Inventory or inventory.Revision ~= self.Revision
 
     if changed then
-        self:Refresh(inventory)
+        self:Refresh(inventory, preview)
     end
 
     if size.X > 0 and size.Y > 0 and (changed or size.X ~= self.Width or size.Y ~= self.Height) then

@@ -13,6 +13,16 @@ local layouts = {
         Regular = inventory,
         Maximized = maximized,
     },
+    ['Morrowind.InventoryBarter'] = {
+        Legacy = 'inventory barter',
+        Regular = {X = 0.02, Y = 0.035, Width = 0.44, Height = 0.93},
+        Maximized = maximized,
+    },
+    ['Morrowind.Barter'] = {
+        Legacy = 'barter',
+        Regular = {X = 0.52, Y = 0.035, Width = 0.46, Height = 0.93},
+        Maximized = maximized,
+    },
     ['Morrowind.Container'] = {
         Legacy = 'container',
         Regular = {X = 0.49, Y = 0.54, Width = 0.39, Height = 0.38},

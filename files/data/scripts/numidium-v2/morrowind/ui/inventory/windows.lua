@@ -116,10 +116,21 @@ function Windows:CyclePanel(direction)
     end
 end
 
-function Windows:CreatePlayerWindow()
+-- A service can host just the player panel without the pinned HUD or normal drag actions.
+function Windows.ForService(parent, layout)
+    local self = setmetatable({}, Windows)
+    self.Root = parent
+    self.Player = ItemList.new()
+    self.Doll = PaperDoll.new()
+
+    self:CreatePlayerWindow(layout)
+    return self
+end
+
+function Windows:CreatePlayerWindow(layout)
     local window = UI.Morrowind.TitledWindow.new(Translate('Inventory'), {
-        Pinnable = true,
-        Pinned = InventoryViewService:IsPinned(),
+        Pinnable = layout == nil,
+        Pinned = not layout and InventoryViewService:IsPinned(),
         MinimumWidth = 340,
         MinimumHeight = 190,
     })
@@ -129,7 +140,12 @@ function Windows:CreatePlayerWindow()
     root.Name = 'Inventory'
     root.Parent = self.Root
 
-    BindPanel(window)
+    if layout then
+        EnableStacking(root)
+        window.UseSavedBounds(layout)
+    else
+        BindPanel(window)
+    end
 
     local body = Layout.Grid(root:FindFirstDescendantByName('InnerContent'),
         {GridTrack.Pixels(152), GridTrack.Fraction(1)}, {GridTrack.Fraction(1)}, UI.Insets.new(6, 6, 6, 6))
@@ -143,25 +159,28 @@ function Windows:CreatePlayerWindow()
     items.GridColumn = 2
     items.GridRowGap = 4
 
-    self:CreateFilters(items)
-
-    local list = UI.Morrowind.Box.new(items)
-    list.GridRow = 2
-    self.Player.Root.Parent = Layout.Cell(list, UI.Insets.new(3, 3, 4, 4))
-
-    self:CreateSearchBar(items)
+    Windows.AddBrowser(items, self.Player)
 end
 
-function Windows:CreateSearchBar(parent)
+function Windows.AddBrowser(items, browser)
+    local list = UI.Morrowind.Box.new(items)
+    list.GridRow = 2
+    browser.Root.Parent = Layout.Cell(list, UI.Insets.new(3, 3, 4, 4))
+
+    local search = Windows.CreateSearchBar(items, browser)
+    Windows.CreateFilters(items, browser, search)
+end
+
+function Windows.CreateSearchBar(parent, browser)
     local bar = UI.Frame.new()
     bar.GridRow = 3
     bar.Size = fill
     bar.Parent = parent
 
-    self.Search = UI.TextBox.new()
-    self.Search.Name = 'Filter'
-    self.Search.Size = fill
-    self.Search.Parent = bar
+    local search = UI.TextBox.new()
+    search.Name = 'Filter'
+    search.Size = fill
+    search.Parent = bar
 
     local placeholder = UI.Morrowind.Label.new(bar, Translate('SearchPlaceholder'), fill)
     placeholder.Name = 'SearchPlaceholder'
@@ -171,11 +190,13 @@ function Windows:CreateSearchBar(parent)
     placeholder.Opacity = .7
     placeholder.ZIndex = 1
 
-    self.Search.SelectionGained:Connect(function() placeholder.Visible = false end)
-    self.Search.SelectionLost:Connect(function() placeholder.Visible = self.Search.Text == '' end)
-    self.Search.TextChanged:Connect(function(text)
-        self.Player:SelectFilter(self.Player.Filter, text)
+    search.SelectionGained:Connect(function() placeholder.Visible = false end)
+    search.SelectionLost:Connect(function() placeholder.Visible = search.Text == '' end)
+    search.TextChanged:Connect(function(text)
+        browser:SelectFilter(browser.Filter, text)
     end)
+
+    return search
 end
 
 function Windows:CreatePortrait(body)
@@ -219,26 +240,26 @@ function Windows:UpdatePortraitWidth()
     end
 end
 
-function Windows:CreateFilters(parent)
+function Windows.CreateFilters(parent, browser, search)
     local row = Layout.Row(parent, 3)
     row.GridRow = 1
     row.FlexWrap = true
     row.FitHeightToContent = true
 
-    self.Filters = {}
+    local buttons = {}
 
     for _, name in filters do
         local button = Controls.CreateButton(row, Translate(name))
         button.SetSelected(name == 'All')
         button.Activated:Connect(function()
-            self.Player:SelectFilter(name, self.Search.Text)
+            browser:SelectFilter(name, search.Text)
 
-            for filter, control in self.Filters do
+            for filter, control in buttons do
                 control.SetSelected(filter == name)
             end
         end)
 
-        self.Filters[name] = button
+        buttons[name] = button
     end
 end
 
@@ -272,9 +293,6 @@ function Windows:CreateContainerWindow()
 end
 
 function Windows:Update(actor, container, dt)
-    local inventory = actor.Inventory
-    local gear = actor.Equipment
-
     self.PlayerWindow.UseSavedBounds(if container then 'Morrowind.InventoryContainer' else 'Morrowind.Inventory')
 
     local interactive = self.Root.Enabled
@@ -306,11 +324,22 @@ function Windows:Update(actor, container, dt)
         return
     end
 
-    self:UpdatePortraitWidth()
-    self.Player:Update(inventory)
-    self.Doll:Update(gear)
+    self:UpdatePlayer(actor)
 
-    local weight = actor.Encumbrance or inventory.TotalWeight
+    if container then
+        self.Container:Update(container)
+    end
+end
+
+function Windows:UpdatePlayer(actor, preview)
+    local inventory = actor.Inventory
+    local gear = actor.Equipment
+
+    self:UpdatePortraitWidth()
+    self.Player:Update(inventory, preview)
+    self.Doll:Update(gear, preview)
+
+    local weight = (actor.Encumbrance or inventory.TotalWeight) + (if preview then preview.Weight else 0)
 
     if self.WeightValue ~= weight or inventory.Capacity ~= self.Capacity then
         self.WeightValue = weight
@@ -342,10 +371,6 @@ function Windows:Update(actor, container, dt)
     if self.Armor.Text ~= caption then
         self.Armor.Text = caption
     end
-
-    if container then
-        self.Container:Update(container)
-    end
 end
 
-return table.freeze({new = Windows.new})
+return table.freeze(Windows)

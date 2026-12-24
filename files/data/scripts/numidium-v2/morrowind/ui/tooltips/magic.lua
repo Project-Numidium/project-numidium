@@ -78,48 +78,18 @@ local function DescribeEffect(effect, noTarget)
     }
 end
 
--- TES3 uses different minima for school selection, autocalculated potions and enchantments.
-local function EffectCost(effect, record, purpose)
+local function SchoolCost(effect, record)
     local magnitude = ((effect.Min or 0) + (effect.Max or 0)) / 2
     local duration = effect.Duration or 0
     local area = effect.Area or 0
     local multiplier = Setting('fEffectCostMult', 1)
 
-    if purpose ~= 'School' then
-        if bit32.btest(record.Flags, flags.NoMagnitude) then
-            magnitude = 1
-        end
-
-        if bit32.btest(record.Flags, flags.NoDuration) then
-            duration = 1
-        end
-    end
-
     if not bit32.btest(record.Flags, flags.AppliedOnce) then
         duration = math.max(1, duration)
     end
 
-    if purpose == 'Potion' then
-        area = math.max(1, area)
-        multiplier = Setting('iAlchemyMod', 1)
-    end
-
     local range = if effect.Range == Enum.EffectRange.Target then 1.5 else 1
     return (0.1 * magnitude * duration + 0.05 * area) * record.BaseCost * multiplier * range
-end
-
-local function TotalCost(effects, purpose)
-    local total = 0
-
-    for _, effect in effects do
-        local record = Records.MagicEffects:Get(effect.EffectId)
-
-        if record then
-            total += math.max(0, EffectCost(effect, record, purpose))
-        end
-    end
-
-    return math.round(total)
 end
 
 function Magic.AddEnchantment(description, enchantment, charge)
@@ -162,11 +132,7 @@ function Magic.AddAlchemy(description, record, skills)
         end
     end
 
-    if record.AutoCalculate then
-        return TotalCost(record.Effects, 'Potion')
-    end
-
-    return record.Value
+    return if ingredient then record.Value else Rules.PotionValue(Records, record)
 end
 
 local function GetSchool(spell, skills)
@@ -186,7 +152,7 @@ local function GetSchool(spell, skills)
             local key = string.upper(string.sub(id, 1, 1)) .. string.lower(string.sub(id, 2))
             local skill = skills and skills[key]
             local value = if skill then skill.Modified or 0 else 0
-            local chance = 2 * value - EffectCost(effect, record, 'School')
+            local chance = 2 * value - SchoolCost(effect, record)
 
             if chance < lowest then
                 lowest = chance

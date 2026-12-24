@@ -6,6 +6,7 @@ local MorrowindUI = UI.Morrowind
 local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
+local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local Reader = require('scripts.numidium-v2.morrowind.ui.reader.reader')
@@ -74,6 +75,10 @@ function Dialogue:Mount()
     self:RefreshSpeech()
 
     Services.RunService.PreRender:Connect(function()
+        if self.Barter then
+            self.Barter:Update()
+        end
+
         if self.Voice and Services.SoundService.IsVoiceDone(self.Speaker) then
             InteractionService:FinishSpeech(self.Voice)
             self.Voice = nil
@@ -140,7 +145,9 @@ end
 function Dialogue:Choose(index, text)
     local page = self.Page
 
-    if page and page.Data and page.Data.Persuading and index == 0 then
+    if self.Barter and index == 0 then
+        return self.Barter:Cancel()
+    elseif page and page.Data and page.Data.Persuading and index == 0 then
         index = 1
     end
 
@@ -197,6 +204,15 @@ function Dialogue:Render(page)
         self.Conversation = nil
     end
 
+    if self.Barter and (not data or not data.Barter or self.Barter.Target ~= page.Target) then
+        self.Barter:Destroy()
+        self.Barter = nil
+
+        if data and data.Traded then
+            Services.SoundService.playSound('Item Gold Up')
+        end
+    end
+
     if data and data.Dialogue then
         self.Modal.Close()
 
@@ -214,6 +230,19 @@ function Dialogue:Render(page)
 
     if not page then
         self.Modal.Close()
+        return
+    end
+
+    if data and data.Barter then
+        self.Modal.Close()
+
+        if not self.Barter then
+            self.Barter = Barter.new(page.Target, function(index, input)
+                return self:Choose(index, input)
+            end)
+        end
+
+        self.Barter:Show(page)
         return
     end
 

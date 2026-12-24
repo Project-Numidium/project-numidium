@@ -49,29 +49,17 @@ function Topics:AddServices(page, captions)
         services[captions[index]] = index
     end
 
-    services.Barter = services.Buy or services.Sell
-
     for _, definition in ipairs(serviceOrder) do
         local name, key = definition.Name, definition.Key
         local index = services[name]
 
         if index then
             local button = self:AddButton(L10NService:GetGameString(key, name), Text.Normal, function()
-                if name == 'Barter' and services.Buy and services.Sell then
-                    self.Expanded = not self.Expanded
-                    self:Refresh(page)
-                else
-                    self.Select(index)
-                end
+                self.Select(index)
             end)
 
             if name == 'Persuasion' then
                 self.Persuasion = button
-            end
-
-            if name == 'Barter' and self.Expanded then
-                self:AddButton(L10NService:GetGameString('sBuy', 'Buy'), Text.Heading, function() self.Select(services.Buy) end)
-                self:AddButton(L10NService:GetGameString('sSell', 'Sell'), Text.Heading, function() self.Select(services.Sell) end)
             end
         end
     end

@@ -58,7 +58,7 @@ function ItemSlot:UpdateHighlight(state)
     end
 end
 
-function ItemSlot:SetItem(item, info)
+function ItemSlot:SetItem(item, info, count, pending)
     if self.Active and self.Item ~= item then
         self.Highlighted:Fire(false)
     end
@@ -66,11 +66,16 @@ function ItemSlot:SetItem(item, info)
     self.Item = item
     self.Shadow.Source = info.Icon
     self.Icon.Source = info.Icon
-    self.Count.Text = if item.Count > 1 then tostring(item.Count) else ''
+    self.Count.Text = if count > 1 then tostring(count) else ''
 
     local equipped = item.EquippedSlot ~= nil
 
-    if info.Enchanted then
+    local inset = if pending and not info.Enchanted then -2 / 44 else 0
+    self.Decoration.Position = LayoutVector.new(inset, 0, inset, 0)
+
+    if pending then
+        self.Decoration.Source = if info.Enchanted then ItemFrames.MagicBarter else ItemFrames.Barter
+    elseif info.Enchanted then
         self.Decoration.Source = if equipped then ItemFrames.MagicEquipped else ItemFrames.Magic
     else
         self.Decoration.Source = if equipped then ItemFrames.Equipped else nil

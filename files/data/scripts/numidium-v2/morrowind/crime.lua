@@ -435,7 +435,7 @@ function Crime:PrepareDialogue(actor)
     return gold >= bounty, gold >= turnIn
 end
 
-function Crime:Reclaim(actor, merchant, item)
+function Crime:Reclaim(actor, merchant, item, count)
     local key = LedgerKey(RecordId(item))
     local entries = Native.Load(actor, key)
     local owner = 'Owner:' .. RecordId(merchant)
@@ -448,12 +448,12 @@ function Crime:Reclaim(actor, merchant, item)
         return false
     end
 
-    -- Commerce offers one item per transaction.
-    local transfer = {Item = item, Recipient = merchant.Inventory, Count = 1}
+    local amount = math.min(entries[owner], count or 1)
+    local transfer = {Item = item, Recipient = merchant.Inventory, Count = amount}
     if InventoryService:TransferItems(actor, {transfer}) then
-        entries[owner] = if entries[owner] > 1 then entries[owner] - 1 else nil
+        entries[owner] = if entries[owner] > amount then entries[owner] - amount else nil
         SaveLedger(actor, key, entries)
-        self:ReportPropertyCrime(actor, merchant, owner, Native.Value(item))
+        self:ReportPropertyCrime(actor, merchant, owner, Native.Value(item) * amount)
     end
 
     return true

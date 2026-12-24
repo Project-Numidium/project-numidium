@@ -165,7 +165,8 @@ namespace LuaV2
             ObjectPtr mRecipient;
             unsigned mCount;
         };
-        bool transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers);
+        bool transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers,
+            const ObjectPtr& vendor = {}, int price = 0);
         bool spend(const ObjectPtr& item, int wear, int charge, bool consume, int maximum = -1);
         int maxCharge(const ObjectPtr& item) const;
 

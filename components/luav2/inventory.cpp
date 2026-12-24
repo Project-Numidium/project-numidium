@@ -654,7 +654,8 @@ namespace LuaV2
         return true;
     }
 
-    bool InventorySystem::transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers)
+    bool InventorySystem::transfer(const ObjectPtr& actor, const std::vector<Transfer>& transfers,
+        const ObjectPtr& vendor, int price)
     {
         if (!mWorld.authority() || mWorld.mEvaluating || !actor || !actor->mValid)
             return false;
@@ -663,21 +664,37 @@ namespace LuaV2
         std::set<std::string> seen;
         std::optional<ObjectState> equipment;
         Transaction transaction;
+        if (vendor && (!vendor->mValid || vendor->mState.mId == bag || transfers.empty()))
+            return false;
         for (const auto& [item, recipient, count] : transfers)
         {
-            if (!item || !item->mValid || !item->mState.mStack || item->mState.mParent != bag
+            if (!item || !item->mValid || !item->mState.mStack
                 || !seen.insert(item->mState.mId).second || count == 0 || count > item->mState.mStack->mCount
                 || item->mState.mRevision == UINT32_MAX)
+                return false;
+            const auto& source = item->mState.mParent;
+            if (source != bag)
+            {
+                // Only the trusted SERVER settlement operation can include external stock.
+                if (!vendor || !recipient || recipient->mState.mId != bag || !item->mState.mStack->mSlot.empty())
+                    return false;
+                if (source.starts_with("inventory:"))
+                    transaction.mTouched.insert(source);
+                else if (!source.starts_with("cell:"))
+                    return false;
+            }
+            else if (vendor && recipient != vendor)
                 return false;
             auto state = item->mState;
             ++state.mRevision;
             const bool partial = count < state.mStack->mCount;
             if (partial)
             {
-                if (!state.mStack->mSlot.empty())
+                if (!vendor && !state.mStack->mSlot.empty())
                     return false;
                 state.mStack->mCount -= count;
                 transaction.mWrites.emplace_back(state, item->mPrivate);
+                state.mStack->mSlot.clear();
                 state.mId = allocateId();
                 state.mNetworkId = 0;
                 state.mStack->mCount = count;
@@ -696,8 +713,15 @@ namespace LuaV2
             }
             if (recipient)
             {
-                if (!recipient->mValid || recipient->mState.mKind != Kind::Inventory || recipient->mState.mId == bag)
+                if (!recipient->mValid || recipient->mState.mKind != Kind::Inventory || recipient->mState.mId == source)
                     return false;
+                if (vendor)
+                {
+                    state.mStack->mOwner.clear();
+                    state.mStack->mFaction.clear();
+                    state.mAttributes.erase("OwnerGlobal");
+                    state.mAttributes.erase("OwnerRank");
+                }
                 state.mParent = recipient->mState.mId;
                 transaction.mTouched.insert(state.mParent);
                 transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
@@ -711,6 +735,19 @@ namespace LuaV2
             transaction.mWrites.emplace_back(std::move(*equipment), gear->mPrivate);
         }
         transaction.mTouched.insert(bag);
+        if (vendor)
+        {
+            const auto customer = mWorld.find(bag);
+            if (!customer || !stagePayment(transaction, customer, vendor, price))
+                return false;
+            if (mWorld.mEquipmentRequested)
+            {
+                WorldEvaluation evaluating(mWorld);
+                for (const auto& change : transaction.mEquipmentChanges)
+                    if (mWorld.mEquipmentRequested(change) != World::EquipmentDecision::Allow)
+                        return false;
+            }
+        }
         for (const auto& id : transaction.mTouched)
         {
             const auto inventory = mWorld.find(id);

@@ -16,6 +16,7 @@ namespace LuaV2
     namespace
     {
         int prepare(lua_State* lua);
+        int settle(lua_State* lua);
         int exchange(lua_State* lua);
         int stat(lua_State* lua);
         int training(lua_State* lua);
@@ -34,8 +35,11 @@ namespace LuaV2
     {
         loadText(lua, sTes3Commerce, "morrowind/commerce.lua");
         lua_newtable(lua);
+        const int operations = lua_gettop(lua);
         lua_pushlightuserdata(lua, &bindings);
         setFunction<prepare>(lua, "Prepare", 1);
+        lua_pushlightuserdata(lua, &bindings);
+        setFunction<settle>(lua, "Settle", 1);
         lua_pushlightuserdata(lua, &bindings);
         setFunction<exchange>(lua, "Exchange", 1);
         lua_pushlightuserdata(lua, &bindings);
@@ -57,7 +61,19 @@ namespace LuaV2
         call(lua, 0, 1);
         constexpr const RecordType* locations[]{ &MorrowindRecords::Cell, &MorrowindRecords::Region };
         RecordService::pushCollections(lua, bindings, locations);
-        call(lua, 5, 1);
+        loadText(lua, sTes3Barter, "morrowind/dialogue/barter.lua");
+        lua_pushvalue(lua, operations);
+        bindings.mCrime.push(lua);
+        bindings.mInventoryService.push(lua);
+        constexpr const RecordType* records[]{ &MorrowindRecords::Skill, &MorrowindRecords::Creature,
+            &MorrowindRecords::MagicEffect, &MorrowindRecords::GameSetting };
+        RecordService::pushCollections(lua, bindings, records);
+        loadText(lua, sTes3BarterStock, "morrowind/barter_stock.lua");
+        call(lua, 0, 1);
+        loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
+        call(lua, 0, 1);
+        call(lua, 6, 1);
+        call(lua, 6, 1);
     }
 
     void InventorySystem::applyTraining(const ObjectPtr& actor) const
@@ -204,42 +220,20 @@ namespace LuaV2
         }
         else
         {
-            const bool buying = action == "Buy";
-            if (!item || !item->mValid || !item->mState.mStack || item->mState.mRevision != revision
-                || item->mState.mParent != (buying ? vendor : customer)->mState.mId || item->mState.mRecord == gold
+            if (action != "Repair" || !item || !item->mValid || !item->mState.mStack
+                || item->mState.mRevision != revision || item->mState.mParent != customer->mState.mId
                 || !isItemRecord(item->mState.mRecord))
                 return false;
             auto state = item->mState;
             auto& stack = *state.mStack;
-            if (!stack.mScript.empty() || !stack.mSlot.empty() || !stack.mFaction.empty()
-                || (!stack.mOwner.empty() && stack.mOwner != "player"))
+            const auto maximum = prototype(state.mRecord).mStack->mCondition;
+            if (stack.mCondition < 0 || stack.mCondition >= maximum || stack.mCount != 1)
                 return false;
             ++state.mRevision;
-            if (action == "Repair")
-            {
-                const auto maximum = prototype(state.mRecord).mStack->mCondition;
-                if (stack.mCondition < 0 || stack.mCondition >= maximum || stack.mCount != 1)
-                    return false;
-                stack.mCondition = maximum;
-            }
-            else if (buying || action == "Sell")
-            {
-                if (stack.mCount > 1)
-                {
-                    auto remainder = state;
-                    --remainder.mStack->mCount;
-                    transaction.mWrites.emplace_back(std::move(remainder), item->mPrivate);
-                    state.mId = allocateId();
-                    stack.mCount = 1;
-                }
-                state.mParent = (buying ? customer : vendor)->mState.mId;
-                stack.mOwner.clear();
-            }
-            else
-                return false;
+            stack.mCondition = maximum;
             transaction.mWrites.emplace_back(std::move(state), item->mPrivate);
         }
-        if (!stagePayment(transaction, customer, vendor, action == "Sell" ? -price : price))
+        if (!stagePayment(transaction, customer, vendor, price))
             return false;
         if (destination && !mWorld.mTravel(actor, *destination))
             return false;
@@ -268,9 +262,43 @@ namespace LuaV2
         {
             auto& bindings = view(lua);
             const auto trader = checkObject(lua, 1, bindings);
-            if (auto* system = bindings.world().mInventorySystem)
-                system->prepareMerchant(trader);
-            return 0;
+            auto* system = bindings.world().mInventorySystem;
+            if (!system)
+                return 0;
+            system->prepareMerchant(trader);
+            const auto bag = bindings.world().find("inventory:" + trader->mState.mId);
+            if (!bag)
+                return 0;
+            lua_pushnumber(lua, std::get<double>(bag->mPrivate.at("GoldPool")));
+            return 1;
+        }
+
+        int settle(lua_State* lua)
+        {
+            auto& bindings = view(lua);
+            auto& world = bindings.world();
+            const auto actor = checkObject(lua, 1, bindings);
+            const auto trader = checkObject(lua, 2, bindings);
+            const auto customer = world.find("inventory:" + actor->mState.mId);
+            const auto vendor = world.find("inventory:" + trader->mState.mId);
+            luaL_checktype(lua, 3, LUA_TTABLE);
+            const double price = checkNumber(lua, 4);
+            std::vector<InventorySystem::Transfer> transfers;
+            lua_pushnil(lua);
+            while (lua_next(lua, 3))
+            {
+                const auto item = checkObject(lua, -2, bindings);
+                const double count = checkNumber(lua, -1);
+                if (!(std::abs(count) >= 1 && std::abs(count) <= INT32_MAX && std::floor(count) == count)
+                    || item->mState.mRecord == gold)
+                    throw std::invalid_argument("Invalid settlement entry");
+                transfers.push_back({ item, count > 0 ? customer : vendor, static_cast<unsigned>(std::abs(count)) });
+                lua_pop(lua, 1);
+            }
+            lua_pushboolean(lua, customer && vendor && price >= -INT32_MAX && price <= INT32_MAX
+                && std::floor(price) == price && world.mInventorySystem
+                && world.mInventorySystem->transfer(actor, transfers, vendor, static_cast<int>(price)));
+            return 1;
         }
 
         int exchange(lua_State* lua)

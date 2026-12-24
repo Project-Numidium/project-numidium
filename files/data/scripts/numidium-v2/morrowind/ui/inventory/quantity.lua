@@ -42,10 +42,10 @@ end
 function Quantity:Open(selection)
     self.Selection = selection
     self.Caption.Text = selection.Item.Name
-    self.Slider.Maximum = selection.Item.Count
+    self.Slider.Maximum = selection.Maximum or selection.Item.Count
     self.Slider.Minimum = 1
-    self.Slider.Value = selection.Item.Count
-    self.Amount.Text = tostring(selection.Item.Count)
+    self.Slider.Value = self.Slider.Maximum
+    self.Amount.Text = tostring(self.Slider.Maximum)
 
     self.Dialog.Open(self.Slider.Root)
 end

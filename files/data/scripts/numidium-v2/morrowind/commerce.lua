@@ -1,19 +1,4 @@
-local Operations, Crafting, Crime, CellNames, Records = ...
-local categories = {
-    Weapon = 0x001,
-    Armor = 0x002,
-    Clothing = 0x004,
-    Book = 0x008,
-    Ingredient = 0x010,
-    Lockpick = 0x020,
-    Probe = 0x040,
-    Light = 0x080,
-    Apparatus = 0x100,
-    Repair = 0x200,
-    Miscellaneous = 0x400,
-    Potion = 0x2000,
-}
-
+local Operations, Crafting, Crime, CellNames, Records, Barter = ...
 local Commerce = {}
 Commerce.__index = Commerce
 
@@ -45,9 +30,8 @@ function Commerce.new(actor, merchant)
     self.Services = {}
     self:RefreshDisposition()
 
-    if bit32.band(self.Flags, 0x27ff) ~= 0 then
-        table.insert(self.Services, 'Buy')
-        table.insert(self.Services, 'Sell')
+    if bit32.band(self.Flags, 0x37ff) ~= 0 then
+        table.insert(self.Services, 'Barter')
     end
 
     if bit32.band(self.Flags, 0x20000) ~= 0 then
@@ -88,14 +72,14 @@ function Commerce.UseTool(actor, tool)
     return self
 end
 
-function Commerce:Quote(value, action)
+function Commerce:Quote(value)
     if self.Merchant:IsA('Creature') or value == 0 then
         return value
     end
 
     local disposition = self.Disposition
     local difference = disposition - 50 + TradeSkill(self.Actor) - TradeSkill(self.Merchant)
-    local multiplier = if action == 'Sell' then 50 + difference / 2 else 100 - difference / 2
+    local multiplier = 100 - difference / 2
 
     return math.max(1, math.floor(value * multiplier / 100))
 end
@@ -123,17 +107,9 @@ function Commerce:ItemPrice(item, action)
         local multiplier = Operations.Setting('frepairmult') or 1
 
         value = math.max(1, math.floor(cost * multiplier))
-    else
-        if bit32.band(self.Flags, categories[item.ClassName] or 0) == 0 then
-            return nil
-        end
-
-        if maximum > 0 and item.Condition >= 0 then
-            value = math.floor(value * item.Condition / maximum)
-        end
     end
 
-    return self:Quote(value, action)
+    return self:Quote(value)
 end
 
 function Commerce:ListTraining()
@@ -164,7 +140,7 @@ function Commerce:ListTraining()
 
             table.insert(self.Offers, {
                 Name = skill.Name,
-                Price = self:Quote(cost, 'Train'),
+                Price = self:Quote(cost),
                 Revision = self.Actor.Inventory.Revision,
             })
         end
@@ -172,6 +148,11 @@ function Commerce:ListTraining()
 end
 
 function Commerce:ListOffers(action)
+    if action == 'Barter' then
+        self.Barter = Barter.new(self)
+        return self.Barter:Page()
+    end
+
     self.Action = action
 
     if self.Tool or action == 'Enchant' or action == 'Spellmaking' then
@@ -198,13 +179,13 @@ function Commerce:ListOffers(action)
                 offer.Name = CellNames.GetDisplayName(offer.Id, Records, wilderness)
             end
 
-            offer.Price = self:Quote(math.max(1, math.floor(offer.Cost * multiplier)), action)
+            offer.Price = self:Quote(math.max(1, math.floor(offer.Cost * multiplier)))
             offer.Revision = self.Actor.Inventory.Revision
 
             table.insert(self.Offers, offer)
         end
     else
-        local inventory = if action == 'Buy' then self.Merchant.Inventory else self.Actor.Inventory
+        local inventory = self.Actor.Inventory
 
         for _, item in inventory:GetItems() do
             local price = self:ItemPrice(item, action)
@@ -240,44 +221,15 @@ function Commerce:Confirm(offer)
     local options = { 'Cancel', 'Accept' }
     local caption = string.format('%s %s for %d gold?', self.Action, offer.Name, offer.Price)
 
-    if (self.Action == 'Buy' or self.Action == 'Sell') and offer.Price >= 10 and self.Merchant:IsA('NPC') then
-        local change = math.floor(offer.Price / 10)
-        offer.Counter = if self.Action == 'Buy' then offer.Price - change else offer.Price + change
-
-        table.insert(options, string.format('Offer %d gold', offer.Counter))
-    end
-
     return caption, options
 end
 
-function Commerce:Accept(offer, counter)
+function Commerce:Accept(offer)
     local price = offer.Price
 
     if offer.Item and (not offer.Item.IsValid or offer.Item.Revision ~= offer.Revision
         or self:ItemPrice(offer.Item, self.Action) ~= offer.Price) then
         return 'That offer is no longer available.'
-    end
-
-    if self.Action == 'Sell' and Crime:Reclaim(self.Actor, self.Merchant, offer.Item) then
-        self.Confiscated = true
-        local message = Operations.Setting('snotifymessage49') or 'That belongs to me!'
-        return (message:gsub('%%s', function()
-            return offer.Name
-        end))
-    end
-
-    if counter then
-        local difference = math.floor(100 * math.abs(price - offer.Counter) / math.max(price, offer.Counter))
-        local disposition = self.Disposition - 50
-        local chance = (Operations.Setting('fbargainoffermulti') or -1) * difference
-            + (Operations.Setting('fbargainofferbase') or 0) + TradeSkill(self.Actor) - TradeSkill(self.Merchant)
-            + (Operations.Setting('fdispositionmod') or 1) * disposition
-
-        if math.random(1, 100) > chance then
-            return 'Offer refused.'
-        end
-
-        price = offer.Counter
     end
 
     if Operations.Exchange(self.Actor, self.Merchant, offer.Item, offer.Revision, price, self.Action, offer.Id or offer.Name) then
@@ -311,7 +263,7 @@ function Commerce:Choose(index)
             return self:ShowOffers()
         end
 
-        self.ActionResult = self:Accept(offer, index == 3)
+        self.ActionResult = self:Accept(offer)
         self.Action = nil
         return self.ActionResult
     end
