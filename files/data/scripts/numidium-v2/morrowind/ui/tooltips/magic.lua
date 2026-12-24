@@ -165,7 +165,7 @@ local function GetSchool(spell, skills)
 end
 
 -- Accept both a live SpellRecord and the character generation preview.
-function Magic.DescribeSpell(spell, skills)
+function Magic.DescribeSpell(spell, skills, showCost)
     local description = Description.new(spell.Name)
     local preview = type(spell.Type) == 'string'
     local record = if preview then spell.Id and Records.Spells:Get(spell.Id) else spell
@@ -173,6 +173,10 @@ function Magic.DescribeSpell(spell, skills)
 
     if school then
         description:Field('sSchool', 'School', school)
+    end
+
+    if showCost and record then
+        description:Field('sCastCost', 'Cast Cost', Rules.SpellCost(Records, record))
     end
 
     description.Constant = spell.Type == 'Ability' or spell.Type == Enum.SpellType.Ability

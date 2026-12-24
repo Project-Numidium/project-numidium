@@ -11,8 +11,7 @@ local function Value(group, key)
     return if stat then stat.Modified or stat.Base or 0 else 0
 end
 
-local function Evaluate(records, spell, stats, magicSkill)
-    local enchantment = not stats
+local function Evaluate(records, spell, stats, magicSkill, enchantment)
     local school = 'Mysticism'
     local lowest = math.huge
     local total = 0
@@ -91,8 +90,17 @@ function Rules.EnchantmentCost(records, enchantment)
         return enchantment.Cost
     end
 
-    local total = Evaluate(records, enchantment)
+    local total = Evaluate(records, enchantment, nil, nil, true)
     return total
+end
+
+function Rules.SpellCost(records, spell)
+    if not bit32.btest(spell.Flags, 1) then
+        return spell.Cost
+    end
+
+    local total = Evaluate(records, spell)
+    return math.round(total)
 end
 
 -- Cast once, when strikes, when used and constant effect, in TES3 record order.

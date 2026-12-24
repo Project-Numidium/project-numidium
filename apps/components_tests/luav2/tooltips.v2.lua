@@ -112,6 +112,11 @@ assert(not Item.Describe(ring).Charge)
 local spell = {Name = 'Heal', Flags = 0, Type = enum.SpellType.Spell, Effects = effects}
 assert(Magic.DescribeSpell(spell).Lines[1] == 'School: Restoration')
 spell.Cost = 10
+assert(#Magic.DescribeSpell(spell).Lines == 1)
+assert(Magic.DescribeSpell(spell, nil, true).Lines[2] == 'Cast Cost: 10')
+local calculated = table.clone(spell)
+calculated.Flags = 1
+assert(Magic.DescribeSpell(calculated, nil, true).Lines[2] == 'Cast Cost: 2')
 local caster = {
     Morrowind = {Stats = {
         Skills = {Restoration = {Modified = 30}},

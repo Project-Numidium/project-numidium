@@ -201,8 +201,8 @@ function View:RenderItem(item, world, highlight)
     self:Render(description, highlight)
 end
 
-function View:RenderSpell(spell)
-    self:Render(Magic.DescribeSpell(spell, GetSkills()))
+function View:RenderSpell(spell, showCost)
+    self:Render(Magic.DescribeSpell(spell, GetSkills(), showCost))
 end
 
 function View:RenderTarget(focus, highlight)
