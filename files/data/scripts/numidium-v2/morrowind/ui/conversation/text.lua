@@ -20,6 +20,7 @@ end
 
 local Text = {
     Normal = FontColor('normal', '#caa560'),
+    Disabled = FontColor('disabled', '#b3a887'),
     Heading = FontColor('header', '#dfc99f'),
     Notification = FontColor('notify', '#dfc99f'),
     Link = FontColor('link', '#707ecf'),

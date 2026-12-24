@@ -72,14 +72,14 @@ local function Price(item, count, difference)
     return math.clamp(math.floor(base * (50 + difference * 0.5) / 100), 1, cap)
 end
 
-function Barter:Quote()
-    local trade = self.Trade
-    local difference
-
+function Barter.PriceDifference(trade)
     if trade.Merchant:IsA('NPC') then
-        difference = Rating(trade.Actor, trade.Disposition - 50, true) - Rating(trade.Merchant, 0, true)
+        return Rating(trade.Actor, trade.Disposition - 50, true) - Rating(trade.Merchant, 0, true)
     end
+end
 
+function Barter:Quote()
+    local difference = Barter.PriceDifference(self.Trade)
     local total = 0
 
     for item, count in self.Pending do

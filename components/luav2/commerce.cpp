@@ -51,10 +51,12 @@ namespace LuaV2
         lua_pushlightuserdata(lua, &bindings);
         setFunction<setting>(lua, "Setting", 1);
         registerCrafting(lua, bindings);
-        loadText(lua, sTes3Crafting, "morrowind/crafting.lua");
-        lua_pushvalue(lua, -2);
         loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
         call(lua, 0, 1);
+        lua_setfield(lua, operations, "MagicRules");
+        loadText(lua, sTes3Crafting, "morrowind/crafting.lua");
+        lua_pushvalue(lua, operations);
+        lua_getfield(lua, operations, "MagicRules");
         call(lua, 2, 1);
         bindings.mCrime.push(lua);
         loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
@@ -70,10 +72,15 @@ namespace LuaV2
         RecordService::pushCollections(lua, bindings, records);
         loadText(lua, sTes3BarterStock, "morrowind/barter_stock.lua");
         call(lua, 0, 1);
-        loadText(lua, sMagicRules, "morrowind/magic_rules.lua");
-        call(lua, 0, 1);
+        lua_getfield(lua, operations, "MagicRules");
         call(lua, 6, 1);
-        call(lua, 6, 1);
+        const int barter = lua_gettop(lua);
+        loadText(lua, sTes3SpellShop, "morrowind/dialogue/spell_shop.lua");
+        lua_pushvalue(lua, operations);
+        bindings.mCrime.push(lua);
+        lua_pushvalue(lua, barter);
+        call(lua, 3, 1);
+        call(lua, 7, 1);
     }
 
     void InventorySystem::applyTraining(const ObjectPtr& actor) const

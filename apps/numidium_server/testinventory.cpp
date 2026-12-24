@@ -162,7 +162,7 @@ namespace
         ingredient.mId = "leaf";
         ingredient.mName = "Leaf";
         catalog->insert(ingredient);
-        RecordDefinition spell{ &Spell, "heal", "Healing", {}, { { "Cost", 5. }, { "Type", 0. } } };
+        RecordDefinition spell{ &Spell, "heal", "Healing", {}, { { "Cost", 5. }, { "Type", 0. }, { "Flags", 0. } } };
         spell.mRows["Effects"] = { healing };
         catalog->insert(spell);
         spell.mId = "light";
@@ -511,10 +511,16 @@ namespace
         require(!findItem(graph, firstBag, "Hat") && goldCount(firstBag) == 20, "Merchant sale failed");
         reopen(3);
         choose(first, 4);
+        const auto& shop = player(first)->mState.mInteraction;
+        require(shop && shop->mOptions.size() == 2 && shop->mOptions[1] == "heal"
+                && shop->mData.at("Price2") == Value(5.) && shop->mData.at("Gold") == Value(20.),
+            "Incorrect spell shop quote");
         choose(first, 2);
-        choose(first, 2);
-        require(graph.find(firstBag)->mPrivate.contains("Spell:heal") && goldCount(firstBag) == 15,
+        require(graph.find(firstBag)->mPrivate.contains("Spell:heal") && goldCount(firstBag) == 15
+                && shop && shop->mOptions.size() == 1 && shop->mData.at("Purchased") == Value(true)
+                && shop->mData.at("Gold") == Value(15.),
             "Spell purchase failed");
+        choose(first, 1);
         choose(first, 4);
         require(graph.find("player:" + std::to_string(first))->mState.mInteraction->mOptions.size() == 1,
             "Offered a spell twice");

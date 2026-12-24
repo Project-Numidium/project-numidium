@@ -7,6 +7,7 @@ local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
+local SpellShop = require('scripts.numidium-v2.morrowind.ui.conversation.spell_shop')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local Reader = require('scripts.numidium-v2.morrowind.ui.reader.reader')
@@ -147,6 +148,8 @@ function Dialogue:Choose(index, text)
 
     if self.Barter and index == 0 then
         return self.Barter:Cancel()
+    elseif self.SpellShop and index == 0 then
+        return self.SpellShop:Choose(1)
     elseif page and page.Data and page.Data.Persuading and index == 0 then
         index = 1
     end
@@ -213,6 +216,11 @@ function Dialogue:Render(page)
         end
     end
 
+    if self.SpellShop and (not data or not data.SpellShop or self.SpellShop.Target ~= page.Target) then
+        self.SpellShop:Destroy()
+        self.SpellShop = nil
+    end
+
     if data and data.Dialogue then
         self.Modal.Close()
 
@@ -230,6 +238,17 @@ function Dialogue:Render(page)
 
     if not page then
         self.Modal.Close()
+        return
+    end
+
+    if data and data.SpellShop then
+        self.Modal.Close()
+
+        if not self.SpellShop then
+            self.SpellShop = SpellShop.new(page.Target, function(index) return self:Choose(index) end)
+        end
+
+        self.SpellShop:Show(page)
         return
     end
 

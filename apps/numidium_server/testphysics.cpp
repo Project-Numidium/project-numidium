@@ -1912,7 +1912,7 @@ void verifyDialogue(const Network::Content::Config& config)
     });
     require(sale != objects.end() && world.inventory().execute(actor->mState.mId,
         { Action::Equip, sale->first, {}, "Pants", 1, sale->second->mState.mRevision }, true), "Could not equip pants");
-    require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 1000 }, true),
+    require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 300 }, true),
         "Could not fund barter");
     require(world.activate(id, { trader.mNetworkId, 0, 4 }, server.activation()) == LuaV2::ActivationDecision::Standard
             && page, "Arrille refused dialogue");
@@ -1973,8 +1973,58 @@ void verifyDialogue(const Network::Content::Config& config)
     require(actor->mMechanics.contains("Progress") && actor->mMechanics.at("Progress").contains("Mercantile")
             && std::get<double>(actor->mMechanics.at("Progress").at("Mercantile")) > 0.,
         "Successful negotiation did not award Mercantile experience");
-    choose(0);
     std::cout << "Arrille mixed barter passed at " << -offer << " gold" << std::endl;
+
+    const auto openSpells = [&] {
+        require(page && page->mData.contains("Dialogue"), "Spell shop did not return to dialogue");
+        const auto service = std::ranges::find(page->mOptions, "Spells");
+        require(service != page->mOptions.end(), "Missing Spells service");
+        choose(static_cast<std::uint8_t>(service - page->mOptions.begin() + 1));
+        require(page && page->mData.contains("SpellShop"), "Missing spell shop");
+    };
+    openSpells();
+    const auto bag = world.graph()->find("inventory:" + actor->mState.mId);
+    const auto vendor = world.graph()->find("inventory:" + trader.mId);
+    const auto sellerGold = [&] { return std::get<double>(vendor->mPrivate.at("GoldPool")); };
+    const auto customerGold = [&] { return std::get<double>(page->mData.at("Gold")); };
+    const double before = customerGold();
+    const double pool = sellerGold();
+    std::uint8_t expensive = 0;
+    std::uint8_t affordable = 0;
+    double price = 0;
+    for (std::size_t i = 1; i < page->mOptions.size(); ++i)
+    {
+        const auto cost = std::get<double>(page->mData.at("Price" + std::to_string(i + 1)));
+        std::cout << page->mOptions[i] << " " << cost << "gp" << std::endl;
+        if (cost > before)
+            expensive = static_cast<std::uint8_t>(i + 1);
+        else
+        {
+            affordable = static_cast<std::uint8_t>(i + 1);
+            price = cost;
+        }
+    }
+    require(expensive && affordable && price > 0, "Expected both affordable and expensive spells");
+    const auto denied = page->mOptions[expensive - 1];
+    choose(expensive);
+    require(page && !bag->mPrivate.contains("Spell:" + denied) && customerGold() == before && sellerGold() == pool,
+        "Unaffordable spell changed the spellbook or balances");
+    const auto learned = page->mOptions[affordable - 1];
+    const auto revision = page->mRevision;
+    choose(affordable);
+    const auto spellbook = world.inventory().spellbook(bag);
+    require(page && page->mData.at("Purchased") == LuaV2::Value(true) && customerGold() == before - price
+            && sellerGold() == pool + price && std::ranges::find(spellbook, learned) != spellbook.end()
+            && std::ranges::find(page->mOptions, learned) == page->mOptions.end(),
+        "Spell purchase did not settle and refresh");
+    world.updateInteraction(id, LuaV2::InteractionChoice{ revision, affordable });
+    require(page && customerGold() == before - price && sellerGold() == pool + price, "Replayed a spell purchase");
+    choose(1);
+    openSpells();
+    require(std::ranges::find(page->mOptions, learned) == page->mOptions.end(), "Offered an already purchased spell");
+    choose(1);
+    choose(0);
+    std::cout << "Arrille spell purchase passed" << std::endl;
 }
 
 void verifyTravel(const Network::Content::Config& config)

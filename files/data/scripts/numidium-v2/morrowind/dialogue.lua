@@ -311,7 +311,7 @@ function Dialogue:Choose(index, textInput)
     end
 
     if self.Trade.Action then
-        local text, options = self.Trade:Choose(index)
+        local text, options, data = self.Trade:Choose(index)
 
         if self.Trade.Confiscated then
             self.Finished = true
@@ -323,7 +323,7 @@ function Dialogue:Choose(index, textInput)
             return self:ShowTopics(text)
         end
 
-        return text, options
+        return text, options, data
     end
 
     if index == self.PersuadeIndex then
