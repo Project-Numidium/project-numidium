@@ -15,7 +15,8 @@ declare extern type Viewport with
     --- Both dimensions must be integers between 1 and 2048.
     function Resize(self, width: number, height: number): ()
     --- Refresh the player's equipment and redraw the next time the image is visible.
-    function Refresh(self): ()
+    --- Optionally omit equipment slots from this preview only. Omit the list to restore all slots.
+    function Refresh(self, hiddenSlots: {string}?): ()
     --- Normalized image coordinates, measured from the top left. Returns nil on a miss.
     function Pick(self, x: number, y: number): SceneHit?
     function Destroy(self): ()

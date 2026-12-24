@@ -571,7 +571,7 @@ namespace MWRender
         return mesh;
     }
 
-    void NpcAnimation::updateParts()
+    void NpcAnimation::updateParts(unsigned hiddenSlots)
     {
         if (!mObjectRoot.get())
             return;
@@ -609,7 +609,7 @@ namespace MWRender
 
             removePartGroup(slotlist[i].mSlot);
 
-            if (store == inv.end())
+            if (store == inv.end() || (hiddenSlots & (1u << slotlist[i].mSlot)))
                 continue;
 
             if (slotlist[i].mSlot == MWWorld::InventoryStore::Slot_Helmet)
@@ -674,6 +674,11 @@ namespace MWRender
 
         showWeapons(mShowWeapons);
         showCarriedLeft(mShowCarriedLeft);
+        // A preview may omit held equipment without changing the actor's draw state.
+        if (hiddenSlots & (1u << MWWorld::InventoryStore::Slot_CarriedRight))
+            removePartGroup(MWWorld::InventoryStore::Slot_CarriedRight);
+        if (hiddenSlots & (1u << MWWorld::InventoryStore::Slot_CarriedLeft))
+            removePartGroup(MWWorld::InventoryStore::Slot_CarriedLeft);
 
         bool isWerewolf = (getNpcType() == Type_Werewolf);
         ESM::RefId race = (isWerewolf ? ESM::RefId::stringRefId("werewolf") : mNpc->mRace);

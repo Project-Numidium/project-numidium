@@ -160,7 +160,7 @@ namespace MWRender
 
         void setViewMode(ViewMode viewMode);
 
-        void updateParts();
+        void updateParts(unsigned hiddenSlots = 0);
 
         /// Rebuilds the NPC, updating their root model, animation sources, and equipment.
         void rebuild();

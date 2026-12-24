@@ -465,19 +465,19 @@ namespace MWRender
         redraw();
     }
 
-    void InventoryPreview::update()
+    void InventoryPreview::update(unsigned hiddenSlots)
     {
         if (!mAnimation.get())
             return;
 
         mAnimation->showWeapons(true);
-        mAnimation->updateParts();
+        mAnimation->updateParts(hiddenSlots);
 
         MWWorld::InventoryStore& inv = mCharacter.getClass().getInventoryStore(mCharacter);
         MWWorld::ContainerStoreIterator iter = inv.getSlot(MWWorld::InventoryStore::Slot_CarriedRight);
         std::string groupname = "inventoryhandtohand";
         bool showCarriedLeft = true;
-        if (iter != inv.end())
+        if (iter != inv.end() && !(hiddenSlots & (1u << MWWorld::InventoryStore::Slot_CarriedRight)))
         {
             groupname = "inventoryweapononehand";
             if (iter->getType() == ESM::Weapon::sRecordId)
@@ -510,6 +510,7 @@ namespace MWRender
             }
         }
 
+        showCarriedLeft = showCarriedLeft && !(hiddenSlots & (1u << MWWorld::InventoryStore::Slot_CarriedLeft));
         mAnimation->showCarriedLeft(showCarriedLeft);
 
         mCurrentAnimGroup = std::move(groupname);

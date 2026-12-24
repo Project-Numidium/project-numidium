@@ -21,6 +21,7 @@ namespace LuaV2
         SceneNode* mPlayer = nullptr;
         bool mDirty = true;
         bool mRefreshActor = true;
+        unsigned mHiddenSlots = 0;
         double mTime = 0;
         bool mAnimated = false;
         bool mAdvance = false;

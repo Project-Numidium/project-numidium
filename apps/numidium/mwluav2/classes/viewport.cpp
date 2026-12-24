@@ -4,6 +4,7 @@
 
 #include "../../mwbase/environment.hpp"
 #include "../../mwbase/world.hpp"
+#include "../../mwworld/inventorystore.hpp"
 #include "../../mwrender/renderingmanager.hpp"
 #include <MyGUI_ITexture.h>
 #include <components/lua/sharedvalues.hpp>
@@ -119,7 +120,7 @@ namespace LuaV2
         {
             auto& actor = static_cast<MWRender::InventoryPreview&>(*mScene);
             actor.updatePtr(world.getPlayerPtr());
-            actor.update();
+            actor.update(mHiddenSlots);
         }
         world.getRenderingManager()->updatePreview(*mScene, mView, mTime);
         mDirty = false;
@@ -151,6 +152,21 @@ namespace LuaV2
         int refresh(lua_State* lua)
         {
             auto& view = *self(lua);
+            unsigned hidden = 0;
+            if (!lua_isnoneornil(lua, 2))
+            {
+                luaL_checktype(lua, 2, LUA_TTABLE);
+                for (int i = 1; i <= lua_objlen(lua, 2); ++i)
+                {
+                    lua_rawgeti(lua, 2, i);
+                    const auto name = checkString(lua, -1);
+                    for (int slot = 0; slot < MWWorld::InventoryStore::Slots; ++slot)
+                        if (equipmentSlotName(slot) == name)
+                            hidden |= 1u << slot;
+                    lua_pop(lua, 1);
+                }
+            }
+            view.mHiddenSlots = hidden;
             view.mRefreshActor = true;
             view.invalidate();
             return 0;
