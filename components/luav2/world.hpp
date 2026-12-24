@@ -316,7 +316,7 @@ namespace LuaV2
         bool allowsActivation(const ObjectPtr& player, const ObjectPtr& target, std::string_view action) const;
         std::optional<InteractionChoice> mChoice;
         std::optional<std::uint32_t> mFinishedSpeech;
-        std::function<std::optional<Interaction>(const ObjectPtr&, const ObjectPtr&, int)> mInteract;
+        std::function<std::optional<Interaction>(const ObjectPtr&, const ObjectPtr&, InteractionInput)> mInteract;
         std::deque<InventoryRequest> mInventoryRequests;
         std::deque<InventoryResult> mInventoryResults;
         double totalWeight(std::string_view inventory) const;

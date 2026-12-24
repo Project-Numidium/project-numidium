@@ -146,6 +146,14 @@ namespace Network
                     out.text(key);
                     out.attribute(value);
                 }
+                if (page.mItems.size() > LuaV2::Interaction::MaxItems)
+                    throw std::length_error("Too many interaction items");
+                out.integer(static_cast<std::uint16_t>(page.mItems.size()));
+                for (const auto& [id, item] : page.mItems)
+                {
+                    out.text(id);
+                    out.integer(std::bit_cast<std::uint32_t>(item.mValue));
+                }
             }
         }
         out.point(state.mPosition);
@@ -513,6 +521,16 @@ namespace Network
                     {
                         const auto key = in.text(128);
                         if (key.empty() || !page.mData.emplace(key, in.attribute()).second)
+                            return {};
+                    }
+                    const auto items = in.integer<std::uint16_t>();
+                    if (items > LuaV2::Interaction::MaxItems)
+                        return {};
+                    for (unsigned i = 0; i < items; ++i)
+                    {
+                        const auto id = in.text(128);
+                        const auto value = std::bit_cast<std::int32_t>(in.integer<std::uint32_t>());
+                        if (id.empty() || !page.mItems.emplace(id, LuaV2::Interaction::Item{ {}, value }).second)
                             return {};
                     }
                 }

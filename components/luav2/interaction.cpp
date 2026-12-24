@@ -29,7 +29,7 @@ namespace LuaV2
         World::VoiceLine selectVoice(WorldBindings& view, const ObjectPtr& speaker, const ObjectPtr& actor,
             std::string_view topic, int roll);
         std::optional<Interaction> runInteraction(
-            WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target, int choice);
+            WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target, InteractionInput choice);
     }
 
     void registerInteractionService(Runtime& runtime, WorldBindings& view)
@@ -81,7 +81,7 @@ namespace LuaV2
             view.mInteract = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             lua_setfield(lua, service, "RegisterHandler");
-            view.world().mInteract = [&view](const ObjectPtr& actor, const ObjectPtr& target, int choice) {
+            view.world().mInteract = [&view](const ObjectPtr& actor, const ObjectPtr& target, InteractionInput choice) {
                 return runInteraction(view, actor, target, choice);
             };
         });
@@ -134,6 +134,14 @@ namespace LuaV2
             }
             lua_setreadonly(lua, -1, true);
             lua_setfield(lua, -2, "Data");
+            lua_newtable(lua);
+            for (const auto& [id, item] : page.mItems)
+            {
+                lua_pushinteger(lua, item.mValue);
+                lua_setfield(lua, -2, id.c_str());
+            }
+            lua_setreadonly(lua, -1, true);
+            lua_setfield(lua, -2, "Items");
             pushString(lua, page.mText);
             lua_setfield(lua, -2, "Text");
             lua_pushnumber(lua, page.mRevision);
@@ -368,8 +376,9 @@ namespace LuaV2
         }
 
         // Keep page metadata within the same limits as the private interaction packet.
-        void readPageData(lua_State* lua, Attributes& fields)
+        void readPageData(lua_State* lua, Interaction& page, WorldBindings& view)
         {
+            auto& fields = page.mData;
             lua_pushnil(lua);
             while (lua_next(lua, -2))
             {
@@ -378,7 +387,22 @@ namespace LuaV2
                 const std::string key(checkString(lua, -2));
                 if (fields.size() >= 96 || key.empty() || key.size() > 128 || key.find('\0') != std::string::npos)
                     throw std::runtime_error("Invalid interaction field");
-                if (lua_isboolean(lua, -1))
+                if (key == "Items" && lua_istable(lua, -1))
+                {
+                    lua_pushnil(lua);
+                    while (lua_next(lua, -2))
+                    {
+                        const auto item = checkObject(lua, -2, view);
+                        const auto value = checkNumber(lua, -1);
+                        if (!item->mState.mStack || page.mItems.size() >= Interaction::MaxItems
+                            || !(value >= INT32_MIN && value <= INT32_MAX && std::floor(value) == value))
+                            throw std::runtime_error("Invalid interaction item");
+                        page.mItems.emplace(item->mState.mId,
+                            Interaction::Item{ item->mState.mParent, static_cast<std::int32_t>(value) });
+                        lua_pop(lua, 1);
+                    }
+                }
+                else if (lua_isboolean(lua, -1))
                     fields[key] = bool(lua_toboolean(lua, -1));
                 else if (lua_type(lua, -1) == LUA_TNUMBER && std::isfinite(lua_tonumber(lua, -1)))
                     fields[key] = lua_tonumber(lua, -1);
@@ -391,7 +415,7 @@ namespace LuaV2
         }
 
         std::optional<Interaction> runInteraction(
-            WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target, int choice)
+            WorldBindings& view, const ObjectPtr& actor, const ObjectPtr& target, InteractionInput choice)
         {
             std::optional<Interaction> result;
             try
@@ -400,13 +424,14 @@ namespace LuaV2
                     view.mInteract.push(lua);
                     view.push(lua, actor);
                     view.push(lua, target);
-                    lua_pushinteger(lua, choice);
-                    call(lua, 3, 3);
+                    lua_pushinteger(lua, choice.mIndex);
+                    pushString(lua, choice.mText);
+                    call(lua, 4, 3);
                     if (lua_isnil(lua, -3))
                         return;
                     auto& page = result.emplace();
                     if (lua_istable(lua, -1))
-                        readPageData(lua, page.mData);
+                        readPageData(lua, page, view);
                     lua_pop(lua, 1);
                     page.mText = checkString(lua, -2);
                     if (page.mText.size() > 2048 || !lua_istable(lua, -1) || lua_objlen(lua, -1) > 64)

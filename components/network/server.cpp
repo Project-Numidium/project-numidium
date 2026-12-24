@@ -744,8 +744,15 @@ namespace Network
             const auto& graph = *mWorld->graph();
             const auto player = graph.find("player:" + std::to_string(*peer.mActor));
             const auto known = peer.mBaseline.find(object.mId);
+            const auto shared = [&] {
+                if (!object.mStack || !player->mState.mInteraction)
+                    return false;
+                const auto& items = player->mState.mInteraction->mItems;
+                const auto it = items.find(object.mId);
+                return it != items.end() && it->second.mSource == object.mParent;
+            };
             if (removed || !graph.mReplication.visible(object, player, &peer.mReplicatedCells)
-                || !mWorld->inventory().canSee(player->mState.mActor, object))
+                || (!mWorld->inventory().canSee(player->mState.mActor, object) && !shared()))
             {
                 const bool suppress = !removed && object.mNetworkId && object.mNetworkId < 0xff000000u
                     && (object.mKind == Kind::Door || object.mKind == Kind::Container || object.mKind == Kind::Activator)

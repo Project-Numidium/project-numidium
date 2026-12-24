@@ -38,7 +38,7 @@ namespace Network
     };
 
     using ContentFingerprint = std::array<std::uint8_t, 32>;
-    inline constexpr std::uint16_t protocolVersion = 43;
+    inline constexpr std::uint16_t protocolVersion = 44;
     inline constexpr std::size_t headerSize = 7;
 
     template <std::size_t Size = headerSize>

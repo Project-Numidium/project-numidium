@@ -958,12 +958,12 @@ namespace Network
         return inReach(actor->mState, target->mState, focus) || deny(LuaV2::ActivationFailure::Reach);
     }
 
-    void WorldSession::interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, int choice)
+    void WorldSession::interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, LuaV2::InteractionInput choice)
     {
         auto state = player->mState;
         state.mInteraction.reset();
         const auto source = mObjects->find(state.mActor);
-        if (choice && mObjects->mInteract)
+        if (choice.mIndex && mObjects->mInteract)
         {
             state.mInteraction = mObjects->mInteract(source, target, choice);
             if (!target->mValid || !canInteract(source, target))
@@ -974,6 +974,15 @@ namespace Network
                 state.mInteraction->mRevision = ++mNextPage;
             }
         }
+        // Re-evaluate visibility on both grant and revocation, without giving container access.
+        const auto refreshItems = [&](const auto& before, const auto& after) {
+            if (before)
+                for (const auto& [id, item] : before->mItems)
+                    if (!after || !after->mItems.contains(id))
+                        mObjects->refresh(id);
+        };
+        refreshItems(player->mState.mInteraction, state.mInteraction);
+        refreshItems(state.mInteraction, player->mState.mInteraction);
         if (source && target && LuaV2::isA(target->mState.mKind, "Actor"))
         {
             const auto& attributes = target->mState.mAttributes;
@@ -1050,7 +1059,7 @@ namespace Network
             interact(player, target, 0);
         else if (choice && choice->mRevision == page.mRevision && choice->mIndex <= page.mOptions.size()
             && (choice->mIndex != 0 || page.canClose()))
-            interact(player, target, choice->mIndex);
+            interact(player, target, { choice->mIndex, choice->mText });
     }
 
     std::optional<ActorState> WorldSession::stepPlayer(

@@ -1183,6 +1183,8 @@ namespace
 
         LuaV2::ObjectState listener{ .mId = "player:1", .mKind = LuaV2::Kind::Player, .mCharacter = "mine" };
         listener.mInteraction = LuaV2::Interaction{ "mwscript:Name", 2, "Name", { "OK" } };
+        listener.mInteraction->mItems["stack:1"] = { {}, 3 };
+        listener.mInteraction->mItems["stack:2"] = { {}, -2 };
         listener.mSpeech = LuaV2::Speech{ 1, "npc", "line.wav", "Listen" };
         const auto own = readObjectUpdate(makeObjectUpdate(listener, false, "mine"));
         const auto other = readObjectUpdate(makeObjectUpdate(listener, false, "other"));

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -24,6 +25,14 @@ namespace LuaV2
         bool operator==(const Speech&) const = default;
     };
 
+    struct InteractionInput
+    {
+        int mIndex;
+        std::string_view mText;
+
+        InteractionInput(int index, std::string_view text = {}) : mIndex(index), mText(text) {}
+    };
+
     // The actor and action are resolved by SERVER. Clients only choose a displayed option.
     struct Interaction
     {
@@ -34,6 +43,15 @@ namespace LuaV2
         std::string mSpeaker;
         // Private server data for the current page, sent only to the interacting player.
         Attributes mData;
+        // Read-only stack references. A change of custody revokes the grant even before the page closes.
+        struct Item
+        {
+            std::string mSource;
+            std::int32_t mValue;
+            bool operator==(const Item&) const = default;
+        };
+        static constexpr std::size_t MaxItems = 4096;
+        std::map<std::string, Item, std::less<>> mItems;
         bool canClose() const
         {
             const auto it = mData.find("CanClose");

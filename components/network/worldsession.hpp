@@ -82,7 +82,7 @@ namespace Network
             const LuaV2::InteractionFocus& focus = {});
         bool canInteract(const LuaV2::ObjectPtr& actor, const LuaV2::ObjectPtr& target,
             const LuaV2::InteractionFocus& focus = {}, LuaV2::ActivationFailure* failure = nullptr);
-        void interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, int choice);
+        void interact(const LuaV2::ObjectPtr& player, const LuaV2::ObjectPtr& target, LuaV2::InteractionInput choice);
         std::uint32_t mNextPage = 0;
 
         void updateActor(const ActorState& actor, std::string name);
