@@ -186,6 +186,7 @@ namespace LuaV2
             std::vector<std::pair<ObjectState, Attributes>> mWrites;
             std::vector<std::pair<ObjectPtr, std::string>> mSplits;
             std::vector<std::string> mRemovals;
+            std::vector<ObjectPtr> mMergeTargets;
             std::set<std::string> mTouched;
             struct Acquisition
             {
@@ -205,6 +206,9 @@ namespace LuaV2
         bool stage(Transaction& transaction, const ObjectPtr& actor, const ObjectPtr& item,
             const ObjectPtr& destination, const InventoryRequest& request, bool taking,
             ActivationFailure& failure);
+        bool canMerge(const ObjectState& incoming, const ObjectPtr& source, const ObjectState& target,
+            const Attributes& data) const;
+        bool mergeTransfer(Transaction& transaction, const ObjectState& incoming, const ObjectPtr& source);
         void commit(Transaction& transaction);
         bool inReach(const ObjectState& actor, const ObjectState& target, const InteractionFocus& focus = {}) const;
         void view(const std::string& actor, std::string inventory);

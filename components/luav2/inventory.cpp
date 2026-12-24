@@ -370,6 +370,15 @@ namespace LuaV2
             return false;
 
         Transaction transaction;
+        if (action == Action::TakeAll || (action == Action::Transfer && destination))
+        {
+            // Scan once per transaction, even when taking an entire container.
+            const auto& recipient = action == Action::TakeAll ? bag : request.mDestination;
+            for (const auto& [key, node] : mWorld.objects())
+                if (node->mState.mParent == recipient && node->mState.mStack
+                    && (action == Action::TakeAll || node->mState.mRecord == target->mState.mRecord))
+                    transaction.mMergeTargets.push_back(node);
+        }
         for (const auto& item : items)
             if (!stage(transaction, actor, item, destination, request, taking, failure))
                 return false;
@@ -420,7 +429,9 @@ namespace LuaV2
         for (const auto& item : items)
         {
             const auto count = action == Action::TakeAll ? item->mState.mStack->mCount : request.mCount;
-            event.mItems.push_back({ item->mState.mRecord, count });
+            const auto index = event.mItems.size();
+            event.mItems.push_back({ item->mState.mRecord, count,
+                index < transaction.mTaken.size() ? transaction.mTaken[index].mId : std::string{} });
         }
 
         commit(transaction);
@@ -452,6 +463,55 @@ namespace LuaV2
         }
         updateLoad(id);
         return true;
+    }
+
+    bool InventorySystem::canMerge(const ObjectState& incoming, const ObjectPtr& source, const ObjectState& target,
+        const Attributes& data) const
+    {
+        if (!target.mStack || incoming.mRecord != target.mRecord || incoming.mKind != target.mKind
+            || incoming.mAttributes != target.mAttributes || source->mPrivate != data || target.mRevision == UINT32_MAX
+            || incoming.mStack->mCount > INT32_MAX - target.mStack->mCount)
+            return false;
+        const auto* from = mWorld.mReplication.policy(source->mState);
+        const auto* to = mWorld.mReplication.policy(target);
+        if ((from || to) && (!from || !to || from->mRequiresRule || *from != *to))
+            return false;
+        auto stack = *incoming.mStack;
+        stack.mCount = target.mStack->mCount;
+        return stack == *target.mStack;
+    }
+
+    bool InventorySystem::mergeTransfer(Transaction& transaction, const ObjectState& incoming, const ObjectPtr& source)
+    {
+        // Scripted references must retain their identity for pickup callbacks.
+        if (!incoming.mStack->mScript.empty())
+            return false;
+        const auto merge = [&](ObjectState& target) {
+            target.mStack->mCount += incoming.mStack->mCount;
+            if (incoming.mId == source->mState.mId)
+                transaction.mRemovals.push_back(incoming.mId);
+            if (!transaction.mTaken.empty())
+                transaction.mTaken.back().mId = target.mId;
+        };
+        // Take All can have several matching inputs. Extend a staged write rather than
+        // overwriting a previous addition with the original destination count.
+        for (auto& [state, data] : transaction.mWrites)
+            if (state.mParent == incoming.mParent && canMerge(incoming, source, state, data))
+            {
+                merge(state);
+                return true;
+            }
+        for (const auto& node : transaction.mMergeTargets)
+            if (canMerge(incoming, source, node->mState, node->mPrivate)
+                && std::ranges::none_of(transaction.mWrites,
+                    [&](const auto& write) { return write.first.mId == node->mState.mId; }))
+            {
+                auto& [state, data] = transaction.mWrites.emplace_back(node->mState, node->mPrivate);
+                ++state.mRevision;
+                merge(state);
+                return true;
+            }
+        return false;
     }
 
     bool InventorySystem::stage(Transaction& transaction, const ObjectPtr& actor, const ObjectPtr& item,
@@ -556,8 +616,6 @@ namespace LuaV2
                     state.mId = allocateId();
                     state.mNetworkId = 0;
                     state.mStack->mCount = count;
-                    if (action != Action::Destroy && action != Action::Use && mWorld.mReplication.policy(item->mState))
-                        transaction.mSplits.emplace_back(item, state.mId);
                 }
                 else if (action == Action::Destroy || action == Action::Use)
                     transaction.mRemovals.push_back(state.mId);
@@ -594,25 +652,20 @@ namespace LuaV2
                     state.mAttributes.erase("OwnerGlobal");
                 }
                 transaction.mTouched.insert(state.mParent);
+                if ((action == Action::Transfer || action == Action::TakeAll)
+                    && mergeTransfer(transaction, state, item))
+                    return true;
+                if (state.mId != item->mState.mId && mWorld.mReplication.policy(item->mState))
+                    transaction.mSplits.emplace_back(item, state.mId);
                 break;
             }
             case Action::Merge:
             {
                 if (!destination || destination == item || destination->mState.mParent != bag
-                    || destination->mState.mRecord != state.mRecord || !destination->mState.mStack
-                    || count != state.mStack->mCount || destination->mPrivate != item->mPrivate
-                    || state.mAttributes != destination->mState.mAttributes)
-                    return false;
-                const auto* sourcePolicy = mWorld.mReplication.policy(state);
-                const auto* destinationPolicy = mWorld.mReplication.policy(destination->mState);
-                if ((sourcePolicy || destinationPolicy) && (!sourcePolicy || !destinationPolicy
-                        || sourcePolicy->mRequiresRule || *sourcePolicy != *destinationPolicy))
+                    || count != state.mStack->mCount
+                    || !canMerge(state, item, destination->mState, destination->mPrivate))
                     return false;
                 auto merged = destination->mState;
-                state.mStack->mCount = merged.mStack->mCount;
-                if (merged.mRevision == UINT32_MAX || *state.mStack != *merged.mStack
-                    || count > INT32_MAX - merged.mStack->mCount)
-                    return false;
                 merged.mStack->mCount += count;
                 ++merged.mRevision;
                 transaction.mWrites.emplace_back(std::move(merged), destination->mPrivate);

@@ -108,6 +108,15 @@ namespace LuaV2
                 lua_setfield(lua, -2, "Record");
                 lua_pushnumber(lua, item.mCount);
                 lua_setfield(lua, -2, "Count");
+                if (!item.mItem.empty())
+                {
+                    const auto stack = world().find(item.mItem);
+                    if (stack && stack->mState.mStack && stack->mState.mParent == "inventory:" + event.mActor)
+                    {
+                        push(lua, stack);
+                        lua_setfield(lua, -2, "Item");
+                    }
+                }
                 lua_setreadonly(lua, -1, true);
                 lua_rawseti(lua, -2, index++);
             }

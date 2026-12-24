@@ -64,6 +64,7 @@ namespace Network
         {
             out.text(item.mRecord);
             out.integer(item.mCount);
+            out.text(own ? std::string_view(item.mItem) : std::string_view{});
         }
         return std::move(out.mBytes);
     }
@@ -83,13 +84,14 @@ namespace Network
             event.mAcquired = in.flag();
             const auto size = in.integer<std::uint32_t>();
             if (event.mActor.empty() || event.mAction < LuaV2::InventoryAction::Transfer
-                || event.mAction > LuaV2::InventoryAction::Destroy || !size || size > in.mBytes.size() / 6)
+                || event.mAction > LuaV2::InventoryAction::Destroy || !size || size > in.mBytes.size() / 8)
                 return {};
             for (std::uint32_t i = 0; i < size; ++i)
             {
                 auto& item = event.mItems.emplace_back();
                 item.mRecord = in.text();
                 item.mCount = in.integer<std::uint32_t>();
+                item.mItem = in.text(128);
                 if (!item.mRecord.starts_with("record:") || !item.mCount || item.mCount > INT32_MAX)
                     return {};
             }

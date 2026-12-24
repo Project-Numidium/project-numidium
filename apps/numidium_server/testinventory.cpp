@@ -1139,8 +1139,12 @@ namespace
         const auto packet = makeInventoryTransaction(taken, true);
         const auto decoded = readInventoryTransaction(packet);
         require(decoded && decoded->mItems.size() == 2 && decoded->mItems[1].mRecord == taken.mItems[1].mRecord
-                && decoded->mItems[0].mCount == taken.mItems[0].mCount && decoded->mAcquired,
+                && decoded->mItems[0].mCount == taken.mItems[0].mCount && decoded->mAcquired
+                && graph.find(decoded->mItems[0].mItem) && graph.find(decoded->mItems[1].mItem),
             "Lost stack in Take All transaction");
+        const auto anonymous = readInventoryTransaction(makeInventoryTransaction(taken, false));
+        require(anonymous && anonymous->mItems[0].mItem.empty() && anonymous->mItems[1].mItem.empty(),
+            "Observer packet exposed private stack IDs");
         for (std::size_t length = 0; length < packet.size(); ++length)
             require(!readInventoryTransaction(std::span(packet).first(length)), "Accepted truncated inventory event");
         const auto& ledger = graph.find(actor)->mMechanics;
@@ -1176,6 +1180,25 @@ namespace
         require(!merge(), "Merged different script data");
         graph.setAttribute(other, "custom", {}, false);
         require(merge() && !other->mValid && plant->mState.mStack->mCount == 4, "Merge lost items");
+
+        // A partial deposit must not combine stacks that carry different private script data.
+        small.mCapacity = 8;
+        small.mRevision = contents->mState.mRevision;
+        graph.put(small);
+        const auto deposit = [&] {
+            return run({ Action::Transfer, plant->mState.mId, contents->mState.mId, {}, 1, plant->mState.mRevision,
+                contents->mState.mRevision });
+        };
+        require(deposit(), "Could not deposit one unit");
+        const auto separate = findItem(graph, "inventory:chest", "Plant");
+        graph.setAttribute(separate, "custom", true, false);
+        require(deposit() && separate->mState.mStack->mCount == 1 && graph.totalWeight("inventory:chest") == 2,
+            "Transfer combined incompatible stacks");
+        graph.setAttribute(separate, "custom", {}, false);
+        require(!run(take), "Accepted Take All using the original chest revision");
+        require(run({ .mAction = Action::TakeAll, .mTarget = "inventory:chest", .mRevision = contents->mState.mRevision })
+                && plant->mState.mStack->mCount == 4 && graph.totalWeight("inventory:chest") == 0,
+            "Take All did not combine both units into the existing stack");
         require(
             run({ Action::Use, plant->mState.mId, {}, {}, 1, plant->mState.mRevision }) && graph.totalWeight(bag) == 7,
             "Use count");
@@ -1432,14 +1455,44 @@ void verifyInventory(const Network::Content::Config& config)
         apply({ Action::Equip, hatId, {}, "Helmet", 1, 1 });
         both([&] { return b.find("equipment:" + actor)->mState.mSlots.contains("Helmet"); });
         require(!b.find(hatId) && a.equipped(actor, "Helmet") == hat, "Equipment privacy");
-        const auto plant = findItem(a, "inventory:chest", "Plant");
-        require(bool(plant), "Missing plant");
-        apply({ Action::Transfer, plant->mState.mId, bag, {}, 4, 0, a.find(bag)->mState.mRevision });
+        const auto source = findItem(a, "inventory:chest", "Plant");
+        require(bool(source), "Missing plant");
+        // Both players request a unit against the same original stack revision.
+        // A partial take leaves the same stack ID and enough items for the stale request.
+        const auto shared = findItem(b, "inventory:chest", "Plant");
+        require(shared && shared->mState.mStack->mCount == 4, "Missing shared stack");
+        const InventoryRequest stale{ Action::Transfer, shared->mState.mId, other, {}, 1, shared->mState.mRevision,
+            b.find(other)->mState.mRevision, 3 };
+        const auto take = [&](unsigned count) {
+            apply({ Action::Transfer, source->mState.mId, bag, {}, count, source->mState.mRevision,
+                a.find(bag)->mState.mRevision });
+            return a.find(owner->mTransactions.back().mItems.front().mItem);
+        };
+        const auto firstUnit = take(1);
+        require(firstUnit && firstUnit->mState.mParent == bag && firstUnit->mState.mStack->mCount == 1,
+            "Partial take did not return the new stack");
+        both([&] { return shared->mState.mStack->mCount == 3; });
+        second.send(makeInventoryRequest(stale));
+        both([&] { return observer->mResults.size() == 3; });
+        require(!observer->mResults.back().mApplied && !findItem(b, other, "Plant")
+                && shared->mState.mStack->mCount == 3 && shared->mState.mRevision != stale.mRevision,
+            "Stale selection took items from a changed stack");
+        const auto chest = a.find("inventory:chest");
+        apply({ Action::Transfer, firstUnit->mState.mId, chest->mState.mId, {}, 1, firstUnit->mState.mRevision,
+            chest->mState.mRevision });
+        both([&] { return shared->mState.mStack->mCount == 4; });
+        require(!firstUnit->mValid && source->mState.mStack->mCount == 4,
+            "Returning one unit failed to restore the original stack");
+        const auto plant = take(1);
+        require(plant && take(1) == plant && plant->mState.mStack->mCount == 2 && source->mState.mStack->mCount == 2,
+            "Repeated partial takes did not grow the same stack");
+        require(take(2) == plant && plant->mState.mStack->mCount == 4 && !source->mValid,
+            "Taking the remainder lost the destination identity or duplicated the source");
         require(observer->mTransactions.empty(), "Private transfers or equipment leaked to another client");
-        require(owner->mTransactions.size() == 3 && owner->mTransactions.back().mSequence == sequence
-                && owner->mTransactions.back().mAcquired && owner->mTransactions.back().mItems.front().mCount == 4,
+        require(owner->mTransactions.size() == 7 && owner->mTransactions.back().mSequence == sequence
+                && owner->mTransactions.back().mAcquired && owner->mTransactions.back().mItems.front().mCount == 2,
             "Owner missed transfer or received a rejected request");
-        apply({ Action::Drop, plant->mState.mId, {}, {}, 2, 1 });
+        apply({ Action::Drop, plant->mState.mId, {}, {}, 2, plant->mState.mRevision });
         const auto cell = "cell:" + config.mCell;
         both([&] { return bool(findItem(b, cell, "Plant")); });
         const auto drop = findItem(a, cell, "Plant");
@@ -1452,7 +1505,7 @@ void verifyInventory(const Network::Content::Config& config)
                 && events[1].mAction == Action::Pickup && events[1].mItems.front().mCount == 1
                 && events[1].mActor == actor && !events[1].mSequence && events[1].mItems.front().mRecord == "record:plant",
             "Observer missed public pickup or drop");
-        require(owner->mTransactions.size() == 5 && owner->mTransactions.back().mAcquired,
+        require(owner->mTransactions.size() == 9 && owner->mTransactions.back().mAcquired,
             "Duplicate or missing owner feedback");
         require(!a.find("inventory:chest"), "Close left contents visible");
         first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = sequence }));
@@ -1483,12 +1536,12 @@ void verifyInventory(const Network::Content::Config& config)
                     == Value(std::string("heal")),
             "Observer received a potion without its effects");
         second.send(makeInventoryRequest({ .mAction = Action::Pickup, .mTarget = visible->mState.mId,
-            .mRevision = visible->mState.mRevision, .mSequence = 3 }));
+            .mRevision = visible->mState.mRevision, .mSequence = 4 }));
         both([&] { return bool(findItem(b, other, "Test tonic")); });
         const auto acquired = findItem(b, other, "Test tonic");
         second.send(makeInventoryRequest({ .mAction = Action::Use, .mTarget = acquired->mState.mId,
-            .mRevision = acquired->mState.mRevision, .mSequence = 4 }));
-        both([&] { return !findItem(b, other, "Test tonic") && observer->mResults.size() >= 4; });
+            .mRevision = acquired->mState.mRevision, .mSequence = 5 }));
+        both([&] { return !findItem(b, other, "Test tonic") && observer->mResults.size() >= 5; });
         require(observer->mResults.back().mApplied, "Second player could not use a crafted potion");
         require(server.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval), "Missing inventory save");
         original = first.assignment()->mCharacter;

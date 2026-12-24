@@ -69,6 +69,8 @@ namespace LuaV2
     {
         std::string mRecord;
         std::uint32_t mCount;
+        // The resulting stack after a take or pickup. Private to the acquiring actor.
+        std::string mItem;
     };
 
     struct InventoryTransaction

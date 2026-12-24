@@ -7,5 +7,7 @@ export type InventoryTransaction = {
     Position: Vector3,
     --- True when the stacks entered the actor's inventory.
     Acquired: boolean,
-    Items: { { Record: ItemRecord?, Count: number } },
+    --- Item is the local actor's resulting stack for a take or pickup, if it still exists.
+    --- Count is the quantity moved, even when Item already contained other units.
+    Items: { { Record: ItemRecord?, Count: number, Item: Item? } },
 }
