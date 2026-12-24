@@ -365,8 +365,9 @@ namespace LuaV2
                 pushString(lua, node.mFont);
             else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
                 lua_pushinteger(lua, node.mTextSize ? *node.mTextSize : getUiFont(node.mFont).getDefaultHeight());
-            else if ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
-                && node.mKind == WidgetKind::TextLabel)
+            else if ((key == "TextAlignH" && node.mKind == WidgetKind::TextBox)
+                || ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
+                    && node.mKind == WidgetKind::TextLabel))
                 pushAlignment(lua, key == "TextAlignV" ? node.mTextAlignV : node.mTextAlignH);
             else if (key == "TextColor" && node.mKind == WidgetKind::TextLabel)
             {
@@ -522,8 +523,9 @@ namespace LuaV2
                     node.mTextColor = rgb;
                 }
             }
-            else if ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
-                && node.mKind == WidgetKind::TextLabel)
+            else if ((key == "TextAlignH" && node.mKind == WidgetKind::TextBox)
+                || ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
+                    && node.mKind == WidgetKind::TextLabel))
             {
                 const auto alignment = readAlignment(lua, 3);
                 if (alignment == Alignment::Stretch)

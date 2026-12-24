@@ -93,9 +93,12 @@ namespace LuaV2
                 {
                     editor->setEditMultiLine(multiline);
                     editor->setEditWordWrap(multiline);
-                    editor->setTextAlign(multiline ? MyGUI::Align::Left | MyGUI::Align::Top
-                                                   : MyGUI::Align::Left | MyGUI::Align::VCenter);
                 }
+                constexpr std::array horizontal{ MyGUI::Align::Left, MyGUI::Align::HCenter, MyGUI::Align::Right };
+                const auto alignment = horizontal[static_cast<std::size_t>(node.mTextAlignH)]
+                    | (multiline ? MyGUI::Align::Top : MyGUI::Align::VCenter);
+                if (editor->getTextAlign() != alignment)
+                    editor->setTextAlign(alignment);
                 if (editor->getOnlyText().asUTF8() != node.mText)
                     editor->setOnlyText(node.mText);
             }

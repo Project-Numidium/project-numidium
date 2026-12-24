@@ -1,5 +1,6 @@
 declare extern type TextBox extends Widget with
     Text: string
+    TextAlignH: Alignment
     Masked: boolean
     --- Wrap long lines and insert newlines on Enter. Ignored when Masked is true.
     MultiLine: boolean
