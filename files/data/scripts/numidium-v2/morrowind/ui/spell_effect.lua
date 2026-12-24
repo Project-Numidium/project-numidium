@@ -71,7 +71,7 @@ function SpellEffect.Describe(effect, constant)
     return text .. ' ' .. L10NService:GetGameString('sonword', 'on') .. ' ' .. range
 end
 
-function SpellEffect.new(effect, constant)
+function SpellEffect.CreateRow()
     local row = Layout.Row(nil, 4, UI.Insets.new(4, 0, 0, 0))
     row.Name = 'SpellEffect'
     row.Size = LayoutVector.new(1, 0, 0, 0)
@@ -82,12 +82,10 @@ function SpellEffect.new(effect, constant)
     local icon = UI.ImageLabel.new()
     icon.Name = 'Icon'
     icon.Size = LayoutVector.new(0, 16, 0, 16)
-    icon.Source = effect.Icon
     icon.Parent = row
 
     local label = MorrowindUI.Label.new()
     label.Name = 'Description'
-    label.Text = SpellEffect.Describe(effect, constant)
     label.TextColor = MorrowindUI.Constants.TextColor
     label.TextAlignH = Alignment.Start
     label.TextAlignV = Alignment.Center
@@ -95,6 +93,14 @@ function SpellEffect.new(effect, constant)
     label.FitHeightToContent = true
     label.Size = LayoutVector.new(1, -20, 0, 0)
     label.Parent = row
+
+    return row, icon, label
+end
+
+function SpellEffect.new(effect, constant)
+    local row, icon, label = SpellEffect.CreateRow()
+    icon.Source = effect.Icon
+    label.Text = SpellEffect.Describe(effect, constant)
 
     return row
 end

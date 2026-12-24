@@ -538,7 +538,8 @@ namespace
         for (const std::string path : { "magic_rules.lua", "item_properties.lua", "ownership.lua", "ui/spell_effect.lua",
                  "cell_names.lua", "ui/tooltips/debug.lua", "ui/tooltips/description.lua", "ui/inventory/feedback.lua",
                  "ui/tooltips/item.lua", "ui/tooltips/magic.lua", "ui/tooltips/view.lua", "ui/tooltips/world.lua",
-                 "ui/components/image.lua", "ui/components/stat_bar.lua", "ui/components/label.lua" })
+                 "ui/components/image.lua", "ui/components/stat_bar.lua", "ui/components/label.lua",
+                 "ui/components/message_box.lua", "ui/components/tooltip.lua" })
         {
             bundle->mSources.push_back({ ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/" + path,
                 services + readSource(scripts / path), "test" });

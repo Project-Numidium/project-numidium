@@ -40,14 +40,16 @@ end
 local function Measure(description)
     local titleWidth = FontService:MeasureText(description.Title).X
     local width = titleWidth + (if description.Icon then 38 else 0)
+    local effects = {}
 
     for _, line in description.Lines do
         width = math.max(width, FontService:MeasureText(line).X)
     end
 
-    for _, effect in description.Effects do
+    for index, effect in description.Effects do
         if not effect.Unknown then
             local text = SpellEffect.Describe(effect, description.Constant)
+            effects[index] = text
             width = math.max(width, 24 + FontService:MeasureText(text).X)
         end
     end
@@ -56,7 +58,7 @@ local function Measure(description)
         width = math.max(width, 140 + FontService:MeasureText(chargeLabel).X)
     end
 
-    return math.min(width + 16, 500, UI.Root.AbsoluteSize.X - 4)
+    return math.min(width + 16, 500, UI.Root.AbsoluteSize.X - 4), titleWidth, effects
 end
 
 local function CreateLabel(parent, text, width)
@@ -82,63 +84,111 @@ local function CreateRow(parent, height)
     return row
 end
 
-local function CreateHeader(body, description, width)
-    local parent = body
-
-    if description.Icon then
-        parent = CreateRow(body, 32)
-        Image.new(parent, description.Icon, LayoutVector.new(0, 32, 0, 32))
-        width = math.min(width - 38, FontService:MeasureText(description.Title).X + 2)
-    end
-
-    local label = CreateLabel(parent, description.Title, width)
-    label.TextColor = titleColor
-    label.MinHeight = 20
+local function CreateSection(parent, padding)
+    local section = Layout.Column(parent, 0, padding)
+    section.Size = LayoutVector.new(1, 0, 0, 0)
+    section.FitHeightToContent = true
+    return section
 end
 
-local function CreateCharge(body, description)
-    local row = CreateRow(body, 24)
-    local bar = StatBar.new(chargeColor)
+function View:CreateBody()
+    self.Body = CreateSection(self.Tooltip.Content, UI.Insets.new(6, 4, 6, 4))
+    self.Header = CreateRow(self.Body, 20)
+    self.Icon = Image.new(self.Header, nil, LayoutVector.new(0, 32, 0, 32))
+    self.Title = CreateLabel(self.Header, '', 0)
+    self.Title.TextColor = titleColor
+    self.Title.MinHeight = 20
 
-    CreateLabel(row, chargeLabel, FontService:MeasureText(chargeLabel).X + 2)
-    bar.Root.Size = LayoutVector.new(0, 130, 0, 18)
-    bar:SetValue(description.Charge, description.MaxCharge)
-    bar.Root.Parent = row
+    -- Separate sections keep new rows before the charge bar as the pools grow.
+    self.Lines = CreateSection(self.Body)
+    self.Effects = CreateSection(self.Body)
+    self.Labels = {}
+    self.EffectRows = {}
 end
 
-function View:Render(description, highlight)
-    if self.Body then
-        self.Body:Destroy()
+function View:UpdateCharge(description)
+    if not self.ChargeRow and description.Charge then
+        self.ChargeRow = CreateRow(self.Body, 24)
+        self.Bar = StatBar.new(chargeColor)
+        CreateLabel(self.ChargeRow, chargeLabel, FontService:MeasureText(chargeLabel).X + 2)
+        self.Bar.Root.Parent = self.ChargeRow
     end
 
-    self.Tooltip.Background.ColorTint = if highlight then owned else normal
-
-    local width = Measure(description)
-    local body = Layout.Column(self.Tooltip.Content, 0, UI.Insets.new(6, 4, 6, 4))
-    body.Size = LayoutVector.new(0, width, 0, 0)
-    body.FitHeightToContent = true
-    self.Body = body
-
-    CreateHeader(body, description, width - 12)
-
-    for _, line in description.Lines do
-        CreateLabel(body, line, width - 12)
+    if self.ChargeRow then
+        self.ChargeRow.Visible = description.Charge ~= nil
+        if description.Charge then
+            self.Bar:SetValue(description.Charge, description.MaxCharge)
+        end
     end
+end
 
-    for _, effect in description.Effects do
-        if effect.Unknown then
-            CreateLabel(body, '?', width - 12)
+function View:UpdateLines(lines, width)
+    self.Lines.Visible = #lines > 0
+    for index, text in lines do
+        local label = self.Labels[index]
+
+        if not label then
+            label = CreateLabel(self.Lines, text, width)
+            self.Labels[index] = label
         else
-            local row = SpellEffect.new(effect, description.Constant)
-            row.Parent = body
+            label.Text = text
+            label.Size = LayoutVector.new(0, width, 0, 0)
+            label.Visible = true
         end
     end
 
-    if description.Charge then
-        CreateCharge(body, description)
+    for index = #lines + 1, #self.Labels do
+        self.Labels[index].Visible = false
+    end
+end
+
+function View:UpdateEffects(effects, captions)
+    self.Effects.Visible = #effects > 0
+    for index, effect in effects do
+        local row = self.EffectRows[index]
+
+        if not row then
+            local root, icon, label = SpellEffect.CreateRow()
+            root.Parent = self.Effects
+            row = {Root = root, Icon = icon, Label = label}
+            self.EffectRows[index] = row
+        end
+
+        row.Root.Visible = true
+        row.Root.MinHeight = if effect.Unknown then 16 else 24
+        row.Root.Padding = UI.Insets.new(if effect.Unknown then 0 else 4, 0, 0, 0)
+        row.Icon.Visible = not effect.Unknown
+        row.Icon.Source = effect.Icon
+        row.Label.Text = captions[index] or '?'
+        row.Label.TextAlignH = if effect.Unknown then Alignment.Center else Alignment.Start
+        row.Label.Size = LayoutVector.new(1, if effect.Unknown then 0 else -20, 0, 0)
     end
 
-    self.Tooltip.Root.Size = LayoutVector.new(0, width + 4, 0, body.AbsoluteSize.Y + 4)
+    for index = #effects + 1, #self.EffectRows do
+        self.EffectRows[index].Root.Visible = false
+    end
+end
+
+function View:Render(description, highlight)
+    if not self.Body then
+        self:CreateBody()
+    end
+
+    local width, titleWidth, effects = Measure(description)
+    local labelWidth = if description.Icon then math.min(width - 50, titleWidth + 2) else width - 12
+
+    self.Tooltip.Background.ColorTint = if highlight then owned else normal
+    self.Body.Size = LayoutVector.new(0, width, 0, 0)
+    self.Header.MinHeight = if description.Icon then 32 else 20
+    self.Icon.Visible = description.Icon ~= nil
+    self.Icon.Source = description.Icon
+    self.Title.Text = description.Title
+    self.Title.Size = LayoutVector.new(0, labelWidth, 0, 0)
+
+    self:UpdateLines(description.Lines, width - 12)
+    self:UpdateEffects(description.Effects, effects)
+    self:UpdateCharge(description)
+    self.Tooltip.Root.Size = LayoutVector.new(0, width + 4, 0, self.Body.AbsoluteSize.Y + 4)
 end
 
 function View:RenderItem(item, world, highlight)

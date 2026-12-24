@@ -2,19 +2,9 @@
 local function Widget()
     return {
         AbsoluteSize = {X = 800, Y = 100},
+        AbsolutePosition = {X = 0, Y = 0},
         BringToFront = function(self) self.Raised = true end,
         Destroy = function(self) self.Destroyed = true end,
-    }
-end
-
-local function Tooltip()
-    return {
-        Root = Widget(),
-        Content = Widget(),
-        Background = Widget(),
-        PlaceAbove = function(self, top) self.Top = top end,
-        Show = function(self) self.Shown = true end,
-        Hide = function(self) self.Top = nil end,
     }
 end
 
@@ -44,6 +34,7 @@ end
 local ui = {
     new = Widget,
     Root = Widget(),
+    GetViewportSize = function() return 800, 600 end,
     LayoutVector = {new = Vector},
     Insets = {new = Vector},
     Frame = {new = Widget},
@@ -52,7 +43,7 @@ local ui = {
     GridTrack = {Fraction = Widget},
     ImageLabel = {new = Widget},
     TextLabel = {new = Widget},
-    Morrowind = {Constants = {}, Label = {new = Widget}, Tooltip = {new = Tooltip}},
+    Morrowind = {Constants = {}},
 }
 
 return {
@@ -69,7 +60,11 @@ return {
         },
     },
     Services = {
-        SettingsService = {Gameplay = {HighlightOwnedItems = true, ShowOwned = 3, ShowMeleeInfo = true, GetChangedSignal = Watch}},
+        SettingsService = {
+            Gameplay = {HighlightOwnedItems = true, ShowOwned = 3, ShowMeleeInfo = true, GetChangedSignal = Watch},
+            Interface = {TooltipDelay = 1},
+        },
+        UserInputService = {FocusLost = Signal()},
         L10NService = {
             GetContext = function() return function(name) return name end end,
             GetGameString = function(_, key, fallback) return fallback end,
@@ -84,6 +79,7 @@ return {
             },
         },
         UIService = {
+            GetPointerPosition = function() return 320, 240 end,
             IsInputCaptured = function(self) return self.Captured end,
             IsHUDVisible = function(self) return not self.Hidden end,
             IsNativeUIActive = function(self) return self.Native end,

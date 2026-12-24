@@ -28,9 +28,8 @@ end
 
 function Tooltip:Bind(widget, populate)
     widget.PointerEnter:Connect(function()
-        self:Show()
+        self:ShowAfterDelay(nil, populate)
         self.Hovered = widget
-        self.Populate = populate
     end, self.Root)
 
     widget.PointerLeave:Connect(function()
@@ -38,6 +37,11 @@ function Tooltip:Bind(widget, populate)
             self:Hide()
         end
     end, self.Root)
+end
+
+function Tooltip:ShowAfterDelay(anchor, populate)
+    self:Show(anchor)
+    self.Populate = populate
 end
 
 function Tooltip:Show(anchor, immediate)
@@ -53,7 +57,10 @@ function Tooltip:Show(anchor, immediate)
 end
 
 function Tooltip:Hide()
-    self.Root.Visible = false
+    if self.Root.Visible then
+        self.Root.Visible = false
+    end
+
     self.Elapsed = nil
     self.Hovered = nil
     self.Populate = nil
@@ -73,7 +80,9 @@ function Tooltip:Update(dt)
         end
 
         if self.Populate then
-            self.Populate(self.Content)
+            local populate = self.Populate
+            self.Populate = nil
+            populate(self.Content)
 
             -- The hovered slot may have been cleared during the delay.
             if not self.Elapsed then

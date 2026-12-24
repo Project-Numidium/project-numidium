@@ -80,32 +80,38 @@ function Feedback:ShowItem(item, anchor)
     self.Anchor = anchor
     self.ErrorTime = nil
 
-    if changed or self.Dirty then
-        self:WatchItem(item)
+    if not changed and not self.Dirty then
+        return
     end
+
+    self:WatchItem(item)
 
     if not item or self.Icon.Visible then
         self.Tooltip:Hide()
         return
     end
 
-    local fullHelp = Services.UIService:IsFullHelpEnabled()
+    self.Dirty = false
+    if changed then
+        self.Tooltip:ShowAfterDelay(anchor, function() self:RenderItem() end)
+    elseif self.Tooltip.Root.Visible then
+        self:RenderItem()
+    end
+end
 
-    if not changed and not self.Dirty and self.FullHelp == fullHelp then
+function Feedback:RenderItem()
+    local item = self.Item
+
+    if not item or not item.IsValid or self.Icon.Visible then
+        self.Tooltip:Hide()
         return
     end
 
-    self.Dirty = false
-    self.FullHelp = fullHelp
-
+    self.FullHelp = Services.UIService:IsFullHelpEnabled()
     local highlight = gameplay.HighlightOwnedItems and (self.InWorld or self.Source ~= nil)
         and self.Ownership:WouldSteal(self.Player.Actor, item, self.Source)
 
     self.View:RenderItem(item, self.InWorld, highlight)
-
-    if changed then
-        self.Tooltip:Show(anchor)
-    end
 end
 
 function Feedback:ShowError()
@@ -129,8 +135,10 @@ function Feedback:Update(dt)
     if self.Item then
         if not self.Item.IsValid then
             self:ShowItem(nil)
-        elseif self.Dirty or self.FullHelp ~= Services.UIService:IsFullHelpEnabled() then
+        elseif self.Dirty then
             self:ShowItem(self.Item, self.Anchor)
+        elseif self.Tooltip.Root.Visible and self.FullHelp ~= Services.UIService:IsFullHelpEnabled() then
+            self:RenderItem()
         end
     end
 

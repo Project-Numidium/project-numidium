@@ -284,12 +284,24 @@ function Barter:RefreshItems()
 end
 
 function Barter:Inspect(item, anchor)
-    self.Tooltip:Hide()
-
-    if item and item.IsValid and not self.Quantity.Selection then
-        self.View:RenderItem(item, false, false)
-        self.Tooltip:Show(anchor)
+    if not item or not item.IsValid or self.Quantity.Selection then
+        self.Tooltip:Hide()
+        return
     end
+
+    -- The paper doll reports every pointer movement, including within the same slot.
+    if self.Inspected == item and self.Tooltip.Anchor == anchor and self.Tooltip.Elapsed then
+        return
+    end
+
+    self.Inspected = item
+    self.Tooltip:ShowAfterDelay(anchor, function()
+        if item.IsValid and not self.Quantity.Selection then
+            self.View:RenderItem(item, false, false)
+        else
+            self.Tooltip:Hide()
+        end
+    end)
 end
 
 function Barter:BindList(list, action)

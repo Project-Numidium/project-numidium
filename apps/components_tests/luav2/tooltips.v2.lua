@@ -21,6 +21,8 @@ test.FocusChanged:Connect(function(target)
 end)
 
 local fixture = require('tooltip_services')
+fixture.UI.Morrowind.Tooltip = require('scripts.numidium-v2.morrowind.ui.components.tooltip')
+fixture.UI.Morrowind.Label = require('scripts.numidium-v2.morrowind.ui.components.label')
 local services = fixture.Services
 local records = fixture.Morrowind.Records
 local enum = fixture.Morrowind.Enum
@@ -185,11 +187,11 @@ assert(world.Tooltip.Background.ColorTint == '#260000' and ui.Highlight)
 dagger.Top = 0.5
 dagger.Changed.Handler('Position')
 world:Update()
-assert(world.View.Body == body and world.Tooltip.Top == 0.5)
+assert(world.View.Body == body and world.Tooltip.Root.Position.Y == 180)
 gameplay.HighlightOwnedItems = false
 gameplay.Signals.HighlightOwnedItems.Handler()
 world:Update()
-assert(body.Destroyed and world.Tooltip.Background.ColorTint == '#000000' and ui.Highlight)
+assert(world.View.Body == body and not body.Destroyed and world.Tooltip.Background.ColorTint == '#000000' and ui.Highlight)
 gameplay.HighlightOwnedItems = true
 dagger.Owner = 'Player'
 dagger.Changed.Handler('Owner')
@@ -228,22 +230,33 @@ assert(ui.Highlight and not dagger.Changed.Handler)
 door.Locked = false
 door.Changed.Handler('Locked')
 world:Update()
-assert(locked.Destroyed and not ui.Highlight)
+assert(world.View.Body == locked and not locked.Destroyed and not ui.Highlight)
+assert(world.View.Labels[1].Text == 'Unlocked' and world.View.Labels[2].Text == 'Owner: guard')
+assert(not world.View.Labels[3].Visible)
 door.Trapped = true
 door.Changed.Handler('Trapped')
 world:Update()
 assert(ui.Highlight)
 ui.Captured = true
 world:Update()
-assert(not world.Tooltip.Top and not ui.Highlight)
+assert(not world.Tooltip.Root.Visible and not ui.Highlight)
 ui.Captured = false
 world:Update()
-assert(world.Tooltip.Top == 0.3)
+assert(world.Tooltip.Root.Visible and world.Tooltip.Root.Position.Y == 60)
 controls.FocusChanged.Handler(nil)
 world:Update()
-assert(not world.Tooltip.Top and not ui.Highlight)
+assert(not world.Tooltip.Root.Visible and not ui.Highlight)
 world.View:Render(enchanted)
+local charge = world.View.Bar
+local effect = world.View.EffectRows[1]
+
+assert(charge.Caption.Text == '12/20' and effect.Icon.Source == 'heal.dds')
 world.View:RenderSpell(spell)
+assert(not world.View.ChargeRow.Visible and not world.View.Lines.Visible and world.View.EffectRows[1] == effect)
+world.View:RenderMessage('Message')
+assert(not world.View.Effects.Visible and not world.View.Icon.Visible)
+world.View:Render(enchanted)
+assert(world.View.ChargeRow.Visible and world.View.Bar == charge and world.View.EffectRows[1] == effect)
 
 dagger.Owner = ''
 dagger.Faction = 'Guild'
@@ -269,7 +282,19 @@ ui.Debug = false
 Prepare(chest)
 dagger.Parent = {Parent = chest, IsA = function(_, kind) return kind == 'Inventory' end}
 feedback:ShowItem(dagger)
-assert(feedback.Tooltip.Shown and feedback.Tooltip.Background.ColorTint == '#260000')
+feedback.Tooltip:Update(0.9)
+assert(not feedback.View.Body and not feedback.Tooltip.Root.Visible)
+feedback:ShowItem(nil)
+feedback.Tooltip:Update(1)
+assert(not feedback.View.Body)
+feedback:ShowItem(dagger)
+feedback.Tooltip:Update(0.5)
+dagger.Changed.Handler('Condition')
+feedback:Update(0.1)
+feedback:ShowItem(dagger)
+assert(not feedback.View.Body)
+feedback.Tooltip:Update(0.5)
+assert(feedback.Tooltip.Root.Visible and feedback.Tooltip.Background.ColorTint == '#260000')
 chest.Record.RecordId = 'public_chest'
 chest.Changed.Handler('Record')
 feedback:Update(0.1)
@@ -280,6 +305,7 @@ assert(not chest.Changed.Handler and not dagger.Changed.Handler)
 dagger.Parent = {IsA = function(_, kind) return kind == 'Cell' end}
 dagger.Morrowind.OwnerGlobalValue = 0
 feedback:ShowItem(dagger)
+feedback.Tooltip:Update(1)
 assert(feedback.InWorld and feedback.Tooltip.Background.ColorTint == '#260000')
 dagger.Morrowind.OwnerGlobalValue = 1
 dagger.Changed.Handler('ViewerData')
