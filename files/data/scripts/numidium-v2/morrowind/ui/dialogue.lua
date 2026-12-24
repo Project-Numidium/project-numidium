@@ -7,6 +7,7 @@ local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
+local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
 local ServiceList = require('scripts.numidium-v2.morrowind.ui.conversation.service_list')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
@@ -68,7 +69,27 @@ function Dialogue:RefreshSpeech()
     Services.SoundService.PlayVoice(line.File, line.Speaker)
 end
 
+function Dialogue:OnTrainingCompleted(id, level, canLevelUp, advanced)
+    local skill = ServiceList.GetSkills()[id]
+    local format = Services.L10NService:GetGameString('sNotifyMessage39', 'Your %s skill increased to %d.')
+
+    if advanced then
+        TimeProgress.new(2)
+    end
+
+    Services.SoundService.playSound('skillraise')
+    self.Messages.Root:BringToFront()
+    self.Messages:Show(string.format(format, if skill then skill.Name else id, level))
+
+    if canLevelUp then
+        self.Messages:Show(Services.L10NService:GetGameString('sLevelUpMsg', ''))
+    end
+end
+
 function Dialogue:Mount()
+    local training = Services.ReplicationService:GetEvent('Numidium.TrainingCompleted')
+    training.OnClientEvent:Connect(function(...) self:OnTrainingCompleted(...) end)
+
     InteractionViewService:Enable()
     self.Messages.Dialogue = self
 

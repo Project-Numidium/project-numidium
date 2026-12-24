@@ -7,12 +7,11 @@ local Text = require('scripts.numidium-v2.ui.components.text')
 local Signal = require('scripts.numidium-v2.signal')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
-local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
+local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Calendar = Services.L10NService.GetContext('Calendar')
 local Interface = Services.L10NService.GetContext('Interface')
 local LocalizeEngine = Services.L10NService.GetContext('NumidiumEngine')
-local Alignment = Numidium.Enum.Alignment
 
 local RestDialog = {}
 RestDialog.__index = RestDialog
@@ -230,24 +229,8 @@ function RestDialog:StartFade()
     self.Shade.Opacity = 0
     self.Shade.ZIndex = 2
 
-    local center = Layout.Cell(root)
-    center.ZIndex = 3
-
-    local panel = MorrowindUI.MessageBox.new(true, true)
-    self.ProgressPanel = panel.Root
-    self.ProgressPanel.Size = LayoutVector.new(0, 219, 0, 40)
-    self.ProgressPanel.GridAlignSelf = Alignment.Center
-    self.ProgressPanel.GridJustifySelf = Alignment.Center
+    self.ProgressPanel, self.Progress = TimeProgress.CreatePanel(root, self.TotalHours)
     self.ProgressPanel.Visible = false
-    self.ProgressPanel.Parent = center
-
-    local track = Layout.Cell(panel.Content)
-    self.Progress = StatBar.new(Numidium.Colors:FromHex('#35459f'), LayoutVector.new(0, 199, 0, 20))
-    self.Progress.Root.GridAlignSelf = Alignment.Center
-    self.Progress.Root.GridJustifySelf = Alignment.Center
-    self.Progress.Root.Parent = track
-
-    self.Progress:SetValue(0, self.TotalHours)
 
     local messages = MessageStack.Get()
     messages.Root:BringToFront()

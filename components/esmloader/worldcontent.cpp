@@ -230,10 +230,14 @@ namespace EsmLoader
                 {
                     ESM::Skill skill;
                     skill.load(reader, deleted);
+                    auto& order = result.mInventory.mSkillOrder;
                     if (deleted)
+                    {
                         actors.mSkills.erase(skill.mId);
-                    else
-                        actors.mSkills[skill.mId] = skill;
+                        std::erase(order, skill.mId.getRefIdString());
+                    }
+                    else if (actors.mSkills.insert_or_assign(skill.mId, skill).second)
+                        order.push_back(skill.mId.getRefIdString());
                 }
                 else if (name == "CLAS")
                 {

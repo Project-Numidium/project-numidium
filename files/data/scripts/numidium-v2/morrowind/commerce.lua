@@ -112,41 +112,6 @@ function Commerce:ItemPrice(item, action)
     return self:Quote(value)
 end
 
-function Commerce:ListTraining()
-    local skills = {}
-
-    for skill, attribute in Operations.Training(self.Merchant) do
-        table.insert(skills, {
-            Name = skill,
-            Level = Operations.Stat(self.Merchant, skill),
-            Attribute = attribute,
-        })
-    end
-
-    table.sort(skills, function(a, b)
-        if a.Level == b.Level then
-            return a.Name < b.Name
-        end
-
-        return a.Level > b.Level
-    end)
-
-    for index = 1, math.min(3, #skills) do
-        local skill = skills[index]
-        local level = Operations.Stat(self.Actor, skill.Name)
-
-        if level < skill.Level and level < Operations.Stat(self.Actor, skill.Attribute) then
-            local cost = math.max(1, math.floor(level * (Operations.Setting('itrainingmod') or 10)))
-
-            table.insert(self.Offers, {
-                Name = skill.Name,
-                Price = self:Quote(cost),
-                Revision = self.Actor.Inventory.Revision,
-            })
-        end
-    end
-end
-
 function Commerce:ListOffers(action)
     if action == 'Barter' then
         self.Barter = Barter.new(self)
@@ -162,7 +127,7 @@ function Commerce:ListOffers(action)
 
     Operations.Prepare(self.Merchant)
 
-    if action == 'Spells' or action == 'Travel' then
+    if action == 'Spells' or action == 'Travel' or action == 'Train' then
         self.ServiceOffers = ServiceOffers.new(self)
         return self.ServiceOffers:Page()
     end
@@ -171,17 +136,11 @@ function Commerce:ListOffers(action)
     self.Selected = nil
     self.Offset = 0
 
-    if action == 'Train' then
-        self:ListTraining()
-    else
-        local inventory = self.Actor.Inventory
+    for _, item in self.Actor.Inventory:GetItems() do
+        local price = self:ItemPrice(item, action)
 
-        for _, item in inventory:GetItems() do
-            local price = self:ItemPrice(item, action)
-
-            if price then
-                table.insert(self.Offers, {Name = item.Name, Item = item, Price = price, Revision = item.Revision})
-            end
+        if price then
+            table.insert(self.Offers, {Name = item.Name, Item = item, Price = price, Revision = item.Revision})
         end
     end
 

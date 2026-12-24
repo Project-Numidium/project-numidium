@@ -313,7 +313,7 @@ function Dialogue:Choose(index, textInput)
     if self.Trade.Action then
         local text, options, data = self.Trade:Choose(index)
 
-        if self.Trade.Action == 'Travel' and not options then
+        if not options and (self.Trade.Action == 'Travel' or self.Trade.Action == 'Train') then
             return nil
         end
 

@@ -108,6 +108,8 @@ namespace LuaV2
         std::map<std::string, std::string> mEnchantments;
         std::map<std::string, int> mValues;
         std::map<std::string, std::string> mGoverningAttributes;
+        std::vector<std::string> mSkillOrder;
+        bool mTrainBaseSkills = false;
     };
 
     // A player can have a personal starting class instead of the shared player record.

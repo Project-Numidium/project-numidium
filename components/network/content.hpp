@@ -48,6 +48,7 @@ namespace Network::Content
         std::string mWorldName;
         bool mCopyPrivate = false;
         bool mNormaliseRaceSpeed = false;
+        bool mTrainBaseSkills = false;
     };
 
     struct Manifest

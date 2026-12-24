@@ -48,6 +48,7 @@ namespace Network
         std::string worldName() const { return mClient ? mClient->worldName() : std::string{}; }
         void saveAndDisconnect();
         const std::string& failureCode() const { return mFailureCode; }
+        void setTrainBaseSkills(bool enabled) { mTrainBaseSkills = enabled; }
         void setNormaliseRaceSpeed(bool normalise) { mNormaliseRaceSpeed = normalise; }
         void setStartingCell(std::string cell) { mStartingCell = std::move(cell); }
         void newGame(const std::string& overrideCell, bool bypass = false, std::optional<std::string> name = {});
@@ -122,6 +123,7 @@ namespace Network
         bool mInitializeCharacter = false;
         bool mCopyPrivate = false;
         bool mNormaliseRaceSpeed = false;
+        bool mTrainBaseSkills = false;
         std::vector<std::string> mAdditionalCells;
         std::string mStartingCell;
         std::optional<WorldId> mWorldId;

@@ -8,9 +8,29 @@ local Translate = L10N.GetContext('Interface')
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Text = require('scripts.numidium-v2.morrowind.ui.conversation.text')
+local ClassTooltip = require('scripts.numidium-v2.morrowind.ui.class.tooltip')
+local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local TooltipView = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local lineHeight = Services.FontService:MeasureText('Ag').Y + 2
 local suffix = L10N:GetGameString('sgp', 'gp')
+
+local windows = {
+    Train = {
+        Name = 'Training', Width = 320, Height = 200,
+        TitleKey = 'sServiceTrainingTitle', Title = 'Training',
+        PromptKey = 'sTrainingServiceTitle', Prompt = 'Select skill to train',
+    },
+    Spells = {
+        Name = 'SpellShop', Width = 450, Height = 290,
+        TitleKey = 'sServiceSpellsTitle', Title = 'Spells',
+        PromptKey = 'sSpellServiceTitle', Prompt = 'Select spell to buy',
+    },
+    Travel = {
+        Name = 'Travel', Width = 500, Height = 250,
+        TitleKey = 'sServiceTravelTitle', Title = 'Travel',
+        PromptKey = 'sTravelServiceTitle', Prompt = 'Select destination',
+    },
+}
 
 local ServiceList = {}
 ServiceList.__index = ServiceList
@@ -21,21 +41,22 @@ function ServiceList.new(target, service, submit)
     self.Service = service
     self.Submit = submit
 
-    local travel = service == 'Travel'
-    local title = if travel then L10N:GetGameString('sServiceTravelTitle', 'Travel')
-        else L10N:GetGameString('sServiceSpellsTitle', 'Spells')
-    local instruction = if travel then L10N:GetGameString('sTravelServiceTitle', 'Select destination')
-        else L10N:GetGameString('sSpellServiceTitle', 'Select spell to buy')
+    local config = windows[service]
+    local title = L10N:GetGameString(config.TitleKey, config.Title)
+    local instruction = L10N:GetGameString(config.PromptKey, config.Prompt)
 
     self.Modal = MorrowindUI.MessageModal.new(UI.Root, {
-        Width = if travel then 500 else 450,
-        Height = if travel then 250 else 290,
+        Width = config.Width,
+        Height = config.Height,
         DimBackground = false,
         ZIndex = 60,
     })
-    self.Modal.Root.Name = if travel then 'Travel' else 'SpellShop'
+    self.Modal.Root.Name = config.Name
 
-    if not travel then
+    if service == 'Train' then
+        self.Tooltip = ClassTooltip.new(self.Modal.Root)
+        self.Skills = ServiceList.GetSkills()
+    elseif service == 'Spells' then
         self.Tooltip = MorrowindUI.Tooltip.new(self.Modal.Root)
         self.View = TooltipView.new(self.Tooltip)
     end
@@ -58,6 +79,22 @@ function ServiceList.new(target, service, submit)
     self.Footer = Layout.Row(body, 6, UI.Insets.new(2, 6, 0, 0))
     self.Footer.Size = LayoutVector.new(1, 0, 0, 30)
     return self
+end
+
+function ServiceList.GetSkills()
+    local attributes = {}
+    local skills = {}
+
+    for _, attribute in Services.MorrowindCharacterService:GetAttributes() do
+        attributes[attribute.Id] = attribute.Name
+    end
+
+    for _, skill in Services.MorrowindCharacterService:GetSkills() do
+        skill.AttributeName = attributes[skill.GoverningAttribute]
+        skills[skill.Id] = skill
+    end
+
+    return skills
 end
 
 function ServiceList:Choose(index)
@@ -101,7 +138,7 @@ function ServiceList:AddOffer(name, index, price, gold)
         self:AddFocusTarget(row)
         self.Scroll.RevealOnFocus(row)
     else
-        -- Disabled buttons would also block spell tooltips.
+        -- Disabled buttons would also block tooltips.
         row = MorrowindUI.Label.new(self.Rows, caption, size)
         row.TextAlignH = Alignment.Start
         row.TextAlignV = Alignment.Center
@@ -151,6 +188,16 @@ function ServiceList:Show(page)
 
         if self.Service == 'Travel' then
             self:AddOffer(name, index, price, data.Gold)
+        elseif self.Service == 'Train' then
+            local skill = self.Skills[name]
+
+            if not skill then
+                continue
+            end
+
+            local row = self:AddOffer(skill.Name, index, price, data.Gold)
+            row.Name = skill.Id
+            self.Tooltip:Bind(row, self.Skills, skill.Id)
         else
             local spell = Numidium.Morrowind.Records.Spells:Get(name)
 
@@ -194,7 +241,11 @@ function ServiceList:Show(page)
     self.Offset = data.Offset
     focus:Focus()
 
-    if data.Purchased then
+    if data.Refusal then
+        local messages = MessageStack.Get()
+        messages.Root:BringToFront()
+        messages:Show(L10N:GetGameString(data.Refusal, ''))
+    elseif data.Purchased then
         Services.SoundService.playSound('Item Gold Up')
     end
 end

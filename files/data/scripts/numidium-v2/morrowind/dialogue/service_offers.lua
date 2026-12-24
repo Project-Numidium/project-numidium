@@ -1,4 +1,5 @@
-local Operations, Crime, Barter, CellNames = ...
+local Operations, Crime, Barter, CellNames, ReplicationService = ...
+local trainingCompleted = ReplicationService:CreateEvent('Numidium.TrainingCompleted')
 local Records = Operations.Records
 local Rules = Operations.MagicRules
 local ServiceOffers = {}
@@ -68,10 +69,90 @@ function ServiceOffers:ListDestinations()
     return routes
 end
 
-function ServiceOffers:Page(purchased)
+function ServiceOffers:ListTraining()
+    local skills, useBase = Operations.Training()
+    local trainer = self.Trade.Merchant.Morrowind.Stats.Skills
+    local player = self.Trade.Actor.Morrowind.Stats.Skills
+    local multiplier = Operations.Setting('itrainingmod') or 10
+    local offers = {}
+
+    -- Insert ahead of strictly weaker skills so ties retain content file order.
+    for _, id in skills do
+        local skill = trainer[id]
+
+        if not skill or not player[id] then
+            continue
+        end
+
+        local level = if useBase then skill.Base else skill.Modified
+        local index = 1
+
+        while offers[index] and offers[index].Level >= level do
+            index += 1
+        end
+
+        if index <= 3 then
+            table.insert(offers, index, {
+                Id = id,
+                Level = level,
+                BasePrice = math.floor(player[id].Base * multiplier),
+            })
+            offers[4] = nil
+        end
+    end
+
+    return offers
+end
+
+local function ServicePrice(base, difference)
+    return math.max(1, math.floor(math.max(1, base) * (100 - 0.5 * difference) / 100))
+end
+
+function ServiceOffers:Train(index, quoted)
+    local trade = self.Trade
+    local actor = trade.Actor
+    local native = Crime.Combat.Native
+
+    trade:RefreshDisposition()
+    local current = self:ListTraining()[index - 1]
+    local difference = Barter.PriceDifference(trade) or 0
+
+    if not current or current.Id ~= quoted.Id or ServicePrice(current.BasePrice, difference) ~= quoted.Price then
+        return self:Page()
+    end
+
+    local skill = current.Id
+    local stats = actor.Morrowind.Stats
+    local level = stats.Skills[skill].Base
+    local _, _, governing = native.Gain(actor, skill)
+    local attribute = governing and stats.Attributes[governing]
+
+    if level >= current.Level or level + 1 > 100 then
+        return self:Page(false, 'sServiceTrainingWords')
+    elseif not attribute or level >= attribute.Modified then
+        return self:Page(false, 'sNotifyMessage17')
+    end
+
+    if not Operations.Exchange(actor, trade.Merchant, nil, self.Revision, quoted.Price, 'Train', skill) then
+        return self:Page()
+    end
+
+    Crime.Combat.Progression:CreditTraining(actor, skill)
+    local advanced = native.TimeService:PassTime('Training', 2)
+    local player = native.PlayerForActor(actor)
+
+    if player then
+        trainingCompleted:FireClient(player, skill, level + 1, stats.CanLevelUp == true, advanced)
+    end
+
+    return nil
+end
+
+function ServiceOffers:Page(purchased, refusal)
     local actor = self.Trade.Actor
     local travel = self.Trade.Action == 'Travel'
-    local offers = if travel then self:ListDestinations() else self:ListSpells()
+    local offers = if travel then self:ListDestinations()
+        elseif self.Trade.Action == 'Train' then self:ListTraining() else self:ListSpells()
     local difference = Barter.PriceDifference(self.Trade) or 0
     local lastOffset = math.floor(math.max(0, #offers - 1) / pageSize) * pageSize
 
@@ -85,14 +166,14 @@ function ServiceOffers:Page(purchased)
         CanClose = false,
         Gold = Crime.CountGold(actor),
         Purchased = purchased == true,
+        Refusal = refusal,
         Offset = self.Offset,
     }
 
     for i = self.Offset + 1, math.min(self.Offset + pageSize, #offers) do
         local offer = offers[i]
-        local base = math.max(1, offer.BasePrice)
 
-        offer.Price = math.max(1, math.floor(base * (100 - 0.5 * difference) / 100))
+        offer.Price = ServicePrice(offer.BasePrice, difference)
         table.insert(options, if travel then offer.Name else offer.Id)
         self.Shown[#options] = offer
         data['Price' .. #options] = offer.Price
@@ -124,6 +205,10 @@ function ServiceOffers:Choose(index)
     elseif index == self.Next then
         self.Offset += pageSize
     elseif offer and offer.Price <= Crime.CountGold(trade.Actor) then
+        if trade.Action == 'Train' then
+            return self:Train(index, offer)
+        end
+
         local purchased = Operations.Exchange(trade.Actor, trade.Merchant, nil, self.Revision,
             offer.Price, trade.Action, offer.Id)
 

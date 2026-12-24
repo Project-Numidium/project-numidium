@@ -22,7 +22,8 @@ namespace
             throw std::runtime_error(message);
     }
 
-    WorldSession fixture(const Content::Config& config, bool withGuard = false, std::shared_ptr<Bundle> scripts = {})
+    WorldSession fixture(const Content::Config& config, bool withGuard = false, std::shared_ptr<Bundle> scripts = {},
+        bool withServices = false)
     {
         auto interior = std::make_shared<EsmLoader::WorldContent>();
         interior->mCellName = config.mCell;
@@ -101,6 +102,19 @@ namespace
         catalog.mActors["record:player"].mSkills["Enchant"] = 110;
         catalog.mActors["record:player"].mAttributes["Agility"] = 40;
         catalog.mGoverningAttributes["Block"] = "Agility";
+        catalog.mSkillOrder = { "Block" };
+        if (withServices)
+        {
+            catalog.mPlaced.back().mMorrowind->mOffersTravel = true;
+            auto& trainer = catalog.mActors["record:merchant"];
+            trainer.mTravel.push_back({ "Destination", { 32000, 0, 0 } });
+            catalog.mSkillOrder = { "Sneak", "Block", "Alchemy", "Enchant" };
+            trainer.mSkills["Sneak"] = 25;
+            trainer.mSkills["Alchemy"] = 120;
+            trainer.mSkills["Enchant"] = 1;
+            catalog.mGoverningAttributes["Sneak"] = "Agility";
+            catalog.mSkillUse["Specialization:Block"] = 0;
+        }
         catalog.mRecords["record:gold_001"] = { .mKind = Kind::Miscellaneous,
             .mName = "Gold",
             .mRecord = "record:gold_001",
@@ -428,6 +442,74 @@ namespace
             "Inventory event delivery");
     }
 
+    void verifyServiceTime(const Content::Config& config, SessionMode mode)
+    {
+        auto world = fixture(config, false, recordFixture(), true);
+        WorldSave save{ mode == SessionMode::Private ? "private-lessons" : "shared-lessons", config };
+        WorldStore store(save, world);
+        world.startObjects();
+        restoreInventories(store.data(), world);
+        SessionScripts scripts(world, mode);
+        auto& graph = scripts.world();
+        const auto character = world.createCharacter(AccountId::generate(), "Student");
+        world.addPlayer(*character);
+        const auto id = character->mActor.mId;
+        const auto player = graph.find("player:" + std::to_string(id));
+        const auto actor = graph.find(player->mState.mActor);
+        const auto trainer = graph.find("988");
+        const auto& page = player->mState.mInteraction;
+        const auto choose = [&](const std::string& name) {
+            require(page.has_value(), "Trainer interaction closed early");
+            const auto it = std::ranges::find(page->mOptions, name);
+            require(it != page->mOptions.end(), "Missing trainer choice");
+            const auto index = static_cast<std::uint8_t>(it - page->mOptions.begin() + 1);
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, index, {} });
+        };
+        const auto elapsed = [&]() {
+            const auto& values = graph.find("simulation")->mState.mAttributes;
+            return values.contains("Elapsed") ? std::get<double>(values.at("Elapsed")) : 0.;
+        };
+        const double hours = mode == SessionMode::Private ? 2. : 0.;
+        const double start = elapsed();
+        require(world.inventory().execute(actor->mState.mId, { Action::Create, "record:gold_001", {}, {}, 2000 }, true),
+            "Could not fund lessons");
+        actor->mMechanics["MWClass"]["MajorBlock"] = true;
+        actor->mMechanics["Progress"]["Block"] = 0.75;
+        graph.invalidateStats(actor);
+        graph.setAttribute(actor, "Agility", 15., true);
+        graph.setAttribute(graph.find(trainer->mState.mParent), "GridX", 0., true);
+        bool travelled = false;
+        graph.mHasCell = [](std::string_view) { return true; };
+        graph.mTravel = [&](const auto&, const auto&) { return travelled = true; };
+        require(world.activate(id, { 988, 0, 1 }, scripts.activation()) == ActivationDecision::Standard,
+            "Failed to speak to trainer");
+        choose("Train");
+        require(page && page->mOptions == std::vector<std::string>{ "OK", "Alchemy", "Sneak", "Block" },
+            "Training did not preserve tied skill order or top three");
+        choose("Alchemy");
+        require(page && page->mData.at("Refusal") == Value(std::string("sServiceTrainingWords")), "Trained beyond 100");
+        choose("Sneak");
+        require(page && page->mData.at("Refusal") == Value(std::string("sNotifyMessage17")), "Ignored modified attribute");
+        graph.setAttribute(trainer, "Block", 2., true);
+        choose("Block");
+        require(page && page->mData.at("Refusal") == Value(std::string("sServiceTrainingWords"))
+                && page->mData.at("Gold") == Value(2000.) && elapsed() == start,
+            "Ignored trainer limit or charged for a refusal");
+        graph.setAttribute(trainer, "Block", 25., true);
+        choose("Block");
+        require(!page && elapsed() == start + hours * 3600
+                && actor->mMechanics.at("Progress").at("Block") == Value(0.75)
+                && actor->mMechanics.at("Progress").at("LevelProgress") == Value(1.)
+                && actor->mMechanics.at("SkillIncreases").at("Agility") == Value(1.)
+                && graph.find("inventory:988")->mPrivate.at("GoldPool") == Value(70.),
+            "Lesson time, gold or progression incorrect");
+        require(world.activate(id, { 988, 0, 2 }, scripts.activation()) == ActivationDecision::Standard,
+            "Could not reopen travel");
+        choose("Travel");
+        choose("Destination");
+        require(travelled && !page && elapsed() == start + hours * 7200, "Travel time policy failed");
+    }
+
     void verifyCommerce(const Content::Config& config)
     {
         const auto definitions = recordFixture();
@@ -439,7 +521,9 @@ namespace
         SessionScripts scripts(world);
         auto& graph = scripts.world();
         auto& inventory = world.inventory();
-        require(!graph.mTimePassage("Training") && !graph.mRestAction("Rest"), "Multiplayer time policy failed");
+        for (const auto source : { "Training", "Travel", "Jail", "Wait", "Rest", "Script" })
+            require(!graph.mTimePassage(source), "Multiplayer accepted a time skip");
+        require(!graph.mRestAction("Rest") && !graph.mRestAction("Wait"), "Multiplayer allowed rest or wait");
         const auto first = world.createCharacter(AccountId::generate(), "Customer")->mActor.mId;
         const auto second = world.createCharacter(AccountId::generate(), "Rival")->mActor.mId;
         const auto player = [&](ActorId id) { return graph.find("player:" + std::to_string(id)); };
@@ -496,20 +580,26 @@ namespace
         // End the conversation to discard the temporary barter disposition before testing other prices.
         reopen(2);
         choose(first, 3);
+        const auto& lesson = player(first)->mState.mInteraction;
+        require(lesson && lesson->mData.at("ServiceList") == Value(std::string("Train"))
+                && lesson->mOptions[1] == "Block" && lesson->mData.at("Price2") == Value(20.),
+            "Incorrect training quote");
         choose(first, 2);
-        choose(first, 2);
-        require(goldCount(firstBag) == 15 && graph.find(firstBag)->mPrivate.contains("Skill:Block"),
+        require(!lesson && goldCount(firstBag) == 15 && graph.find(firstBag)->mPrivate.contains("Skill:Block"),
             "Training payment or skill gain failed");
+        require(world.activate(first, { 988, 0, 3 }, scripts.activation()) == ActivationDecision::Standard,
+            "Merchant dialogue did not reopen after training");
         choose(first, 3);
         choose(first, 2);
-        choose(first, 2);
-        require(goldCount(firstBag) == 15 && std::get<double>(graph.find(firstBag)->mPrivate.at("Skill:Block")) == 1,
+        require(lesson && lesson->mData.at("Price2") == Value(30.) && goldCount(firstBag) == 15
+                && std::get<double>(graph.find(firstBag)->mPrivate.at("Skill:Block")) == 1,
             "Unpaid training changed state");
+        choose(first, 1);
         choose(first, 1);
         choose(first, 3, findItem(graph, firstBag, "Hat")->mState.mId + " 1");
         choose(first, 4, "5");
         require(!findItem(graph, firstBag, "Hat") && goldCount(firstBag) == 20, "Merchant sale failed");
-        reopen(3);
+        reopen(4);
         choose(first, 4);
         const auto& shop = player(first)->mState.mInteraction;
         require(shop && shop->mOptions.size() == 2 && shop->mOptions[1] == "heal"
@@ -1043,6 +1133,8 @@ void verifyInventory(const Network::Content::Config& config)
     verifySneaking(config);
     verifyTheft(config);
     verifyTransactions(config);
+    verifyServiceTime(config, SessionMode::Private);
+    verifyServiceTime(config, SessionMode::Multiplayer);
     verifyCommerce(config);
     verifyActorStats(config);
     verifyScriptInventory(config);

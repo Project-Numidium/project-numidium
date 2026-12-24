@@ -79,7 +79,8 @@ namespace LuaV2
         lua_pushvalue(lua, barter);
         loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
         call(lua, 0, 1);
-        call(lua, 4, 1);
+        bindings.mReplicationService.push(lua);
+        call(lua, 5, 1);
         call(lua, 5, 1);
     }
 
@@ -258,8 +259,6 @@ namespace LuaV2
             const double base = baseStat(actor, skill, skills.at(skill));
             const double trained = base + std::get<double>(customer->mPrivate.at("Skill:" + skill));
             mWorld.setAttribute(actor, skill, values.contains(skill) ? std::get<double>(values.at(skill)) + 1 : trained, true);
-            if (mWorld.mTimePassage)
-                mWorld.mTimePassage("Training");
         }
         return true;
     }
@@ -357,12 +356,14 @@ namespace LuaV2
             auto& bindings = view(lua);
             const auto& catalog = bindings.world().mInventorySystem->catalog();
             lua_newtable(lua);
-            for (const auto& [skill, attribute] : catalog.mGoverningAttributes)
+            int index = 0;
+            for (const auto& skill : catalog.mSkillOrder)
             {
-                pushString(lua, attribute);
-                lua_setfield(lua, -2, skill.c_str());
+                pushString(lua, skill);
+                lua_rawseti(lua, -2, ++index);
             }
-            return 1;
+            lua_pushboolean(lua, catalog.mTrainBaseSkills);
+            return 2;
         }
 
         int services(lua_State* lua)

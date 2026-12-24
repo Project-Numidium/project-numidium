@@ -60,6 +60,7 @@ namespace LuaV2
             const VFS::Manager& vfs)
             : mSession(std::move(content), userData, &runtime, &vfs)
         {
+            mSession.setTrainBaseSkills(Settings::game().mTrainersTrainingSkillsBasedOnBaseSkill);
             mSession.setNormaliseRaceSpeed(Settings::game().mNormaliseRaceSpeed);
         }
 

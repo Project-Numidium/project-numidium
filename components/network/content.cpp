@@ -139,6 +139,7 @@ namespace Network::Content
             bpo::value<std::vector<std::string>>()->composing())("cell",
             bpo::value<std::vector<std::string>>()->composing()->required())(
             "exterior-radius", bpo::value<unsigned>()->default_value(1))(
+            "trainers-training-skills-based-on-base-skill", bpo::value<bool>()->default_value(false))(
             "normalise-race-speed", bpo::value<bool>()->default_value(false))(
             "world-name", bpo::value<std::string>()->default_value(""))(
             "bind", bpo::value<std::string>()->default_value("127.0.0.1"))(
@@ -178,6 +179,7 @@ namespace Network::Content
         config.mWorldName = values["world-name"].as<std::string>();
         config.mBindAddress = values["bind"].as<std::string>();
         config.mExteriorRadius = values["exterior-radius"].as<unsigned>();
+        config.mTrainBaseSkills = values["trainers-training-skills-based-on-base-skill"].as<bool>();
         config.mNormaliseRaceSpeed = values["normalise-race-speed"].as<bool>();
         config.mAdditionalCells.assign(cells.begin() + 1, cells.end());
         const auto port = values["port"].as<unsigned>();
@@ -318,6 +320,7 @@ namespace Network::Content
         auto manifest = prepareSources(config.mContent, &saveFingerprint, true, progress);
         auto worldData = std::make_shared<EsmLoader::WorldContent>(EsmLoader::loadWorldContent(config.mContent, config.mCell,
             config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells)));
+        worldData->mInventory.mTrainBaseSkills = config.mTrainBaseSkills;
         if (vfs)
         {
             EsmLoader::loadActorBounds(*worldData, *vfs);

@@ -64,6 +64,44 @@ function Progression:PublishLevel(actor, progress)
     actor:SetAttribute('CanLevelUp', points >= (self.Settings.ileveluptotal or 10), true)
 end
 
+-- Paid lessons commit the rank and gold together. They share the same level
+-- and attribute credit as ordinary uses, without resetting partial progress.
+function Progression:RecordIncrease(actor, skill, ranks, progress, stats)
+    local settings = self.Settings
+    local major = stats['Major' .. skill]
+    local minor = stats['Minor' .. skill]
+    local _, specialization, governing = self.Native.Gain(actor, skill)
+
+    if governing then
+        local increases = self.Native.Load(actor, 'SkillIncreases')
+        local multiplier = if major then settings.ilevelupmajormultattribute
+            elseif minor then settings.ilevelupminormultattribute else settings.ilevelupmiscmultattriubte
+
+        increases[governing] = (increases[governing] or 0) + ranks * (multiplier or 1)
+        self.Native.Save(actor, 'SkillIncreases', increases, true)
+    end
+
+    if specialization >= 0 then
+        local key = 'Specialization' .. specialization
+
+        progress[key] = (progress[key] or 0) + ranks * (settings.ilevelupspecialization or 1)
+    end
+
+    if major or minor then
+        local points = if major then settings.ilevelupmajormult else settings.ilevelupminormult
+
+        progress.LevelProgress = (progress.LevelProgress or 0) + ranks * (points or 1)
+        self:PublishLevel(actor, progress)
+    end
+end
+
+function Progression:CreditTraining(actor, skill)
+    local progress = self.Native.Load(actor, 'Progress')
+
+    self:RecordIncrease(actor, skill, 1, progress, self.Native.Stats(actor))
+    self.Native.Save(actor, 'Progress', progress, true)
+end
+
 -- Experience is measured in fractions of one skill rank. Keep the remainder across increases.
 function Progression:AddExperience(actor, skill, amount, fromUse)
     local stats = self.Native.Stats(actor)
@@ -86,24 +124,7 @@ function Progression:AddExperience(actor, skill, amount, fromUse)
             return false
         end
 
-        local _, _, governing = self.Native.Gain(actor, skill)
-
-        if governing then
-            local increases = self.Native.Load(actor, 'SkillIncreases')
-            increases[governing] = (increases[governing] or 0) + ranks
-
-            self.Native.Save(actor, 'SkillIncreases', increases, true)
-        end
-
-        local major = stats['Major' .. skill]
-        local minor = stats['Minor' .. skill]
-
-        if major or minor then
-            local points = if major then self.Settings.ilevelupmajormult else self.Settings.ilevelupminormult
-
-            progress.LevelProgress = (progress.LevelProgress or 0) + ranks * (points or 1)
-            self:PublishLevel(actor, progress)
-        end
+        self:RecordIncrease(actor, skill, ranks, progress, stats)
     end
 
     progress[skill] = if value + ranks >= 100 then 0 else total - ranks

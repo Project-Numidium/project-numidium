@@ -155,6 +155,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/birthsign_dialog.lua
     scripts/numidium-v2/morrowind/ui/review_dialog.lua
     scripts/numidium-v2/morrowind/ui/components/stat_bar.lua
+    scripts/numidium-v2/morrowind/ui/components/time_progress.lua
     scripts/numidium-v2/morrowind/ui/record_picker.lua
     scripts/numidium-v2/morrowind/ui/spell_effect.lua
     scripts/numidium-v2/morrowind/ui/tooltips/debug.lua
