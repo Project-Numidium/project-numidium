@@ -625,23 +625,33 @@ local function UpdateSpawn(point, byId, players, elapsed)
     end
 end
 
+-- Use the same passenger list when quoting a fare and crossing a cell boundary.
+function native.GetTravelFollowers(leader, origin, position)
+    local identity = native.Identity(leader)
+    local followers = {}
+
+    for _, actor in origin:GetChildren() do
+        if actor:GetAttribute('Package') ~= 'Follow' or actor:GetAttribute('Dead')
+            or actor:GetAttribute('Disabled') then
+            continue
+        end
+
+        local target = actor:GetAttribute('Target')
+
+        if (target == identity or target == 'player') and native.CanInteract(actor, leader)
+            and Distance(actor.Position, position) <= 800 then
+            table.insert(followers, actor)
+        end
+    end
+
+    return followers
+end
+
 local function TransferFollowers()
     for _, crossing in native.Crossings() do
-        local leader = native.Identity(crossing.Leader)
-
-        for _, actor in crossing.Origin:GetChildren() do
-            if actor:GetAttribute('Package') ~= 'Follow' or actor:GetAttribute('Dead')
-                or actor:GetAttribute('Disabled') then
-                continue
-            end
-
-            local target = actor:GetAttribute('Target')
-
-            if (target == leader or target == 'player') and native.CanInteract(actor, crossing.Leader)
-                and Distance(actor.Position, crossing.Position) < 512 then
-                native.Follow(actor, crossing.Leader)
-                agents[actor] = nil
-            end
+        for _, actor in native.GetTravelFollowers(crossing.Leader, crossing.Origin, crossing.Position) do
+            native.Follow(actor, crossing.Leader)
+            agents[actor] = nil
         end
     end
 end

@@ -7,7 +7,7 @@ local LayoutVector = UI.LayoutVector
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
-local SpellShop = require('scripts.numidium-v2.morrowind.ui.conversation.spell_shop')
+local ServiceList = require('scripts.numidium-v2.morrowind.ui.conversation.service_list')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local Reader = require('scripts.numidium-v2.morrowind.ui.reader.reader')
@@ -148,8 +148,8 @@ function Dialogue:Choose(index, text)
 
     if self.Barter and index == 0 then
         return self.Barter:Cancel()
-    elseif self.SpellShop and index == 0 then
-        return self.SpellShop:Choose(1)
+    elseif self.ServiceList and index == 0 then
+        return self.ServiceList:Choose(1)
     elseif page and page.Data and page.Data.Persuading and index == 0 then
         index = 1
     end
@@ -216,9 +216,9 @@ function Dialogue:Render(page)
         end
     end
 
-    if self.SpellShop and (not data or not data.SpellShop or self.SpellShop.Target ~= page.Target) then
-        self.SpellShop:Destroy()
-        self.SpellShop = nil
+    if self.ServiceList and (not data or data.ServiceList ~= self.ServiceList.Service or self.ServiceList.Target ~= page.Target) then
+        self.ServiceList:Destroy()
+        self.ServiceList = nil
     end
 
     if data and data.Dialogue then
@@ -241,14 +241,14 @@ function Dialogue:Render(page)
         return
     end
 
-    if data and data.SpellShop then
+    if data and data.ServiceList then
         self.Modal.Close()
 
-        if not self.SpellShop then
-            self.SpellShop = SpellShop.new(page.Target, function(index) return self:Choose(index) end)
+        if not self.ServiceList then
+            self.ServiceList = ServiceList.new(page.Target, data.ServiceList, function(index) return self:Choose(index) end)
         end
 
-        self.SpellShop:Show(page)
+        self.ServiceList:Show(page)
         return
     end
 

@@ -1,11 +1,13 @@
 #include "commerce.hpp"
 #include "crafting.hpp"
+#include "datatypes/math.hpp"
 #include "inventory.hpp"
 #include "morrowindrecords.hpp"
 #include "recordservice.hpp"
 #include "worldbindings.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <luav2/activationrules.hpp>
 #include <luav2/timerules.hpp>
@@ -59,10 +61,6 @@ namespace LuaV2
         lua_getfield(lua, operations, "MagicRules");
         call(lua, 2, 1);
         bindings.mCrime.push(lua);
-        loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
-        call(lua, 0, 1);
-        constexpr const RecordType* locations[]{ &MorrowindRecords::Cell, &MorrowindRecords::Region };
-        RecordService::pushCollections(lua, bindings, locations);
         loadText(lua, sTes3Barter, "morrowind/dialogue/barter.lua");
         lua_pushvalue(lua, operations);
         bindings.mCrime.push(lua);
@@ -75,12 +73,14 @@ namespace LuaV2
         lua_getfield(lua, operations, "MagicRules");
         call(lua, 6, 1);
         const int barter = lua_gettop(lua);
-        loadText(lua, sTes3SpellShop, "morrowind/dialogue/spell_shop.lua");
+        loadText(lua, sTes3ServiceOffers, "morrowind/dialogue/service_offers.lua");
         lua_pushvalue(lua, operations);
         bindings.mCrime.push(lua);
         lua_pushvalue(lua, barter);
-        call(lua, 3, 1);
-        call(lua, 7, 1);
+        loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
+        call(lua, 0, 1);
+        call(lua, 4, 1);
+        call(lua, 5, 1);
     }
 
     void InventorySystem::applyTraining(const ObjectPtr& actor) const
@@ -197,10 +197,13 @@ namespace LuaV2
             const auto& services = it->second;
             if (action == "Travel")
             {
-                const auto found = std::ranges::find(services.mTravel, subject, &Destination::mCell);
-                if (found == services.mTravel.end() || !mWorld.mTravel)
+                // Several routes may arrive at different positions in the same cell.
+                std::size_t route = 0;
+                const auto end = subject.data() + subject.size();
+                const auto result = std::from_chars(subject.data(), end, route);
+                if (result.ec != std::errc{} || result.ptr != end || route >= services.mTravel.size() || !mWorld.mTravel)
                     return false;
-                destination = &*found;
+                destination = &services.mTravel[route];
             }
             else
             {
@@ -245,8 +248,6 @@ namespace LuaV2
         if (destination && !mWorld.mTravel(actor, *destination))
             return false;
         commit(transaction);
-        if (destination && mWorld.mTimePassage)
-            mWorld.mTimePassage("Travel");
         updateLoad(actor->mState.mId);
         if (action == "Train")
         {
@@ -391,9 +392,21 @@ namespace LuaV2
             };
             if (action == "Travel")
             {
-                for (const auto& destination : merchant->second.mTravel)
-                    if (world.mTravel && world.mHasCell && world.mHasCell(destination.mCell))
-                        offer(destination.mCell, {}, 1);
+                const auto& routes = merchant->second.mTravel;
+                for (std::size_t i = 0; i < routes.size(); ++i)
+                {
+                    const auto& destination = routes[i];
+                    if (!world.mTravel || !world.mHasCell || !world.mHasCell(destination.mCell))
+                        continue;
+                    lua_newtable(lua);
+                    pushString(lua, std::to_string(i));
+                    lua_setfield(lua, -2, "Id");
+                    pushString(lua, destination.mCell);
+                    lua_setfield(lua, -2, "CellId");
+                    Math::push(lua, Math::vector3(destination.mPosition));
+                    lua_setfield(lua, -2, "Position");
+                    lua_rawseti(lua, -2, ++index);
+                }
             }
             else if (action == "Known")
             {

@@ -1,4 +1,4 @@
-local Operations, Crafting, Crime, CellNames, Records, Barter, SpellShop = ...
+local Operations, Crafting, Crime, Barter, ServiceOffers = ...
 local Commerce = {}
 Commerce.__index = Commerce
 
@@ -162,9 +162,9 @@ function Commerce:ListOffers(action)
 
     Operations.Prepare(self.Merchant)
 
-    if action == 'Spells' then
-        self.SpellShop = SpellShop.new(self)
-        return self.SpellShop:Page()
+    if action == 'Spells' or action == 'Travel' then
+        self.ServiceOffers = ServiceOffers.new(self)
+        return self.ServiceOffers:Page()
     end
 
     self.Offers = {}
@@ -173,17 +173,6 @@ function Commerce:ListOffers(action)
 
     if action == 'Train' then
         self:ListTraining()
-    elseif action == 'Travel' then
-        local multiplier = Operations.Setting('fmagesguildtravel') or 10
-        local wilderness = Operations.Setting('sdefaultcellname') or 'Wilderness'
-
-        for _, offer in Operations.Services(self.Actor, self.Merchant, action) do
-            offer.Name = CellNames.GetDisplayName(offer.Id, Records, wilderness)
-            offer.Price = self:Quote(math.max(1, math.floor(offer.Cost * multiplier)))
-            offer.Revision = self.Actor.Inventory.Revision
-
-            table.insert(self.Offers, offer)
-        end
     else
         local inventory = self.Actor.Inventory
 
@@ -240,14 +229,14 @@ function Commerce:Accept(offer)
 end
 
 function Commerce:Choose(index)
-    if self.SpellShop then
+    if self.ServiceOffers then
         if index == 1 then
-            self.SpellShop = nil
+            self.ServiceOffers = nil
             self.Action = nil
             return nil
         end
 
-        return self.SpellShop:Choose(index)
+        return self.ServiceOffers:Choose(index)
     end
 
     if self.Action == 'Tools' then

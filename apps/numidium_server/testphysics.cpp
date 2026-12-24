@@ -1393,6 +1393,8 @@ void verifyPhysics()
         .mNetworkId = 8,
         .mMorrowind = LuaV2::MorrowindActor{ .mBaseDisposition = 50, .mOffersTravel = true } });
     catalog.mActors["record:guide"].mTravel = { { "Upper", { 80, 0, 200 } }, { "Unloaded", {} } };
+    catalog.mRecords["record:player"] = { .mKind = LuaV2::Kind::NPC, .mRecord = "record:player",
+        .mMorrowind = LuaV2::MorrowindActor{} };
     catalog.mRecords["record:gold_001"] = { .mKind = LuaV2::Kind::Miscellaneous,
         .mName = "Gold",
         .mRecord = "record:gold_001",
@@ -1553,17 +1555,20 @@ void verifyPhysics()
         "Expected distinct door, portal and NPC activations");
     choose(1);
     require(customer->mState.mInteraction->mOptions.size() == 2, "Offered unloaded destination");
-    require(customer->mState.mInteraction->mOptions[1].starts_with("Upper Landing  ("), "Travel listed the cell ID");
+    const auto& travelPage = customer->mState.mInteraction;
+    require(travelPage->mOptions[1] == "Upper Landing" && travelPage->mData.at("Price2") == LuaV2::Value(10.)
+            && travelPage->mData.at("Gold") == LuaV2::Value(0.),
+        "Travel lost the destination name, guild fare or player gold");
     choose(2);
-    require(customer->mState.mInteraction->mText.find("Upper Landing") != std::string::npos,
-        "Travel confirmation lost the destination name");
-    choose(2);
-    require(traveler->mState.mParent == "cell:Physics", "Unpaid trip left the origin");
+    require(traveler->mState.mParent == "cell:Physics" && travelPage && travelPage->mOptions[1] == "Upper Landing",
+        "Unpaid trip left the origin or closed the travel window");
+    choose(1);
+    require(travelPage && travelPage->mData.contains("Dialogue"), "Cancelling travel did not restore dialogue");
     require(world.inventory().execute(
                 traveler->mState.mId, { LuaV2::InventoryAction::Create, "record:gold_001", {}, {}, 10 }, true),
         "Create fare");
     choose(1);
-    choose(2);
+    require(travelPage && travelPage->mData.at("Gold") == LuaV2::Value(10.), "Travel did not refresh available gold");
     choose(2);
     require(traveler->mState.mParent == "cell:Upper" && !customer->mState.mInteraction
             && std::get<double>(world.graph()->find("inventory:8")->mPrivate.at("GoldPool")) == 10,
@@ -1980,7 +1985,7 @@ void verifyDialogue(const Network::Content::Config& config)
         const auto service = std::ranges::find(page->mOptions, "Spells");
         require(service != page->mOptions.end(), "Missing Spells service");
         choose(static_cast<std::uint8_t>(service - page->mOptions.begin() + 1));
-        require(page && page->mData.contains("SpellShop"), "Missing spell shop");
+        require(page && page->mData.at("ServiceList") == LuaV2::Value(std::string("Spells")), "Missing spell shop");
     };
     openSpells();
     const auto bag = world.graph()->find("inventory:" + actor->mState.mId);
@@ -2073,10 +2078,15 @@ void verifyTravel(const Network::Content::Config& config)
     choose("Travel");
     const auto* record = world.graph()->mRecords->find(destination, "Cells");
     const auto& name = record && !record->mName.empty() ? record->mName : destination;
-    choose(name + "  (");
+    const auto& page = customer->mState.mInteraction;
+    require(page && page->mData.at("ServiceList") == LuaV2::Value(std::string("Travel"))
+            && page->mOptions.front() == "Cancel", "Missing travel window");
+    for (std::size_t i = 1; i < page->mOptions.size(); ++i)
+        std::cout << page->mOptions[i] << " " << std::get<double>(page->mData.at("Price" + std::to_string(i + 1)))
+                  << "gp" << std::endl;
     const auto resident = world.graph()->find(guide->mId);
     world.graph()->setAttribute(resident, "TravelTest", true, true);
-    choose("Accept");
+    choose(name);
     require(!customer->mState.mInteraction && actor->mState.mParent == "cell:" + destination, "Trip failed");
     verifyJump(world, server, *player);
     server.step(movementSeconds);

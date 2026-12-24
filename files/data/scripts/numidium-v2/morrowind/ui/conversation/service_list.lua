@@ -12,26 +12,37 @@ local TooltipView = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local lineHeight = Services.FontService:MeasureText('Ag').Y + 2
 local suffix = L10N:GetGameString('sgp', 'gp')
 
-local SpellShop = {}
-SpellShop.__index = SpellShop
+local ServiceList = {}
+ServiceList.__index = ServiceList
 
-function SpellShop.new(target, submit)
-    local self = setmetatable({}, SpellShop)
+function ServiceList.new(target, service, submit)
+    local self = setmetatable({}, ServiceList)
     self.Target = target
+    self.Service = service
     self.Submit = submit
+
+    local travel = service == 'Travel'
+    local title = if travel then L10N:GetGameString('sServiceTravelTitle', 'Travel')
+        else L10N:GetGameString('sServiceSpellsTitle', 'Spells')
+    local instruction = if travel then L10N:GetGameString('sTravelServiceTitle', 'Select destination')
+        else L10N:GetGameString('sSpellServiceTitle', 'Select spell to buy')
+
     self.Modal = MorrowindUI.MessageModal.new(UI.Root, {
-        Width = 450,
-        Height = 290,
+        Width = if travel then 500 else 450,
+        Height = if travel then 250 else 290,
         DimBackground = false,
         ZIndex = 60,
     })
-    self.Modal.Root.Name = 'SpellShop'
-    self.Tooltip = MorrowindUI.Tooltip.new(self.Modal.Root)
-    self.View = TooltipView.new(self.Tooltip)
+    self.Modal.Root.Name = if travel then 'Travel' else 'SpellShop'
+
+    if not travel then
+        self.Tooltip = MorrowindUI.Tooltip.new(self.Modal.Root)
+        self.View = TooltipView.new(self.Tooltip)
+    end
 
     local body = Layout.Column(self.Modal.Content, 0, UI.Insets.new(6, 6, 6, 5))
-    local heading = Controls.CreateLabel(body, L10N:GetGameString('sServiceSpellsTitle', 'Spells'))
-    local prompt = Controls.CreateLabel(body, L10N:GetGameString('sSpellServiceTitle', 'Select spell to buy'))
+    local heading = Controls.CreateLabel(body, title)
+    local prompt = Controls.CreateLabel(body, instruction)
 
     heading.Size = LayoutVector.new(1, 0, 0, 18)
     heading.TextColor = Text.Heading
@@ -49,16 +60,19 @@ function SpellShop.new(target, submit)
     return self
 end
 
-function SpellShop:Choose(index)
+function ServiceList:Choose(index)
     if self.Waiting then
         return
     end
 
-    self.Tooltip:Hide()
+    if self.Tooltip then
+        self.Tooltip:Hide()
+    end
+
     self.Waiting = self.Submit(index)
 end
 
-function SpellShop:AddFocusTarget(root)
+function ServiceList:AddFocusTarget(root)
     table.insert(self.Buttons, root)
     local index = #self.Buttons
 
@@ -66,7 +80,7 @@ function SpellShop:AddFocusTarget(root)
     root.GamepadButtonDown:Connect(function(event) self:Navigate(index, event.ButtonName) end)
 end
 
-function SpellShop:Navigate(index, key)
+function ServiceList:Navigate(index, key)
     if key == 'Up' or key == 'dpup' then
         self.Buttons[(index - 2) % #self.Buttons + 1]:Focus()
     elseif key == 'Down' or key == 'dpdown' then
@@ -74,8 +88,8 @@ function SpellShop:Navigate(index, key)
     end
 end
 
-function SpellShop:AddSpell(spell, index, price, gold)
-    local caption = spell.Name .. '  - ' .. price .. suffix
+function ServiceList:AddOffer(name, index, price, gold)
+    local caption = name .. '  - ' .. price .. suffix
     local size = LayoutVector.new(1, 0, 0, lineHeight)
     local row
 
@@ -87,18 +101,18 @@ function SpellShop:AddSpell(spell, index, price, gold)
         self:AddFocusTarget(row)
         self.Scroll.RevealOnFocus(row)
     else
-        -- Keep unaffordable spells available for inspection.
+        -- Disabled buttons would also block spell tooltips.
         row = MorrowindUI.Label.new(self.Rows, caption, size)
         row.TextAlignH = Alignment.Start
         row.TextAlignV = Alignment.Center
         row.TextColor = Text.Disabled
     end
 
-    row.Name = spell.Id
-    self.Tooltip:Bind(row, function() self.View:RenderSpell(spell, true) end)
+    row.Name = name
+    return row
 end
 
-function SpellShop:AddButton(caption, index)
+function ServiceList:AddButton(caption, index)
     local button = Controls.CreateButton(self.Actions, caption)
 
     button.Root.MinWidth = 48
@@ -107,7 +121,7 @@ function SpellShop:AddButton(caption, index)
     return button.Root
 end
 
-function SpellShop:Show(page)
+function ServiceList:Show(page)
     if self.Revision == page.Revision then
         return
     end
@@ -115,7 +129,10 @@ function SpellShop:Show(page)
     local data = page.Data
     local _, offset = self.Scroll.GetPosition()
 
-    self.Tooltip:Hide()
+    if self.Tooltip then
+        self.Tooltip:Hide()
+    end
+
     self.Waiting = false
     self.Revision = page.Revision
     self.Buttons = {}
@@ -128,13 +145,25 @@ function SpellShop:Show(page)
     self.Rows = Layout.Column(self.Scroll.Content)
     local count = 0
 
-    for index = 2, data.LastSpell do
-        local spell = Numidium.Morrowind.Records.Spells:Get(page.Options[index])
+    for index = 2, data.LastOffer do
+        local name = page.Options[index]
+        local price = data['Price' .. index]
 
-        if spell then
-            self:AddSpell(spell, index, data['Price' .. index], data.Gold)
-            count += 1
+        if self.Service == 'Travel' then
+            self:AddOffer(name, index, price, data.Gold)
+        else
+            local spell = Numidium.Morrowind.Records.Spells:Get(name)
+
+            if not spell then
+                continue
+            end
+
+            local row = self:AddOffer(spell.Name, index, price, data.Gold)
+            row.Name = spell.Id
+            self.Tooltip:Bind(row, function() self.View:RenderSpell(spell, true) end)
         end
+
+        count += 1
     end
 
     self.Scroll.Content.Size = LayoutVector.new(1, 0, 0, count * lineHeight)
@@ -156,7 +185,7 @@ function SpellShop:Show(page)
         self:AddButton(L10N:GetGameString('sNext', 'Next'), data.Next)
     end
 
-    local close = self:AddButton(Translate('OK'), 1)
+    local close = self:AddButton(Translate(page.Options[1]), 1)
     local controller = Services.UserInputService:GetLastInputDevice() == Numidium.Enum.InputDevice.Controller
     local focus = if controller then self.Buttons[1] else close
 
@@ -170,9 +199,9 @@ function SpellShop:Show(page)
     end
 end
 
-function SpellShop:Destroy()
+function ServiceList:Destroy()
     self.Modal.Close()
     self.Modal.Root:Destroy()
 end
 
-return table.freeze(SpellShop)
+return table.freeze(ServiceList)

@@ -6,7 +6,7 @@ namespace LuaV2
     constexpr char sTes3CellNames[] = R"luau(@TES3_CELL_NAMES_SOURCE@)luau";
     constexpr char sTes3Persuasion[] = R"luau(@TES3_PERSUASION_SOURCE@)luau";
     constexpr char sTes3Barter[] = R"luau(@TES3_BARTER_SOURCE@)luau";
-    constexpr char sTes3SpellShop[] = R"luau(@TES3_SPELL_SHOP_SOURCE@)luau";
+    constexpr char sTes3ServiceOffers[] = R"luau(@TES3_SERVICE_OFFERS_SOURCE@)luau";
     constexpr char sTes3BarterStock[] = R"luau(@TES3_BARTER_STOCK_SOURCE@)luau";
     constexpr char sTes3Commerce[] = R"luau(@TES3_COMMERCE_SOURCE@)luau";
     constexpr char sTes3Keywords[] = R"luau(@TES3_KEYWORDS_SOURCE@)luau";

@@ -313,6 +313,10 @@ function Dialogue:Choose(index, textInput)
     if self.Trade.Action then
         local text, options, data = self.Trade:Choose(index)
 
+        if self.Trade.Action == 'Travel' and not options then
+            return nil
+        end
+
         if self.Trade.Confiscated then
             self.Finished = true
             return text, {'Goodbye'}
