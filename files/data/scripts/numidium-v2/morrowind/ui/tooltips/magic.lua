@@ -132,16 +132,10 @@ end
 
 function Magic.AddAlchemy(description, record, skills)
     local ingredient = record.ClassName == 'IngredientRecord'
-    local alchemy = skills and skills.Alchemy
-    local skill = if alchemy then alchemy.Modified or 0 else 0
-    local threshold = Setting('fWortChanceValue', 15)
-
     description.Constant = ingredient
 
     for index, effect in record.Effects do
-        local tier = if ingredient then index else math.ceil(index / 2)
-
-        if skill >= threshold * tier then
+        if Rules.KnowsEffect(Records, skills or {}, index, ingredient) then
             table.insert(description.Effects, DescribeEffect(effect, true))
         else
             table.insert(description.Effects, {Unknown = true})

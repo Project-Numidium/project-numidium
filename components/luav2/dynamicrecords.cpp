@@ -214,7 +214,14 @@ namespace LuaV2
             for (const auto& [key, node] : mWorld.mDynamicRecords)
             {
                 const auto& existing = node->mState;
-                if (existing.mRecord == base && existing.mAttributes == fields && *existing.mRecordData == *data)
+                if (existing.mRecord != base || *existing.mRecordData != *data)
+                    continue;
+                // Equal brews reuse the first bottle, regardless of the randomized art.
+                if (potion && base.empty() && existing.mName == name
+                    && number(existing.mAttributes, "Weight") == number(fields, "Weight")
+                    && number(existing.mAttributes, "Value") == number(fields, "Value"))
+                    return existing;
+                if (existing.mAttributes == fields)
                     return existing;
             }
         }

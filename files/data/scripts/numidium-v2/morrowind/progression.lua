@@ -21,18 +21,14 @@ function Progression:ChangeSkill(actor, skill, delta)
     return true
 end
 
-function Progression:Use(actor, skill, scale, explicit, useValue)
-    if (not explicit and actor.ClassName ~= 'Actor') or type(skill) ~= 'string' or not (scale > 0 and scale < math.huge) then
-        return false
-    end
-
+function Progression:UseFraction(actor, skill, useValue)
     local native = self.Native
     local stats = native.Stats(actor)
     local value = stats[skill]
     local settings = self.Settings
 
     if not value or value >= 100 then
-        return false
+        return 0
     end
 
     local major = stats['Major' .. skill]
@@ -53,8 +49,28 @@ function Progression:Use(actor, skill, scale, explicit, useValue)
 
     local requirement = math.max(0.01, (value + 1) * factor)
 
+    return (useValue or gain) / requirement
+end
+
+function Progression:Use(actor, skill, scale, explicit, useValue)
+    if (not explicit and actor.ClassName ~= 'Actor') or type(skill) ~= 'string' or not (scale > 0 and scale < math.huge) then
+        return false
+    end
+
     -- Ordinary uses grant at most one rank and reset the meter when a rank is earned.
-    return self:AddExperience(actor, skill, (useValue or gain) * scale / requirement, true)
+    local fraction = self:UseFraction(actor, skill, useValue)
+    return fraction > 0 and self:AddExperience(actor, skill, fraction * scale, true)
+end
+
+function Progression:UsesUntilIncrease(actor, skill)
+    local fraction = self:UseFraction(actor, skill)
+
+    if fraction <= 0 then
+        return math.huge
+    end
+
+    local progress = self.Native.Load(actor, 'Progress')
+    return math.max(1, math.ceil((1 - (progress[skill] or 0)) / fraction))
 end
 
 function Progression:PublishLevel(actor, progress)

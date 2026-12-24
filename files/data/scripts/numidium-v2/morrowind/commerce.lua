@@ -62,12 +62,16 @@ function Commerce.new(actor, merchant)
 end
 
 function Commerce.UseTool(actor, tool)
+    if tool:IsA('Apparatus') then
+        return Crafting.new(actor, nil, tool, 'Alchemy')
+    end
+
     local self = setmetatable({}, Commerce)
     self.Actor = actor
     self.Tool = tool
     self.Action = 'Tools'
     self.Services = if tool.Soul ~= '' then {'Recharge', 'Enchant'}
-        elseif tool:IsA('Repair') then {'Repair'} else {'Alchemy'}
+        else {'Repair'}
 
     return self
 end

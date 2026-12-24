@@ -18,6 +18,11 @@ local layouts = {
         Regular = {X = 0.02, Y = 0.035, Width = 0.44, Height = 0.93},
         Maximized = maximized,
     },
+    ['Morrowind.Alchemy'] = {
+        Legacy = 'alchemy',
+        Regular = {X = 0.25, Y = 0.25, Width = 0.5, Height = 0.5},
+        Maximized = maximized,
+    },
     ['Morrowind.Barter'] = {
         Legacy = 'barter',
         Regular = {X = 0.52, Y = 0.035, Width = 0.46, Height = 0.93},

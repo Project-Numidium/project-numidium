@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace LuaV2
 {
@@ -14,6 +15,7 @@ namespace LuaV2
     namespace
     {
         int craft(lua_State* lua);
+        int produce(lua_State* lua);
         int charge(lua_State* lua);
         int soulCharge(lua_State* lua);
 
@@ -27,6 +29,8 @@ namespace LuaV2
     {
         lua_pushlightuserdata(lua, &view);
         setFunction<craft>(lua, "Craft", 1);
+        lua_pushlightuserdata(lua, &view);
+        setFunction<produce>(lua, "Produce", 1);
         lua_pushlightuserdata(lua, &view);
         setFunction<charge>(lua, "Charge", 1);
         lua_pushlightuserdata(lua, &view);
@@ -77,9 +81,10 @@ namespace LuaV2
 
         Transaction transaction;
         transaction.mTouched.insert(bag->mState.mId);
-        const auto consume = [&](const ObjectPtr& item) {
+        const auto consume = [&](const ObjectPtr& item, std::uint32_t count = 1) {
             auto state = item->mState;
-            if (--state.mStack->mCount == 0)
+            state.mStack->mCount -= count;
+            if (state.mStack->mCount == 0)
                 transaction.mRemovals.push_back(state.mId);
             else
             {
@@ -90,7 +95,6 @@ namespace LuaV2
 
         const auto& tool = request.mTool;
         const auto& first = request.mFirst;
-        const auto& second = request.mSecond;
         const auto action = request.mAction;
         std::vector<ObjectState> definitions;
         if (action == "Spellmaking")
@@ -103,31 +107,30 @@ namespace LuaV2
                 return false;
             transaction.mWrites.emplace_back(bag->mState, std::move(data));
         }
-        else if (!usable(tool) || !usable(first) || tool == first)
-            return false;
-        else if (action == "Alchemy")
+        else if (action == "Produce")
         {
-            if (tool->mState.mKind != Kind::Apparatus || tool->mState.mStack->mType != 0 || !usable(second)
-                || second == tool)
+            // Recipe policy and rolls belong to the server script. Apply all costs and output together.
+            if (request.mInputs.empty() || !request.mAttempts || request.mAmount < 0
+                || static_cast<unsigned>(request.mAmount) > request.mAttempts)
                 return false;
-            if (!request.mProduct || first->mState.mKind != Kind::Ingredient || second->mState.mKind != Kind::Ingredient
-                || first->mState.mRecord == second->mState.mRecord)
-                return false;
-            consume(first);
-            consume(second);
-            if (!request.mFailed)
+            std::set<std::string> seen;
+            for (const auto& input : request.mInputs)
             {
-                auto& potion = definitions.emplace_back(prepareRecord(*request.mProduct, true));
-                ObjectState result{ .mId = allocateId(),
-                    .mKind = Kind::Potion,
-                    .mName = potion.mName,
-                    .mParent = bag->mState.mId,
-                    .mRecord = potion.mId,
-                    .mModel = potion.mModel,
-                    .mStack = ItemStack{ .mWeight = float(std::get<double>(potion.mAttributes.at("Weight"))) } };
-                transaction.mWrites.emplace_back(std::move(result), Attributes{});
+                if (!input || !input->mValid || input->mState.mParent != bag->mState.mId || !input->mState.mStack
+                    || !input->mState.mStack->mSlot.empty() || input->mState.mStack->mCount < request.mAttempts
+                    || input->mState.mRevision == UINT32_MAX || !seen.insert(input->mState.mId).second)
+                    return false;
+                consume(input, request.mAttempts);
+            }
+            if (request.mAmount)
+            {
+                if (!request.mProduct || !MorrowindRecords::collectionType(request.mProduct->mCollection).isA("ItemRecord"))
+                    return false;
+                definitions.emplace_back(prepareRecord(*request.mProduct, true));
             }
         }
+        else if (!usable(tool) || !usable(first) || tool == first)
+            return false;
         else
         {
             auto state = first->mState;
@@ -205,7 +208,39 @@ namespace LuaV2
         }
         // No definitions or inventory changes become visible until every check, including payment, has passed.
         for (auto& definition : definitions)
-            publishRecord(std::move(definition));
+        {
+            const bool existing = isItemRecord(definition.mId);
+            const auto record = publishRecord(std::move(definition));
+            if (action != "Produce")
+                continue;
+
+            auto result = prototype(record->mState.mId);
+            result.mParent = bag->mState.mId;
+            result.mId = allocateId();
+            result.mStack->mCount = request.mAmount;
+            if (existing)
+            {
+                for (const auto& [id, item] : mWorld.objects())
+                {
+                    const auto& state = item->mState;
+                    if (state.mParent != result.mParent || state.mRecord != result.mRecord || !state.mStack
+                        || state.mRevision == UINT32_MAX || !state.mAttributes.empty() || !item->mPrivate.empty()
+                        || state.mStack->mCount > static_cast<unsigned>(INT32_MAX - request.mAmount)
+                        || std::ranges::find(request.mInputs, item) != request.mInputs.end())
+                        continue;
+                    auto stack = *state.mStack;
+                    stack.mCount = result.mStack->mCount;
+                    if (stack == *result.mStack)
+                    {
+                        result = state;
+                        ++result.mRevision;
+                        result.mStack->mCount += request.mAmount;
+                        break;
+                    }
+                }
+            }
+            transaction.mWrites.emplace_back(std::move(result), Attributes{});
+        }
         commit(transaction);
         updateLoad(actor->mState.mId);
         return true;
@@ -213,33 +248,58 @@ namespace LuaV2
 
     namespace
     {
+        int produce(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            const auto revision = checkNumber(lua, 2);
+            const int attempts = luaL_checkinteger(lua, 4);
+            const int made = luaL_checkinteger(lua, 5);
+            if (revision < 0 || revision > UINT32_MAX || attempts < 1 || made < 0 || made > attempts)
+                throw std::invalid_argument("Invalid production quantities");
+            CraftRequest request{ .mAction = "Produce",
+                .mActor = checkObject(lua, 1, view),
+                .mRevision = static_cast<std::uint32_t>(revision),
+                .mAmount = made,
+                .mAttempts = static_cast<std::uint32_t>(attempts) };
+            luaL_checktype(lua, 3, LUA_TTABLE);
+            const int count = lua_objlen(lua, 3);
+            for (int i = 1; i <= count; ++i)
+            {
+                lua_rawgeti(lua, 3, i);
+                request.mInputs.push_back(checkObject(lua, -1, view));
+                lua_pop(lua, 1);
+            }
+            if (made)
+                request.mProduct = readDraft(lua, view, 6, checkString(lua, 7));
+            lua_pushboolean(lua, view.world().mInventorySystem->craft(request));
+            return 1;
+        }
+
         int craft(lua_State* lua)
         {
             auto& view = bindings(lua);
             const auto optional
                 = [&](int index) { return lua_isnil(lua, index) ? ObjectPtr{} : checkObject(lua, index, view); };
-            const auto revision = checkNumber(lua, 8);
-            const auto price = checkNumber(lua, 9);
-            const auto amount = checkNumber(lua, 10);
+            const auto revision = checkNumber(lua, 7);
+            const auto price = checkNumber(lua, 8);
+            const auto amount = checkNumber(lua, 9);
             if (revision < 0 || revision > UINT32_MAX || price < 0 || price > INT32_MAX || amount < 0
                 || amount > INT32_MAX)
                 throw std::invalid_argument("Invalid crafting transaction");
             CraftRequest request{ checkString(lua, 1), checkObject(lua, 2, view), optional(3), optional(4), optional(5),
-                optional(6), std::string(checkString(lua, 7)),
+                {}, std::string(checkString(lua, 6)),
                 static_cast<std::uint32_t>(revision), static_cast<int>(price), static_cast<int>(amount) };
             if (request.mAction == "Spellmaking")
-                request.mProduct = readDraft(lua, view, 11, "Spells");
-            else if (request.mAction == "Alchemy")
-                request.mProduct = readDraft(lua, view, 11, "Potions");
+                request.mProduct = readDraft(lua, view, 10, "Spells");
             else if (request.mAction == "Enchant" && request.mFirst)
             {
                 const auto record = view.world().record(request.mFirst->mState.mRecord);
                 if (!record || !record->mDefinition)
                     throw std::invalid_argument("Missing enchantable item record");
-                request.mProduct = readDraft(lua, view, 11, record->mDefinition->mType->mCollection);
-                request.mEnchantment = readDraft(lua, view, 12, "Enchantments");
+                request.mProduct = readDraft(lua, view, 10, record->mDefinition->mType->mCollection);
+                request.mEnchantment = readDraft(lua, view, 11, "Enchantments");
             }
-            request.mFailed = lua_toboolean(lua, 13) != 0;
+            request.mFailed = lua_toboolean(lua, 12) != 0;
             lua_pushboolean(lua, view.world().mInventorySystem->craft(request));
             return 1;
         }

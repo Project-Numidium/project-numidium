@@ -359,13 +359,17 @@ function Dialogue.Interact(actor, target, choice, textInput, fields)
             local craft = Commerce.UseTool(actor, target)
             conversations[actor] = craft
 
+            if craft.Action == 'Alchemy' then
+                return craft:BrewingPage()
+            end
+
             return target.Name, craft.Services
         end
 
         local craft = conversations[actor]
 
         if craft and craft.Tool == target then
-            return craft:Choose(choice)
+            return craft:Choose(choice, fields)
         end
 
         return nil

@@ -8,6 +8,7 @@ local Layout = require('scripts.numidium-v2.ui.layout')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
 local Barter = require('scripts.numidium-v2.morrowind.ui.conversation.barter')
 local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
+local Alchemy = require('scripts.numidium-v2.morrowind.ui.inventory.alchemy')
 local Spellmaking = require('scripts.numidium-v2.morrowind.ui.conversation.spellmaking')
 local ServiceList = require('scripts.numidium-v2.morrowind.ui.conversation.service_list')
 local Conversation = require('scripts.numidium-v2.morrowind.ui.conversation.window')
@@ -168,7 +169,9 @@ end
 function Dialogue:Choose(index, text)
     local page = self.Page
 
-    if self.Barter and index == 0 then
+    if self.Alchemy and index == 0 then
+        return self.Alchemy:Cancel()
+    elseif self.Barter and index == 0 then
         return self.Barter:Cancel()
     elseif self.Spellmaking and index == 0 then
         return self.Spellmaking:Cancel()
@@ -240,6 +243,11 @@ function Dialogue:Render(page)
         end
     end
 
+    if self.Alchemy and (not data or not data.Alchemy or self.Alchemy.Target ~= page.Target) then
+        self.Alchemy:Destroy()
+        self.Alchemy = nil
+    end
+
     if self.Spellmaking and (not data or not data.Spellmaking or self.Spellmaking.Target ~= page.Target) then
         self.Spellmaking:Destroy()
         self.Spellmaking = nil
@@ -271,6 +279,19 @@ function Dialogue:Render(page)
 
     if not page then
         self.Modal.Close()
+        return
+    end
+
+    if data and data.Alchemy then
+        self.Modal.Close()
+
+        if not self.Alchemy then
+            self.Alchemy = Alchemy.new(page.Target, function(index, fields)
+                return self:Choose(index, fields)
+            end)
+        end
+
+        self.Alchemy:Show(page)
         return
     end
 

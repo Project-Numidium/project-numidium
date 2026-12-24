@@ -147,7 +147,7 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
         return false
     elseif action == "Use" then
         if count == 1 and (target:IsA("Repair") or target.Soul ~= ""
-            or (target:IsA("Apparatus") and target.Record.Type == Enum.ApparatusType.MortarPestle)) then
+            or target:IsA("Apparatus")) then
             return "Craft"
         end
 

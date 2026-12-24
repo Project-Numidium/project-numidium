@@ -69,13 +69,17 @@ namespace
             .mParent = "cell:" + config.mCell,
             .mRecord = "record:merchant",
             .mNetworkId = 988,
-            .mMorrowind = MorrowindActor{ .mBaseDisposition = 50, .mServices = 0x2C802 } });
+            .mMorrowind = MorrowindActor{ .mBaseDisposition = 50, .mServices = 0x2E802 } });
         catalog.mActors["record:merchant"].mGold = 50;
         catalog.mActors["record:merchant"].mSpells.insert("heal");
         catalog.mRecords["record:player"] = { .mKind = Kind::NPC, .mRecord = "record:player",
             .mMorrowind = MorrowindActor{} };
         catalog.mActors["record:player"].mSpells.insert("light");
         catalog.mSpells["light"] = { "Light", 1 };
+        catalog.mRecords["record:retort"] = { .mKind = Kind::Apparatus,
+            .mName = "Retort",
+            .mRecord = "record:retort",
+            .mStack = ItemStack{ .mType = 3 } };
         catalog.mRecords["record:mortar"] = { .mKind = Kind::Apparatus,
             .mName = "Mortar",
             .mRecord = "record:mortar",
@@ -92,6 +96,14 @@ namespace
         catalog.mRecords["record:leaf"] = { .mKind = Kind::Ingredient,
             .mName = "Leaf",
             .mRecord = "record:leaf",
+            .mStack = ItemStack{} };
+        catalog.mRecords["record:root"] = { .mKind = Kind::Ingredient,
+            .mName = "Root",
+            .mRecord = "record:root",
+            .mStack = ItemStack{} };
+        catalog.mRecords["record:bud"] = { .mKind = Kind::Ingredient,
+            .mName = "Bud",
+            .mRecord = "record:bud",
             .mStack = ItemStack{} };
         catalog.mSpells["heal"] = { "Healing", 5 };
         catalog.mActors["record:merchant"].mSkills["Block"] = 25;
@@ -165,6 +177,7 @@ namespace
             { { "Type", 0. }, { "Weight", 4. }, { "Value", 10. }, { "Health", 100. }, { "EnchantCapacity", 30. } } });
         catalog->insert({ &Armor, "deleted", "Removed" });
         catalog->erase(Armor, "DELETED");
+        catalog->insert({ &Apparatus, "retort", "Retort", {}, { { "Quality", 1. }, { "Type", 3. } } });
         catalog->insert({ &Apparatus, "mortar", "Mortar", {}, { { "Quality", 2. }, { "Type", 0. } } });
         catalog->insert({ &MorrowindRecords::MagicEffect, "heal", "Potion", {},
             { { "SchoolId", std::string("Restoration") }, { "BaseCost", 1.1 }, { "Flags", 1600. } } });
@@ -177,6 +190,13 @@ namespace
         catalog->insert(ingredient);
         ingredient.mId = "leaf";
         ingredient.mName = "Leaf";
+        catalog->insert(ingredient);
+        ingredient.mRows["Effects"].front()["EffectId"] = std::string("light");
+        ingredient.mId = "root";
+        ingredient.mName = "Root";
+        catalog->insert(ingredient);
+        ingredient.mId = "bud";
+        ingredient.mName = "Bud";
         catalog->insert(ingredient);
         RecordDefinition spell{ &Spell, "heal", "Healing", {}, { { "Cost", 5. }, { "Type", 0. }, { "Flags", 0. } } };
         spell.mRows["Effects"] = { healing };
@@ -674,16 +694,59 @@ namespace
                 "Could not use crafting tool");
         };
         create("mortar");
-        create("plant");
-        create("leaf");
-        use("Mortar");
-        choose(first, 1);
-        choose(first, 2);
-        choose(first, 2);
-        choose(first, 2);
-        require(!findItem(graph, firstBag, "Leaf") && !findItem(graph, firstBag, "Plant")
-                && findItem(graph, firstBag, "Potion"),
+        create("retort");
+        const auto mortar = findItem(graph, firstBag, "Mortar");
+        const auto retort = findItem(graph, firstBag, "Retort");
+        for (const auto* material : { "plant", "leaf" })
+            require(inventory.execute(actor, { Action::Create, std::string("record:") + material, {}, {}, 3 }, true),
+                "Missing ingredients");
+        use("Retort");
+        const auto plant = findItem(graph, firstBag, "Plant");
+        const auto leaf = findItem(graph, firstBag, "Leaf");
+        std::vector<std::string> recipe{ "Potion", "1", mortar->mState.mId, "", "", retort->mState.mId,
+            plant->mState.mId, plant->mState.mId };
+        choose(first, 2, {}, recipe);
+        require(plant->mState.mStack->mCount == 3, "Duplicate recipe consumed ingredients");
+        recipe.back() = leaf->mState.mId;
+        recipe[2].clear();
+        choose(first, 2, {}, recipe);
+        require(leaf->mState.mStack->mCount == 3, "Brewing worked without a mortar");
+        recipe[2] = mortar->mState.mId;
+        choose(first, 2, {}, recipe);
+        const auto potion = findItem(graph, firstBag, "Potion");
+        require(potion && potion->mState.mStack->mCount == 1 && leaf->mState.mStack->mCount == 2,
             "Brewing did not exchange both ingredients");
+        recipe[1] = "99";
+        choose(first, 2, {}, recipe);
+        require(!findItem(graph, firstBag, "Leaf") && !findItem(graph, firstBag, "Plant")
+                && potion->mState.mStack->mCount == 3 && inventory.catalog().mMagic.contains(potion->mState.mRecord),
+            "Batch brewing did not clamp to remaining stacks and reuse the generated potion");
+        choose(first, 1);
+
+        for (const auto* material : { "plant", "leaf", "root", "bud" })
+            require(inventory.execute(actor, { Action::Create, std::string("record:") + material, {}, {}, 2 }, true),
+                "Missing four-ingredient recipe materials");
+        use("Mortar");
+        const auto root = findItem(graph, firstBag, "Root");
+        const auto herb = findItem(graph, firstBag, "Plant");
+        std::vector<std::string> mixture{ "Mixture", "2", mortar->mState.mId, "", "", "",
+            root->mState.mId, herb->mState.mId };
+        choose(first, 2, {}, mixture);
+        require(root->mState.mStack->mCount == 1 && herb->mState.mStack->mCount == 1
+                && !findItem(graph, firstBag, "Mixture")
+                && player(first)->mState.mInteraction->mData.at("Made") == Value(0.),
+            "Incompatible ingredients should consume just one set and yield no potion");
+        mixture.push_back(findItem(graph, firstBag, "Leaf")->mState.mId);
+        mixture.push_back(findItem(graph, firstBag, "Bud")->mState.mId);
+        choose(first, 2, {}, mixture);
+        const auto mixed = findItem(graph, firstBag, "Mixture");
+        require(mixed && mixed->mState.mStack->mCount == 1 && !root->mValid && !herb->mValid,
+            "Four-ingredient brewing did not consume the correct stacks");
+        const auto& mix = inventory.catalog().mMagic.at(mixed->mState.mRecord).mEffects;
+        require(mix.size() == 2 && mix.front().mId == "light" && mix.back().mId == "heal"
+                && mix.back().mMin + 1 == inventory.catalog().mMagic.at(potion->mState.mRecord).mEffects.front().mMin,
+            "Pair order or optional retort bonus was lost");
+        choose(first, 1);
 
         create("hammer");
         create("hat");
@@ -713,6 +776,26 @@ namespace
         choose(first, 2);
         choose(first, 2);
         require(hat->mState.mStack->mCharge == 10 && !findItem(graph, firstBag, "Gem"), "Recharge failed");
+
+        require(world.activate(first, { 988, 0, 5 }, scripts.activation()) == ActivationDecision::Standard,
+            "Potion maker could not visit merchant");
+        choose(first, 1);
+        choose(first, 3, potion->mState.mId + " 1");
+        choose(first, 4, "1");
+        require(potion->mState.mStack->mCount == 2, "Merchant refused a player-made potion");
+        if (player(first)->mState.mInteraction)
+            choose(first, 0);
+        if (player(second)->mState.mInteraction)
+            choose(second, 0);
+        require(world.activate(second, { 988, 0, 2 }, scripts.activation()) == ActivationDecision::Standard,
+            "Second player could not visit the merchant");
+        choose(second, 1);
+        const auto& stock = player(second)->mState.mInteraction;
+        require(stock && std::ranges::any_of(stock->mItems, [&](const auto& entry) {
+            return graph.find(entry.first)->mState.mRecord == potion->mState.mRecord;
+        }), "Sold potion missing from second player's merchant stock");
+        choose(second, 1);
+        choose(second, 0);
 
         auto loot = inventory.prototype("record:plant");
         loot.mId = "guild-plant";
@@ -758,7 +841,9 @@ namespace
                 && restored.inventory().catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
                 && restored.inventory().catalog().mEnchantments.contains(enchanted)
                 && restored.inventory().catalog().mMagic.contains("enchantment:" + restored.inventory().catalog().mEnchantments.at(enchanted))
-                && findItem(*restored.graph(), firstBag, "Potion"),
+                && findItem(*restored.graph(), firstBag, "Potion")
+                && findItem(*restored.graph(), firstBag, "Potion")->mState.mStack->mCount == 2
+                && restored.inventory().catalog().mMagic.at(potion->mState.mRecord).mEffects.size() == 1,
             "Lost crafted items or spells on restore");
     }
 
@@ -1220,6 +1305,8 @@ void verifyInventory(const Network::Content::Config& config)
             armor.Enchantment = catalog.Enchantments:Create(magic)
             local created = catalog.Armor:Create(armor)
             assert(Numidium.Services.InventoryService:Execute(player.Actor, "Create", created.RecordId))
+            assert(Numidium.Services.InventoryService:Execute(player.Actor, "Create", "mortar"))
+            assert(Numidium.Services.InventoryService:Execute(player.Actor, "Create", "leaf"))
         end)
     )" });
     scripts->mSources.push_back({ ScriptKind::Client, "scripts/records_client.v2.lua", R"(
@@ -1371,6 +1458,38 @@ void verifyInventory(const Network::Content::Config& config)
         first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = sequence }));
         both([&] { return !owner->mResults.empty(); });
         require(!owner->mResults.back().mApplied, "Replay accepted");
+        owner->mResults.pop_back();
+
+        // Brew privately, then publish the stack in the cell and consume it on the other client.
+        const auto mortar = findItem(a, bag, "Mortar");
+        const auto leaf = findItem(a, bag, "Leaf");
+        require(mortar && leaf, "Missing multiplayer brewing supplies");
+        apply({ Action::Use, mortar->mState.mId, {}, {}, 1, mortar->mState.mRevision });
+        both([&] { return user->mState.mInteraction && user->mState.mInteraction->mData.contains("Alchemy"); });
+        a.mChoice = InteractionChoice{ user->mState.mInteraction->mRevision, 2, {},
+            { "Test tonic", "1", mortar->mState.mId, "", "", "", plant->mState.mId, leaf->mState.mId } };
+        both([&] { return findItem(a, bag, "Test tonic") && user->mState.mInteraction
+                    && user->mState.mInteraction->mData.contains("Made"); });
+        const auto tonic = findItem(a, bag, "Test tonic");
+        const auto definition = tonic->mState.mRecord;
+        require(!b.find(definition), "Private potion definition leaked before drop");
+        a.mChoice = InteractionChoice{ user->mState.mInteraction->mRevision, 1 };
+        both([&] { return !user->mState.mInteraction; });
+        apply({ Action::Drop, tonic->mState.mId, {}, {}, 1, tonic->mState.mRevision });
+        both([&] { return findItem(b, cell, "Test tonic") && b.record(definition, "Potions"); });
+        const auto visible = findItem(b, cell, "Test tonic");
+        require(visible->mState.mRecord == definition
+                && b.record(definition, "Potions")->mDefinition->mRows.at("Effects").front().at("EffectId")
+                    == Value(std::string("heal")),
+            "Observer received a potion without its effects");
+        second.send(makeInventoryRequest({ .mAction = Action::Pickup, .mTarget = visible->mState.mId,
+            .mRevision = visible->mState.mRevision, .mSequence = 3 }));
+        both([&] { return bool(findItem(b, other, "Test tonic")); });
+        const auto acquired = findItem(b, other, "Test tonic");
+        second.send(makeInventoryRequest({ .mAction = Action::Use, .mTarget = acquired->mState.mId,
+            .mRevision = acquired->mState.mRevision, .mSequence = 4 }));
+        both([&] { return !findItem(b, other, "Test tonic") && observer->mResults.size() >= 4; });
+        require(observer->mResults.back().mApplied, "Second player could not use a crafted potion");
         require(server.saveIfDue(std::chrono::steady_clock::now() + multiplayerSaveInterval), "Missing inventory save");
         original = first.assignment()->mCharacter;
     }
@@ -1390,7 +1509,7 @@ void verifyInventory(const Network::Content::Config& config)
             graph.find("paper:69") && std::get<double>(graph.find("paper:69")->mState.mAttributes.at("Index")) == 69,
             "Multi-page world inventory lost its last stack");
         require(graph.find(hatId) && graph.equipped(actor, "Helmet") == graph.find(hatId)
-                && graph.totalWeight("inventory:" + actor) == 7 && graph.totalWeight("cell:" + config.mCell) == 1,
+                && graph.totalWeight("inventory:" + actor) == 6 && graph.totalWeight("cell:" + config.mCell) == 1,
             "Save lost inventory, equipment or drops");
         first.send(makeInventoryRequest({ .mAction = Action::Open, .mTarget = "chest", .mSequence = 1 }));
         wait(server, first, nullptr, [&] { return !graph.mInventoryResults.empty(); });

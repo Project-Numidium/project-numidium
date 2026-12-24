@@ -63,7 +63,7 @@ namespace LuaV2
         ObjectPtr mVendor;
         ObjectPtr mTool;
         ObjectPtr mFirst;
-        ObjectPtr mSecond;
+        std::vector<ObjectPtr> mInputs;
         std::string mSpell;
         std::uint32_t mRevision;
         int mPrice;
@@ -71,6 +71,7 @@ namespace LuaV2
         std::optional<RecordDraft> mProduct;
         std::optional<RecordDraft> mEnchantment;
         bool mFailed = false;
+        std::uint32_t mAttempts = 0;
     };
 
     struct MagicEffect

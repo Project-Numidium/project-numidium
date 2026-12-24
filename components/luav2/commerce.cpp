@@ -59,7 +59,8 @@ namespace LuaV2
         loadText(lua, sTes3Crafting, "morrowind/crafting.lua");
         lua_pushvalue(lua, operations);
         lua_getfield(lua, operations, "MagicRules");
-        call(lua, 2, 1);
+        bindings.mCrime.push(lua);
+        call(lua, 3, 1);
         bindings.mCrime.push(lua);
         loadText(lua, sTes3Barter, "morrowind/dialogue/barter.lua");
         lua_pushvalue(lua, operations);

@@ -227,7 +227,7 @@ function ServiceOffers:CreateSpell(fields)
         table.insert(draft.Effects, effect)
     end
 
-    if not Operations.Craft('Spellmaking', actor, trade.Merchant, nil, nil, nil, '', self.Revision, price, 0, draft, nil, false) then
+    if not Operations.Craft('Spellmaking', actor, trade.Merchant, nil, nil, '', self.Revision, price, 0, draft, nil, false) then
         return self:Page(false, 'sNotifyMessage18')
     end
 

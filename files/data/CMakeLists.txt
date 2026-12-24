@@ -181,6 +181,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/keywords.lua
     scripts/numidium-v2/morrowind/player_controls.lua
     scripts/numidium-v2/morrowind/startup.lua
+    scripts/numidium-v2/morrowind/ui/inventory/alchemy.lua
     scripts/numidium-v2/morrowind/ui/inventory/controller.lua
     scripts/numidium-v2/morrowind/ui/inventory/controls.lua
     scripts/numidium-v2/morrowind/ui/inventory/item_list.lua

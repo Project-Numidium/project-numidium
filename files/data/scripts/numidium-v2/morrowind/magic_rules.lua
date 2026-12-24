@@ -57,6 +57,125 @@ local function Evaluate(records, spell, stats, magicSkill, enchantment)
     return total, school
 end
 
+function Rules.KnowsEffect(records, skills, index, ingredient)
+    local tier = if ingredient then index else math.ceil(index / 2)
+    return Value(skills, 'Alchemy') >= Setting(records, 'fWortChanceValue', 15) * tier
+end
+
+local function SameEffect(left, right)
+    return left.EffectId == right.EffectId and left.SkillId == right.SkillId and left.AttributeId == right.AttributeId
+end
+
+local function ContainsEffect(effects, candidate)
+    for _, effect in effects do
+        if SameEffect(effect, candidate) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Pair order is significant, both for naming and for effects that modify later effects.
+function Rules.SharedEffects(ingredients)
+    local effects = {}
+
+    for i, left in ingredients do
+        for j = i + 1, #ingredients do
+            for _, effect in left.Record.Effects do
+                if not ContainsEffect(effects, effect) and ContainsEffect(ingredients[j].Record.Effects, effect) then
+                    table.insert(effects, effect)
+                end
+            end
+        end
+    end
+
+    return effects
+end
+
+local function ApplyTools(value, flags, qualities, apparatus)
+    local harmful = bit32.btest(flags, 0x10)
+    local both = not bit32.btest(flags, 0xC)
+    local tool = if harmful then qualities[apparatus.Alembic] else qualities[apparatus.Retort]
+    local calcinator = qualities[apparatus.Calcinator]
+
+    if tool and calcinator then
+        if harmful then
+            return value / (2 * tool + 3 * calcinator)
+        end
+
+        return value + (if both then 2 * tool + calcinator else 2 / 3 * (tool + calcinator) + 0.5)
+    elseif tool then
+        if harmful then
+            return value / (1 + tool)
+        end
+
+        return value + tool + (if both then 0 else 0.5)
+    elseif calcinator then
+        return value + calcinator + (if both then 0 else 0.5)
+    end
+
+    return value
+end
+
+function Rules.Brew(records, apparatus, stats, tools, ingredients)
+    local matches = Rules.SharedEffects(ingredients)
+    local recipe = {First = matches[1], Effects = {}, Weight = 0}
+    local qualities = {}
+
+    for _, tool in tools do
+        qualities[tool.Record.Type] = tool.Record.Quality
+    end
+
+    local mortar = qualities[apparatus.MortarPestle]
+
+    if not mortar or not recipe.First then
+        return recipe
+    end
+
+    local factor = Value(stats.Skills, 'Alchemy') + 0.1 * Value(stats.Attributes, 'Intelligence')
+        + 0.1 * Value(stats.Attributes, 'Luck')
+    local strength = factor * mortar * Setting(records, 'fPotionStrengthMult', 1)
+    local magnitudeScale = Setting(records, 'fPotionT1MagMult', 1)
+    local durationScale = Setting(records, 'fPotionT1DurMult', 1)
+
+    recipe.Factor = factor
+    recipe.Value = math.clamp(math.floor(strength * Setting(records, 'iAlchemyMod', 1)), 0, 100000000)
+
+    for _, item in ingredients do
+        recipe.Weight += item.Record.Weight
+    end
+
+    recipe.Weight /= #ingredients
+
+    for _, entry in matches do
+        local effect = records.MagicEffects:Get(entry.EffectId)
+
+        if not effect or effect.BaseCost <= 0 or magnitudeScale <= 0 or durationScale <= 0 then
+            continue
+        end
+
+        local flags = effect.Flags
+        local magnitude = if bit32.btest(flags, 8) then 1
+            else math.round(ApplyTools(strength / magnitudeScale / effect.BaseCost, flags, qualities, apparatus))
+        local duration = if bit32.btest(flags, 4) then 1
+            else math.round(ApplyTools(strength / durationScale / effect.BaseCost, flags, qualities, apparatus))
+
+        if magnitude > 0 and duration > 0 then
+            table.insert(recipe.Effects, {
+                EffectId = entry.EffectId,
+                SkillId = entry.SkillId,
+                AttributeId = entry.AttributeId,
+                Duration = math.min(duration, 65535),
+                Min = math.min(magnitude, 65535),
+                Max = math.min(magnitude, 65535),
+            })
+        end
+    end
+
+    return recipe
+end
+
 function Rules.PotionValue(records, potion)
     if not potion.AutoCalculate then
         return potion.Value

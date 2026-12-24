@@ -87,6 +87,13 @@ function InventoryController:Mount()
     Services.RunService.PreRender:Connect(function(dt) self:Update(dt) end)
     Services.RunService.Stopping:Connect(function() self:Hide() end)
 
+    local function OnInteraction()
+        local page = Services.InteractionService:GetCurrent()
+        self.Brewing = page and page.Data.Alchemy
+    end
+
+    self.Player:GetPropertyChangedSignal('Interaction'):Connect(OnInteraction)
+    OnInteraction()
     InventoryViewService:Enable()
 end
 
@@ -599,7 +606,7 @@ function InventoryController:Update(dt)
     local interactive = mode == 'Inventory' or self.Requested or self.Container ~= nil
     local pinned = mode == 'None' and windows:HasPinnedPanel()
 
-    if mode == 'Blocked' or not actor or not actor.Inventory or not actor.Equipment or not (interactive or pinned) then
+    if self.Brewing or mode == 'Blocked' or not actor or not actor.Inventory or not actor.Equipment or not (interactive or pinned) then
         if windows.Root.Visible then
             self:Hide()
         end

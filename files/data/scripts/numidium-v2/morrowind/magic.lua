@@ -216,6 +216,14 @@ function Magic:InitializeActor(actor)
     end
 end
 
+function Magic:BreakInvisibility(actor)
+    for key, active in self.Native.Load(actor) do
+        if key:match('^Effect') and active.Id == 'Invisibility' then
+            self:Remove(actor, key, active)
+        end
+    end
+end
+
 function Magic:InitializeSpellbook(actor)
     if self.Initialized[actor] or not actor.Inventory or not actor:GetAttribute('BirthSign')
         or actor:GetAttribute('InventoryMenuEnabled') == false then
