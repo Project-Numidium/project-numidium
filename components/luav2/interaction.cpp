@@ -387,7 +387,9 @@ namespace LuaV2
                 const std::string key(checkString(lua, -2));
                 if (fields.size() >= 96 || key.empty() || key.size() > 128 || key.find('\0') != std::string::npos)
                     throw std::runtime_error("Invalid interaction field");
-                if (key == "Items" && lua_istable(lua, -1))
+                if (key == "Anchor" && lua_isuserdata(lua, -1))
+                    page.mTarget = checkObject(lua, -1, view)->mState.mId;
+                else if (key == "Items" && lua_istable(lua, -1))
                 {
                     lua_pushnil(lua);
                     while (lua_next(lua, -2))

@@ -15,7 +15,8 @@ export type InteractionService = {
     --- SERVER. A new interaction starts at -1. Return nil to end it.
     --- The text and field array are untrusted client input. Validate them against the current page.
     --- The optional Items field grants read-only stack visibility to this player for the page's lifetime.
+    --- Tool interactions may set Anchor to the acting character's own inventory to outlive the stack.
     RegisterHandler: ((self: InteractionService, recordId: string,
         handler: (Actor, Actor, number, string, {string}) -> (string?, {string}?,
-            {Items: {[Item]: number}?, [string]: boolean | number | string | {[Item]: number}}?)) -> ())?,
+            {Items: {[Item]: number}?, Anchor: Inventory?, [string]: boolean | number | string | Inventory | {[Item]: number}}?)) -> ())?,
 }

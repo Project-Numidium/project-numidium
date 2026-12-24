@@ -982,8 +982,9 @@ namespace Network
                 *failure = reason;
             return false;
         };
+        const bool ownInventory = actor && target && target->mState.mId == "inventory:" + actor->mState.mId;
         if (!mObjects->mReplication.interacts(actor, target)
-            || (!target->mState.mStack && target->mState.mKind != LuaV2::Kind::NPC
+            || (!ownInventory && !target->mState.mStack && target->mState.mKind != LuaV2::Kind::NPC
                 && target->mState.mKind != LuaV2::Kind::Creature && target->mState.mKind != LuaV2::Kind::Activator
                 && target->mState.mKind != LuaV2::Kind::Door))
             return deny(LuaV2::ActivationFailure::Permission);
@@ -998,6 +999,8 @@ namespace Network
         }
         if (mObjects->mCanInteract && !mObjects->mCanInteract(actor, target))
             return deny(LuaV2::ActivationFailure::Permission);
+        if (ownInventory)
+            return true;
         if (target->mState.mStack)
             return target->mState.mParent == "inventory:" + actor->mState.mId;
         return inReach(actor->mState, target->mState, focus) || deny(LuaV2::ActivationFailure::Reach);
@@ -1011,12 +1014,21 @@ namespace Network
         if (choice.mIndex && mObjects->mInteract)
         {
             state.mInteraction = mObjects->mInteract(source, target, choice);
-            if (!target->mValid || !canInteract(source, target))
-                state.mInteraction.reset();
             if (state.mInteraction)
             {
-                state.mInteraction->mTarget = target->mState.mId;
-                state.mInteraction->mRevision = ++mNextPage;
+                // A tool interaction may outlive its initiating stack. Only the server handler
+                // can bind it to the user's own inventory, never to a client-supplied ID.
+                auto& page = *state.mInteraction;
+                auto anchor = target;
+                if (target->mState.mStack && page.mTarget == "inventory:" + source->mState.mId)
+                    anchor = mObjects->find(page.mTarget);
+                if (!anchor || !anchor->mValid || !canInteract(source, anchor))
+                    state.mInteraction.reset();
+                else
+                {
+                    page.mTarget = anchor->mState.mId;
+                    page.mRevision = ++mNextPage;
+                }
             }
         }
         // Re-evaluate visibility on both grant and revocation, without giving container access.
