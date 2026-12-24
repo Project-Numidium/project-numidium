@@ -129,11 +129,88 @@ function Rules.PowerAvailable(used, date)
     return not used or date.DaysPassed * 24 + date.Hour >= used + 24
 end
 
+local function BaseChance(stats, school, cost, magicSkill)
+    return 2 * (magicSkill or Value(stats.Skills, school)) + Value(stats.Attributes, 'Willpower') / 5
+        + Value(stats.Attributes, 'Luck') / 10 - cost
+end
+
+function Rules.SpellmakingEffects(records, known)
+    local available = {}
+
+    for _, id in known do
+        local spell = records.Spells:Get(id)
+
+        if spell and spell.Type == 0 then
+            for _, effect in spell.Effects do
+                local data = records.MagicEffects:Get(effect.EffectId)
+
+                if data and bit32.btest(data.Flags, 0x200) and bit32.btest(data.Flags, 0x1c0) then
+                    available[effect.EffectId] = data
+                end
+            end
+        end
+    end
+
+    return available
+end
+
+function Rules.CanAddEffect(effects, id, flags)
+    if #effects >= 8 then
+        return false, 'sNotifyMessage28'
+    end
+
+    if not bit32.btest(flags, 3) then
+        for _, effect in effects do
+            if effect.EffectId == id then
+                return false, 'sOnetypeEffectMessage'
+            end
+        end
+    end
+
+    return true
+end
+
+function Rules.AllowsRange(flags, range)
+    return bit32.btest(flags, bit32.lshift(0x40, range))
+end
+
+function Rules.ServicePrice(base, difference)
+    return math.max(1, math.floor(math.max(1, base) * (100 - 0.5 * difference) / 100))
+end
+
+function Rules.SpellmakingQuote(records, effects, stats, difference)
+    if #effects == 0 then
+        return 0, 0, 0
+    end
+
+    local multiplier = Setting(records, 'fEffectCostMult', 1)
+    local total = 0
+
+    -- Custom spells charge for one extra second. Target scales the running total in selection order.
+    for _, effect in effects do
+        local data = records.MagicEffects:Get(effect.EffectId)
+        local units = (effect.Min + effect.Max) * (effect.Duration + 1) + math.max(1, effect.Area)
+
+        total += math.max(1, units * data.BaseCost * multiplier * 0.05)
+
+        if effect.Range == 2 then
+            total *= 1.5
+        end
+    end
+
+    local cost = math.floor(total)
+    local base = math.floor(total * Setting(records, 'fSpellMakingValueMult', 1))
+    local price = Rules.ServicePrice(base, difference)
+    local _, school = Evaluate(records, {Effects = effects}, stats)
+    local chance = math.modf(BaseChance(stats, school, cost))
+
+    return cost, math.min(100, chance), price
+end
+
 function Rules.Spell(records, spell, stats, sound, starting, magicSkill)
     local total, school = Evaluate(records, spell, stats, magicSkill)
     local cost = if bit32.btest(spell.Flags, 1) then math.round(total) else spell.Cost
-    local chance = 2 * (magicSkill or Value(stats.Skills, school)) + Value(stats.Attributes, 'Willpower') / 5
-        + Value(stats.Attributes, 'Luck') / 10 - cost - (sound or 0)
+    local chance = BaseChance(stats, school, cost, magicSkill) - (sound or 0)
 
     if not starting then
         local fatigue = stats.Fatigue

@@ -65,7 +65,6 @@ namespace LuaV2
         ObjectPtr mFirst;
         ObjectPtr mSecond;
         std::string mSpell;
-        std::string mOtherSpell;
         std::uint32_t mRevision;
         int mPrice;
         int mAmount;

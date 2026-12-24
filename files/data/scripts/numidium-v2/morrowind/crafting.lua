@@ -6,9 +6,7 @@ local EffectFlags = {
     NoDuration = 0x4,
     NoMagnitude = 0x8,
     Harmful = 0x10,
-    AllowSpellmaking = 0x200,
     AllowEnchanting = 0x400,
-    AppliedOnce = 0x1000,
 }
 
 local function MaximumCharge(item)
@@ -21,7 +19,6 @@ local stages = {
     Repair = {'Damaged item'},
     Recharge = {'Charged item'},
     Enchant = {'Soul gem', 'Equipment', 'Spell'},
-    Spellmaking = {'Spell', 'Second spell'},
 }
 
 local Crafting = {}
@@ -140,7 +137,7 @@ function Crafting:CanUse(item, stage)
     return (equipment or item:IsA('Clothing')) and not item.Record.Enchantment and item.Record.EnchantCapacity > 0
 end
 
-local function GetMagicCosts(effects, enchanting)
+local function GetEnchantmentCosts(effects)
     local multiplier = Operations.Setting('feffectcostmult') or 1
     local cost = 0
     local points = 0
@@ -152,27 +149,8 @@ local function GetMagicCosts(effects, enchanting)
         local area = math.max(1, effect.Area or 0)
         local duration = effect.Duration or 0
 
-        if not enchanting then
-            if bit32.btest(record.Flags, EffectFlags.NoMagnitude) then
-                low, high = 1, 1
-            end
-
-            if bit32.btest(record.Flags, EffectFlags.NoDuration) then
-                duration = 1
-            elseif not bit32.btest(record.Flags, EffectFlags.AppliedOnce) then
-                duration = math.max(duration, 1)
-            end
-
-            duration += 1
-        end
-
         local effectCost = ((low + high) * duration + area) * record.BaseCost * multiplier * 0.05
-
-        if enchanting then
-            cost = math.max(1, cost + effectCost)
-        else
-            cost += math.max(1, effectCost)
-        end
+        cost = math.max(1, cost + effectCost)
 
         if effect.Range == Enum.EffectRange.Target then
             cost *= 1.5
@@ -186,30 +164,22 @@ end
 
 function Crafting:CanChooseSpell(spell)
     local record = Records.Spells:Get(spell.Id)
-    local used = if self.Spell then #Records.Spells:Get(self.Spell.Id).Effects else 0
-    local enchanting = self.Action == 'Enchant'
-    local permission = if enchanting then EffectFlags.AllowEnchanting else EffectFlags.AllowSpellmaking
-
-    if not record or #record.Effects == 0 or #record.Effects + used > 8 or (self.Spell and spell.Id == self.Spell.Id) then
+    if not record or #record.Effects == 0 or #record.Effects > 8 then
         return false
     end
 
     for _, entry in record.Effects do
         local effect = Records.MagicEffects:Get(entry.EffectId)
 
-        if not effect or not bit32.btest(effect.Flags, permission) then
+        if not effect or not bit32.btest(effect.Flags, EffectFlags.AllowEnchanting) then
             return false
         end
     end
 
-    if enchanting then
-        local _, points = GetMagicCosts(record.Effects, true)
-        local capacity = self.First.Record.EnchantCapacity * 10 * (Operations.Setting('fenchantmentmult') or 0.1)
+    local _, points = GetEnchantmentCosts(record.Effects)
+    local capacity = self.First.Record.EnchantCapacity * 10 * (Operations.Setting('fenchantmentmult') or 0.1)
 
-        return points <= math.floor(capacity)
-    end
-
-    return true
+    return points <= math.floor(capacity)
 end
 
 function Crafting:List()
@@ -217,7 +187,7 @@ function Crafting:List()
     self.Options = {}
     self.Offset = 0
 
-    if stage == 'Spell' or stage == 'Second spell' then
+    if stage == 'Spell' then
         for _, spell in Operations.Services(self.Actor, self.Vendor or self.Actor, 'Known') do
             if self:CanChooseSpell(spell) then
                 table.insert(self.Options, spell)
@@ -289,27 +259,9 @@ function Crafting:PreparePotion()
     self.Chance = math.floor(factor) + 1
 end
 
-function Crafting:PrepareSpell()
-    local draft = Records.Spells:CreateDraft()
-    draft.Name = self.Spell.Name .. ' + ' .. self.OtherSpell.Name
-    draft.Type = Enum.SpellType.Spell
-
-    for _, spell in {self.Spell, self.OtherSpell} do
-        for _, effect in Records.Spells:Get(spell.Id).Effects do
-            table.insert(draft.Effects, effect)
-        end
-    end
-
-    local cost = GetMagicCosts(draft.Effects, false)
-    draft.Cost = math.floor(cost)
-
-    self.Product = draft
-    self.Price = math.max(1, math.floor(cost * (Operations.Setting('fspellmakingvaluemult') or 1)))
-end
-
 function Crafting:PrepareEnchantment()
     local spell = Records.Spells:Get(self.Spell.Id)
-    local cost, points = GetMagicCosts(spell.Effects, true)
+    local cost, points = GetEnchantmentCosts(spell.Effects)
 
     local enchantment = Records.Enchantments:CreateDraft()
     enchantment.Type = Enum.EnchantmentType.WhenUsed
@@ -354,8 +306,6 @@ function Crafting:Confirm()
         self.Amount = MaximumCharge(self.First)
     elseif self.Action == 'Repair' then
         self.Amount = math.max(1, math.floor(Operations.Stat(self.Actor, 'Armorer') * 0.5))
-    elseif self.Action == 'Spellmaking' then
-        self:PrepareSpell()
     elseif self.Action == 'Enchant' then
         self:PrepareEnchantment()
     end
@@ -375,7 +325,7 @@ function Crafting:Choose(index)
     if self.Confirming then
         local failed = self.Chance < 100 and math.random(0, 99) >= self.Chance
         local applied = Operations.Craft(self.Action, self.Actor, self.Vendor, self.Tool, self.First, self.Second,
-            if self.Spell then self.Spell.Id else '', if self.OtherSpell then self.OtherSpell.Id else '',
+            if self.Spell then self.Spell.Id else '',
             self.Revision, self.Price, self.Amount, self.Product, self.Enchantment, failed)
 
         if applied and failed then
@@ -399,8 +349,6 @@ function Crafting:Choose(index)
         self.Tool = option
     elseif stage == 'Spell' then
         self.Spell = option
-    elseif stage == 'Second spell' then
-        self.OtherSpell = option
     elseif stage == 'Second ingredient' then
         self.Second = option
     else

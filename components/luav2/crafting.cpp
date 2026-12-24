@@ -95,8 +95,7 @@ namespace LuaV2
         std::vector<ObjectState> definitions;
         if (action == "Spellmaking")
         {
-            if (!request.mVendor || !knowsSpell(bag, request.mSpell) || !knowsSpell(bag, request.mOtherSpell)
-                || request.mSpell == request.mOtherSpell || !request.mProduct)
+            if (!request.mVendor || request.mPrice <= 0 || !request.mProduct)
                 return false;
             auto& spell = definitions.emplace_back(prepareRecord(*request.mProduct, true));
             auto data = bag->mPrivate;
@@ -219,28 +218,28 @@ namespace LuaV2
             auto& view = bindings(lua);
             const auto optional
                 = [&](int index) { return lua_isnil(lua, index) ? ObjectPtr{} : checkObject(lua, index, view); };
-            const auto revision = checkNumber(lua, 9);
-            const auto price = checkNumber(lua, 10);
-            const auto amount = checkNumber(lua, 11);
+            const auto revision = checkNumber(lua, 8);
+            const auto price = checkNumber(lua, 9);
+            const auto amount = checkNumber(lua, 10);
             if (revision < 0 || revision > UINT32_MAX || price < 0 || price > INT32_MAX || amount < 0
                 || amount > INT32_MAX)
                 throw std::invalid_argument("Invalid crafting transaction");
             CraftRequest request{ checkString(lua, 1), checkObject(lua, 2, view), optional(3), optional(4), optional(5),
-                optional(6), std::string(checkString(lua, 7)), std::string(checkString(lua, 8)),
+                optional(6), std::string(checkString(lua, 7)),
                 static_cast<std::uint32_t>(revision), static_cast<int>(price), static_cast<int>(amount) };
             if (request.mAction == "Spellmaking")
-                request.mProduct = readDraft(lua, view, 12, "Spells");
+                request.mProduct = readDraft(lua, view, 11, "Spells");
             else if (request.mAction == "Alchemy")
-                request.mProduct = readDraft(lua, view, 12, "Potions");
+                request.mProduct = readDraft(lua, view, 11, "Potions");
             else if (request.mAction == "Enchant" && request.mFirst)
             {
                 const auto record = view.world().record(request.mFirst->mState.mRecord);
                 if (!record || !record->mDefinition)
                     throw std::invalid_argument("Missing enchantable item record");
-                request.mProduct = readDraft(lua, view, 12, record->mDefinition->mType->mCollection);
-                request.mEnchantment = readDraft(lua, view, 13, "Enchantments");
+                request.mProduct = readDraft(lua, view, 11, record->mDefinition->mType->mCollection);
+                request.mEnchantment = readDraft(lua, view, 12, "Enchantments");
             }
-            request.mFailed = lua_toboolean(lua, 14) != 0;
+            request.mFailed = lua_toboolean(lua, 13) != 0;
             lua_pushboolean(lua, view.world().mInventorySystem->craft(request));
             return 1;
         }

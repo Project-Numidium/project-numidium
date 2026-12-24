@@ -104,10 +104,6 @@ function ServiceOffers:ListTraining()
     return offers
 end
 
-local function ServicePrice(base, difference)
-    return math.max(1, math.floor(math.max(1, base) * (100 - 0.5 * difference) / 100))
-end
-
 function ServiceOffers:Train(index, quoted)
     local trade = self.Trade
     local actor = trade.Actor
@@ -117,7 +113,7 @@ function ServiceOffers:Train(index, quoted)
     local current = self:ListTraining()[index - 1]
     local difference = Barter.PriceDifference(trade) or 0
 
-    if not current or current.Id ~= quoted.Id or ServicePrice(current.BasePrice, difference) ~= quoted.Price then
+    if not current or current.Id ~= quoted.Id or Rules.ServicePrice(current.BasePrice, difference) ~= quoted.Price then
         return self:Page()
     end
 
@@ -148,7 +144,107 @@ function ServiceOffers:Train(index, quoted)
     return nil
 end
 
+local function Integer(value, minimum, maximum)
+    local number = tonumber(value)
+
+    if number and number % 1 == 0 and number >= minimum and number <= maximum then
+        return number
+    end
+end
+
+local function ReadEffects(fields, trade)
+    local known = {}
+    local effects = {}
+
+    for _, spell in Operations.Services(trade.Actor, trade.Merchant, 'Known') do
+        table.insert(known, spell.Id)
+    end
+
+    local available = Rules.SpellmakingEffects(Records, known)
+    local stats = trade.Actor.Morrowind.Stats
+
+    for index = 3, #fields do
+        local parts = string.split(fields[index], '|')
+        local id = parts[1]
+        local data = available[id]
+
+        if #parts ~= 8 or not data or not Rules.CanAddEffect(effects, id, data.Flags) then
+            return
+        end
+
+        local range = Integer(parts[2], 0, 2)
+        local limit = if bit32.btest(data.Flags, 8) then 1 else 100
+        local minimum = Integer(parts[3], 1, limit)
+        local maximum = Integer(parts[4], minimum or 1, limit)
+        local duration = Integer(parts[5], 1, if bit32.btest(data.Flags, 4) then 1 else 1440)
+        local area = Integer(parts[6], 0, if range == 0 then 0 else 50)
+        local skill, attribute = parts[7], parts[8]
+
+        if not range or not Rules.AllowsRange(data.Flags, range) or not minimum or not maximum or not duration or not area
+            or bit32.btest(data.Flags, 1) ~= (skill ~= '') or bit32.btest(data.Flags, 2) ~= (attribute ~= '')
+            or (skill ~= '' and not Records.Skills:Get(skill)) or (attribute ~= '' and not stats.Attributes[attribute]) then
+            return
+        end
+
+        table.insert(effects, {
+            EffectId = id, Range = range, Min = minimum, Max = maximum, Duration = duration,
+            Area = area, SkillId = skill, AttributeId = attribute,
+        })
+    end
+
+    return effects
+end
+
+function ServiceOffers:CreateSpell(fields)
+    local trade = self.Trade
+    local actor = trade.Actor
+    local name = fields and fields[1]
+
+    if not name or #name > 240 or not name:find('%S') or name:find('%c') or not utf8.len(name)
+        or #fields < 3 or #fields > 10 or self.Revision ~= actor.Inventory.Revision then
+        return self:Page(false, 'sNotifyMessage30')
+    end
+
+    local effects = ReadEffects(fields, trade)
+
+    if not effects then
+        return self:Page(false, 'sNotifyMessage30')
+    end
+
+    local difference = Barter.PriceDifference(trade) or 0
+    local cost, _, price = Rules.SpellmakingQuote(Records, effects, actor.Morrowind.Stats, difference)
+
+    if price ~= tonumber(fields[2]) or price > Crime.CountGold(actor) or price > 2147483647 or cost > 100000000 then
+        return self:Page(false, 'sNotifyMessage18')
+    end
+
+    local draft = Records.Spells:CreateDraft()
+    draft.Name = name
+    draft.Type = Operations.Enum.SpellType.Spell
+    draft.Cost = cost
+
+    for _, effect in effects do
+        table.insert(draft.Effects, effect)
+    end
+
+    if not Operations.Craft('Spellmaking', actor, trade.Merchant, nil, nil, nil, '', self.Revision, price, 0, draft, nil, false) then
+        return self:Page(false, 'sNotifyMessage18')
+    end
+
+    trade.ServiceOffers = nil
+    trade.Action = nil
+    return nil, nil, {SpellCreated = true}
+end
+
 function ServiceOffers:Page(purchased, refusal)
+    if self.Trade.Action == 'Spellmaking' then
+        self.Revision = self.Trade.Actor.Inventory.Revision
+        return '', {'Cancel', 'Buy'}, {
+            Spellmaking = true, CanClose = false, Refusal = refusal,
+            Gold = Crime.CountGold(self.Trade.Actor), Difference = Barter.PriceDifference(self.Trade) or 0,
+        }
+    end
+
     local actor = self.Trade.Actor
     local travel = self.Trade.Action == 'Travel'
     local offers = if travel then self:ListDestinations()
@@ -173,7 +269,7 @@ function ServiceOffers:Page(purchased, refusal)
     for i = self.Offset + 1, math.min(self.Offset + pageSize, #offers) do
         local offer = offers[i]
 
-        offer.Price = ServicePrice(offer.BasePrice, difference)
+        offer.Price = Rules.ServicePrice(offer.BasePrice, difference)
         table.insert(options, if travel then offer.Name else offer.Id)
         self.Shown[#options] = offer
         data['Price' .. #options] = offer.Price

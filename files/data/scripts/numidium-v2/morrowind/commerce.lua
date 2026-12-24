@@ -120,14 +120,14 @@ function Commerce:ListOffers(action)
 
     self.Action = action
 
-    if self.Tool or action == 'Enchant' or action == 'Spellmaking' then
+    if self.Tool or action == 'Enchant' then
         self.Craft = Crafting.new(self.Actor, self.Merchant, self.Tool, action)
         return self.Craft:List()
     end
 
     Operations.Prepare(self.Merchant)
 
-    if action == 'Spells' or action == 'Travel' or action == 'Train' then
+    if action == 'Spells' or action == 'Travel' or action == 'Train' or action == 'Spellmaking' then
         self.ServiceOffers = ServiceOffers.new(self)
         return self.ServiceOffers:Page()
     end
@@ -187,12 +187,16 @@ function Commerce:Accept(offer)
     return 'Transaction refused.'
 end
 
-function Commerce:Choose(index)
+function Commerce:Choose(index, fields)
     if self.ServiceOffers then
         if index == 1 then
             self.ServiceOffers = nil
             self.Action = nil
             return nil
+        end
+
+        if self.Action == 'Spellmaking' then
+            return self.ServiceOffers:CreateSpell(fields)
         end
 
         return self.ServiceOffers:Choose(index)

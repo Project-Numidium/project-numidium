@@ -324,7 +324,10 @@ function Dialogue:Choose(index, textInput, fields)
 
         if not options then
             self:RefreshTopics(text or '')
-            return self:ShowTopics(text)
+
+            local response, topics, page = self:ShowTopics(text)
+            page.SpellCreated = data and data.SpellCreated
+            return response, topics, page
         end
 
         return text, options, data

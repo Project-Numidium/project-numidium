@@ -166,8 +166,10 @@ namespace
         catalog->insert({ &Armor, "deleted", "Removed" });
         catalog->erase(Armor, "DELETED");
         catalog->insert({ &Apparatus, "mortar", "Mortar", {}, { { "Quality", 2. }, { "Type", 0. } } });
-        catalog->insert({ &MorrowindRecords::MagicEffect, "heal", "Potion", {}, { { "BaseCost", 1.1 }, { "Flags", 1536. } } });
-        catalog->insert({ &MorrowindRecords::MagicEffect, "light", "Light", {}, { { "BaseCost", 1.1 }, { "Flags", 1536. } } });
+        catalog->insert({ &MorrowindRecords::MagicEffect, "heal", "Potion", {},
+            { { "SchoolId", std::string("Restoration") }, { "BaseCost", 1.1 }, { "Flags", 1600. } } });
+        catalog->insert({ &MorrowindRecords::MagicEffect, "light", "Light", {},
+            { { "SchoolId", std::string("Illusion") }, { "BaseCost", 1.1 }, { "Flags", 1856. } } });
         const Attributes healing{ { "EffectId", std::string("heal") }, { "SkillId", std::string{} },
             { "AttributeId", std::string{} }, { "Duration", 5. }, { "Min", 3. }, { "Max", 6. } };
         RecordDefinition ingredient{ &Ingredient, "plant", "Plant", {}, { { "Weight", 1. } } };
@@ -527,12 +529,13 @@ namespace
         const auto first = world.createCharacter(AccountId::generate(), "Customer")->mActor.mId;
         const auto second = world.createCharacter(AccountId::generate(), "Rival")->mActor.mId;
         const auto player = [&](ActorId id) { return graph.find("player:" + std::to_string(id)); };
-        const auto choose = [&](ActorId id, std::size_t index, std::string input = {}) {
+        const auto choose = [&](ActorId id, std::size_t index, std::string input = {},
+                                std::vector<std::string> fields = {}) {
             const auto& page = player(id)->mState.mInteraction;
             if (!page || index > page->mOptions.size())
                 throw std::runtime_error(
                     "Missing option " + std::to_string(index) + " on " + (page ? page->mText : "closed interaction"));
-            world.updateInteraction(id, InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index), input });
+            world.updateInteraction(id, InteractionChoice{ page->mRevision, static_cast<std::uint8_t>(index), input, std::move(fields) });
         };
         for (const auto id : { first, second })
         {
@@ -616,12 +619,22 @@ namespace
             "Offered a spell twice");
         choose(first, 1);
         choose(first, 5);
-        choose(first, 2);
-        choose(first, 2);
-        choose(first, 2);
+        const auto before = graph.mDynamicRecords.size();
+        const std::string heal = "heal|0|1|1|9|0||";
+        const std::string light = "light|2|4|6|5|1||";
+        choose(first, 2, {}, { "Duplicate", "2", heal, heal });
+        choose(first, 2, {}, { "Underpaid", "1", heal, light });
+        choose(first, 2, {}, { "", "6", heal, light });
+        for (const auto* invalid : { "light|1|4|6|5|1||", "unknown|2|4|6|5|1||", "light|2|6|4|5|1||",
+                 "light|2|4|6|5|1|Sneak|", "light|2|4|6|5|1.5||", "light|2|4|6|5|51||" })
+            choose(first, 2, {}, { "Invalid", "6", heal, invalid });
+        require(graph.mDynamicRecords.size() == before && goldCount(firstBag) == 15,
+            "Invalid spellmaking request changed records or gold");
+        // Target multiplies the cumulative cost, including the preceding Self effect.
+        choose(first, 2, {}, { "Healing Light", "6", heal, light });
         const auto count = graph.mDynamicRecords.size();
         const auto buyer = player(first)->mState.mActor;
-        CraftRequest unaffordable{ "Spellmaking", graph.find(buyer), graph.find("988"), {}, {}, {}, "heal", "light",
+        CraftRequest unaffordable{ "Spellmaking", graph.find(buyer), graph.find("988"), {}, {}, {}, "",
             graph.find(firstBag)->mState.mRevision, 1000, 0 };
         unaffordable.mProduct = RecordDraft{ "Spells", {}, { { "Name", std::string("Unaffordable") } },
             { { { "EffectId", std::string("heal") } } } };
@@ -630,7 +643,13 @@ namespace
         const auto spells = inventory.spellbook(graph.find(firstBag));
         const auto made = std::ranges::find_if(spells, [](const auto& id) { return id.starts_with("runtime:"); });
         require(made != spells.end() && inventory.catalog().mMagic.at("spell:" + *made).mEffects.size() == 2
+                && inventory.catalog().mMagic.at("spell:" + *made).mCost == 6
+                && inventory.catalog().mSpells.at(*made).mName == "Healing Light"
                 && goldCount(firstBag) == 9, "Spellmaking did not commit its effects and price");
+        const auto& effects = inventory.catalog().mMagic.at("spell:" + *made).mEffects;
+        require(effects[0].mDuration == 9 && effects[1].mRange == 2 && effects[1].mArea == 1
+                && effects[1].mMin == 4 && effects[1].mMax == 6,
+            "Spellmaking changed customized effect parameters");
         choose(first, player(first)->mState.mInteraction->mOptions.size());
         choose(first, 5);
         require(!graph.find(firstBag)->mPrivate.contains("Disposition:988") && goldCount(firstBag) == 9,
