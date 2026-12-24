@@ -76,6 +76,10 @@ function TitledWindow:CreateCaption(body, title)
 
     self:CreateCaptionBlock()
 
+    if title == nil then
+        return
+    end
+
     self.Heading = Label.new()
     self.Heading.Name = 'Heading'
     self.Heading.Text = title or ''

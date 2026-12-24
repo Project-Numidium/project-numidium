@@ -23,7 +23,7 @@ function Picker.new(group, options)
     self.Choices = options.Choices
     self.Select = options.Select
 
-    self.Trigger = DropdownButton.new()
+    self.Trigger = options.Trigger or DropdownButton.new()
     self.Trigger.Root.Name = name
     self.Trigger.Root.Size = options.Size
 
@@ -32,7 +32,6 @@ function Picker.new(group, options)
     end
 
     self.Trigger.Root.Parent = options.Parent or self.Root
-    self.Trigger.SetEnabled(#self.Choices > 0)
 
     self.Popup = Box.new()
     self.Popup.Name = name .. 'Choices'
@@ -62,11 +61,45 @@ function Picker.new(group, options)
     viewLayer.Parent = self.Popup
 
     self.View.Root.Parent = viewLayer
+    self.Anchor = options.Anchor or self.Trigger.Root
+    self:SetChoices(self.Choices)
+
+    self.Trigger.Activated:Connect(function() self:OpenPicker() end)
+    Services.RunService.PreRender:Connect(function()
+        if self.Popup.Visible then
+            self:ResizePopup()
+        end
+    end, self.Popup)
+
+    return table.freeze({
+        Root = self.Trigger.Root,
+        Open = function() self:OpenPicker() end,
+        SetChoices = function(choices) self:SetChoices(choices) end,
+        SetValue = function(value, fallback) self:SetValue(value, fallback) end,
+        SetEnabled = function(enabled)
+            self.Trigger.SetEnabled(enabled and #self.Choices > 0)
+        end,
+    })
+end
+
+function Picker:SetChoices(choices)
+    if self.Group.Active == self then
+        self.Group:ClosePicker(false)
+    end
+
+    if self.Content then
+        self.Content:Destroy()
+    end
+
+    self.Selected = nil
+    self.Choices = choices
+    self.Trigger.SetEnabled(#choices > 0)
     self.View.Content.Size = LayoutVector.new(1, 0, 0, #self.Choices * self.RowHeight)
 
     local content = Layout.Column(self.View.Content)
 
     self.Buttons = {}
+    self.Content = content
 
     for index, choice in self.Choices do
         local button = ListItem.new()
@@ -82,21 +115,7 @@ function Picker.new(group, options)
         self.Buttons[index] = button
     end
 
-    self.Trigger.Activated:Connect(function() self:OpenPicker() end)
-    Services.RunService.PreRender:Connect(function()
-        if self.Popup.Visible then
-            self:ResizePopup()
-        end
-    end, self.Popup)
-
-    return table.freeze({
-        Root = self.Trigger.Root,
-        Open = function() self:OpenPicker() end,
-        SetValue = function(value, fallback) self:SetValue(value, fallback) end,
-        SetEnabled = function(enabled)
-            self.Trigger.SetEnabled(enabled and #self.Choices > 0)
-        end,
-    })
+    self.View.SetPosition(0, 0)
 end
 
 function Picker:OnChoiceActivated(index, choice)
@@ -123,14 +142,16 @@ function Picker:SetValue(value, fallback)
         end
     end
 
-    self.Trigger.Label.Text = (self.Selected and self.Choices[self.Selected].Label) or fallback or ''
+    if self.Trigger.Label then
+        self.Trigger.Label.Text = (self.Selected and self.Choices[self.Selected].Label) or fallback or ''
+    end
 end
 
 function Picker:ResizePopup()
     local pageHeight = self.Root.AbsoluteSize.Y
-    local triggerTop = self.Trigger.Root.AbsolutePosition.Y - self.Root.AbsolutePosition.Y
-    local triggerLeft = self.Trigger.Root.AbsolutePosition.X - self.Root.AbsolutePosition.X
-    local below = triggerTop + self.Trigger.Root.AbsoluteSize.Y
+    local triggerTop = self.Anchor.AbsolutePosition.Y - self.Root.AbsolutePosition.Y
+    local triggerLeft = self.Anchor.AbsolutePosition.X - self.Root.AbsolutePosition.X
+    local below = triggerTop + self.Anchor.AbsoluteSize.Y
     local desired = math.min(#self.Choices * self.RowHeight + 2 * borderWidth, maxHeight)
     local openBelow = pageHeight - below >= desired or pageHeight - below >= triggerTop
 
@@ -139,7 +160,7 @@ function Picker:ResizePopup()
     local height = math.max(0, math.min(desired, availableHeight))
     local top = if openBelow then below else triggerTop - height
 
-    self.Popup.Size = LayoutVector.new(0, self.Trigger.Root.AbsoluteSize.X, 0, height)
+    self.Popup.Size = LayoutVector.new(0, self.Anchor.AbsoluteSize.X, 0, height)
     self.Popup.Position = LayoutVector.new(0, triggerLeft, 0, top)
 end
 
