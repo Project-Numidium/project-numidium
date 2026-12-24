@@ -329,7 +329,8 @@ function Barter:Select(item, action)
     self.Tooltip:Hide()
 
     if count > 1 and not self.Shift and not self.Control then
-        self.Quantity:Open(selection)
+        local title = if action == 2 then Caption('sQuanityMenuMessage02', 'Buy') else Caption('sQuanityMenuMessage01', 'Sell')
+        self.Quantity:Open(selection, title)
     else
         self:Move(selection)
     end

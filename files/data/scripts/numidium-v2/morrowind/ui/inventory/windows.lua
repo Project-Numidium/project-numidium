@@ -281,8 +281,9 @@ function Windows:CreateContainerWindow()
         {GridTrack.Fraction(1)}, {GridTrack.Fraction(1), GridTrack.Pixels(24)}, UI.Insets.new(6, 6, 6, 6))
     body.GridRowGap = 6
 
-    self.Container.Root.GridRow = 1
-    self.Container.Root.Parent = body
+    local list = UI.Morrowind.Box.new(body)
+    list.GridRow = 1
+    self.Container.Root.Parent = Layout.Cell(list, UI.Insets.new(3, 3, 4, 4))
 
     local buttons = Layout.Row(body, 6)
     buttons.GridRow = 2
