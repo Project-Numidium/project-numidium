@@ -26,6 +26,7 @@ function ItemSlot.new()
     local clip = UI.Frame.new()
     clip.Size = LayoutVector.new(1, 0, 1, 0)
     clip.Parent = self.Root
+    self.Content = clip
 
     -- MW_ItemIcon maps the upper-left 44 pixels of a 64-pixel texture onto the full slot.
     self.Decoration = Image.new(clip, '', LayoutVector.new(64 / 44, 0, 64 / 44, 0))
@@ -64,6 +65,7 @@ function ItemSlot:SetItem(item, info, count, pending)
     end
 
     self.Item = item
+    self.Content.Visible = true
     self.Shadow.Source = info.Icon
     self.Icon.Source = info.Icon
     self.Count.Text = if count > 1 then tostring(count) else ''

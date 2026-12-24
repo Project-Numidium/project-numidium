@@ -10,6 +10,14 @@ local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local Feedback = {}
 Feedback.__index = Feedback
 
+local function CreateCountLabel(icon, offset)
+    local label = UI.Morrowind.Label.new(icon, '', LayoutVector.new(1, 0, 0, 18))
+    label.Position = LayoutVector.new(0, offset, 1, -18 + offset)
+    label.TextAlignH = Numidium.Enum.Alignment.End
+    label.TextAlignV = Numidium.Enum.Alignment.End
+    return label
+end
+
 function Feedback.new(parent)
     local self = setmetatable({}, Feedback)
 
@@ -22,6 +30,10 @@ function Feedback.new(parent)
     self.Icon.Name = 'DragIcon'
     self.Icon.ZIndex = 41
     self.Icon.Visible = false
+
+    self.CountShadow = CreateCountLabel(self.Icon, 1)
+    self.CountShadow.TextColor = Numidium.Colors:FromHex('#000000')
+    self.Count = CreateCountLabel(self.Icon, 0)
 
     self.Tooltip = UI.Morrowind.Tooltip.new(parent)
     self.Tooltip.Root.Name = 'ItemTooltip'
@@ -148,13 +160,24 @@ function Feedback:Update(dt)
     end
 end
 
-function Feedback:Drag(icon)
-    if icon then
-        self.DragLayer:BringToFront()
+function Feedback:Drag(icon, count)
+    if icon ~= self.DragIcon then
+        self.DragIcon = icon
+        self.Icon.Source = icon
+        self.Icon.Visible = icon ~= nil
+
+        if icon then
+            self.DragLayer:BringToFront()
+        end
     end
 
-    self.Icon.Visible = icon ~= nil
-    self.Icon.Source = icon
+    local text = if count and count > 1 then tostring(count) else ''
+
+    if self.Count.Text ~= text then
+        self.CountShadow.Text = text
+        self.Count.Text = text
+    end
+
     self:ShowItem(nil)
 end
 

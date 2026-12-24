@@ -155,6 +155,7 @@ function ItemList:CreateSlot(index)
             if self.Dragging then
                 self.Dragging = false
                 self.Dragged:Fire(slot.Item, event, true)
+                slot.Root.Visible = slot.Item ~= nil
             end
         end
     end)
@@ -164,6 +165,7 @@ function ItemList:CreateSlot(index)
         self.PressedSlot = nil
         self.CancelledPress = false
         self.Dragging = false
+        slot.Root.Visible = slot.Item ~= nil
     end)
 
     table.insert(self.Slots, slot)
@@ -224,13 +226,6 @@ local function SortItems(left, right)
 end
 
 function ItemList:Refresh(inventory, preview)
-    -- A replicated change can replace the stack beneath a held pointer.
-    if self.Press then
-        self.CancelledPress = true
-        self.Press = nil
-        self.Dragging = false
-    end
-
     self.Preview = preview
     self.Inventory = inventory
     self.Revision = inventory.Revision
@@ -239,7 +234,7 @@ function ItemList:Refresh(inventory, preview)
     local items = if preview then preview.Items else inventory:GetItems()
 
     for _, item in items do
-        if item:IsA('Item') and self:Matches(item) then
+        if item:IsA('Item') and (item ~= self.CarriedItem or item.Count > self.CarriedCount) and self:Matches(item) then
             table.insert(self.Items, item)
         end
     end
@@ -276,12 +271,34 @@ function ItemList:LayoutSlots(size)
         local preview = self.Preview
         local count = if preview then preview.Counts[item] else item.Count
 
+        if item == self.CarriedItem then
+            count -= self.CarriedCount
+        end
+
+        -- A count change may arrive during the next Ctrl-click. Only cancel the
+        -- press if the slot now represents a different stack.
+        if self.Press and self.PressedSlot == slot and not self.Dragging and slot.Item ~= item then
+            self.CancelledPress = true
+            self.Press = nil
+        end
+
         slot:SetItem(item, self:GetInfo(item), count, preview and preview.Pending[item])
     end
 
     for index = #self.Items + 1, #self.Slots do
-        self.Slots[index].Root.Visible = false
-        self.Slots[index].Item = nil
+        local slot = self.Slots[index]
+        -- Keep the press target alive until release even if the last item moves to the cursor.
+        slot.Root.Visible = self.Dragging and self.PressedSlot == slot or false
+        slot.Content.Visible = false
+        slot.Item = nil
+    end
+end
+
+function ItemList:SetCarried(item, count)
+    if self.CarriedItem ~= item or self.CarriedCount ~= count then
+        self.CarriedItem = item
+        self.CarriedCount = count
+        self.Revision = nil
     end
 end
 

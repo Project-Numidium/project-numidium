@@ -57,9 +57,13 @@ function InventoryController:Mount()
     InventoryService.Opened:Connect(function(inventory) self:OpenContainer(inventory) end)
     InventoryService.TransactionCommitted:Connect(function(event)
         local pending = self.Pending
-        local dragging = pending and pending.Sequence == event.Sequence and pending.Dragging
+        local matches = pending and pending.Sequence == event.Sequence
 
-        ItemSounds.OnTransaction(event, dragging)
+        if matches and pending.Take and event.Acquired then
+            pending.Take.Item = event.Items[1].Item
+        end
+
+        ItemSounds.OnTransaction(event, matches and not pending.Take and pending.Dragging)
     end)
     InventoryService.Resolved:Connect(function(result) self:OnResolved(result) end)
     UserInputService.KeyDown:Connect(function(event) self:OnKeyDown(event) end)
@@ -70,14 +74,23 @@ function InventoryController:Mount()
     UserInputService.GamepadButtonDown:Connect(function(event) self:OnGamepadButton(event) end)
     UserInputService.FocusLost:Connect(function()
         self.Shift, self.Control = false, false
+        self.PressShift, self.PressControl = false, false
         self:CancelSelection()
     end)
     UserInputService.PointerLeft:Connect(function() self.PointerOutside = true end)
     UserInputService.PointerEntered:Connect(function() self.PointerOutside = false end)
     UserInputService.PointerDown:Connect(function(event)
+        if event.ButtonName == 'Left' then
+            -- A modifier may be released before the button activates on pointer up.
+            self.PressShift = self.Shift
+            self.PressControl = self.Control
+        end
+
         if event.ButtonName == 'Right' and self.Capture then
             self:CancelOrClose()
         elseif event.ButtonName == 'Left' and self.Selection then
+            -- MyGUI raises the pressed window before the slot activates on release.
+            self.Feedback.DragLayer:BringToFront()
             self:DropInWorld(UIService:GetPointerPosition())
         elseif event.ButtonName == 'Left' and windows.Root.Visible and windows.Root.Enabled then
             self:PickupInWorld(UIService:GetPointerPosition())
@@ -107,12 +120,28 @@ function InventoryController:ConnectList(list)
     end)
 
     list.Activated.Event:Connect(function(item, event)
-        if self.Selection and self.Selection.Item == item and event.Clicks and event.Clicks > 1 then
-            self:ApplySelection('Use')
-        elseif self.Selection then
-            self:DropOnList(list)
-        else
+        local selection = self.Selection
+        local control = self.Control or (event.ButtonName == 'Left' and self.PressControl)
+
+        if not selection then
             self:SelectItem(item, event)
+        elseif control and item and item == selection.Source and item.IsValid and item.Parent == self.Container then
+            local take = self.Pending and self.Pending.Take
+
+            if take and not take.Drop and take.Count + take.Queued < take.Available then
+                -- Coalesce rapid clicks until we have the server's new revision.
+                take.Queued += 1
+                self.Feedback:Drag(take.Icon, take.Carried + take.Count + take.Queued)
+            elseif not self.Pending and IsCurrent(selection) then
+                self:Take(selection, item, 1)
+            end
+        elseif control and selection.Item == item and list == self.Windows.Player then
+            if not self.Pending and IsCurrent(selection) and selection.Count < item.Count then
+                selection.Count += 1
+                self:Hold(selection)
+            end
+        else
+            self:DropOnList(list)
         end
     end)
 
@@ -160,6 +189,11 @@ local function CreateSelection(item)
 end
 
 function InventoryController:OnDollActivated(item)
+    if self.Pending and self.Pending.Take then
+        self.Pending.Take.Drop = self.Windows.Doll
+        return
+    end
+
     if self.Pending or self.Quantity.Selection then
         return
     end
@@ -179,29 +213,119 @@ function InventoryController:SelectItem(item, event)
     end
 
     local selection = CreateSelection(item)
+    local pointer = event.ButtonName == 'Left'
+    local control = self.Control or (pointer and self.PressControl)
+    local shift = self.Shift or (pointer and self.PressShift)
 
-    if event.Clicks and event.Clicks > 1 then
-        self.Selection = selection
-        self:ApplySelection('Use')
-    elseif item.Count > 1 and not self.Shift and not self.Control then
+    if item.Count > 1 and not shift and not control then
         self:ShowTooltip(nil)
         self.Quantity:Open(selection)
     else
-        selection.Count = if self.Control then 1 else item.Count
+        selection.Count = if control then 1 else item.Count
         self:Hold(selection)
     end
 end
 
 function InventoryController:Hold(selection)
-    ItemSounds.PlayPickup(selection.Item.Record)
+    if selection.Inventory == self.Container then
+        self:Take(selection, selection.Item, selection.Count)
+    else
+        ItemSounds.PlayPickup(selection.Item.Record)
+        self:StartDrag(selection)
+    end
+end
+
+function InventoryController:Take(selection, source, count, drop)
+    local inventory = self.Player.Actor.Inventory
+    local carried = if selection.Inventory == inventory then selection.Count else 0
+
+    self:Request('Transfer', source, count, inventory)
+
+    if not self.Pending then
+        return
+    end
+
+    local icon = self.Windows.Player:GetInfo(source).Icon
+    selection.Source = source
+    self.Selection = selection
+    self.Pending.Take = {
+        Selection = selection,
+        Container = self.Container,
+        Carried = carried,
+        Count = count,
+        Queued = 0,
+        Available = source.Count,
+        Revision = source.Revision,
+        Icon = icon,
+        Drop = drop,
+    }
+
+    self.Feedback:Drag(icon, carried + count)
+end
+
+function InventoryController:FinishTake(take, applied)
+    local actor = self.Player.Actor
+    local item = take.Item
+    local source = take.Selection.Source
+    local remaining = source.IsValid and source.Parent == take.Container
+    local more = applied and take.Queued > 0 and remaining and source.Revision == take.Revision + 1
+        and source.Count >= take.Queued
+
+    if self.Selection ~= take.Selection then
+        -- Cancelling releases the cursor, not the takes already requested by Ctrl-click.
+        if more and actor and (self.Container == take.Container or take.Close) then
+            self:Request('Transfer', source, take.Queued, actor.Inventory)
+        end
+
+        if take.Close and not self.Container then
+            InventoryService:Request('Close')
+        end
+
+        return
+    end
+
+    if not applied or not actor or not item or not item.IsValid or item.Parent ~= actor.Inventory then
+        self:CancelSelection()
+
+        if not applied then
+            self.Feedback:ShowError()
+        end
+
+        return
+    end
+
+    -- A transfer can split the source, move it intact, or add units to an existing stack.
+    -- Only previously carried units of this same stack belong on the cursor.
+    local selection = CreateSelection(item)
+    selection.Count = take.Count
+
+    if item == take.Selection.Item then
+        selection.Count += take.Carried
+    end
+
+    if item.Count < selection.Count then
+        self:CancelSelection()
+        return
+    end
+
+    selection.Source = if remaining then source else nil
     self:StartDrag(selection)
+
+    if more then
+        self:Take(selection, source, take.Queued, take.Drop)
+    elseif take.Drop == self.Windows.Doll then
+        self:OnDollActivated(nil)
+    elseif take.Drop then
+        self:DropOnList(take.Drop)
+    end
 end
 
 function InventoryController:StartDrag(selection)
     self.Selection = selection
     selection.Dragging = true
 
-    self.Feedback:Drag(self.Windows.Player:GetInfo(selection.Item).Icon)
+    self.Windows.Player:SetCarried(selection.Item, selection.Count)
+    self.Feedback:Drag(self.Windows.Player:GetInfo(selection.Item).Icon, selection.Count)
 end
 
 function InventoryController:CancelSelection()
@@ -213,15 +337,18 @@ function InventoryController:CancelSelection()
     self:SetPlacementCursor(false)
     self.Quantity:Cancel()
     self.Selection = nil
+    self.Windows.Player:SetCarried(nil)
     self.Feedback:Drag(nil)
 end
 
 function InventoryController:DropOnList(list)
-    if not self.Selection then
+    if not self.Selection or not list.Inventory then
         return
     end
 
-    if list.Inventory ~= self.Selection.Inventory then
+    if self.Pending and self.Pending.Take then
+        self.Pending.Take.Drop = list
+    elseif list.Inventory ~= self.Selection.Inventory then
         self:ApplySelection('Transfer', list.Inventory)
     elseif self.Selection.Item.IsValid and self.Selection.Item.EquippedSlot and not self.Pending then
         self:ApplySelection('Unequip')
@@ -237,11 +364,11 @@ end
 function InventoryController:DropAt(x, y)
     local windows = self.Windows
 
-    if self.Container and Controls.Contains(windows.ContainerWindow.Root, x, y) then
+    if self.Container and Controls.Contains(windows.Container.Root, x, y) then
         self:DropOnList(windows.Container)
     elseif Controls.Contains(windows.Doll.Root, x, y) then
-        self:ApplySelection('Use')
-    elseif Controls.Contains(windows.PlayerWindow.Root, x, y) then
+        self:OnDollActivated(nil)
+    elseif Controls.Contains(windows.Player.Root, x, y) then
         self:DropOnList(windows.Player)
     else
         self:DropInWorld(x, y)
@@ -385,10 +512,7 @@ function InventoryController:ApplySelection(action, destination, point)
     local count = selection.Count
 
     if action == 'Use' then
-        if selection.Inventory ~= self.Player.Actor.Inventory then
-            action = 'Transfer'
-            destination = self.Player.Actor.Inventory
-        elseif slot then
+        if slot then
             action = 'Unequip'
         else
             local info = self.Windows.Player:GetInfo(item)
@@ -438,6 +562,11 @@ function InventoryController:OnResolved(result)
     end
 
     self.Pending = nil
+
+    if pending.Take then
+        self:FinishTake(pending.Take, result.Applied)
+        return
+    end
 
     if pending.Action == 'Pickup' then
         local item = pending.Pickup
@@ -513,7 +642,7 @@ function InventoryController:OnKeyDown(event)
         if event.ScanCodeName == 'Return' and Services.UIService:GetFocusedWidget() == self.Quantity.Slider.Root then
             self.Quantity:Accept()
         end
-    elseif event.ScanCodeName == 'Delete' and self.Selection then
+    elseif event.ScanCodeName == 'Delete' and self.Selection and self.Selection.Inventory == self.Player.Actor.Inventory then
         self:ApplySelection('Drop')
     end
 end
@@ -529,8 +658,8 @@ function InventoryController:OnGamepadButton(event)
         if event.ButtonName == 'a' and Services.UIService:GetFocusedWidget() == self.Quantity.Slider.Root then
             self.Quantity:Accept()
         end
-    elseif event.ButtonName == 'x' and self.Selection then
-        self:ApplySelection('Use')
+    elseif event.ButtonName == 'x' and self.Selection and self.Selection.Inventory == self.Player.Actor.Inventory then
+        self:OnDollActivated(nil)
     elseif event.ButtonName == 'leftshoulder' or event.ButtonName == 'rightshoulder' then
         if not self.Container then
             self.Windows:CyclePanel(if event.ButtonName == 'rightshoulder' then 1 else -1)
@@ -572,7 +701,15 @@ end
 
 function InventoryController:Close()
     if self.Container then
-        InventoryService:Request('Close')
+        local take = self.Pending and self.Pending.Take
+
+        if take and take.Container == self.Container and take.Queued > 0 then
+            -- Keep the final transfer ahead of Close on the ordered request queue.
+            take.Close = true
+        else
+            InventoryService:Request('Close')
+        end
+
         self.Container = nil
     end
 
@@ -617,9 +754,9 @@ function InventoryController:Update(dt)
     local selection = self.Selection or self.Quantity.Selection
 
     -- The updated stack can arrive one frame before its request is acknowledged.
-    local awaitingUnequip = self.Pending and self.Pending.Carry == selection
+    local awaitingUpdate = self.Pending and (self.Pending.Carry == selection or self.Pending.Take)
 
-    if selection and not awaitingUnequip and not IsCurrent(selection) then
+    if selection and not awaitingUpdate and not IsCurrent(selection) then
         self:CancelSelection()
     end
 
