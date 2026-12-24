@@ -642,7 +642,8 @@ function Combat:ResolveHit(actor, target, hit)
         local source = Native.Source(actor, 'Strike', hit.ProjectileEnchantment)
 
         if source and source.Type == 1 then
-            self.Magic:Launch(actor, target, source, 'Strike')
+            self.Magic:AwardEnchant(actor, 4)
+            self.Magic:Launch(actor, target, source, 'ProjectileStrike')
         end
     end
 
@@ -653,6 +654,7 @@ function Combat:ResolveHit(actor, target, hit)
             local source = Native.Source(actor, 'Enchantment', weapon.Id)
 
             if source and source.Type == 1 and self.Magic:SpendCharge(weapon, self.Magic:ChargeCost(actor, weapon, source.Cost), false) then
+                self.Magic:AwardEnchant(actor, 4)
                 self.Magic:Launch(actor, target, source, 'Strike')
             end
         end
@@ -908,6 +910,10 @@ function Combat:Step(delta, commands)
 
     for _, object in objects do
         if object:IsA('Actor') or object:IsA('Container') or object:IsA('Door') then
+            if object:IsA('Actor') and self.Ready[object] and not object:GetAttribute('Disabled') then
+                self.Magic:UpdateEquipment(object, delta)
+            end
+
             self:UpdateObject(object, delta)
         end
     end

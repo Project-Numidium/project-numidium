@@ -97,7 +97,11 @@ namespace
         auto bundle = std::make_shared<Bundle>();
         auto records = std::make_shared<RecordCatalog>();
         records->insert({ &MorrowindRecords::Miscellaneous, "key", "Key", {}, { { "IsKey", true } } });
-        records->insert({ &MorrowindRecords::Clothing, "ring", "Ring", {}, { { "EnchantmentId", std::string("burst") } } });
+        records->insert({ &MorrowindRecords::Clothing, "ring", "Ring", {},
+            { { "Type", 8. }, { "EnchantmentId", std::string("ward") } } });
+        records->insert({ &MorrowindRecords::Enchantment, "ward", {}, {}, { { "Type", 3. } }, {},
+            { { "Effects", { { { "EffectId", std::string("ResistShock") }, { "Min", 15. }, { "Max", 15. },
+                { "SkillId", std::string{} }, { "AttributeId", std::string{} } } } } } });
         records->insert({ &MorrowindRecords::Container, "box", "Box", {}, {}, {},
             { { "Contents", { { { "RecordId", std::string("ring") }, { "Count", 1. } } } } } });
         bundle->mRecords = records;
@@ -170,6 +174,22 @@ namespace
         };
         cast("touch");
         require(recalled, "Recall did not use the saved position and heading");
+
+        ObjectPtr ring;
+        for (const auto& [keyId, node] : graph.objects())
+            if (node->mState.mRecord == "record:ring" && node->mState.mParent == "inventory:" + actor->mState.mId)
+                ring = node;
+        const auto wear = [&](InventoryAction action) {
+            require(ring && world.inventory().execute(actor->mState.mId, { .mAction = action,
+                .mTarget = ring->mState.mId, .mSlot = "LeftRing", .mRevision = ring->mState.mRevision }, true),
+                "Ring change failed");
+            advance(3);
+        };
+        wear(InventoryAction::Equip);
+        require(number(actor, "ResistShock") == 15, "Worn enchantment missing or applied repeatedly");
+        wear(InventoryAction::Unequip);
+        require(number(actor, "ResistShock") == 0, "Unequipped enchantment left a modifier");
+
     }
 
     void verifyTelekinesis(SessionMode mode)

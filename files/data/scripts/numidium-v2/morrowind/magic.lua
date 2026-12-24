@@ -18,6 +18,8 @@ function Magic.new(combat, service, simulation)
     self.Service = service
     self.Detection = MagicDetection.new(self.Native, simulation, Records, Enum, Rules)
     self.Initialized = setmetatable({}, {__mode = 'k'})
+    self.Worn = setmetatable({}, {__mode = 'k'})
+    self.DirtyGear = setmetatable({}, {__mode = 'k'})
     self.Records = Records
     self.Rules = Rules
     self.Hit = self.Native.ReplicationService:CreateEvent('Numidium.MagicHit')
@@ -111,6 +113,7 @@ end
 
 function Magic:OnEquipmentChanged(change)
     local actor = change.Actor
+    self.DirtyGear[actor] = true
     local record = change.Item and change.Item.Record
     local enchantment = record and record.Enchantment
 
@@ -121,6 +124,93 @@ function Magic:OnEquipmentChanged(change)
     end
 
     self:PublishEffects(actor)
+end
+
+function Magic:AwardEnchant(actor, usage)
+    if actor.ClassName == 'Actor' then
+        local skill = Records.Skills:Get('Enchant')
+        self.Combat.Progression:Use(actor, 'Enchant', 1, false, if skill then skill.UseValues[usage] else nil)
+    end
+end
+
+local function RollPower(effect)
+    local low = math.clamp(effect.Min, 0, 100000)
+    local high = math.clamp(effect.Max, low, 100000)
+    return math.max(1, math.random(low, high))
+end
+
+-- A worn effect lives until its slot changes. Keep rolls across loads, without
+-- counting them as timed spells or rerolling when unrelated equipment changes.
+function Magic:UpdateEquipment(actor, delta)
+    local active = self.Worn[actor]
+
+    if not active or self.DirtyGear[actor] then
+        local initial = not active
+        active = active or {}
+        self.Worn[actor] = active
+        self.DirtyGear[actor] = nil
+        local pending = {}
+        local gear = actor.Equipment
+
+        if gear then
+            for slot, record in gear:GetRecords() do
+                local enchantment = record.Enchantment
+
+                if enchantment and enchantment.Type == Enum.EnchantmentType.ConstantEffect then
+                    for index, entry in enchantment.Effects do
+                        local key = 'Worn/' .. slot .. '/' .. index
+                        pending[key] = {Record = record.RecordId, Entry = entry}
+                    end
+                end
+            end
+        end
+
+        for key, effect in active do
+            if pending[key] and pending[key].Record == effect.Record then
+                pending[key] = nil
+            else
+                self.Combat.AI.Effects:Remove(actor, effect)
+                self.Native.Save(actor, key, nil, false)
+                active[key] = nil
+            end
+        end
+
+        for key, source in pending do
+            local entry = source.Entry
+            local id = entry.EffectId
+
+            -- Reach and detection already combine worn and inherited sources.
+            if id == 'Telekinesis' or id:match('^Detect') then
+                continue
+            end
+
+            local effect = if initial then self.Native.Load(actor, key) else {}
+            local restored = effect.Record == source.Record and effect.Id == id
+
+            if not restored then
+                effect = {
+                    Record = source.Record, Id = id, Power = RollPower(entry),
+                    Stat = if entry.SkillId ~= '' then entry.SkillId else entry.AttributeId,
+                }
+            end
+
+            if vitalEffects[id] or (restored and (effect.Summon or effect.BoundItem))
+                or self.Combat.AI.Effects:Apply(actor, effect) then
+                active[key] = effect
+                self.Native.Save(actor, key, effect, false)
+            end
+        end
+    end
+
+    if not actor:GetAttribute('Dead') then
+        for _, effect in active do
+            if vitalEffects[effect.Id] then
+                self:ApplyVital(actor, actor, effect, delta)
+            elseif effect.Wear then
+                self.Combat.AI.Effects:Wear(actor, effect, delta)
+            end
+        end
+    end
 end
 
 local function AbilityBonuses(inherited)
@@ -344,7 +434,7 @@ function Magic:ApplyVital(caster, target, effect, seconds)
     local magnitude = effect.Power * seconds
     local delta = if effect.Id:match('^Restore') then magnitude else -magnitude
 
-    local change = self.Combat:Change(target, stat, delta, caster, effect.Remaining == nil)
+    local change = self.Combat:Change(target, stat, delta, caster, effect.Remaining == nil and not effect.Record)
 
     if caster and effect.Id:match('^Absorb') and caster ~= target then
         self.Combat:Change(caster, stat, -change, caster, effect.Remaining == nil)
@@ -534,14 +624,13 @@ function Magic:Launch(actor, target, source, action)
     local cost = source.Cost
 
     for _, effect in source.Effects do
-        local low = math.clamp(effect.Min, 0, 100000)
-        local high = math.clamp(effect.Max, low, 100000)
-
-        effect.Power = math.max(1, math.random(low, high))
+        effect.Power = RollPower(effect)
         effect.Source = source.Name
         effect.SpellId = source.SpellId
 
-        if effect.Range == 0 or action == 'Consume' then
+        if action == 'ProjectileStrike' then
+            self:Impact(actor, target, effect)
+        elseif effect.Range == 0 or action == 'Consume' then
             self:Impact(actor, actor, effect)
         elseif effect.Range == 2 and action ~= 'Strike' then
             effect.AbsorptionRoll = roll
@@ -639,7 +728,9 @@ function Magic:Cast(actor, target, action, id)
             return false
         end
 
-        combat.Progression:Use(actor, 'Enchant', 1)
+        if source.Type == Enum.EnchantmentType.WhenUsed then
+            self:AwardEnchant(actor, 2)
+        end
     end
 
     if source.Item and not source.Name then
