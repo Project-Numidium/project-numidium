@@ -83,29 +83,10 @@ end
 function Form:OpenPicker(values, index)
     self.Window:HideTooltip()
 
-    local title
-    local groups = {}
-    local width, height = 246, 140
+    local kind = if values == self.Stats.Specialization then 'Specialization'
+        elseif values == self.Stats.Attributes then 'Attribute' else 'Skill'
 
-    if values == self.Stats.Specialization then
-        title = L10NService:GetGameString('sSpecializationMenu1', 'Choose a Specialization')
-        groups[1] = {Items = self.Stats.Specializations}
-    elseif values == self.Stats.Attributes then
-        title = L10NService:GetGameString('sAttributesMenu1', 'Choose an Attribute')
-        groups[1] = {Items = self.Stats.AttributeOptions}
-        height = 230
-    else
-        title = L10NService:GetGameString('sSkillsMenu1', 'Choose a Skill')
-        width, height = 486, 274
-
-        for _, entry in ipairs(self.Stats.Specializations) do
-            table.insert(groups, {Title = entry.Name, Items = entry.Skills})
-            height = math.max(height, 112 + #entry.Skills * 18)
-        end
-    end
-
-    self.Popup = Picker.new('ClassPicker', width, height, self.Window.Modal.Content)
-    self.Popup:ShowChoices(title, groups, function(choice)
+    self.Popup = self.Stats:OpenPicker(kind, self.Window.Modal.Content, function(choice)
         self:Select(values, index, choice)
     end, function() self:ClosePopup() end, self.Stats.Buttons[values][index])
 end

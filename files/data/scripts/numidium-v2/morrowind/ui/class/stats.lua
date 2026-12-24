@@ -11,7 +11,7 @@ local ClassStats = {}
 ClassStats.__index = ClassStats
 
 function ClassStats.new(window, onEdit)
-    local self = setmetatable({}, ClassStats)
+    local self = ClassStats.GetOptions()
     self.Window = window
     self.OnEdit = onEdit
     self.Specialization = {}
@@ -20,10 +20,15 @@ function ClassStats.new(window, onEdit)
     self.Labels = {}
     self.Buttons = {}
 
-    self:LoadOptions()
     self:CreateColumns()
 
     return self
+end
+
+function ClassStats.GetOptions()
+    local options = setmetatable({}, ClassStats)
+    options:LoadOptions()
+    return options
 end
 
 function ClassStats:LoadOptions()
@@ -59,6 +64,33 @@ function ClassStats:LoadOptions()
 
     self.ById = byId
     self.AttributeOptions = attributes
+end
+
+function ClassStats:OpenPicker(kind, parent, selectChoice, cancel, focus)
+    local title
+    local groups = {}
+    local width, height = 246, 140
+
+    if kind == 'Specialization' then
+        title = L10NService:GetGameString('sSpecializationMenu1', 'Choose a Specialization')
+        groups[1] = {Items = self.Specializations}
+    elseif kind == 'Attribute' then
+        title = L10NService:GetGameString('sAttributesMenu1', 'Choose an Attribute')
+        groups[1] = {Items = self.AttributeOptions}
+        height = 230
+    else
+        title = L10NService:GetGameString('sSkillsMenu1', 'Choose a Skill')
+        width, height = 486, 274
+
+        for _, entry in ipairs(self.Specializations) do
+            table.insert(groups, {Title = entry.Name, Items = entry.Skills})
+            height = math.max(height, 112 + #entry.Skills * 18)
+        end
+    end
+
+    local popup = Picker.new('ClassPicker', width, height, parent)
+    popup:ShowChoices(title, groups, selectChoice, cancel, focus)
+    return popup
 end
 
 function ClassStats:CreateColumns()

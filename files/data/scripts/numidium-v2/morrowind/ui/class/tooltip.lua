@@ -2,6 +2,7 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Services = Numidium.Services
 local Layout = require('scripts.numidium-v2.ui.layout')
+local Magic = require('scripts.numidium-v2.morrowind.ui.tooltips.magic')
 local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 
@@ -58,6 +59,8 @@ function ClassTooltip:Render(entry)
         self:ShowProfile(entry)
     elseif entry.Help then
         self:ShowText(entry.Help, 0)
+    elseif entry.MagicEffect then
+        self:ShowStat(Magic.DescribeMagicEffect(entry.MagicEffect, entry.Name))
     elseif entry.Skills then
         self:ShowSpecialization(entry)
     else
@@ -136,9 +139,10 @@ function ClassTooltip:ShowStat(entry)
     name.TextColor = Numidium.Colors:FromHex('#dfc99f')
     name.Size = LayoutVector.new(1, 0, 0, 16)
 
-    if entry.AttributeName then
-        local title = Services.L10NService:GetGameString('sGoverningAttribute', 'Governing Attribute')
-        local governing = CreateLabel(labels, title .. ': ' .. entry.AttributeName)
+    if entry.AttributeName or entry.SchoolName then
+        local title = if entry.SchoolName then Services.L10NService:GetGameString('sSchool', 'School')
+            else Services.L10NService:GetGameString('sGoverningAttribute', 'Governing Attribute')
+        local governing = CreateLabel(labels, title .. ': ' .. (entry.SchoolName or entry.AttributeName))
 
         governing.Size = LayoutVector.new(1, 0, 0, 16)
     end

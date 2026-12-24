@@ -3,6 +3,7 @@ local Combat = Services.CombatService
 local Records = Numidium.Morrowind.Records
 local Enum = Numidium.Morrowind.Enum
 local EquipmentSlot = require('scripts.numidium-v2.morrowind.ui.hud.equipment_slot')
+local MagicTooltip = require('scripts.numidium-v2.morrowind.ui.tooltips.magic')
 local Rules = require('scripts.numidium-v2.morrowind.magic_rules')
 
 local Magic = {}
@@ -16,10 +17,7 @@ local function SpellIcon(spell)
         return ''
     end
 
-    local icon = Services.InventoryViewService:ResolveIcon(effect.Icon)
-    local large = string.gsub(icon, '([^/]+)$', 'b_%1')
-
-    return if Services.VFSService.FileExists(large) then large else icon
+    return MagicTooltip.LargeIcon(effect)
 end
 
 function Magic.new(parent, tooltip, view, selection)

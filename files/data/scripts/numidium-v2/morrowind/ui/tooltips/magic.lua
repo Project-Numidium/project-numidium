@@ -27,6 +27,22 @@ local function Setting(key, fallback)
     return if setting then setting.Value else fallback
 end
 
+function Magic.LargeIcon(effect)
+    local icon = Services.InventoryViewService:ResolveIcon(effect.Icon)
+    local large = string.gsub(icon, '([^/]+)$', 'b_%1')
+
+    return if Services.VFSService.FileExists(large) then large else icon
+end
+
+function Magic.DescribeMagicEffect(effect, name)
+    return {
+        Name = name,
+        Description = effect.Description or '',
+        Icon = Magic.LargeIcon(effect),
+        SchoolName = L10NService:GetGameString('sSkill' .. effect.SchoolId, effect.SchoolId),
+    }
+end
+
 local function GetEffectName(effect, record)
     local name = L10NService:GetGameString(record.NameSetting, effect.EffectId)
     local attribute = bit32.btest(record.Flags, flags.TargetAttribute)
