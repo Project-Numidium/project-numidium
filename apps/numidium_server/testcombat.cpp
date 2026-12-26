@@ -1453,6 +1453,9 @@ namespace
     void verifyActorCast(Kind kind)
     {
         auto content = arena();
+        auto floor = std::make_shared<Resource::CollisionShape>();
+        floor->mRoot = Physics::Box{ { 512, 512, 4 } };
+        content->mGeometry.push_back({ 601, floor, { 0, 0, -4 } });
         auto& catalog = content->mInventory;
         auto& caster = catalog.mPlaced.front();
         caster.mKind = kind;
@@ -1507,8 +1510,20 @@ namespace
         scripts.step(0.05);
         require(number(actor, "Health") == 98 && number(creature, "Magicka") == 95,
             "AI did not release its spell once using its own magic skill");
+
+        // Retreat after release, but stay within touch reach. The caster should
+        // close the gap while the rest of the clip plays, without casting again.
+        actor->mState.mPosition.mX -= 64;
+        const auto start = creature->mState.mPosition.mX;
+        for (int i = 0; i < 5; ++i)
+            scripts.step(0.05);
+        require(creature->mState.mPosition.mX < start && creature->mState.mAttributes.contains("CastSpell"),
+            "AI waited for the cast animation to finish before closing on the target");
+        require(number(actor, "Health") == 98 && number(creature, "Magicka") == 95
+                && !creature->mState.mAttributes.contains("AttackPhase"),
+            "AI started a second attack during spell recovery");
         graph.setAttribute(creature, "PlayerMagicDisabled", true, true);
-        for (int i = 0; i < 24; ++i)
+        for (int i = 0; i < 19; ++i)
             scripts.step(0.05);
         require(!creature->mState.mAttributes.contains("CastSpell"), "Cast presentation outlived the animation");
         require(std::get<std::string>(actor->mState.mAttributes.at("LoopingMagicEffects")) == "Shield",

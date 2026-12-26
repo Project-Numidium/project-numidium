@@ -251,7 +251,12 @@ function Movement:Update(actor, state, distance, delta, decide)
     state.Detour = nil
     local angle = self.Native.FaceTarget(actor, target, delta) or math.pi
 
-    if not self:Evade(actor, state, distance, delta, decide, angle) then
+    -- Being in attack range doesn't mean the actor has finished closing in.
+    if state.ApproachDistance and distance > state.ApproachDistance and not action.Ranged
+        and angle <= Movement.Tolerance(action)
+        and Movement.CanPursue(actor, target, action.Reach) then
+        self.Native.Strafe(actor, 0, 1, delta)
+    elseif not self:Evade(actor, state, distance, delta, decide, angle) then
         self.Native.StopMoving(actor)
     end
 

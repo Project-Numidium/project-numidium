@@ -139,6 +139,33 @@ function Controller:Execute(actor, state)
     end
 end
 
+function Controller:UpdateCast(actor, state, cast, delta)
+    local target = state.Target
+    local distance = self.Movement.Distance(actor, target)
+
+    -- Hit marks the release key, even for a projectile still in flight. Preview
+    -- the next action's reach without equipping or attacking over the cast.
+    if cast.Hit then
+        if not cast.FollowUp or cast.FollowUp.Target ~= target then
+            -- Revalidate the plan as soon as this clip ends, even between AI ticks.
+            state.Action = nil
+            cast.FollowUp = {
+                Target = target,
+                Action = self:Choose(actor, target, distance),
+                ApproachDistance = 64,
+                Stuck = 0,
+                Dodge = 0,
+            }
+        end
+
+        -- Count the recovery towards the attack delay instead of stacking both waits.
+        state.Delay = math.max(0, (state.Delay or 0) - math.min(delta, cast.Elapsed - cast.HitAt))
+        self.Movement:Update(actor, cast.FollowUp, distance, delta, false)
+    elseif state.Action then
+        self.Movement:Update(actor, state, distance, delta, false)
+    end
+end
+
 function Controller:Step(actor, delta, think)
     local combat = self.Combat
     local target = self.Targets:Update(actor, think)
@@ -173,7 +200,10 @@ function Controller:Step(actor, delta, think)
 
     local attack = combat.Attacks.Active[actor]
 
-    if attack then
+    if attack and attack.Spell then
+        self:UpdateCast(actor, state, attack, delta)
+        return
+    elseif attack then
         self.Native.StopMoving(actor)
         self.Native.FaceTarget(actor, target, delta)
         return
