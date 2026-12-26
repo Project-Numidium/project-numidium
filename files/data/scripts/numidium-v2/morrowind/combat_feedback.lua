@@ -1,4 +1,5 @@
 local Services = Numidium.Services
+local ProjectileVisuals = require('scripts.numidium-v2.morrowind.projectile_visuals')
 local CombatFeedback = {}
 CombatFeedback.__index = CombatFeedback
 
@@ -23,6 +24,7 @@ function CombatFeedback:OnCombatEvent()
 end
 
 function CombatFeedback:Mount()
+    ProjectileVisuals.Mount()
     local combat = Services.CombatService
     local selection = Services.ReplicationService:GetEvent('Numidium.MagicSelection')
 

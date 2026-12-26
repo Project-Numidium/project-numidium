@@ -128,6 +128,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/world_ui.v2.lua
     scripts/numidium-v2/morrowind/music.lua
     scripts/numidium-v2/morrowind/combat_feedback.lua
+    scripts/numidium-v2/morrowind/projectile_visuals.lua
     scripts/numidium-v2/morrowind/activation_sounds.lua
     scripts/numidium-v2/morrowind/magic_rules.lua
     scripts/numidium-v2/morrowind/level_rules.lua

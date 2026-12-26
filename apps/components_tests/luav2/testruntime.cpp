@@ -589,6 +589,14 @@ namespace
         const std::string services = "local Numidium = require('devices')\n";
         bundle->mSources = {
             { ScriptKind::ClientModule, "devices.lua", readSource(tests / "devices.lua"), "test" },
+            { ScriptKind::ClientModule, "flight.lua",
+                "local service = {}\nlocal function setup(...)\n" + readSource(scripts.parent_path() / "projectiles.lua")
+                    + "\nend\nsetup(service, Numidium.Vector3)\nreturn service",
+                "test" },
+            { ScriptKind::ClientModule, "projectile_visuals.lua",
+                "local Numidium = require('projectile_devices')\n" + readSource(scripts / "projectile_visuals.lua"), "test" },
+            { ScriptKind::ClientModule, "projectile_devices.lua", readSource(tests / "projectile_devices.lua"), "test" },
+            { ScriptKind::Client, "projectiles.v2.lua", readSource(tests / "projectiles.v2.lua"), "test" },
             { ScriptKind::ClientModule, "camera.lua", services + readSource(scripts / "camera.lua"), "test" },
             { ScriptKind::ClientModule, "player_controls.lua", services + readSource(scripts / "player_controls.lua"), "test" },
             { ScriptKind::ClientModule, "animation_controller.lua",
@@ -596,7 +604,8 @@ namespace
             { ScriptKind::ClientModule, "equipment.lua", readSource(scripts / "equipment.lua"), "test" },
             { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/magic_visuals.lua",
                 "return {new = function() return {UpdateLoops = function() end} end}", "test" },
-            { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/item_sounds.lua", "return {}", "test" },
+            { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/item_sounds.lua",
+                "return {GetPickupSound = function() end}", "test" },
             { ScriptKind::Client, "controls.v2.lua", readSource(tests / "controls.v2.lua"), "test" },
             { ScriptKind::Client, "ammunition.v2.lua", readSource(tests / "ammunition.v2.lua"), "test" },
         };
