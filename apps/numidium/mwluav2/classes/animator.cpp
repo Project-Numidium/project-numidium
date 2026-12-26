@@ -209,6 +209,8 @@ namespace LuaV2
                 lua_pushboolean(lua, actor.mPtr.getClass().isBipedal(actor.mPtr));
             else if (key == "ShowEquipment")
                 lua_pushboolean(lua, actor.mShowEquipment);
+            else if (key == "ShowAmmunition")
+                lua_pushboolean(lua, actor.mShowAmmunition);
             else if (key == "ShowOffhand")
             {
                 if (actor.mShowOffhand)
@@ -278,6 +280,12 @@ namespace LuaV2
             }
             else if (key == "ShowEquipment")
                 actor.mShowEquipment = checkBoolean(lua, 3);
+            else if (key == "ShowAmmunition")
+            {
+                // The legacy attach operation also draws thrown weapons and plays their sound.
+                const auto* type = checkBoolean(lua, 3) ? equipment(actor) : nullptr;
+                actor.mShowAmmunition = type && type->mWeaponClass == ESM::WeaponType::Ranged;
+            }
             else if (key == "ShowOffhand")
             {
                 if (lua_isnil(lua, 3))

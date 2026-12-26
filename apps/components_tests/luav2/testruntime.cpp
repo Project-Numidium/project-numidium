@@ -591,7 +591,14 @@ namespace
             { ScriptKind::ClientModule, "devices.lua", readSource(tests / "devices.lua"), "test" },
             { ScriptKind::ClientModule, "camera.lua", services + readSource(scripts / "camera.lua"), "test" },
             { ScriptKind::ClientModule, "player_controls.lua", services + readSource(scripts / "player_controls.lua"), "test" },
+            { ScriptKind::ClientModule, "animation_controller.lua",
+                services + readSource(scripts / "animation_controller.lua"), "test" },
+            { ScriptKind::ClientModule, "equipment.lua", readSource(scripts / "equipment.lua"), "test" },
+            { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/magic_visuals.lua",
+                "return {new = function() return {UpdateLoops = function() end} end}", "test" },
+            { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/item_sounds.lua", "return {}", "test" },
             { ScriptKind::Client, "controls.v2.lua", readSource(tests / "controls.v2.lua"), "test" },
+            { ScriptKind::Client, "ammunition.v2.lua", readSource(tests / "ammunition.v2.lua"), "test" },
         };
         Runtime runtime(Role::Client, bundle);
         runtime.start();

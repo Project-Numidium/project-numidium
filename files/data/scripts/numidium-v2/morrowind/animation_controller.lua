@@ -1,6 +1,7 @@
 local Services = Numidium.Services
 local AnimationService = Services.AnimationService
 local BlendMask = AnimationService.BlendMask
+local WeaponType = Numidium.Morrowind.Enum.WeaponType
 local MagicVisuals = require('scripts.numidium-v2.morrowind.magic_visuals')
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 
@@ -609,10 +610,47 @@ function ActorController:PlayAttackSection(phase, strength, elapsed)
 
     track.HoldLastFrame = true
     track.Speed = self.Actor:GetAttribute('AttackSpeed') or 1
-    track:Play(math.min(1, (skip + elapsed * track.Speed) / track.Length))
+    local length = track.Length
+
+    if self.Direction == 'shoot' then
+        -- Track-relative progress also works when prediction or replication skips past a key.
+        if phase == 'Windup' then
+            self.AttachProgress = (track:GetKeyTime('shoot attach') or 0) / length
+        else
+            self.ReleaseProgress = (track:GetKeyTime('shoot release') or 0) / length
+            self.ReloadProgress = (track:GetKeyTime('shoot follow attach') or length) / length
+        end
+    end
+
+    track:Play(math.min(1, (skip + elapsed * track.Speed) / length))
 
     self.Action = track
     self.SwingStrength = strength
+end
+
+function ActorController:ShowAmmunition()
+    if not IsRanged(self.RawGroup) or not self.Animator.ShowEquipment then
+        return false
+    end
+
+    local crossbow = self.RawGroup == 'crossbow'
+    local loaded = crossbow
+
+    if self.Action and self.Direction == 'shoot' and self.ActionName == self.Equipment then
+        local progress = self.Action.Progress
+
+        if self.Phase == 'Windup' then
+            loaded = crossbow or progress >= self.AttachProgress
+        elseif self.Phase == 'Strike' then
+            loaded = progress < self.ReleaseProgress or (crossbow and progress >= self.ReloadProgress)
+        end
+    end
+
+    local equipment = self.Actor.Equipment
+    local ammo = loaded and equipment and equipment:GetRecord('Ammunition')
+    local expected = if crossbow then WeaponType.Bolt else WeaponType.Arrow
+
+    return (ammo and ammo.Type == expected) or false
 end
 
 function ActorController:ContinueSwing(phase, name, direction, strength)
@@ -738,6 +776,7 @@ end
 
 function ActorController:Update(delta)
     if self.Actor:GetAttribute('Dead') then
+        self.Animator.ShowAmmunition = false
         self:SetOffhand(nil, false)
 
         if not self.Death then
@@ -766,6 +805,7 @@ function ActorController:Update(delta)
     self:UpdateOffhand()
     self:UpdateMotion(delta)
     self:UpdateAction()
+    self.Animator.ShowAmmunition = self:ShowAmmunition()
 end
 
 local AnimationController = {}

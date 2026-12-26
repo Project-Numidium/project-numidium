@@ -26,6 +26,8 @@ declare extern type Animator with
     read LookTarget: Actor?
     AutoLook: boolean
     ShowEquipment: boolean
+    --- Show the equipped ammunition on a drawn ranged weapon without firing or consuming it.
+    ShowAmmunition: boolean
     --- Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.
     ShowOffhand: boolean?
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.

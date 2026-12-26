@@ -5,6 +5,7 @@
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwmechanics/character.hpp"
+#include "../mwrender/actoranimation.hpp"
 #include "../mwworld/cell.hpp"
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/esmstore.hpp"
@@ -295,6 +296,19 @@ namespace LuaV2
             if (animation.getCarriedLeftShown() != show)
                 animation.showCarriedLeft(show);
             actor.mOffhandOverridden = actor.mShowOffhand.has_value();
+        }
+        // Compare against the actual model since rebuilding equipment or changing the camera
+        // can replace the attachment even when the requested visibility has not changed.
+        if (auto* model = dynamic_cast<MWRender::ActorAnimation*>(&animation))
+        {
+            const bool visible = actor.mShowEquipment && actor.mShowAmmunition;
+            if (model->isArrowAttached() != visible)
+            {
+                if (visible)
+                    animation.attachArrow();
+                else
+                    animation.detachArrow();
+            }
         }
         updateHead(actor);
 

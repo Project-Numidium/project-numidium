@@ -67,6 +67,7 @@ namespace LuaV2
         bool mRunning = false;
         bool mSneaking = false;
         bool mShowEquipment = false;
+        bool mShowAmmunition = false;
         std::optional<bool> mShowOffhand;
         bool mOffhandOverridden = false;
         bool mDead = false;
