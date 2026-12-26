@@ -80,8 +80,7 @@ namespace LuaV2
         lua_pushvalue(lua, barter);
         loadText(lua, sTes3CellNames, "morrowind/cell_names.lua");
         call(lua, 0, 1);
-        bindings.mReplicationService.push(lua);
-        call(lua, 5, 1);
+        call(lua, 4, 1);
         call(lua, 5, 1);
     }
 

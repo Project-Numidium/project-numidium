@@ -1,5 +1,4 @@
-local Operations, Crime, Barter, CellNames, ReplicationService = ...
-local trainingCompleted = ReplicationService:CreateEvent('Numidium.TrainingCompleted')
+local Operations, Crime, Barter, CellNames = ...
 local Records = Operations.Records
 local Rules = Operations.MagicRules
 local ServiceOffers = {}
@@ -159,13 +158,6 @@ function ServiceOffers:Train(index, quoted)
     end
 
     Crime.Combat.Progression:CreditTraining(actor, skill)
-    local advanced = native.TimeService:PassTime('Training', 2)
-    local player = native.PlayerForActor(actor)
-
-    if player then
-        trainingCompleted:FireClient(player, skill, level + 1, stats.CanLevelUp == true, advanced)
-    end
-
     return nil
 end
 

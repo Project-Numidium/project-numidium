@@ -3,6 +3,7 @@ local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local Enum = Numidium.Enum
 local Layout = require('scripts.numidium-v2.ui.layout')
+local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
 
 local maxMessages = 3
 local messageWidth = 320
@@ -72,8 +73,11 @@ end
 
 function MessageStack:Mount()
     local notifications = Services.ReplicationService:GetEvent('Numidium.Notification')
+    local increased = Services.ReplicationService:GetEvent('Numidium.SkillIncreased')
 
     self:UpdateBounty()
+
+    increased.OnClientEvent:Connect(function(...) self:OnSkillIncreased(...) end)
 
     notifications.OnClientEvent:Connect(function(...)
         self:Show(MessageStack.FormatMessage(table.concat({...})))
@@ -86,6 +90,30 @@ function MessageStack:Mount()
     Services.RunService.PreRender:Connect(function(dt)
         self:Update(dt)
     end)
+end
+
+function MessageStack:OnSkillIncreased(id, level, canLevelUp, advanced)
+    if not self.SkillNames then
+        self.SkillNames = {}
+
+        for _, skill in Services.MorrowindCharacterService:GetSkills() do
+            self.SkillNames[skill.Id] = skill.Name
+        end
+    end
+
+    local format = Services.L10NService:GetGameString('sNotifyMessage39', 'Your %s skill has increased to %d.')
+
+    if advanced then
+        TimeProgress.new(2)
+    end
+
+    Services.SoundService.playSound('skillraise')
+    self.Root:BringToFront()
+    self:Show(string.format(format, self.SkillNames[id] or id, level))
+
+    if canLevelUp then
+        self:Show(Services.L10NService:GetGameString('sLevelUpMsg', ''))
+    end
 end
 
 function MessageStack:CreateRow()

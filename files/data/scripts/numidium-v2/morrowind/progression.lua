@@ -5,6 +5,7 @@ function Progression.new(native, settings)
     local self = setmetatable({}, Progression)
     self.Native = native
     self.Settings = settings
+    self.SkillIncreased = native.ReplicationService:CreateEvent('Numidium.SkillIncreased')
 
     return self
 end
@@ -111,11 +112,22 @@ function Progression:RecordIncrease(actor, skill, ranks, progress, stats)
     end
 end
 
+function Progression:Notify(actor, skill, advanced)
+    local player = self.Native.PlayerForActor(actor)
+
+    if player then
+        local stats = actor.Morrowind.Stats
+
+        self.SkillIncreased:FireClient(player, skill, stats.Skills[skill].Base, stats.CanLevelUp == true, advanced == true)
+    end
+end
+
 function Progression:CreditTraining(actor, skill)
     local progress = self.Native.Load(actor, 'Progress')
 
     self:RecordIncrease(actor, skill, 1, progress, self.Native.Stats(actor))
     self.Native.Save(actor, 'Progress', progress, true)
+    self:Notify(actor, skill, self.Native.TimeService:PassTime('Training', 2))
 end
 
 -- Experience is measured in fractions of one skill rank. Keep the remainder across increases.
@@ -145,6 +157,11 @@ function Progression:AddExperience(actor, skill, amount, fromUse)
 
     progress[skill] = if value + ranks >= 100 then 0 else total - ranks
     self.Native.Save(actor, 'Progress', progress, true)
+
+    if ranks > 0 then
+        self:Notify(actor, skill)
+    end
+
     return true
 end
 
