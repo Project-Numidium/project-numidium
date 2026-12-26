@@ -63,6 +63,10 @@ function Controller:Prepare(actor, state, action)
             return false
         end
 
+        if not state.Action or state.Action.Kind ~= 'Weapon' or state.Action.Ranged ~= action.Ranged then
+            state.ApproachComplete = false
+        end
+
         stance = 'Weapon'
     elseif action.Kind == 'Cast' or action.Kind == 'Enchantment' then
         stance = 'Spell'
@@ -152,7 +156,7 @@ function Controller:UpdateCast(actor, state, cast, delta)
             cast.FollowUp = {
                 Target = target,
                 Action = self:Choose(actor, target, distance),
-                ApproachDistance = 64,
+                CastFollowUp = true,
                 Stuck = 0,
                 Dodge = 0,
             }
@@ -203,14 +207,13 @@ function Controller:Step(actor, delta, think)
     if attack and attack.Spell then
         self:UpdateCast(actor, state, attack, delta)
         return
-    elseif attack then
-        self.Native.StopMoving(actor)
-        self.Native.FaceTarget(actor, target, delta)
-        return
     end
 
     local distance = self.Movement.Distance(actor, target)
-    local decide = state.Cooldown <= 0.00001 and (think or not state.Action) and not self.Native.Load(actor).Cooldown
+    -- Keep steering with the committed action. Only a ready actor can change
+    -- equipment, spend its attack delay or start another swing.
+    local decide = not attack and state.Cooldown <= 0.00001 and (think or not state.Action)
+        and not self.Native.Load(actor).Cooldown
 
     if decide and not self:Prepare(actor, state, self:Choose(actor, target, distance)) then
         state.Action = nil
@@ -220,10 +223,15 @@ function Controller:Step(actor, delta, think)
 
     if not state.Action then
         self.Native.StopMoving(actor)
+
+        if attack then
+            self.Native.FaceTarget(actor, target, delta)
+        end
+
         return
     end
 
-    if self.Movement:Update(actor, state, distance, delta, decide) and decide then
+    if self.Movement:Update(actor, state, distance, delta, think) and decide then
         self:Execute(actor, state)
     end
 end

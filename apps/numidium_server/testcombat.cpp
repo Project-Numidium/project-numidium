@@ -8,6 +8,7 @@
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/morrowindrecords.hpp>
+#include <components/navigation/navigator.hpp>
 #include <components/network/activationprotocol.hpp>
 #include <components/network/combatprotocol.hpp>
 #include <components/network/inventorysave.hpp>
@@ -1450,12 +1451,120 @@ namespace
         require(blade && blade->mState.mRecord == "record:sword", "Archer did not switch after running out of arrows");
     }
 
-    void verifyActorCast(Kind kind)
+    auto combatArenaWithFloor()
     {
         auto content = arena();
         auto floor = std::make_shared<Resource::CollisionShape>();
         floor->mRoot = Physics::Box{ { 512, 512, 4 } };
         content->mGeometry.push_back({ 601, floor, { 0, 0, -4 } });
+        return content;
+    }
+
+    void verifyMeleeMovement(Kind kind, SessionMode mode)
+    {
+        auto content = combatArenaWithFloor();
+        auto& catalog = content->mInventory;
+        auto& fighter = catalog.mPlaced.front();
+        fighter.mKind = kind;
+        fighter.mPosition = { 148, 0, 0 };
+        fighter.mRotation.mZ = -east;
+        fighter.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
+        if (kind == Kind::Creature)
+        {
+            fighter.mModel = "r/rat.nif";
+            catalog.mCombatStats[fighter.mRecord]
+                = { { "Bipedal", false }, { "Combat", 100. }, { "Attack1Min", 5. }, { "Attack1Max", 5. } };
+        }
+        else
+        {
+            catalog.mRecords["record:blade"] = {
+                .mKind = Kind::Weapon, .mRecord = "record:blade", .mStack = ItemStack{ .mCondition = 100, .mType = 1 }
+            };
+            catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Min", 5. }, { "Max", 5. }, { "Reach", 1. },
+                { "Condition", 100. }, { "Speed", 1. } };
+            catalog.mContents[fighter.mRecord].mEntries = { { "record:blade", 1 } };
+        }
+        catalog.mRecords[fighter.mRecord] = fighter;
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            return { .mGroups = {
+                         { "attack1", { { "start", 0.f }, { "hit", 0.75f }, { "stop", 1.25f } } },
+                         { "weapononehand",
+                             { { "chop start", 0.f }, { "chop min attack", 0.25f }, { "chop max attack", 0.25f },
+                                 { "chop min hit", 0.25f }, { "chop hit", 0.75f }, { "chop small follow start", 1.f },
+                                 { "chop small follow stop", 1.5f }, { "chop medium follow start", 1.f },
+                                 { "chop medium follow stop", 1.5f }, { "chop large follow start", 1.f },
+                                 { "chop large follow stop", 1.5f } } },
+                     } };
+        };
+
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        world.graph()->mGameSettings["fcombatdelaynpc"] = 1.;
+        world.graph()->mGameSettings["fcombatdelaycreature"] = 1.;
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Target")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto player = graph.find("actor:" + std::to_string(id));
+        const auto actor = graph.find("500");
+        const auto& attrs = actor->mState.mAttributes;
+        graph.mActiveCells.insert(actor->mState.mParent);
+        // Build the tiles synchronously so worker timing cannot affect these fixed ticks.
+        const auto nav = graph.mNavigation(actor->mState.mParent, actor->mState.mBounds);
+        require(nav && !nav->findRoute({ 148, 0, 1 }, { -320, 0, 1 }).empty(), "Missing melee pursuit route");
+        const auto advance = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i)
+                scripts.step(1. / 32);
+        };
+
+        for (int i = 0; i < 64 && !attrs.contains("AttackPhase"); ++i)
+            advance(1);
+        require(attrs.contains("AttackPhase") && actor->mState.mPosition.mX > 96,
+            "Melee attacker waited to finish approaching before swinging");
+        const float start = actor->mState.mPosition.mX;
+        advance(5);
+        require(actor->mState.mPosition.mX < start
+                && attrs.at("AttackPhase") == Value(std::string(kind == Kind::NPC ? "Windup" : "Strike")),
+            "Starting a melee attack stopped the approach");
+
+        // Pull out of reach mid-swing, then return just before the hit key.
+        player->mState.mPosition.mX = -200;
+        const float retreat = actor->mState.mPosition.mX;
+        advance(17);
+        require(actor->mState.mPosition.mX < retreat, "Melee attacker stopped pursuing during the strike");
+        require(attrs.at("AttackPhase") == Value(std::string("Strike"))
+                && !player->mState.mAttributes.contains("CombatEvent"),
+            "Melee hit before the strike key");
+        player->mState.mPosition = actor->mState.mPosition;
+        player->mState.mPosition.mX -= 80;
+        advance(2);
+        require(number(player, "CombatRevision") == 1
+                && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit")),
+            "Moving melee attacker failed to hit once at the strike key");
+
+        player->mState.mPosition.mX = -320;
+        const float hit = actor->mState.mPosition.mX;
+        advance(7);
+        require(
+            actor->mState.mPosition.mX < hit && attrs.contains("AttackPhase"), "Melee follow-through blocked pursuit");
+
+        // Flank just before the next reaction tick. Only bipeds should sidestep.
+        player->mState.mPosition = actor->mState.mPosition;
+        player->mState.mPosition.mY += 90;
+        const float side = actor->mState.mPosition.mY;
+        advance(2);
+        require((std::abs(actor->mState.mPosition.mY - side) > 1) == (kind == Kind::NPC),
+            "Unexpected dodge behavior during melee follow-through");
+        advance(7);
+        require(!attrs.contains("AttackPhase") && number(player, "CombatRevision") == 1,
+            "Movement restarted the swing or produced an extra hit");
+        advance(16);
+        require(!attrs.contains("AttackPhase"), "Pursuit bypassed the melee attack cooldown");
+    }
+
+    void verifyActorCast(Kind kind)
+    {
+        auto content = combatArenaWithFloor();
         auto& catalog = content->mInventory;
         auto& caster = catalog.mPlaced.front();
         caster.mKind = kind;
@@ -1981,6 +2090,11 @@ void verifyCombatRules()
     verifyCombatScroll();
     verifyCombatSummoning();
     verifyRangedTargetSelection();
+    for (const auto mode : { Network::SessionMode::Private, Network::SessionMode::Multiplayer })
+    {
+        verifyMeleeMovement(Kind::NPC, mode);
+        verifyMeleeMovement(Kind::Creature, mode);
+    }
     verifyActorCast(Kind::Creature);
     verifyActorCast(Kind::NPC);
     verifyCombat(Network::SessionMode::Private);

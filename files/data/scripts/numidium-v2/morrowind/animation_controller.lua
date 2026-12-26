@@ -534,7 +534,9 @@ end
 
 function ActorController:GetAttackTrack(group, kind, phase, strength)
     if kind == 'natural' then
-        return self:CreateTrack(group, actionPriority, BlendMask.All), 0
+        -- Like weapon swings, natural clips leave the legs to locomotion on
+        -- bipeds and yield the whole skeleton to movement on other creatures.
+        return self:CreateWeaponTrack(group), 0
     end
 
     local prefix = kind .. ' '

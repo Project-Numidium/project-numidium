@@ -1,5 +1,6 @@
 local Movement = {}
 Movement.__index = Movement
+local approachDistance = 64
 
 function Movement.new(combat)
     local self = setmetatable({}, Movement)
@@ -105,7 +106,7 @@ function Movement:ClearStep(actor, direction)
     return actor.IsFlying or tracing:Trace(actor, ahead, self.Vector3.new(0, 0, -1), height.Z + 96) ~= nil
 end
 
-function Movement:Evade(actor, state, distance, delta, decide, angle)
+function Movement:Evade(actor, state, distance, delta, think, angle)
     if Movement.Underwater(actor, 0.5) then
         return false
     end
@@ -119,14 +120,16 @@ function Movement:Evade(actor, state, distance, delta, decide, angle)
             self.Native.Strafe(actor, 0, -1, delta)
             return true
         end
-    elseif decide and (actor:IsA('NPC') or self.Native.Stats(actor).Bipedal) then
-        if angle > math.pi / 4 or (distance <= self:OpponentReach(state.Target) and math.random() < 0.25) then
+    elseif think and (actor:IsA('NPC') or self.Native.Stats(actor).Bipedal) then
+        local flanked = angle > math.pi / 4
+
+        if flanked or (distance <= self:OpponentReach(state.Target) and math.random() < 0.25) then
             local side = if math.random() < 0.5 then 1 else -1
             local direction = self.Vector3.new(forward.Y, -forward.X, 0) * side
 
             if self:ClearStep(actor, direction) then
                 state.Side = side
-                state.Dodge = 0.1 + math.random() * 0.1
+                state.Dodge = if flanked then 0.2 else 0.1 + math.random() * 0.1
             end
         end
     end
@@ -215,7 +218,7 @@ function Movement:Flee(actor, state, distance, delta)
     end
 end
 
-function Movement:Update(actor, state, distance, delta, decide)
+function Movement:Update(actor, state, distance, delta, think)
     local target, action = state.Target, state.Action
 
     if action.Kind == 'Flee' then
@@ -243,6 +246,8 @@ function Movement:Update(actor, state, distance, delta, decide)
     end
 
     if not close then
+        state.ApproachComplete = false
+        state.Dodge = 0
         self:Pursue(actor, state, delta)
         return false
     end
@@ -251,16 +256,25 @@ function Movement:Update(actor, state, distance, delta, decide)
     state.Detour = nil
     local angle = self.Native.FaceTarget(actor, target, delta) or math.pi
 
-    -- Being in attack range doesn't mean the actor has finished closing in.
-    if state.ApproachDistance and distance > state.ApproachDistance and not action.Ranged
-        and angle <= Movement.Tolerance(action)
-        and Movement.CanPursue(actor, target, action.Reach) then
+    -- Melee attacks may start at full reach. Finish closing to the original
+    -- distance between bounds once per approach, then leave room to dodge.
+    local melee = action.Kind == 'Weapon' and not action.Ranged
+    local facing = angle <= Movement.Tolerance(action)
+
+    if melee and distance <= approachDistance then
+        state.ApproachComplete = true
+    end
+
+    local approach = (melee and not state.ApproachComplete) or (state.CastFollowUp and not action.Ranged)
+
+    if approach and distance > approachDistance and facing and Movement.CanPursue(actor, target, action.Reach) then
+        state.Dodge = 0
         self.Native.Strafe(actor, 0, 1, delta)
-    elseif not self:Evade(actor, state, distance, delta, decide, angle) then
+    elseif not self:Evade(actor, state, distance, delta, think, angle) then
         self.Native.StopMoving(actor)
     end
 
-    return angle <= Movement.Tolerance(action)
+    return facing
 end
 
 return Movement
