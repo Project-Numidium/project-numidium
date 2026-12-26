@@ -1,4 +1,7 @@
 export type InteractionService = {
+    --- SERVER. Fires with the player and previous target ID on close, replacement by a different
+    --- target, or disconnect. Page updates do not end the interaction. Check player.IsValid before use.
+    InteractionEnded: Signal<Player, string>?,
     --- CLIENT. Current private interaction. Watch LocalPlayer's Interaction property for changes.
     GetCurrent: ((self: InteractionService) -> InteractionPage?)?,
     --- CLIENT. Nonblocking speech. Watch LocalPlayer's Speech property for changes.

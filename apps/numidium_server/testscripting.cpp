@@ -140,6 +140,10 @@ namespace
             local service = assert(Numidium.Services.MWScriptService)
             service:SetGlobalScope("personal", "Character")
             service:SetGlobalScope("speechstate", "Character")
+            Numidium.Services.InteractionService.InteractionEnded:Connect(function(player, targetId)
+                player:SetAttribute("LastInteraction", targetId, true)
+                player:SetAttribute("ClosedCount", (player:GetAttribute("ClosedCount") or 0) + 1, true)
+            end)
             Numidium.Services.InteractionService:RegisterActivationRule(function(player, target, action, page, speech)
                 if player.Id == "player:1" and target.Id == "bell1" then
                     if action == "Activate" and page and page.Prompt == "Message" then
@@ -267,6 +271,11 @@ end
             || first->mState.mInteraction->mRevision != question)
             throw std::runtime_error("Private notification displaced speech or a blocking question");
         interpreter.respond(first, { question, 1 });
+        runtime.dispatchWorldEvents();
+        if (first->mState.mAttributes.at("LastInteraction") != Value(std::string("mwscript:Message"))
+            || first->mState.mAttributes.at("ClosedCount") != Value(3.)
+            || second->mState.mAttributes.contains("ClosedCount"))
+            throw std::runtime_error("InteractionEnded lost a prompt closure or reported another player's active prompt");
         checkSpeech(first, bell, 0);
         if (graph->allowsActivation(first, bell, "Open") || !graph->allowsActivation(first, bell, "Pickup"))
             throw std::runtime_error("Speech override or default activation rule failed");

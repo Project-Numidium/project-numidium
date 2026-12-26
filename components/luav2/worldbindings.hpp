@@ -35,6 +35,7 @@ namespace LuaV2
         std::map<std::string, RuntimeSignal> mRemoteSignals;
         void dispatchRemote(const RemoteMessage& message);
         RuntimeSignal mCharacterDied;
+        RuntimeSignal mInteractionEnded;
         RuntimeSignal mActivated;
         RuntimeSignal mActivationRejected;
         void reportActivationRejection(const ObjectPtr& target, std::string_view reason);

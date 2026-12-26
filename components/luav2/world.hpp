@@ -358,6 +358,7 @@ namespace LuaV2
                 Removed,
                 Property,
                 Consumed,
+                InteractionEnded,
                 Attribute
             };
             Type mType;

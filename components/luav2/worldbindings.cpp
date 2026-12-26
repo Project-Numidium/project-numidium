@@ -308,6 +308,15 @@ namespace LuaV2
                 if (player && object->mState.mParent != player->mState.mActor)
                     mInventoryOpened.emit([&](lua_State* lua) { push(lua, object); });
             }
+            if (event.mType == Type::InteractionEnded)
+            {
+                mInteractionEnded.emitArguments([&](lua_State* lua) {
+                    push(lua, object);
+                    pushString(lua, event.mKey);
+                    return 2;
+                });
+                continue;
+            }
             if (event.mType == Type::Consumed)
             {
                 mItemConsumed.emit([&](lua_State* lua) {

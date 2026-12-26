@@ -393,6 +393,11 @@ namespace LuaV2
             property("IsOpen", old.mOpen != state.mOpen);
             property("Actor", old.mActor != state.mActor);
             property("Speech", old.mSpeech != state.mSpeech);
+            // Revisions replace pages within the same interaction. Keep the old ID even if
+            // the anchor has already been removed by the time scripts receive the event.
+            if (mAuthority && old.mInteraction
+                && (!state.mInteraction || old.mInteraction->mTarget != state.mInteraction->mTarget))
+                notify(Event::Type::InteractionEnded, object, old.mInteraction->mTarget);
             property("Interaction", old.mInteraction != state.mInteraction);
             property("Character", old.mCharacter != state.mCharacter);
             for (const auto& [key, value] : state.mAttributes)
@@ -443,6 +448,8 @@ namespace LuaV2
         if (it == mObjects.end())
             return;
         const auto object = it->second;
+        if (mAuthority && object->mState.mInteraction)
+            notify(Event::Type::InteractionEnded, object, object->mState.mInteraction->mTarget);
         mActors.erase(object->mState.mId);
         mObjects.erase(it);
         if (object->mState.mKind == Kind::Record)

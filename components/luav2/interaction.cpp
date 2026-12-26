@@ -47,6 +47,8 @@ namespace LuaV2
 
         runtime.registerService(Role::Server, "InteractionService", [&](lua_State* lua) {
             const int service = lua_gettop(lua);
+            view.mInteractionEnded.push(lua);
+            lua_setfield(lua, service, "InteractionEnded");
             loadText(lua, sTes3Dialogue, "morrowind/dialogue.lua");
             pushDialogueEngine(lua, view);
             pushCommerce(lua, view);
@@ -59,7 +61,8 @@ namespace LuaV2
             constexpr const RecordType* records[]{ &MorrowindRecords::Skill };
             RecordService::pushCollections(lua, view, records);
             call(lua, 3, 1);
-            call(lua, 5, 7);
+            lua_pushvalue(lua, service);
+            call(lua, 6, 7);
             view.mCanInteract = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.world().mCanInteract = [&view](const ObjectPtr& actor, const ObjectPtr& target) {
