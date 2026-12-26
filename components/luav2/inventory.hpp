@@ -214,8 +214,9 @@ namespace LuaV2
         void commit(Transaction& transaction);
         bool inReach(const ObjectState& actor, const ObjectState& target, const InteractionFocus& focus = {}) const;
         void view(const std::string& actor, std::string inventory);
+        struct InventoryRoll;
         void addContents(const std::string& record, unsigned level, std::uint32_t count, unsigned depth,
-            std::vector<ObjectState>& items, int& budget);
+            InventoryRoll& roll);
         void addRecord(const ObjectState& state);
         std::string allocateId();
         World& mWorld;

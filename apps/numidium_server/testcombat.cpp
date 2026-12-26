@@ -2131,6 +2131,52 @@ namespace
         require(!attrs.contains("AttackPhase"), "Pursuit bypassed the melee attack cooldown");
     }
 
+    void verifyCorpseLoot()
+    {
+        auto content = arena();
+        auto& catalog = content->mInventory;
+        auto& corpse = catalog.mPlaced.front();
+        corpse.mAttributes = { { "Dead", true }, { "Health", 1. } };
+        catalog.mCombatStats[corpse.mRecord]["MaxHealth"] = 0.;
+        catalog.mRecords["record:coin"] = { .mKind = Kind::Miscellaneous, .mRecord = "record:coin", .mStack = ItemStack{} };
+        catalog.mRecords["record:token"] = { .mKind = Kind::Miscellaneous, .mRecord = "record:token",
+            .mStack = ItemStack{ .mScript = "quest" } };
+        catalog.mContents["record:random coins"]
+            = { .mEntries = { { "record:coin", 1 } }, .mLeveled = true, .mEach = true };
+        catalog.mContents[corpse.mRecord].mEntries
+            = { { "record:random coins", 30 }, { "record:token", 1 }, { "record:coin", 2 }, { "record:token", 1 } };
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        const auto* player = world.createCharacter(AccountId::generate(), "Looter");
+        world.addPlayer(*player);
+        auto& graph = *world.graph();
+        const auto actor = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        scripts.step(0.05);
+        require(number(actor, "Health") == 0 && actor->mState.mAttributes.at("Dead") == Value(true),
+            "Initializing a corpse restored health");
+        const auto bag = graph.find("inventory:500");
+        world.inventory().resolve(bag, 1);
+        world.inventory().resolve(bag, 1);
+        int coins = 0;
+        int tokens = 0;
+        for (const auto& [id, item] : graph.objects())
+        {
+            const auto& state = item->mState;
+            if (state.mParent != bag->mState.mId)
+                continue;
+            if (state.mRecord == "record:coin")
+            {
+                ++coins;
+                require(state.mStack->mCount == 32, "Lost or split independently rolled coins");
+            }
+            if (state.mRecord == "record:token")
+                ++tokens;
+        }
+        require(coins == 1 && tokens == 2, "Corpse loot did not preserve scripted item identities");
+    }
+
     void verifyPlayerCast(SessionMode mode)
     {
         auto content = arena();
@@ -2791,6 +2837,7 @@ void verifyCombatRules()
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
     }
+    verifyCorpseLoot();
     verifyPlayerCast(Network::SessionMode::Private);
     verifyPlayerCast(Network::SessionMode::Multiplayer);
     verifyActorCast(Kind::Creature);

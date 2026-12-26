@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace LuaV2
 {
@@ -75,10 +76,17 @@ namespace LuaV2
         return "stack:" + std::to_string(mNextId++);
     }
 
-    void InventorySystem::addContents(const std::string& record, unsigned level, std::uint32_t count, unsigned depth,
-        std::vector<ObjectState>& items, int& budget)
+    struct InventorySystem::InventoryRoll
     {
-        if (depth > 32 || --budget < 0)
+        int mBudget = 4096;
+        std::vector<ObjectState> mItems;
+        std::unordered_map<const ObjectState*, std::size_t> mStacks;
+    };
+
+    void InventorySystem::addContents(const std::string& record, unsigned level, std::uint32_t count, unsigned depth,
+        InventoryRoll& roll)
+    {
+        if (depth > 32 || --roll.mBudget < 0)
             throw std::runtime_error("Invalid recursive or oversized inventory list");
         auto list = catalog().mContents.find(record);
         if (list == catalog().mContents.end())
@@ -86,7 +94,24 @@ namespace LuaV2
             const auto item = catalog().mRecords.find(record);
             if (item == catalog().mRecords.end() || !item->second.mStack)
                 return;
-            auto& state = items.emplace_back(item->second);
+            // Roll each entry independently, then combine identical prototypes before
+            // assigning stack IDs. Scripted items need independent script state.
+            const auto& prototype = item->second;
+            if (prototype.mStack->mScript.empty())
+            {
+                auto [it, inserted] = roll.mStacks.try_emplace(&prototype, roll.mItems.size());
+                if (!inserted)
+                {
+                    auto& existing = roll.mItems[it->second].mStack->mCount;
+                    if (static_cast<std::uint64_t>(existing) + count <= INT32_MAX)
+                    {
+                        existing += count;
+                        return;
+                    }
+                    it->second = roll.mItems.size();
+                }
+            }
+            auto& state = roll.mItems.emplace_back(prototype);
             state.mId = allocateId();
             state.mStack->mCount = count;
             return;
@@ -96,7 +121,7 @@ namespace LuaV2
         {
             if (depth == 0)
                 for (const auto& entry : contents.mEntries)
-                    addContents(entry.mRecord, level, entry.mCount, depth + 1, items, budget);
+                    addContents(entry.mRecord, level, entry.mCount, depth + 1, roll);
             return;
         }
         unsigned best = 0;
@@ -111,14 +136,14 @@ namespace LuaV2
         if (choices.empty())
             return;
         const unsigned rolls = contents.mEach ? count : 1;
-        if (rolls > static_cast<unsigned>(budget))
+        if (rolls > static_cast<unsigned>(roll.mBudget))
             throw std::runtime_error("Oversized inventory roll");
         for (unsigned i = 0; i < rolls; ++i)
         {
             if (std::uniform_int_distribution<unsigned>(0, 99)(mRandom) < contents.mChanceNone)
                 continue;
             const auto index = std::uniform_int_distribution<std::size_t>(0, choices.size() - 1)(mRandom);
-            addContents(choices[index]->mRecord, level, contents.mEach ? 1 : count, depth + 1, items, budget);
+            addContents(choices[index]->mRecord, level, contents.mEach ? 1 : count, depth + 1, roll);
         }
     }
 
@@ -127,12 +152,11 @@ namespace LuaV2
         auto state = inventory->mState;
         if (state.mResolved)
             return;
-        std::vector<ObjectState> items;
-        int budget = 4096;
-        addContents(state.mRecord, level, 1, 0, items, budget);
+        InventoryRoll roll;
+        addContents(state.mRecord, level, 1, 0, roll);
         state.mResolved = true;
         mWorld.put(std::move(state));
-        for (auto& item : items)
+        for (auto& item : roll.mItems)
         {
             item.mParent = inventory->mState.mId;
             restore(std::move(item));
