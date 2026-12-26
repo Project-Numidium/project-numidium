@@ -116,7 +116,7 @@ end
 function Progression:Notify(actor, skill, advanced)
     local player = self.Native.PlayerForActor(actor)
 
-    if player then
+    if player and actor.Morrowind then
         local stats = actor.Morrowind.Stats
 
         self.SkillIncreased:FireClient(player, skill, stats.Skills[skill].Base, stats.CanLevelUp == true, advanced == true)
