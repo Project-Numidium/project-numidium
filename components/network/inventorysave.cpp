@@ -229,6 +229,29 @@ namespace Network
         const Persistence::Schema simulation{ { Persistence::Domain::Game, "simulation" }, 1 };
         const Persistence::Key simulationKey{ Scope::World, {}, "objects" };
 
+        // Some script state belongs to this world's simulation even though its owner is
+        // a character. Keep it with the world snapshot when the character is exported.
+        Persistence::Key localMechanics(const std::string& subject)
+        {
+            return { Scope::World, {}, "local." + subject };
+        }
+
+        void writeMechanics(Persistence::Store& store, const std::string& subject, const LuaV2::Node& node)
+        {
+            Map character, local;
+            for (const auto& [key, values] : node.mMechanics)
+            {
+                const auto it = values.find("WorldScoped");
+                auto& group = it != values.end() && it->second == LuaV2::Value(true) ? local : character;
+                group.emplace(key, attributes(values));
+            }
+            store.write(simulation, { Scope::Character, subject, "mechanics" }, Value{ std::move(character) });
+            if (local.empty())
+                store.erase(simulation, localMechanics(subject));
+            else
+                store.write(simulation, localMechanics(subject), Value{ std::move(local) });
+        }
+
         const Persistence::Key replicationKey{ Scope::World, {}, "replication" };
 
         void saveReplication(Persistence::Store& store, const LuaV2::Replication& replication)
@@ -432,7 +455,7 @@ namespace Network
         {
             const auto node = world.graph()->find("actor:" + std::to_string(id));
             if (node && !node->mMechanics.empty())
-                store.write(simulation, { Scope::Character, player.mCharacter.toString(), "mechanics" }, mechanics(*node));
+                writeMechanics(store, player.mCharacter.toString(), *node);
         }
     }
 
@@ -617,6 +640,8 @@ namespace Network
         const auto actor = "actor:" + std::to_string(player.mActor.mId);
         if (auto data = store.read(simulation, { Scope::Character, player.mCharacter.toString(), "mechanics" }))
             readMechanics(*world.graph()->find(actor), *data);
+        if (auto data = store.read(simulation, localMechanics(player.mCharacter.toString())))
+            readMechanics(*world.graph()->find(actor), *data);
         auto gear = world.graph()->find("equipment:" + actor)->mState;
         if (!restoreStacks(store, world, { Scope::Character, player.mCharacter.toString(), "items" }, &gear))
             return false;
@@ -694,7 +719,7 @@ namespace Network
 
         saveCharacterStacks(store, player.mCharacter, items);
         store.write(schema, { Scope::Character, subject, "services" }, serviceData(services));
-        store.write(simulation, { Scope::Character, subject, "mechanics" }, mechanics(*world.graph()->find(actor)));
+        writeMechanics(store, subject, *world.graph()->find(actor));
         writeRecords(store, world, { Scope::Character, subject, "records" }, &used);
         store.write(schema, { Scope::Character, subject, "counters" },
             Value{ Array{ Value{ std::int64_t(world.inventory().nextId()) },
