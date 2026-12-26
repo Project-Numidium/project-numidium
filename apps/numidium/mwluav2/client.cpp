@@ -7,11 +7,16 @@
 #include <components/debug/debuglog.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/world.hpp>
+#include <components/misc/resourcehelpers.hpp>
+#include <components/vfs/manager.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwphysics/raycasting.hpp"
 #include "../mwrender/renderingmanager.hpp"
+#include "../mwrender/texturereport.hpp"
+#include "../mwworld/cellstore.hpp"
+#include "../mwworld/class.hpp"
 #include "../mwworld/worldmodel.hpp"
 #include "../mwworld/worldimp.hpp"
 #include <components/luav2/worldbindings.hpp>
@@ -28,6 +33,69 @@ namespace LuaV2
 {
     namespace
     {
+        int pushRenderInfo(lua_State* lua, const MWWorld::Ptr& ptr, const VFS::Manager& vfs)
+        {
+            if (ptr.isEmpty() || !ptr.isInCell())
+                return 0;
+            const auto& world = *MWBase::Environment::get().getWorld();
+            const auto& cell = *ptr.getCell();
+            const auto ref = ptr.getCellRef().getRefNum();
+            const auto& content = world.getContentFiles();
+            const auto text = [&](const char* key, std::string_view value) {
+                LuaUtil::Binding::pushString(lua, value);
+                lua_setfield(lua, -2, key);
+            };
+            lua_newtable(lua);
+            if (ref.hasContentFile() && static_cast<std::size_t>(ref.mContentFile) < content.size())
+            {
+                text("ContentFile", content[ref.mContentFile]);
+                lua_pushinteger(lua, ref.mContentFile);
+                lua_setfield(lua, -2, "ContentIndex");
+            }
+            lua_pushnumber(lua, ref.mIndex);
+            lua_setfield(lua, -2, "ReferenceIndex");
+            text("RecordId", ptr.getCellRef().getRefId().serializeText());
+            text("Cell", world.getCellName(&cell));
+            if (cell.isExterior())
+            {
+                lua_pushinteger(lua, cell.getCell()->getGridX());
+                lua_setfield(lua, -2, "GridX");
+                lua_pushinteger(lua, cell.getCell()->getGridY());
+                lua_setfield(lua, -2, "GridY");
+            }
+            lua_pushnumber(lua, ptr.getCellRef().getScale());
+            lua_setfield(lua, -2, "Scale");
+            const auto script = ptr.getClass().getScript(ptr);
+            if (!script.empty())
+                text("Script", script.serializeText());
+            const auto model = Misc::ResourceHelpers::correctActorModelPath(ptr.getClass().getCorrectedModel(ptr), &vfs);
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& part : MWRender::getModelTextures(ptr, model))
+            {
+                lua_newtable(lua);
+                text("Part", part.mPart);
+                text("Path", part.mModel.value());
+                text("Source", vfs.getArchive(part.mModel));
+                lua_pushboolean(lua, part.mFromTemplate);
+                lua_setfield(lua, -2, "FromTemplate");
+                lua_newtable(lua);
+                int texture = 0;
+                for (const auto& [type, path] : part.mTextures)
+                {
+                    lua_newtable(lua);
+                    text("Type", type);
+                    text("Path", path);
+                    text("Source", path.empty() ? std::string{} : vfs.getArchive(path));
+                    lua_rawseti(lua, -2, ++texture);
+                }
+                lua_setfield(lua, -2, "Textures");
+                lua_rawseti(lua, -2, ++index);
+            }
+            lua_setfield(lua, -2, "Models");
+            return 1;
+        }
+
         std::optional<ClientHit> castClientRay(
             const NetworkService& network, const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter)
         {
@@ -200,6 +268,9 @@ namespace LuaV2
             return;
         auto scope = std::make_unique<Runtime>(mRuntime, scripts);
         auto& view = scope->bindWorld(replica, player->mState.mId);
+        view.mPushRenderInfo = [this, resolve](lua_State* lua, const ObjectState& object) {
+            return pushRenderInfo(lua, resolve(object), mVfs);
+        };
         view.mPushBounds = [resolve = std::move(resolve)](lua_State* lua, const ObjectState& object) {
             const auto ptr = resolve(object);
             if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled())

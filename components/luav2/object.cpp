@@ -28,6 +28,7 @@ namespace LuaV2
         int checkClass(lua_State* lua);
         int getChildren(lua_State* lua);
         int getBoundingBox(lua_State* lua);
+        int getRenderInfo(lua_State* lua);
         int getAttribute(lua_State* lua);
         int setAttribute(lua_State* lua);
         int propertyChanged(lua_State* lua);
@@ -484,6 +485,8 @@ namespace LuaV2
                 view->push(lua, view->world().record(state.mRecord));
             else if (key == "GetBoundingBox" && isA(state.mKind, "WorldObject"))
                 pushFunction<getBoundingBox>(lua);
+            else if (key == "GetRenderInfo" && isA(state.mKind, "WorldObject"))
+                pushFunction<getRenderInfo>(lua);
             else if (key == "Position" && isA(state.mKind, "WorldObject"))
                 Math::push(lua, Math::vector3(state.mPosition));
             else if (key == "Rotation" && isA(state.mKind, "WorldObject"))
@@ -533,6 +536,12 @@ namespace LuaV2
             const auto name = checkString(lua, 2);
             lua_pushboolean(lua, node->mDefinition ? node->mDefinition->mType->isA(name) : isA(node->mState.mKind, name));
             return 1;
+        }
+
+        int getRenderInfo(lua_State* lua)
+        {
+            const auto& [view, node] = self(lua);
+            return view->mPushRenderInfo ? view->mPushRenderInfo(lua, node->mState) : 0;
         }
 
         int getBoundingBox(lua_State* lua)

@@ -27,6 +27,7 @@ namespace LuaV2
         // The renderer supplies this capability only to a live CLIENT world.
         std::function<void(lua_State*, const ObjectPtr&)> mPushAnimator;
         std::function<int(lua_State*, const ObjectState&)> mPushBounds;
+        std::function<int(lua_State*, const ObjectState&)> mPushRenderInfo;
         ObjectPtr mFocus;
         RuntimeSignal mSelectedMagicChanged;
         RuntimeSignal mFocusChanged;
