@@ -24,6 +24,26 @@ if actor:GetAttribute('BirthSign') == 'moonshadow sign' and actor:GetAttribute('
 
     assert(stats.Class.Text == 'Bard' and stats.Race.Text == 'Dark Elf')
     assert(stats.Values.Speechcraft.Field.Text == '35', stats.Values.Speechcraft.Field.Text)
+    local renderer = stats.Tooltip
+    renderer:Render(stats.ClassInfo)
+    assert(renderer.Root:FindFirstDescendantByName('ClassSpecialization').Text == 'Specialization: Stealth')
+
+    local level = stats:LevelTooltip()
+    assert(level.LevelProgress == 0 and level.Threshold == 10)
+    level.LevelProgress = 11
+    renderer:Render(level)
+    local progress = renderer.Root:FindFirstDescendantByName('LevelProgress')
+    assert(progress.AbsoluteSize.X == 180 and progress.AbsoluteSize.Y == 20)
+    assert(progress:FindFirstChildByName('LevelProgressText').Text == '11/10')
+
+    local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
+    for _, stat in StatBar.Vitals do
+        local bar = stats.Bars[stat.Id]
+        renderer:Render({Vital = stat, Bar = bar})
+        local text = renderer.Root:FindFirstDescendantByName('VitalDescription').Text
+        assert(text == Services.L10NService:GetGameString(stat.Help, '') .. '\n' .. bar.Current .. ' / ' .. bar.Maximum)
+    end
+
     assert(magic.Effects.Groups['Resist Fire'], 'Missing active racial ability')
     local resist = magic.Effects.Groups['Resist Fire']
     assert(resist.Icon and resist.Description, 'Missing active effect details')
@@ -157,6 +177,10 @@ Services.RunService.PreRender:Connect(function()
         elseif step == 6 and frames == 6 then
             assert(dialog.Data.Class == 'Scholar' and dialog.Data.ClassDescription == 'Saved description')
             assert(dialog.Data.MajorSkills[1] == 'Block' and dialog.Data.MinorSkills[1] == 'LongBlade')
+            local renderer = dialog.Window.ClassTooltip
+            renderer:Render({Profile = true, Name = dialog.Data.Class, Description = dialog.Data.ClassDescription,
+                Specialization = dialog.Data.Specialization})
+            assert(renderer.Root:FindFirstDescendantByName('ClassSpecialization').Text == 'Specialization: Combat')
             step = 7
             dialog.Buttons.Class:FireActivated({})
         elseif step == 7 and frames == 6 then

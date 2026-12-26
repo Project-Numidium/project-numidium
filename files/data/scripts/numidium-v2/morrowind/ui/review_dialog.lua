@@ -12,11 +12,6 @@ local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local Textures = require('scripts.numidium-v2.morrowind.ui.components.textures')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 
-local dynamicStats = {
-    {Name = 'Health', Title = 'sHealth', Description = 'sHealthDesc', Color = 'health', Default = '200,60,30'},
-    {Name = 'Magicka', Title = 'sMagic', Description = 'sMagDesc', Color = 'magic', Default = '53,69,159'},
-    {Name = 'Fatigue', Title = 'sFatigue', Description = 'sFatDesc', Color = 'fatigue', Default = '0,150,60'},
-}
 local categories = {
     {Type = 'Ability', Key = 'sTypeAbility', Title = 'Abilities'},
     {Type = 'Power', Key = 'sTypePower', Title = 'Powers'},
@@ -28,7 +23,11 @@ ReviewDialog.__index = ReviewDialog
 
 local function GetColor(key, default)
     local value = L10NService:GetFallbackString('FontColor_color_' .. key)
-    local rgb = string.split(if value == '' then default else value, ',')
+    if value == '' then
+        return Numidium.Colors:FromHex(default)
+    end
+
+    local rgb = string.split(value, ',')
 
     return Numidium.Colors:FromRGB(tonumber(rgb[1]), tonumber(rgb[2]), tonumber(rgb[3]))
 end
@@ -103,14 +102,6 @@ end
 function ReviewDialog:CreateProfile(parent)
     local profile = CreateSection(parent, 126, 6, UI.Insets.new(8, 8, 8, 8))
     local data = self.Data
-    local description = data.ClassDescription
-
-    if data.Specialization then
-        local title = L10NService:GetGameString('sSpecialization', 'Specialization')
-        local value = L10NService:GetGameString('sSpecialization' .. data.Specialization, data.Specialization)
-
-        description ..= '\n' .. title .. ': ' .. value
-    end
 
     local signName = ''
     local signTooltip
@@ -128,7 +119,8 @@ function ReviewDialog:CreateProfile(parent)
         Description = data.RaceDescription,
     })
     self:CreateProfileRow(profile, 'Class', L10NService:GetGameString('sClass', 'Class'), data.Class, {
-        Description = description,
+        Description = data.ClassDescription,
+        Specialization = data.Specialization,
     })
     self:CreateProfileRow(profile, 'BirthSign', L10NService:GetGameString('sBirthSign', 'Sign'), signName, signTooltip)
 end
@@ -136,25 +128,20 @@ end
 function ReviewDialog:CreateBars(parent)
     local bars = CreateSection(parent, 72, 1, UI.Insets.new(8, 8, 8, 8))
 
-    for _, stat in ipairs(dynamicStats) do
-        local value = self.Data[stat.Name]
-        local title = L10NService:GetGameString(stat.Title, stat.Name)
-        local description = L10NService:GetGameString(stat.Description, '')
+    for _, stat in StatBar.Vitals do
+        local value = self.Data[stat.Id]
+        local title = L10NService:GetGameString(stat.Key, stat.Id)
 
         local row = Layout.Row(bars)
-        row.Name = stat.Name
+        row.Name = stat.Id
         row.Size = LayoutVector.new(1, 0, 0, 18)
         CreateLabel(row, title)
 
-        local bar = StatBar.new(GetColor(stat.Color, stat.Default))
+        local bar = StatBar.new(GetColor(stat.ColorKey, stat.Color))
         bar:SetValue(value, value)
         bar.Root.Parent = row
 
-        self.Window:BindTooltip(row, {{
-            Name = title,
-            Icon = Textures.StatIcons[stat.Name],
-            Description = description .. '\n' .. value .. ' / ' .. value,
-        }}, 1)
+        self.Window:BindTooltip(row, {{Vital = stat, Bar = bar}}, 1)
     end
 end
 
@@ -172,9 +159,9 @@ function ReviewDialog:CreateStat(parent, stat, indent)
     number.FlexGrow = 0
 
     if value > base then
-        number.TextColor = GetColor('positive', '223,201,159')
+        number.TextColor = GetColor('positive', '#dfc99f')
     elseif value < base then
-        number.TextColor = GetColor('negative', '200,60,30')
+        number.TextColor = GetColor('negative', '#c83c1e')
     end
 
     self.Window:BindTooltip(row, {stat}, 1)

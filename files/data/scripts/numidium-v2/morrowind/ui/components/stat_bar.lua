@@ -11,9 +11,9 @@ local StatBar = {}
 StatBar.__index = StatBar
 
 StatBar.Vitals = table.freeze({
-    {Id = 'Health', Key = 'sHealth', Help = 'sHealthDesc', Color = '#c83c1e'},
-    {Id = 'Magicka', Key = 'sMagic', Help = 'sMagDesc', Color = '#35459f'},
-    {Id = 'Fatigue', Key = 'sFatigue', Help = 'sFatDesc', Color = '#00963c'},
+    {Id = 'Health', Key = 'sHealth', Help = 'sHealthDesc', Color = '#c83c1e', ColorKey = 'health'},
+    {Id = 'Magicka', Key = 'sMagic', Help = 'sMagDesc', Color = '#35459f', ColorKey = 'magic'},
+    {Id = 'Fatigue', Key = 'sFatigue', Help = 'sFatDesc', Color = '#00963c', ColorKey = 'fatigue'},
 })
 
 function StatBar.Compact(tint, width, height)
@@ -66,6 +66,30 @@ function StatBar:SetValue(current, maximum)
     if self.Caption then
         self.Caption.Text = current .. '/' .. maximum
     end
+
+    if self.RefreshTooltip then
+        self.RefreshTooltip()
+    end
+end
+
+function StatBar:BindVitalTooltip(widget, tooltip, populate)
+    tooltip:Bind(widget, populate)
+    self.RefreshTooltip = function()
+        if tooltip.Hovered == widget and tooltip.Root.Visible then
+            populate()
+        end
+    end
+end
+
+function StatBar:SetVital(id, vital)
+    local current = math.modf(vital.Current or 0)
+    local maximum = math.floor(vital.Maximum or 0)
+
+    if id ~= 'Fatigue' then
+        current = math.max(0, current)
+    end
+
+    self:SetValue(current, maximum)
 end
 
 return table.freeze(StatBar)

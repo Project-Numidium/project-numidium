@@ -9,7 +9,6 @@ local LevelRules = require('scripts.numidium-v2.morrowind.level_rules')
 local PanelLayout = require('scripts.numidium-v2.morrowind.ui.inventory.panel_layout')
 local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local ClassTooltip = require('scripts.numidium-v2.morrowind.ui.class.tooltip')
-local Textures = require('scripts.numidium-v2.morrowind.ui.components.textures')
 
 local increased = Numidium.Colors:FromHex('#707ecf')
 local decreased = Numidium.Colors:FromHex('#b03020')
@@ -50,16 +49,25 @@ function Stats.new(window)
 
     local left = Layout.Column(grid, 8)
     local bars = PanelLayout.Section(left, 66)
+    local labelWidth = 0
+
+    for _, stat in StatBar.Vitals do
+        local title = GameString(stat.Key, stat.Id)
+        labelWidth = math.max(labelWidth, Numidium.Services.FontService:MeasureText(title).X)
+    end
 
     for _, stat in StatBar.Vitals do
         local row = PanelLayout.Row(bars)
         local title = GameString(stat.Key, stat.Id)
-        local bar = StatBar.new(Numidium.Colors:FromHex(stat.Color))
+        local bar = StatBar.new(Numidium.Colors:FromHex(stat.Color), LayoutVector.new(1, -labelWidth - 6, 0, 18))
 
         PanelLayout.Label(row, title)
+        bar.Root.MaxWidth = 130
         bar.Root.Parent = row
         self.Bars[stat.Id] = bar
-        self.Tooltip:Bind(row, {{Name = title, Description = GameString(stat.Help, ''), Icon = Textures.StatIcons[stat.Id]}}, 1)
+        bar:BindVitalTooltip(row, self.Tooltip.Tooltip, function()
+            self.Tooltip:Render({Vital = stat, Bar = bar})
+        end)
     end
 
     local profile = PanelLayout.Section(left, 65)
@@ -109,7 +117,7 @@ function Stats:CreateStat(parent, entry, skill)
 end
 
 function Stats:LevelTooltip()
-    local lines = {string.format('%d/%d', self.Stats.LevelProgress or 0, Setting('iLevelUpTotal', 10))}
+    local lines = {}
     local gains = LevelRules.Choices(self.Character, Setting)
 
     for _, attribute in self.Attributes do
@@ -120,7 +128,12 @@ function Stats:LevelTooltip()
         end
     end
 
-    return {Name = GameString('sLevel', 'Level'), Profile = true, Description = table.concat(lines, '\n')}
+    return {
+        Name = GameString('sLevelProgress', 'Progress towards level increase'),
+        LevelProgress = self.Stats.LevelProgress or 0,
+        Threshold = Setting('iLevelUpTotal', 10),
+        Multipliers = lines,
+    }
 end
 
 function Stats:FactionTooltip(faction, rank, expelled)
@@ -171,7 +184,12 @@ function Stats:BuildGroups(character, ranks, expelled)
     self.Race.Text = if race then race.Name else character.RaceId or ''
     self.Class.Text = if class then class.Name else character.ClassId or ''
     self.RaceInfo = {Profile = true, Name = self.Race.Text, Description = if race then race.Description else ''}
-    self.ClassInfo = {Profile = true, Name = self.Class.Text, Description = if class then class.Description else ''}
+    self.ClassInfo = {
+        Profile = true,
+        Name = self.Class.Text,
+        Description = if class then class.Description else '',
+        Specialization = class and class.Specialization,
+    }
 
     local remaining = {}
 
@@ -269,8 +287,7 @@ function Stats:Update(actor, dt)
     self.Reputation.Text = tostring(self.Character.Reputation or 0)
 
     for id, bar in self.Bars do
-        local vital = self.Stats[id]
-        bar:SetValue(math.floor(vital.Current or 0), math.floor(vital.Maximum or 0))
+        bar:SetVital(id, self.Stats[id])
     end
 
     for id, value in self.Values do

@@ -5,6 +5,7 @@ local Services = Numidium.Services
 local FontService = Services.FontService
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
+local Textures = require('scripts.numidium-v2.morrowind.ui.components.textures')
 local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local SpellEffect = require('scripts.numidium-v2.morrowind.ui.spell_effect')
 local Description = require('scripts.numidium-v2.morrowind.ui.tooltips.description')
@@ -170,6 +171,13 @@ function View:UpdateEffects(effects, captions)
 end
 
 function View:Render(description, highlight)
+    if self.VitalRow then
+        self.VitalRow.Visible = false
+        if self.Body then
+            self.Body.Visible = true
+        end
+    end
+
     if not self.Body then
         self:CreateBody()
     end
@@ -189,6 +197,34 @@ function View:Render(description, highlight)
     self:UpdateEffects(description.Effects, effects)
     self:UpdateCharge(description)
     self.Tooltip.Root.Size = LayoutVector.new(0, width + 4, 0, self.Body.AbsoluteSize.Y + 4)
+end
+
+function View:RenderVital(stat, bar)
+    if self.Body then
+        self.Body.Visible = false
+    end
+
+    if not self.VitalRow then
+        self.VitalRow = Layout.Row(self.Tooltip.Content, 8, UI.Insets.new(12, 12, 12, 12))
+        self.VitalRow.FlexAlignItems = Alignment.Start
+        self.VitalRow.FitHeightToContent = true
+        self.VitalIcon = Image.new(self.VitalRow, nil, LayoutVector.new(0, 32, 0, 32))
+        self.VitalText = CreateLabel(self.VitalRow, '', 0)
+        self.VitalText.Name = 'VitalDescription'
+        self.VitalText.TextAlignH = Alignment.Start
+    end
+
+    local description = Services.L10NService:GetGameString(stat.Help, stat.Id)
+    local text = description .. '\n' .. bar.Current .. ' / ' .. bar.Maximum
+    local width = math.min(392, UI.Root.AbsoluteSize.X - 68, FontService:MeasureText(text).X + 2)
+
+    self.Tooltip.Background.ColorTint = normal
+    self.VitalRow.Visible = true
+    self.VitalRow.Size = LayoutVector.new(0, width + 64, 0, 0)
+    self.VitalIcon.Source = Textures.StatIcons[stat.Id]
+    self.VitalText.Size = LayoutVector.new(0, width, 0, 0)
+    self.VitalText.Text = text
+    self.Tooltip.Root.Size = LayoutVector.new(0, width + 68, 0, self.VitalRow.AbsoluteSize.Y + 4)
 end
 
 function View:RenderItem(item, world, highlight)
