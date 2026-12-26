@@ -135,7 +135,13 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
 
     if action == "Pickup" or action == "Transfer" or action == "TakeAll" then
         if target.Parent:IsA("Inventory") and target.Parent ~= actor.Inventory then
-            return Inventory.CanAccess(target.Parent.Parent)
+            local holder = target.Parent.Parent
+
+            if target.EquippedSlot and not holder:GetAttribute("Dead") then
+                return false
+            end
+
+            return Inventory.CanAccess(holder)
         end
 
         if destination and destination ~= actor.Inventory then

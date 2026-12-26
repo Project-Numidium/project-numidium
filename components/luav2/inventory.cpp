@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 
@@ -417,13 +418,17 @@ namespace LuaV2
         }
         // Resolve Use first. Invalid slots, stale stacks and partial equips must never trigger script requests.
         const bool equipping = !transaction.mEquipmentChanges.empty()
-            && transaction.mEquipmentChanges.front().mAction == Action::Equip;
+            && transaction.mEquipmentChanges.back().mAction == Action::Equip;
         if (!transaction.mEquipmentChanges.empty() && mWorld.mEquipmentRequested)
         {
             WorldEvaluation evaluating(mWorld);
-            const auto decision = mWorld.mEquipmentRequested(transaction.mEquipmentChanges.front());
-            if (decision != World::EquipmentDecision::Allow)
-                return decision == World::EquipmentDecision::Handled;
+            for (const auto& change : transaction.mEquipmentChanges)
+            {
+                const auto decision = mWorld.mEquipmentRequested(change);
+                if (decision != World::EquipmentDecision::Allow)
+                    return decision == World::EquipmentDecision::Handled && change.mItem == target
+                        && action != Action::Transfer && action != Action::TakeAll;
+            }
         }
 
         // Capture before commit moves split stacks and scripted hooks can remove or replace items.
@@ -474,6 +479,12 @@ namespace LuaV2
             if (mWorld.mCombatEnabled)
                 mWorld.mConsumables.emplace_back(actor, target->mState.mRecord);
             mWorld.consumed(actor, target->mState.mRecord);
+        }
+        if (!transaction.mTaken.empty())
+        {
+            const auto& holder = transaction.mTaken.front().mHolder;
+            if (holder && holder->mValid && isA(holder->mState.mKind, "Actor"))
+                updateLoad(holder->mState.mId);
         }
         updateLoad(id);
         return true;
@@ -579,20 +590,36 @@ namespace LuaV2
             return false;
         if (!state.mStack->mSlot.empty() && action != Action::Unequip)
         {
-            if (action != Action::Drop || request.mSlot != state.mStack->mSlot)
+            const bool receiving
+                = !local && (action == Action::TakeAll || (action == Action::Transfer && destination == own));
+            if (!receiving && (action != Action::Drop || request.mSlot != state.mStack->mSlot))
                 return false;
-            // A partial drop leaves the rest equipped. A full drop frees the slot atomically.
+            // The inventory rules authorize access. Equipment belongs to the source holder,
+            // and a partial move leaves its remaining stack equipped.
             if (count == state.mStack->mCount)
             {
-                const auto gear = mWorld.find("equipment:" + id);
+                const auto inventory = mWorld.find(source);
+                const auto holder = inventory ? mWorld.find(inventory->mState.mParent) : nullptr;
+                if (!holder)
+                    return false;
+                const auto gear = mWorld.find("equipment:" + holder->mState.mId);
                 if (!gear || gear->mState.mRevision == UINT32_MAX)
                     return false;
-                auto slots = gear->mState;
-                transaction.mEquipmentChanges.push_back({ actor, item, state.mStack->mSlot, Action::Unequip });
-                if (!slots.mSlots.erase(state.mStack->mSlot))
+                // Take All can remove multiple slots. Stage a single revision for the entire loadout.
+                auto write = std::ranges::find_if(transaction.mWrites,
+                    [&](const auto& entry) { return entry.first.mId == gear->mState.mId; });
+                if (write == transaction.mWrites.end())
+                {
+                    transaction.mWrites.emplace_back(gear->mState, gear->mPrivate);
+                    write = std::prev(transaction.mWrites.end());
+                    ++write->first.mRevision;
+                }
+                auto& slots = write->first.mSlots;
+                const auto slot = slots.find(state.mStack->mSlot);
+                if (slot == slots.end() || slot->second != state.mRecord)
                     return false;
-                ++slots.mRevision;
-                transaction.mWrites.emplace_back(std::move(slots), gear->mPrivate);
+                transaction.mEquipmentChanges.push_back({ holder, item, slot->first, Action::Unequip });
+                slots.erase(slot);
             }
         }
         if (action == Action::Read)
@@ -635,9 +662,9 @@ namespace LuaV2
                     transaction.mRemovals.push_back(state.mId);
                 if (action == Action::Destroy || action == Action::Use)
                     return true;
+                state.mStack->mSlot.clear();
                 if (action == Action::Drop)
                 {
-                    state.mStack->mSlot.clear();
                     state.mParent = actor->mState.mParent;
                     state.mPosition = decision->mDropPosition.value_or(actor->mState.mPosition);
                     state.mRotation = { 0, 0, actor->mState.mRotation.mZ };

@@ -1611,6 +1611,94 @@ namespace
             "Ranged release or follow-through interrupted retreat or failed to hit");
     }
 
+    void verifyArcherLoot(SessionMode mode)
+    {
+        auto content = combatArenaWithFloor();
+        auto& catalog = content->mInventory;
+        auto& archer = catalog.mPlaced.front();
+        archer.mKind = Kind::Creature;
+        archer.mPosition = { 80, 0, 0 };
+        archer.mRotation.mZ = -east;
+        archer.mAttributes = { { "Fight", 100. } };
+        catalog.mRecords[archer.mRecord] = archer;
+        catalog.mCombatStats[archer.mRecord] = { { "Combat", 50. }, { "Sneak", 50. } };
+        auto records = std::make_shared<RecordCatalog>();
+        records->insert({ &MorrowindRecords::Creature, "target", {}, {}, { { "Flags", 4. } } });
+        addCombatWeapon(*content, *records, "long bow", 9, 4);
+        addCombatWeapon(*content, *records, "iron arrow", 12, 1);
+        catalog.mContents[archer.mRecord].mEntries.back().mCount = 54;
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Looter")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto actor = "actor:" + std::to_string(id);
+        const auto bag = graph.find("inventory:" + actor);
+        const auto corpse = graph.find("500");
+        const auto contents = graph.find("inventory:500");
+        const auto gear = graph.find("equipment:500");
+        graph.mActiveCells.insert(corpse->mState.mParent);
+        for (int i = 0; i < 10 && !graph.equipped("500", "CarriedRight"); ++i)
+            scripts.step(0.05);
+        const auto bow = graph.equipped("500", "CarriedRight");
+        const auto arrows = graph.equipped("500", "Ammunition");
+        require(bow && arrows && arrows->mState.mStack->mCount == 54, "Skeleton archer failed to equip its gear");
+        const auto run = [&](InventoryRequest request) { return world.inventory().execute(actor, request, false); };
+        const auto take = [&](const ObjectPtr& item, unsigned count) {
+            return InventoryRequest{ InventoryAction::Transfer, item->mState.mId, bag->mState.mId, {}, count,
+                item->mState.mRevision, bag->mState.mRevision };
+        };
+        const InventoryRequest open{
+            .mAction = InventoryAction::Open, .mTarget = "500", .mRevision = corpse->mState.mRevision
+        };
+        require(!run(open), "Living archer allowed looting");
+        graph.setAttribute(corpse, "Dead", true, true);
+        require(run(open), "Could not open the skeleton archer's inventory");
+        const auto one = take(arrows, 1);
+        require(run(one) && !run(one) && arrows->mState.mStack->mCount == 53
+                && graph.equipped("500", "Ammunition") == arrows,
+            "Partial loot detached the remaining ammunition or accepted a stale request");
+        const auto revision = gear->mState.mRevision;
+        if (mode == SessionMode::Private)
+        {
+            require(run(take(bow, 1)) && !graph.equipped("500", "CarriedRight")
+                    && graph.equipped("500", "Ammunition") == arrows,
+                "Looting the bow disturbed the ammunition");
+            require(run(take(arrows, 53)), "Could not take the last equipped arrows");
+        }
+        else
+        {
+            const InventoryRequest all{ .mAction = InventoryAction::TakeAll,
+                .mTarget = contents->mState.mId,
+                .mRevision = contents->mState.mRevision };
+            const auto approve = graph.mEquipmentRequested;
+            int requests = 0;
+            graph.mEquipmentRequested = [&](const World::EquipmentChange& change) {
+                require(
+                    change.mActor == corpse && change.mAction == InventoryAction::Unequip, "Wrong loot event owner");
+                return ++requests == 2 ? World::EquipmentDecision::Deny : World::EquipmentDecision::Allow;
+            };
+            require(!run(all) && requests == 2 && gear->mState.mRevision == revision && gear->mState.mSlots.size() == 2,
+                "Take All partially committed a rejected unequip");
+            graph.mEquipmentRequested = approve;
+            require(run(all) && gear->mState.mRevision == revision + 1, "Take All failed to clear both slots together");
+        }
+        require(
+            gear->mState.mSlots.empty() && bow->mState.mParent == bag->mState.mId && bow->mState.mStack->mSlot.empty(),
+            "Loot retained an equipment slot");
+        unsigned total = 0;
+        for (const auto& [key, node] : graph.objects())
+            if (node->mState.mRecord == "record:iron arrow" && node->mState.mParent == bag->mState.mId)
+            {
+                require(node->mState.mStack->mSlot.empty(), "Looted arrows arrived equipped");
+                total += node->mState.mStack->mCount;
+            }
+        require(total == 54, "Loot lost or duplicated arrows");
+    }
+
     void verifyCreatureWeaponSkill(double stealth)
     {
         auto content = combatArenaWithFloor();
@@ -2390,6 +2478,7 @@ void verifyCombatRules()
         for (const int type : { 9, 10, 11 })
             verifyRangedMovement(type, mode);
         verifyWeaponSwitching(mode);
+        verifyArcherLoot(mode);
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
     }
