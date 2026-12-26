@@ -135,7 +135,7 @@ function Weapons:Choose(context, best)
                 Data = data,
                 Score = score,
                 Confidence = self:Confidence(context.Actor, data, ammo),
-                Ranged = kind >= 9,
+                Ranged = self.Combat.IsRangedWeapon(kind),
             }
         end
     end

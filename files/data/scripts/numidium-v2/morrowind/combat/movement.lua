@@ -10,6 +10,7 @@ function Movement.new(combat)
     self.Vector3 = combat.Native.Vector3
     self.BaseReach = self.Settings.fcombatdistance or 128
     self.RangedReach = self.BaseReach * math.max(2, self.Settings.fhandtohandreach or 1) * 4
+    self.ProjectileReach = self.Settings.fprojectilemaxspeed or self.RangedReach
 
     return self
 end
@@ -25,15 +26,28 @@ function Movement.Distance(actor, target)
 end
 
 function Movement:OpponentReach(target)
-    local weapon = target.Equipment:GetItem('CarriedRight')
-    local data = if weapon then self.Native.Stats(weapon) else {}
+    if target:GetAttribute('Stance') == 'Weapon' then
+        local weapon = target.Equipment:GetItem('CarriedRight')
 
-    return self.Combat:Reach(target, data)
+        if weapon and weapon:IsA('Weapon') then
+            local data = self.Native.Stats(weapon)
+
+            if self.Combat.IsRangedWeapon(data.Type) then
+                return self.ProjectileReach, true
+            end
+
+            return self.Combat:MeleeReach(target, data), false
+        end
+    end
+
+    -- AI estimates an unarmed threat using hand-to-hand reach even for creatures.
+    -- Actual creature contact still uses the full base combat distance.
+    return self.BaseReach * (self.Settings.fhandtohandreach or 1), false
 end
 
 function Movement:Reach(actor, action)
     if action.Kind == 'Weapon' and action.Ranged then
-        return self.Settings.fprojectilemaxspeed or self.RangedReach
+        return self.ProjectileReach
     end
 
     if action.Kind == 'Consume' or action.Range == 'self' or action.Ranged then
@@ -42,7 +56,7 @@ function Movement:Reach(actor, action)
         return self.BaseReach
     end
 
-    return self.Combat:Reach(actor, action.Data)
+    return self.Combat:MeleeReach(actor, action.Data)
 end
 
 function Movement.Tolerance(action)
@@ -92,42 +106,51 @@ function Movement.CanPursue(actor, target, reach)
     return actor.IsFlying or (target:GetAttribute('Levitate') or 0) <= 0 or target.Position.Z - actor.Position.Z <= reach
 end
 
--- Short evasive steps use the same collision solver as pursuit, but keep facing the enemy.
-function Movement:ClearStep(actor, direction)
+-- Backpedalling probes only scene geometry. A sidestep also avoids nearby actors.
+function Movement:ClearStep(actor, direction, backwards)
+    local depth = if backwards then actor.CollisionHalfDepth else actor.CollisionRadius
     local height = self.Vector3.new(0, 0, actor.CollisionHeight * 0.375)
     local origin = actor.Position + height
-    local tracing = self.Combat.Targeting
+    local physics = actor.Parent.Physics
+    local options = { Observer = actor, IgnoreActors = backwards, Exclude = if backwards then nil else { actor } }
 
-    if tracing:Trace(actor, origin, direction, actor.CollisionRadius + 16) then
+    if not physics or physics:Raycast(origin, origin + direction * (depth + 16), options) then
         return false
     end
 
-    local ahead = origin + direction * (actor.CollisionRadius + 96)
-    return actor.IsFlying or tracing:Trace(actor, ahead, self.Vector3.new(0, 0, -1), height.Z + 96) ~= nil
+    local ahead = origin + direction * (depth + 96)
+    return (not backwards and actor.IsFlying)
+        or physics:Raycast(ahead, ahead - self.Vector3.new(0, 0, height.Z + 96), options) ~= nil
 end
 
 function Movement:Evade(actor, state, distance, delta, think, angle)
     if Movement.Underwater(actor, 0.5) then
+        state.BackingUp = nil
         return false
     end
 
-    local forward = actor.Transform.ForwardVector
-
     if state.Action.Ranged then
-        local reach = self:OpponentReach(state.Target)
-
-        if reach < 4096 and distance <= reach * 1.5 and self:ClearStep(actor, forward * -1) then
-            self.Native.Strafe(actor, 0, -1, delta)
-            return true
+        -- Reconsider on reaction ticks, but steer every frame through draw and release.
+        if think or state.BackingUp == nil then
+            local reach, ranged = self:OpponentReach(state.Target)
+            state.BackingUp = not ranged and distance <= reach * 1.5
+                and self:ClearStep(actor, actor.Transform.ForwardVector * -1, true)
         end
+
+        if state.BackingUp then
+            self.Native.Strafe(actor, 0, -1, delta)
+        end
+
+        return state.BackingUp
     elseif think and (actor:IsA('NPC') or self.Native.Stats(actor).Bipedal) then
         local flanked = angle > math.pi / 4
 
         if flanked or (distance <= self:OpponentReach(state.Target) and math.random() < 0.25) then
+            local forward = actor.Transform.ForwardVector
             local side = if math.random() < 0.5 then 1 else -1
             local direction = self.Vector3.new(forward.Y, -forward.X, 0) * side
 
-            if self:ClearStep(actor, direction) then
+            if self:ClearStep(actor, direction, false) then
                 state.Side = side
                 state.Dodge = if flanked then 0.2 else 0.1 + math.random() * 0.1
             end
@@ -221,6 +244,12 @@ end
 function Movement:Update(actor, state, distance, delta, think)
     local target, action = state.Target, state.Action
 
+    if not action.Ranged then
+        state.BackingUp = nil
+    else
+        state.Dodge = 0
+    end
+
     if action.Kind == 'Flee' then
         self:Flee(actor, state, distance, delta)
         return false
@@ -247,6 +276,7 @@ function Movement:Update(actor, state, distance, delta, think)
 
     if not close then
         state.ApproachComplete = false
+        state.BackingUp = nil
         state.Dodge = 0
         self:Pursue(actor, state, delta)
         return false

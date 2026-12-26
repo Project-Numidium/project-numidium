@@ -682,11 +682,11 @@ function Combat.DamageRange(data, kind, index, strength)
     return low + (high - low) * strength
 end
 
-function Combat:Reach(actor, data)
-    if combatSkills[data.Type] == 'Marksman' then
-        return 4096
-    end
+function Combat.IsRangedWeapon(kind)
+    return kind == 9 or kind == 10 or kind == 11
+end
 
+function Combat:MeleeReach(actor, data)
     local reach = data.Reach or (if actor:IsA('Creature') then 1 else settings.fhandtohandreach or 1)
     return (settings.fcombatdistance or 128) * reach
 end
@@ -735,15 +735,13 @@ function Combat:Attack(attack)
         end
     end
 
-    local reach = self:Reach(actor, data)
-
     -- Once committed, a swing or shot still goes forward if the opponent dodged behind us.
     if attack.Ranged and attack.FacingTolerance and not Targeting.IsFacing(actor, target, attack.FacingTolerance) then
         target = nil
     end
 
     if not attack.Ranged then
-        target = self.Targeting:Melee(actor, target, reach)
+        target = self.Targeting:Melee(actor, target, self:MeleeReach(actor, data))
 
         if not target or not target:IsA('Actor') then
             return

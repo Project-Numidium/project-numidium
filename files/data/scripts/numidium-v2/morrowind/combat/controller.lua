@@ -143,7 +143,7 @@ function Controller:Execute(actor, state)
     end
 end
 
-function Controller:UpdateCast(actor, state, cast, delta)
+function Controller:UpdateCast(actor, state, cast, delta, think)
     local target = state.Target
     local distance = self.Movement.Distance(actor, target)
 
@@ -164,9 +164,9 @@ function Controller:UpdateCast(actor, state, cast, delta)
 
         -- Count the recovery towards the attack delay instead of stacking both waits.
         state.Delay = math.max(0, (state.Delay or 0) - math.min(delta, cast.Elapsed - cast.HitAt))
-        self.Movement:Update(actor, cast.FollowUp, distance, delta, false)
+        self.Movement:Update(actor, cast.FollowUp, distance, delta, think and cast.FollowUp.Action.Ranged)
     elseif state.Action then
-        self.Movement:Update(actor, state, distance, delta, false)
+        self.Movement:Update(actor, state, distance, delta, think and state.Action.Ranged)
     end
 end
 
@@ -198,6 +198,7 @@ function Controller:Step(actor, delta, think)
     if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
         or actor:GetAttribute('PlayerControlsDisabled') or actor:GetAttribute('Fatigue') <= 0
         or combat.Detection:LostTarget(actor, target) then
+        state.BackingUp = nil
         self.Native.StopMoving(actor)
         return
     end
@@ -205,7 +206,7 @@ function Controller:Step(actor, delta, think)
     local attack = combat.Attacks.Active[actor]
 
     if attack and attack.Spell then
-        self:UpdateCast(actor, state, attack, delta)
+        self:UpdateCast(actor, state, attack, delta, think)
         return
     end
 

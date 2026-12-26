@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 
@@ -1400,6 +1401,19 @@ namespace
             "Temporary combat objects survived effect expiration");
     }
 
+    void addArcherWeapon(
+        EsmLoader::WorldContent& content, RecordCatalog& records, std::string name, int type, double damage)
+    {
+        auto& catalog = content.mInventory;
+        const auto key = "record:" + name;
+        catalog.mRecords[key]
+            = { .mKind = Kind::Weapon, .mRecord = key, .mStack = ItemStack{ .mCondition = 100, .mType = type } };
+        catalog.mCombatStats[key]
+            = { { "Type", double(type) }, { "Condition", 100. }, { "Min", damage }, { "Max", damage } };
+        catalog.mContents[catalog.mPlaced.front().mRecord].mEntries.push_back({ key, 1 });
+        records.insert({ &MorrowindRecords::Weapon, name, {}, {}, { { "Type", double(type) }, { "Flags", 0. } } });
+    }
+
     void verifyRangedTargetSelection()
     {
         auto content = arena();
@@ -1408,20 +1422,11 @@ namespace
         archer.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
         archer.mRotation.mZ = -east;
         auto records = std::make_shared<RecordCatalog>();
-        const auto weapon = [&](std::string name, int type, double damage) {
-            const auto key = "record:" + name;
-            catalog.mRecords[key] = { .mKind = Kind::Weapon, .mRecord = key,
-                .mStack = ItemStack{ .mCondition = 100, .mType = type } };
-            catalog.mCombatStats[key] = { { "Type", double(type) }, { "Condition", 100. },
-                { "Min", damage }, { "Max", damage } };
-            catalog.mContents[archer.mRecord].mEntries.push_back({ key, 1 });
-            records->insert({ &MorrowindRecords::Weapon, name, {}, {}, { { "Type", double(type) }, { "Flags", 0. } } });
-        };
-        weapon("bow", 9, 10);
-        weapon("arrow", 12, 5);
-        weapon("weak", 12, 1);
-        weapon("bolt", 13, 50);
-        weapon("sword", 1, 3);
+        addArcherWeapon(*content, *records, "bow", 9, 10);
+        addArcherWeapon(*content, *records, "arrow", 12, 5);
+        addArcherWeapon(*content, *records, "weak", 12, 1);
+        addArcherWeapon(*content, *records, "bolt", 13, 50);
+        addArcherWeapon(*content, *records, "sword", 1, 3);
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
         WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
@@ -1458,6 +1463,139 @@ namespace
         floor->mRoot = Physics::Box{ { 512, 512, 4 } };
         content->mGeometry.push_back({ 601, floor, { 0, 0, -4 } });
         return content;
+    }
+
+    enum class RangedScenario
+    {
+        ChangeStance,
+        Spear,
+        Wall,
+        Cliff
+    };
+
+    void verifyRangedMovement(int type, SessionMode mode, RangedScenario scenario = RangedScenario::ChangeStance)
+    {
+        auto content = combatArenaWithFloor();
+        auto& catalog = content->mInventory;
+        auto& archer = catalog.mPlaced.front();
+        const float start = scenario == RangedScenario::Cliff ? 400.f : 96.f;
+        archer.mPosition = { start, 0, 0 };
+        archer.mRotation.mZ = -east;
+        archer.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
+        catalog.mRecords[archer.mRecord] = archer;
+        content->mActorBounds = [](const auto&, const auto*) { return Physics::ActorBounds{ 16, 120, 24 }; };
+        // The rear probe must use half-depth, not the smaller body radius.
+        if (scenario == RangedScenario::Wall)
+            content->mGeometry.push_back(box(602, { start + 42, 0, 60 }));
+
+        auto records = std::make_shared<RecordCatalog>();
+        addArcherWeapon(*content, *records, "shooter", type, 5);
+        if (type != 11)
+            addArcherWeapon(*content, *records, "ammo", type + 3, 2);
+        const bool spear = scenario == RangedScenario::Spear;
+        if (spear)
+        {
+            catalog.mRecords["record:spear"] = {
+                .mKind = Kind::Weapon, .mRecord = "record:spear", .mStack = ItemStack{ .mCondition = 100, .mType = 6 }
+            };
+            catalog.mCombatStats["record:spear"] = { { "Type", 6. }, { "Reach", 1.5 }, { "Condition", 100. } };
+        }
+        catalog.mContents["record:player"].mEntries = { { spear ? "record:spear" : "record:shooter", 1 } };
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            const std::map<std::string, float> shot
+                = { { "shoot start", 0.f }, { "shoot min attack", 0.25f }, { "shoot max attack", 0.25f },
+                      { "shoot min hit", 0.25f }, { "shoot release", 0.75f }, { "shoot follow stop", 1.25f } };
+            return { .mGroups = { { "bowandarrow", shot }, { "crossbow", shot }, { "throwweapon", shot } } };
+        };
+
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fcombatdistance"] = 128.;
+        graph.mGameSettings["fhandtohandreach"] = 1.;
+        graph.mGameSettings["fprojectilemaxspeed"] = 600.;
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Defender")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto player = graph.find("actor:" + std::to_string(id));
+        const auto actor = graph.find("500");
+        const auto& attrs = actor->mState.mAttributes;
+        const auto& position = actor->mState.mPosition;
+        graph.mActiveCells.insert(actor->mState.mParent);
+        player->mState.mPosition = { start - (spear ? 337.f : 96.f), 0, 0 };
+        if (spear)
+            graph.setAttribute(player, "Stance", std::string("Weapon"), true);
+        if (scenario == RangedScenario::Cliff)
+        {
+            // A body below the ledge must not count as walkable support.
+            graph.put({ .mId = "503",
+                .mKind = Kind::Creature,
+                .mParent = "cell:Arena",
+                .mPosition = { start + 120, 0, -140 },
+                .mNetworkId = 503,
+                .mAttributes = { { "Scripted", true } } });
+        }
+        ObjectPtr weapon;
+        for (const auto& [key, node] : graph.objects())
+            if (node->mState.mKind == Kind::Weapon && node->mState.mParent == "inventory:" + player->mState.mId)
+                weapon = node;
+        require(weapon
+                && world.inventory().execute(player->mState.mId,
+                    { .mAction = InventoryAction::Equip,
+                        .mTarget = weapon->mState.mId,
+                        .mSlot = "CarriedRight",
+                        .mRevision = weapon->mState.mRevision },
+                    true),
+            "Could not equip defender's weapon");
+        const auto advance = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i)
+                scripts.step(1. / 32);
+        };
+        for (int i = 0; i < 64 && !attrs.contains("AttackPhase"); ++i)
+            advance(1);
+        require(attrs.contains("AttackType") && attrs.at("AttackType") == Value(std::string("shoot")),
+            "Archer did not start a ranged attack");
+        if (spear)
+        {
+            // 128 base * 1.5 spear reach * 1.5 retreat factor + both half-depths = 336.
+            require(std::abs(position.mX - start) < 0.01f, "Archer retreated outside spear range");
+            player->mState.mPosition.mX += 2;
+            advance(4);
+            require(std::abs(position.mX - start) < 0.01f, "Archer changed retreat between reaction ticks");
+            advance(5);
+            require(position.mX > start, "Archer ignored the drawn spear's reach");
+            return;
+        }
+        if (scenario != RangedScenario::ChangeStance)
+        {
+            advance(12);
+            require(std::abs(position.mX - start) < 0.01f && std::abs(position.mY) < 0.01f,
+                "Archer backed into an obstacle or over a cliff");
+            return;
+        }
+
+        // A sheathed bow is no defense. Drawing it changes the decision on the next reaction tick.
+        const float draw = position.mX;
+        graph.setAttribute(player, "Stance", std::string("Weapon"), true);
+        advance(4);
+        require(position.mX > draw && attrs.at("AttackPhase") == Value(std::string("Windup")),
+            "Archer stopped backing up between reaction ticks during draw");
+        advance(4);
+        const float stopped = position.mX;
+        advance(5);
+        require(std::abs(position.mX - stopped) < 0.01f, "Archer backed away from an active ranged weapon");
+        graph.setAttribute(player, "Stance", std::string("Spell"), true);
+        advance(9);
+        require(position.mX > stopped && attrs.at("AttackPhase") == Value(std::string("Strike"))
+                && !player->mState.mAttributes.contains("CombatRevision"),
+            "Archer did not resume retreat before projectile release");
+        const float release = position.mX;
+        advance(8);
+        require(position.mX > release && std::abs(position.mY) < 0.01f && attrs.contains("AttackPhase")
+                && number(player, "CombatRevision") == 1 && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit")),
+            "Ranged release or follow-through interrupted retreat or failed to hit");
     }
 
     void verifyMeleeMovement(Kind kind, SessionMode mode)
@@ -2090,8 +2228,13 @@ void verifyCombatRules()
     verifyCombatScroll();
     verifyCombatSummoning();
     verifyRangedTargetSelection();
+    verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Spear);
+    verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Wall);
+    verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Cliff);
     for (const auto mode : { Network::SessionMode::Private, Network::SessionMode::Multiplayer })
     {
+        for (const int type : { 9, 10, 11 })
+            verifyRangedMovement(type, mode);
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
     }

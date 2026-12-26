@@ -288,7 +288,7 @@ function Attacks:Begin(actor, direction, target, autoStrength)
         Cell = actor.Parent,
         Weapon = weapon,
         Data = data,
-        Ranged = weapon and data.Type >= 9,
+        Ranged = weapon and self.Combat.IsRangedWeapon(data.Type),
         -- Unarmed stats include the actor's movement attribute, not a weapon speed.
         Speed = if weapon then math.clamp(data.Speed or 1, 0.1, 10) else 1,
         Target = target,
