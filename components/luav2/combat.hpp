@@ -5,7 +5,7 @@
 namespace LuaV2
 {
     void pushActorOperations(lua_State* lua, WorldBindings& view);
-    void registerCombat(Runtime& runtime, WorldBindings& view, Role role,
+    LuaUtil::Binding::RegistryRef registerCombat(Runtime& runtime, WorldBindings& view, Role role,
         const LuaUtil::Binding::RegistryRef& simulation, const LuaUtil::Binding::RegistryRef& native);
     void stepCombat(WorldBindings& view, double seconds);
 }

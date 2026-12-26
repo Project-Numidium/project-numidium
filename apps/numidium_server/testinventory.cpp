@@ -27,6 +27,8 @@ namespace
     {
         auto interior = std::make_shared<EsmLoader::WorldContent>();
         interior->mCellName = config.mCell;
+        interior->mScenery.push_back({ 989, ESM::RefId::stringRefId("wall"), {} });
+        interior->mScenery.push_back({ 990, ESM::RefId::stringRefId("wall"), {} });
         auto& catalog = interior->mInventory;
         catalog.mPlaced.push_back({ .mId = "987",
             .mKind = Kind::NPC,
@@ -174,6 +176,7 @@ namespace
         scripts->mContentNames.push_back("Morrowind.esm");
         auto catalog = std::make_shared<RecordCatalog>();
         using namespace MorrowindRecords;
+        catalog->insert({ &Static, "wall", "", "wall.nif" });
         catalog->insert({ &Container, "crate", "Crate", {}, { { "Capacity", 25. } } });
         catalog->insert({ &NPC, "runner", "Runner" });
         catalog->insert({ &Armor, "HAT", "Old name" });
@@ -469,6 +472,133 @@ namespace
         require(actor->mPrivate.contains("added") && actor->mPrivate.contains("removed")
                 && std::get<double>(actor->mPrivate.at("count")) == 2,
             "Inventory event delivery");
+    }
+
+    void verifyConsole(const Content::Config& config, SessionMode mode)
+    {
+        auto bundle = recordFixture();
+        bundle->mSources.push_back({ ScriptKind::Server, "scripts/console.v2.lua", R"(
+            Numidium.Services.CommandService:RegisterCommand({
+                Name = 'Who', Description = 'Return the authenticated player',
+                Execute = function(context) return context.Actor.Id end,
+            })
+        )" });
+        auto world = fixture(config, false, bundle);
+        WorldSave save{ mode == SessionMode::Private ? "console" : "no-console", config };
+        auto store = std::make_unique<WorldStore>(save, world);
+        world.startObjects();
+        restoreInventories(store->data(), world);
+        const auto player = world.createCharacter(AccountId::generate(), "Tester");
+        world.addPlayer(*player);
+        SessionScripts scripts(world, mode);
+        auto& graph = scripts.world();
+        const auto owner = graph.find("player:" + std::to_string(player->mActor.mId));
+        const auto actor = graph.find(owner->mState.mActor);
+        auto& events = graph.mReplication.mOutgoing;
+        graph.mUpdateRegions();
+        require(!graph.find("989"), "Scenery was eagerly replicated");
+        graph.deliver({ "Numidium.Command.Select", { std::string("989") }, owner->mState.mId });
+        scripts.stepPaused(0.05);
+        const auto wall = graph.find("989");
+        require(bool(wall) == (mode == SessionMode::Private), "Wrong authority for scenery selection");
+        const auto execute = [&](std::string command, bool success = true, bool complete = false,
+                                 std::string target = "988") {
+            events.clear();
+            graph.deliver({ "Numidium.Command", { 1., command, complete, EventObject{ target } }, owner->mState.mId });
+            scripts.stepPaused(0.05);
+            const auto reply = std::ranges::find(events, "Numidium.Command", &RemoteMessage::mName);
+            if (mode != SessionMode::Private)
+            {
+                require(reply == events.end(), "Multiplayer exposed a console endpoint");
+                return std::string();
+            }
+            require(reply != events.end() && reply->mPlayer == owner->mState.mId, "No private console reply");
+            const auto& args = reply->mArguments;
+            const auto& text = std::get<std::string>(args.at(3));
+            if (std::get<bool>(args.at(1)) != success)
+                throw std::runtime_error(command + " unexpected result: " + text);
+            return complete ? std::get<std::string>(args.at(2)) : text;
+        };
+        execute("player->SetAgility 125");
+        const auto stats = graph.mReplication.project(actor->mState, owner).mMorrowind->mStats;
+        require(stats && stats->at("Agility").mBase == (mode == SessionMode::Private ? 125 : 40),
+            "Incorrect stat authority or replication");
+        if (mode != SessionMode::Private)
+            return;
+        require(execute("Who") == actor->mState.mId, "Custom command did not receive the sender");
+        require(wall->mState.mKind == Kind::Static && !graph.find("990"), "Selected the entire base record");
+        const auto details = execute("ObjectInfo", true, false, "989");
+        require(details.find("wall") != std::string::npos && details == execute("ori", true, false, "989"),
+            "Missing static reference report");
+        LuaV2::World replica(false);
+        unsigned visibilityUpdates = 0;
+        replica.mDisabledChanged = [&](const ObjectState&) { ++visibilityUpdates; };
+        const auto replicateWall = [&] { replica.apply(graph.mReplication.project(wall->mState, owner), false); };
+        replicateWall();
+        execute("player->Disable", false);
+        execute("Disable", true, false, "989");
+        replicateWall();
+        replicateWall();
+        require(visibilityUpdates == 1 && replica.find("989")->mState.mAttributes.at("Disabled") == Value(true),
+            "Disabled placement not replicated");
+        execute("Enable", true, false, "989");
+        replicateWall();
+        require(visibilityUpdates == 2 && execute("GetDisabled", true, false, "989") == "0",
+            "Cannot re-enable hidden reference");
+        execute("Disable 989");
+        execute("Enable 989");
+        require(!wall->mState.mAttributes.contains("Disabled"), "Cannot restore a reference by ID");
+        execute("Disable", true, false, "989");
+        execute("SetBlock 88");
+        require(execute("GetBlock") == "Block = 88", "Lost selected target");
+        execute("player->SetHealth 500");
+        require(execute("player->GetHealth") == "Health = 500", "Did not raise vital limit");
+        execute("player->AddItem \"hat\", 3");
+        execute("player->SetCondition hat 6");
+        execute("player->RemoveItem hat 4", false);
+        execute("player->RemoveItem hat 1");
+        require(execute("player->GetItemCount hat") == "2", "Console stack edit failed");
+        execute("player->AddItem hat -1", false);
+        execute("player->SetBlock nan", false);
+        execute("player->AddItem \"hat", false);
+        execute("lua print(1)", false);
+        execute("Set Timescale To 5");
+        require(execute("player->setagil", true, true) == "player->SetAgility ", "Missing command completion");
+        require(execute("AddItem hat", true, true) == "AddItem hat ", "Missing record completion");
+        execute("AddSpell heal", false);
+        execute("player->AddSpell heal");
+        execute("player->RemoveSpell heal");
+        execute("player->AddSoulGem rat misc_soulgem_azura");
+        execute("Set GameHour To 12");
+        require(execute("GetGameHour") == "GameHour = 12", "Clock edit failed");
+        store->saveRoster(world, player->mAccount);
+        store->saveChanges(world);
+        store.reset();
+        save.mConfig.mWorldId = world.identity().mId;
+        auto restored = fixture(config, false, bundle);
+        WorldStore reopened(save, restored);
+        restored.startObjects();
+        restoreInventories(reopened.data(), restored);
+        const auto* returning = restored.selectCharacter(player->mAccount, player->mCharacter);
+        require(returning != nullptr, "Missing console test character");
+        restored.addPlayer(*returning, false);
+        require(restoreCharacterInventory(reopened.data(), restored, *returning), "Missing edited inventory");
+        auto& loaded = *restored.graph();
+        require(loaded.find("989") && loaded.find("989")->mState.mAttributes.at("Disabled") == Value(true)
+                && !loaded.find("990"), "Lost disabled scenery on restart");
+        loaded.mUpdateRegions();
+        require(loaded.mResolvePlacement("989") == loaded.find("989") && !loaded.mResolvePlacement("inventory:988"),
+            "Could not resolve a hidden placement independently of the cursor");
+        const auto viewer = loaded.playerFor(player->mCharacter.toString());
+        const auto savedActor = loaded.find(viewer->mState.mActor);
+        const auto sheet = loaded.mReplication.project(savedActor->mState, viewer).mMorrowind->mStats;
+        require(sheet && sheet->at("Agility").mBase == 125
+                && savedActor->mMechanics.at("VitalLimits").at("Health") == Value(500.),
+            "Lost console stat changes on restart");
+        require(std::ranges::any_of(loaded.objects(), [](const auto& entry) {
+            const auto& stack = entry.second->mState.mStack;
+            return stack && stack->mSoul == "rat";
+        }), "Lost filled soul gem on restart");
     }
 
     void verifyServiceTime(const Content::Config& config, SessionMode mode)
@@ -1345,6 +1475,8 @@ void verifyInventory(const Network::Content::Config& config)
     verifySneaking(config);
     verifyTheft(config);
     verifyTransactions(config);
+    verifyConsole(config, SessionMode::Private);
+    verifyConsole(config, SessionMode::Multiplayer);
     verifyServiceTime(config, SessionMode::Private);
     verifyServiceTime(config, SessionMode::Multiplayer);
     verifyCommerce(config);
@@ -1371,7 +1503,7 @@ void verifyInventory(const Network::Content::Config& config)
             local block = stats.Skills.Block
 
             assert(block == actor.Morrowind.Stats.Skills.Block and not stats.Attributes.Block)
-            assert(not pcall(function() block.Base = 101 end))
+            assert(not pcall(function() block.Base = -1 end))
             assert(not pcall(function() block.Progress = 0.2 end))
 
             if catalog.Spells:Get("lesson:" .. suffix) then

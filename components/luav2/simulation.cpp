@@ -4,6 +4,7 @@
 #include "combat.hpp"
 #include "inventory.hpp"
 #include "movement.hpp"
+#include "morrowindrecords.hpp"
 #include "weatherservice.hpp"
 #include "datatypes/math.hpp"
 #include "worldbindings.hpp"
@@ -263,7 +264,27 @@ namespace LuaV2
                     marker.emit(std::string_view(id));
             };
         });
-        registerCombat(runtime, view, role, simulation, native);
+        const auto combat = registerCombat(runtime, view, role, simulation, native);
+        runtime.registerService(Role::Server, "CommandService", [&](lua_State* lua) {
+            loadText(lua, sCommands, "commands.lua");
+            lua_pushvalue(lua, -2);
+            view.mReplicationService.push(lua);
+            lua_pushboolean(lua, privateWorld);
+            call(lua, 3, 1);
+
+            // Only install the game vocabulary when the registry has a request endpoint.
+            if (lua_istable(lua, -1))
+            {
+                loadText(lua, sConsole, "morrowind/console.lua");
+                lua_pushvalue(lua, -2);
+                combat.push(lua);
+                view.mCrime.push(lua);
+                MorrowindRecords::pushCollections(lua, view);
+                Math::pushVector3Library(lua);
+                call(lua, 5, 0);
+            }
+            lua_pop(lua, 1);
+        });
     }
 
     namespace

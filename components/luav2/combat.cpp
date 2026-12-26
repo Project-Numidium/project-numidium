@@ -69,9 +69,10 @@ namespace LuaV2
         setFunction<requestConversation>(lua, "RequestConversation", 1);
     }
 
-    void registerCombat(Runtime& runtime, WorldBindings& view, Role role, const RegistryRef& simulation,
+    RegistryRef registerCombat(Runtime& runtime, WorldBindings& view, Role role, const RegistryRef& simulation,
         const RegistryRef& native)
     {
+        RegistryRef controller;
         runtime.registerService(role, "CombatService", [&](lua_State* lua) {
             if (role == Role::Client)
             {
@@ -179,7 +180,7 @@ namespace LuaV2
             call(lua, 0, 1);
             call(lua, 5, 1);
             call(lua, 14, 3);
-            RegistryRef combat(lua, -1);
+            controller = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             view.mChangeStat = RegistryRef(lua, -1);
             lua_pop(lua, 1);
@@ -187,7 +188,7 @@ namespace LuaV2
             lua_pop(lua, 1);
 
             loadText(lua, sRest, "morrowind/rest.lua");
-            combat.push(lua);
+            controller.push(lua);
             simulation.push(lua);
             view.mCrime.push(lua);
             MorrowindRecords::pushCollections(lua, view);
@@ -200,6 +201,7 @@ namespace LuaV2
             view.mRest = RegistryRef(lua, -1);
             lua_pop(lua, 1);
         });
+        return controller;
     }
 
     void stepCombat(WorldBindings& view, double seconds)

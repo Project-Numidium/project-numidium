@@ -12,6 +12,7 @@ export type Services = {
     TimeService: TimeService?,
     WeatherService: WeatherService?,
     CombatService: CombatService?,
+    CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
     InteractionService: InteractionService?,
