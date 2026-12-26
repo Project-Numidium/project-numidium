@@ -113,3 +113,48 @@ assert(not animator.ShowEquipment)
 Check('Strike', 0.8, false)
 assert(animator.ShowEquipment)
 assert(#reports == 2)
+
+-- Replay the same replicated action on a replacement first-person rig. Only
+-- the track should restart. The cast model, sound and hand bursts are one-shot.
+local records = devices.Morrowind.Records
+records.Spells = { Get = function(_, id)
+    assert(id == 'bolt')
+    return { Effects = { {EffectId = 'fire'}, {EffectId = 'frost'} } }
+end }
+records.MagicEffects = { Get = function(_, id)
+    return { CastingId = '', CastSoundId = '', SchoolId = 'Destruction', ParticleTexture = id }
+end }
+records.Statics = { Get = function(_, id) return {Model = id} end }
+
+local sounds, casts, hands = 0, 0, 0
+devices.Services.SoundService = { PlaySoundOn = function(_, id, source)
+    assert(source == actor and id == 'Destruction Cast')
+    sounds += 1
+end }
+
+function animator:PlayEffect(model, bone, particle)
+    if bone then
+        assert(model == 'VFX_Hands' and particle == 'frost')
+        hands += 1
+    else
+        assert(model == 'vfx_defaultcast' and particle == 'fire')
+        casts += 1
+    end
+end
+
+Check(nil, 0, false)
+animator.Stance = 'Spell'
+animator.EquipmentGroup = 'spellcast'
+animator.SimulationTime = 3.5
+actor.Animation, actor.AnimationStart, actor.AnimationEnd = 'spellcast', 3, 5
+actor.CastSpell, actor.CastRange = 'bolt', 'target'
+controller:Update(0)
+assert(animator.Track.StartKey == 'target start' and animator.Track.StopKey == 'target stop')
+assert(animator.Track.Progress == 0.25)
+animator.FirstPerson = true
+controller:Update(0)
+assert(casts == 1 and sounds == 1 and hands == 2)
+actor.AnimationStart, actor.AnimationEnd, actor.CastFizzle = 5, 7, true
+animator.SimulationTime = 5
+controller:Update(0)
+assert(casts == 2 and sounds == 2 and hands == 2)

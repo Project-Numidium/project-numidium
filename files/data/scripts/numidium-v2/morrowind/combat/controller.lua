@@ -170,7 +170,7 @@ function Controller:Execute(actor, state)
             end
 
             combat.Attacks.Active[actor].FacingTolerance = self.Movement.Tolerance(action)
-        elseif not combat.Attacks:BeginCast(actor, target, action.Source, action.Range) then
+        elseif not combat:Request(actor, target, 'Cast', action.Source) then
             return
         end
 

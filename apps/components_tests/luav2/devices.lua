@@ -62,7 +62,7 @@ return {
     Vector2 = Numidium.Vector2,
     Vector3 = Numidium.Vector3,
     Ray = Numidium.Ray,
-    Morrowind = { Enum = { WeaponType = { Arrow = 12, Bolt = 13 } } },
+    Morrowind = { Enum = { WeaponType = { Arrow = 12, Bolt = 13 } }, Records = {} },
     Enum = { CameraMode = { Static = 0, FirstPerson = 1, ThirdPerson = 2, Vanity = 3, Preview = 4 } },
     Services = {
         AnimationService = { BlendMask = { All = 15, LowerBody = 1 } },

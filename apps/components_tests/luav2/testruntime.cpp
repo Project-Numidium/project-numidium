@@ -603,7 +603,7 @@ namespace
                 services + readSource(scripts / "animation_controller.lua"), "test" },
             { ScriptKind::ClientModule, "equipment.lua", readSource(scripts / "equipment.lua"), "test" },
             { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/magic_visuals.lua",
-                "return {new = function() return {UpdateLoops = function() end} end}", "test" },
+                services + readSource(scripts / "magic_visuals.lua"), "test" },
             { ScriptKind::ClientModule, "scripts/numidium-v2/morrowind/item_sounds.lua",
                 "return {GetPickupSound = function() end}", "test" },
             { ScriptKind::Client, "controls.v2.lua", readSource(tests / "controls.v2.lua"), "test" },

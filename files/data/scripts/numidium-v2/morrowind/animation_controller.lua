@@ -529,6 +529,10 @@ function ActorController:CreateAction(name)
         return track
     end
 
+    if name ~= 'spellcast' and self.Actor:GetAttribute('CastSpell') then
+        return self:CreateWeaponTrack(name)
+    end
+
     if name == 'attack1' and not self:HasGroup(name) then
         local group = self.Equipment
 
@@ -780,7 +784,7 @@ function ActorController:UpdateAction()
         return
     end
 
-    if name == 'spellcast' and self.LastCastStart ~= startTime then
+    if self.Actor:GetAttribute('CastSpell') and self.LastCastStart ~= startTime then
         self.LastCastStart = startTime
         self.MagicVisuals:PlayCast()
     end

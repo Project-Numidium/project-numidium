@@ -346,7 +346,7 @@ function Rules.Spell(records, spell, stats, sound, starting, magicSkill)
     return cost, math.clamp(chance, 0, 100), school
 end
 
-function Rules.CastChance(records, actor, spell)
+function Rules.CastChance(records, actor, spell, costPaid)
     local stats = actor.Morrowind.Stats
     local magicSkill = if actor.ClassName == 'Creature' and actor.Record then actor.Record.Magic else nil
     local cost, chance, school = Rules.Spell(records, spell, stats, actor:GetAttribute('Sound'), false, magicSkill)
@@ -355,7 +355,7 @@ function Rules.CastChance(records, actor, spell)
 
     if freeCast then
         chance = 100
-    elseif silenced or cost > (stats.Magicka.Current or 0) then
+    elseif silenced or (not costPaid and cost > (stats.Magicka.Current or 0)) then
         chance = 0
     end
 

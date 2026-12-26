@@ -125,9 +125,7 @@ function Startup.StartWorldUI()
 
     if Numidium.Services.CombatService then
         local CombatFeedback = require('scripts.numidium-v2.morrowind.combat_feedback')
-        local feedback = CombatFeedback.new()
-
-        feedback:Mount()
+        CombatFeedback.Mount()
     end
 
     if Numidium.Services.TimeService then

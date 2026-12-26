@@ -352,9 +352,9 @@ local function UpdateAnimation(actor)
     end
 
     if finish and finish <= simulationSeconds then
-        if actor:GetAttribute('CastSpell') or actor:GetAttribute('CastEnchantment') then
+        if actor:GetAttribute('CastSpell') then
             actor:SetAttribute('CastSpell', nil, true)
-            actor:SetAttribute('CastEnchantment', nil, true)
+            actor:SetAttribute('CastFizzle', nil, true)
             actor:SetAttribute('CastRange', nil, true)
         end
 

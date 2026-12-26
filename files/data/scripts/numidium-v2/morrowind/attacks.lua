@@ -150,6 +150,16 @@ function Attacks:CreatureClips(path, prefix)
     return options
 end
 
+function Attacks:NaturalClip(actor, path)
+    local options = self:CreatureClips(path, if actor.IsSwimming then 'swimattack' else 'attack')
+
+    if actor.IsSwimming and #options == 0 then
+        options = self:CreatureClips(path, 'attack')
+    end
+
+    return if #options > 0 then options[math.random(#options)] else nil
+end
+
 function Attacks:WeaponKeys(path, group)
     local keys = self.Simulation:GetAnimationKeys(path, group)
 
@@ -191,16 +201,9 @@ function Attacks:ChooseAnimation(attack, direction)
     local path = self.Combat.Native.AnimationPath(attack.Actor, stats)
 
     if attack.Actor:IsA('Creature') and not attack.Weapon then
-        local swimming = attack.Actor.IsSwimming
-        local options = self:CreatureClips(path, if swimming then 'swimattack' else 'attack')
+        local choice = self:NaturalClip(attack.Actor, path)
 
-        if swimming and #options == 0 then
-            options = self:CreatureClips(path, 'attack')
-        end
-
-        if #options > 0 or not data.Bipedal then
-            local choice = if #options > 0 then options[math.random(#options)] else nil
-
+        if choice or not data.Bipedal then
             attack.Group = if choice then choice.Group else 'attack1'
             attack.Index = if choice then choice.Index else 1
             attack.Keys = if choice then choice.Keys else {}
@@ -235,42 +238,80 @@ function Attacks.CanReadyWeapon(actor)
     return actor.ClassName ~= 'Actor' or actor:GetAttribute('InventoryMenuEnabled') ~= false
 end
 
-function Attacks:PlayCastAnimation(actor, duration, range, spellId, enchantmentId)
-    if self.Simulation:PlayAnimation(actor, 'spellcast', duration, nil, 2) then
-        actor:SetAttribute('CastRange', range, true)
-        actor:SetAttribute('CastSpell', spellId, true)
-        actor:SetAttribute('CastEnchantment', enchantmentId, true)
-    end
-end
+local castRanges = {[0] = 'self', [1] = 'touch', [2] = 'target'}
 
-function Attacks:BeginCast(actor, target, id, range)
+function Attacks:BeginCast(actor, target, id)
     if self.Active[actor] or (actor:GetAttribute('AnimationPriority') or 0) >= 2 then
         return false
     end
 
-    local path = self.Combat.Native.AnimationPath(actor, self.Combat.Native.Stats(actor))
-    local keys = self.Simulation:GetAnimationKeys(path, 'spellcast')
-    local start, stop = keys[range .. ' start'], keys[range .. ' stop']
-    local release = keys[range .. ' release']
-    local duration = if start and stop and stop > start then math.min(30, stop - start) else 0.9
+    local magic = self.Combat.Magic
+    local source = magic:StartSpell(actor, id)
 
+    if not source then
+        return false
+    end
+
+    local range = castRanges[source.Effects[1].Range]
+    local stats = self.Combat.Native.Stats(actor)
+    local path = self.Combat.Native.AnimationPath(actor, stats)
+    local group = 'spellcast'
+    local keys = self.Simulation:GetAnimationKeys(path, group)
+    local first, last = range .. ' start', range .. ' stop'
+    local release = keys[range .. ' release']
+
+    if not keys[first] or not keys[last] or keys[last] <= keys[first] then
+        if actor:IsA('Creature') and not stats.Bipedal then
+            -- Non-bipeds without the requested range cast immediately while
+            -- playing a natural attack. Its physical hit key must not fire.
+            local clip = self:NaturalClip(actor, path)
+
+            if clip then
+                group, keys = clip.Group, clip.Keys
+                first, last, release = 'start', 'stop', nil
+            end
+        elseif path ~= 'meshes/xbase_anim.kf' then
+            path = 'meshes/xbase_anim.kf'
+            keys = self.Simulation:GetAnimationKeys(path, group)
+            release = keys[range .. ' release']
+        end
+    end
+
+    local start, stop = keys[first], keys[last]
+
+    if not start or not stop or stop <= start then
+        magic:ReleaseSpell(actor, target, source)
+        return not source.Fizzle
+    end
+
+    local duration = math.min(3600, stop - start)
+    local hitAt = if release and release >= start and release <= stop then math.min(duration, release - start) else 0
     local cast = {
         Actor = actor,
         Target = target,
         Cell = actor.Parent,
-        Group = 'spellcast',
+        Group = group,
         Path = path,
-        Spell = id,
+        Spell = source,
         Released = true,
         Speed = 1,
         Elapsed = 0,
-        HitAt = if release and start then math.clamp(release - start, 0, duration) else duration * 0.5,
+        HitAt = hitAt,
         EndAt = duration,
     }
 
     self.Active[actor] = cast
     self:QueueSounds(cast, start, stop)
-    self:PlayCastAnimation(actor, duration, range, id)
+    self.Simulation:PlayAnimation(actor, group, duration, nil, 2)
+    actor:SetAttribute('CastRange', range, true)
+    actor:SetAttribute('CastSpell', id, true)
+    actor:SetAttribute('CastFizzle', source.Fizzle, true)
+
+    if hitAt == 0 then
+        cast.Hit = true
+        magic:ReleaseSpell(actor, target, source)
+    end
+
     return true
 end
 
@@ -420,7 +461,7 @@ function Attacks:Cancel(actor)
 end
 
 function Attacks:ClearPose(actor, group)
-    for _, key in {'AttackPhase', 'AttackType', 'AttackStrength', 'AttackSpeed', 'CastRange', 'CastSpell', 'CastEnchantment'} do
+    for _, key in {'AttackPhase', 'AttackType', 'AttackStrength', 'AttackSpeed', 'CastRange', 'CastSpell', 'CastFizzle'} do
         actor:SetAttribute(key, nil, true)
     end
 
@@ -441,8 +482,10 @@ function Attacks:IsInterrupted(actor, attack)
 
     if attack.Spell then
         local target = attack.Target
-        return not target.IsValid or target:GetAttribute('Dead') or actor.Parent ~= target.Parent
-            or actor:GetAttribute('PlayerMagicDisabled') or not self.Combat.Native.CanInteract(actor, target)
+        local animation = actor:GetAttribute('Animation')
+        return actor:GetAttribute('PlayerMagicDisabled') or (animation and animation ~= attack.Group)
+            or (target and (not target.IsValid or target:GetAttribute('Dead') or actor.Parent ~= target.Parent
+                or not self.Combat.Native.CanInteract(actor, target)))
     end
 
     if not attack.Hit then
@@ -489,7 +532,7 @@ function Attacks:Step(delta)
             attack.Hit = true
 
             if attack.Spell then
-                self.Combat.Magic:Cast(actor, attack.Target, 'Cast', attack.Spell)
+                self.Combat.Magic:ReleaseSpell(actor, attack.Target, attack.Spell)
             else
                 self.Combat:Attack(attack)
             end

@@ -15,8 +15,7 @@ end
 
 function MagicVisuals:PlayCast()
     local spell = self.Actor:GetAttribute('CastSpell')
-    local enchantment = self.Actor:GetAttribute('CastEnchantment')
-    local source = (spell and Records.Spells:Get(spell)) or (enchantment and Records.Enchantments:Get(enchantment))
+    local source = spell and Records.Spells:Get(spell)
 
     if not source then
         return
@@ -57,7 +56,7 @@ function MagicVisuals:PlayCast()
     -- The final effect supplies the particles for both hands, even if its cast model was shared.
     local hands = Records.Statics:Get('VFX_Hands')
 
-    if lastEffect and hands then
+    if lastEffect and hands and not self.Actor:GetAttribute('CastFizzle') then
         self.Animator:PlayEffect(hands.Model, 'Bip01 L Hand', lastEffect.ParticleTexture)
         self.Animator:PlayEffect(hands.Model, 'Bip01 R Hand', lastEffect.ParticleTexture)
     end

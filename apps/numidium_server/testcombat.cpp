@@ -2131,7 +2131,108 @@ namespace
         require(!attrs.contains("AttackPhase"), "Pursuit bypassed the melee attack cooldown");
     }
 
-    void verifyActorCast(Kind kind)
+    void verifyPlayerCast(SessionMode mode)
+    {
+        auto content = arena();
+        content->mInventory.mMagic.at("spell:open") = { 5, 5, { { "Chameleon", {}, 0, 0, 1, 25, 25 } } };
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            return { .mGroups = { { "spellcast", { { "target start", 1.f }, { "target release", 1.5f },
+                { "target stop", 2.f }, { "touch start", 2.f }, { "touch release", 2.25f }, { "touch stop", 3.f },
+                { "self start", 3.f }, { "self release", 3.75f }, { "self stop", 4.f } } } } };
+        };
+        WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Mage")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto actor = graph.find("actor:" + std::to_string(id));
+        const auto& attributes = actor->mState.mAttributes;
+        graph.mActiveCells.insert(actor->mState.mParent);
+        const auto advance = [&](int count) {
+            for (int i = 0; i < count; ++i)
+                scripts.step(0.0625);
+        };
+        const auto request = [&](CombatRequest command) {
+            graph.mCombatInputs.emplace_back(actor, std::move(command));
+            advance(1);
+        };
+
+        request({ 1, CombatAction::Cast, "bolt" });
+        require(attributes.at("CastRange") == Value(std::string("target")) && number(actor, "Magicka") == 85,
+            "Player bolt did not start its target clip and pay at wind-up");
+        request({ 2, CombatAction::Cast, "veil" });
+        advance(6);
+        require(attributes.at("CastSpell") == Value(std::string("bolt")) && !actor->mMechanics.contains("Pending1"),
+            "A second request replaced the active cast or released it early");
+        actor->mState.mPosition = { 13, 21, 5 };
+        actor->mState.mRotation.mZ = -east;
+        actor->mState.mRotation.mX = -0.25f;
+        advance(1);
+        const auto& bolt = actor->mMechanics.at("Pending1");
+        require(bolt.at("X") == Value(13.) && bolt.at("Y") == Value(21.) && bolt.at("Z") == Value(95.)
+                && std::get<double>(bolt.at("VX")) < 0 && std::get<double>(bolt.at("VZ")) > 0,
+            "Bolt did not use torso height, position and aim at release");
+        advance(9);
+        require(!attributes.contains("CastSpell") && number(actor, "Magicka") == 85
+                && !actor->mMechanics.contains("Pending2"),
+            "Cast recovered with stale presentation, double payment or duplicate bolt");
+
+        request({ 3, CombatAction::Cast, "touch" });
+        advance(3);
+        const auto target = graph.find("500");
+        target->mState.mPosition = { 73, 21, 5 };
+        actor->mState.mRotation = {};
+        actor->mState.mRotation.mZ = east;
+        advance(1);
+        require(number(target, "Health") == 98, "Touch did not acquire its target at release");
+        advance(13);
+        request({ 4, CombatAction::Cast, "veil" });
+        advance(10);
+        graph.setAttribute(actor, "PlayerMagicDisabled", true, true);
+        advance(7);
+        require(!attributes.contains("CastSpell") && !attributes.contains("CastRange")
+                && (!attributes.contains("Chameleon") || number(actor, "Chameleon") == 0) && number(actor, "Magicka") == 75,
+            "Interrupted spell released or refunded its cost");
+        graph.setAttribute(actor, "PlayerMagicDisabled", false, true);
+        request({ 5, CombatAction::Enchantment, "stack:2" });
+        require(number(target, "Health") == 95 && !attributes.contains("Animation"),
+            "An enchanted item waited for or started a spell animation");
+        advance(17);
+        request({ 6, CombatAction::Cast, "touch" });
+        target->mState.mPosition.mX += 300;
+        advance(5);
+        require(number(actor, "Magicka") == 70 && number(target, "Health") == 95,
+            "Missed touch should spend magicka without damaging a distant target");
+        advance(12);
+        graph.setAttribute(actor, "Magicka", 0., true);
+        request({ 7, CombatAction::Cast, "veil" });
+        require(attributes.at("CastFizzle") == Value(true), "Insufficient magicka skipped the cast animation");
+        advance(17);
+        require(!attributes.contains("CastFizzle") && (!attributes.contains("Chameleon") || number(actor, "Chameleon") == 0),
+            "Insufficient magicka left a stale cast or applied its effect");
+        graph.setAttribute(actor, "Magicka", 10., true);
+        request({ 8, CombatAction::Cast, "veil" });
+        graph.setAttribute(actor, "Silence", 1., true);
+        advance(12);
+        require(countSounds(graph, "Spell Failure Mysticism") == 1 && number(actor, "Magicka") == 5,
+            "Silence acquired during casting did not cause one school-specific failure at release");
+        advance(5);
+        request({ 9, CombatAction::Cast, "open" });
+        advance(11);
+        require(!actor->mMechanics.contains("PowerUses"), "Power was spent before its self release key");
+        advance(1);
+        require(number(actor, "Chameleon") == 25 && number(actor, "Magicka") == 0
+                && actor->mMechanics.at("PowerUses").contains("open"),
+            "Power did not resolve once with the last available magicka");
+        advance(5);
+        graph.setAttribute(actor, "Magicka", 10., true);
+        request({ 10, CombatAction::Cast, "open" });
+        require(!attributes.contains("CastSpell") && number(actor, "Magicka") == 10,
+            "Already spent power started a second cast");
+    }
+
+    void verifyActorCast(Kind kind, bool fallback = false)
     {
         auto content = combatArenaWithFloor();
         auto& catalog = content->mInventory;
@@ -2162,7 +2263,9 @@ namespace
             { { "Effects", { { { "EffectId", std::string("DamageHealth") }, { "Range", 1. } } } } } });
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
-        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+        content->mLoadAnimationKeys = [fallback](std::string_view) -> World::AnimationKeys {
+            if (fallback)
+                return { .mGroups = { { "attack2", { { "start", 1.f }, { "hit", 1.25f }, { "stop", 2.f } } } } };
             return { .mGroups = { { "spellcast", { { "touch start", 1.f }, { "touch release", 1.5f },
                 { "touch stop", 2.f } } } } };
         };
@@ -2181,6 +2284,17 @@ namespace
         require(creature->mState.mAttributes.contains("CastRange")
                 && std::get<std::string>(creature->mState.mAttributes.at("CastSpell")) == "touch",
             "AI caster did not publish its spell for presentation");
+        require(number(creature, "Magicka") == 95, "AI did not pay at cast start");
+        if (fallback)
+        {
+            require(creature->mState.mAttributes.at("Animation") == Value(std::string("attack2"))
+                    && number(actor, "Health") == 98,
+                "Non-biped did not cast immediately while playing its fallback clip");
+            for (int i = 0; i < 15; ++i)
+                scripts.step(0.05);
+            require(number(actor, "Health") == 98, "Natural attack key applied a second hit during casting");
+            return;
+        }
         for (int i = 0; i < 9; ++i)
             scripts.step(0.05);
         require(number(actor, "Health") == 100, "AI cast before release");
@@ -2436,8 +2550,7 @@ namespace
         };
         world.graph()->setAttribute(world.graph()->find("502"), "Locked", true, true);
         cast("unknown");
-        cast("touch");
-        require(number(actor, "Magicka") == 90, "Invalid or out-of-range spell was charged");
+        require(number(actor, "Magicka") == 90, "Unknown spell was charged");
         require(number(actor, "Alchemy") == 2, "Two half gains did not advance one skill");
         require(number(actor, "LevelProgress") == 1, "Major skill failed to advance level progress");
         cast("bolt");
@@ -2678,7 +2791,10 @@ void verifyCombatRules()
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
     }
+    verifyPlayerCast(Network::SessionMode::Private);
+    verifyPlayerCast(Network::SessionMode::Multiplayer);
     verifyActorCast(Kind::Creature);
+    verifyActorCast(Kind::Creature, true);
     verifyActorCast(Kind::NPC);
     verifyCombat(Network::SessionMode::Private);
     verifyCombat(Network::SessionMode::Multiplayer);
@@ -2693,6 +2809,18 @@ void verifyAnimationAttachments(const char* config)
     {
         const auto path = base == "r/skeleton" ? "meshes/r/xskeleton.kf" : "meshes/x" + base + ".kf";
         auto keys = content->mLoadAnimationKeys(path);
+        if (base != "r/skeleton")
+        {
+            const auto& cast = keys.mGroups.at("spellcast");
+            for (const std::string range : { "self", "touch", "target" })
+            {
+                const auto start = cast.at(range + " start");
+                const auto release = cast.at(range + " release");
+                const auto stop = cast.at(range + " stop");
+                require(start < release && release <= stop, "Invalid installed spell release key");
+                std::cout << path << ' ' << range << " release " << release - start << " / " << stop - start << '\n';
+            }
+        }
         if (!keys.mGroups.contains("bowandarrow"))
             keys = content->mLoadAnimationKeys("meshes/xbase_anim.kf");
         const auto model = path.substr(0, path.size() - 3) + ".nif";

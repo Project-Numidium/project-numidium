@@ -21,6 +21,7 @@ function Magic.new(combat, service, simulation)
     self.Worn = setmetatable({}, {__mode = 'k'})
     self.DirtyGear = setmetatable({}, {__mode = 'k'})
     self.Selections = setmetatable({}, {__mode = 'k'})
+    self.NextPowerNotice = setmetatable({}, {__mode = 'k'})
     self.Records = Records
     self.Rules = Rules
     self.Hit = self.Native.ReplicationService:CreateEvent('Numidium.MagicHit')
@@ -767,7 +768,7 @@ function Magic:BoltSpeed(actor, source)
     return math.max(1, speed / #source.Effects * (self.Combat.Settings.ftargetspellmaxspeed or 1000))
 end
 
-function Magic:Launch(actor, target, source, action, impact)
+function Magic:Launch(actor, target, source, action, impact, touched)
     local roll = if action == 'Cast' then math.random(100) else nil
     local cost = source.Cost
     local missile
@@ -798,11 +799,16 @@ function Magic:Launch(actor, target, source, action, impact)
 
             cost = nil
         else
-            if not self:Absorbed(actor, target, roll, cost) then
-                self:Impact(actor, target, effect)
-            end
+            -- A touch miss must not swallow self effects or redirect a target bolt.
+            local recipient = if action == 'Strike' then target else touched
 
-            cost = nil
+            if CanReceive(recipient, effect) then
+                if not self:Absorbed(actor, recipient, roll, cost) then
+                    self:Impact(actor, recipient, effect)
+                end
+
+                cost = nil
+            end
         end
     end
 
@@ -818,102 +824,163 @@ function Magic:Launch(actor, target, source, action, impact)
     end
 end
 
-function Magic:Cast(actor, target, action, id)
-    local combat = self.Combat
-    local source = self.Native.Source(actor, action, id)
+function Magic:CastMessage(actor, message)
+    local player = self.Native.PlayerForActor(actor)
+
+    if player then
+        self.Combat.Notifications:FireClient(player, message)
+    end
+end
+
+-- Lock the chosen spell and pay once at wind-up. The target, aim and success
+-- roll are deliberately left open until the animation's release key.
+function Magic:StartSpell(actor, id)
+    local source = self:SelectionSource(actor, 'Cast', id)
+
+    if not source or #source.Effects == 0 then
+        return
+    end
+
+    local spell = Records.Spells:Get(id)
+    source.SpellId = id
+
+    if spell and actor.Morrowind then
+        source.Name = spell.Name
+        source.SpellId = spell.RecordId
+        source.Cost = Rules.CastChance(Records, actor, spell)
+    end
+
+    local cost = math.clamp(source.Cost, 0, 1000000)
+    local free = actor:GetAttribute('GodMode') == true
+
+    if not free and actor:GetAttribute('Magicka') < cost then
+        self:BreakInvisibility(actor)
+        self:CastMessage(actor, '#{sMagicInsufficientSP}')
+        source.Fizzle = true
+        return source
+    end
+
+    if source.Type == Enum.SpellType.Power then
+        local date = self.Native.TimeService:GetTime()
+
+        if not Rules.PowerAvailable(self.Native.Load(actor, 'PowerUses')[source.SpellId], date) then
+            -- Holding Use repeats requests even though a spent power has no animation.
+            if date.SimulationSeconds >= (self.NextPowerNotice[actor] or 0) then
+                self.NextPowerNotice[actor] = date.SimulationSeconds + 1
+                self:CastMessage(actor, '#{sPowerAlreadyUsed}')
+            end
+
+            return
+        end
+    end
+
+    if not free and cost > 0 then
+        local settings = self.Combat.Settings
+        local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
+        local fatigue = cost * ((settings.ffatiguespellbase or 0) + load * (settings.ffatiguespellmult or 0))
+
+        self.Combat:Change(actor, 'Magicka', -cost, actor)
+
+        if fatigue ~= 0 then
+            self.Combat:Change(actor, 'Fatigue', -fatigue, actor)
+        end
+    end
+
+    self:BreakInvisibility(actor)
+    return source
+end
+
+function Magic:TouchTarget(actor, target, source)
+    for _, effect in source.Effects do
+        if effect.Range == 1 then
+            return self.Combat.Targeting:Touch(actor, target)
+        end
+    end
+end
+
+function Magic:ReleaseSpell(actor, target, source)
+    if source.Fizzle then
+        return
+    end
+
+    if source.Type == Enum.SpellType.Power then
+        if not self:UsePower(actor, source.SpellId) then
+            return
+        end
+    else
+        local combat = self.Combat
+        local spell = Records.Spells:Get(source.SpellId)
+        local school = source.Effects[1].School or 'Mysticism'
+        local chance
+
+        if spell and actor.Morrowind then
+            local _, success, effectiveSchool = Rules.CastChance(Records, actor, spell, true)
+            school = effectiveSchool
+            chance = success
+        elseif (actor:GetAttribute('Silence') or 0) > 0 then
+            chance = 0
+        else
+            chance = 2 * combat:Stat(actor, school) + combat:Stat(actor, 'Willpower') / 5
+                + combat:Stat(actor, 'Luck') / 10 - source.Cost - (actor:GetAttribute('Sound') or 0)
+        end
+
+        if not actor:GetAttribute('GodMode') and math.random(0, 99) >= chance then
+            self:CastMessage(actor, '#{sMagicSkillFail}')
+            combat.Simulation:PlaySound3D(actor, 'Spell Failure ' .. school)
+            combat:Notify(actor, 'Failed')
+            return
+        end
+
+        if not spell or not bit32.btest(spell.Flags, 4) then
+            combat.Progression:Use(actor, school, 1)
+        end
+    end
+
+    self:Launch(actor, target, source, 'Cast', nil, self:TouchTarget(actor, target, source))
+end
+
+function Magic:UseItem(actor, target, action, id)
+    local source = if action == 'Enchantment' then self:SelectionSource(actor, action, id)
+        else self.Native.Source(actor, action, id)
 
     if not source or #source.Effects == 0 then
         return false
     end
 
-    local school = source.Effects[1].School or 'Mysticism'
-    local touched = nil
+    local touched
 
-    for _, effect in source.Effects do
-        if effect.Range == 1 and action ~= 'Consume' then
-            touched = touched or combat.Targeting:Touch(actor, target)
-
-            if not CanReceive(touched, effect) then
-                return false
-            end
-        end
+    if source.Item then
+        source.Name = source.Item.Name
     end
 
-    local cost = math.clamp(source.Cost, 0, 1000000)
-    local enchantmentId
+    if action == 'Enchantment' then
+        touched = self:TouchTarget(actor, target, source)
 
-    if action == 'Cast' then
-        local spell = Records.Spells:Get(id)
-        local chance = 2 * combat:Stat(actor, school) + combat:Stat(actor, 'Willpower') / 5
-            + combat:Stat(actor, 'Luck') / 10 - cost - (actor:GetAttribute('Sound') or 0)
-
-        if spell and actor.Morrowind then
-            source.Name = spell.Name
-            source.SpellId = spell.RecordId
-            cost, chance, school = Rules.CastChance(Records, actor, spell)
-            source.Cost = cost
-        end
-
-        local freeCast = actor:GetAttribute('GodMode') == true
-
-        if source.Type == Enum.SpellType.Power then
-            if not self:UsePower(actor, id) then
+        for _, effect in source.Effects do
+            if effect.Range == 1 and not CanReceive(touched, effect) then
                 return false
             end
-        else
-            if source.Type ~= Enum.SpellType.Spell then
-                return false
-            end
-
-            if freeCast then
-                chance = 100
-            elseif (actor:GetAttribute('Silence') or 0) > 0 or actor:GetAttribute('Magicka') < cost then
-                return false
-            else
-                combat:Change(actor, 'Magicka', -cost, actor)
-            end
-
-            if math.random() * 100 >= chance then
-                combat:Notify(actor, 'Failed')
-                return true
-            end
-
-            combat.Progression:Use(actor, school, 1)
-        end
-    elseif action == 'Enchantment' then
-        if source.Type ~= 2 and source.Type ~= 0 then
-            return false
         end
 
-        source.Name = source.Item.Name
         source.SpellId = self.Native.RecordId(source.Item)
-        local enchantment = source.Item.Record and source.Item.Record.Enchantment
-
-        if enchantment then
-            enchantmentId = enchantment.RecordId
-        end
-
+        local cost = math.clamp(source.Cost, 0, 1000000)
         local charge = if source.Type == 0 then 0 else self:ChargeCost(actor, source.Item, cost)
 
         if not self:SpendCharge(source.Item, charge, source.Type == 0) then
             return false
         end
 
+        self:BreakInvisibility(actor)
+
         if source.Type == Enum.EnchantmentType.WhenUsed then
             self:AwardEnchant(actor, 2)
         end
-    end
-
-    if source.Item and not source.Name then
-        source.Name = source.Item.Name
-    end
-
-    if action == 'Consume' then
+    else
         source.SpellId = id:gsub('^record:', '')
     end
 
-    self:Launch(actor, touched or target, source, action)
-    return true, enchantmentId
+    self:Launch(actor, target, source, action, nil, touched)
+    return true
 end
 
 return Magic

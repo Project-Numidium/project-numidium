@@ -908,7 +908,7 @@ function Combat:Request(actor, target, action, source)
     self:Initialize(actor)
 
     if action == 'Consume' then
-        return self.Magic:Cast(actor, actor, action, source)
+        return self.Magic:UseItem(actor, actor, action, source)
     end
 
     if (actor:GetAttribute('Paralyze') or 0) > 0 or actor:GetAttribute('Stagger')
@@ -921,15 +921,18 @@ function Combat:Request(actor, target, action, source)
             return false
         end
 
-        local accepted, enchantmentId = self.Magic:Cast(actor, target, action, source)
+        local accepted = if action == 'Cast' then self.Attacks:BeginCast(actor, target, source)
+            else self.Magic:UseItem(actor, target, action, source)
 
         if not accepted then
             return false
         end
 
-        local spellId = if action == 'Cast' then source else nil
-        self.Attacks:PlayCastAnimation(actor, 0.9, nil, spellId, enchantmentId)
-        Native.Save(actor, 'Cooldown', {Remaining = 1}, true)
+        -- Animated casts already block further attacks through recovery.
+        if not self.Attacks.Active[actor] then
+            Native.Save(actor, 'Cooldown', {Remaining = 1}, true)
+        end
+
         return true
     end
 
