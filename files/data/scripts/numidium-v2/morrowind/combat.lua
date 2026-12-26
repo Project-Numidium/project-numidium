@@ -62,9 +62,13 @@ function Combat:Initialize(actor)
     local saved = Native.Load(actor)
     local vitals = saved.Vitals or {}
 
+    for name, value in saved.AISettings or {} do
+        actor:SetAttribute(name, value, true)
+    end
+
     for _, stat in {'Health', 'Magicka', 'Fatigue'} do
         local key = 'Max' .. stat
-        local maximum = math.max(1, actor:GetAttribute(key) or stats[key] or 100)
+        local maximum = math.max(1, (saved.VitalLimits or {})[stat] or actor:GetAttribute(key) or stats[key] or 100)
 
         actor:SetAttribute(key, maximum, true)
         local current = vitals[stat] or actor:GetAttribute(stat) or maximum
@@ -1028,6 +1032,13 @@ local function ChangeStat(actor, action, name, value)
         return combat.Progression:AddExperience(actor, name, value)
     elseif action == 'Current' then
         combat:Change(actor, name, value - actor:GetAttribute(name))
+    elseif action == 'Maximum' then
+        assert(value >= 1 and value <= 1000000, 'Invalid vital maximum')
+        local limits = Native.Load(actor, 'VitalLimits')
+        limits[name] = value
+        Native.Save(actor, 'VitalLimits', limits, true)
+        actor:SetAttribute('Max' .. name, value, true)
+        combat:Change(actor, name, 0)
     elseif action == 'Level' then
         assert(value >= 1 and value % 1 == 0, 'Level must be a positive integer')
         actor:SetAttribute('Level', value, true)

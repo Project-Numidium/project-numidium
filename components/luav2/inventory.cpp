@@ -239,6 +239,31 @@ namespace LuaV2
         return applied;
     }
 
+    ObjectPtr InventorySystem::createItem(const ObjectPtr& actor, const InventoryRequest& request, ItemStack stack)
+    {
+        const auto& id = actor->mState.mId;
+        const auto own = mWorld.find("inventory:" + id);
+        if (!mWorld.authority() || mWorld.mEvaluating || !actor->mValid || !isA(actor->mState.mKind, "Actor")
+            || !own || own->mState.mRevision == UINT32_MAX || !request.mCount || request.mCount > INT32_MAX)
+            return {};
+        if (!own->mState.mResolved)
+            resolve(own, 1);
+        auto state = catalog().mRecords.at(request.mTarget);
+        const auto key = allocateId();
+        state.mId = key;
+        state.mParent = own->mState.mId;
+        state.mStack = std::move(stack);
+        state.mStack->mCount = request.mCount;
+        restore(std::move(state));
+        auto changed = own->mState;
+        ++changed.mRevision;
+        mWorld.put(std::move(changed));
+        updateLoad(id);
+        mWorld.reportTransaction({ id, Action::Create, request.mSequence, actor->mState.mPosition, true,
+            { { request.mTarget, request.mCount } } });
+        return mWorld.find(key);
+    }
+
     bool InventorySystem::takeAfterReading(std::string_view actor, const InventoryRequest& request)
     {
         // Only the server can resume the original pickup. Recheck the stack, permissions and reach.
@@ -285,18 +310,7 @@ namespace LuaV2
             const auto record = catalog().mRecords.find(request.mTarget);
             if (record == catalog().mRecords.end() || !record->second.mStack)
                 return false;
-            auto state = record->second;
-            state.mId = allocateId();
-            state.mParent = bag;
-            state.mStack->mCount = request.mCount;
-            restore(std::move(state));
-            auto changed = own->mState;
-            ++changed.mRevision;
-            mWorld.put(std::move(changed));
-            updateLoad(id);
-            mWorld.reportTransaction({ id, action, request.mSequence, actor->mState.mPosition, true,
-                { { request.mTarget, request.mCount } } });
-            return true;
+            return createItem(actor, request, *record->second.mStack) != nullptr;
         }
         failure = target ? ActivationFailure::Stale : ActivationFailure::Unavailable;
         if (!target || target->mState.mRevision != request.mRevision

@@ -140,8 +140,8 @@ namespace LuaV2
     {
         const auto stat = lookup(world, actor, name);
         if (!world.authority() || world.mEvaluating || !actor->mValid || !stat || !std::isfinite(value) || value < 0
-            || value > 100)
-            throw std::invalid_argument("Expected a live actor and a base stat between 0 and 100 on SERVER");
+            || value > 1000000)
+            throw std::invalid_argument("Expected a live actor and a base stat between 0 and 1000000 on SERVER");
         if (stat->mBase == value)
             return;
 
@@ -268,8 +268,8 @@ namespace LuaV2
             const auto value = checkNumber(lua, 3);
             if (key == "Base")
                 setBaseStat(stat.mView->world(), stat.mActor, stat.mName, value);
-            else if (key == "Current" && vital(stat.mName))
-                change(lua, stat, "Current", value);
+            else if ((key == "Current" || key == "Maximum") && vital(stat.mName))
+                change(lua, stat, key, value);
             else if (key == "Level" && stat.mName == "Stats")
                 change(lua, stat, "Level", value);
             else

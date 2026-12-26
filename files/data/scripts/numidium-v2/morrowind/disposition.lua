@@ -7,6 +7,10 @@ function Disposition.GetBase(actor, npc)
     return saved or (npc.Morrowind and npc.Morrowind.BaseDisposition) or 50
 end
 
+function Disposition.SetBase(actor, npc, amount)
+    actor.Inventory:SetAttribute('Disposition:' .. npc.Id, math.clamp(amount, 0, 100))
+end
+
 function Disposition.ApplyPendingChanges(actor, npc)
     if not npc.Record then
         return

@@ -272,8 +272,10 @@ function Magic:ApplyAbilities(actor, inherited, restored)
             + attributes.Agility.Modified + attributes.Willpower.Modified,
     }
 
+    local limits = self.Native.Load(actor, 'VitalLimits')
+
     for name, value in values do
-        local maximum = math.max(1, value + (bonus['Fortify' .. name] or 0) - (bonus['Drain' .. name] or 0))
+        local maximum = limits[name] or math.max(1, value + (bonus['Fortify' .. name] or 0) - (bonus['Drain' .. name] or 0))
         local current = if restored then math.min(maximum, actor:GetAttribute(name)) else maximum
 
         actor:SetAttribute('Max' .. name, maximum, true)

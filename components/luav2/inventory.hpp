@@ -29,6 +29,7 @@ namespace LuaV2
         Point mPosition;
         float mYaw = 0;
         bool mTryAnchor = false;
+        bool mUseCellEntry = false;
     };
 
     struct SpellOffer
@@ -145,6 +146,7 @@ namespace LuaV2
         }
         bool canSee(std::string_view actor, const ObjectState& state) const;
         bool execute(std::string_view actor, const InventoryRequest& request, bool privileged);
+        ObjectPtr createItem(const ObjectPtr& actor, const InventoryRequest& request, ItemStack stack);
         bool takeAfterReading(std::string_view actor, const InventoryRequest& request);
         std::function<bool(const ObjectPtr&, const InventoryRequest&)> mReadItem;
         void restore(ObjectState state, Attributes privateData = {});

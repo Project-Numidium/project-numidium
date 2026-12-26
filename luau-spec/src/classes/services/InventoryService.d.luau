@@ -1,4 +1,10 @@
+export type ItemState = { Condition: number?, Charge: number?, Soul: string? }
+
 export type InventoryService = {
+    --- SERVER only. Create a stack with instance properties before publishing it.
+    CreateItem: ((self: InventoryService, actor: Actor, recordId: string, count: number, properties: ItemState?) -> Item?)?,
+    --- SERVER only. Change an entire inventory stack and advance both revisions.
+    SetItemState: ((self: InventoryService, item: Item, properties: ItemState) -> ())?,
     --- Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.
     --- Visibility and inventory permissions are checked separately on the server.
     GetItemReach: (self: InventoryService, actor: Actor) -> number,

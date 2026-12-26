@@ -93,14 +93,13 @@ return function(service, crime)
             return
         end
 
-        local key = 'Disposition:' .. context.Target.Id
         local disposition = crime.Disposition.GetBase(context.Actor, context.Target)
 
-        inventory:SetAttribute(key, math.clamp(disposition + amount, 0, 100))
+        crime.Disposition.SetBase(context.Actor, context.Target, disposition + amount)
     end)
 
     service:RegisterCommand('SetDisposition', function(context, value)
-        context.Actor.Inventory:SetAttribute('Disposition:' .. context.Target.Id, math.clamp(value, 0, 100))
+        crime.Disposition.SetBase(context.Actor, context.Target, value)
     end)
 
     service:RegisterCommand('StartCombat', function(context, target)

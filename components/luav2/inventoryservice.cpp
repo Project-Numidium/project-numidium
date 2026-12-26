@@ -80,6 +80,8 @@ namespace LuaV2
 
         int request(lua_State* lua);
         int execute(lua_State* lua);
+        int createItem(lua_State* lua);
+        int setItemState(lua_State* lua);
         int resolve(lua_State* lua);
         void installRules(lua_State* lua, WorldBindings& view);
     }
@@ -150,6 +152,10 @@ namespace LuaV2
             setFunction<getItemReach>(lua, "GetItemReach", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<execute>(lua, "Execute", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<createItem>(lua, "CreateItem", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<setItemState>(lua, "SetItemState", 1);
             view.mItemConsumed.push(lua);
             lua_setfield(lua, -2, "ItemConsumed");
             view.mItemTaken.push(lua);
@@ -241,6 +247,76 @@ namespace LuaV2
             {
                 world.mInventorySystem->resolve(inventory, level);
                 world.mInventorySystem->updateLoad(inventory->mState.mParent);
+                world.mInventoryDirty = true;
+            }
+            return 0;
+        }
+
+        void applyProperties(lua_State* lua, int index, ItemStack& stack)
+        {
+            luaL_checktype(lua, index, LUA_TTABLE);
+            lua_pushnil(lua);
+            while (lua_next(lua, index))
+            {
+                const auto key = checkString(lua, -2);
+                if (key == "Soul")
+                {
+                    const auto id = checkString(lua, -1);
+                    if (id.size() > 255 || id.find('\0') != id.npos)
+                        throw std::invalid_argument("Invalid soul ID");
+                    stack.mSoul = id;
+                }
+                else if (key == "Condition" || key == "Charge")
+                {
+                    const auto value = checkNumber(lua, -1);
+                    if (!(value >= 0 && value <= INT32_MAX) || (key == "Condition" && value != std::floor(value)))
+                        throw std::invalid_argument("Invalid item condition or charge");
+                    if (key == "Condition")
+                        stack.mCondition = static_cast<int>(value);
+                    else
+                        stack.mCharge = static_cast<float>(value);
+                }
+                else
+                    throw std::invalid_argument("Unknown item property");
+                lua_pop(lua, 1);
+            }
+        }
+
+        int createItem(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            auto* inventory = view.world().mInventorySystem;
+            const auto actor = checkObject(lua, 2, view);
+            InventoryRequest request{ Action::Create, "record:" + std::string(checkString(lua, 3)) };
+            const auto count = checkInteger(lua, 4);
+            if (!inventory || count < 1 || !inventory->isItemRecord(request.mTarget))
+                return 0;
+            request.mCount = static_cast<std::uint32_t>(count);
+            auto stack = *inventory->catalog().mRecords.at(request.mTarget).mStack;
+            if (!lua_isnoneornil(lua, 5))
+                applyProperties(lua, 5, stack);
+            view.push(lua, inventory->createItem(actor, request, std::move(stack)));
+            return 1;
+        }
+
+        int setItemState(lua_State* lua)
+        {
+            auto& view = *static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            auto& world = view.world();
+            const auto item = checkObject(lua, 2, view);
+            auto state = item->mState;
+            const auto bag = world.find(state.mParent);
+            if (world.mEvaluating || !world.authority() || !state.mStack || !bag || bag->mState.mKind != Kind::Inventory
+                || bag->mState.mRevision == UINT32_MAX || state.mRevision == UINT32_MAX)
+                throw std::invalid_argument("Expected an inventory stack on SERVER");
+            applyProperties(lua, 3, *state.mStack);
+            if (state.mStack != item->mState.mStack)
+            {
+                ++state.mRevision;
+                auto parent = bag->mState;
+                ++parent.mRevision;
+                world.put(std::move(state));
+                world.put(std::move(parent));
                 world.mInventoryDirty = true;
             }
             return 0;
