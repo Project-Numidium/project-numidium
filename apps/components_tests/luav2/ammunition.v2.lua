@@ -158,3 +158,21 @@ actor.AnimationStart, actor.AnimationEnd, actor.CastFizzle = 5, 7, true
 animator.SimulationTime = 5
 controller:Update(0)
 assert(casts == 2 and sounds == 2 and hands == 2)
+
+-- A death witnessed in play starts at zero. Re-entering the cell with an
+-- already dead actor must go directly to the held final frame.
+animator.EquipmentGroup = 'death1'
+actor.Dead = true
+controller:Update(0)
+assert(animator.Track.HoldLastFrame and animator.Track.Progress == 0)
+animator.Track.Progress = 0.5
+animator.FirstPerson = false
+controller:Update(0)
+assert(animator.Track.Progress == 0.5)
+controller = require('animation_controller').new()
+controller:Update(0)
+assert(animator.Track.HoldLastFrame and animator.Track.Progress == 1)
+animator.IsLocal = true
+controller = require('animation_controller').new()
+controller:Update(0)
+assert(animator.Track.Progress == 0)

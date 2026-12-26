@@ -44,6 +44,10 @@ function ActorController.new(animator, previous)
     self.Animator = animator
     self.Actor = animator.Actor
     self.FirstPerson = animator.FirstPerson
+    -- A corpse entering view is already at rest. Keep a live death's progress
+    -- across rig changes, including switching the local player out of first person.
+    self.DeathProgress = if previous and previous.Death then previous.Death.Progress
+        elseif not animator.IsLocal and animator.Actor:GetAttribute('Dead') then 1 else 0
     self.LastCastStart = previous and previous.LastCastStart
     self.MagicVisuals = MagicVisuals.new(animator)
     self.Stance = previous and previous.Stance
@@ -857,7 +861,7 @@ function ActorController:Update(delta)
                 self.Death = self.Animator:LoadAnimation(name)
                 self.Death.Priority = deathPriority
                 self.Death.HoldLastFrame = true
-                self.Death:Play()
+                self.Death:Play(self.DeathProgress)
             end
         end
 
@@ -866,7 +870,11 @@ function ActorController:Update(delta)
 
         self.MagicVisuals:UpdateLoops(finished)
         return finished
-    elseif self.Death then
+    end
+
+    self.DeathProgress = 0
+
+    if self.Death then
         self.Death:Stop()
         self.Death = nil
     end

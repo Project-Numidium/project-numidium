@@ -65,6 +65,7 @@ return {
     Morrowind = { Enum = { WeaponType = { Arrow = 12, Bolt = 13 } }, Records = {} },
     Enum = { CameraMode = { Static = 0, FirstPerson = 1, ThirdPerson = 2, Vanity = 3, Preview = 4 } },
     Services = {
+        RunService = {},
         AnimationService = { BlendMask = { All = 15, LowerBody = 1 } },
         InputActionService = actions,
         PlayerControlService = controls,

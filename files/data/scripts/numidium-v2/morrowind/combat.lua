@@ -73,6 +73,12 @@ function Combat:Initialize(actor)
 
         actor:SetAttribute(key, maximum, true)
         local current = vitals[stat] or actor:GetAttribute(stat) or maximum
+
+        -- The minimum for MaxHealth must not grant a corpse a point of health.
+        if stat == 'Health' and actor.ClassName ~= 'Actor' and actor:GetAttribute('Dead') then
+            current = 0
+        end
+
         actor:SetAttribute(stat, current, stat ~= 'Fatigue')
     end
 
