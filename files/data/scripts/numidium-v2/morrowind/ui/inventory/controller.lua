@@ -30,7 +30,7 @@ function InventoryController.new(mapController, panels)
 
     self.Windows = Windows.new(mapController, panels)
     self.Panels = panels or self.Windows.Root
-    self.Feedback = Feedback.new(self.Windows.Root)
+    self.Feedback = Feedback.new()
     self.Quantity = Quantity.new()
     self.Player = assert(Services.PlayerService.LocalPlayer)
 
@@ -80,6 +80,11 @@ function InventoryController:Mount()
     UserInputService.PointerLeft:Connect(function() self.PointerOutside = true end)
     UserInputService.PointerEntered:Connect(function() self.PointerOutside = false end)
     UserInputService.PointerDown:Connect(function(event)
+        -- MyGUI raises the pressed window even when the pointer hasn't moved.
+        if self.Feedback.Icon.Visible or self.Feedback.Tooltip.Root.Visible then
+            self.Feedback.Layer:BringToFront()
+        end
+
         if event.ButtonName == 'Left' then
             -- A modifier may be released before the button activates on pointer up.
             self.PressShift = self.Shift
@@ -89,8 +94,6 @@ function InventoryController:Mount()
         if event.ButtonName == 'Right' and self.Capture then
             self:CancelOrClose()
         elseif event.ButtonName == 'Left' and self.Selection then
-            -- MyGUI raises the pressed window before the slot activates on release.
-            self.Feedback.DragLayer:BringToFront()
             self:DropInWorld(UIService:GetPointerPosition())
         elseif event.ButtonName == 'Left' and windows.Root.Visible and windows.Root.Enabled then
             self:PickupInWorld(UIService:GetPointerPosition())

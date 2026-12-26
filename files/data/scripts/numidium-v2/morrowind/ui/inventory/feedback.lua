@@ -18,15 +18,17 @@ local function CreateCountLabel(icon, offset)
     return label
 end
 
-function Feedback.new(parent)
+function Feedback.new()
     local self = setmetatable({}, Feedback)
 
-    self.DragLayer = UI.Frame.new()
-    self.DragLayer.Overlay = true
-    self.DragLayer.Size = LayoutVector.new(1, 0, 1, 0)
-    self.DragLayer.Parent = UI.Root
+    -- Keep pointer feedback outside the stack of independently raised inventory windows.
+    self.Layer = UI.Frame.new()
+    self.Layer.Name = 'InventoryFeedback'
+    self.Layer.Overlay = true
+    self.Layer.Size = LayoutVector.new(1, 0, 1, 0)
+    self.Layer.Parent = UI.Root
 
-    self.Icon = Image.new(self.DragLayer, '', LayoutVector.new(0, 32, 0, 32))
+    self.Icon = Image.new(self.Layer, '', LayoutVector.new(0, 32, 0, 32))
     self.Icon.Name = 'DragIcon'
     self.Icon.ZIndex = 41
     self.Icon.Visible = false
@@ -35,7 +37,7 @@ function Feedback.new(parent)
     self.CountShadow.TextColor = Numidium.Colors:FromHex('#000000')
     self.Count = CreateCountLabel(self.Icon, 0)
 
-    self.Tooltip = UI.Morrowind.Tooltip.new(parent)
+    self.Tooltip = UI.Morrowind.Tooltip.new(self.Layer)
     self.Tooltip.Root.Name = 'ItemTooltip'
     self.Tooltip.Root.ZIndex = 40
 
@@ -123,6 +125,10 @@ function Feedback:RenderItem()
     local highlight = gameplay.HighlightOwnedItems and (self.InWorld or self.Source ~= nil)
         and self.Ownership:WouldSteal(self.Player.Actor, item, self.Source)
 
+    if not self.Tooltip.Root.Visible then
+        self.Layer:BringToFront()
+    end
+
     self.View:RenderItem(item, self.InWorld, highlight)
 end
 
@@ -130,6 +136,7 @@ function Feedback:ShowError()
     self.Anchor = nil
     self:WatchItem(nil)
     self.ErrorTime = 2
+    self.Layer:BringToFront()
     self.View:RenderMessage(Translate('InventoryActionRejected'))
     self.Tooltip:Show(nil, true)
 end
@@ -167,7 +174,7 @@ function Feedback:Drag(icon, count)
         self.Icon.Visible = icon ~= nil
 
         if icon then
-            self.DragLayer:BringToFront()
+            self.Layer:BringToFront()
         end
     end
 
