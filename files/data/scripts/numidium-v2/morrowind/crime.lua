@@ -607,7 +607,7 @@ local function Confiscate(actor, items, evidence, transfers)
     return ledgers
 end
 
-function Crime:Settle(actor, fee, days)
+function Crime:Settle(actor, fee, days, speakerId)
     local items = actor.Inventory:GetItems()
     local transfers = {}
 
@@ -640,19 +640,62 @@ function Crime:Settle(actor, fee, days)
         evidence:SetAttribute('Locked', true, true)
     end
 
+    self:ClearCharges(actor)
+
     if days > 0 then
-        self.Combat.Progression:ServeJail(actor, days)
-        self.Combat.Native.TimeService:PassTime('Jail', days * 24)
+        -- Save the original release point with this character in this world. A disconnect
+        -- ends the dialogue, but must not discard the sentence or repeat confiscation.
+        local sentence = {WorldScoped = true, Days = days, Speaker = speakerId}
 
-        local player = self.Combat.Native.PlayerForActor(actor)
+        if cell then
+            sentence.Cell = cell
+            sentence.X = position.X
+            sentence.Y = position.Y
+            sentence.Z = position.Z
+            sentence.Yaw = yaw
+        end
 
-        if player and cell and not self.Simulation:TeleportPlayer(player, cell, position, yaw) then
-            print('Could not release the player at the prison marker in ' .. cell)
+        Native.Save(actor, 'JailSentence', sentence, true)
+
+        if not speakerId then
+            self:FinishSentence(self.Combat.Native.PlayerForActor(actor))
         end
     end
 
-    self:ClearCharges(actor)
     return true
+end
+
+function Crime:FinishSentence(player, targetId)
+    local actor = player and player.Actor
+
+    if not actor then
+        return
+    end
+
+    local sentence = Native.Load(actor, 'JailSentence')
+
+    if not sentence.Days or (targetId and targetId ~= sentence.Speaker) then
+        return
+    end
+
+    self.Combat.Attacks:Cancel(actor)
+    actor:SetAttribute('Stance', 'Nothing', true)
+
+    if sentence.Cell then
+        local position = self.Combat.Native.Vector3.new(sentence.X, sentence.Y, sentence.Z)
+
+        if not self.Simulation:TeleportPlayer(player, sentence.Cell, position, sentence.Yaw) then
+            print('Could not release the player at the prison marker in ' .. sentence.Cell)
+            return
+        end
+    end
+
+    Native.Save(actor, 'JailSentence', nil, true)
+    self.Combat.Progression:ServeJail(actor, sentence.Days)
+
+    if self.Combat.Native.IsPrivate then
+        self.Combat.Native.TimeService:PassTime('Jail', sentence.Days * 24)
+    end
 end
 
 function Crime:ClearCharges(actor)
@@ -688,11 +731,15 @@ function Crime:ClearCharges(actor)
     end
 end
 
-function Crime:GoToJail(actor)
+function Crime:GoToJail(actor, speakerId)
+    if Native.Load(actor, 'JailSentence').Days then
+        return false
+    end
+
     local bounty = actor:GetAttribute('Bounty') or 0
     local days = math.clamp(math.floor(bounty / math.max(1, self.Settings.idaysinprisonmod or 100)), 1, 365)
 
-    return self:Settle(actor, 0, days)
+    return self:Settle(actor, 0, days, speakerId)
 end
 
 function Crime:StartCombat(npc, actor)

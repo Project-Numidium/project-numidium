@@ -2638,6 +2638,17 @@ void verifyIntroduction(const std::filesystem::path& data, bool normaliseRaceSpe
                 const auto before = actor->mState.mTravelSequence;
                 const auto elapsed = graph->find("simulation")->mState.mAttributes.at("Elapsed");
                 const auto result = graph->mInteract(actor, jail, 2);
+                if (!result || result->mOptions != std::vector<std::string>{ "Goodbye" }
+                    || actor->mState.mTravelSequence != before || graph->find("simulation")->mState.mAttributes.at("Elapsed") != elapsed
+                    || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(0.)
+                    || actor->mMechanics.contains("Stolen/ingred_bread_01"))
+                    throw std::runtime_error("Jail did not wait for the guard's final Goodbye");
+                auto closing = player->mState;
+                closing.mInteraction = result;
+                closing.mInteraction->mTarget = jail->mState.mId;
+                graph->put(std::move(closing));
+                world.updateInteraction(id, LuaV2::InteractionChoice{ result->mRevision, 1 });
+                runtime.dispatchWorldEvents();
                 if (actor->mState.mTravelSequence == before || graph->find("simulation")->mState.mAttributes.at("Elapsed") == elapsed
                     || actor->mState.mAttributes.at("Bounty") != LuaV2::Value(0.)
                     || actor->mMechanics.contains("Stolen/ingred_bread_01"))

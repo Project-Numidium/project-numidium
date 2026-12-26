@@ -34,10 +34,6 @@ return function(service, crime)
         crime:ClearCharges(context.Actor)
     end)
 
-    service:RegisterCommand('GoToJail', function(context)
-        crime:GoToJail(context.Actor)
-    end)
-
     for _, stat in {'Fight', 'Hello', 'Alarm', 'Flee'} do
         local function Read(context)
             local target = context.Target

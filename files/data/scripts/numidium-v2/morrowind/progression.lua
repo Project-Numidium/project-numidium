@@ -218,7 +218,6 @@ function Progression:ServeJail(actor, days)
         self:ChangeSkill(actor, skill, if skill == 'Security' or skill == 'Sneak' then 1 else -1)
     end
 
-    actor:SetAttribute('Bounty', 0, true)
     return true
 end
 

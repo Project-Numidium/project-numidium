@@ -1,4 +1,4 @@
-local Engine, Commerce, Crime, Keywords, Persuasion = ...
+local Engine, Commerce, Crime, Keywords, Persuasion, InteractionService = ...
 local ScriptService
 local handlers = {}
 local activationRules = {}
@@ -6,6 +6,12 @@ local conversations = setmetatable({}, { __mode = 'k' })
 
 local Dialogue = {}
 Dialogue.__index = Dialogue
+
+InteractionService.InteractionEnded:Connect(function(player, targetId)
+    if player.IsValid and player.Actor then
+        Crime:FinishSentence(player, targetId)
+    end
+end)
 
 -- This applies both when a conversation opens and while its choices are pending.
 -- A civilian fighting back must not prevent a pursuing guard from making an arrest.
@@ -96,6 +102,14 @@ function Dialogue.RegisterCommands(service, bridge)
             table.insert(conversation.Choices, args[index])
             table.insert(conversation.Answers, args[index + 1] or 1)
         end
+    end)
+
+    service:RegisterCommand('GoToJail', function(context)
+        local conversation = conversations[context.Actor]
+        local speaker = conversation and conversation.Reading and conversation.Target
+
+        -- A standalone script has no closing response to wait for.
+        Crime:GoToJail(context.Actor, if speaker then speaker.Id else nil)
     end)
 
     service:RegisterCommand('Goodbye', function(context)

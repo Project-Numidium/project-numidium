@@ -13,6 +13,7 @@
 #include <components/network/combatprotocol.hpp>
 #include <components/network/inventorysave.hpp>
 #include <components/network/sessionscripts.hpp>
+#include <components/persistence/database.hpp>
 
 #include <components/physics/scene.hpp>
 #include <components/resource/collisionshape.hpp>
@@ -835,6 +836,9 @@ namespace
     {
         Pay,
         Jail,
+        ScriptedJail,
+        InterruptedJail,
+        ReconnectedJail,
         Resist,
         ScriptedResist
     };
@@ -864,8 +868,10 @@ namespace
         auto content = arrestScene();
         auto& catalog = content->mInventory;
         const bool canPay = outcome == ArrestOutcome::Pay;
+        const bool scriptedJail = outcome == ArrestOutcome::ScriptedJail || outcome == ArrestOutcome::InterruptedJail
+            || outcome == ArrestOutcome::ReconnectedJail;
         catalog.mContents["record:player"].mEntries.push_back({ "record:gold_001", canPay ? 40u : 39u });
-        if (outcome == ArrestOutcome::ScriptedResist)
+        if (outcome == ArrestOutcome::ScriptedResist || scriptedJail)
         {
             using C = ESM::DialogueCondition;
             addVoice(*content, "attack");
@@ -873,6 +879,11 @@ namespace
             catalog.mRecords["record:player"].mMorrowind.emplace();
             auto& greeting = content->mDialogues[ESM::RefId::stringRefId("Greeting 1")];
             greeting.mType = ESM::Dialogue::Greeting;
+            auto& jail = greeting.mInfo.emplace_back();
+            jail.mActor = ESM::RefId::stringRefId("guard");
+            jail.mSelects = { { .mValue = 1, .mFunction = C::Function_Choice, .mComparison = C::Comp_Eq } };
+            jail.mResponse = "Serve your sentence.";
+            jail.mResultScript = "GotoJail\nGoodbye";
             auto& resist = greeting.mInfo.emplace_back();
             resist.mActor = ESM::RefId::stringRefId("guard");
             resist.mSelects = { { .mValue = 2, .mFunction = C::Function_Choice, .mComparison = C::Comp_Eq } };
@@ -888,7 +899,8 @@ namespace
         world.startObjects();
         auto& graph = *world.graph();
         SessionScripts scripts(world, mode);
-        const auto id = world.createCharacter(AccountId::generate(), "Offender")->mActor.mId;
+        const auto account = AccountId::generate();
+        const auto id = world.createCharacter(account, "Offender")->mActor.mId;
         world.addPlayer(world.players().at(id));
         const auto actor = graph.find("actor:" + std::to_string(id));
         const auto player = graph.find("player:" + std::to_string(id));
@@ -913,6 +925,77 @@ namespace
         const auto revision = page->mRevision;
         world.updateInteraction(id, {});
         require(page && page->mRevision == revision, "Civilian combat interrupted the arrest choices");
+        if (scriptedJail)
+        {
+            graph.mMarkerContainer = [](const auto&, auto, auto, Destination& marker) -> ObjectPtr {
+                marker = { "Fort", { 1, 2, 3 }, 1.5f };
+                return {};
+            };
+            ObjectPtr released;
+            int trips = 0;
+            graph.mTravel = [&](const ObjectPtr& source, const Destination& destination) {
+                ++trips;
+                if (destination.mCell == "Fort" && destination.mPosition == Point{ 1, 2, 3 } && destination.mYaw == 1.5f)
+                    released = source;
+                return released != nullptr;
+            };
+            const auto clock = graph.find("simulation");
+            // Stop natural clock advancement while the server continues to process the pending page.
+            graph.setAttribute(clock, "TimeScale", 0., true);
+            scripts.step(.25);
+            const auto elapsed = number(clock, "Elapsed");
+            world.updateInteraction(id, InteractionChoice{ revision, 1 });
+            if (mode == SessionMode::Private)
+                scripts.stepPaused(.25);
+            else
+                scripts.step(.25);
+            world.updateInteraction(id, {});
+            require(page && page->mText == "Serve your sentence." && page->mOptions == std::vector<std::string>{ "Goodbye" }
+                    && page->canClose() && number(actor, "Bounty") == 0 && !guard->mPrivate.contains("Pursuing")
+                    && actor->mMechanics.contains("JailSentence") && trips == 0 && number(clock, "Elapsed") == elapsed,
+                "Jail skipped Goodbye or failed to settle the crime immediately");
+            auto prisoner = actor;
+            if (outcome == ArrestOutcome::ReconnectedJail)
+            {
+                auto db = Persistence::openDatabase(":memory:");
+                Persistence::Store store(*db);
+                store.createSchema();
+                restoreInventories(store, world);
+                const auto character = world.players().at(id).mCharacter;
+                writePlayer(store, world, world.players().at(id));
+                world.inventory().leave(actor->mState.mId);
+                world.removePlayer(id);
+                graph.removePlayer(player->mState.mId);
+                scripts.dispatchWorldEvents();
+                require(trips == 0, "Jail teleported an offline player");
+                const auto* returning = world.selectCharacter(account, character);
+                require(returning != nullptr, "Could not rejoin after accepting jail");
+                world.addPlayer(*returning, false);
+                require(restoreCharacterInventory(store, world, *returning), "Could not restore prisoner");
+                prisoner = graph.find("actor:" + std::to_string(returning->mActor.mId));
+            }
+            else if (outcome == ArrestOutcome::InterruptedJail)
+            {
+                graph.remove(guard->mState.mId);
+                world.updateInteraction(id, {});
+            }
+            else
+                world.updateInteraction(id, InteractionChoice{ page->mRevision, 1 });
+
+            scripts.dispatchWorldEvents();
+            scripts.dispatchWorldEvents();
+            require(trips == 1 && released == prisoner && !prisoner->mMechanics.contains("JailSentence"),
+                "Closing the arrest did not serve exactly one saved sentence");
+            require(std::abs(number(clock, "Elapsed") - elapsed - (mode == SessionMode::Private ? 86400 : 0)) < .01,
+                "Jail advanced the wrong session clock");
+            const auto& bag = graph.find("inventory:" + prisoner->mState.mId)->mPrivate;
+            double changes = 0;
+            for (const auto& [key, value] : bag)
+                if (key.starts_with("Skill:"))
+                    changes += std::get<double>(value);
+            require(changes == -1, "Jail did not apply one day's skill change");
+            return;
+        }
         if (outcome == ArrestOutcome::ScriptedResist)
         {
             world.updateInteraction(id, InteractionChoice{ revision, 2 });
@@ -2798,7 +2881,8 @@ void verifyCombatRules()
     verifyDisposition();
     verifyPersuasionOutcomes();
     verifyCombatFacing();
-    for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist, ArrestOutcome::ScriptedResist })
+    for (auto outcome : { ArrestOutcome::Pay, ArrestOutcome::Jail, ArrestOutcome::Resist, ArrestOutcome::ScriptedResist,
+             ArrestOutcome::ScriptedJail, ArrestOutcome::InterruptedJail, ArrestOutcome::ReconnectedJail })
     {
         verifyCivilianArrest(Network::SessionMode::Private, outcome);
         verifyCivilianArrest(Network::SessionMode::Multiplayer, outcome);

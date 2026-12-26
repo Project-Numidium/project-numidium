@@ -1089,6 +1089,7 @@ Crime:Initialize(combat, SimulationService, settings)
 Native.PlayerAdded:Connect(function(player)
     if player.Actor then
         combat:Initialize(player.Actor)
+        Crime:FinishSentence(player)
 
         -- A disconnect during the death animation can leave a pending respawn on disk.
         if respawn and player.Actor:GetAttribute('Dead') then
@@ -1134,6 +1135,7 @@ function CombatService:ServeJail(actor, days)
     local served = combat.Progression:ServeJail(actor, days)
 
     if served then
+        actor:SetAttribute('Bounty', 0, true)
         combat:SaveVitals(actor, true)
     end
 
