@@ -2,6 +2,8 @@ local Weapons, Spells, Effects, Movement, Targets = ...
 
 local Controller = {}
 Controller.__index = Controller
+local reactionTime = 0.25
+local deviation = 0.1
 
 function Controller.new(combat)
     local self = setmetatable({}, Controller)
@@ -13,27 +15,46 @@ function Controller.new(combat)
     self.Movement = Movement.new(combat)
     self.Targets = Targets.new(combat)
     self.States = setmetatable({}, {__mode = 'k'})
+    self.Reactions = setmetatable({}, {__mode = 'k'})
 
     return self
 end
 
 function Controller:Reset(actor, opponent)
     self.States[actor] = nil
+    self.Reactions[actor] = nil
     self.Targets:Forget(actor, opponent)
 
     if actor.ClassName ~= 'Actor' and actor:GetAttribute('Stance') then
+        self.Combat.Magic.Selections[actor] = nil
         actor:SetAttribute('Stance', nil, true)
     end
 end
 
+function Controller:ReactionDue(actor, delta)
+    local remaining = self.Reactions[actor] or (math.random() * 2 - 1) * deviation
+
+    if remaining > 0 then
+        self.Reactions[actor] = remaining - delta
+        return false
+    end
+
+    self.Reactions[actor] = reactionTime + (math.random() * 2 - 1) * deviation
+    return true
+end
+
 function Controller:Choose(actor, target, distance)
+    if actor:IsA('NPC') and actor:GetAttribute('Werewolf') then
+        return {Kind = 'Weapon', Data = {}, Ranged = false, Reach = self.Combat:MeleeReach(actor, {})}
+    end
+
     local identity = self.Native.Identity(actor)
     local context = {
         Actor = actor,
         Target = target,
         Items = if actor.Inventory then actor.Inventory:GetItems() else {},
         Underwater = Movement.Underwater(actor, 0.75) or Movement.Underwater(target, 0.75),
-        OutsideReach = distance >= self.Movement:OpponentReach(target),
+        OutsideReach = distance >= self.Movement:MaxAttackDistance(target),
         Self = Spells.Active(self.Native.Load(actor), identity),
         Enemy = Spells.Active(self.Native.Load(target), identity),
     }
@@ -56,9 +77,29 @@ function Controller:Choose(actor, target, distance)
 end
 
 function Controller:Prepare(actor, state, action)
-    local stance = 'Nothing'
+    local previous = actor:GetAttribute('Stance') or 'Nothing'
+    local stance = if action.Kind == 'Weapon' then 'Weapon'
+        elseif action.Kind == 'Cast' or action.Kind == 'Enchantment' then 'Spell'
+        elseif action.Kind == 'Consume' then previous else 'Nothing'
+    local attacks = self.Combat.Attacks
+
+    -- A direct weapon swap skips both clips. When changing stance, keep the old
+    -- item until detach and re-evaluate the proposed action after sheathing.
+    if previous ~= stance and previous ~= 'Nothing' and stance ~= 'Nothing' then
+        local duration = attacks:EquipmentTime(actor, previous, 'unequip')
+
+        if duration > 0 then
+            actor:SetAttribute('Stance', 'Nothing', true)
+            self.Combat.Magic.Selections[actor] = nil
+            state.Transition = duration
+            state.Action = action
+            return true
+        end
+    end
 
     if action.Kind == 'Weapon' then
+        local oldWeapon = actor.Equipment:GetItem('CarriedRight')
+
         if not self.Weapons:Equip(actor, action) then
             return false
         end
@@ -67,9 +108,13 @@ function Controller:Prepare(actor, state, action)
             state.ApproachComplete = false
         end
 
-        stance = 'Weapon'
-    elseif action.Kind == 'Cast' or action.Kind == 'Enchantment' then
-        stance = 'Spell'
+        if previous ~= stance or (oldWeapon ~= action.Item and (not oldWeapon or not action.Item)) then
+            state.Transition = attacks:EquipmentTime(actor, stance, 'equip')
+        elseif oldWeapon ~= action.Item then
+            state.Transition = 0
+        end
+    elseif stance == 'Spell' and previous ~= stance then
+        state.Transition = attacks:EquipmentTime(actor, stance, 'equip')
     elseif action.Kind == 'Flee' and (not state.Action or state.Action.Kind ~= 'Flee') then
         self.Combat:TryVoice(actor, state.Target, 'flee', 100)
     end
@@ -78,8 +123,12 @@ function Controller:Prepare(actor, state, action)
         actor:SetAttribute('Stance', stance, true)
     end
 
+    if action.Kind ~= 'Consume' then
+        self.Combat.Magic.Selections[actor] = if stance == 'Spell' then action else nil
+    end
+
     state.Action = action
-    state.Cooldown = if action.Kind == 'Flee' then 3 else 0.25
+    state.Cooldown = if action.Kind == 'Flee' then 3 else 0
     return true
 end
 
@@ -111,7 +160,7 @@ function Controller:Execute(actor, state)
 
     if action.Kind == 'Weapon' or action.Kind == 'Cast' then
         if state.Delay and state.Delay > 0 then
-            state.Delay -= 0.25
+            state.Delay -= reactionTime
             return
         end
 
@@ -170,8 +219,9 @@ function Controller:UpdateCast(actor, state, cast, delta, think)
     end
 end
 
-function Controller:Step(actor, delta, think)
+function Controller:Step(actor, delta)
     local combat = self.Combat
+    local think = actor.ClassName ~= 'Actor' and self:ReactionDue(actor, delta)
     local target = self.Targets:Update(actor, think)
 
     if not target or actor.ClassName == 'Actor' then
@@ -181,19 +231,12 @@ function Controller:Step(actor, delta, think)
     local state = self.States[actor]
 
     if not state or state.Target ~= target then
-        state = {Target = target, Cooldown = 0, Stuck = 0, Dodge = 0}
+        state = {Target = target, Cooldown = 0, Stuck = 0, Dodge = 0, Transition = if state then state.Transition else 0}
         self.States[actor] = state
     end
 
     state.Cooldown -= delta
-
-    -- A surprise hit may stagger the defender before its first decision tick.
-    -- Resolve its loadout immediately, but never start an attack during hit recovery.
-    if not state.Action and actor:GetAttribute('Stagger') and not combat.Attacks.Active[actor] then
-        local action = self:Choose(actor, target, self.Movement.Distance(actor, target))
-
-        self:Prepare(actor, state, action)
-    end
+    state.Transition = math.max(0, state.Transition - delta)
 
     if actor:GetAttribute('Stagger') or (actor:GetAttribute('Paralyze') or 0) > 0
         or actor:GetAttribute('PlayerControlsDisabled') or actor:GetAttribute('Fatigue') <= 0
@@ -211,9 +254,10 @@ function Controller:Step(actor, delta, think)
     end
 
     local distance = self.Movement.Distance(actor, target)
-    -- Keep steering with the committed action. Only a ready actor can change
-    -- equipment, spend its attack delay or start another swing.
-    local decide = not attack and state.Cooldown <= 0.00001 and (think or not state.Action)
+    -- Reconsider the loadout during a draw, but keep the old gear attached
+    -- while sheathing. Only a finished draw can start an attack below.
+    local sheathing = state.Transition > 0 and actor:GetAttribute('Stance') == 'Nothing'
+    local decide = not attack and not sheathing and state.Cooldown <= 0.00001 and (think or not state.Action)
         and not self.Native.Load(actor).Cooldown
 
     if decide and not self:Prepare(actor, state, self:Choose(actor, target, distance)) then
@@ -232,7 +276,7 @@ function Controller:Step(actor, delta, think)
         return
     end
 
-    if self.Movement:Update(actor, state, distance, delta, think) and decide then
+    if self.Movement:Update(actor, state, distance, delta, think) and decide and state.Transition == 0 then
         self:Execute(actor, state)
     end
 end

@@ -24,25 +24,28 @@ function Weapons.MeanDamage(data)
 end
 
 function Weapons:Skill(actor, kind)
-    if actor:IsA('Creature') then
-        return self.Native.Stats(actor).Combat or 0
-    end
-
-    return self.Combat:Stat(actor, self.Combat.WeaponSkills[kind] or 'Marksman')
+    local name = self.Combat.WeaponSkills[kind] or 'Marksman'
+    return self.Combat:Skill(actor, name)
 end
 
 function Weapons:Rate(context, item, data, ammo)
     local actor, target = context.Actor, context.Target
     local kind = data.Type
-    local skill = self:Skill(actor, kind)
+    local skill = math.floor(self:Skill(actor, kind))
     local launcher = kind == 9 or kind == 10
+    local wears = kind < 11 and data.Condition > 0
 
-    if skill <= 0 or (launcher and not ammo) or (data.Condition > 0 and item.Condition <= 0)
+    if skill <= 0 or (launcher and not ammo) or (wears and item.Condition <= 0)
         or (kind >= 9 and context.Underwater) then
         return 0
     end
 
-    local condition = if data.Condition > 0 then item.Condition / data.Condition else 1
+    -- Creature skill specialization controls eligibility, but Combat controls accuracy.
+    if actor:IsA('Creature') then
+        skill = self.Native.Stats(actor).Combat or 0
+    end
+
+    local condition = if wears then item.Condition / data.Condition else 1
     local strength = (self.Settings.fdamagestrengthbase or 0.5)
         + self.Combat:Stat(actor, 'Strength') * (self.Settings.fdamagestrengthmult or 0.1) * 0.1
     local rating = Weapons.MeanDamage(data) * condition * strength
@@ -61,12 +64,13 @@ function Weapons:Rate(context, item, data, ammo)
 
     local accuracy = (skill + self.Combat:AgilityBonus(actor)) * self.Combat.FatigueTerm(actor)
         + (actor:GetAttribute('FortifyAttack') or 0) - (actor:GetAttribute('Blind') or 0)
-    local chance = math.clamp((accuracy - self.Combat:Avoidance(target, false)) / 100, 0.01, 1)
+    local defense = if target:GetAttribute('Fatigue') < 0 then 0 else self.Combat:Avoidance(target, false)
+    local chance = math.clamp(math.round(accuracy - defense) / 100, 0.01, 1)
     local speed = if kind >= 12 then 1 else data.Speed or 1
-    local multiplier = self.Settings.faimeleeweaponmult or 1
+    local multiplier = self.Settings.faimeleeweaponmult or 2
 
     if kind >= 9 and context.OutsideReach then
-        multiplier = self.Settings.fairangemeleeweaponmult or 1
+        multiplier = self.Settings.fairangemeleeweaponmult or 5
     end
 
     return rating * chance * speed * multiplier
@@ -76,7 +80,7 @@ function Weapons:FindAmmo(context)
     local best = {}
 
     for _, item in context.Items do
-        if item:IsA('Weapon') and item.Script == '' then
+        if item:IsA('Weapon') then
             local data = self.Native.Stats(item)
             local kind = data.Type
 
@@ -94,12 +98,14 @@ function Weapons:FindAmmo(context)
 end
 
 -- Flee checks use the vanilla maximum damage formula independently of expected DPS.
-function Weapons:Confidence(actor, data, ammo)
-    local melee = self.Settings.faimeleeweaponmult or 1
+function Weapons:Confidence(context, data, ammo)
+    local actor = context.Actor
+    local melee = self.Settings.faimeleeweaponmult or 2
     local chop = data.Max * melee
 
     if data.Type >= 9 then
-        chop = if ammo then (data.Max + ammo.Data.Max) * (self.Settings.fairangemeleeweaponmult or 1) else 0
+        chop = if ammo and not context.Target.IsSwimming
+            then (data.Max + ammo.Data.Max) * (self.Settings.fairangemeleeweaponmult or 5) else 0
     end
 
     local damage = math.max(chop, (data.SlashMax or 0) * melee, (data.ThrustMax or 0) * melee)
@@ -113,7 +119,7 @@ function Weapons:Choose(context, best)
     end
 
     for _, item in context.Items do
-        if not item:IsA('Weapon') or item.Script ~= '' then
+        if not item:IsA('Weapon') then
             continue
         end
 
@@ -134,7 +140,7 @@ function Weapons:Choose(context, best)
                 Ammo = ammo and ammo.Item,
                 Data = data,
                 Score = score,
-                Confidence = self:Confidence(context.Actor, data, ammo),
+                Confidence = self:Confidence(context, data, ammo),
                 Ranged = self.Combat.IsRangedWeapon(kind),
             }
         end

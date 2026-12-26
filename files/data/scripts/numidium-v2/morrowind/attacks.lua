@@ -150,6 +150,41 @@ function Attacks:CreatureClips(path, prefix)
     return options
 end
 
+function Attacks:WeaponKeys(path, group)
+    local keys = self.Simulation:GetAnimationKeys(path, group)
+
+    if not next(keys) and path ~= 'meshes/xbase_anim.kf' then
+        path = 'meshes/xbase_anim.kf'
+        keys = self.Simulation:GetAnimationKeys(path, group)
+    end
+
+    if not next(keys) and fallbackGroups[group] then
+        group = fallbackGroups[group]
+        keys = self.Simulation:GetAnimationKeys(path, group)
+    end
+
+    return group, keys
+end
+
+function Attacks:EquipmentTime(actor, stance, action)
+    local stats = self.Combat.Native.Stats(actor)
+    local group = 'spellcast'
+
+    if stance == 'Weapon' then
+        local item = actor.Equipment:GetItem('CarriedRight')
+        group = if item then groups[self.Combat.Native.Stats(item).Type] else 'handtohand'
+    end
+
+    if not group or (actor:IsA('Creature') and not stats.Bipedal and (group == 'spellcast' or group == 'handtohand')) then
+        return 0
+    end
+
+    local _, keys = self:WeaponKeys(self.Combat.Native.AnimationPath(actor, stats), group)
+    local start, stop = keys[action .. ' start'], keys[action .. ' stop']
+
+    return if start and stop then math.clamp(stop - start, 0, 30) else 0
+end
+
 function Attacks:ChooseAnimation(attack, direction)
     local data = attack.Data
     local stats = if attack.Weapon and attack.Actor:IsA('Creature') then self.Combat.Native.Stats(attack.Actor) else data
@@ -175,21 +210,7 @@ function Attacks:ChooseAnimation(attack, direction)
         end
     end
 
-    local group = groups[data.Type] or 'handtohand'
-    local keys = self.Simulation:GetAnimationKeys(path, group)
-
-    if not next(keys) and path ~= 'meshes/xbase_anim.kf' then
-        path = 'meshes/xbase_anim.kf'
-        keys = self.Simulation:GetAnimationKeys(path, group)
-    end
-
-    if not next(keys) and fallbackGroups[group] then
-        group = fallbackGroups[group]
-        keys = self.Simulation:GetAnimationKeys(path, group)
-    end
-
-    attack.Group = group
-    attack.Keys = keys
+    attack.Group, attack.Keys = self:WeaponKeys(path, groups[data.Type] or 'handtohand')
     attack.Kind = if attack.Ranged then 'shoot' elseif direction == 'best' then Attacks.BestDirection(data) else direction
 end
 

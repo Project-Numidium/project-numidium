@@ -45,6 +45,40 @@ function Movement:OpponentReach(target)
     return self.BaseReach * (self.Settings.fhandtohandreach or 1), false
 end
 
+-- Weapon scoring and fleeing estimate potential range. Retreat instead considers
+-- only the opponent's currently drawn weapon (OpponentReach).
+function Movement:MaxAttackDistance(actor)
+    local distance = 1
+    local base = self.BaseReach
+
+    if actor:IsA('NPC') and actor:GetAttribute('Werewolf') then
+        base *= 1 + (self.Settings.fcombatdistancewerewolfmod or 0.3)
+    end
+
+    if actor:GetAttribute('Stance') == 'Spell' then
+        distance = self.Combat.Magic:SelectedSpeed(actor) * math.max(1000, self.Settings.ftargetspellmaxspeed or 1000)
+    else
+        local weapon = actor.Equipment:GetItem('CarriedRight')
+
+        if weapon and weapon:IsA('Weapon') then
+            local data = self.Native.Stats(weapon)
+
+            if self.Combat.IsRangedWeapon(data.Type) then
+                local ammo = actor.Equipment:GetItem('Ammunition')
+                distance = self.ProjectileReach * (if ammo then self.Native.Stats(ammo).Speed or 1 else 1)
+            else
+                distance = math.max(1, data.Reach or 1)
+            end
+        end
+    end
+
+    if distance <= 0 then
+        distance = 1
+    end
+
+    return if distance < base then distance * base else distance
+end
+
 function Movement:Reach(actor, action)
     if action.Kind == 'Weapon' and action.Ranged then
         return self.ProjectileReach
@@ -214,7 +248,7 @@ function Movement:Flee(actor, state, distance, delta)
     end
 
     if not state.Escape then
-        local trigger = self:OpponentReach(enemy)
+        local trigger = self:MaxAttackDistance(enemy)
 
         if (trigger < 1000 and distance > trigger) or not self.Combat.HasLineOfSight(actor, enemy) then
             self.Native.StopMoving(actor)

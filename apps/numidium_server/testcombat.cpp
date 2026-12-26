@@ -1333,6 +1333,9 @@ namespace
         catalog.mEnchantments["record:scroll"] = "scroll";
         catalog.mMagic["enchantment:scroll"] = { 0, 0, { { "DamageHealth", {}, 1, 0, 0, 9, 9 } } };
         catalog.mContents[mage.mRecord].mEntries = { { "record:scroll", 1 } };
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            return { .mGroups = { { "spellcast", { { "unequip start", 1.f }, { "unequip stop", 1.5f } } } } };
+        };
         WorldSession world({}, DoorState{ 502 }, {}, std::make_shared<Bundle>(), {}, content);
         world.startObjects();
         SessionScripts scripts(world);
@@ -1345,9 +1348,18 @@ namespace
             scripts.step(0.05);
         require(number(actor, "Health") == 91 && number(graph.find("500"), "Magicka") == 100,
             "Silenced actor failed to use a scroll");
-        for (int i = 0; i < 20; ++i)
+        const auto& attrs = graph.find("500")->mState.mAttributes;
+        for (int i = 0; i < 20 && attrs.at("Stance") == Value(std::string("Spell")); ++i)
             scripts.step(0.05);
-        require(graph.find("500")->mState.mAttributes.at("Stance") == Value(std::string("Weapon")),
+        for (int i = 0; i < 8; ++i)
+        {
+            scripts.step(0.05);
+            require(attrs.at("Stance") == Value(std::string("Nothing")) && !attrs.contains("AttackPhase"),
+                "Mage attacked while putting away a spell");
+        }
+        for (int i = 0; i < 12; ++i)
+            scripts.step(0.05);
+        require(attrs.at("Stance") == Value(std::string("Weapon")),
             "AI did not switch back to melee after consuming its scroll");
     }
 
@@ -1401,7 +1413,7 @@ namespace
             "Temporary combat objects survived effect expiration");
     }
 
-    void addArcherWeapon(
+    void addCombatWeapon(
         EsmLoader::WorldContent& content, RecordCatalog& records, std::string name, int type, double damage)
     {
         auto& catalog = content.mInventory;
@@ -1422,11 +1434,11 @@ namespace
         archer.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
         archer.mRotation.mZ = -east;
         auto records = std::make_shared<RecordCatalog>();
-        addArcherWeapon(*content, *records, "bow", 9, 10);
-        addArcherWeapon(*content, *records, "arrow", 12, 5);
-        addArcherWeapon(*content, *records, "weak", 12, 1);
-        addArcherWeapon(*content, *records, "bolt", 13, 50);
-        addArcherWeapon(*content, *records, "sword", 1, 3);
+        addCombatWeapon(*content, *records, "bow", 9, 10);
+        addCombatWeapon(*content, *records, "arrow", 12, 5);
+        addCombatWeapon(*content, *records, "weak", 12, 1);
+        addCombatWeapon(*content, *records, "bolt", 13, 50);
+        addCombatWeapon(*content, *records, "sword", 1, 3);
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
         WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
@@ -1489,9 +1501,9 @@ namespace
             content->mGeometry.push_back(box(602, { start + 42, 0, 60 }));
 
         auto records = std::make_shared<RecordCatalog>();
-        addArcherWeapon(*content, *records, "shooter", type, 5);
+        addCombatWeapon(*content, *records, "shooter", type, 5);
         if (type != 11)
-            addArcherWeapon(*content, *records, "ammo", type + 3, 2);
+            addCombatWeapon(*content, *records, "ammo", type + 3, 2);
         const bool spear = scenario == RangedScenario::Spear;
         if (spear)
         {
@@ -1504,7 +1516,7 @@ namespace
         content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
             const std::map<std::string, float> shot
                 = { { "shoot start", 0.f }, { "shoot min attack", 0.25f }, { "shoot max attack", 0.25f },
-                      { "shoot min hit", 0.25f }, { "shoot release", 0.75f }, { "shoot follow stop", 1.25f } };
+                      { "shoot min hit", 0.25f }, { "shoot release", 1.f }, { "shoot follow stop", 1.5f } };
             return { .mGroups = { { "bowandarrow", shot }, { "crossbow", shot }, { "throwweapon", shot } } };
         };
 
@@ -1514,7 +1526,7 @@ namespace
         world.startObjects();
         auto& graph = *world.graph();
         graph.mGameSettings["fcombatdistance"] = 128.;
-        graph.mGameSettings["fhandtohandreach"] = 1.;
+        graph.mGameSettings["fhandtohandreach"] = 1.5;
         graph.mGameSettings["fprojectilemaxspeed"] = 600.;
         SessionScripts scripts(world, mode);
         const auto id = world.createCharacter(AccountId::generate(), "Defender")->mActor.mId;
@@ -1564,7 +1576,7 @@ namespace
             player->mState.mPosition.mX += 2;
             advance(4);
             require(std::abs(position.mX - start) < 0.01f, "Archer changed retreat between reaction ticks");
-            advance(5);
+            advance(10);
             require(position.mX > start, "Archer ignored the drawn spear's reach");
             return;
         }
@@ -1582,20 +1594,154 @@ namespace
         advance(4);
         require(position.mX > draw && attrs.at("AttackPhase") == Value(std::string("Windup")),
             "Archer stopped backing up between reaction ticks during draw");
-        advance(4);
+        // A reaction takes 0.15 to 0.35 seconds, plus the tick that observes expiry.
+        advance(9);
         const float stopped = position.mX;
-        advance(5);
+        advance(2);
         require(std::abs(position.mX - stopped) < 0.01f, "Archer backed away from an active ranged weapon");
         graph.setAttribute(player, "Stance", std::string("Spell"), true);
-        advance(9);
+        advance(14);
         require(position.mX > stopped && attrs.at("AttackPhase") == Value(std::string("Strike"))
                 && !player->mState.mAttributes.contains("CombatRevision"),
             "Archer did not resume retreat before projectile release");
         const float release = position.mX;
-        advance(8);
+        advance(10);
         require(position.mX > release && std::abs(position.mY) < 0.01f && attrs.contains("AttackPhase")
                 && number(player, "CombatRevision") == 1 && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit")),
             "Ranged release or follow-through interrupted retreat or failed to hit");
+    }
+
+    void verifyCreatureWeaponSkill(double stealth)
+    {
+        auto content = combatArenaWithFloor();
+        auto& catalog = content->mInventory;
+        auto& creature = catalog.mPlaced.front();
+        creature.mKind = Kind::Creature;
+        creature.mAttributes = { { "Fight", 100. } };
+        catalog.mRecords[creature.mRecord] = creature;
+        catalog.mCombatStats[creature.mRecord] = { { "Combat", 100. }, { "Sneak", stealth } };
+        auto records = std::make_shared<RecordCatalog>();
+        records->insert({ &MorrowindRecords::Creature, "target", {}, {}, { { "Flags", 4. } } });
+        records->insert({ &MorrowindRecords::Skill, "ShortBlade", {}, {}, { { "Specialization", 2. } } });
+        addCombatWeapon(*content, *records, "dagger", 0, 20);
+        addCombatWeapon(*content, *records, "sword", 1, 10);
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world);
+        const auto id = world.createCharacter(AccountId::generate(), "Defender")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        graph.mActiveCells.insert(graph.find("500")->mState.mParent);
+        for (int i = 0; i < 10; ++i)
+            scripts.step(0.05);
+        const auto weapon = graph.equipped("500", "CarriedRight");
+        require(weapon && weapon->mState.mRecord == (stealth == 0 ? "record:sword" : "record:dagger"),
+            "Creature must use Stealth for dagger eligibility and Combat for accuracy");
+    }
+
+    void verifyWeaponSwitching(SessionMode mode)
+    {
+        auto content = combatArenaWithFloor();
+        auto& catalog = content->mInventory;
+        auto& archer = catalog.mPlaced.front();
+        archer.mRotation.mZ = -east;
+        archer.mAttributes = { { "Fight", 100. }, { "FortifyAttack", 200. } };
+        catalog.mRecords[archer.mRecord] = archer;
+        auto records = std::make_shared<RecordCatalog>();
+        // The bow wins only with the range bonus. Keep spare arrows throughout the test.
+        addCombatWeapon(*content, *records, "bow", 9, 4);
+        catalog.mRecords["record:bow"].mStack->mScript = "scripted";
+        addCombatWeapon(*content, *records, "arrow", 12, 1);
+        catalog.mContents[archer.mRecord].mEntries.back().mCount = 10;
+        addCombatWeapon(*content, *records, "sword", 1, 12);
+        catalog.mCombatStats["record:sword"]["Reach"] = 1.8;
+        catalog.mContents["record:player"].mEntries.push_back({ "record:sword", 1 });
+        records->insert({ &MorrowindRecords::MagicEffect, "FireDamage", {}, {}, { { "Speed", 0.2 } } });
+        catalog.mMagic["spell:unknown"] = catalog.mMagic.at("spell:bolt");
+        catalog.mMagic["enchantment:burst"] = { 2, 6, { { "FireDamage", {}, 2, 0, 1, 2, 2 } } };
+        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+            return { .mGroups
+                = { { "bowandarrow",
+                        { { "equip start", 0.f }, { "equip stop", 0.5f }, { "shoot start", 1.f },
+                            { "shoot min attack", 1.25f }, { "shoot max attack", 1.25f }, { "shoot min hit", 1.25f },
+                            { "shoot release", 1.5f }, { "shoot follow stop", 2.f } } },
+                    { "weapononehand", { { "equip start", 0.f }, { "equip stop", 5.f } } } } };
+        };
+
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["fcombatdistance"] = 128.;
+        graph.mGameSettings["fcombatdelaynpc"] = 10.;
+        graph.mGameSettings["ftargetspellmaxspeed"] = 1000.;
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Defender")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        const auto player = graph.find("actor:" + std::to_string(id));
+        const auto actor = graph.find("500");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        const auto advance = [&](int ticks, float distance) {
+            for (int i = 0; i < ticks; ++i)
+            {
+                player->mState.mPosition = actor->mState.mPosition;
+                player->mState.mPosition.mX -= distance;
+                scripts.step(1. / 32);
+            }
+        };
+        const auto wielding = [&](std::string_view name) {
+            const auto weapon = graph.equipped("500", "CarriedRight");
+            return weapon && weapon->mState.mRecord == name;
+        };
+        const auto& attrs = actor->mState.mAttributes;
+        advance(15, 300);
+        require(wielding("record:bow") && !attrs.contains("AttackPhase"), "Archer attacked before drawing the bow");
+        for (int i = 0; i < 20 && !attrs.contains("AttackPhase"); ++i)
+            advance(1, 300);
+        require(attrs.contains("AttackPhase"), "Archer failed to shoot after drawing");
+        advance(27, 96);
+        require(wielding("record:bow") && attrs.contains("AttackPhase"), "Archer switched during follow-through");
+        advance(20, 96);
+        require(wielding("record:sword"), "Archer did not switch to melee at close range");
+        advance(14, 200);
+        require(wielding("record:bow"), "Direct weapon swap incorrectly waited for another draw animation");
+
+        ObjectPtr sword;
+        ObjectPtr ring;
+        for (const auto& [key, node] : graph.objects())
+            if (node->mState.mParent == "inventory:" + player->mState.mId)
+            {
+                if (node->mState.mRecord == "record:sword")
+                    sword = node;
+                if (node->mState.mRecord == "record:ring")
+                    ring = node;
+            }
+        require(sword && ring
+                && world.inventory().execute(player->mState.mId,
+                    { .mAction = InventoryAction::Equip,
+                        .mTarget = sword->mState.mId,
+                        .mSlot = "CarriedRight",
+                        .mRevision = sword->mState.mRevision },
+                    true),
+            "Missing defender equipment");
+        advance(14, 200);
+        require(wielding("record:sword"), "Archer ignored the threat of a sheathed long weapon");
+        graph.setAttribute(player, "Stance", std::string("Spell"), true);
+        const auto select = [&](const std::string& source, bool item) {
+            graph.deliver({ "Numidium.MagicSelection", { source, item }, "player:" + std::to_string(id) });
+            advance(14, 300);
+        };
+        select("bolt", false);
+        require(wielding("record:bow"), "Archer ignored the selected spell's projectile speed");
+        select("unknown", false);
+        require(wielding("record:sword"), "An unlearned spell changed the player's threat range");
+        select(ring->mState.mId, true);
+        require(wielding("record:bow"), "Archer ignored the selected enchanted item");
+        select("", false);
+        require(wielding("record:sword"), "Clearing magic selection left stale attack range");
     }
 
     void verifyMeleeMovement(Kind kind, SessionMode mode)
@@ -1682,18 +1828,24 @@ namespace
 
         player->mState.mPosition.mX = -320;
         const float hit = actor->mState.mPosition.mX;
-        advance(7);
+        advance(2);
         require(
             actor->mState.mPosition.mX < hit && attrs.contains("AttackPhase"), "Melee follow-through blocked pursuit");
 
-        // Flank just before the next reaction tick. Only bipeds should sidestep.
+        // Keep the attacker flanked for a full randomized reaction interval.
         player->mState.mPosition = actor->mState.mPosition;
-        player->mState.mPosition.mY += 90;
+        player->mState.mPosition.mY += 70;
         const float side = actor->mState.mPosition.mY;
-        advance(2);
-        require((std::abs(actor->mState.mPosition.mY - side) > 1) == (kind == Kind::NPC),
+        bool dodged = false;
+        for (int i = 0; i < 13; ++i)
+        {
+            actor->mState.mRotation.mZ = -east;
+            advance(1);
+            dodged |= std::abs(actor->mState.mPosition.mY - side) > 1;
+        }
+        require(dodged == (kind == Kind::NPC),
             "Unexpected dodge behavior during melee follow-through");
-        advance(7);
+        advance(1);
         require(!attrs.contains("AttackPhase") && number(player, "CombatRevision") == 1,
             "Movement restarted the swing or produced an extra hit");
         advance(16);
@@ -1879,8 +2031,7 @@ namespace
         advance(9);
         require(number(npc, "Health") == 100, "Damage preceded the KF hit marker");
         advance(4);
-        require(number(npc, "Health") < 90 && graph->equipped("500", "CarriedRight"),
-            "Charged slash or NPC combat equipment failed");
+        require(number(npc, "Health") < 90, "Charged slash failed");
         graph->setAttribute(fighter, "Sanctuary", 300., true);
         bool windingUp = false;
         bool released = false;
@@ -1893,7 +2044,8 @@ namespace
             windingUp |= attrs.at("AttackPhase") == Value(std::string("Windup"));
             released = attrs.at("AttackPhase") == Value(std::string("Strike"));
         }
-        require(windingUp && released && number(npc, "AttackStrength") >= 0 && number(npc, "AttackStrength") <= 1,
+        require(graph->equipped("500", "CarriedRight") && windingUp && released && number(npc, "AttackStrength") >= 0
+                && number(npc, "AttackStrength") <= 1,
             "Armed NPC did not wind up and release an attack");
         graph->setAttribute(npc, "Disabled", true, true);
         graph->setAttribute(fighter, "Sanctuary", 0., true);
@@ -2228,6 +2380,8 @@ void verifyCombatRules()
     verifyCombatScroll();
     verifyCombatSummoning();
     verifyRangedTargetSelection();
+    verifyCreatureWeaponSkill(0);
+    verifyCreatureWeaponSkill(1);
     verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Spear);
     verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Wall);
     verifyRangedMovement(9, Network::SessionMode::Private, RangedScenario::Cliff);
@@ -2235,6 +2389,7 @@ void verifyCombatRules()
     {
         for (const int type : { 9, 10, 11 })
             verifyRangedMovement(type, mode);
+        verifyWeaponSwitching(mode);
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
     }

@@ -131,8 +131,26 @@ function Combat:SaveVitals(actor, immediate)
     Native.Save(actor, 'Vitals', vitals, immediate)
 end
 
-function Combat:Stat(actor, stat)
-    return actor:GetAttribute(stat) or Native.Stats(actor)[stat] or 40
+function Combat:Stat(actor, stat, fallback)
+    return actor:GetAttribute(stat) or Native.Stats(actor)[stat] or fallback or 40
+end
+
+function Combat:Skill(actor, name, fallback)
+    if not actor:IsA('Creature') then
+        return self:Stat(actor, name, fallback)
+    end
+
+    local record = self.Magic.Records.Skills:Get(name)
+    local specialization = record and record.Specialization
+
+    if specialization == 1 then
+        return if actor.Record then actor.Record.Magic or 0 else 0
+    elseif specialization == 2 then
+        -- The ESM loader exposes creature stealth as Sneak.
+        return Native.Stats(actor).Sneak or 0
+    end
+
+    return Native.Stats(actor).Combat or 0
 end
 
 function Combat:Notify(actor, kind)
@@ -943,7 +961,7 @@ function Combat:Step(delta, commands)
                 actor:SetAttribute('Fatigue', math.min(actor:GetAttribute('MaxFatigue'), actor:GetAttribute('Fatigue') + delta))
             end
 
-            self.AI:Step(actor, delta, think)
+            self.AI:Step(actor, delta)
         end
     end
 

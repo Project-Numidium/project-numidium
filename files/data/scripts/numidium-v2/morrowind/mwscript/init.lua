@@ -15,7 +15,7 @@ end
 
 -- The original script still runs on its normal tick and owns the lifetime of OnPCEquip.
 local function OnEquipmentRequested(request)
-    if request.Action ~= "Equip" or request.Item.Script == "" then
+    if request.Actor.ClassName ~= 'Actor' or request.Action ~= "Equip" or request.Item.Script == "" then
         return
     end
 
@@ -26,7 +26,7 @@ local function OnEquipmentRequested(request)
 end
 
 local function OnEquipmentChanged(change)
-    if change.Item and change.Item.Script ~= "" then
+    if change.Actor.ClassName == 'Actor' and change.Item and change.Item.Script ~= "" then
         local equipped = if change.Action == "Equip" then 1 else 0
 
         service:SetObjectLocal(change.Actor, change.Item, "OnPCEquip", equipped)

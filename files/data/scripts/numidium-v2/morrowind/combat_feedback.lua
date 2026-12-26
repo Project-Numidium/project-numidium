@@ -23,6 +23,20 @@ function CombatFeedback:OnCombatEvent()
 end
 
 function CombatFeedback:Mount()
+    local combat = Services.CombatService
+    local selection = Services.ReplicationService:GetEvent('Numidium.MagicSelection')
+
+    local function SendSelection()
+        local id, item = combat:GetSelectedMagic()
+        selection:FireServer(id or '', item == true)
+    end
+
+    combat.SelectedMagicChanged:Connect(SendSelection)
+
+    if combat:GetSelectedMagic() then
+        SendSelection()
+    end
+
     self.Actor:GetAttributeChangedSignal('CombatRevision'):Connect(function()
         self:OnCombatEvent()
     end)

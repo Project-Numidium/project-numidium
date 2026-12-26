@@ -20,12 +20,30 @@ function Magic.new(combat, service, simulation)
     self.Initialized = setmetatable({}, {__mode = 'k'})
     self.Worn = setmetatable({}, {__mode = 'k'})
     self.DirtyGear = setmetatable({}, {__mode = 'k'})
+    self.Selections = setmetatable({}, {__mode = 'k'})
     self.Records = Records
     self.Rules = Rules
     self.Hit = self.Native.ReplicationService:CreateEvent('Numidium.MagicHit')
 
     self.Native.Inventory.EquipmentChanged:Connect(function(change)
         self:OnEquipmentChanged(change)
+    end)
+
+    local selection = self.Native.ReplicationService:CreateEvent('Numidium.MagicSelection')
+    selection.OnServerEvent:Connect(function(player, id, item)
+        local actor = player.Actor
+
+        if not actor or type(id) ~= 'string' or #id > 384 or type(item) ~= 'boolean' then
+            return
+        end
+
+        -- Keep only the identity. Source verifies ownership again after inventory or spellbook changes.
+        local kind = if item then 'Enchantment' else 'Cast'
+        self.Selections[actor] = nil
+
+        if id ~= '' and self:SelectionSource(actor, kind, id) then
+            self.Selections[actor] = {Kind = kind, Source = id}
+        end
     end)
 
     local forget = self.Native.ReplicationService:CreateEvent('Numidium.ForgetSpell')
@@ -43,6 +61,36 @@ function Magic.new(combat, service, simulation)
     end)
 
     return self
+end
+
+function Magic:SelectionSource(actor, kind, id)
+    local source = self.Native.Source(actor, kind, id)
+
+    if source and kind == 'Cast' then
+        if source.Type == Enum.SpellType.Spell or source.Type == Enum.SpellType.Power then
+            return source
+        end
+    elseif source and (source.Type == 0 or source.Type == 2) then
+        return source
+    end
+
+    return nil
+end
+
+function Magic:SelectedSpeed(actor)
+    local selection = self.Selections[actor]
+    local source = selection and self:SelectionSource(actor, selection.Kind, selection.Source)
+
+    if source then
+        for _, effect in source.Effects do
+            if effect.Range == 2 then
+                local data = Records.MagicEffects:Get(effect.Id)
+                return if data then data.Speed or 1 else 1
+            end
+        end
+    end
+
+    return 1
 end
 
 local function IsContinuous(id)
@@ -412,7 +460,7 @@ function Magic:HasStuntedMagicka(actor)
 end
 
 function Magic:ChargeCost(actor, item, fallback)
-    local skill = actor:GetAttribute('Enchant') or self.Native.Stats(actor).Enchant or 10
+    local skill = self.Combat:Skill(actor, 'Enchant', 10)
     local enchantment = item.Record and item.Record.Enchantment
     local cost = if enchantment then Rules.EnchantmentCost(Records, enchantment) else fallback
 

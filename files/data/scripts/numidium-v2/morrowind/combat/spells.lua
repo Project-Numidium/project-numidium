@@ -158,8 +158,13 @@ function Spells:RateEffect(context, effect, strike)
         return 0
     end
 
-    local duration = if bit32.btest(flags, 4) then 1 else math.max(1, effect.Duration)
-    local magnitude = if bit32.btest(flags, 8) then 1 else math.max(1, (effect.Min + effect.Max) / 2)
+    local duration = if bit32.btest(flags, 4) then 1 else effect.Duration
+    local magnitude = if bit32.btest(flags, 8) then 1 else (math.max(1, effect.Min) + math.max(1, effect.Max)) / 2
+
+    if not bit32.btest(flags, 0x1000) then
+        duration = math.max(1, duration)
+    end
+
     local amount = magnitude * duration
     local priority = self:Priority(context, effect, amount)
 
@@ -205,8 +210,7 @@ function Spells:CanPay(actor, item)
         return false
     end
 
-    local charge = self.Rules.ItemCharge(self.Records, enchantment, item.Charge)
-    return charge >= self.Combat.Magic:ChargeCost(actor, item)
+    return item.Charge == -1 or item.Charge >= self.Combat.Magic:ChargeCost(actor, item)
 end
 
 function Spells:StrikeRating(context, item, expendable)
@@ -223,10 +227,6 @@ function Spells:ChooseItem(context, best)
     local actor = context.Actor
 
     for _, item in context.Items do
-        if item.Script ~= '' then
-            continue
-        end
-
         local potion = item:IsA('Potion')
         local action = if potion then 'Consume' else 'Enchantment'
         local id = if potion then 'record:' .. self.Native.RecordId(item) else item.Id
