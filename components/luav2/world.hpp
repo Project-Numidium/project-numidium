@@ -277,6 +277,7 @@ namespace LuaV2
         // Movement rules are shared by players and simulated actors. Models override only the hull dimensions.
         Physics::CharacterSettings mCharacterSettings;
         std::function<Physics::ActorBounds(const ObjectState&, const RecordCatalog*)> mActorBounds;
+        std::function<Physics::Point(std::string_view)> mCollisionHalfExtents;
         Physics::CharacterSettings characterSettings(const ObjectState& actor) const;
         std::function<std::shared_ptr<const Navigation::Navigator>(std::string_view, Physics::ActorBounds)> mNavigation;
         std::set<std::string> mActiveCells;

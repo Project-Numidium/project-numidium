@@ -104,6 +104,7 @@ namespace Network
         if (mWorldContent)
         {
             mObjects->mActorBounds = mWorldContent->mActorBounds;
+            mObjects->mCollisionHalfExtents = mWorldContent->mCollisionHalfExtents;
             registerCell(mCell, *mWorldContent);
             for (const auto& [id, region] : mWorldContent->mAdditionalCells)
                 registerCell("cell:" + region.mCellName, region);

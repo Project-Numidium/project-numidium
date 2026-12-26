@@ -72,6 +72,14 @@ namespace LuaV2
     RegistryRef registerCombat(Runtime& runtime, WorldBindings& view, Role role, const RegistryRef& simulation,
         const RegistryRef& native)
     {
+        RegistryRef projectiles;
+        runtime.registerService(role, "ProjectileService", [&](lua_State* lua) {
+            loadText(lua, sProjectiles, "projectiles.lua");
+            lua_pushvalue(lua, -2);
+            Math::pushVector3Library(lua);
+            call(lua, 2, 0);
+            projectiles = RegistryRef(lua, -1);
+        });
         RegistryRef controller;
         runtime.registerService(role, "CombatService", [&](lua_State* lua) {
             if (role == Role::Client)
@@ -164,7 +172,8 @@ namespace LuaV2
             loadText(lua, sDetection, "morrowind/detection.lua");
             call(lua, 0, 1);
             loadText(lua, sTargeting, "morrowind/targeting.lua");
-            call(lua, 0, 1);
+            projectiles.push(lua);
+            call(lua, 1, 1);
             loadText(lua, sRespawn, "morrowind/respawn.lua");
             call(lua, 0, 1);
             loadText(lua, sGreetings, "morrowind/greetings.lua");

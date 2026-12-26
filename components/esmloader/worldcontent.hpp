@@ -75,6 +75,7 @@ namespace EsmLoader
         std::function<LuaV2::World::AnimationKeys(std::string_view)> mLoadAnimationKeys;
         std::function<void(CellContent&)> mLoadCollision;
         std::function<Physics::ActorBounds(const LuaV2::ObjectState&, const LuaV2::RecordCatalog*)> mActorBounds;
+        std::function<Physics::Point(std::string_view)> mCollisionHalfExtents;
         Physics::InteractionMeshLoader mLoadInteractionMesh;
         std::function<std::optional<Physics::Scene::LocalBounds>(std::string_view)> mItemBounds;
         std::optional<std::string> resolveCell(std::string_view name) const;

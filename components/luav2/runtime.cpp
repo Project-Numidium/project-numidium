@@ -365,7 +365,9 @@ namespace LuaV2
         if (!mImpl->mWorld)
             return;
         mImpl->mServices.push(lua);
-        for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService", "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService", "ReplicationService" })
+        for (const char* name : { "PlayerService", "WorldService", "InventoryService", "InteractionService", "RecordService",
+                 "TimeService", "WeatherService", "CombatService", "AnimationService", "ActivationService",
+                 "ReplicationService", "ProjectileService" })
         {
             lua_getfield(lua, -1, name);
             lua_setfield(lua, -3, name);

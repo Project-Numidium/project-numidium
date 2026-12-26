@@ -21,7 +21,7 @@ namespace EsmLoader
             const VFS::Manager& mVfs;
             std::map<VFS::Path::Normalized, osg::Vec3f> mExtents;
 
-            osg::Vec3f read(std::string_view model)
+            osg::Vec3f read(std::string_view model, bool fallback = true)
             {
                 const auto path = Misc::ResourceHelpers::correctMeshPath(VFS::Path::Normalized(model));
                 auto [it, inserted] = mExtents.try_emplace(path);
@@ -37,7 +37,7 @@ namespace EsmLoader
                     {
                         auto& half = it->second;
                         half = shape->mCollisionBox.mExtents;
-                        if (half.length2() == 0 && shape->hasCollision())
+                        if (fallback && half.length2() == 0 && shape->hasCollision())
                         {
                             const auto extent = Physics::Scene::localBounds(shape).mHalfExtents;
                             half.set(extent.mX, extent.mY, extent.mZ);
@@ -46,7 +46,7 @@ namespace EsmLoader
                 }
                 catch (const std::exception& error)
                 {
-                    Log(Debug::Warning) << "Cannot read actor bounds from " << path.value() << ": " << error.what();
+                    Log(Debug::Warning) << "Cannot read collision bounds from " << path.value() << ": " << error.what();
                 }
                 return it->second;
             }
@@ -64,6 +64,10 @@ namespace EsmLoader
     void loadActorBounds(WorldContent& content, const VFS::Manager& vfs)
     {
         ActorModels models{ vfs, {} };
+        content.mCollisionHalfExtents = [boxes = ActorModels{ vfs, {} }](std::string_view path) mutable {
+            const auto half = boxes.read(path, false);
+            return Physics::Point{ half.x(), half.y(), half.z() };
+        };
         const auto humanoid = models.read("base_anim.nif");
         const auto beast = models.read("base_animkna.nif");
         if (humanoid.z() > 0)

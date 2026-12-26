@@ -1,5 +1,7 @@
 --- Read-only scene queries. Use Cell.Physics to query a specific SERVER cell.
 export type PhysicsService = {
+    --- Unscaled half extents of a model's collision box, or nil when unavailable.
+    GetCollisionHalfExtents: (self: PhysicsService, model: string) -> Vector3?,
     --- Cast a finite ray or supply two world-space endpoints. Returns nil on a miss.
     Raycast: ((self: PhysicsService, ray: Ray, options: RaycastOptions?) -> RaycastResult?)
         & ((self: PhysicsService, origin: Vector3, destination: Vector3, options: RaycastOptions?) -> RaycastResult?),

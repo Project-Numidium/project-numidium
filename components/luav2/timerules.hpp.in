@@ -3,6 +3,7 @@
 namespace LuaV2
 {
     constexpr char sCommands[] = R"luau(@command_source@)luau";
+    constexpr char sProjectiles[] = R"luau(@projectiles_source@)luau";
     constexpr char sConsole[] = R"luau(@console_source@)luau";
     constexpr char sWeatherService[] = R"luau(@weather_service_source@)luau";
     constexpr char sWeatherRegions[] = R"luau(@weather_regions_source@)luau";

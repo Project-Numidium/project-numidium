@@ -17,6 +17,19 @@ namespace LuaV2
         int capsulecast(lua_State* lua);
         int overlapsCapsule(lua_State* lua);
 
+        int collisionHalfExtents(lua_State* lua)
+        {
+            auto* view = static_cast<WorldBindings*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto path = checkString(lua, 2);
+            if (!view || !view->world().mCollisionHalfExtents || path.empty())
+                return 0;
+            const auto half = view->world().mCollisionHalfExtents(path);
+            if (half.mX == 0 && half.mY == 0 && half.mZ == 0)
+                return 0;
+            Math::push(lua, Math::vector3(half));
+            return 1;
+        }
+
         void addQueries(lua_State* lua, Physics::Cast& cast, WorldBindings* view, ClientRaycast* client,
             std::string_view cell)
         {
@@ -34,6 +47,8 @@ namespace LuaV2
             setFunction<capsulecast>(lua, "Capsulecast", 4);
             pushContext();
             setFunction<overlapsCapsule>(lua, "OverlapsCapsule", 4);
+            lua_pushlightuserdata(lua, view);
+            setFunction<collisionHalfExtents>(lua, "GetCollisionHalfExtents", 1);
         }
     }
 

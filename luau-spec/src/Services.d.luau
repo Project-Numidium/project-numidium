@@ -44,6 +44,7 @@ export type Services = {
     MovementService: MovementService?,
     --- CLIENT and SERVER worlds with collision geometry.
     PhysicsService: PhysicsService?,
+    ProjectileService: ProjectileService?,
     ScriptSettingsService: ScriptSettingsService?,
     CursorService: CursorService,
     DisplayService: DisplayService,
