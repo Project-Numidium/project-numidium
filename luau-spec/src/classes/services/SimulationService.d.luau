@@ -1,5 +1,7 @@
 --- Authoritative network simulation. Durations are in simulation seconds.
 export type SimulationService = {
+    --- SERVER. Resolve an active placement, creating a replicated handle for scenery on demand.
+    ResolvePlacement: (self: SimulationService, id: string) -> WorldObject?,
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
     GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
@@ -10,7 +12,8 @@ export type SimulationService = {
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
-    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
+    --- Omit position to use the cell's normal entry search.
+    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3?, yaw: number?) -> boolean,
     --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
     RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.

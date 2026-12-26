@@ -185,6 +185,12 @@ namespace LuaV2
         presentDestination(mAccepted);
         // Discard deferred orbit rotation from the previous session before the first input sample.
         world.getCamera()->instantTransition();
+        mWorld->mDisabledChanged = [this](const ObjectState&) { mVisibilityDirty = true; };
+    }
+
+    NetworkView::~NetworkView()
+    {
+        mWorld->mDisabledChanged = {};
     }
 
     void NetworkView::presentDestination(const Network::ActorState& accepted)
@@ -206,6 +212,7 @@ namespace LuaV2
 
     void NetworkView::beginSceneFrame(float seconds)
     {
+        mVisibilityDirty = false;
         updateLoadedCells();
         auto& world = *MWBase::Environment::get().getWorld();
         for (const auto id : mWorld->mSuppressedPlacements)
@@ -674,7 +681,8 @@ namespace LuaV2
         {
             const auto& state = node->mState;
             if (state.mKind != Kind::NPC && state.mKind != Kind::Creature
-                && state.mKind != Kind::Container && state.mKind != Kind::Activator && state.mKind != Kind::Door)
+                && state.mKind != Kind::Container && state.mKind != Kind::Activator && state.mKind != Kind::Door
+                && state.mKind != Kind::Static)
                 continue;
             const auto cell = mLoadedCells.find(state.mParent);
             if (cell == mLoadedCells.end())
@@ -731,7 +739,7 @@ namespace LuaV2
                 updateDoor(world, ptr, progress);
                 continue;
             }
-            if (state.mKind == Kind::Container || state.mKind == Kind::Activator)
+            if (state.mKind == Kind::Container || state.mKind == Kind::Activator || state.mKind == Kind::Static)
                 continue;
             // The local content transform is not a previous simulation frame.
             const auto current = ptr.getRefData().getPosition().asVec3();
@@ -978,7 +986,7 @@ namespace LuaV2
             // Apply the snapshot before the sky update without extrapolating time.
             const double previous = mClock.renderedSeconds();
             updateEnvironment(0);
-            if (changedCell || mClock.renderedSeconds() != previous)
+            if (changedCell || mVisibilityDirty || mClock.renderedSeconds() != previous)
                 presentDestination(accepted);
             else
                 updateItems();

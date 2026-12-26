@@ -42,6 +42,7 @@ namespace Network
         void stepKinematics(double seconds);
         double motionTime() const { return mMotionTime; }
         bool loadCellObjects(const std::string& id);
+        LuaV2::ObjectPtr resolveScenery(const std::string& cell, std::uint32_t id);
         void setExteriorRadius(unsigned radius);
         std::set<std::string> replicationRegion(const std::string& center) const
         {

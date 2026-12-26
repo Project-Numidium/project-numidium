@@ -76,12 +76,17 @@ namespace LuaV2
             lua_pushnil(lua);
             return 1;
         }
-        lua_createtable(lua, 0, 5);
+        lua_createtable(lua, 0, 6);
         const double length = glm::distance(Math::vector3(query.mFrom), Math::vector3(query.mTo));
         lua_pushnumber(lua, length * hit->mFraction);
         lua_setfield(lua, -2, "Distance");
         if (view && (!objectId.empty() || hit->mBodyId))
         {
+            if (!objectId.empty())
+            {
+                pushString(lua, objectId);
+                lua_setfield(lua, -2, "ObjectId");
+            }
             const auto object = objectId.empty() ? view->world().find(std::to_string(*hit->mBodyId))
                                                  : view->world().find(objectId);
             if (object && isA(object->mState.mKind, "WorldObject"))

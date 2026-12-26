@@ -526,7 +526,19 @@ namespace LuaV2
         if (removed)
             remove(state.mId);
         else
+        {
+            if (!mAuthority && mDisabledChanged && isA(state.mKind, "WorldObject") && !state.mStack)
+            {
+                const auto disabled = [](const ObjectState& object) {
+                    const auto it = object.mAttributes.find("Disabled");
+                    return it != object.mAttributes.end() && it->second == Value(true);
+                };
+                const auto previous = find(state.mId);
+                if (disabled(state) != (previous && disabled(previous->mState)))
+                    mDisabledChanged(state);
+            }
             put(state);
+        }
     }
 
     void World::addPlayer(std::string player, std::string character, std::string actor, std::string name)

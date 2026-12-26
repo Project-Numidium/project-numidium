@@ -2,6 +2,7 @@
 #include <components/luav2/bundle.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <components/esm3/loadland.hpp>
 #include <components/debug/debuglog.hpp>
@@ -16,6 +17,43 @@
 
 namespace Network
 {
+    namespace
+    {
+        LuaV2::Point findCellSpawn(const EsmLoader::CellContent& content, const std::string& cell,
+            const LuaV2::MovementService& rules, std::string_view actor = {})
+        {
+            const auto& entry = content.mEntry ? *content.mEntry : content.mDoorPosition;
+            if (!content.mLand)
+                return rules.spawn({ entry.pos[0], entry.pos[1], entry.pos[2] }, cell, false, actor);
+
+            // A cell center may be inside a building, cliff or tree. Search dry land first.
+            constexpr int side = ESM::Land::LAND_SIZE;
+            constexpr int spacing = ESM::Land::REAL_SIZE / (side - 1);
+            for (bool allowWater : { false, true })
+                for (int radius = 0; radius <= 28; radius += 4)
+                    for (int y = -radius; y <= radius; y += 4)
+                        for (int x = -radius; x <= radius; x += 4)
+                        {
+                            if (std::max(std::abs(x), std::abs(y)) != radius)
+                                continue;
+                            const auto index = (side / 2 + y) * side + side / 2 + x;
+                            const float z = content.mLand->mHeights[index];
+                            if ((z < 0) != allowWater)
+                                continue;
+                            try
+                            {
+                                return rules.spawn(
+                                    { entry.pos[0] + x * spacing, entry.pos[1] + y * spacing, z + 48 }, cell, false, actor);
+                            }
+                            catch (const std::runtime_error&)
+                            {
+                                // There is no clear standing position near this sample.
+                            }
+                        }
+            throw std::runtime_error("No clear spawn in exterior " + cell);
+        }
+    }
+
     WorldSession::WorldSession(ContentFingerprint fingerprint, std::uint32_t doorId, WorldIdentity identity,
         std::shared_ptr<const LuaV2::Bundle> scripts)
         : WorldSession(fingerprint, DoorState{ doorId }, std::move(identity), std::move(scripts))
@@ -73,6 +111,22 @@ namespace Network
                 mObjects->mCast = mObjects->mCellCasts.at(mCell);
 
             mObjects->mHasCell = [this](std::string_view name) { return mWorldContent->resolveCell(name).has_value(); };
+            mObjects->mResolvePlacement = [this](std::string_view key) -> LuaV2::ObjectPtr {
+                if (const auto node = mObjects->find(key))
+                {
+                    const auto& state = node->mState;
+                    return LuaV2::isA(state.mKind, "WorldObject") && mObjects->mActiveCells.contains(state.mParent)
+                        ? node : nullptr;
+                }
+                std::uint32_t id;
+                const auto [end, error] = std::from_chars(key.data(), key.data() + key.size(), id);
+                if (error != std::errc{} || end != key.data() + key.size() || key != std::to_string(id))
+                    return {};
+                for (const auto& cell : mObjects->mActiveCells)
+                    if (auto node = resolveScenery(cell, id))
+                        return node;
+                return {};
+            };
             mObjects->mPinCell = [this](std::string_view name, bool pinned) {
                 const auto resolved = mWorldContent->resolveCell(name);
                 if (!resolved)
@@ -323,6 +377,16 @@ namespace Network
         return mLoaded.emplace(id, std::move(cell)).first->second.get();
     }
 
+    LuaV2::ObjectPtr WorldSession::resolveScenery(const std::string& cell, std::uint32_t id)
+    {
+        if (!mObjects->mRecords || !mLiveCells.contains(cell))
+            return {};
+        if (const auto* region = readRegion(cell))
+            if (auto state = region->scenery(id, *mObjects->mRecords))
+                return mObjects->put(std::move(*state));
+        return {};
+    }
+
     bool WorldSession::loadCellObjects(const std::string& id)
     {
         if (auto snapshot = mDormant.extract(id))
@@ -525,38 +589,7 @@ namespace Network
         };
         mObjects->mTravel
             = [this, &rules](const auto& actor, const auto& destination) { return travel(actor, destination, rules); };
-        const auto& entry = mWorldContent->mEntry ? *mWorldContent->mEntry : mWorldContent->mDoorPosition;
-        const auto findSpawn = [&]() -> LuaV2::Point {
-            if (!mWorldContent->mLand)
-                return rules.spawn({ entry.pos[0], entry.pos[1], entry.pos[2] }, mCell);
-
-            // A cell center may be inside a building, cliff or tree. Search dry land first.
-            constexpr int side = ESM::Land::LAND_SIZE;
-            constexpr int spacing = ESM::Land::REAL_SIZE / (side - 1);
-            for (bool allowWater : { false, true })
-                for (int radius = 0; radius <= 28; radius += 4)
-                    for (int y = -radius; y <= radius; y += 4)
-                        for (int x = -radius; x <= radius; x += 4)
-                        {
-                            if (std::max(std::abs(x), std::abs(y)) != radius)
-                                continue;
-                            const auto index = (side / 2 + y) * side + side / 2 + x;
-                            const float z = mWorldContent->mLand->mHeights[index];
-                            if ((z < 0) != allowWater)
-                                continue;
-                            try
-                            {
-                                return rules.spawn(
-                                    { entry.pos[0] + x * spacing, entry.pos[1] + y * spacing, z + 48 }, mCell);
-                            }
-                            catch (const std::runtime_error&)
-                            {
-                                // There is no clear standing position near this sample.
-                            }
-                        }
-            throw std::runtime_error("No clear spawn in exterior " + mCell);
-        };
-        const auto spawn = findSpawn();
+        const auto spawn = findCellSpawn(*mWorldContent, mCell, rules);
         const auto coordinate = [](float value) {
             if (!(std::abs(value) <= positionLimit))
                 throw std::runtime_error("Invalid spawn position");
@@ -718,7 +751,15 @@ namespace Network
         LuaV2::Point spawn;
         try
         {
-            spawn = rules.spawn(destination.mPosition, scene->first, destination.mTryAnchor, actor->mState.mId);
+            if (destination.mUseCellEntry)
+            {
+                const auto* content = readRegion(scene->first);
+                if (!content)
+                    return false;
+                spawn = findCellSpawn(*content, scene->first, rules, actor->mState.mId);
+            }
+            else
+                spawn = rules.spawn(destination.mPosition, scene->first, destination.mTryAnchor, actor->mState.mId);
         }
         catch (const std::exception&)
         {

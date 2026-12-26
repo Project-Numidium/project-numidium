@@ -3,12 +3,36 @@
 #include "inventory.hpp"
 
 #include <components/misc/resourcehelpers.hpp>
+#include <components/luav2/morrowindrecords.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace EsmLoader
 {
+    std::optional<LuaV2::ObjectState> CellContent::scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const
+    {
+        const auto it = std::ranges::find(mScenery, id, &Scenery::mId);
+        if (it == mScenery.end())
+            return {};
+        const auto base = it->mBase.serializeText();
+        const auto* record = records.find(base);
+        using namespace LuaV2::MorrowindRecords;
+        if (!record || (record->mType != &Static && record->mType != &Activator && record->mType != &Light))
+            return {};
+        // Fixed lights use a Light record but are not inventory stacks.
+        const auto& pos = it->mPosition;
+        return LuaV2::ObjectState{ .mId = std::to_string(id),
+            .mKind = record->mType == &Activator ? LuaV2::Kind::Activator : LuaV2::Kind::Static,
+            .mName = record->mName.empty() ? base : record->mName,
+            .mParent = "cell:" + mCellName,
+            .mRecord = "record:" + base,
+            .mPosition = { pos.pos[0], pos.pos[1], pos.pos[2] },
+            .mRotation = { pos.rot[0], pos.rot[1], pos.rot[2] },
+            .mNetworkId = id };
+    }
+
     CellContent WorldContent::readCell(std::string_view name) const
     {
         const auto cellId = cellKey(name);
@@ -55,13 +79,18 @@ namespace EsmLoader
             if (Misc::ResourceHelpers::isHiddenMarker(ref.mRefID))
                 continue;
 
+            const auto previous = region.mObjects.size();
             placeInventoryObject(mInventory, region.mObjects, ref, region.mCellName);
             const auto& base = ref.mRefID;
             if (const auto model = mIndex->mModels.find(base); model != mIndex->mModels.end())
                 region.mPlacements.push_back({ id.toUint32(), model->second, ref.mPos, ref.mScale });
             const auto found = mIndex->mDoors.find(base);
             if (found == mIndex->mDoors.end())
+            {
+                if (previous == region.mObjects.size() && ref.mCount > 0)
+                    region.mScenery.push_back({ id.toUint32(), base, ref.mPos });
                 continue;
+            }
 
             const auto& door = found->second;
             const auto record = "record:" + Misc::StringUtils::lowerCase(base.serializeText());

@@ -318,6 +318,8 @@ namespace Network
                     const auto& id = std::get<std::string>(saved.at("id").mData);
                     const auto& record = std::get<std::string>(saved.at("record").mData);
                     auto node = world.graph()->find(id);
+                    if (!node && saved.contains("scenery"))
+                        node = world.resolveScenery(std::get<std::string>(saved.at("cell").mData), std::stoul(id));
                     if (!node)
                     {
                         const auto number = std::stoul(id);
@@ -385,9 +387,12 @@ namespace Network
             const auto& state = node->mState;
             if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell && state.mKind != Kind::NPC
                 && state.mKind != Kind::Creature && state.mKind != Kind::Container
-                && state.mKind != Kind::Door && !(state.mKind == Kind::Activator && state.mAttributes.contains("Disabled")))
+                && state.mKind != Kind::Door && !((state.mKind == Kind::Activator || state.mKind == Kind::Static)
+                    && state.mAttributes.contains("Disabled")))
                 return;
             Map entry;
+            if (state.mKind == Kind::Static || state.mKind == Kind::Activator)
+                entry["scenery"] = Value{ true };
             entry["id"] = Value{ id };
             entry["record"] = Value{ state.mRecord };
             entry["cell"] = Value{ state.mParent };

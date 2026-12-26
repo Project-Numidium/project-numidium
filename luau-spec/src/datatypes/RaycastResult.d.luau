@@ -4,6 +4,8 @@ export type RaycastResult = {
     Distance: number,
     --- Available when the surface belongs to a world object in this script's world.
     Object: WorldObject?,
+    --- CLIENT placement or instance identifier, even for scenery without a replicated Object.
+    ObjectId: string?,
     --- Point of contact on the surface in world coordinates.
     Position: Vector3,
     --- Surface normal in world coordinates.

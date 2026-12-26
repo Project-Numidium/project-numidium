@@ -25,6 +25,7 @@ namespace LuaV2
     {
     public:
         NetworkView(Network::Session& session, MWState::StateManager& state, Client& client, unsigned id);
+        ~NetworkView();
         bool blocksLook() const;
         void updatePlayerEquipment();
         void beginGameplay(Client& client);
@@ -66,6 +67,7 @@ namespace LuaV2
         void changeCell(const std::string& cell, const Network::ActorState& accepted);
         void presentDestination(const Network::ActorState& accepted);
         void beginSceneFrame(float seconds);
+        bool mVisibilityDirty = false;
         void updateLoadedCells();
         MWWorld::CellStore* remoteCell(Network::ActorId id) const;
         std::map<std::string, MWWorld::CellStore*> mLoadedCells;

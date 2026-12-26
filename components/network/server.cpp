@@ -755,7 +755,8 @@ namespace Network
                 || (!mWorld->inventory().canSee(player->mState.mActor, object) && !shared()))
             {
                 const bool suppress = !removed && object.mNetworkId && object.mNetworkId < 0xff000000u
-                    && (object.mKind == Kind::Door || object.mKind == Kind::Container || object.mKind == Kind::Activator)
+                    && (object.mKind == Kind::Door || object.mKind == Kind::Container
+                        || object.mKind == Kind::Activator || object.mKind == Kind::Static)
                     && peer.mReplicatedCells.contains(object.mParent) && object.mId == std::to_string(object.mNetworkId);
                 if (known == peer.mBaseline.end() && (!suppress || peer.mSuppressed.contains(object.mId)))
                     return true;

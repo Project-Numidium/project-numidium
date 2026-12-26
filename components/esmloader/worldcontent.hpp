@@ -31,6 +31,14 @@ namespace EsmLoader
 
     struct CellIndex;
 
+    // Scenery has no simulation state until a script requests a specific placement.
+    struct Scenery
+    {
+        std::uint32_t mId;
+        ESM::RefId mBase;
+        ESM::Position mPosition;
+    };
+
     struct Marker
     {
         LuaV2::Destination mPlacement;
@@ -43,6 +51,8 @@ namespace EsmLoader
         ESM::Position mDoorPosition{};
         std::optional<ESM::Position> mEntry;
         std::vector<Placement> mPlacements;
+        std::vector<Scenery> mScenery;
+        std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
         Physics::Geometry mGeometry;
         std::map<std::uint32_t, Physics::Transform> mOpenDoors;
         std::optional<float> mWaterLevel;

@@ -200,6 +200,7 @@ namespace LuaV2
         std::string mPhysicsCell;
         Physics::Cast mCast;
         ClientRaycast mClientRaycast;
+        std::function<ObjectPtr(std::string_view)> mResolvePlacement;
         std::function<std::optional<Physics::Hit>(const ObjectPtr&, Point, Point)> mInteractionRay;
         std::function<void(const ObjectState&)> mDisabledChanged;
         std::map<std::string, Physics::Cast, std::less<>> mCellCasts;

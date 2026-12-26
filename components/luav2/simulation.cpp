@@ -36,6 +36,7 @@ namespace LuaV2
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
         int setCellPinned(lua_State* lua);
+        int resolvePlacement(lua_State* lua);
         int voice(lua_State* lua);
         int turnTowards(lua_State* lua);
         int moveRelative(lua_State* lua);
@@ -143,6 +144,8 @@ namespace LuaV2
             lua_setfield(lua, -2, "AnimationMarker");
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<resolvePlacement>(lua, "ResolvePlacement", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getObjectsInRadius>(lua, "GetObjectsInRadius", 1);
             lua_pushlightuserdata(lua, &view);
@@ -336,8 +339,10 @@ namespace LuaV2
             auto& world = view.world();
             const auto player = checkObject(lua, 2, view);
             const auto actor = world.find(player->mState.mActor);
-            const Destination destination{ std::string(checkString(lua, 3)), Math::readPoint(lua, 4, 1000000),
-                static_cast<float>(luaL_checknumber(lua, 5)), true };
+            const bool useEntry = lua_isnoneornil(lua, 4);
+            const Destination destination{ std::string(checkString(lua, 3)),
+                useEntry ? Point{} : Math::readPoint(lua, 4, 1000000),
+                lua_isnoneornil(lua, 5) ? 0.f : static_cast<float>(luaL_checknumber(lua, 5)), !useEntry, useEntry };
             lua_pushboolean(lua, player->mState.mKind == Kind::Player && actor && world.mTravel
                 && world.mTravel(actor, destination));
             return 1;
@@ -487,6 +492,15 @@ namespace LuaV2
         int occupied(lua_State* lua)
         {
             lua_pushboolean(lua, !bindings(lua).world().mActiveCells.empty());
+            return 1;
+        }
+
+        int resolvePlacement(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto id = checkString(lua, 2);
+            view.push(lua, !world.mEvaluating && world.mResolvePlacement ? world.mResolvePlacement(id) : nullptr);
             return 1;
         }
 
