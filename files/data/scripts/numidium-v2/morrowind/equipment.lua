@@ -8,6 +8,16 @@ local clothingSlots = {
     "Pants", "Boots", "Shirt", "Belt", "Robe", "RightGauntlet", "LeftGauntlet", "Skirt", "LeftRing", "Amulet",
 }
 
+function Equipment.PreferredSlot(equipment, slots)
+    for _, slot in slots do
+        if not equipment:GetRecord(slot) then
+            return slot
+        end
+    end
+
+    return slots[1]
+end
+
 function Equipment.GetSlots(item, enum)
     local record = item.Record
     local itemType = record and record.Type

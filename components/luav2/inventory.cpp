@@ -722,12 +722,29 @@ namespace LuaV2
                 auto slots = gear->mState;
                 if (slots.mRevision == UINT32_MAX)
                     return false;
-                transaction.mEquipmentChanges.push_back({ actor, item, request.mSlot, action });
                 if (action == Action::Equip)
                 {
-                    if (slots.mSlots.contains(request.mSlot) || count != state.mStack->mCount)
+                    if (count != state.mStack->mCount)
                         return false;
-                    slots.mSlots.emplace(request.mSlot, state.mRecord);
+                    // Authorize both changes before publishing either stack or the new loadout.
+                    if (const auto slot = slots.mSlots.find(request.mSlot); slot != slots.mSlots.end())
+                    {
+                        const auto previous = mWorld.equipped(id, request.mSlot);
+                        if (!previous || previous->mState.mRecord != slot->second
+                            || previous->mState.mRevision == UINT32_MAX)
+                            return false;
+                        auto replaced = previous->mState;
+                        const InventoryRequest remove{ Action::Unequip, replaced.mId, {}, request.mSlot,
+                            replaced.mStack->mCount, replaced.mRevision };
+                        const auto allowed = mWorld.mInventoryRule(actor, remove, previous, {});
+                        if (!allowed || allowed->mAction != Action::Unequip)
+                            return false;
+                        replaced.mStack->mSlot.clear();
+                        ++replaced.mRevision;
+                        transaction.mWrites.emplace_back(std::move(replaced), previous->mPrivate);
+                        transaction.mEquipmentChanges.push_back({ actor, previous, request.mSlot, Action::Unequip });
+                    }
+                    slots.mSlots.insert_or_assign(request.mSlot, state.mRecord);
                     state.mStack->mSlot = request.mSlot;
                 }
                 else
@@ -737,6 +754,7 @@ namespace LuaV2
                     slots.mSlots.erase(request.mSlot);
                     state.mStack->mSlot.clear();
                 }
+                transaction.mEquipmentChanges.push_back({ actor, item, request.mSlot, action });
                 ++slots.mRevision;
                 transaction.mWrites.emplace_back(std::move(slots), gear->mPrivate);
                 break;

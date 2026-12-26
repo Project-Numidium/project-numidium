@@ -155,19 +155,11 @@ function Weapons:SetSlot(actor, slot, item)
 
     if previous == item then
         return true
-    elseif previous and not inventory:Execute(actor, 'Unequip', previous, nil, nil, slot) then
-        return false
+    elseif item then
+        return inventory:Execute(actor, 'Equip', item, nil, nil, slot)
     end
 
-    if not item or inventory:Execute(actor, 'Equip', item, nil, nil, slot) then
-        return true
-    end
-
-    if previous then
-        inventory:Execute(actor, 'Equip', previous, nil, nil, slot)
-    end
-
-    return false
+    return inventory:Execute(actor, 'Unequip', previous, nil, nil, slot)
 end
 
 function Weapons:Equip(actor, action)

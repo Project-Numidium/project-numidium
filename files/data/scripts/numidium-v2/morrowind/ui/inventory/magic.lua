@@ -145,15 +145,7 @@ function Magic:Select(entry, event)
         local slots = Equipment.GetSlots(item, Enum)
 
         if not item.EquippedSlot and #slots > 0 then
-            local slot = slots[1]
-
-            for _, candidate in slots do
-                if not self.Actor.Equipment:GetRecord(candidate) then
-                    slot = candidate
-                    break
-                end
-            end
-
+            local slot = Equipment.PreferredSlot(self.Actor.Equipment, slots)
             local sequence = Services.InventoryService:Request('Equip', item, 1, nil, slot)
 
             if sequence then

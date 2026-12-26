@@ -9,6 +9,7 @@ local InventoryViewService = Services.InventoryViewService
 local UserInputService = Services.UserInputService
 local UIService = Services.UIService
 local Placement = require('scripts.numidium-v2.morrowind.placement')
+local Equipment = require('scripts.numidium-v2.morrowind.equipment')
 local Cursors = require('scripts.numidium-v2.morrowind.ui.components.cursors')
 local ItemSounds = require('scripts.numidium-v2.morrowind.item_sounds')
 local Controls = require('scripts.numidium-v2.morrowind.ui.inventory.controls')
@@ -521,13 +522,7 @@ function InventoryController:ApplySelection(action, destination, point)
         else
             local info = self.Windows.Player:GetInfo(item)
 
-            for _, candidate in info.Slots do
-                if not self.Player.Actor.Equipment:GetRecord(candidate) then
-                    slot = candidate
-                    break
-                end
-            end
-
+            slot = Equipment.PreferredSlot(self.Player.Actor.Equipment, info.Slots)
             count = if slot then item.Count else 1
         end
     end

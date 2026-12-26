@@ -1611,6 +1611,63 @@ namespace
             "Ranged release or follow-through interrupted retreat or failed to hit");
     }
 
+    void verifyWeaponReplacement(SessionMode mode)
+    {
+        auto content = arena();
+        auto records = std::make_shared<RecordCatalog>();
+        addCombatWeapon(*content, *records, "chargen dagger", 0, 4);
+        addCombatWeapon(*content, *records, "iron arrow", 12, 1);
+        addCombatWeapon(*content, *records, "long bow", 9, 4);
+        content->mInventory.mContents["record:player"].mEntries
+            = { { "record:chargen dagger", 1 }, { "record:iron arrow", 54 }, { "record:long bow", 1 } };
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mRecords = records;
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, mode);
+        const auto id = world.createCharacter(AccountId::generate(), "Archer")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        auto& graph = *world.graph();
+        const auto actor = "actor:" + std::to_string(id);
+        const auto gear = graph.find("equipment:" + actor);
+        const auto dagger = graph.find("stack:1");
+        const auto arrows = graph.find("stack:2");
+        const auto bow = graph.find("stack:3");
+        const auto use = [&](const ObjectPtr& item, std::string slot) {
+            return item
+                && world.inventory().execute(actor,
+                    { InventoryAction::Use, item->mState.mId, {}, slot, item->mState.mStack->mCount,
+                        item->mState.mRevision },
+                    false);
+        };
+        require(use(dagger, "CarriedRight") && use(arrows, "Ammunition"), "Initial archer equipment failed");
+        const auto revision = gear->mState.mRevision;
+        const auto approve = graph.mEquipmentRequested;
+        int requests = 0;
+        graph.mEquipmentRequested = [&](const World::EquipmentChange& change) {
+            ++requests;
+            return change.mAction == InventoryAction::Equip ? World::EquipmentDecision::Deny
+                                                            : World::EquipmentDecision::Allow;
+        };
+        require(!use(bow, "CarriedRight") && requests == 2 && gear->mState.mRevision == revision
+                && graph.equipped(actor, "CarriedRight") == dagger && bow->mState.mStack->mSlot.empty(),
+            "Rejected weapon replacement changed the loadout");
+        graph.mEquipmentRequested = approve;
+        require(use(bow, "CarriedRight") && gear->mState.mRevision == revision + 1
+                && graph.equipped(actor, "CarriedRight") == bow && graph.equipped(actor, "Ammunition") == arrows
+                && dagger->mState.mStack->mSlot.empty() && dagger->mState.mParent == "inventory:" + actor
+                && arrows->mState.mStack->mCount == 54 && graph.mConsumables.empty()
+                && !graph.mOutgoingTransactions.empty()
+                && graph.mOutgoingTransactions.back().mAction == InventoryAction::Equip,
+            "Using a bow did not replace the dagger in a single equip transaction");
+        auto fighter = graph.find(actor);
+        graph.mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::BeginAttack, "best" });
+        scripts.step(0.05);
+        require(fighter->mState.mAttributes.at("AttackType") == Value(std::string("shoot"))
+                && arrows->mState.mStack->mCount == 54,
+            "Swapped bow failed to draw with the equipped arrows");
+    }
+
     void verifyArcherLoot(SessionMode mode)
     {
         auto content = combatArenaWithFloor();
@@ -2478,6 +2535,7 @@ void verifyCombatRules()
         for (const int type : { 9, 10, 11 })
             verifyRangedMovement(type, mode);
         verifyWeaponSwitching(mode);
+        verifyWeaponReplacement(mode);
         verifyArcherLoot(mode);
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);

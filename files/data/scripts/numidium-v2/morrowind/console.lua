@@ -386,8 +386,9 @@ end)
 for _, action in {'Equip', 'Unequip'} do
     Register(action, action .. ' a stack by record or instance ID', 'Actor', {itemArg}, function(c, id)
         local item = Stack(c.Target, id)
-        local slot = item.EquippedSlot or native.Equipment.GetSlots(item, native.Enum)[1]
-        assert(slot and inventory:Execute(c.Target, action, item, 1, nil, slot), 'Equipment change refused')
+        local slots = native.Equipment.GetSlots(item, native.Enum)
+        local slot = item.EquippedSlot or native.Equipment.PreferredSlot(c.Target.Equipment, slots)
+        assert(slot and inventory:Execute(c.Target, action, item, nil, nil, slot), 'Equipment change refused')
     end)
 end
 
