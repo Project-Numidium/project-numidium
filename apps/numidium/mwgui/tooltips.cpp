@@ -91,36 +91,6 @@ namespace MWGui
                 return;
             const MyGUI::IntPoint& mousePos = MyGUI::InputManager::getInstance().getMousePosition();
 
-            if (winMgr->isConsoleMode() && winMgr->getWorldMouseOver())
-            {
-                mFocusObject = MWBase::Environment::get().getWorld()->getFocusObject();
-                if (mFocusObject.isEmpty())
-                    return;
-
-                const MWWorld::Class& objectclass = mFocusObject.getClass();
-
-                MyGUI::IntSize tooltipSize;
-                if (!objectclass.hasToolTip(mFocusObject))
-                {
-                    setCoord(0, 0, 300, 300);
-                    mDynamicToolTipBox->setVisible(true);
-                    ToolTipInfo info;
-                    info.caption = mFocusObject.getClass().getName(mFocusObject);
-                    if (info.caption.empty())
-                        info.caption = mFocusObject.getCellRef().getRefId().toDebugString();
-                    info.icon.clear();
-                    tooltipSize = createToolTip(info, checkOwned());
-                }
-                else
-                    tooltipSize = getToolTipViaPtr(mFocusObject.getCellRef().getCount(), true, checkOwned());
-
-                MyGUI::IntPoint tooltipPosition = MyGUI::InputManager::getInstance().getMousePosition();
-                position(tooltipPosition, tooltipSize, viewSize);
-
-                setCoord(tooltipPosition.left, tooltipPosition.top, tooltipSize.width, tooltipSize.height);
-            }
-
-            else
             {
                 if (mousePos.left == mLastMouseX && mousePos.top == mLastMouseY)
                 {

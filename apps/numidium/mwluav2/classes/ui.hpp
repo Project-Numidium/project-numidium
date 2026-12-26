@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWLUAV2_CLASSES_UI_HPP
 #define NUMIDIUM_MWLUAV2_CLASSES_UI_HPP
 
+#include <filesystem>
 #include <memory>
 #include <functional>
 #include <string>
@@ -50,6 +51,8 @@ namespace LuaV2
         void clear();
         bool pauseRequested() const;
         void endWorld();
+        std::filesystem::path mStartupScript;
+        std::filesystem::path mUserData;
         bool mMultiplayer = false;
         std::unique_ptr<RuntimeSignal> mWorldInput;
         bool mInventoryEnabled = false;

@@ -154,11 +154,6 @@ namespace MWLua
         {
             mUIMessages.emplace_back(message, mode);
         }
-        void addInGameConsoleMessage(const std::string& msg, const Misc::Color& color)
-        {
-            mInGameConsoleMessages.push_back({ msg, color });
-        }
-
         // Some changes to the game world can not be done from the scripting thread (because it runs in parallel with
         // OSG Cull), so we need to queue it and apply from the main thread.
         void addAction(std::function<void()> action, std::string_view name = {});
@@ -177,8 +172,6 @@ namespace MWLua
         // Calls `onSave` and `onLoad` for every script.
         void reloadAllScripts() override { mReloadAllScriptsRequested = true; }
 
-        void handleConsoleCommand(
-            const std::string& consoleMode, const std::string& command, const MWWorld::Ptr& selectedPtr) override;
 
         template <class Push>
         void queueCallback(LuaUtil::Callback callback, const Push& push)
@@ -269,7 +262,6 @@ namespace MWLua
         std::vector<DelayedAction> mActionQueue;
         std::optional<DelayedAction> mTeleportPlayerAction;
         std::vector<std::pair<std::string, MWGui::ShowInDialogueMode>> mUIMessages;
-        std::vector<std::pair<std::string, Misc::Color>> mInGameConsoleMessages;
         std::optional<ObjectId> mDelayedUiModeChangedArg;
 
         LuaUtil::LuaStorage mGlobalStorage;

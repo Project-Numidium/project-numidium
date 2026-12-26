@@ -179,7 +179,6 @@ namespace NUMIDIUM
         bool mCompileAllDialogue;
         int mWarningsMode;
         std::string mFocusName;
-        bool mScriptConsoleMode;
         std::filesystem::path mStartupScript;
         int mActivationDistanceOverride;
         // Grab mouse?
@@ -257,8 +256,6 @@ namespace NUMIDIUM
         /// Font encoding
         void setEncoding(const ToUTF8::FromType& encoding);
 
-        /// Enable console-only script functionality
-        void setScriptConsoleMode(bool enabled);
 
         /// Set path for a script that is run on startup in the console.
         void setStartupScript(const std::filesystem::path& path);

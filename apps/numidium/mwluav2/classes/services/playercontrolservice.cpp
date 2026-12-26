@@ -118,7 +118,6 @@ namespace LuaV2
         {
             const auto windows = env.getWindowManager();
             mUiEnabled = input.getControlSwitch("playercontrols") && !windows->isUiInputCaptured()
-                && !windows->isConsoleMode()
                 && !windows->isInteractiveMessageBoxActive();
             mMagicEnabled = input.getControlSwitch("playermagic");
             mFightingEnabled = input.getControlSwitch("playerfighting");

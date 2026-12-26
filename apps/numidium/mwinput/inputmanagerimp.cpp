@@ -141,8 +141,6 @@ namespace MWInput
 
         if (!guiMode)
             setCursorMode(MWBase::CursorMode::Locked);
-        else if (MWBase::Environment::get().getWindowManager()->isConsoleMode())
-            setCursorMode(MWBase::CursorMode::Free);
         else
             setCursorMode(Settings::input().mGrabCursor ? MWBase::CursorMode::Confined : MWBase::CursorMode::Free);
         // if not in gui mode, the camera decides whether to show crosshair or not.
@@ -356,7 +354,7 @@ namespace MWInput
     void InputManager::executeAction(int action)
     {
         const auto windows = MWBase::Environment::get().getWindowManager();
-        if (!windows->isUiInputCaptured() && !windows->isConsoleMode() && !MyGUI::InputManager::getInstance().isModalAny())
+        if (!windows->isUiInputCaptured() && !MyGUI::InputManager::getInstance().isModalAny())
             mActions.push_back(action);
         if (mHasWorldSession && action != A_GameMenu && action != A_Screenshot)
         {

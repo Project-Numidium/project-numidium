@@ -34,11 +34,6 @@ GLOBAL: scripts/numidium/mechanics/projectiles.lua
 MENU: scripts/numidium/cursors.lua
 PLAYER: scripts/numidium/ui.lua
 
-# Lua console
-MENU: scripts/numidium/console/menu.lua
-PLAYER: scripts/numidium/console/player.lua
-GLOBAL: scripts/numidium/console/global.lua
-CUSTOM: scripts/numidium/console/local.lua
 
 # Music system
 NPC,CREATURE: scripts/numidium/music/actor.lua

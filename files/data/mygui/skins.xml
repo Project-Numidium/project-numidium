@@ -12,7 +12,6 @@
         <List file="numidium_progress.skin.xml"/>
         <List file="numidium_hud_energybar.skin.xml"/>
         <List file="numidium_hud_box.skin.xml"/>
-        <List file="numidium_console.skin.xml"/>
         <List file="numidium_journal.skin.xml"/>
         <List file="numidium_map_window.skin.xml"/>
         <List file="numidium_dialogue_window.skin.xml"/>

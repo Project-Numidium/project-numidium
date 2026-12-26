@@ -481,9 +481,6 @@ namespace MWLua
         for (const auto& [message, mode] : mUIMessages)
             windowManager->messageBox(message, mode);
         mUIMessages.clear();
-        for (auto& [msg, color] : mInGameConsoleMessages)
-            windowManager->printToConsole(msg, "#" + color.toHex());
-        mInGameConsoleMessages.clear();
 
         applyDelayedActions();
 
@@ -929,8 +926,7 @@ namespace MWLua
     {
         if (mHasWorldSession)
             return;
-        if (!MyGUI::InputManager::getInstance().isModalAny()
-            && !MWBase::Environment::get().getWindowManager()->isConsoleMode())
+        if (!MyGUI::InputManager::getInstance().isModalAny())
         {
             mInputEvents.push_back(event);
         }
@@ -1070,7 +1066,6 @@ namespace MWLua
         LuaUi::clearGameInterface();
         LuaUi::clearMenuInterface();
         LuaUi::clearSettings();
-        MWBase::Environment::get().getWindowManager()->setConsoleMode("");
         MWBase::Environment::get().getL10nManager()->dropCache();
         for (const std::string& name : mUiResourceManager.cursorNames())
             MWBase::Environment::get().getWindowManager()->removeLuaCursor(name);
@@ -1127,24 +1122,6 @@ namespace MWLua
         {
             mGlobalScripts.load(globalData);
         }
-    }
-
-    void LuaManager::handleConsoleCommand(
-        const std::string& consoleMode, const std::string& command, const MWWorld::Ptr& selectedPtr)
-    {
-        PlayerScripts* playerScripts = nullptr;
-        if (!mPlayer.isEmpty())
-            playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
-        bool processed = mMenuScripts.consoleCommand(consoleMode, command);
-        if (playerScripts)
-        {
-            const ObjectId selected = selectedPtr.isEmpty() ? ObjectId{} : getId(selectedPtr);
-            if (playerScripts->consoleCommand(consoleMode, command, selected))
-                processed = true;
-        }
-        if (!processed)
-            MWBase::Environment::get().getWindowManager()->printToConsole(
-                "No Lua handlers for console\n", MWBase::WindowManager::sConsoleColor_Error);
     }
 
     LuaManager::DelayedAction::DelayedAction(LuaUtil::LuaState* state, std::function<void()> fn, std::string_view name)
@@ -1237,27 +1214,12 @@ namespace MWLua
                 scripts->collectStats(activeStats);
         }
 
-        std::vector<Stats> selectedStats;
-        MWWorld::Ptr selectedPtr = MWBase::Environment::get().getWindowManager()->getConsoleSelectedObject();
-        LocalScripts* selectedScripts = nullptr;
-        if (!selectedPtr.isEmpty())
-        {
-            selectedScripts = selectedPtr.getRefData().getLuaScripts();
-            if (selectedScripts)
-                selectedScripts->collectStats(selectedStats);
-            out << "Profiled object (selected in the in-game console): " << selectedPtr.toString() << "\n";
-        }
-        else
-            out << "No selected object. Use the in-game console to select an object for detailed profile.\n";
-        out << "\n";
-
         out << "Legend\n";
         out << "  ops:        Averaged number of Lua instruction per frame;\n";
         out << "  memory:     Aggregated size of Lua allocations > " << smallAllocSize << " bytes;\n";
         out << "  [all]:      Sum over all instances of each script;\n";
         out << "  [active]:   Sum over all active (i.e. currently in scene) instances of each script;\n";
         out << "  [inactive]: Sum over all inactive instances of each script;\n";
-        out << "  [for selected object]: Only for the object that is selected in the console;\n";
         out << "\n";
 
         out << std::left;
@@ -1266,21 +1228,15 @@ namespace MWLua
         out << std::setw(valueW) << "ops";
         out << std::setw(valueW) << "memory";
         out << std::setw(valueW) << "memory";
-        out << std::setw(valueW) << "ops";
-        out << std::setw(valueW) << "memory";
         out << "\n";
         out << std::left << " " << std::setw(nameW + 2) << "[name]" << std::right;
         out << std::setw(valueW) << "[all]";
         out << std::setw(valueW) << "[active]";
         out << std::setw(valueW) << "[inactive]";
-        out << std::setw(valueW * 2) << "[for selected object]";
         out << "\n";
 
         for (size_t i = 0; i < mConfiguration.size(); ++i)
         {
-            bool isGlobal = mConfiguration[i].mFlags & ESM::LuaScriptCfg::sGlobal;
-            bool isMenu = mConfiguration[i].mFlags & ESM::LuaScriptCfg::sMenu;
-
             out << std::left;
             out << " " << std::setw(nameW) << mConfiguration[i].mScriptPath.value();
             if (mConfiguration[i].mScriptPath.value().size() > nameW)
@@ -1291,19 +1247,6 @@ namespace MWLua
             outMemSize(mLua.getMemoryUsageByScriptIndex(static_cast<unsigned>(i))
                 - static_cast<uint64_t>(activeStats[i].mMemoryUsage));
 
-            if (isGlobal)
-                out << std::setw(valueW * 2) << "NA (global script)";
-            else if (isMenu && (!selectedScripts || !selectedScripts->hasScript(static_cast<int>(i))))
-                out << std::setw(valueW * 2) << "NA (menu script)";
-            else if (selectedPtr.isEmpty())
-                out << std::setw(valueW * 2) << "NA (not selected) ";
-            else if (!selectedScripts || !selectedScripts->hasScript(static_cast<int>(i)))
-                out << std::setw(valueW * 2) << "NA";
-            else
-            {
-                out << std::setw(valueW) << static_cast<int64_t>(selectedStats[i].mAvgInstructionCount);
-                outMemSize(static_cast<size_t>(selectedStats[i].mMemoryUsage));
-            }
             out << "\n";
         }
 

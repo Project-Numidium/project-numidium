@@ -61,25 +61,6 @@ namespace MWGui
         };
     }
 
-    WindowSettingValues makeConsoleWindowSettingValues()
-    {
-        return WindowSettingValues{
-            .mRegular = WindowRectSettingValues {
-                .mX = Settings::windows().mConsoleX,
-                .mY = Settings::windows().mConsoleY,
-                .mW = Settings::windows().mConsoleW,
-                .mH = Settings::windows().mConsoleH,
-            },
-            .mMaximized = WindowRectSettingValues {
-                .mX = Settings::windows().mConsoleMaximizedX,
-                .mY = Settings::windows().mConsoleMaximizedY,
-                .mW = Settings::windows().mConsoleMaximizedW,
-                .mH = Settings::windows().mConsoleMaximizedH,
-            },
-            .mIsMaximized = Settings::windows().mConsoleMaximized,
-        };
-    }
-
     WindowSettingValues makeContainerWindowSettingValues()
     {
         return WindowSettingValues{

@@ -75,7 +75,7 @@ namespace LuaV2
 
         lua_newtable(lua);
         registerRunService(lua, numidium, scope.stopping(), screen, runtime.mMultiplayer);
-        runtime.mUiService->registerService(lua, screen);
+        runtime.mUiService->registerService(lua, screen, runtime);
         registerUserInputService(lua, screen, *runtime.mUserInput);
         registerContentService(lua);
         registerFallbackStrings(lua);

@@ -24,7 +24,7 @@ namespace MWLua
             : LuaUtil::ScriptsContainer(lua, "Menu")
             , mInputProcessor(this)
         {
-            registerEngineHandlers({ &mOnFrameHandlers, &mStateChanged, &mConsoleCommandHandlers,
+            registerEngineHandlers({ &mOnFrameHandlers, &mStateChanged,
                 &mViewportResizedHandlers, &mUiModeChanged });
         }
 
@@ -37,12 +37,6 @@ namespace MWLua
 
         void stateChanged() { callEngineHandlers(mStateChanged); }
 
-        bool consoleCommand(const std::string& consoleMode, const std::string& command)
-        {
-            callEngineHandlers(mConsoleCommandHandlers, consoleMode, command);
-            return !mConsoleCommandHandlers.mList.empty();
-        }
-
         void onViewportResized(int width, int height) { callEngineHandlers(mViewportResizedHandlers, width, height); }
 
         void uiModeChanged() { callEngineHandlers(mUiModeChanged); }
@@ -52,7 +46,6 @@ namespace MWLua
         MWLua::InputProcessor<MenuScripts> mInputProcessor;
         EngineHandlerList mOnFrameHandlers{ "onFrame" };
         EngineHandlerList mStateChanged{ "onStateChanged" };
-        EngineHandlerList mConsoleCommandHandlers{ "onConsoleCommand" };
         EngineHandlerList mViewportResizedHandlers{ "onViewportResized" };
         EngineHandlerList mUiModeChanged{ "_onUiModeChanged" };
     };

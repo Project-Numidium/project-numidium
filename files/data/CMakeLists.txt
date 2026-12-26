@@ -140,6 +140,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/placement.lua
     scripts/numidium-v2/morrowind/animation_controller.lua
     scripts/numidium-v2/morrowind/magic_visuals.lua
+    scripts/numidium-v2/morrowind/ui/console.lua
     scripts/numidium-v2/morrowind/ui/dialogue.lua
     scripts/numidium-v2/morrowind/ui/rest_dialog.lua
     scripts/numidium-v2/morrowind/ui/conversation/persuasion.lua
@@ -277,10 +278,6 @@ set(BUILTIN_DATA_FILES
     scripts/numidium/ai.lua
     scripts/numidium/camera/camera.lua
     scripts/numidium/camera/settings.lua
-    scripts/numidium/console/global.lua
-    scripts/numidium/console/local.lua
-    scripts/numidium/console/player.lua
-    scripts/numidium/console/menu.lua
     scripts/numidium/combat/interface_global.lua
     scripts/numidium/combat/interface_local.lua
     scripts/numidium/mechanics/actorcontroller.lua
@@ -339,8 +336,6 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_chargen_select_skill.layout
     mygui/numidium_chargen_select_specialization.layout
     mygui/numidium_confirmation_dialog.layout
-    mygui/numidium_console.layout
-    mygui/numidium_console.skin.xml
     mygui/numidium_container_window.layout
     mygui/numidium_controllerbuttons.layout
     mygui/numidium_count_window.layout

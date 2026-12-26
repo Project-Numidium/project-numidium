@@ -23,7 +23,6 @@ namespace MWGui
     WindowSettingValues makeAlchemyWindowSettingValues();
     WindowSettingValues makeBarterWindowSettingValues();
     WindowSettingValues makeCompanionWindowSettingValues();
-    WindowSettingValues makeConsoleWindowSettingValues();
     WindowSettingValues makeContainerWindowSettingValues();
     WindowSettingValues makeDebugWindowSettingValues();
     WindowSettingValues makeDialogueWindowSettingValues();

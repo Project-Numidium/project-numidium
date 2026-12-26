@@ -1,5 +1,12 @@
 --- CLIENT window layouts, input and focus. Each input capture is scoped to a widget subtree.
 export type UIService = {
+    --- Preferred number of persistent entries. Zero disables console history on disk.
+    HistoryLimit: number,
+    --- Local to this profile. Up to 4096 lines of 512 bytes per namespaced identifier.
+    GetHistory: (self: UIService, key: string) -> {string},
+    SaveHistory: (self: UIService, key: string, lines: {string}) -> boolean,
+    --- One-time startup file supplied by the user for a private world.
+    StartupCommands: {string}?,
     --- Return x, y, width and height as viewport fractions, then whether the window is maximized.
     --- Unset coordinates are nil so Luau can supply the defaults. Layout IDs are case-sensitive,
     --- dot-separated names such as MyMod.Tools.Inspector (letters, digits, underscores and hyphens).

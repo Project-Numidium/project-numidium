@@ -850,8 +850,6 @@ namespace MWWorld
         const bool inGui = MWBase::Environment::get().getWindowManager()->isGuiMode();
         if (inGui)
         {
-            if (MWBase::Environment::get().getWindowManager()->isConsoleMode())
-                return getFocusObject(getMaxActivationDistance() * 50, false);
             static const int iMaxInfoDist = mStore.get<ESM::GameSetting>().find("iMaxInfoDist")->mValue.getInteger();
             maxDistance = static_cast<float>(iMaxInfoDist);
         }
@@ -1047,7 +1045,6 @@ namespace MWWorld
                 }
             }
 
-            MWBase::Environment::get().getWindowManager()->updateConsoleObjectPtr(ptr, newPtr);
             MWBase::Environment::get().getScriptManager()->getGlobalScripts().updatePtrs(ptr, newPtr);
         }
         if (haveToMove && newPtr.getRefData().getBaseNode())

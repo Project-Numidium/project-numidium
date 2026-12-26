@@ -48,6 +48,11 @@ local layouts = {
         Regular = {X = 0.63, Y = 0.015, Width = 0.36, Height = 0.37},
         Maximized = maximized,
     },
+    ['Morrowind.Console'] = {
+        Legacy = 'console',
+        Regular = {X = 0.01, Y = 0.01, Width = 0.98, Height = 0.43},
+        Maximized = maximized,
+    },
     ['Morrowind.Dialogue'] = {
         Legacy = 'dialogue',
         Regular = {X = 0.15, Y = 0.5, Width = 0.7, Height = 0.45},

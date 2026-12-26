@@ -194,12 +194,10 @@ return {
         version = 3,
 
         --- All available UI modes.
-        -- Use `view(I.UI.MODE)` in `luap` console mode to see the list.
         -- @field [parent=#UI] #table MODE
         MODE = util.makeStrictReadOnly(MODE),
 
         --- All windows.
-        -- Use `view(I.UI.WINDOW)` in `luap` console mode to see the list.
         -- @field [parent=#UI] #table WINDOW
         WINDOW = util.makeStrictReadOnly(WINDOW),
 

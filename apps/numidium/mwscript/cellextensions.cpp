@@ -48,14 +48,7 @@ namespace MWScript
                     return;
                 }
 
-                bool wasConsole = MWBase::Environment::get().getWindowManager()->isConsoleMode();
-                if (wasConsole)
-                    MWBase::Environment::get().getWindowManager()->toggleConsole();
-
                 MWBase::Environment::get().getWorldScene()->testExteriorCells();
-
-                if (wasConsole)
-                    MWBase::Environment::get().getWindowManager()->toggleConsole();
             }
         };
 
@@ -71,14 +64,7 @@ namespace MWScript
                     return;
                 }
 
-                bool wasConsole = MWBase::Environment::get().getWindowManager()->isConsoleMode();
-                if (wasConsole)
-                    MWBase::Environment::get().getWindowManager()->toggleConsole();
-
                 MWBase::Environment::get().getWorldScene()->testInteriorCells();
-
-                if (wasConsole)
-                    MWBase::Environment::get().getWindowManager()->toggleConsole();
             }
         };
 

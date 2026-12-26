@@ -1,4 +1,6 @@
 export type RunService = {
+    --- Admitted world UI only. False for both hosts and guests.
+    IsPrivate: boolean?,
     --- Available from application startup, including before network admission.
     Role: "Server" | "Client",
     --- Application CLIENT only. Content records, localization and sounds are ready.

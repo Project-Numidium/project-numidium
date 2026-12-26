@@ -61,7 +61,6 @@ namespace MWGui
 {
     class Layout;
 
-    class Console;
     class SpellWindow;
     class TradeWindow;
     class TravelWindow;
@@ -136,7 +135,6 @@ namespace MWBase
         virtual bool isGuiMode() const = 0;
         virtual bool isUiInputCaptured() const { return false; }
 
-        virtual bool isConsoleMode() const = 0;
         virtual bool isPostProcessorHudVisible() const = 0;
         virtual bool isInteractiveMessageBoxActive() const = 0;
 
@@ -167,16 +165,7 @@ namespace MWBase
 
         virtual void updateSpellWindow() = 0;
 
-        virtual void setConsoleSelectedObject(const MWWorld::Ptr& object) = 0;
-        virtual MWWorld::Ptr getConsoleSelectedObject() const = 0;
-        virtual void setConsoleMode(std::string_view mode) = 0;
-        virtual const std::string& getConsoleMode() = 0;
 
-        static constexpr std::string_view sConsoleColor_Default = "#FFFFFF";
-        static constexpr std::string_view sConsoleColor_Error = "#FF2222";
-        static constexpr std::string_view sConsoleColor_Success = "#FF00FF";
-        static constexpr std::string_view sConsoleColor_Info = "#AAAAAA";
-        virtual void printToConsole(const std::string& msg, std::string_view color) = 0;
 
         /// Set time left for the player to start drowning (update the drowning bar)
         /// @param time time left to start drowning
@@ -192,7 +181,6 @@ namespace MWBase
         virtual void getMousePosition(int& x, int& y) = 0;
         virtual void getMousePosition(float& x, float& y) = 0;
         virtual void setDragDrop(bool dragDrop) = 0;
-        virtual bool getWorldMouseOver() = 0;
 
         virtual float getScalingFactor() const = 0;
 
@@ -253,7 +241,6 @@ namespace MWBase
         /// (->MessageBoxmanager->InteractiveMessageBox)
         virtual int readPressedButton() = 0;
 
-        virtual void updateConsoleObjectPtr(const MWWorld::Ptr& currentPtr, const MWWorld::Ptr& newPtr) = 0;
 
         /**
          * Fetches a GMST string from the store, if there is no setting with the given
@@ -266,7 +253,6 @@ namespace MWBase
 
         virtual void processChangedSettings(const std::set<std::pair<std::string, std::string>>& changed) = 0;
 
-        virtual void executeInConsole(const std::filesystem::path& path) = 0;
 
         virtual bool getJournalAllowed() = 0;
 
@@ -333,7 +319,6 @@ namespace MWBase
         virtual void activateHitOverlay(bool interrupt = true) = 0;
         virtual void setWerewolfOverlay(bool set) = 0;
 
-        virtual void toggleConsole() = 0;
         virtual void toggleDebugWindow() = 0;
         virtual void togglePostProcessorHud() = 0;
 

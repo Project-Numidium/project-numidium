@@ -180,6 +180,7 @@ namespace LuaV2
         const Files::Collections& files, const std::filesystem::path& userData, MWGui::LoadingScreen& screen,
         bool skipMenu)
     {
+        mUi.mUserData = userData;
         mNetwork.initialize(files, mScripts->mContentNames, userData, mRuntime, mVfs, mRaycast);
         mLoading = std::make_unique<LoadingService>(mRuntime, mUi, skipMenu);
         mLoadingScreen = &screen;

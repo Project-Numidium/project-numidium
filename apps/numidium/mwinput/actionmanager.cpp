@@ -69,9 +69,6 @@ namespace MWInput
             case A_Screenshot:
                 screenshot();
                 break;
-            case A_Console:
-                toggleConsole();
-                break;
             case A_Activate:
                 inputManager->resetIdleTime();
                 activate();
@@ -167,20 +164,10 @@ namespace MWInput
         const auto windows = MWBase::Environment::get().getWindowManager();
         if (MyGUI::InputManager::getInstance().isModalAny())
             windows->exitCurrentModal();
-        else if (windows->isConsoleMode())
-            windows->toggleConsole();
         else if (windows->isPostProcessorHudVisible())
             windows->togglePostProcessorHud();
         else if (windows->isGuiMode())
             windows->exitCurrentGuiMode();
-    }
-
-    void ActionManager::toggleConsole()
-    {
-        if (MyGUI::InputManager::getInstance().isModalAny())
-            return;
-
-        MWBase::Environment::get().getWindowManager()->toggleConsole();
     }
 
     void ActionManager::quickKey(int index)

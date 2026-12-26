@@ -202,26 +202,6 @@ Possible flags are:
 
 Several flags (except ``GLOBAL``) can be used with a single script. Use space or comma as a separator.
 
-Hot reloading
-=============
-
-It is possible to modify a script without restarting Numidium. To apply changes, open the in-game console and run the command: ``reloadlua``.
-This will restart all Lua scripts using the `onSave and onLoad`_ handlers the same way as if the game was saved or loaded.
-It reloads all ``.nscripts`` files and ``.lua`` files that are not packed to any archives. ``.naddon`` files and scripts packed to BSA can not be changed without restarting the game.
-Load scripts will not run again until the game is restarted.
-
-Lua console
-===========
-
-It is also possible to run Lua commands directly from the in-game console.
-
-To enter the Lua mode run one of the commands:
-
-- ``lua player`` or ``luap`` - enter player context
-- ``lua global`` or ``luag`` - enter global context
-- ``lua selected`` or ``luas`` - enter local context on the selected object
-- ``lua menu`` or ``luam`` - enter menu context
-
 Script structure
 ================
 

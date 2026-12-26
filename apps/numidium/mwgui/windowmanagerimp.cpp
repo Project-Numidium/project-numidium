@@ -84,7 +84,6 @@
 #include "bookwindow.hpp"
 #include "companionwindow.hpp"
 #include "confirmationdialog.hpp"
-#include "console.hpp"
 #include "container.hpp"
 #include "controllerbuttonsoverlay.hpp"
 #include "controllers.hpp"
@@ -149,7 +148,7 @@ namespace MWGui
 
     WindowManager::WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-        const std::filesystem::path& logpath, const std::filesystem::path& resources, bool consoleOnlyScripts,
+        const std::filesystem::path& logpath, const std::filesystem::path& resources,
         Translation::Storage& translationDataStorage,
         ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
         Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame)
@@ -161,11 +160,9 @@ namespace MWGui
         , mViewer(viewer)
         , mSDLWindow(window)
         , mStepFrame(std::move(stepFrame))
-        , mConsoleOnlyScripts(consoleOnlyScripts)
         , mCurrentModals()
         , mHud(nullptr)
         , mStatsWindow(nullptr)
-        , mConsole(nullptr)
         , mDialogueWindow(nullptr)
         , mInventoryWindow(nullptr)
         , mScrollWindow(nullptr)
@@ -311,7 +308,7 @@ namespace MWGui
 
     std::uint64_t WindowManager::scriptDialogRevision() const
     {
-        if (!mClientUi || !mClientUi->mDialoguesEnabled || !mCurrentModals.empty() || isConsoleMode()
+        if (!mClientUi || !mClientUi->mDialoguesEnabled || !mCurrentModals.empty()
             || isInteractiveMessageBoxActive())
             return 0;
         if (getMode() == GM_Dialogue)
@@ -403,11 +400,6 @@ namespace MWGui
         mWindows.push_back(std::move(tradeWindow));
         trackWindow(mTradeWindow, makeBarterWindowSettingValues());
         mGuiModeStates[GM_Barter] = GuiModeState({ mInventoryWindow, mTradeWindow });
-
-        auto console = std::make_unique<Console>(w, h, mConsoleOnlyScripts, mCfgMgr);
-        mConsole = console.get();
-        mWindows.push_back(std::move(console));
-        trackWindow(mConsole, makeConsoleWindowSettingValues());
 
         constexpr VFS::Path::NormalizedView menubookOptionsOverTexture("textures/tx_menubook_options_over.dds");
         const bool questList = mResourceSystem->getVFS()->exists(menubookOptionsOverTexture);
@@ -663,11 +655,6 @@ namespace MWGui
         }
     }
 
-    void WindowManager::updateConsoleObjectPtr(const MWWorld::Ptr& currentPtr, const MWWorld::Ptr& newPtr)
-    {
-        mConsole->updateSelectedObjectPtr(currentPtr, newPtr);
-    }
-
     void WindowManager::updateVisible()
     {
         bool loading = (getMode() == GM_Loading || getMode() == GM_LoadingWallpaper);
@@ -709,7 +696,7 @@ namespace MWGui
         if (mGuiModes.empty())
         {
             // Pinned windows need a live player even when no native window is open.
-            const bool showPinned = showWorld && !scripted && !isConsoleMode();
+            const bool showPinned = showWorld && !scripted;
             mStatsWindow->setVisible(
                 showPinned && mStatsWindow->pinned() && !(mForceHidden & GW_Stats) && (mAllowed & GW_Stats));
             mInventoryWindow->setVisible(showPinned && !showsScriptInventory() && mInventoryWindow->pinned()
@@ -1087,8 +1074,6 @@ namespace MWGui
 
         mDebugWindow->onFrame(frameDuration);
 
-        if (isConsoleMode())
-            mConsole->onFrame(frameDuration);
 
         if (mControllerButtonsOverlay && mControllerButtonsOverlay->isVisible())
             mControllerButtonsOverlay->onFrame(frameDuration);
@@ -1492,9 +1477,6 @@ namespace MWGui
 
         updateVisible();
 
-        // To make sure that console window get focus again
-        if (mConsole && mConsole->isVisible())
-            mConsole->onOpen();
 
         if (Settings::gui().mControllerMenus)
         {
@@ -1604,19 +1586,9 @@ namespace MWGui
         y /= viewSize.height;
     }
 
-    bool WindowManager::getWorldMouseOver()
-    {
-        return mHud->getWorldMouseOver();
-    }
-
     float WindowManager::getScalingFactor() const
     {
         return mScalingFactor;
-    }
-
-    void WindowManager::executeInConsole(const std::filesystem::path& path)
-    {
-        mConsole->executeFile(path);
     }
 
     std::vector<MWGui::WindowBase*> WindowManager::getGuiModeWindows(GuiMode mode)
@@ -1738,12 +1710,7 @@ namespace MWGui
 
     bool WindowManager::isNativeGuiMode() const
     {
-        return !mGuiModes.empty() || isConsoleMode() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive();
-    }
-
-    bool WindowManager::isConsoleMode() const
-    {
-        return mConsole && mConsole->isVisible();
+        return !mGuiModes.empty() || isPostProcessorHudVisible() || isInteractiveMessageBoxActive();
     }
 
     bool WindowManager::isPostProcessorHudVisible() const
@@ -2076,7 +2043,6 @@ namespace MWGui
     bool WindowManager::isSavingAllowed() const
     {
         return !MyGUI::InputManager::getInstance().isModalAny()
-            && !isConsoleMode()
             // TODO: remove this, once we have properly serialized the state of open windows
             && (!mUiInputCaptured || mCaptureAllowsSaving)
             && !isNativeGuiMode();
@@ -2346,21 +2312,6 @@ namespace MWGui
         SDL_free(text);
     }
 
-    void WindowManager::toggleConsole()
-    {
-        bool visible = mConsole->isVisible();
-
-        if (!visible && !mGuiModes.empty())
-            mKeyboardNavigation->saveFocus(mGuiModes.back());
-
-        mConsole->setVisible(!visible);
-
-        if (visible && !mGuiModes.empty())
-            mKeyboardNavigation->restoreFocus(mGuiModes.back());
-
-        updateVisible();
-    }
-
     void WindowManager::toggleDebugWindow()
     {
         mDebugWindow->setVisible(!mDebugWindow->isVisible());
@@ -2412,31 +2363,6 @@ namespace MWGui
     {
         if (mSpellWindow)
             mSpellWindow->updateSpells();
-    }
-
-    void WindowManager::setConsoleSelectedObject(const MWWorld::Ptr& object)
-    {
-        mConsole->setSelectedObject(object);
-    }
-
-    MWWorld::Ptr WindowManager::getConsoleSelectedObject() const
-    {
-        return mConsole->getSelectedObject();
-    }
-
-    void WindowManager::printToConsole(const std::string& msg, std::string_view color)
-    {
-        mConsole->print(msg, color);
-    }
-
-    void WindowManager::setConsoleMode(std::string_view mode)
-    {
-        mConsole->setConsoleMode(mode);
-    }
-
-    const std::string& WindowManager::getConsoleMode()
-    {
-        return mConsole->getConsoleMode();
     }
 
     void WindowManager::createCursors()

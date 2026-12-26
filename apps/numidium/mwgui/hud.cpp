@@ -96,19 +96,13 @@ namespace MWGui
         {
             GuiMode mode = winMgr->getMode();
 
-            if (!winMgr->isConsoleMode() && (mode != GM_Container) && (mode != GM_Inventory))
+            if ((mode != GM_Container) && (mode != GM_Inventory))
                 return;
 
             MWWorld::Ptr object = MWBase::Environment::get().getWorld()->getFocusObject();
 
-            if (winMgr->isConsoleMode())
-                winMgr->setConsoleSelectedObject(object);
-            else // if ((mode == GM_Container) || (mode == GM_Inventory))
-            {
-                // pick up object
-                if (!object.isEmpty() && winMgr->getInventoryWindow()->isVisible())
-                    winMgr->getInventoryWindow()->pickUpObject(object);
-            }
+            if (!object.isEmpty() && winMgr->getInventoryWindow()->isVisible())
+                winMgr->getInventoryWindow()->pickUpObject(object);
         }
     }
 
@@ -116,8 +110,6 @@ namespace MWGui
     {
         if (mDragAndDrop->mIsOnDragAndDrop)
         {
-            mWorldMouseOver = false;
-
             MyGUI::IntSize viewSize = MyGUI::RenderManager::getInstance().getViewSize();
             MyGUI::IntPoint cursorPosition = MyGUI::InputManager::getInstance().getMousePosition();
             float mouseX = cursorPosition.left / float(viewSize.width);
@@ -136,14 +128,12 @@ namespace MWGui
         else
         {
             MWBase::Environment::get().getWindowManager()->changePointer("arrow");
-            mWorldMouseOver = true;
         }
     }
 
     void HUD::onWorldMouseLostFocus(MyGUI::Widget* /*sender*/, MyGUI::Widget* newWidget)
     {
         MWBase::Environment::get().getWindowManager()->changePointer("arrow");
-        mWorldMouseOver = false;
     }
 
     void HUD::onFrame(float dt)

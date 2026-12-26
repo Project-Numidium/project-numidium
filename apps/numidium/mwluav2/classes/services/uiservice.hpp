@@ -12,7 +12,7 @@ namespace LuaV2
     {
     public:
         using Screen = UiRuntime::Screen;
-        void registerService(lua_State* lua, const std::shared_ptr<Screen>& screen);
+        void registerService(lua_State* lua, const std::shared_ptr<Screen>& screen, UiRuntime& runtime);
         void update();
         void restoreFocus();
         void endWorld();

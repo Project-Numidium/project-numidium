@@ -27,8 +27,6 @@ namespace MWGui
 
         void onFrame(float dt) override;
 
-        bool getWorldMouseOver() { return mWorldMouseOver; }
-
         void dropDraggedItem(float mouseX, float mouseY);
 
     private:
@@ -39,7 +37,6 @@ namespace MWGui
         DragAndDrop* mDragAndDrop;
         float mDrowningFlashTheta = 0.f;
 
-        bool mWorldMouseOver = false;
         bool mIsDrowning = false;
 
         void onWorldClicked(MyGUI::Widget* sender);

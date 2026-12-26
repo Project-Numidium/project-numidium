@@ -11,12 +11,16 @@
 #include "../../../mwgui/hud.hpp"
 #include "../../../mwworld/datetimemanager.hpp"
 
+#include <components/settings/values.hpp>
+
 #include <MyGUI_InputManager.h>
 #include <MyGUI_LayerManager.h>
 #include <MyGUI_Widget.h>
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <utility>
 
 namespace LuaV2
 {
@@ -46,9 +50,69 @@ namespace LuaV2
         int isFullHelpEnabled(lua_State* lua);
         int setCrosshairHighlighted(lua_State* lua);
         int isPaused(lua_State* lua);
+
+        // UI histories share a bounded line format. Scripts supply an identifier, never a path.
+        std::filesystem::path historyPath(lua_State* lua)
+        {
+            const auto& runtime = *static_cast<UiRuntime*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            const auto key = checkString(lua, 2);
+            if (runtime.mUserData.empty() || key.empty() || key.size() > 96 || key.find('.') == key.npos
+                || key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != key.npos)
+                throw std::invalid_argument("Expected a namespaced history identifier");
+            return runtime.mUserData / ("history-" + std::string(key) + ".txt");
+        }
+
+        void pushLines(lua_State* lua, const std::filesystem::path& path, int limit)
+        {
+            std::ifstream input(path);
+            lua_newtable(lua);
+            int index = 0;
+            for (std::string line; index < limit && std::getline(input, line);)
+            {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (!line.empty() && line.size() <= 512)
+                {
+                    pushString(lua, line);
+                    lua_rawseti(lua, -2, ++index);
+                }
+            }
+        }
+
+        constexpr int maxHistory = 4096;
+
+        int getHistory(lua_State* lua)
+        {
+            pushLines(lua, historyPath(lua), maxHistory);
+            return 1;
+        }
+
+        int saveHistory(lua_State* lua)
+        {
+            const auto path = historyPath(lua);
+            luaL_checktype(lua, 3, LUA_TTABLE);
+            const int count = lua_objlen(lua, 3);
+            if (count > maxHistory)
+                throw std::invalid_argument("History exceeds maximum length");
+            std::string content;
+            for (int i = 1; i <= count; ++i)
+            {
+                lua_rawgeti(lua, 3, i);
+                const auto line = checkString(lua, -1);
+                if (line.size() > 512 || line.find_first_of("\r\n") != line.npos)
+                    throw std::invalid_argument("Expected a single history line up to 512 bytes");
+                content.append(line).push_back('\n');
+                lua_pop(lua, 1);
+            }
+            std::ofstream output(path, std::ios::binary);
+            output << content;
+            output.close();
+            lua_pushboolean(lua, !output.fail());
+            return 1;
+        }
     }
 
-    void UiService::registerService(lua_State* lua, const std::shared_ptr<Screen>& screen)
+    void UiService::registerService(lua_State* lua, const std::shared_ptr<Screen>& screen, UiRuntime& runtime)
     {
         if (luaL_newmetatable(lua, captureType))
         {
@@ -78,6 +142,18 @@ namespace LuaV2
         setFunction<setCrosshairHighlighted>(lua, "SetCrosshairHighlighted");
         setFunction<isPaused>(lua, "IsPaused");
         registerWindowLayouts(lua);
+        const auto limit = std::min<std::size_t>(Settings::general().mConsoleHistoryBufferSize.get(), maxHistory);
+        lua_pushinteger(lua, static_cast<int>(limit));
+        lua_setfield(lua, -2, "HistoryLimit");
+        lua_pushlightuserdata(lua, &runtime);
+        setFunction<getHistory>(lua, "GetHistory", 1);
+        lua_pushlightuserdata(lua, &runtime);
+        setFunction<saveHistory>(lua, "SaveHistory", 1);
+        if (!screen->mContext.mApplication && !runtime.mMultiplayer && !runtime.mStartupScript.empty())
+        {
+            pushLines(lua, std::exchange(runtime.mStartupScript, {}), 4096);
+            lua_setfield(lua, -2, "StartupCommands");
+        }
         if (screen->mContext.mApplication)
         {
             auto& blocked = screen->mContext.mNativeCloseBlocked;
@@ -302,7 +378,7 @@ namespace LuaV2
         const bool overNative = !mStack.empty() && mStack.front()->mOverNative;
         const bool nativeWindow = mode != MWGui::GM_None && !manager.scriptDialogRevision()
             && !(mode == MWGui::GM_Inventory && manager.showsScriptInventory());
-        mSuspended = manager.isConsoleMode() || manager.isInteractiveMessageBoxActive()
+        mSuspended = manager.isInteractiveMessageBoxActive()
             || manager.isPostProcessorHudVisible() || MyGUI::InputManager::getInstance().isModalAny()
             || mode == MWGui::GM_Loading || mode == MWGui::GM_LoadingWallpaper || (nativeWindow && !overNative);
 

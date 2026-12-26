@@ -32,7 +32,7 @@ add_numidium_dir (mwinput
     )
 
 add_numidium_dir (mwgui
-    layout textinput widgets race class birth review windowmanagerimp console dialogue
+    layout textinput widgets race class birth review windowmanagerimp dialogue
     windowbase statswindow messagebox journalwindow charactercreation
     windowpinnablebase tooltips scrollwindow bookwindow resourceskin
     formatting inventorywindow container hud countdialog tradewindow

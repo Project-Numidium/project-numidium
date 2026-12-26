@@ -611,42 +611,6 @@ namespace MWLua
                 windows().interactiveMessageBox(checkString(state, 1), { "#{Interface:OK}" });
                 return 0;
             }>(lua, "_showInteractiveMessage");
-            lua_newtable(lua);
-            const auto setColor = [lua](const char* name, std::string_view value) {
-                LuaUtil::pushMathValue(lua, Misc::Color::fromHex(value.substr(1)));
-                lua_setfield(lua, -2, name);
-            };
-            setColor("Default", MWBase::WindowManager::sConsoleColor_Default);
-            setColor("Error", MWBase::WindowManager::sConsoleColor_Error);
-            setColor("Success", MWBase::WindowManager::sConsoleColor_Success);
-            setColor("Info", MWBase::WindowManager::sConsoleColor_Info);
-            LuaUtil::wrapReadOnly(lua, true);
-            lua_setfield(lua, -2, "CONSOLE_COLOR");
-            uiFunction<+[](lua_State* state) -> int {
-                const auto color = LuaUtil::readMathValue<Misc::Color>(state, 2);
-                if (!color)
-                    throw std::runtime_error("Expected a console color");
-                manager(state).addInGameConsoleMessage(std::format("{}\n", checkString(state, 1)), *color);
-                return 0;
-            }>(lua, context, "printToConsole");
-            uiFunction<+[](lua_State* state) -> int {
-                manager(state).addAction(
-                    [mode = std::string(checkString(state, 1))] { windows().setConsoleMode(mode); });
-                return 0;
-            }>(lua, context, "setConsoleMode");
-            setFunction<+[](lua_State* state) -> int {
-                pushString(state, windows().getConsoleMode());
-                return 1;
-            }>(lua, "getConsoleMode");
-            uiFunction<+[](lua_State* state) -> int {
-                if (lua_isnil(state, 1))
-                    manager(state).addAction([] { windows().setConsoleSelectedObject(MWWorld::Ptr()); });
-                else if (const auto* object = readObjectOrCell<LObject>(state, 1))
-                    manager(state).addAction([object = *object] { windows().setConsoleSelectedObject(object.ptr()); });
-                else
-                    throw std::runtime_error("Game object expected");
-                return 0;
-            }>(lua, context, "setConsoleSelectedObject");
             LuaUi::pushContentConstructor(*context.mLua);
             lua_setfield(lua, -2, "content");
 

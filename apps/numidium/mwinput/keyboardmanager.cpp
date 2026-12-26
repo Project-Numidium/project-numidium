@@ -45,15 +45,7 @@ namespace MWInput
         else if (mCapturedKeys.contains(arg.scancode))
             return;
         mSuppressTextInput = false;
-        // HACK: to make default keybinding for the console work without printing an extra "^" upon closing
-        // This assumes that SDL_TextInput events always come *after* the key event
-        // (which is somewhat reasonable, and hopefully true for all SDL platforms)
         auto kc = SDLUtil::sdlKeyToMyGUI(arg.key);
-        if (mBindingsManager->getKeyBinding(A_Console) == arg.scancode
-            // HACK: allow upper case variant of console keybinding.
-            && (arg.mod & SDL_KMOD_SHIFT) == 0 && MWBase::Environment::get().getWindowManager()->isConsoleMode())
-            SDL_StopTextInput(SDL_GetKeyboardFocus());
-
         bool consumed = SDL_TextInputActive(SDL_GetKeyboardFocus()) && // Little trick to check if key is printable
             (!(SDLK_SCANCODE_MASK & arg.key) &&
                 // Don't trust isprint for symbols outside the extended ASCII range

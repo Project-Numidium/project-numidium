@@ -134,7 +134,7 @@ namespace MWGui
 
         WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
             Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-            const std::filesystem::path& logpath, const std::filesystem::path& resourcePath, bool consoleOnlyScripts,
+            const std::filesystem::path& logpath, const std::filesystem::path& resourcePath,
             Translation::Storage& translationDataStorage,
             ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
             Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame);
@@ -182,7 +182,6 @@ namespace MWGui
         bool isUiInputCaptured() const override;
         void setUiInputCaptured(bool captured, bool overNative = false, bool allowSaving = false);
 
-        bool isConsoleMode() const override;
         bool isPostProcessorHudVisible() const override;
         bool isInteractiveMessageBoxActive() const override;
 
@@ -213,11 +212,6 @@ namespace MWGui
 
         void updateSpellWindow() override;
 
-        void setConsoleSelectedObject(const MWWorld::Ptr& object) override;
-        MWWorld::Ptr getConsoleSelectedObject() const override;
-        void printToConsole(const std::string& msg, std::string_view color) override;
-        void setConsoleMode(std::string_view mode) override;
-        const std::string& getConsoleMode() override;
 
         /// Set time left for the player to start drowning (update the drowning bar)
         /// @param time time left to start drowning
@@ -229,7 +223,6 @@ namespace MWGui
         void getMousePosition(int& x, int& y) override;
         void getMousePosition(float& x, float& y) override;
         void setDragDrop(bool dragDrop) override;
-        bool getWorldMouseOver() override;
 
         float getScalingFactor() const override;
 
@@ -254,7 +247,6 @@ namespace MWGui
         void unsetSelectedSpell() override;
         void unsetSelectedWeapon() override;
 
-        void updateConsoleObjectPtr(const MWWorld::Ptr& currentPtr, const MWWorld::Ptr& newPtr) override;
 
         void showCrosshair(bool show) override;
 
@@ -308,7 +300,6 @@ namespace MWGui
         void watchActor(const MWWorld::Ptr& ptr) override;
         MWWorld::Ptr getWatchedActor() const override;
 
-        void executeInConsole(const std::filesystem::path& path) override;
 
         bool getJournalAllowed() override { return (mAllowed & GW_Magic) != 0; }
 
@@ -371,7 +362,6 @@ namespace MWGui
         void activateHitOverlay(bool interrupt) override;
         void setWerewolfOverlay(bool set) override;
 
-        void toggleConsole() override;
         void toggleDebugWindow() override;
         void togglePostProcessorHud() override;
 
@@ -434,7 +424,6 @@ namespace MWGui
         std::unique_ptr<Gui::FontLoader> mFontLoader;
         std::unique_ptr<StatsWatcher> mStatsWatcher;
 
-        bool mConsoleOnlyScripts;
 
         std::map<MyGUI::Window*, WindowSettingValues> mTrackedWindows;
         void trackWindow(Layout* layout, const WindowSettingValues& settings);
@@ -452,7 +441,6 @@ namespace MWGui
         std::unique_ptr<ToolTips> mToolTips;
         StatsWindow* mStatsWindow;
         std::unique_ptr<MessageBoxManager> mMessageBoxManager;
-        Console* mConsole;
         DialogueWindow* mDialogueWindow;
         std::unique_ptr<DragAndDrop> mDragAndDrop;
         std::unique_ptr<ItemTransfer> mItemTransfer;

@@ -66,6 +66,13 @@ function Startup.StartWorldUI()
 
     WindowLayouts.ImportPreferences()
 
+    if Numidium.Services.RunService.IsPrivate then
+        local Console = require('scripts.numidium-v2.morrowind.ui.console')
+        local console = Console.new()
+
+        console:Mount()
+    end
+
     if Numidium.Services.WeatherService then
         local WeatherController = require('scripts.numidium-v2.morrowind.weather_controller')
         local weather = WeatherController.new()

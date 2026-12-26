@@ -484,8 +484,6 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
             ScopedProfile<UserStatsType::State> profile(statsEpoch, frameNumber, frameStats);
             const bool hadWorldSession = mStateManager->hasWorldSession();
             mStateManager->update();
-            if (mSkipMenu && !mStartupScript.empty() && mStateManager->getState() == MWBase::StateManager::State_Running)
-                mWindowManager->executeInConsole(std::exchange(mStartupScript, {}));
             // Returning to the title unloads actor models during this update. Retire world callbacks
             // before PreRender can access the old scene for one more frame.
             if (hadWorldSession && !mStateManager->hasWorldSession())
@@ -589,7 +587,6 @@ NUMIDIUM::Engine::Engine(Files::ConfigurationManager& configurationManager)
     , mCompileAll(false)
     , mCompileAllDialogue(false)
     , mWarningsMode(1)
-    , mScriptConsoleMode(false)
     , mActivationDistanceOverride(-1)
     , mGrab(true)
     , mExportFonts(false)
@@ -1044,7 +1041,7 @@ void NUMIDIUM::Engine::prepareEngine()
     rootNode->addChild(guiRoot);
 
     mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, guiRoot, mResourceSystem.get(),
-        mWorkQueue, mCfgMgr.getLogPath(), mResDir, mScriptConsoleMode, mTranslationDataStorage, mEncoding, mExportFonts,
+        mWorkQueue, mCfgMgr.getLogPath(), mResDir, mTranslationDataStorage, mEncoding, mExportFonts,
         Version::getNumidiumVersionDescription(), mCfgMgr, [viewer = mViewer.get()](bool render) {
             if (render)
             {
@@ -1125,6 +1122,8 @@ void NUMIDIUM::Engine::prepareEngine()
     mEnvironment.setDialogueManager(*mDialogueManager);
 
     mLuaManager->loadPermanentStorage(mCfgMgr.getUserConfigPath());
+    if (mSkipMenu)
+        mClient->ui().mStartupScript = mStartupScript;
     mClient->initialize(mFileCollections, mCfgMgr.getUserDataPath(),
         static_cast<MWGui::LoadingScreen&>(*mWindowManager->getLoadingScreen()), mSkipMenu);
     mLuaManager->initPreLoad();
@@ -1341,11 +1340,6 @@ void NUMIDIUM::Engine::setSoundUsage(bool soundUsage)
 void NUMIDIUM::Engine::setEncoding(const ToUTF8::FromType& encoding)
 {
     mEncoding = encoding;
-}
-
-void NUMIDIUM::Engine::setScriptConsoleMode(bool enabled)
-{
-    mScriptConsoleMode = enabled;
 }
 
 void NUMIDIUM::Engine::setStartupScript(const std::filesystem::path& path)

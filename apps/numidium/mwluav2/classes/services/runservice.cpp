@@ -79,8 +79,13 @@ namespace LuaV2
             addSignal("WorldEntered", context.mWorldEntered);
             addSignal("WorldLeft", context.mWorldLeft);
         }
-        else if (!multiplayer)
-            setFunction<finishPlayerDeath>(lua, "FinishPlayerDeath");
+        else
+        {
+            lua_pushboolean(lua, !multiplayer);
+            lua_setfield(lua, -2, "IsPrivate");
+            if (!multiplayer)
+                setFunction<finishPlayerDeath>(lua, "FinishPlayerDeath");
+        }
         stopping.push(lua);
         lua_setfield(lua, -2, "Stopping");
         lua_getfield(lua, numidium, "Events");
