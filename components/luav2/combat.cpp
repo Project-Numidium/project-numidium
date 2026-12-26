@@ -142,7 +142,9 @@ namespace LuaV2
             view.mTime.push(lua);
             lua_setfield(lua, -2, "TimeService");
             loadText(lua, sProgression, "morrowind/progression.lua");
+            loadText(lua, sLevelRules, "morrowind/level_rules.lua");
             call(lua, 0, 1);
+            call(lua, 1, 1);
             loadText(lua, sMagic, "morrowind/magic.lua");
             MorrowindRecords::pushCollections(lua, view);
             MorrowindRecords::pushEnums(lua);

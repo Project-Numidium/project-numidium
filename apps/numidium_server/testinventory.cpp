@@ -23,7 +23,7 @@ namespace
     }
 
     WorldSession fixture(const Content::Config& config, bool withGuard = false, std::shared_ptr<Bundle> scripts = {},
-        bool withServices = false)
+        bool withServices = false, std::map<std::string, int> attributes = {})
     {
         auto interior = std::make_shared<EsmLoader::WorldContent>();
         interior->mCellName = config.mCell;
@@ -118,7 +118,8 @@ namespace
         catalog.mActors["record:player"].mSkills["Armorer"] = 100;
         catalog.mActors["record:player"].mSkills["Alchemy"] = 100;
         catalog.mActors["record:player"].mSkills["Enchant"] = 110;
-        catalog.mActors["record:player"].mAttributes["Agility"] = 40;
+        catalog.mActors["record:player"].mAttributes = std::move(attributes);
+        catalog.mActors["record:player"].mAttributes.try_emplace("Agility", 40);
         catalog.mGoverningAttributes["Block"] = "Agility";
         catalog.mSkillOrder = { "Block" };
         if (withServices)
@@ -599,6 +600,69 @@ namespace
             const auto& stack = entry.second->mState.mStack;
             return stack && stack->mSoul == "rat";
         }), "Lost filled soul gem on restart");
+    }
+
+    void verifyLevelUp(const Content::Config& config)
+    {
+        auto world = fixture(config, false, recordFixture(), true,
+            { { "Strength", 45 }, { "Intelligence", 50 }, { "Endurance", 40 }, { "Agility", 98 },
+                { "Willpower", 100 }, { "Luck", 100 }, { "Speed", 100 }, { "Personality", 100 } });
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings["ilevelup10mult"] = 5.;
+        graph.mGameSettings["fleveluphealthendmult"] = 0.125;
+        SessionScripts scripts(world, SessionMode::Private);
+        const auto character = world.createCharacter(AccountId::generate(), "Sleeper");
+        world.addPlayer(*character);
+        const auto player = graph.find("player:" + std::to_string(character->mActor.mId));
+        const auto actor = graph.find(player->mState.mActor);
+        const auto& values = actor->mState.mAttributes;
+        actor->mState.mGrounded = true;
+        graph.setAttribute(actor, "RestEnabled", true, true);
+        actor->mMechanics["MWClass"]["MajorBlock"] = true;
+        auto& events = graph.mReplication.mOutgoing;
+        const auto request = [&](RemoteMessage message) {
+            events.clear();
+            message.mPlayer = player->mState.mId;
+            graph.deliver(message);
+            scripts.stepPaused(0.25);
+        };
+        request({ "Numidium.Command", { 1., std::string("player->AddSkillExperience Block 12.5"), false } });
+        const auto notice = std::ranges::find(events, "Numidium.SkillIncreased", &RemoteMessage::mName);
+        require(notice != events.end() && notice->mPlayer == player->mState.mId
+                && std::get<double>(notice->mArguments[1]) == 14 && std::get<bool>(notice->mArguments[2]),
+            "Missing skill increase or level-ready notification");
+        const RemoteMessage spend{ "Numidium.Rest",
+            { std::string("LevelUp"), 1., std::string("Agility"), std::string("Endurance"), std::string("Strength") } };
+        request(spend);
+        require(values.at("Level") == Value(1.), "Advanced without rest");
+        request({ "Numidium.Rest", { std::string("Open") } });
+        require(std::ranges::find(events, "Numidium.Rest", &RemoteMessage::mName) != events.end(), "Rest did not open");
+        request({ "Numidium.Rest", { std::string("Start"), 1., 1. } });
+        request({ "Numidium.Rest", { std::string("Covered"), 1. } });
+        scripts.stepPaused(0.25);
+        require(std::ranges::any_of(events, [](const RemoteMessage& event) {
+            return event.mName == "Numidium.Rest" && event.mArguments.size() == 8
+                && std::get<bool>(event.mArguments[2]) && std::get<double>(event.mArguments[5]) == 12;
+        }), "Rest did not offer level-up with specialization progress");
+        const double health = std::get<double>(values.at("MaxHealth"));
+        for (const auto& invalid : { "Agility", "Luck", "Fake" })
+            request({ "Numidium.Rest", { std::string("LevelUp"), 1., std::string("Agility"),
+                                           std::string("Strength"), std::string(invalid) } });
+        request({ "Numidium.Rest", { std::string("LevelUp"), 1., std::string("Endurance") } });
+        require(values.at("Level") == Value(1.)
+                && graph.mReplication.project(actor->mState, player).mMorrowind->mStats->at("Agility").mBase == 98,
+            "Invalid allocation modified stats");
+        request(spend);
+        request(spend);
+        const auto sheet = graph.mReplication.project(actor->mState, player).mMorrowind->mStats;
+        const auto& progress = actor->mMechanics.at("Progress");
+        require(values.at("Level") == Value(2.) && values.at("MaxHealth") == Value(health + 41 * 0.125)
+                && values.at("CanLevelUp") == Value(false) && sheet->at("Agility").mBase == 100
+                && sheet->at("Strength").mBase == 46 && sheet->at("Endurance").mBase == 41
+                && progress.at("LevelProgress") == Value(2.) && progress.at("Block") == Value(0.5)
+                && progress.at("Specialization0") == Value(12.) && actor->mMechanics.at("SkillIncreases").empty(),
+            "Level-up lost progress or misapplied attribute and health gains");
     }
 
     void verifyServiceTime(const Content::Config& config, SessionMode mode)
@@ -1477,6 +1541,7 @@ void verifyInventory(const Network::Content::Config& config)
     verifyTransactions(config);
     verifyConsole(config, SessionMode::Private);
     verifyConsole(config, SessionMode::Multiplayer);
+    verifyLevelUp(config);
     verifyServiceTime(config, SessionMode::Private);
     verifyServiceTime(config, SessionMode::Multiplayer);
     verifyCommerce(config);

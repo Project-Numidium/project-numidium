@@ -29,5 +29,6 @@ namespace LuaV2
     constexpr char sMagicDetection[] = R"luau(@magic_detection_source@)luau";
     constexpr char sMagic[] = R"luau(@magic_source@)luau";
     constexpr char sProgression[] = R"luau(@progression_source@)luau";
+    constexpr char sLevelRules[] = R"luau(@level_rules_source@)luau";
     constexpr char sTimeRules[] = R"luau(@TES3_TIME_SOURCE@)luau";
 }

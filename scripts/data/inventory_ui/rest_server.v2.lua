@@ -14,7 +14,10 @@ services.RunService.Heartbeat:Connect(function()
             actor.Morrowind.Stats.Health.Current = 10
         end
 
-        actor:SetAttribute('CanLevelUp', true, true)
+        local class = Numidium.Morrowind.Records.Classes:Get(actor.Morrowind.ClassId)
+        local skill = actor.Morrowind.Stats.Skills[class.MajorSkills[1]]
+        assert(skill:AddExperience(11))
+        assert(actor.Morrowind.Stats.CanLevelUp)
         actor:SetAttribute('ReadyForTest', true, true)
     end
 end)

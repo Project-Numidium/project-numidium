@@ -1,3 +1,4 @@
+local LevelRules = ...
 local Progression = {}
 Progression.__index = Progression
 
@@ -162,6 +163,44 @@ function Progression:AddExperience(actor, skill, amount, fromUse)
         self:Notify(actor, skill)
     end
 
+    return true
+end
+
+function Progression:LevelUp(actor, selected, magic)
+    local progress = self.Native.Load(actor, 'Progress')
+    local threshold = self.Settings.ileveluptotal or 10
+    local stats = actor.Morrowind.Stats
+    local choices, count = LevelRules.Choices(actor.Morrowind, function(key)
+        return self.Settings[string.lower(key)]
+    end)
+
+    if (progress.LevelProgress or 0) < threshold or #selected ~= count then
+        return false
+    end
+
+    -- Validate the entire allocation before writing any base stat.
+    local gains = {}
+
+    for _, id in selected do
+        if not choices[id] or gains[id] then
+            return false
+        end
+
+        gains[id] = choices[id]
+    end
+
+    for id, amount in gains do
+        stats.Attributes[id].Base += amount
+    end
+
+    local healthGain = stats.Attributes.Endurance.Base * (self.Settings.fleveluphealthendmult or 0.1)
+
+    progress.LevelProgress -= threshold
+    self.Native.Save(actor, 'SkillIncreases', {}, true)
+    self.Native.Save(actor, 'Progress', progress, true)
+    self:PublishLevel(actor, progress)
+    actor:SetAttribute('Level', stats.Level + 1, true)
+    magic:ApplyLevelGains(actor, healthGain, gains)
     return true
 end
 

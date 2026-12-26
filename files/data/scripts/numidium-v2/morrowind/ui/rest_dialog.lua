@@ -4,7 +4,7 @@ local LayoutVector = UI.LayoutVector
 local MorrowindUI = UI.Morrowind
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Text = require('scripts.numidium-v2.ui.components.text')
-local Signal = require('scripts.numidium-v2.signal')
+local LevelUp = require('scripts.numidium-v2.morrowind.ui.level_up')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local MessageStack = require('scripts.numidium-v2.morrowind.ui.message_stack')
 local TimeProgress = require('scripts.numidium-v2.morrowind.ui.components.time_progress')
@@ -46,7 +46,6 @@ end
 function RestDialog.new()
     local self = setmetatable({}, RestDialog)
     self.Channel = Services.ReplicationService:GetEvent('Numidium.Rest')
-    self.LevelUpRequested = Signal.new()
 
     return self
 end
@@ -82,23 +81,31 @@ function RestDialog:OnInput(state)
 end
 
 function RestDialog:Request()
-    if not self.Dialog and not Services.UIService:IsInputCaptured() and not Services.InteractionService:GetCurrent() then
+    if not self.Dialog and not self.Allocation and not Services.UIService:IsInputCaptured() and not Services.InteractionService:GetCurrent() then
         self.Channel:FireServer('Open')
     end
 end
 
-function RestDialog:OnResponse(action, revision, value, detail)
+function RestDialog:OnResponse(action, revision, value, detail, level, combat, magic, stealth)
     if action == 'Open' then
         self:Open(revision, value, detail)
     elseif revision ~= self.Revision then
         return
+    elseif action == 'CloseLevel' and self.Allocation then
+        self.Allocation:Destroy()
+        self.Allocation = nil
+        self.Revision = nil
+    elseif action == 'RetryLevel' and self.Allocation then
+        self.Allocation:Refresh()
     elseif action == 'Start' then
         self.TotalHours = value
         self:StartFade()
     elseif action == 'Progress' then
         self.Progress:SetValue(value, self.TotalHours)
     elseif action == 'Finish' then
-        self.LevelUp = value
+        if value then
+            self.LevelUp = {level, combat, magic, stealth}
+        end
 
         if self.Shade then
             self.FinishedAt = detail
@@ -280,7 +287,6 @@ function RestDialog:Close()
     self.Dialog.Root:Destroy()
 
     self.Dialog = nil
-    self.Revision = nil
     self.Pending = false
     self.Shade = nil
     self.Progress = nil
@@ -289,8 +295,10 @@ function RestDialog:Close()
     self.FadingIn = false
 
     if self.LevelUp then
-        self.LevelUpRequested:Fire()
-        self.LevelUp = false
+        self.Allocation = LevelUp.new(self.Channel, self.Revision, table.unpack(self.LevelUp))
+        self.LevelUp = nil
+    else
+        self.Revision = nil
     end
 end
 

@@ -13,8 +13,8 @@ function Rest.new()
     self.Channel = native.ReplicationService:CreateEvent('Numidium.Rest')
     self.Revision = 0
 
-    self.Channel.OnServerEvent:Connect(function(player, action, revision, hours)
-        self:Request(player, action, revision, hours)
+    self.Channel.OnServerEvent:Connect(function(player, action, revision, ...)
+        self:Request(player, action, revision, ...)
     end)
 
     time.TimePassed:Connect(function(source, hours)
@@ -120,7 +120,7 @@ local function GetMode(player, bed)
 end
 
 function Rest:Open(player, target)
-    if not player or self.Session or not native.IsPrivate or not native.AllowRest('Rest') then
+    if not player or self.Session or self.PendingLevel or not native.IsPrivate or not native.AllowRest('Rest') then
         return
     end
 
@@ -172,7 +172,29 @@ local function PlanEncounter(session)
     end
 end
 
-function Rest:Request(player, action, revision, hours)
+function Rest:Request(player, action, revision, ...)
+    if action == 'LevelUp' then
+        local pending = self.PendingLevel
+
+        if not pending or pending.Player ~= player or revision ~= self.Revision then
+            return
+        end
+
+        local actor = pending.Actor
+        local valid = actor == player.Actor and actor.IsValid and not actor:GetAttribute('Dead')
+            and actor.Morrowind.Stats.Level == pending.Level and actor.Morrowind.Stats.CanLevelUp
+
+        if valid and not combat.Progression:LevelUp(actor, {...}, combat.Magic) then
+            self.Channel:FireClient(player, 'RetryLevel', revision)
+            return
+        end
+
+        self.PendingLevel = nil
+        self.Channel:FireClient(player, 'CloseLevel', revision)
+        return
+    end
+
+    local hours = ...
     if action == 'Range' then
         if native.IsPrivate and type(hours) == 'number' and hours >= 3584 and hours <= 7168 then
             processingRange = hours
@@ -254,7 +276,17 @@ function Rest:Finish()
         local levelUp = rested and actor.Morrowind and actor.Morrowind.Stats.CanLevelUp
 
         local date = time:GetTime()
-        self.Channel:FireClient(session.Player, 'Finish', self.Revision, levelUp == true, date.DaysPassed * 24 + date.Hour)
+        local finish = date.DaysPassed * 24 + date.Hour
+
+        if levelUp and actor == session.Player.Actor then
+            local progress = native.Load(actor, 'Progress')
+            local level = actor.Morrowind.Stats.Level
+            self.PendingLevel = {Actor = actor, Player = session.Player, Level = level}
+            self.Channel:FireClient(session.Player, 'Finish', self.Revision, true, finish, level + 1,
+                progress.Specialization0 or 0, progress.Specialization1 or 0, progress.Specialization2 or 0)
+        else
+            self.Channel:FireClient(session.Player, 'Finish', self.Revision, false, finish)
+        end
     end
 end
 

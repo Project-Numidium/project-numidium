@@ -13,10 +13,6 @@ local levelUps = 0
 local checkedProgress = false
 local checkedReveal = false
 
-rest.LevelUpRequested:Connect(function()
-    levelUps += 1
-end)
-
 rest:Mount()
 
 Services.PlayerControlService.InputStep:Connect(function(state)
@@ -112,6 +108,23 @@ Services.RunService.PreRender:Connect(function()
         stage = 'Progress'
     elseif stage == 'Progress' and rest.Progress and rest.Progress.Current == duration then
         stage = 'Resume'
+    elseif stage == 'Resume' and rest.Allocation and not rest.Allocation.Pending then
+        local level = rest.Allocation
+        assert(mode == 'Rest' and Services.UIService:IsPaused() and level.Count == 3)
+        assert(level.Level == actor.Morrowind.Stats.Level + 1)
+        levelUps += 1
+        level:Submit()
+        assert(messages.Messages[1].Text == Services.L10NService:GetGameString('sNotifyMessage36', ''))
+        level:Toggle('Strength')
+        assert(not level.Coins[1].Visible and level.Rows.Strength.Coin.Visible)
+        level:Toggle('Strength')
+        assert(level.Coins[1].Visible and not level.Rows.Strength.Coin.Visible)
+        level:Toggle('Agility')
+        level:Toggle('Endurance')
+        level:Toggle('Intelligence')
+        level:Toggle('Strength')
+        assert(not level.Rows.Intelligence.Coin.Visible and #level.Selected == 3)
+        level:Submit()
     elseif stage == 'Resume' and not rest.Dialog and not Services.UIService:IsPaused() then
         assert(actor:GetAttribute('HoursPassed') == duration)
         assert((actor:GetAttribute('Health') > 10) == (mode == 'Rest'))
@@ -120,6 +133,7 @@ Services.RunService.PreRender:Connect(function()
         assert(not Services.UIService:IsPaused())
 
         if mode == 'Rest' then
+            assert(actor.Morrowind.Stats.LevelProgress == 1 and not actor.Morrowind.Stats.CanLevelUp)
             stage = 'UntilHealed'
             rest:Request()
         else

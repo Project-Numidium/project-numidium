@@ -5,6 +5,7 @@ local Records = Numidium.Morrowind.Records
 local CharacterService = Numidium.Services.MorrowindCharacterService
 local L10NService = Numidium.Services.L10NService
 local Layout = require('scripts.numidium-v2.ui.layout')
+local LevelRules = require('scripts.numidium-v2.morrowind.level_rules')
 local PanelLayout = require('scripts.numidium-v2.morrowind.ui.inventory.panel_layout')
 local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local ClassTooltip = require('scripts.numidium-v2.morrowind.ui.class.tooltip')
@@ -109,19 +110,13 @@ end
 
 function Stats:LevelTooltip()
     local lines = {string.format('%d/%d', self.Stats.LevelProgress or 0, Setting('iLevelUpTotal', 10))}
-    local increases = self.Character.SkillIncreases or {}
+    local gains = LevelRules.Choices(self.Character, Setting)
 
     for _, attribute in self.Attributes do
-        local count = math.min(10, increases[attribute.Id] or 0)
-        local stat = self.Stats.Attributes[attribute.Id]
-        local multiplier = Setting(string.format('iLevelUp%02dMult', count), 1)
+        local multiplier = gains[attribute.Id]
 
-        if stat and stat.Base and count > 0 then
-            multiplier = math.min(multiplier, 100 - stat.Base)
-
-            if multiplier > 1 then
-                table.insert(lines, attribute.Name .. ' x' .. multiplier)
-            end
+        if multiplier and multiplier > 1 then
+            table.insert(lines, attribute.Name .. ' x' .. multiplier)
         end
     end
 

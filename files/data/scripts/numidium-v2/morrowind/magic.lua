@@ -244,12 +244,22 @@ local function AbilityBonuses(inherited)
     return bonuses
 end
 
+local function VitalValues(attributes, bonus)
+    local base = Records.GameSettings:Get('fPCbaseMagickaMult')
+    local multiplier = (if base then base.Value else 1) + (bonus.FortifyMaximumMagicka or 0) / 10
+
+    return {
+        Health = math.floor((attributes.Strength.Base + attributes.Endurance.Base) / 2),
+        Magicka = math.floor(attributes.Intelligence.Modified * multiplier),
+        Fatigue = attributes.Strength.Modified + attributes.Endurance.Modified
+            + attributes.Agility.Modified + attributes.Willpower.Modified,
+    }
+end
+
 function Magic:ApplyAbilities(actor, inherited, restored)
     local stats = actor.Morrowind.Stats
     local attributes = stats.Attributes
     local bonus = AbilityBonuses(inherited)
-    local base = Records.GameSettings:Get('fPCbaseMagickaMult')
-    local multiplier = (if base then base.Value else 1) + (bonus.FortifyMaximumMagicka or 0) / 10
 
     if not attributes.Strength or not attributes.Endurance then
         return
@@ -265,24 +275,45 @@ function Magic:ApplyAbilities(actor, inherited, restored)
         end
     end
 
-    local values = {
-        Health = math.floor((attributes.Strength.Base + attributes.Endurance.Base) / 2),
-        Magicka = math.floor(attributes.Intelligence.Modified * multiplier),
-        Fatigue = attributes.Strength.Modified + attributes.Endurance.Modified
-            + attributes.Agility.Modified + attributes.Willpower.Modified,
-    }
+    self:UpdateVitals(actor, bonus, restored)
+end
 
+function Magic:UpdateVitals(actor, bonus, restored, gains)
+    local values = VitalValues(actor.Morrowind.Stats.Attributes, bonus)
     local limits = self.Native.Load(actor, 'VitalLimits')
 
     for name, value in values do
+        if gains and not gains[name] then
+            continue
+        end
+
         local maximum = limits[name] or math.max(1, value + (bonus['Fortify' .. name] or 0) - (bonus['Drain' .. name] or 0))
         local current = if restored then math.min(maximum, actor:GetAttribute(name)) else maximum
+
+        if gains then
+            current = maximum * actor:GetAttribute(name) / actor:GetAttribute('Max' .. name)
+        end
 
         actor:SetAttribute('Max' .. name, maximum, true)
         actor:SetAttribute(name, current, name ~= 'Fatigue')
     end
 
     self.Combat:SaveVitals(actor, true)
+end
+
+function Magic:ApplyLevelGains(actor, healthGain, gains)
+    -- Health grows from the previous maximum, even when Strength or Endurance changed.
+    local limits = self.Native.Load(actor, 'VitalLimits')
+    limits.Health = actor:GetAttribute('MaxHealth') + healthGain
+    self.Native.Save(actor, 'VitalLimits', limits, true)
+    actor:SetAttribute('MaxHealth', limits.Health, true)
+    actor:SetAttribute('Health', math.max(1, actor:GetAttribute('Health') + healthGain), true)
+
+    local bonus = AbilityBonuses(Rules.Inherited(Records, actor))
+    self:UpdateVitals(actor, bonus, true, {
+        Magicka = gains.Intelligence,
+        Fatigue = gains.Strength or gains.Endurance or gains.Agility or gains.Willpower,
+    })
 end
 
 -- Placed actors keep their authored vitals. Only the player uses the chargen formulas.
