@@ -501,11 +501,12 @@ namespace Network
             if (mStore && !restoreCharacterInventory(mStore->data(), *mWorld, player))
                 mWorld->inventory().addActor("actor:" + std::to_string(actor), "record:player", true);
             mRuntime->initializePlayer(player.mCharacter);
+            mWorld->graph()->mUpdateRegions();
+            // Admission scripts can move the player. Publish the resulting region in the first
+            // snapshot, since publishChanges skips peers still completing their handshake.
+            mRuntime->playerJoined(player.mCharacter);
             peer.mRegion = mWorld->identity().mPositions.at(player.mCharacter).mCell;
             peer.mReplicatedCells = mWorld->replicationRegion(peer.mRegion);
-            mWorld->graph()->mUpdateRegions();
-            // Run admission rules before building the first snapshot, including for existing peers.
-            mRuntime->playerJoined(player.mCharacter);
             publishChanges();
             const auto viewer = player.mCharacter.toString();
             if (!send(connection, makePlayerAssignment(assignment))
