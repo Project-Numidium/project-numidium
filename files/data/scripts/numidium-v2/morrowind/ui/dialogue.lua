@@ -210,6 +210,8 @@ function Dialogue:Render(page)
     self.Page = page
 
     local data = page and page.Data
+    -- Character review also carries the player's numeric Alchemy skill.
+    local usingAlchemy = data and data.Alchemy == true
 
     if self.Conversation and (not page or page.Target ~= self.Conversation.Target) then
         self.Conversation:Destroy()
@@ -230,7 +232,7 @@ function Dialogue:Render(page)
         self.Repair = nil
     end
 
-    if self.Alchemy and (not data or not data.Alchemy or self.Alchemy.Target ~= page.Target) then
+    if self.Alchemy and (not usingAlchemy or self.Alchemy.Target ~= page.Target) then
         self.Alchemy:Destroy()
         self.Alchemy = nil
     end
@@ -295,7 +297,7 @@ function Dialogue:Render(page)
         return
     end
 
-    if data and data.Alchemy then
+    if usingAlchemy then
         self.Modal.Close()
 
         if not self.Alchemy then

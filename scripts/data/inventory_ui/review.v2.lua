@@ -1,6 +1,8 @@
 local Services = Numidium.Services
 local CharacterService = Services.MorrowindCharacterService
 local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
+local MapController = require('scripts.numidium-v2.morrowind.map_controller')
+local map = MapController.new()
 local dialogue = Dialogue.new()
 dialogue:Mount()
 
@@ -13,19 +15,8 @@ local initialTime
 local private = false
 
 if actor:GetAttribute('BirthSign') == 'moonshadow sign' and actor:GetAttribute('Class') == 'bard' then
-    local restored = false
-
-    for _, marker in Services.MapService:GetNotes() do
-        if marker.Name == 'Review checkpoint' then
-            restored = true
-            break
-        end
-    end
-
-    assert(restored, 'Map annotation did not survive a world resume')
     local Windows = require('scripts.numidium-v2.morrowind.ui.inventory.windows')
-    local MapController = require('scripts.numidium-v2.morrowind.map_controller')
-    local windows = Windows.new(MapController.new())
+    local windows = Windows.new(map)
     local stats, magic = windows.Panels[1], windows.Panels[2]
 
     stats:Update(actor)
@@ -37,8 +28,24 @@ if actor:GetAttribute('BirthSign') == 'moonshadow sign' and actor:GetAttribute('
     local resist = magic.Effects.Groups['Resist Fire']
     assert(resist.Icon and resist.Description, 'Missing active effect details')
 
-    print('RESUMED_WORLD')
-    print('REVIEW_PASSED')
+    -- Notes are scoped to the active map cell, populated after the world UI starts.
+    local ready
+    ready = Services.RunService.PreRender:Connect(function()
+        if not map.State then
+            return
+        end
+
+        ready:Disconnect()
+        for _, marker in Services.MapService:GetNotes() do
+            if marker.Name == 'Review checkpoint' then
+                print('RESUMED_WORLD')
+                print('REVIEW_PASSED')
+                return
+            end
+        end
+
+        error('Map annotation did not survive a world resume')
+    end)
     return
 end
 
@@ -111,7 +118,7 @@ Services.RunService.PreRender:Connect(function()
     end
 
     frames += 1
-    local dialog = assert(dialogue.Prompt)
+    local dialog = assert(dialogue.Prompt, 'Missing dialog for ' .. tostring(page.Prompt) .. ' at step ' .. step)
 
     if frames == 6 then
         if step == 0 then
