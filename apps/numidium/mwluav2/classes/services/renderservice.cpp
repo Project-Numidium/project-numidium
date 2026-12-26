@@ -28,6 +28,7 @@ namespace LuaV2
     void registerRenderService(lua_State* lua)
     {
         lua_newtable(lua);
+        registerSceneModels(lua);
         setFunction<presentWeather>(lua, "PresentWeather");
         setFunction<supportsClusteredLighting>(lua, "SupportsClusteredLighting");
         setFunction<usesDistantTerrain>(lua, "UsesDistantTerrain");

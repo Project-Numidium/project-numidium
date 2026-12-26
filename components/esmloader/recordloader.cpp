@@ -250,6 +250,13 @@ namespace EsmLoader
                 fields["MagnitudeUnit"] = std::string(units[record.getMagnitudeDisplayType()]);
                 fields["NameSetting"] = std::string(ESM::MagicEffect::refIdToGmstString(record.mId));
                 fields["CastingId"] = id(record.mCasting);
+                fields["BoltId"] = id(record.mBolt);
+                fields["BoltSoundId"] = id(record.mBoltSound);
+                fields["AreaId"] = id(record.mArea);
+                fields["AreaSoundId"] = id(record.mAreaSound);
+                fields["Red"] = double(record.mData.mRed);
+                fields["Green"] = double(record.mData.mGreen);
+                fields["Blue"] = double(record.mData.mBlue);
                 fields["ParticleTexture"] = std::string(record.mParticle.getOriginal());
                 fields["CastSoundId"] = id(record.mCastSound);
                 fields["HitId"] = id(record.mHit);

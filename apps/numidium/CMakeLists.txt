@@ -159,7 +159,8 @@ if (BUILD_TESTING AND NOT ANDROID)
     add_test(NAME numidium-physics-crossing COMMAND numidium-physics-worker --crossing)
     add_test(NAME numidium-physics-extra-motion COMMAND numidium-physics-worker --extra-motion)
 endif()
-target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp)
+target_sources(numidium-lib PRIVATE mwluav2/classes/services/worldsaves.cpp mwluav2/classes/services/worldsaves.hpp
+    mwluav2/classes/services/scenemodel.cpp)
 
 if (MSVC)
     # these TUs take a lot of memory for codegen
