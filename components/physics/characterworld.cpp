@@ -137,15 +137,29 @@ namespace Physics
                 const auto floor = mCast({ { x, y, anchor.mZ + 64 }, { x, y, anchor.mZ - 256 } });
                 if (!floor)
                     continue;
-                const Point feet{ x, y, std::ceil(floor->mPosition.mZ + mSettings.mGroundOffset) };
-                const Point center{ x, y, feet.mZ + mSettings.mHeight / 2 };
+                Point feet{ x, y, std::ceil(floor->mPosition.mZ + mSettings.mGroundOffset) };
+                const auto overlaps = [&] {
+                    const Point center{ x, y, feet.mZ + mSettings.mHeight / 2 };
+                    return mCast({ center, center, mSettings.mRadius, mSettings.mHeight, true, true }).has_value();
+                };
+                if (overlaps())
+                {
+                    // On a slope the uphill edge of the cylinder reaches ground before the center ray.
+                    // Retry at the same XY, limited to one step so we cannot climb onto an overhang.
+                    const float lift = mSettings.mStepUp;
+                    const auto adjusted = settle(feet, lift, lift + 2 * mSettings.mGroundOffset, lift);
+                    if (!adjusted || adjusted->mZ <= feet.mZ || adjusted->mZ > feet.mZ + lift)
+                        continue;
+                    feet.mZ = std::ceil(adjusted->mZ);
+                    if (overlaps())
+                        continue;
+                }
                 const bool occupied = std::ranges::any_of(mOccupants, [&](const Occupant& other) {
                     const auto& [base, bounds] = other;
                     return base.mZ < feet.mZ + mSettings.mHeight && feet.mZ < base.mZ + bounds.mHeight
                         && std::hypot(base.mX - x, base.mY - y) < mSettings.mRadius + bounds.mRadius + mSettings.mGroundOffset;
                 });
-                if (!occupied && !mCast({ center, center, mSettings.mRadius, mSettings.mHeight, true, true })
-                    && supported(feet))
+                if (!occupied && supported(feet))
                     return feet;
             }
         }

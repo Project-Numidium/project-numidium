@@ -388,6 +388,21 @@ namespace
         require(motion.mIsOnGround && motion.mStandingOn == floor, "Character lost standing body identity");
         scene.remove(73);
         require(!scene.placement(motion.mStandingOn), "Standing body survived removal");
+
+        // An elevated travel marker on sloping terrain needs clearance at the uphill edge of the hull.
+        auto hill = box(74, { 0, 0, -8 }, { 256, 256, 8 });
+        hill.mTransform.mRotation[0] = std::sin(0.07f);
+        hill.mTransform.mRotation[3] = std::cos(0.07f);
+        Physics::Scene hillside({ hill });
+        const Physics::Cast terrain = [&](const Physics::Query& query) { return hillside.cast(query); };
+        settings.mRadius = 29.28f;
+        settings.mHeight = 120;
+        const Physics::SweepWorld slope(terrain, settings, {});
+        const auto spawn = slope.findSpawn({ 0, 0, 146 }, true);
+        const Physics::Point center{ 0, 0, spawn.mZ + settings.mHeight / 2 };
+        require(spawn.mX == 0 && spawn.mY == 0 && spawn.mZ > 2 && slope.supported(spawn)
+                && !terrain({ center, center, settings.mRadius, settings.mHeight, true, true }),
+            "Travel failed to settle a clear, supported cylinder at the marker");
     }
 
     void verifyStepSettings(const Physics::Cast& cast)
