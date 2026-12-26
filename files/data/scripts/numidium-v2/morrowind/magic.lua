@@ -318,7 +318,7 @@ function Magic:ApplyAbilities(actor, inherited, restored)
 
         if stat then
             actor:SetAttribute(id, stat.Modified + amount, true)
-        elseif string.match(id, '^Resist') or string.match(id, '^Weakness') or id == 'SpellAbsorption' or id == 'Reflect' then
+        elseif id:match('Shield$') or id:match('^Resist') or id:match('^Weakness') or id == 'SpellAbsorption' or id == 'Reflect' then
             actor:SetAttribute(id, (actor:GetAttribute(id) or 0) + amount, true)
         end
     end
@@ -380,7 +380,7 @@ function Magic:InitializeActor(actor)
     end
 
     for id, amount in AbilityBonuses(inherited) do
-        if id:match('^Resist') or id:match('^Weakness') or id == 'Reflect' or id == 'SpellAbsorption'
+        if id:match('Shield$') or id:match('^Resist') or id:match('^Weakness') or id == 'Reflect' or id == 'SpellAbsorption'
             or id == 'Chameleon' or id == 'Sanctuary' or id == 'Invisibility' then
             actor:SetAttribute(id, amount, true)
         end
@@ -694,15 +694,84 @@ function Magic:Absorbed(actor, target, roll, cost)
     return true
 end
 
-function Magic:ProjectileImpact(actor, target, effect)
-    if CanReceive(target, effect) and not self:Absorbed(actor, target, effect.AbsorptionRoll, effect.AbsorptionCost) then
-        self:Impact(actor, target, effect)
+-- Explosions are centered on the contact point, including terrain and water.
+-- The caster and direct victim are excluded from the secondary application.
+function Magic:Detonate(actor, target, effect, flight)
+    if effect.Area <= 0 then
+        return
+    end
+
+    local origin = self.Native.Vector3.new(flight.X, flight.Y, flight.Z)
+    flight.Areas = (flight.Areas or '') .. effect.Id .. ':' .. effect.Area .. ','
+
+    for _, other in self.Combat.Actors do
+        if other ~= actor and other ~= target and CanReceive(other, effect)
+            and (origin - other.Position).Magnitude <= effect.Area * 22 and self.Native.CanInteract(actor, other) then
+            self:Inflict(actor, other, table.clone(effect))
+        end
     end
 end
 
-function Magic:Launch(actor, target, source, action)
+function Magic:ProjectileImpact(actor, target, flight)
+    local effects = {}
+
+    if flight.EffectCount then
+        for index = 1, flight.EffectCount do
+            effects[index] = {}
+        end
+
+        for key, value in flight do
+            local index, field = key:match('^(%d+)/(.+)$')
+
+            if index then
+                effects[tonumber(index)][field] = value
+            end
+        end
+    else
+        -- Older saves held a separate missile per effect.
+        effects[1] = table.clone(flight)
+        effects[1].Normal = nil
+    end
+
+    local absorbed = target and self:Absorbed(actor, target, flight.AbsorptionRoll, flight.AbsorptionCost)
+
+    for _, effect in effects do
+        self:Detonate(actor, target, effect, flight)
+
+        if not absorbed and CanReceive(target, effect) then
+            self:Inflict(actor, target, effect)
+        end
+    end
+end
+
+function Magic:BoltSpeed(actor, source)
+    local speed = 0
+
+    for _, entry in source.Effects do
+        local data = Records.MagicEffects:Get(entry.Id)
+        speed += if data then data.Speed or 1 else 1
+    end
+
+    local raceId = actor:GetAttribute('Race') or (actor.Morrowind and actor.Morrowind.RaceId)
+    local race = raceId and Records.Races:Get(raceId)
+
+    if race and not actor:IsA('Creature') then
+        local female = actor:GetAttribute('Female')
+        if female == nil and actor.Record then
+            female = actor.Record.IsFemale
+        end
+
+        speed *= if female then race.FemaleWeight else race.MaleWeight
+    end
+
+    return math.max(1, speed / #source.Effects * (self.Combat.Settings.ftargetspellmaxspeed or 1000))
+end
+
+function Magic:Launch(actor, target, source, action, impact)
     local roll = if action == 'Cast' then math.random(100) else nil
     local cost = source.Cost
+    local missile
+    local ids = {}
 
     for _, effect in source.Effects do
         effect.Power = RollPower(effect)
@@ -710,13 +779,23 @@ function Magic:Launch(actor, target, source, action)
         effect.SpellId = source.SpellId
 
         if action == 'ProjectileStrike' then
-            self:Impact(actor, target, effect)
+            self:Detonate(actor, target, effect, impact)
+
+            if CanReceive(target, effect) then
+                self:Inflict(actor, target, effect)
+            end
         elseif effect.Range == 0 or action == 'Consume' then
             self:Impact(actor, actor, effect)
         elseif effect.Range == 2 and action ~= 'Strike' then
-            effect.AbsorptionRoll = roll
-            effect.AbsorptionCost = cost
-            self.Combat:Launch(actor, target, effect, 1000)
+            -- One trajectory and absorption roll for all target effects. Saved
+            -- mechanics are scalar maps, so namespace the fields by effect index.
+            missile = missile or { AbsorptionRoll = roll, AbsorptionCost = cost }
+            table.insert(ids, effect.Id)
+
+            for field, value in effect do
+                missile[#ids .. '/' .. field] = value
+            end
+
             cost = nil
         else
             if not self:Absorbed(actor, target, roll, cost) then
@@ -725,6 +804,17 @@ function Magic:Launch(actor, target, source, action)
 
             cost = nil
         end
+    end
+
+    if missile then
+        missile.EffectCount = #ids
+        missile.Visual = table.concat(ids, ',')
+        local effect = Records.MagicEffects:Get(ids[1])
+        local bolt = effect and Records.Weapons:Get(if effect.BoltId == '' then 'VFX_DefaultBolt' else effect.BoltId)
+        local physics = actor.Parent.Physics
+        local half = physics and bolt and physics:GetCollisionHalfExtents(bolt.Model)
+        missile.Radius = if half then half.Magnitude * 0.5 else 1
+        self.Combat:Launch(actor, target, missile, self:BoltSpeed(actor, source))
     end
 end
 

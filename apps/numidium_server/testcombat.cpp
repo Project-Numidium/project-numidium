@@ -285,7 +285,8 @@ namespace
     {
         auto content = arena();
         auto& catalog = content->mInventory;
-        catalog.mMagic["spell:bolt"] = { 0, 5, { { "DamageHealth", {}, 2, 0, 0, 7, 7 } } };
+        catalog.mMagic["spell:bolt"] = { 0, 5,
+            { { "DamageHealth", {}, 2, 0, 0, 4, 4 }, { "DamageHealth", {}, 2, 0, 0, 3, 3 } } };
         auto interceptor = catalog.mPlaced.front();
         interceptor.mId = "503";
         interceptor.mNetworkId = 503;
@@ -311,6 +312,9 @@ namespace
         graph.mCombatInputs.emplace_back(caster, CombatRequest{ 1, CombatAction::Cast, "bolt" });
         scripts.step(0.05);
         require(number(caster, "Magicka") == 85, "Test bolt did not launch");
+        require(caster->mMechanics.at("Pending1").at("EffectCount") == Value(2.)
+                && !caster->mMechanics.contains("Pending2"),
+            "A multi-effect spell must travel as one projectile");
         bystander->mState.mPosition.mY = 0;
         advance();
         require(number(bystander, "Health") == 93 && number(target, "Health") == 100,
@@ -1414,7 +1418,8 @@ namespace
     }
 
     void addCombatWeapon(
-        EsmLoader::WorldContent& content, RecordCatalog& records, std::string name, int type, double damage)
+        EsmLoader::WorldContent& content, RecordCatalog& records, std::string name, int type, double damage,
+        std::string model = {})
     {
         auto& catalog = content.mInventory;
         const auto key = "record:" + name;
@@ -1423,7 +1428,8 @@ namespace
         catalog.mCombatStats[key]
             = { { "Type", double(type) }, { "Condition", 100. }, { "Min", damage }, { "Max", damage } };
         catalog.mContents[catalog.mPlaced.front().mRecord].mEntries.push_back({ key, 1 });
-        records.insert({ &MorrowindRecords::Weapon, name, {}, {}, { { "Type", double(type) }, { "Flags", 0. } } });
+        records.insert({ &MorrowindRecords::Weapon, name, {}, std::move(model),
+            { { "Type", double(type) }, { "Flags", 0. } } });
     }
 
     void verifyRangedTargetSelection()
@@ -1501,7 +1507,17 @@ namespace
             content->mGeometry.push_back(box(602, { start + 42, 0, 60 }));
 
         auto records = std::make_shared<RecordCatalog>();
-        addCombatWeapon(*content, *records, "shooter", type, 5);
+        const bool creature = type == 9 && mode == SessionMode::Multiplayer;
+        if (creature)
+        {
+            archer.mKind = Kind::Creature;
+            archer.mModel = "r/archer.nif";
+            catalog.mRecords[archer.mRecord] = archer;
+            catalog.mCombatStats[archer.mRecord] = { { "Combat", 100. }, { "Model", archer.mModel } };
+            records->insert({ &MorrowindRecords::Creature, "target", {}, archer.mModel,
+                { { "Flags", 4. }, { "Scale", 1. } } });
+        }
+        addCombatWeapon(*content, *records, "shooter", type, 5, "w/shooter.nif");
         if (type != 11)
             addCombatWeapon(*content, *records, "ammo", type + 3, 2);
         const bool spear = scenario == RangedScenario::Spear;
@@ -1513,11 +1529,28 @@ namespace
             catalog.mCombatStats["record:spear"] = { { "Type", 6. }, { "Reach", 1.5 }, { "Condition", 100. } };
         }
         catalog.mContents["record:player"].mEntries = { { spear ? "record:spear" : "record:shooter", 1 } };
-        content->mLoadAnimationKeys = [](std::string_view) -> World::AnimationKeys {
+        bool sampled = false;
+        content->mLoadAnimationKeys = [&](std::string_view path) -> World::AnimationKeys {
             const std::map<std::string, float> shot
                 = { { "shoot start", 0.f }, { "shoot min attack", 0.25f }, { "shoot max attack", 0.25f },
                       { "shoot min hit", 0.25f }, { "shoot release", 1.f }, { "shoot follow stop", 1.5f } };
-            return { .mGroups = { { "bowandarrow", shot }, { "crossbow", shot }, { "throwweapon", shot } } };
+            World::AnimationKeys keys{
+                .mGroups = { { "bowandarrow", shot }, { "crossbow", shot }, { "throwweapon", shot } }
+            };
+            keys.mSampleAttachment = [&, path = std::string(path)](float time, std::string_view model,
+                                         std::string_view bone, std::string_view part, std::string_view socket, float)
+                -> std::optional<Point> {
+                if (time != 1 || path != (creature ? "meshes/r/xarcher.kf" : "meshes/xbase_anim.kf")
+                    || model != (creature ? "meshes/r/archer.nif" : "meshes/base_anim.nif"))
+                    return {};
+                if (type == 9 && (bone != "Weapon Bone Left" || part != "meshes/w/shooter.nif" || socket != "ArrowBone"))
+                    return {};
+                if ((type == 10 && bone != "ArrowBone") || (type == 11 && bone != "Weapon Bone"))
+                    return {};
+                sampled = true;
+                return Point{ 0, 15, 78 };
+            };
+            return keys;
         };
 
         auto bundle = std::make_shared<Bundle>();
@@ -1606,24 +1639,50 @@ namespace
             "Archer did not resume retreat before projectile release");
         const float release = position.mX;
         advance(10);
-        require(position.mX > release && std::abs(position.mY) < 0.01f && attrs.contains("AttackPhase")
-                && number(player, "CombatRevision") == 1 && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit")),
-            "Ranged release or follow-through interrupted retreat or failed to hit");
+        require(position.mX > release && std::abs(position.mY) < 0.01f && attrs.contains("AttackPhase"),
+            "Ranged release or follow-through interrupted retreat");
+        // Travel time now depends on the weapon settings and actual draw strength.
+        for (int i = 0; i < 32 && !player->mState.mAttributes.contains("CombatRevision"); ++i)
+            advance(1);
+        require(number(player, "CombatRevision") == 1
+                && player->mState.mAttributes.at("CombatEvent") == Value(std::string("Hit")),
+            "Archer failed to hit after projectile travel");
+        const auto events = [&](std::string_view name) {
+            return std::ranges::count_if(graph.mReplication.mOutgoing, [&](const auto& event) {
+                return event.mName == name && event.mPlayer == "player:" + std::to_string(id);
+            });
+        };
+        require(events("Numidium.ProjectileLaunch") == 1 && events("Numidium.ProjectileImpact") == 1,
+            "Expected one launch and impact per observer, without per-tick flight messages");
+        require(sampled, "Archer did not sample its release-key attachment");
+        for (const auto& event : graph.mReplication.mOutgoing)
+            if (event.mName == "Numidium.ProjectileLaunch")
+            {
+                require(std::abs(std::get<double>(event.mArguments.at(5)) - position.mZ - 78) < 1,
+                    "Observer did not receive the sampled attachment height");
+            }
     }
 
-    void verifyWeaponReplacement(SessionMode mode)
+    void verifyWeaponReplacement(SessionMode mode, float yaw, float pitch,
+        const EsmLoader::WorldContent* installed = nullptr, bool blocked = false)
     {
         auto content = arena();
+        if (installed)
+            content->mLoadAnimationKeys = installed->mLoadAnimationKeys;
+        if (blocked)
+            content->mGeometry.push_back(box(602, { -45, 0, 90 }));
         auto records = std::make_shared<RecordCatalog>();
         addCombatWeapon(*content, *records, "chargen dagger", 0, 4);
         addCombatWeapon(*content, *records, "iron arrow", 12, 1);
-        addCombatWeapon(*content, *records, "long bow", 9, 4);
+        addCombatWeapon(*content, *records, "long bow", 9, 4, "w/w_longbow.nif");
+        content->mInventory.mContents[content->mInventory.mPlaced.front().mRecord].mEntries.clear();
         content->mInventory.mContents["record:player"].mEntries
             = { { "record:chargen dagger", 1 }, { "record:iron arrow", 54 }, { "record:long bow", 1 } };
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
         WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
         world.startObjects();
+        world.graph()->mGameSettings["fprojectilethrownstorechance"] = 100.;
         SessionScripts scripts(world, mode);
         const auto id = world.createCharacter(AccountId::generate(), "Archer")->mActor.mId;
         world.addPlayer(world.players().at(id));
@@ -1661,11 +1720,86 @@ namespace
                 && graph.mOutgoingTransactions.back().mAction == InventoryAction::Equip,
             "Using a bow did not replace the dagger in a single equip transaction");
         auto fighter = graph.find(actor);
+        graph.mActiveCells.insert(fighter->mState.mParent);
+        graph.setAttribute(fighter, "FortifyAttack", 200., true);
         graph.mCombatInputs.emplace_back(fighter, CombatRequest{ 1, CombatAction::BeginAttack, "best" });
         scripts.step(0.05);
         require(fighter->mState.mAttributes.at("AttackType") == Value(std::string("shoot"))
                 && arrows->mState.mStack->mCount == 54,
             "Swapped bow failed to draw with the equipped arrows");
+        for (int i = 0; i < 30; ++i)
+            scripts.step(0.05);
+        fighter->mState.mRotation = { pitch, 0, yaw };
+        const auto report = [&](double sequence, double z) {
+            graph.deliver({ "Numidium.ReleaseAttachment", { sequence, 0., 0., z, true, !installed },
+                "player:" + std::to_string(id) });
+        };
+        report(pitch < 0 ? 1 : 2, pitch > 0 ? 200 : 84);
+        graph.mCombatInputs.emplace_back(fighter, CombatRequest{ 2, CombatAction::ReleaseAttack, {} });
+        for (int i = 0; i < 20 && arrows->mState.mStack->mCount == 54; ++i)
+            scripts.step(0.05);
+        if (blocked)
+        {
+            // The installed longbow extends through the wall at its release key.
+            require(arrows->mState.mStack->mCount == 53 && !fighter->mMechanics.contains("Pending1")
+                    && std::ranges::any_of(graph.mReplication.mOutgoing, [](const auto& event) {
+                           return event.mName == "Numidium.ProjectileImpact"
+                               && std::get<std::string>(event.mArguments.at(2)) == "Hit"
+                               && std::abs(std::get<double>(event.mArguments.at(3)) + 39) < 1;
+                       }),
+                "Obstructed bow did not immediately impact the near face of the wall");
+            return;
+        }
+        require(fighter->mMechanics.contains("Pending1") && arrows->mState.mStack->mCount == 53,
+            "Bow release must consume one arrow and launch one missile");
+        const auto& flight = fighter->mMechanics.at("Pending1");
+        // Camera forward is local pitch followed by world yaw. East/west shots must still have pitch.
+        const Point aim{ std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), -std::sin(pitch) };
+        require(flight.at("Visual") == Value(std::string("iron arrow"))
+                && std::abs(std::get<double>(flight.at("VX")) - 3000 * aim.mX) < 0.01
+                && std::abs(std::get<double>(flight.at("VY")) - 3000 * aim.mY) < 0.01
+                && std::abs(std::get<double>(flight.at("VZ")) - 3000 * aim.mZ) < 0.01,
+            "Full draw did not launch the equipped arrow along the camera's crosshair direction");
+        const double height = std::get<double>(flight.at("Z"));
+        if (installed)
+            require(std::abs(std::get<double>(flight.at("X")) - fighter->mState.mPosition.mX) > 64
+                    && height - fighter->mState.mPosition.mZ > 100,
+                "Installed first-person bow used the hull or an earlier draw pose");
+        else if (pitch == 0)
+            require(std::abs(height - fighter->mState.mPosition.mZ - 84) < 0.01,
+                "Valid nocked attachment was ignored or pushed away from the bow");
+        else
+            require(height < 150 && std::abs(height - fighter->mState.mPosition.mZ - 84) > 0.01,
+                "Stale or implausible release attachment changed the launch point");
+        if (mode == SessionMode::Multiplayer)
+        {
+            // A player arriving mid-flight gets the current trajectory once.
+            const auto observer = world.createCharacter(AccountId::generate(), "Observer")->mActor.mId;
+            world.addPlayer(world.players().at(observer));
+            graph.find("actor:" + std::to_string(observer))->mState.mPosition = { 0, 150, 0 };
+        }
+        scripts.step(0.05);
+        const auto& moved = fighter->mMechanics.at("Pending1");
+        require(std::get<double>(moved.at("VZ")) < 3000 * aim.mZ
+                && std::get<double>(moved.at("Z")) < height + 150 * aim.mZ,
+            "Gravity did not pull the arrow below the aim line");
+        const auto target = graph.find("500");
+        target->mState.mPosition = { 260 * aim.mX, 260 * aim.mY, 30 + 260 * aim.mZ };
+        require(bow->mState.mStack->mCondition == 100, "Launcher wore out before impact");
+        scripts.step(0.05);
+        require(!fighter->mMechanics.contains("Pending1") && number(target, "Health") < 100
+                && bow->mState.mStack->mCondition == 99,
+            "A target moving into the flight path should intercept the arrow and wear the launcher once");
+        require(std::ranges::any_of(graph.objects(), [](const auto& pair) {
+            const auto& state = pair.second->mState;
+            return state.mParent == "inventory:500" && state.mRecord == "record:iron arrow"
+                && state.mStack && state.mStack->mCount == 1;
+        }), "Recoverable arrow was not added to the victim's inventory");
+        const auto observers = mode == SessionMode::Multiplayer ? 2 : 1;
+        for (const auto name : { "Numidium.ProjectileLaunch", "Numidium.ProjectileImpact" })
+            require(std::ranges::count_if(graph.mReplication.mOutgoing,
+                        [&](const auto& event) { return event.mName == name; }) == observers,
+                "Late observer did not receive a consistent projectile lifecycle");
     }
 
     void verifyArcherLoot(SessionMode mode)
@@ -2326,6 +2460,8 @@ namespace
         const auto mage = graph->find("actor:" + std::to_string(selected->mActor.mId));
         const auto npc = graph->find("500");
         // The target can pursue and retaliate. Keep random melee hits out of the spell damage assertions.
+        require(mage->mMechanics.contains("Pending1") && mage->mMechanics.at("Pending1").at("WorldScoped") == Value(true),
+            "Lost world-scoped magic projectile across a save and reload");
         graph->setAttribute(mage, "Sanctuary", 100.0, true);
         const auto advance = [&](int count) {
             for (int i = 0; i < count; ++i)
@@ -2535,7 +2671,9 @@ void verifyCombatRules()
         for (const int type : { 9, 10, 11 })
             verifyRangedMovement(type, mode);
         verifyWeaponSwitching(mode);
-        verifyWeaponReplacement(mode);
+        verifyWeaponReplacement(mode, -east, 0);
+        verifyWeaponReplacement(mode, east, -0.45f);
+        verifyWeaponReplacement(mode, -2.4f, 0.25f);
         verifyArcherLoot(mode);
         verifyMeleeMovement(Kind::NPC, mode);
         verifyMeleeMovement(Kind::Creature, mode);
@@ -2544,6 +2682,39 @@ void verifyCombatRules()
     verifyActorCast(Kind::NPC);
     verifyCombat(Network::SessionMode::Private);
     verifyCombat(Network::SessionMode::Multiplayer);
+}
+
+// Optional installed-data check for actor tracks composed with a bow's embedded animation.
+void verifyAnimationAttachments(const char* config)
+{
+    const auto loaded = Network::Content::loadWorld(Network::Content::readConfig(config));
+    const auto& content = loaded.worldContent();
+    for (const std::string base : { "base_anim", "r/skeleton", "base_anim.1st" })
+    {
+        const auto path = base == "r/skeleton" ? "meshes/r/xskeleton.kf" : "meshes/x" + base + ".kf";
+        auto keys = content->mLoadAnimationKeys(path);
+        if (!keys.mGroups.contains("bowandarrow"))
+            keys = content->mLoadAnimationKeys("meshes/xbase_anim.kf");
+        const auto model = path.substr(0, path.size() - 3) + ".nif";
+        const auto& shot = keys.mGroups.at("bowandarrow");
+        const auto sample = [&](float time) {
+            auto point = keys.mSampleAttachment(time, model, "Bip01 Arrow", {}, {}, 0);
+            float start = time;
+            for (const auto& [name, key] : shot)
+                start = std::min(start, key);
+            for (auto bone : { "Weapon Bone Left", "Weapon Bone" })
+                if (!point)
+                    point = keys.mSampleAttachment(time, model, bone, "meshes/w/w_longbow.nif", "ArrowBone", time - start);
+            return point;
+        };
+        const auto release = sample(shot.at("shoot release"));
+        require(release.has_value(), "Missing installed bow attachment");
+        std::cout << model << " release " << release->mX << ' ' << release->mY << ' ' << release->mZ << std::endl;
+        require(release != sample(shot.at("shoot start")), "Animation did not move the attachment");
+        require(!keys.mSampleAttachment(0, model, "missing", {}, {}, 0), "Missing bone resolved");
+    }
+    verifyWeaponReplacement(SessionMode::Private, -east, 0, content.get());
+    verifyWeaponReplacement(SessionMode::Multiplayer, -east, 0, content.get(), true);
 }
 
 // Run the same authoritative scripts and movement requests used by a private game.

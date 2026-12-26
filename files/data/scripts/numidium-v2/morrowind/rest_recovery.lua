@@ -125,9 +125,10 @@ function Recovery:Advance(source, hours)
         self:Restore(actor, hours, source == 'Rest')
 
         -- Missiles in flight cannot be resolved against positions hours later.
-        for key in self.Native.Load(actor) do
+        for key, effect in self.Native.Load(actor) do
             if key:match('^Pending') then
-                self.Native.Save(actor, key, nil, false)
+                self.Combat.Targeting:Finish(actor, key, effect)
+                self.Native.Save(actor, key, nil, true)
             end
         end
 

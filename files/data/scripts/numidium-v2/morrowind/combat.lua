@@ -31,6 +31,7 @@ function Combat.new()
     self.Progression = Progression.new(Native, settings)
     self.Difficulty = 0
     self.Actors = {}
+    self.Players = {}
     self.ById = {}
     self.Engaged = setmetatable({}, {__mode = 'k'})
     self.Ready = setmetatable({}, {__mode = 'k'})
@@ -284,15 +285,24 @@ function Combat:FreeSlot(target, prefix)
     return nil
 end
 
-function Combat:Launch(actor, intended, effect, speed)
+function Combat:Launch(actor, intended, effect, speed, attachment)
     local key = self:FreeSlot(actor, 'Pending')
 
     if not key then
         return false
     end
 
-    self.Targeting:Launch(actor, intended, effect, speed)
-    Native.Save(actor, key, effect, true)
+    local contact, blocked = self.Targeting:Launch(actor, intended, effect, speed, attachment)
+    if blocked then
+        return false
+    end
+    self.Targeting:Publish(actor, key, effect)
+
+    if contact then
+        self:FinishProjectile(actor, key, effect, contact)
+    else
+        Native.Save(actor, key, effect, true)
+    end
     return true
 end
 
@@ -533,6 +543,74 @@ function Combat:Avoidance(target, unaware)
     return avoidance
 end
 
+local function WearLauncher(actor, hit, connected)
+    if not hit.Weapon or not actor.Inventory then
+        return
+    end
+
+    for _, item in actor.Inventory:GetItems() do
+        if item.Id == hit.Weapon then
+            local wear = if connected then math.floor((settings.fweapondamagemult or 0.1) * hit.Damage) else 1
+            Native.Spend(item, math.max(1, wear), 0, false)
+            return
+        end
+    end
+end
+
+function Combat:ProjectileStrike(actor, target, hit)
+    if hit.ProjectileEnchantment then
+        local source = Native.Source(actor, 'Strike', hit.ProjectileEnchantment)
+
+        if source and source.Type == 1 then
+            self.Magic:AwardEnchant(actor, 4)
+            self.Magic:Launch(actor, target, source, 'ProjectileStrike', hit)
+            return
+        end
+    end
+
+    if hit.Visual and target and target:IsA('Actor') and target.ClassName ~= 'Actor'
+        and math.random() * 100 < (settings.fprojectilethrownstorechance or 25) then
+        Native.Inventory:Execute(target, 'Create', hit.Visual, 1)
+    end
+end
+
+function Combat:ScaleDamage(attacker, target, amount)
+    local player = attacker.ClassName == 'Actor'
+    if player == (target.ClassName == 'Actor') then
+        return amount
+    end
+
+    local difficulty = self.Difficulty * (if player then -0.01 else 0.01)
+    local factor = math.max(1, settings.fdifficultymult or 5)
+    return amount * (1 + (if difficulty > 0 then difficulty * factor else difficulty / factor))
+end
+
+local shields = { FireShield = 'Fire', LightningShield = 'Shock', FrostShield = 'Frost' }
+
+function Combat:ElementalShields(actor, target)
+    if actor:GetAttribute('GodMode') or actor:GetAttribute('Dead') then
+        return
+    end
+
+    for id, element in shields do
+        local power = target:GetAttribute(id) or 0
+        if power <= 0 then
+            continue
+        end
+
+        local maximum = actor:GetAttribute('MaxFatigue') or 0
+        local fatigue = if maximum < 1 then 1 else math.max(0, actor:GetAttribute('Fatigue') / maximum)
+        local save = (self:Skill(actor, 'Destruction') + 0.2 * self:Stat(actor, 'Willpower')
+            + 0.1 * self:Stat(actor, 'Luck')) * 1.25 * fatigue
+        local resistance = (actor:GetAttribute('Resist' .. element) or 0)
+            - (actor:GetAttribute('WeaknessTo' .. element) or 0)
+        local reduction = math.min(100, math.max(0, save - math.random(0, 99)) + resistance)
+        local damage = (settings.felementalshieldmult or 0.1) * power * (1 - reduction / 100)
+        self:Change(actor, 'Health', -self:ScaleDamage(target, actor, damage), target)
+        SimulationService:PlaySound3D(actor, 'Health Damage')
+    end
+end
+
 function Combat:ResolveHit(actor, target, hit)
     if not actor or not target or not target:IsA('Actor') or target:GetAttribute('Dead')
         or not Native.CanInteract(actor, target) or (not hit.Projectile and actor:GetAttribute('Dead')) then
@@ -552,7 +630,16 @@ function Combat:ResolveHit(actor, target, hit)
 
     local knockedDown = target:GetAttribute('KnockedDown')
     local down = knockedDown or (target:GetAttribute('Paralyze') or 0) > 0
-    local missed = math.random(100) > math.round(hit.Accuracy - self:Avoidance(target, unaware))
+    local accuracy = hit.Accuracy
+    if hit.Projectile then
+        accuracy = (math.floor(self:Skill(actor, hit.Skill)) + self:AgilityBonus(actor)) * Combat.FatigueTerm(actor)
+            + (actor:GetAttribute('FortifyAttack') or 0) - (actor:GetAttribute('Blind') or 0)
+    end
+    local missed = math.random(100) > math.round(accuracy - self:Avoidance(target, unaware))
+
+    if hit.Projectile then
+        WearLauncher(actor, hit, not missed)
+    end
 
     -- Melee contact reveals immunity even on a failed skill roll. A missed projectile never connects.
     local damage = if missed and hit.Projectile then 0 else self:ApplyWeaponResistance(actor, target, hit)
@@ -571,7 +658,7 @@ function Combat:ResolveHit(actor, target, hit)
         target:SetAttribute('FriendHit', (target:GetAttribute('FriendHit') or 0) + 1)
     end
 
-    if self:Block(actor, target, hit) then
+    if not hit.Projectile and self:Block(actor, target, hit) then
         self:ReportOutcome(actor, target, 'Block')
         return
     end
@@ -619,6 +706,11 @@ function Combat:ResolveHit(actor, target, hit)
         damage *= settings.fhandtohandhealthper or 0.1
     end
 
+    if hit.Projectile then
+        self:ProjectileStrike(actor, target, hit)
+    end
+    self:ElementalShields(actor, target)
+
     local armor, piece, material = self:Armor(target)
     local multiplier = math.max(damage / math.max(1, damage + armor), settings.fcombatarmorminmult or 0.25)
     local reduced = if damage > 0 then math.max(1, damage * multiplier) else 0
@@ -628,12 +720,7 @@ function Combat:ResolveHit(actor, target, hit)
         Native.Spend(piece, math.max(1, math.floor(damage - reduced)), 0, false)
     end
 
-    if hit.Player ~= (target.ClassName == 'Actor') then
-        local difficulty = self.Difficulty * (if hit.Player then -0.01 else 0.01)
-        local factor = math.max(1, settings.fdifficultymult or 5)
-
-        reduced *= 1 + (if difficulty > 0 then difficulty * factor else difficulty / factor)
-    end
+    reduced = self:ScaleDamage(actor, target, reduced)
 
     if reduced > 0 then
         SimulationService:PlaySound3D(target, 'Health Damage')
@@ -660,16 +747,7 @@ function Combat:ResolveHit(actor, target, hit)
         self:Notify(target, 'Hit')
     end
 
-    if hit.ProjectileEnchantment then
-        local source = Native.Source(actor, 'Strike', hit.ProjectileEnchantment)
-
-        if source and source.Type == 1 then
-            self.Magic:AwardEnchant(actor, 4)
-            self.Magic:Launch(actor, target, source, 'ProjectileStrike')
-        end
-    end
-
-    if actor and hit.Weapon then
+    if not hit.Projectile and actor and hit.Weapon then
         local weapon = actor.Equipment:GetItem('CarriedRight')
 
         if weapon and weapon.Id == hit.Weapon then
@@ -719,8 +797,11 @@ function Combat:Attack(attack)
     local damage = Combat.DamageRange(data, attack.Kind, attack.Index, strength)
     local weight = if weapon then weapon.Weight else 0
     local normalWeapon = Combat.IsNormalWeapon(weapon) and (not attack.Ammo or Combat.IsNormalWeapon(attack.Ammo))
-    local silver = Combat.IsSilver(weapon) or Combat.IsSilver(attack.Ammo)
+    local silver = Combat.IsSilver(attack.Ammo or weapon)
     local projectile = attack.Ammo or (if data.Type == 11 then weapon else nil)
+    -- Resolve the attachment before spending the last arrow or throwing the weapon itself.
+    local attachment = if projectile then self.Targeting:ReleasePoint(attack) else nil
+    local ammoId = projectile and Native.RecordId(projectile)
     local enchantment = projectile and projectile.Record and projectile.Record.EnchantmentId
     local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
     local cost = (settings.ffatigueattackbase or 1) + load * (settings.ffatigueattackmult or 0)
@@ -737,10 +818,12 @@ function Combat:Attack(attack)
     elseif weapon then
         if attack.Ammo then
             damage += Combat.DamageRange(Native.Stats(attack.Ammo), 'shoot', nil, strength)
-            Native.Spend(attack.Ammo, 0, 0, true)
+            if not Native.Spend(attack.Ammo, 0, 0, true) then
+                return
+            end
         end
 
-        local condition = if data.Condition > 0 then weapon.Condition / data.Condition else 1
+        local condition = if data.Type ~= 11 and data.Condition > 0 then weapon.Condition / data.Condition else 1
         local modifier = (settings.fdamagestrengthbase or 0.5)
             + self:Stat(actor, 'Strength') * (settings.fdamagestrengthmult or 0.1) * 0.1
 
@@ -748,7 +831,9 @@ function Combat:Attack(attack)
 
         if data.Type == 11 then
             damage *= 2
-            Native.Spend(weapon, 0, 0, true)
+            if not Native.Spend(weapon, 0, 0, true) then
+                return
+            end
             weapon = nil
         end
     end
@@ -777,17 +862,21 @@ function Combat:Attack(attack)
         Unarmed = unarmed,
         NormalWeapon = normalWeapon,
         Silver = silver,
+        Visual = ammoId,
         ProjectileEnchantment = if enchantment and enchantment ~= '' then 'enchantment:' .. string.lower(enchantment) else nil,
         Damage = math.max(0, damage),
     }
 
-    if weapon then
-        Native.Spend(weapon, 1, 0, false)
-    end
-
     if attack.Ranged then
-        self:Launch(actor, target, hit, 1800)
+        local thrown = data.Type == 11
+        local minimum = if thrown then settings.fthrownweaponminspeed or 300 else settings.fprojectileminspeed or 400
+        local maximum = if thrown then settings.fthrownweaponmaxspeed or 1000 else settings.fprojectilemaxspeed or 3000
+        self:Launch(actor, target, hit, math.max(1, minimum + (maximum - minimum) * strength), attachment)
     else
+        if weapon then
+            Native.Spend(weapon, 1, 0, false)
+        end
+
         self:ResolveHit(actor, target, hit)
     end
 end
@@ -857,24 +946,27 @@ function Combat:Request(actor, target, action, source)
     return self.Attacks:Begin(actor, 'chop', target, 0)
 end
 
+function Combat:FinishProjectile(actor, key, effect, contact)
+    if contact then
+        local target = contact.Object
+
+        if not effect.Damage then
+            self.Magic:ProjectileImpact(actor, target, effect)
+        elseif target and target:IsA('Actor') and not target:GetAttribute('Dead') then
+            self:ResolveHit(actor, target, effect)
+        else
+            WearLauncher(actor, effect, false)
+            self:ProjectileStrike(actor, target, effect)
+        end
+    end
+
+    self.Targeting:Finish(actor, key, effect, contact)
+end
+
 function Combat:UpdatePending(actor, key, effect, delta)
-    local finished, target = self.Targeting:Advance(actor, effect, delta)
-
-    if not finished then
-        Native.Save(actor, key, effect, false)
-        return
-    end
-
-    Native.Save(actor, key, nil, true)
-
-    if not target or not Native.CanInteract(actor, target) then
-        return
-    end
-
-    if effect.Damage then
-        self:ResolveHit(actor, target, effect)
-    else
-        self.Magic:ProjectileImpact(actor, target, effect)
+    if self.Targeting:Advance(actor, key, effect, delta) then
+        Native.Save(actor, key, nil, true)
+        self.Targeting:Finish(actor, key, effect)
     end
 end
 
@@ -928,6 +1020,8 @@ function Combat:Step(delta, commands)
         end
     end
 
+    self.Targeting:Track(delta)
+
     for _, object in objects do
         if object:IsA('Actor') or object:IsA('Container') or object:IsA('Door') then
             if object:IsA('Actor') and self.Ready[object] and not object:GetAttribute('Disabled') then
@@ -938,6 +1032,7 @@ function Combat:Step(delta, commands)
         end
     end
 
+    self.Targeting:ResolveFlights()
     self.Detection:Update(delta)
     self.Attacks:Step(delta)
     Crime:Update(delta, think)
@@ -947,6 +1042,12 @@ function Combat:Step(delta, commands)
         local accepted = self:Request(actor, nil, command.Action, command.Source)
 
         if command.Sequence > 0 then
+            if accepted and command.Action == 'Release' then
+                local attack = self.Attacks.Active[actor]
+                if attack then
+                    attack.ReleaseSequence = command.Sequence
+                end
+            end
             actor:SetAttribute('LastCombatRequest', command.Sequence, true)
             actor:SetAttribute('CombatAccepted', accepted, true)
         end

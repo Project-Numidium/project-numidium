@@ -163,7 +163,7 @@ function Attacks:WeaponKeys(path, group)
         keys = self.Simulation:GetAnimationKeys(path, group)
     end
 
-    return group, keys
+    return group, keys, path
 end
 
 function Attacks:EquipmentTime(actor, stance, action)
@@ -210,7 +210,7 @@ function Attacks:ChooseAnimation(attack, direction)
         end
     end
 
-    attack.Group, attack.Keys = self:WeaponKeys(path, groups[data.Type] or 'handtohand')
+    attack.Group, attack.Keys, attack.Path = self:WeaponKeys(path, groups[data.Type] or 'handtohand')
     attack.Kind = if attack.Ranged then 'shoot' elseif direction == 'best' then Attacks.BestDirection(data) else direction
 end
 

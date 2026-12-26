@@ -121,6 +121,23 @@ function ActorController:UpdateDraw()
     local drawing = self.Stance == 'Weapon'
     local track = self.Draw
 
+    local throwing = self.RawGroup == 'throwweapon' and self.Action and self.Direction == 'shoot'
+        and self.Phase == 'Strike' and self.Action.Progress >= self.ReleaseProgress
+    if throwing and self.Action.Progress < self.ReloadProgress then
+        self.ThrowReleased = true
+        drawing = false
+    elseif self.ThrowReleased then
+        self.ThrowReleased = false
+
+        if throwing and drawing then
+            local weapon = self.Actor.Equipment:GetRecord('CarriedRight')
+            local sound = weapon and ItemSounds.GetPickupSound(weapon)
+            if sound then
+                Services.SoundService:PlaySoundOn(sound, self.Actor)
+            end
+        end
+    end
+
     if track and track.IsPlaying then
         if self.AttachTime and track.Progress * self.DrawLength < self.AttachTime then
             self.Animator.ShowEquipment = self.BeforeAttach
@@ -616,8 +633,13 @@ function ActorController:PlayAttackSection(phase, strength, elapsed)
         -- Track-relative progress also works when prediction or replication skips past a key.
         if phase == 'Windup' then
             self.AttachProgress = (track:GetKeyTime('shoot attach') or 0) / length
+            self.AimProgress = (track:GetKeyTime('shoot min attack') or 0) / length
         else
+            self.ShotSequence = self.ReleaseSequence or self.Actor:GetAttribute('LastCombatRequest')
+            self.SentDraw = false
+            self.SentRelease = false
             self.ReleaseProgress = (track:GetKeyTime('shoot release') or 0) / length
+            self.FollowProgress = (track:GetKeyTime('shoot follow start') or 0) / length
             self.ReloadProgress = (track:GetKeyTime('shoot follow attach') or length) / length
         end
     end
@@ -774,8 +796,53 @@ function ActorController:UpdateAction()
     end
 end
 
+function ActorController:UpdateAimPose()
+    local aiming = self.Direction == 'shoot' and self.Action ~= nil and self.Phase ~= nil
+    local weight = 0
+    if aiming then
+        local progress = self.Action.Progress
+        weight = 1
+        if self.Phase == 'Windup' and self.AimProgress > 0 then
+            weight = math.clamp(progress / self.AimProgress, 0, 1)
+        elseif self.Phase == 'Strike' then
+            local start = self.FollowProgress
+            local follow = (progress - start) / math.max(0.001, 1 - start)
+            weight = 1 - math.clamp(follow * (if self.RawGroup == 'crossbow' then 10 else 1), 0, 1)
+        end
+    end
+    if weight ~= self.PitchWeight or aiming ~= self.Aiming then
+        self.Animator:SetAimPose(weight, aiming)
+        self.PitchWeight, self.Aiming = weight, aiming
+    end
+end
+
+function ActorController:ReportAttachment()
+    if not self.Animator.IsLocal or not self.ReleaseEvent or not self.ShotSequence or self.SentRelease
+        or self.Phase ~= 'Strike' or self.Direction ~= 'shoot' or not self.Action then
+        return
+    end
+
+    -- Send the nocked pose ahead of the key as well. The server never waits for a
+    -- render frame or a network round trip before processing its own release key.
+    local released = self.Action.Progress >= self.ReleaseProgress
+    if self.SentDraw and not released then
+        return
+    end
+    local point = if self.RawGroup == 'throwweapon' then self.Animator.WeaponPosition else self.Animator.AmmunitionPosition
+    if point then
+        local offset = point - self.Animator.Position
+        self.ReleaseEvent:FireServer(self.ShotSequence, offset.X, offset.Y, offset.Z, self.FirstPerson, released)
+        self.SentDraw = true
+        self.SentRelease = released
+    end
+end
+
 function ActorController:Update(delta)
     if self.Actor:GetAttribute('Dead') then
+        if self.Aiming then
+            self.Animator:SetAimPose(0, false)
+            self.PitchWeight, self.Aiming = 0, false
+        end
         self.Animator.ShowAmmunition = false
         self:SetOffhand(nil, false)
 
@@ -801,10 +868,14 @@ function ActorController:Update(delta)
     end
 
     self.MagicVisuals:UpdateLoops(false)
+    -- Sample before UpdateDraw can hide a thrown weapon or a completed clip is retired.
+    self:ReportAttachment()
     self:UpdateEquipment()
     self:UpdateOffhand()
     self:UpdateMotion(delta)
     self:UpdateAction()
+    self:UpdateAimPose()
+    self:ReportAttachment()
     self.Animator.ShowAmmunition = self:ShowAmmunition()
 end
 
@@ -830,6 +901,7 @@ function AnimationController:Update(delta)
 
         if not controller or controller.FirstPerson ~= animator.FirstPerson then
             controller = ActorController.new(animator, controller)
+            controller.ReleaseEvent = self.ReleaseEvent
             self.Controllers[animator] = controller
         end
 
@@ -874,6 +946,7 @@ function AnimationController.OnVoice(actor, path, ...)
 end
 
 function AnimationController:Mount()
+    self.ReleaseEvent = Services.ReplicationService:GetEvent('Numidium.ReleaseAttachment')
     local voiceEvent = Services.ReplicationService:GetEvent('Numidium.Voice')
     local magicHit = Services.ReplicationService:GetEvent('Numidium.MagicHit')
 
