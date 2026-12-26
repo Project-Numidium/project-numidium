@@ -34,6 +34,7 @@ namespace LuaV2
         int getAnimationKeys(lua_State* lua);
         int getAnimationEvents(lua_State* lua);
         int getAnimationVelocity(lua_State* lua);
+        int sampleAttachment(lua_State* lua);
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
         int setCellPinned(lua_State* lua);
@@ -161,6 +162,8 @@ namespace LuaV2
             setFunction<getAnimationEvents>(lua, "GetAnimationEvents", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getAnimationVelocity>(lua, "GetAnimationVelocity", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<sampleAttachment>(lua, "SampleAttachment", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<turnTowards>(lua, "TurnTowards", 1);
             lua_pushlightuserdata(lua, &view);
@@ -583,6 +586,30 @@ namespace LuaV2
                 lua_rawseti(lua, -2, ++index);
             }
             lua_setreadonly(lua, -1, true);
+            return 1;
+        }
+
+        int sampleAttachment(lua_State* lua)
+        {
+            const auto& file = animationFile(lua);
+            const float time = static_cast<float>(checkNumber(lua, 3));
+            const auto model = checkString(lua, 4);
+            const auto bone = checkString(lua, 5);
+            const auto part = lua_isnoneornil(lua, 6) ? std::string_view{} : checkString(lua, 6);
+            const auto socket = lua_isnoneornil(lua, 7) ? std::string_view{} : checkString(lua, 7);
+            const float partTime = lua_isnoneornil(lua, 8) ? time : static_cast<float>(checkNumber(lua, 8));
+            if (!std::isfinite(time) || !std::isfinite(partTime) || model.empty() || bone.empty() || part.empty() != socket.empty()
+                || model.size() > 512 || part.size() > 512 || bone.size() > 256 || socket.size() > 256)
+                throw std::invalid_argument("Invalid animation attachment");
+            if (file.mSampleAttachment)
+            {
+                if (auto point = file.mSampleAttachment(time, model, bone, part, socket, partTime))
+                {
+                    Math::push(lua, Math::vector3(*point));
+                    return 1;
+                }
+            }
+            lua_pushnil(lua);
             return 1;
         }
 

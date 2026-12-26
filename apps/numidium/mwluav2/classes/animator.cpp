@@ -2,6 +2,8 @@
 #include "../actorpresentation.hpp"
 #include "../../mwmechanics/weapontype.hpp"
 #include "../../mwrender/animation.hpp"
+#include "../../mwrender/weaponanimation.hpp"
+#include <components/luav2/datatypes/math.hpp>
 #include "../../mwworld/class.hpp"
 #include "../../mwworld/inventorystore.hpp"
 
@@ -41,6 +43,7 @@ namespace LuaV2
         int loadAnimation(lua_State* lua);
         int lookAt(lua_State* lua);
         int setEquipmentAnimation(lua_State* lua);
+        int setAimPose(lua_State* lua);
         int setBlendPriority(lua_State* lua);
         int getKeyTime(lua_State* lua);
         int readTrack(lua_State* lua);
@@ -205,12 +208,23 @@ namespace LuaV2
                 lua_pushboolean(lua, actor.mAutomatic);
             else if (key == "SetEquipmentAnimation")
                 pushFunction<setEquipmentAnimation>(lua);
+            else if (key == "SetAimPose")
+                pushFunction<setAimPose>(lua);
+            else if (key == "Position")
+                return Math::push(lua, Math::Vector3(actor.mPosition.x(), actor.mPosition.y(), actor.mPosition.z()));
             else if (key == "IsBipedal")
                 lua_pushboolean(lua, actor.mPtr.getClass().isBipedal(actor.mPtr));
             else if (key == "ShowEquipment")
                 lua_pushboolean(lua, actor.mShowEquipment);
             else if (key == "ShowAmmunition")
                 lua_pushboolean(lua, actor.mShowAmmunition);
+            else if (key == "AmmunitionPosition" || key == "WeaponPosition")
+            {
+                if (auto* model = dynamic_cast<MWRender::WeaponAnimation*>(actor.mAnimation))
+                    if (auto point = model->attachmentPosition(key == "AmmunitionPosition"))
+                        return Math::push(lua, Math::Vector3(point->x(), point->y(), point->z()));
+                lua_pushnil(lua);
+            }
             else if (key == "ShowOffhand")
             {
                 if (actor.mShowOffhand)
@@ -312,6 +326,18 @@ namespace LuaV2
                 actor.mLookTarget = target->mState.mId;
             }
             actor.mScanDelay = 0;
+            return 0;
+        }
+
+        int setAimPose(lua_State* lua)
+        {
+            auto& actor = requireActor(animator(lua).mActor);
+            const auto weight = checkNumber(lua, 2);
+            const auto precise = checkBoolean(lua, 3);
+            if (!(weight >= 0 && weight <= 1))
+                throw std::runtime_error("Expected pitch weight between 0 and 1");
+            actor.mAnimation->setPitchFactor(static_cast<float>(weight));
+            actor.mAnimation->setAccurateAiming(precise);
             return 0;
         }
 

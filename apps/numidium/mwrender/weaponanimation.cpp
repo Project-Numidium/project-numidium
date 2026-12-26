@@ -99,6 +99,17 @@ namespace MWRender
         mAmmunition.reset();
     }
 
+    std::optional<osg::Vec3f> WeaponAnimation::attachmentPosition(bool ammunition)
+    {
+        auto* node = ammunition ? (mAmmunition ? mAmmunition->getNode().get() : nullptr) : getWeaponNode();
+        if (!node)
+            return std::nullopt;
+        const auto paths = node->getParentalNodePaths();
+        if (paths.empty())
+            return std::nullopt;
+        return osg::Vec3f(osg::computeLocalToWorld(paths.front()).getTrans());
+    }
+
     void WeaponAnimation::releaseArrow(MWWorld::Ptr actor, float attackStrength, float attackWindUp)
     {
         MWWorld::InventoryStore& inv = actor.getClass().getInventoryStore(actor);

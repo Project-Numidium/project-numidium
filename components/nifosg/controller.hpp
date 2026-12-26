@@ -248,6 +248,7 @@ namespace NifOsg
         osg::Callback* getAsCallback() override { return this; }
 
         KfTransform getCurrentTransformation(osg::NodeVisitor* nv) override;
+        KfTransform sample(float time) const;
 
         void operator()(NifOsg::MatrixTransform*, osg::NodeVisitor*);
 

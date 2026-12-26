@@ -44,6 +44,8 @@ namespace MWRender
 
         void detachArrow(MWWorld::Ptr actor);
 
+        std::optional<osg::Vec3f> attachmentPosition(bool ammunition);
+
         /// @note If no weapon (or an invalid weapon) is equipped, this function is a no-op.
         void releaseArrow(MWWorld::Ptr actor, float attackStrength, float attackWindUp);
 

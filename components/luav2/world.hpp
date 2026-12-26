@@ -308,6 +308,8 @@ namespace LuaV2
             std::map<std::string, std::map<std::string, float>> mGroups;
             std::vector<std::pair<float, std::string>> mEvents;
             std::function<float(std::string_view, float, float)> mVelocity;
+            std::function<std::optional<Point>(float, std::string_view, std::string_view, std::string_view,
+                std::string_view, float)> mSampleAttachment;
         };
         std::function<AnimationKeys(std::string_view)> mLoadAnimationKeys;
         std::map<std::string, AnimationKeys> mAnimationKeys;

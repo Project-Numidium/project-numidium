@@ -24,6 +24,8 @@
 #include <components/files/openfile.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
+#include <components/nif/node.hpp>
+#include <components/nifosg/controller.hpp>
 #include <components/nifosg/nifloader.hpp>
 #include <components/sceneutil/keyframe.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -38,7 +40,128 @@ namespace Network::Content
 {
     namespace
     {
-        // Read just the timing information. Dedicated servers have no animation scene or renderer.
+        // Retain transforms and tracks only. Servers need no geometry or render scene.
+        struct Joint
+        {
+            std::string mName;
+            Nif::NiTransform mBind;
+            int mParent;
+            osg::ref_ptr<const NifOsg::KeyframeController> mEmbedded;
+            osg::ref_ptr<const NifOsg::KeyframeController> mExternal;
+        };
+
+        using Skeleton = std::vector<Joint>;
+
+        void addJoint(Skeleton& result, const Nif::NiNode& node, int parent, unsigned depth,
+            const SceneUtil::KeyframeHolder& clip)
+        {
+            if (depth > 256 || result.size() >= 65536)
+                throw std::runtime_error("Invalid attachment hierarchy");
+            const int index = static_cast<int>(result.size());
+            auto& joint = result.emplace_back(Joint{ node.mName, node.mTransform, parent, {}, {} });
+            for (const auto& [name, track] : clip.mKeyframeControllers)
+                if (Misc::StringUtils::ciEqual(name, node.mName))
+                {
+                    joint.mExternal = dynamic_cast<const NifOsg::KeyframeController*>(track.get());
+                    break;
+                }
+            unsigned count = 0;
+            for (auto ctrl = node.mController; !ctrl.empty() && count++ < 256; ctrl = ctrl->mNext)
+            {
+                const auto* key = dynamic_cast<const Nif::NiKeyframeController*>(ctrl.getPtr());
+                if (!key || !key->isActive() || (key->mData.empty() && key->mInterpolator.empty())
+                    || (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator))
+                    continue;
+                auto* track = new NifOsg::KeyframeController(key);
+                joint.mEmbedded = track;
+                track->setFunction(std::make_shared<NifOsg::ControllerFunction>(key));
+                break;
+            }
+            for (const auto& child : node.mChildren)
+                if (!child.empty())
+                    if (auto* next = dynamic_cast<const Nif::NiNode*>(&child.get()))
+                        addJoint(result, *next, index, depth + 1, clip);
+        }
+
+        struct AttachmentSampler
+        {
+            const VFS::Manager& mVfs;
+            std::shared_ptr<SceneUtil::KeyframeHolder> mClip;
+            std::map<std::string, Skeleton> mModels;
+
+            const Skeleton& model(std::string_view name)
+            {
+                const VFS::Path::Normalized path(name);
+                auto [entry, inserted] = mModels.try_emplace(std::string(path.value()));
+                auto& joints = entry->second;
+                if (inserted)
+                {
+                    try
+                    {
+                        if (auto stream = mVfs.find(path))
+                        {
+                            Nif::NIFFile file(path);
+                            Nif::Reader(file, nullptr).parse(std::move(stream));
+                            const Nif::FileView view(file);
+                            for (size_t i = 0; i < view.numRoots(); ++i)
+                                if (auto* root = dynamic_cast<const Nif::NiNode*>(view.getRoot(i)))
+                                    addJoint(joints, *root, -1, 0, *mClip);
+                        }
+                    }
+                    catch (const std::exception& error)
+                    {
+                        joints.clear();
+                        Log(Debug::Warning) << "Cannot read attachment model " << name << ": " << error.what();
+                    }
+                }
+                return joints;
+            }
+
+            bool append(osg::Matrixf& result, std::string_view name, std::string_view bone, float time, bool animate)
+            {
+                const auto& joints = model(name);
+                auto found = std::find_if(joints.begin(), joints.end(),
+                    [&](const Joint& joint) { return Misc::StringUtils::ciEqual(joint.mName, bone); });
+                if (found == joints.end())
+                    return false;
+                for (int i = static_cast<int>(found - joints.begin()); i >= 0; i = joints[i].mParent)
+                {
+                    const auto& joint = joints[i];
+                    auto transform = joint.mBind;
+                    osg::Matrixf local = transform.toMatrix();
+                    const auto* controller = animate && joint.mExternal ? joint.mExternal.get() : joint.mEmbedded.get();
+                    if (controller)
+                    {
+                        const auto pose = controller->sample(controller->getFunction()->calculate(time));
+                        transform.mScale = pose.mScale.value_or(transform.mScale);
+                        local = transform.toMatrix();
+                        if (pose.mRotation)
+                        {
+                            local.makeRotate(*pose.mRotation);
+                            const float scale = transform.mScale;
+                            local.preMultScale(osg::Vec3f(scale, scale, scale));
+                        }
+                        local.setTrans(pose.mTranslation.value_or(transform.mTranslation));
+                    }
+                    result *= local;
+                }
+                return true;
+            }
+
+            std::optional<LuaV2::Point> operator()(float time, std::string_view actor, std::string_view bone,
+                std::string_view part, std::string_view socket, float partTime)
+            {
+                osg::Matrixf matrix;
+                if ((!part.empty() && !append(matrix, part, socket, partTime, false))
+                    || !append(matrix, actor, bone, time, true))
+                    return std::nullopt;
+                const osg::Vec3f p = matrix.getTrans();
+                if (!std::isfinite(p.length2()))
+                    return std::nullopt;
+                return LuaV2::Point{ p.x(), p.y(), p.z() };
+            }
+        };
+
         LuaV2::World::AnimationKeys loadAnimationKeys(const VFS::Manager& vfs, std::string_view name)
         {
             LuaV2::World::AnimationKeys result;
@@ -54,6 +177,7 @@ namespace Network::Content
                 Nif::Reader(file, nullptr).parse(std::move(stream));
                 auto clip = std::make_shared<SceneUtil::KeyframeHolder>();
                 NifOsg::Loader::loadKf(file, *clip);
+                result.mSampleAttachment = AttachmentSampler{ vfs, clip, {} };
                 for (const auto& [time, text] : clip->mTextKeys)
                 {
                     if (!std::isfinite(time))

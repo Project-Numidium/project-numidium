@@ -28,6 +28,10 @@ declare extern type Animator with
     ShowEquipment: boolean
     --- Show the equipped ammunition on a drawn ranged weapon without firing or consuming it.
     ShowAmmunition: boolean
+    read AmmunitionPosition: Vector3?
+    read WeaponPosition: Vector3?
+    --- Rendered actor origin, including local prediction or interpolation.
+    read Position: Vector3
     --- Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.
     ShowOffhand: boolean?
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
@@ -39,5 +43,6 @@ declare extern type Animator with
     function StopEffect(self, loopKey: string): ()
     --- Drive equipped model controllers from this group. Use an empty name to clear it.
     function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
+    function SetAimPose(self, pitchWeight: number, precise: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack
 end

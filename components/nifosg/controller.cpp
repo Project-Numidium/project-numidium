@@ -201,23 +201,20 @@ namespace NifOsg
 
     KeyframeController::KfTransform KeyframeController::getCurrentTransformation(osg::NodeVisitor* nv)
     {
+        return hasInput() ? sample(getInputValue(nv)) : KfTransform{};
+    }
+
+    KeyframeController::KfTransform KeyframeController::sample(float time) const
+    {
         KfTransform out;
-
-        if (hasInput())
-        {
-            float time = getInputValue(nv);
-
-            if (!mRotations.empty())
-                out.mRotation = mRotations.interpKey(time);
-            else if (!mXRotations.empty() || !mYRotations.empty() || !mZRotations.empty())
-                out.mRotation = getXYZRotation(time);
-
-            if (!mTranslations.empty())
-                out.mTranslation = mTranslations.interpKey(time);
-
-            if (!mScales.empty())
-                out.mScale = mScales.interpKey(time);
-        }
+        if (!mRotations.empty())
+            out.mRotation = mRotations.interpKey(time);
+        else if (!mXRotations.empty() || !mYRotations.empty() || !mZRotations.empty())
+            out.mRotation = getXYZRotation(time);
+        if (!mTranslations.empty())
+            out.mTranslation = mTranslations.interpKey(time);
+        if (!mScales.empty())
+            out.mScale = mScales.interpKey(time);
 
         return out;
     }
