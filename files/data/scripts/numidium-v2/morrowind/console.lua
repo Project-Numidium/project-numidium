@@ -1,5 +1,5 @@
 -- Console policy and Morrowind command vocabulary. Only registered in a private session.
-local Registry, Combat, Crime, Records, Vector3 = ...
+local Registry, Combat, Crime, Records, Vector3, Dialogue = ...
 local native = Combat.Native
 local inventory = native.Inventory
 local simulation = Combat.Simulation
@@ -19,6 +19,10 @@ end)
 local function Register(name, description, target, args, execute)
     Registry.Register({Name = name, Description = description, Target = target, Arguments = args, Execute = execute})
 end
+
+Register('FillJournal', 'Add all journal entries and topic responses over subsequent simulation ticks', nil, {}, function(c)
+    return Dialogue.Journal.Fill(c.Actor)
+end)
 
 local function Arg(name, kind, optional)
     return {Name = name, Type = kind, Optional = optional, Completion = if not kind then name else nil}

@@ -246,7 +246,8 @@ namespace LuaV2
             native = RegistryRef(lua, -1);
             Math::pushVector3Library(lua);
             weatherStep.push(lua);
-            call(lua, 6, 2);
+            view.mDialogueEngine.push(lua);
+            call(lua, 7, 2);
             view.mPlacementRule = RegistryRef(lua, -1);
             lua_pop(lua, 1);
             world.mPlaceActors = [&view] { placePendingActors(view); };
@@ -307,7 +308,8 @@ namespace LuaV2
                 view.mCrime.push(lua);
                 MorrowindRecords::pushCollections(lua, view);
                 Math::pushVector3Library(lua);
-                call(lua, 5, 0);
+                view.mDialogueEngine.push(lua);
+                call(lua, 6, 0);
             }
             lua_pop(lua, 1);
         });

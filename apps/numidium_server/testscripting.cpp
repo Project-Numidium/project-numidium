@@ -137,8 +137,15 @@ namespace
     {
         using namespace LuaV2;
         auto scripts = std::make_shared<Bundle>();
+        scripts->mContentNames.push_back("Morrowind.esm");
         scripts->mSources.push_back({ ScriptKind::Server, "scope.v2.lua", R"(
             local service = assert(Numidium.Services.MWScriptService)
+            local journal = assert(Numidium.Morrowind.Journal)
+            journal.QuestChanged:Connect(function(actor, id, stage, previous)
+                assert(id == "visitors" and journal.GetIndex(actor, "Visitors") == stage)
+                assert((previous or 0) == stage - 1)
+                actor:SetAttribute("QuestEvents", (actor:GetAttribute("QuestEvents") or 0) + 1, true)
+            end)
             service:SetGlobalScope("personal", "Character")
             service:SetGlobalScope("speechstate", "Character")
             Numidium.Services.InteractionService.InteractionEnded:Connect(function(player, targetId)
@@ -223,19 +230,27 @@ end
         // A reader may only request pages for its own authenticated character.
         auto& privatePages = graph->find(first->mState.mActor)->pages().mPortable;
         privatePages["Morrowind.Journal/History/0"] = Persistence::Value{ Persistence::Value::Array{
-            Persistence::Value{ Persistence::Value::Map{ { "Text", Persistence::Value{ std::string(2400, 'x') } } } } } };
+            Persistence::Value{ Persistence::Value::Map{ { "Text", Persistence::Value{ std::string(8500, 'x') } } } } } };
         privatePages["Morrowind.Journal/Count"] = Persistence::Value{ 1. };
         const auto& messages = graph->mReplication.mOutgoing;
         view.dispatchRemote({ "Numidium.Journal", { 0., 1. }, second->mState.mId });
         if (messages.empty() || messages.back().mPlayer != second->mState.mId
             || messages.back().mArguments.size() != 1 || std::get<double>(messages.back().mArguments[0]) != 0.)
             throw std::runtime_error("Journal history leaked to another character");
+        const auto start = messages.size();
         view.dispatchRemote({ "Numidium.Journal", { 0., 1. }, first->mState.mId });
-        if (messages.back().mPlayer != first->mState.mId || messages.back().mArguments.size() != 8)
-            throw std::runtime_error("Did not send the owner's first fragment");
-        view.dispatchRemote({ "Numidium.Journal", { 0., 2049. }, first->mState.mId });
+        if (messages.size() != start + 4)
+            throw std::runtime_error("Unexpected private page batch size");
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            const auto& part = messages[start + i];
+            if (part.mPlayer != first->mState.mId || part.mArguments.size() != 8
+                || std::get<double>(part.mArguments.at(2)) != 1 + i * 2048)
+                throw std::runtime_error("Invalid journal fragment");
+        }
+        view.dispatchRemote({ "Numidium.Journal", { 0., 8193. }, first->mState.mId });
         if (messages.back().mPlayer != first->mState.mId || messages.back().mArguments.size() != 5
-            || std::get<double>(messages.back().mArguments.at(2)) != 2049.)
+            || std::get<double>(messages.back().mArguments.at(2)) != 8193.)
             throw std::runtime_error("Failed to resume a fragmented journal page");
         interpreter.joined(first);
         interpreter.joined(second);
@@ -254,6 +269,9 @@ end
             throw std::runtime_error("Accepted another player's answer");
         interpreter.respond(first, { revision, 2 });
         ring(first);
+        if (graph->find("actor:1")->mState.mAttributes.at("QuestEvents") != Value(2.)
+            || graph->find("actor:2")->mState.mAttributes.at("QuestEvents") != Value(1.))
+            throw std::runtime_error("Quest changes did not follow the acting character");
         const auto& one = graph->find("actor:1")->mMechanics;
         const auto& two = graph->find("actor:2")->mMechanics;
         if (one.at("MWScript").at("var/personal") != Value(3.0)

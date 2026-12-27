@@ -1,6 +1,10 @@
 -- Owner-private, append-only streams. Offsets are revisions, never object IDs.
 -- Keep one immutable encoded page per reader until its last fragment is sent.
 local PrivatePages = {}
+-- Four 512-byte arguments fit one remote event. Bound each response to four events
+-- so ordinary pages arrive in one round trip without queuing an entire journal.
+local fragmentSize = 2048
+local batchSize = fragmentSize * 4
 
 function PrivatePages.Serve(channel, codec, countRows, readRows)
     local readers = setmetatable({}, {__mode = 'k'})
@@ -28,15 +32,18 @@ function PrivatePages.Serve(channel, codec, countRows, readRows)
             return
         end
 
-        local parts = {}
-        for i = position, math.min(#page.Data, position + 2047), 512 do
-            table.insert(parts, string.sub(page.Data, i, i + 511))
+        local size = #page.Data
+        for first = position, math.min(size, position + batchSize - 1), fragmentSize do
+            local parts = {}
+            for i = first, math.min(size, first + fragmentSize - 1), 512 do
+                table.insert(parts, string.sub(page.Data, i, i + 511))
+            end
+            channel:FireClient(player, count, offset, first, size, table.unpack(parts))
         end
-        page.Next = position + 2048
-        if page.Next > #page.Data then
+        page.Next = position + batchSize
+        if page.Next > size then
             readers[player] = nil
         end
-        channel:FireClient(player, count, offset, position, #page.Data, table.unpack(parts))
     end)
 
     return function(actor, count)
@@ -66,11 +73,15 @@ function PrivatePages.Subscribe(channel, codec, append, complete)
             if revision ~= offset or position ~= first then
                 return
             end
-            pending = false
             local part = table.concat({...})
             table.insert(fragments, part)
             position += #part
 
+            if position <= size and (position - 1) % batchSize ~= 0 then
+                return
+            end
+
+            pending = false
             if position > size then
                 local rows = codec:Decode(table.concat(fragments))
                 table.clear(fragments)

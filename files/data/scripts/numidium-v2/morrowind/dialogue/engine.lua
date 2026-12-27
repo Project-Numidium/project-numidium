@@ -17,12 +17,14 @@ local categories = { [0] = topics, [1] = voices, [3] = persuasion }
 
 -- Keep INFO order even where a speaker-specific response and a generic one interleave.
 for _, dialogue in catalog or {} do
+    if dialogue.Type == 0 or dialogue.Type == 4 then
+        Journal.Register(dialogue)
+    end
+
     local category = categories[dialogue.Type]
 
     if dialogue.Type == 2 then
         table.insert(greetings, dialogue)
-    elseif dialogue.Type == 4 then
-        Journal.Register(dialogue)
     elseif category then
         category[string.lower(dialogue.Name)] = dialogue
     end
@@ -177,7 +179,8 @@ function Engine:Available(disposition, response, keywords)
                 Text = info.Response,
                 Specific = info.ActorId ~= '',
                 Known = known[id] == true,
-                Read = not isRefusal and read[info.RecordId] == true,
+                Read = not isRefusal and (read[info.RecordId] == true
+                    or Journal.HasResponse(self.Actor, topic.Name, info.RecordId)),
             }
         end
     end

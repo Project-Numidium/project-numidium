@@ -1,4 +1,4 @@
-local SimulationService, Advance, clock, native, Vector3, UpdateWeather = ...
+local SimulationService, Advance, clock, native, Vector3, UpdateWeather, Dialogue = ...
 local agents = setmetatable({}, {__mode = 'k'})
 local packages = {Idle = true, Wander = true, Travel = true, Follow = true, Escort = true}
 local settings = native.Settings
@@ -716,6 +716,7 @@ function native.FastForward(objects)
 end
 
 local function OnStep(delta)
+    Dialogue.Journal.Step()
     local seconds, elapsed = Advance(delta, native.Occupied())
 
     if not seconds then

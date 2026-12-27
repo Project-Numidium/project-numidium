@@ -12,6 +12,7 @@ namespace LuaV2
     constexpr char sTes3Keywords[] = R"luau(@TES3_KEYWORDS_SOURCE@)luau";
     constexpr char sTes3Disposition[] = R"luau(@TES3_DISPOSITION_SOURCE@)luau";
     constexpr char sTes3DialogueState[] = R"luau(@TES3_DIALOGUE_STATE_SOURCE@)luau";
+    constexpr char sDialogueSignal[] = R"luau(@signal_source@)luau";
     constexpr char sPrivatePages[] = R"luau(@PRIVATE_PAGES_SOURCE@)luau";
     constexpr char sTes3Journal[] = R"luau(@TES3_JOURNAL_SOURCE@)luau";
     constexpr char sTes3DialogueEngine[] = R"luau(@TES3_DIALOGUE_ENGINE_SOURCE@)luau";

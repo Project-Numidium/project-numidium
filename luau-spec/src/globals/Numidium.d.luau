@@ -6,6 +6,11 @@ declare Numidium: {
         Records: MorrowindRecords,
         Enum: MorrowindEnum,
         Crime: MorrowindCrime?,
+        --- SERVER only. QuestChanged sends the actor, quest ID, new stage and previous stage.
+        Journal: {
+            GetIndex: (actor: Actor, id: string) -> number,
+            QuestChanged: Signal<Actor, string, number, number?>,
+        }?,
         GetGameSetting: ((name: string) -> (string | number)?)?,
     }?,
     UI: UI,

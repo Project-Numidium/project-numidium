@@ -51,6 +51,7 @@ namespace LuaV2
             lua_setfield(lua, service, "InteractionEnded");
             loadText(lua, sTes3Dialogue, "morrowind/dialogue.lua");
             pushDialogueEngine(lua, view);
+            view.mDialogueEngine = RegistryRef(lua, -1);
             pushCommerce(lua, view);
             view.mCrime.push(lua);
             loadText(lua, sTes3Keywords, "morrowind/keywords.lua");
@@ -359,7 +360,9 @@ namespace LuaV2
             lua_pushvalue(lua, -4); // Conditions
             loadText(lua, sPrivatePages, "private_pages.lua");
             call(lua, 0, 1);
-            call(lua, 4, 1);
+            loadText(lua, sDialogueSignal, "signal.lua");
+            call(lua, 0, 1);
+            call(lua, 5, 1);
             call(lua, 3, 1);
         }
 

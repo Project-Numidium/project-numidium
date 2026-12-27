@@ -84,6 +84,9 @@ function Dialogue.RegisterCommands(service, bridge)
         end
     end)
 
+    service:RegisterCommand('FillJournal', function(context)
+        Engine.Journal.Fill(context.Actor)
+    end)
     service:RegisterCommand('SetJournalIndex', Engine.Journal.SetIndex)
     service:RegisterFunction('GetJournalIndex', Engine.Journal.GetIndex)
 

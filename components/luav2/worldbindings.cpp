@@ -174,6 +174,11 @@ namespace LuaV2
             lua_getfield(lua, -1, "Public");
             lua_remove(lua, -2);
             lua_setfield(lua, -2, "Crime");
+            mDialogueEngine.push(lua);
+            lua_getfield(lua, -1, "Journal");
+            lua_getfield(lua, -1, "Public");
+            lua_setfield(lua, -4, "Journal");
+            lua_pop(lua, 2);
         }
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "Morrowind");

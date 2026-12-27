@@ -2101,7 +2101,7 @@ void verifyDialogue(const Network::Content::Config& config)
 {
     auto world = Network::Content::loadWorld(config);
     world.startObjects();
-    SessionScripts server(world);
+    SessionScripts server(world, SessionMode::Private);
     world.prepareSpawn(server.movement());
     const auto* character = world.createCharacter(AccountId::generate(), "Visitor");
     world.addPlayer(*character);
@@ -2186,11 +2186,24 @@ void verifyDialogue(const Network::Content::Config& config)
     const auto& history = std::get<Persistence::Value::Array>(journal.at("Morrowind.Journal/History/0").mData);
     unsigned entries = 0;
     unsigned responses = 0;
+    // Base Morrowind may lack the explicit finish flag that Tribunal supplies for stage 100.
+    const auto& ringQuest = world.worldContent()->mDialogues.at(ESM::RefId::stringRefId("ms_fargothring"));
     for (const auto& row : history)
     {
         const auto& fields = std::get<Persistence::Value::Map>(row.mData);
         if (fields.contains("Day") && std::get<std::string>(fields.at("Id").mData) == "ms_fargothring")
+        {
             ++entries;
+            require(fields.contains("DaysPassed") && fields.contains("Month")
+                    && !std::get<std::string>(fields.at("Text").mData).empty(),
+                "Missing journal date or text");
+            const auto info = std::ranges::find_if(ringQuest.mInfo, [&](const auto& record) {
+                return record.mId.serializeText() == std::get<std::string>(fields.at("Info").mData);
+            });
+            require(info != ringQuest.mInfo.end()
+                    && std::get<double>(fields.at("Status").mData) == static_cast<double>(info->mQuestStatus),
+                "The recorded quest status differs from the source INFO");
+        }
         if (fields.contains("Speaker") && std::get<std::string>(fields.at("Speaker").mData) == "Fargoth")
             ++responses;
     }
@@ -2343,6 +2356,28 @@ void verifyDialogue(const Network::Content::Config& config)
     choose(1);
     choose(0);
     std::cout << "Arrille spell purchase passed" << std::endl;
+
+    // Exercise the private console against the complete ordered ESM catalog, including large topics.
+    auto& graph = *world.graph();
+    std::size_t steps = 1;
+    for (const auto& [key, dialogue] : world.worldContent()->mDialogues)
+        steps += dialogue.mInfo.size() + 1;
+    const auto fill = [&] {
+        graph.mReplication.mOutgoing.clear();
+        graph.deliver({ "Numidium.Command", { 1., std::string("FillJournal"), false }, player->mState.mId });
+        server.stepPaused(0.05);
+        const auto& events = graph.mReplication.mOutgoing;
+        const auto reply = std::ranges::find(events, "Numidium.Command", &LuaV2::RemoteMessage::mName);
+        require(reply != events.end() && std::get<bool>(reply->mArguments.at(1)), "FillJournal was not accepted");
+        for (std::size_t i = 0; i < steps; i += 64)
+            graph.mSimulate(0.);
+        return std::get<double>(journal.at("Morrowind.Journal/Count").mData);
+    };
+    const auto count = fill();
+    require(count > 1000 && actor->mMechanics.at("MWTopics").size() > 100
+            && actor->mMechanics.at("MWJournal").size() > 100, "FillJournal did not populate the catalog");
+    require(fill() == count, "FillJournal duplicated recorded responses or entries");
+    std::cout << "Filled the journal with " << count << " rows" << std::endl;
 }
 
 void verifyTravel(const Network::Content::Config& config)

@@ -65,6 +65,7 @@ namespace LuaV2
         LuaUtil::Binding::RegistryRef mCanInteract;
         LuaUtil::Binding::RegistryRef mInteractionRule;
         LuaUtil::Binding::RegistryRef mInteract;
+        LuaUtil::Binding::RegistryRef mDialogueEngine;
         LuaUtil::Binding::RegistryRef mRegisterDialogue;
         LuaUtil::Binding::RegistryRef mSelectVoice;
         // Rebuilt by Active() before each movement pass.
