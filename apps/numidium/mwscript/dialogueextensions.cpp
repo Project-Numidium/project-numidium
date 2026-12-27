@@ -10,7 +10,6 @@
 
 #include "../mwbase/dialoguemanager.hpp"
 #include "../mwbase/environment.hpp"
-#include "../mwbase/journal.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 
@@ -24,97 +23,6 @@ namespace MWScript
 {
     namespace Dialogue
     {
-        template <class R>
-        class OpJournal : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                MWWorld::Ptr ptr = R()(runtime, false); // required=false
-                if (ptr.isEmpty())
-                    ptr = MWBase::Environment::get().getWorld()->getPlayerPtr();
-
-                ESM::RefId quest = ESM::RefId::stringRefId(runtime.getStringLiteral(runtime[0].mInteger));
-                runtime.pop();
-
-                Interpreter::Type_Integer index = runtime[0].mInteger;
-                runtime.pop();
-
-                // Invoking Journal with a non-existing index is allowed, and triggers no errors. Seriously? :(
-                try
-                {
-                    MWBase::Environment::get().getJournal()->addEntry(quest, index, ptr);
-                }
-                catch (...)
-                {
-                    if (MWBase::Environment::get().getJournal()->getJournalIndex(quest) < index)
-                        MWBase::Environment::get().getJournal()->setJournalIndex(quest, index);
-                }
-            }
-        };
-
-        class OpSetJournalIndex : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                ESM::RefId quest = ESM::RefId::stringRefId(runtime.getStringLiteral(runtime[0].mInteger));
-                runtime.pop();
-
-                Interpreter::Type_Integer index = runtime[0].mInteger;
-                runtime.pop();
-
-                MWBase::Environment::get().getJournal()->setJournalIndex(quest, index);
-            }
-        };
-
-        class OpGetJournalIndex : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                ESM::RefId quest = ESM::RefId::stringRefId(runtime.getStringLiteral(runtime[0].mInteger));
-                runtime.pop();
-
-                int index = MWBase::Environment::get().getJournal()->getJournalIndex(quest);
-
-                runtime.push(index);
-            }
-        };
-
-        class OpFillJournal : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                const MWWorld::Store<ESM::Dialogue>& dialogues
-                    = MWBase::Environment::get().getESMStore()->get<ESM::Dialogue>();
-                MWWorld::Ptr playerPtr = MWBase::Environment::get().getWorld()->getPlayerPtr();
-                MWBase::Journal* journal = MWBase::Environment::get().getJournal();
-                MWBase::DialogueManager* dialogueManager = MWBase::Environment::get().getDialogueManager();
-
-                for (const auto& dialogue : dialogues)
-                {
-                    if (dialogue.mType == ESM::Dialogue::Type::Journal)
-                    {
-                        for (const auto& journalInfo : dialogue.mInfoOrder.getOrderedInfo())
-                        {
-                            if (journalInfo.mQuestStatus != ESM::DialInfo::QS_Name)
-                                journal->addEntry(dialogue.mId, journalInfo.mData.mJournalIndex, playerPtr);
-                        }
-                    }
-                    else if (dialogue.mType == ESM::Dialogue::Type::Topic)
-                    {
-                        for (const auto& topicInfo : dialogue.mInfoOrder.getOrderedInfo())
-                        {
-                            journal->addTopic(dialogue.mId, topicInfo.mId, playerPtr);
-                        }
-                        dialogueManager->addTopic(dialogue.mId);
-                    }
-                }
-            }
-        };
-
         class OpAddTopic : public Interpreter::Opcode0
         {
         public:
@@ -303,25 +211,8 @@ namespace MWScript
             }
         };
 
-        template <class R>
-        class OpClearInfoActor : public Interpreter::Opcode0
-        {
-        public:
-            void execute(Interpreter::Runtime& runtime) override
-            {
-                MWWorld::Ptr ptr = R()(runtime);
-
-                MWBase::Environment::get().getDialogueManager()->clearInfoActor(ptr);
-            }
-        };
-
         void installOpcodes(Interpreter::Interpreter& interpreter)
         {
-            interpreter.installSegment5<OpJournal<ImplicitRef>>(Compiler::Dialogue::opcodeJournal);
-            interpreter.installSegment5<OpJournal<ExplicitRef>>(Compiler::Dialogue::opcodeJournalExplicit);
-            interpreter.installSegment5<OpSetJournalIndex>(Compiler::Dialogue::opcodeSetJournalIndex);
-            interpreter.installSegment5<OpGetJournalIndex>(Compiler::Dialogue::opcodeGetJournalIndex);
-            interpreter.installSegment5<OpFillJournal>(Compiler::Dialogue::opcodeFillJournal);
             interpreter.installSegment5<OpAddTopic>(Compiler::Dialogue::opcodeAddTopic);
             interpreter.installSegment3<OpChoice>(Compiler::Dialogue::opcodeChoice);
             interpreter.installSegment5<OpForceGreeting<ImplicitRef>>(Compiler::Dialogue::opcodeForceGreeting);
@@ -338,9 +229,6 @@ namespace MWScript
             interpreter.installSegment5<OpModFactionReaction>(Compiler::Dialogue::opcodeModFactionReaction);
             interpreter.installSegment5<OpSetFactionReaction>(Compiler::Dialogue::opcodeSetFactionReaction);
             interpreter.installSegment5<OpGetFactionReaction>(Compiler::Dialogue::opcodeGetFactionReaction);
-            interpreter.installSegment5<OpClearInfoActor<ImplicitRef>>(Compiler::Dialogue::opcodeClearInfoActor);
-            interpreter.installSegment5<OpClearInfoActor<ExplicitRef>>(
-                Compiler::Dialogue::opcodeClearInfoActorExplicit);
         }
     }
 

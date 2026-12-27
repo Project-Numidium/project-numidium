@@ -906,11 +906,6 @@ namespace MWGui
                 button->changeWidgetSkin("MW_ListLine_Specific");
                 changed = true;
             }
-            else if (flag & MWBase::DialogueManager::TopicType::Exhausted)
-            {
-                button->changeWidgetSkin("MW_ListLine_Exhausted");
-                changed = true;
-            }
 
             if (changed)
             {

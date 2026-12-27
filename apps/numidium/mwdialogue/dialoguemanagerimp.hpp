@@ -28,19 +28,13 @@ namespace MWDialogue
 {
     class DialogueManager : public MWBase::DialogueManager
     {
-        struct ActorKnownTopicInfo
-        {
-            int mFlags;
-            const ESM::DialInfo* mInfo;
-        };
-
         std::set<ESM::RefId> mKnownTopics; // Those are the topics the player knows.
 
         // Modified faction reactions. <Faction1, <Faction2, Difference> >
         typedef std::map<ESM::RefId, std::map<ESM::RefId, int>> ModFactionReactionMap;
         ModFactionReactionMap mChangedFactionReaction;
 
-        std::map<ESM::RefId, ActorKnownTopicInfo> mActorKnownTopics;
+        std::map<ESM::RefId, int> mActorKnownTopics;
 
         Translation::Storage& mTranslationDataStorage;
         mutable bool mKeywordSearchInitialized{ false };
@@ -92,8 +86,6 @@ namespace MWDialogue
         std::list<std::string> getAvailableTopics() override;
         int getTopicFlag(const ESM::RefId& topicId) const override;
 
-        bool inJournal(const ESM::RefId& topicId, const ESM::RefId& infoId) const override;
-
         void addTopic(const ESM::RefId& topic) override;
 
         void addChoice(std::string_view text, int choice) override;
@@ -132,9 +124,6 @@ namespace MWDialogue
         int getFactionReaction(const ESM::RefId& faction1, const ESM::RefId& faction2) const override;
 
         const std::map<ESM::RefId, int>* getFactionReactionOverrides(const ESM::RefId& faction) const override;
-
-        /// Removes the last added topic response for the given actor from the journal
-        void clearInfoActor(const MWWorld::Ptr& actor) const override;
     };
 }
 

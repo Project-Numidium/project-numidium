@@ -27,7 +27,6 @@ namespace MWBase
     class World;
     class ScriptManager;
     class DialogueManager;
-    class Journal;
     class SoundManager;
     class MechanicsManager;
     class InputManager;
@@ -52,7 +51,6 @@ namespace MWBase
         WindowManager* mWindowManager = nullptr;
         MechanicsManager* mMechanicsManager = nullptr;
         DialogueManager* mDialogueManager = nullptr;
-        Journal* mJournal = nullptr;
         InputManager* mInputManager = nullptr;
         StateManager* mStateManager = nullptr;
         LuaManager* mLuaManager = nullptr;
@@ -85,8 +83,6 @@ namespace MWBase
 
         void setDialogueManager(DialogueManager& value) { mDialogueManager = &value; }
 
-        void setJournal(Journal& value) { mJournal = &value; }
-
         void setInputManager(InputManager& value) { mInputManager = &value; }
 
         void setStateManager(StateManager& value) { mStateManager = &value; }
@@ -111,8 +107,6 @@ namespace MWBase
         Misc::NotNullPtr<MechanicsManager> getMechanicsManager() const { return mMechanicsManager; }
 
         Misc::NotNullPtr<DialogueManager> getDialogueManager() const { return mDialogueManager; }
-
-        Misc::NotNullPtr<Journal> getJournal() const { return mJournal; }
 
         Misc::NotNullPtr<InputManager> getInputManager() const { return mInputManager; }
 

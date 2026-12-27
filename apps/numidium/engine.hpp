@@ -121,7 +121,6 @@ namespace MWDialogue
 
 namespace MWDialogue
 {
-    class Journal;
 }
 
 namespace L10n
@@ -147,7 +146,6 @@ namespace NUMIDIUM
         std::unique_ptr<MWGui::WindowManager> mWindowManager;
         std::unique_ptr<MWMechanics::MechanicsManager> mMechanicsManager;
         std::unique_ptr<MWDialogue::DialogueManager> mDialogueManager;
-        std::unique_ptr<MWDialogue::Journal> mJournal;
         std::unique_ptr<MWInput::InputManager> mInputManager;
         std::unique_ptr<MWState::StateManager> mStateManager;
         std::unique_ptr<MWLua::LuaManager> mLuaManager;

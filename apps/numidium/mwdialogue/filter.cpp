@@ -9,7 +9,6 @@
 
 #include "../mwbase/dialoguemanager.hpp"
 #include "../mwbase/environment.hpp"
-#include "../mwbase/journal.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/scriptmanager.hpp"
 #include "../mwbase/world.hpp"
@@ -266,6 +265,10 @@ bool MWDialogue::Filter::testFunctionLocal(const MWDialogue::SelectWrapper& sele
 
 bool MWDialogue::Filter::testSelectStruct(const SelectWrapper& select) const
 {
+    // Only SERVER Luau can evaluate a player's quest state. Never guess a stage for native voice selection.
+    if (select.getFunction() == ESM::DialogueCondition::Function_Journal)
+        return false;
+
     if (select.getFunction() == ESM::DialogueCondition::Function_Choice && mChoice == -1)
         // If not currently in a choice, we reject all conditions that test against choices.
         return false;
@@ -356,10 +359,6 @@ int MWDialogue::Filter::getSelectStructInteger(const SelectWrapper& select) cons
 
     switch (select.getFunction())
     {
-        case ESM::DialogueCondition::Function_Journal:
-
-            return MWBase::Environment::get().getJournal()->getJournalIndex(select.getId());
-
         case ESM::DialogueCondition::Function_Item:
         {
             MWWorld::ContainerStore& store = player.getClass().getContainerStore(player);

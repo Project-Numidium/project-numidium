@@ -13,7 +13,7 @@ namespace Interpreter
 
 namespace MWScript
 {
-    /// \brief Dialogue/Journal-related script functionality
+    /// \brief Dialogue-related script functionality
     namespace Dialogue
     {
         void installOpcodes(Interpreter::Interpreter& interpreter);

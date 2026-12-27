@@ -57,8 +57,6 @@ namespace MWBase
 
         virtual void executeScript(const std::string& script, const MWWorld::Ptr& actor) = 0;
 
-        virtual bool inJournal(const ESM::RefId& topicId, const ESM::RefId& infoId) const = 0;
-
         virtual void addTopic(const ESM::RefId& topic) = 0;
 
         virtual void addChoice(std::string_view text, int choice) = 0;
@@ -76,8 +74,7 @@ namespace MWBase
 
         enum TopicType
         {
-            Specific = 1,
-            Exhausted = 2
+            Specific = 1
         };
 
         enum ServiceType
@@ -119,9 +116,6 @@ namespace MWBase
 
         /// @return all faction's opinion overrides
         virtual const std::map<ESM::RefId, int>* getFactionReactionOverrides(const ESM::RefId& faction) const = 0;
-
-        /// Removes the last added topic response for the given actor from the journal
-        virtual void clearInfoActor(const MWWorld::Ptr& actor) const = 0;
     };
 }
 

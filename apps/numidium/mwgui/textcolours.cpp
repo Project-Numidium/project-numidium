@@ -25,12 +25,5 @@ namespace MWGui
         answerOver = getTextColour("answer_over");
         answerPressed = getTextColour("answer_pressed");
 
-        journalLink = getTextColour("journal_link");
-        journalLinkOver = getTextColour("journal_link_over");
-        journalLinkPressed = getTextColour("journal_link_pressed");
-
-        journalTopic = getTextColour("journal_topic");
-        journalTopicOver = getTextColour("journal_topic_over");
-        journalTopicPressed = getTextColour("journal_topic_pressed");
     }
 }

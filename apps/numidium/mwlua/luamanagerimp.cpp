@@ -348,17 +348,6 @@ namespace MWLua
             mEngineEvents.addToQueue(EngineEvents::OnTeleported{ getId(ptr) });
     }
 
-    void LuaManager::questUpdated(const ESM::RefId& questId, int stage)
-    {
-        if (mHasWorldSession || mPlayer.isEmpty())
-            return; // The game is not started yet.
-        PlayerScripts* playerScripts = dynamic_cast<PlayerScripts*>(mPlayer.getRefData().getLuaScripts());
-        if (playerScripts)
-        {
-            playerScripts->onQuestUpdate(questId.serializeText(), stage);
-        }
-    }
-
     namespace
     {
         // Auxiliary bindings created by the old Scripts page are separate from input_v3.xml.

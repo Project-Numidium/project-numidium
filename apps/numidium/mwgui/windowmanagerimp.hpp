@@ -300,7 +300,6 @@ namespace MWGui
         MWWorld::Ptr getWatchedActor() const override;
 
 
-        bool getJournalAllowed() override { return (mAllowed & GW_Magic) != 0; }
 
         void updatePlayer() override;
 

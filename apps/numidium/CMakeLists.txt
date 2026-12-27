@@ -48,7 +48,7 @@ add_numidium_dir (mwgui
     )
 
 add_numidium_dir (mwdialogue
-    dialoguemanagerimp journalimp journalentry quest topic filter selectwrapper keywordsearch scripttest
+    dialoguemanagerimp filter selectwrapper keywordsearch scripttest
     )
 
 add_numidium_dir (mwscript
@@ -112,7 +112,7 @@ add_numidium_dir (mwstate
     )
 
 add_numidium_dir (mwbase
-    environment world scriptmanager dialoguemanager journal soundmanager mechanicsmanager
+    environment world scriptmanager dialoguemanager soundmanager mechanicsmanager
     inputmanager windowmanager statemanager luamanager
     )
 

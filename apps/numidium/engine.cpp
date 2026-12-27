@@ -96,7 +96,6 @@
 #include "mwclass/classes.hpp"
 
 #include "mwdialogue/dialoguemanagerimp.hpp"
-#include "mwdialogue/journalimp.hpp"
 #include "mwdialogue/scripttest.hpp"
 
 #include "mwmechanics/mechanicsmanagerimp.hpp"
@@ -621,7 +620,6 @@ NUMIDIUM::Engine::~Engine()
     mLuaWorker = nullptr;
     mMechanicsManager = nullptr;
     mDialogueManager = nullptr;
-    mJournal = nullptr;
     if (mStateManager)
     {
         mStateManager->setStateChangedCallback({});
@@ -1115,9 +1113,6 @@ void NUMIDIUM::Engine::prepareEngine()
     mEnvironment.setMechanicsManager(*mMechanicsManager);
 
     // Create dialog system
-    mJournal = std::make_unique<MWDialogue::Journal>();
-    mEnvironment.setJournal(*mJournal);
-
     mDialogueManager = std::make_unique<MWDialogue::DialogueManager>(mExtensions, mTranslationDataStorage);
     mEnvironment.setDialogueManager(*mDialogueManager);
 

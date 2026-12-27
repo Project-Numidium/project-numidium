@@ -165,8 +165,6 @@ namespace MWBase
 
         virtual void updateSpellWindow() = 0;
 
-
-
         /// Set time left for the player to start drowning (update the drowning bar)
         /// @param time time left to start drowning
         /// @param maxTime how long we can be underwater (in total) until drowning starts
@@ -241,7 +239,6 @@ namespace MWBase
         /// (->MessageBoxmanager->InteractiveMessageBox)
         virtual int readPressedButton() = 0;
 
-
         /**
          * Fetches a GMST string from the store, if there is no setting with the given
          * ID or it is not a string the default string is returned.
@@ -252,10 +249,6 @@ namespace MWBase
         virtual std::string_view getGameSettingString(std::string_view id, std::string_view defaultValue) = 0;
 
         virtual void processChangedSettings(const std::set<std::pair<std::string, std::string>>& changed) = 0;
-
-
-        virtual bool getJournalAllowed() = 0;
-
 
         virtual void showSoulgemDialog(MWWorld::Ptr item) = 0;
 

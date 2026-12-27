@@ -29,7 +29,6 @@
 #include <components/settings/values.hpp>
 
 #include "../mwbase/environment.hpp"
-#include "../mwbase/journal.hpp"
 #include "../mwbase/luamanager.hpp"
 #include "../mwbase/mechanicsmanager.hpp"
 #include "../mwbase/scriptmanager.hpp"
@@ -268,19 +267,6 @@ namespace MWDialogue
         }
     }
 
-    bool DialogueManager::inJournal(const ESM::RefId& topicId, const ESM::RefId& infoId) const
-    {
-        MWBase::Journal* journal = MWBase::Environment::get().getJournal();
-        const auto topic = journal->getTopics().find(topicId);
-        if (topic != journal->getTopics().end())
-        {
-            return std::ranges::find_if(topic->second, [&](const MWDialogue::Entry& entry) {
-                return entry.mInfoId == infoId;
-            }) != topic->second.end();
-        }
-        return false;
-    }
-
     void DialogueManager::executeTopic(const ESM::RefId& topic, ResponseCallback* callback)
     {
         Filter filter(mActor, mChoice, mTalkedTo);
@@ -289,7 +275,7 @@ namespace MWDialogue
 
         const ESM::Dialogue& dialogue = *dialogues.find(topic);
 
-        const auto [responseTopic, info] = filter.search(dialogue, true);
+        const auto* info = filter.search(dialogue, true).second;
 
         if (info)
         {
@@ -314,14 +300,6 @@ namespace MWDialogue
             MWScript::InterpreterContext interpreterContext(&mActor.getRefData().getLocals(), mActor);
             callback->addResponse(title, Interpreter::fixDefinesDialog(info->mResponse, interpreterContext));
             MWBase::Environment::get().getLuaManager()->onDialogueResponse(mActor, *info, dialogue);
-
-            if (dialogue.mType == ESM::Dialogue::Topic)
-            {
-                // Make sure the returned DialInfo is from the Dialogue we supplied. If could also be from the Info
-                // refusal group, in which case it should not be added to the journal.
-                if (responseTopic == &dialogue)
-                    MWBase::Environment::get().getJournal()->addTopic(topic, info->mId, mActor);
-            }
 
             mLastTopic = topic;
 
@@ -356,40 +334,11 @@ namespace MWDialogue
             if (dialog.mType == ESM::Dialogue::Topic)
             {
                 const auto* answer = filter.search(dialog, true).second;
-                const auto& topicId = dialog.mId;
-
-                if (answer != nullptr)
+                if (answer)
                 {
-                    int topicFlags = 0;
-                    if (!inJournal(topicId, answer->mId))
-                    {
-                        // Does this dialogue contains some actor-specific answer?
-                        if (answer->mActor == mActor.getCellRef().getRefId())
-                            topicFlags |= MWBase::DialogueManager::TopicType::Specific;
-                    }
-                    else
-                        topicFlags |= MWBase::DialogueManager::TopicType::Exhausted;
-                    mActorKnownTopics.insert(std::make_pair(dialog.mId, ActorKnownTopicInfo{ topicFlags, answer }));
-                }
-            }
-        }
-
-        // If response to a topic leads to a new topic, the original topic is not exhausted.
-
-        for (auto& [dialogId, topicInfo] : mActorKnownTopics)
-        {
-            // If the topic is not marked as exhausted, we don't need to do anything about it.
-            // If the topic will not be shown to the player, the flag actually does not matter.
-
-            if (!(topicInfo.mFlags & MWBase::DialogueManager::TopicType::Exhausted) || !mKnownTopics.count(dialogId))
-                continue;
-
-            for (const auto& topicId : parseTopicIdsFromText(topicInfo.mInfo->mResponse))
-            {
-                if (mActorKnownTopics.count(topicId) && !mKnownTopics.count(topicId))
-                {
-                    topicInfo.mFlags &= ~MWBase::DialogueManager::TopicType::Exhausted;
-                    break;
+                    const int flags = answer->mActor == mActor.getCellRef().getRefId()
+                        ? MWBase::DialogueManager::TopicType::Specific : 0;
+                    mActorKnownTopics.emplace(dialog.mId, flags);
                 }
             }
         }
@@ -417,7 +366,7 @@ namespace MWDialogue
     {
         auto known = mActorKnownTopics.find(topicId);
         if (known != mActorKnownTopics.end())
-            return known->second.mFlags;
+            return known->second;
         return 0;
     }
 
@@ -472,7 +421,7 @@ namespace MWDialogue
 
             if (dialogue->mType == ESM::Dialogue::Topic || dialogue->mType == ESM::Dialogue::Greeting)
             {
-                const auto [responseTopic, info] = filter.search(*dialogue, true);
+                const auto* info = filter.search(*dialogue, true).second;
                 if (info)
                 {
                     const std::string& text = info->mResponse;
@@ -485,14 +434,6 @@ namespace MWDialogue
                     MWScript::InterpreterContext interpreterContext(&mActor.getRefData().getLocals(), mActor);
                     callback->addResponse({}, Interpreter::fixDefinesDialog(text, interpreterContext));
                     MWBase::Environment::get().getLuaManager()->onDialogueResponse(mActor, *info, *dialogue);
-
-                    if (dialogue->mType == ESM::Dialogue::Topic)
-                    {
-                        // Make sure the returned DialInfo is from the Dialogue we supplied. If could also be from the
-                        // Info refusal group, in which case it should not be added to the journal
-                        if (responseTopic == dialogue)
-                            MWBase::Environment::get().getJournal()->addTopic(mLastTopic, info->mId, mActor);
-                    }
 
                     executeScript(info->mResultScript, mActor);
                 }
@@ -751,14 +692,5 @@ namespace MWDialogue
         if (found != mChangedFactionReaction.end())
             return &found->second;
         return nullptr;
-    }
-
-    void DialogueManager::clearInfoActor(const MWWorld::Ptr& actor) const
-    {
-        if (actor == mActor && !mLastTopic.empty())
-        {
-            MWBase::Environment::get().getJournal()->removeLastAddedTopicResponse(
-                mLastTopic, actor.getClass().getName(actor));
-        }
     }
 }

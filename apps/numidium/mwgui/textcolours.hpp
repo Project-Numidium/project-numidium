@@ -19,14 +19,6 @@ namespace MWGui
         MyGUI::Colour answerOver;
         MyGUI::Colour answerPressed;
 
-        MyGUI::Colour journalLink;
-        MyGUI::Colour journalLinkOver;
-        MyGUI::Colour journalLinkPressed;
-
-        MyGUI::Colour journalTopic;
-        MyGUI::Colour journalTopicOver;
-        MyGUI::Colour journalTopicPressed;
-
     public:
         void loadColours();
     };

@@ -41,7 +41,7 @@ namespace MWGui
 
     void InventoryTabsOverlay::onTabClicked(MyGUI::Widget* sender)
     {
-        if (!MWBase::Environment::get().getWindowManager()->getJournalAllowed())
+        if (!MWBase::Environment::get().getWindowManager()->isAllowed(GW_Magic))
             return;
 
         for (size_t i = 0; i < mTabs.size(); ++i)
