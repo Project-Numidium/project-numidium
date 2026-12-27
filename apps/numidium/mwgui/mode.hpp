@@ -10,8 +10,6 @@ namespace MWGui
         GM_Container,
         GM_Companion,
 
-        GM_Journal, // Journal mode
-
         GM_Scroll, // Read scroll
         GM_Book, // Read book
         GM_Alchemy, // Make potions

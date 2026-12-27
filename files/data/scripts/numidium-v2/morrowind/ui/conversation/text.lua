@@ -7,16 +7,7 @@ local TextButton = require('scripts.numidium-v2.ui.components.text_button')
 local Layout = require('scripts.numidium-v2.ui.layout')
 local Keywords = require('scripts.numidium-v2.morrowind.keywords')
 
-local function FontColor(key, fallback)
-    local value = Numidium.Services.L10NService:GetFallbackString('FontColor_color_' .. key)
-    local red, green, blue = value:match('(%d+),%s*(%d+),%s*(%d+)')
-
-    if red then
-        return Colors:FromRGB(tonumber(red), tonumber(green), tonumber(blue))
-    end
-
-    return Colors:FromHex(fallback)
-end
+local FontColor = require('scripts.numidium-v2.morrowind.ui.components.font_color')
 
 local Text = {
     Normal = FontColor('normal', '#caa560'),
@@ -101,30 +92,14 @@ function Text.Response(parent, text, width, topics, selectTopic)
     end
 
     local wrapped = FontService:WrapText(text, width)
-    local offset = 1
-
-    for _, line in ipairs(string.split(wrapped, '\n')) do
+    for _, spans in Keywords.Lines(text, wrapped, matches, topics) do
         local row = Layout.Row(parent)
         row.Size = LayoutVector.new(1, 0, 0, lineHeight)
         row.FlexAlignItems = Alignment.Center
 
-        local first = string.find(text, line, offset, true) or offset
-        local last = first + #line - 1
-        local cursor = first
-
-        for _, match in ipairs(matches) do
-            if match.Last >= first and match.First <= last then
-                local startIndex = math.max(first, match.First)
-                local endIndex = math.min(last, match.Last)
-
-                AddSpan(row, text:sub(cursor, startIndex - 1), nil, selectTopic)
-                AddSpan(row, text:sub(startIndex, endIndex), topics[match.Topic], selectTopic)
-                cursor = endIndex + 1
-            end
+        for _, span in spans do
+            AddSpan(row, span.Text, span.Target, selectTopic)
         end
-
-        AddSpan(row, text:sub(cursor, last), nil, selectTopic)
-        offset = last + 1
     end
 end
 

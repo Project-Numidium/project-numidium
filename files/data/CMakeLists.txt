@@ -156,6 +156,8 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/conversation/window.lua
     scripts/numidium-v2/morrowind/ui/conversation/text.lua
     scripts/numidium-v2/morrowind/ui/conversation/topics.lua
+    scripts/numidium-v2/private_pages.lua
+    scripts/numidium-v2/morrowind/ui/journal.lua
     scripts/numidium-v2/morrowind/ui/reader/document.lua
     scripts/numidium-v2/morrowind/ui/reader/reader.lua
     scripts/numidium-v2/morrowind/ui/message_prompt.lua
@@ -222,6 +224,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/components/cursors.lua
     scripts/numidium-v2/morrowind/ui/components/dropdown.lua
     scripts/numidium-v2/morrowind/ui/components/dropdown_button.lua
+    scripts/numidium-v2/morrowind/ui/components/font_color.lua
     scripts/numidium-v2/morrowind/ui/components/image.lua
     scripts/numidium-v2/morrowind/ui/components/label.lua
     scripts/numidium-v2/morrowind/ui/components/list_item.lua
@@ -356,7 +359,6 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_interactive_messagebox_notransp.layout
     mygui/numidium_inventory_tabs.layout
     mygui/numidium_inventory_window.layout
-    mygui/numidium_journal.layout
     mygui/numidium_journal.skin.xml
     mygui/numidium_layers.xml
     mygui/numidium_lua.xml

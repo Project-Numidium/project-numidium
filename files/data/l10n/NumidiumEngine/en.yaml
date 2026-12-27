@@ -272,6 +272,7 @@ ShadowsMaxDistanceTooltip: "The distance from the camera at which shadows comple
 
 EnchantType: "Cast Type"
 InventorySelect: "Put"
+JournalEmpty: "You have no journal entries!"
 JournalQuests: "Quests"
 JournalShowAll: "Show All"
 LoadingSelectCharacter: "Change Character"

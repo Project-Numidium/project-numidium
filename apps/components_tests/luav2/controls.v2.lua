@@ -307,10 +307,7 @@ actions.Pressed.Inventory = true
 Step()
 assert(services.PlayerControlService.Actions.Window == 'Close')
 state.Window = 'None'
+-- Journal is captured directly by the Luau reader, never requested as a native window.
 actions.Pressed.Journal = true
 Step()
 assert(not services.PlayerControlService.Actions.Window)
-state.JournalEnabled = true
-actions.Pressed.Journal = true
-Step()
-assert(services.PlayerControlService.Actions.Window == 'Journal')

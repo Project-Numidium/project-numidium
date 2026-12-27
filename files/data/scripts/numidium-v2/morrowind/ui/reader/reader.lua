@@ -5,9 +5,15 @@ local GridTrack = UI.GridTrack
 local Alignment = Numidium.Enum.Alignment
 local DominantAxis = Numidium.Enum.DominantAxis
 local Layout = require('scripts.numidium-v2.ui.layout')
+local TextButton = require('scripts.numidium-v2.ui.components.text_button')
 local Button = require('scripts.numidium-v2.ui.components.button')
 local Image = require('scripts.numidium-v2.morrowind.ui.components.image')
 local Document = require('scripts.numidium-v2.morrowind.ui.reader.document')
+
+local FontColor = require('scripts.numidium-v2.morrowind.ui.components.font_color')
+local linkInk = FontColor('journal_link', '#263282')
+local linkHover = FontColor('journal_link_over', '#990000')
+local linkPressed = FontColor('journal_link_pressed', '#730000')
 
 local fill = LayoutVector.new(1, 0, 1, 0)
 local bookTexture = 'textures/tx_menubook.dds'
@@ -34,6 +40,12 @@ local buttons = {
         Pressed = 'textures/tx_menubook_next_pressed.dds',
     },
 }
+
+for name, file in {Options = 'options', Topics = 'topics', Quests = 'quests', Journal = 'journal',
+    Cancel = 'cancel', ShowAll = 'quests_all', ShowActive = 'quests_active'} do
+    local base = 'textures/tx_menubook_' .. file
+    buttons[name] = {Idle = base .. '_idle.dds', Over = base .. '_over.dds', Pressed = base .. '_pressed.dds'}
+end
 
 local Reader = {}
 Reader.__index = Reader
@@ -66,6 +78,9 @@ local function CreateButton(parent, column, name, onActivate)
         clip.Size = LayoutVector.new(54 / 64, 0, 1, 0)
         clip.Parent = button.Root
         imageSize = LayoutVector.new(64 / 54, 0, 1, 0)
+    elseif name == 'ShowAll' or name == 'ShowActive' then
+        -- The original TextureRect crops the unused right side of these 128px images.
+        imageSize = LayoutVector.new(128 / (if name == 'ShowAll' then 72 else 96), 0, 1, 0)
     end
 
     local image = Image.new(clip, textures.Idle, imageSize)
@@ -92,6 +107,37 @@ local function CreatePaper(parent, texture, width, height)
     return paper
 end
 
+local function CreateSpans(column, row, ratio, height)
+    local line = Layout.Row(column)
+    line.Size = LayoutVector.new(1, 0, 0, height)
+    local size = math.max(1, math.floor(row.Height * ratio))
+    for _, span in row.Spans do
+        local width = Services.FontService:MeasureText(span.Text, {Font = row.Font, TextSize = size}).X
+        local bounds = LayoutVector.new(0, width, 0, height)
+        local label
+        if span.Target then
+            local button = TextButton.new()
+            button.Root.Name = 'BookLink'
+            button.Root.Size = bounds
+            button.Root.Parent = line
+            label = button.Label
+            label.TextColor = linkInk
+            button.StateChanged:Connect(function(state)
+                label.TextColor = if state.Pressed then linkPressed
+                    elseif state.Hovered or state.Focused then linkHover else linkInk
+            end)
+            button.Activated:Connect(function() row.Activate(span.Target) end)
+        else
+            label = UI.TextLabel.new()
+            label.Size = bounds
+            label.TextColor = row.Color
+            label.Parent = line
+        end
+        label.Font, label.TextSize, label.Text = row.Font, size, span.Text
+        label.TextAlignH = Alignment.Start
+    end
+end
+
 local function CreatePage(parent, page, width, ratio)
     local column = Layout.Column(parent)
     column.Size = LayoutVector.new(0, math.floor(width * ratio), 0, if page then math.round(page.Height * ratio) else 0)
@@ -109,7 +155,13 @@ local function CreatePage(parent, page, width, ratio)
         local height = math.round(bottom * ratio) - math.round(top * ratio)
         top = bottom
 
-        if row.Source then
+        if row.Resolve then
+            row.Spans = row.Resolve(row.Line)
+            row.Resolve = nil
+        end
+        if row.Spans then
+            CreateSpans(column, row, ratio, height)
+        elseif row.Source then
             local image = Image.new(column, row.Source, LayoutVector.new(0, math.round(row.Width * ratio), 0, height))
             image.FlexAlignSelf = row.Alignment
         else
@@ -128,22 +180,30 @@ local function CreatePage(parent, page, width, ratio)
 end
 
 function Reader.new(page, submit)
-    local self = setmetatable({}, Reader)
     local record = page.Target.Record
-    -- Paginate once in paper coordinates. Resizing should never change what is on a page.
-    self.Document = Document.new(record, Services.PlayerService.LocalPlayer.Actor)
+    local document = Document.new(record, Services.PlayerService.LocalPlayer.Actor)
+    return Reader.Open(document, submit, {Scroll = record.IsScroll, CanTake = #page.Options > 0})
+end
+
+Reader.Button = CreateButton
+
+function Reader.Open(document, submit, options)
+    local self = setmetatable({}, Reader)
+    self.Document = document
     self.Submit = submit
-    self.CanTake = #page.Options > 0
+    self.Options = options
+    self.First = options.First
+    self.CanTake = options.CanTake
 
     self.Root = UI.Frame.new()
     self.Root.Size = fill
-    self.Root.Name = if record.IsScroll then 'ScrollReader' else 'BookReader'
+    self.Root.Name = options.Name or (if options.Scroll then 'ScrollReader' else 'BookReader')
     self.Root.Overlay = true
     self.Root.ZIndex = 58
     self.Root.Parent = UI.Root
     self.Layer = Layout.Cell(self.Root)
 
-    if record.IsScroll then
+    if options.Scroll then
         self:CreateScroll()
     else
         self:CreateBook()
@@ -152,11 +212,11 @@ function Reader.new(page, submit)
     self:Reflow()
     Services.RunService.PreRender:Connect(function() self:Reflow() end, self.Root)
 
-    self.Take.Visible = self.CanTake
+    self.Take.Visible = options.Action ~= nil or self.CanTake
     self.Capture = Services.UIService:CaptureInput(self.Root, {InitialFocus = self.Close, Pause = true})
     Services.UserInputService.KeyDown:Connect(function(event) self:OnKeyDown(event.ScanCodeName) end, self.Root)
 
-    Services.SoundService.playSound(if record.IsScroll then 'scroll' else 'book open')
+    Services.SoundService.playSound(if options.Scroll then 'scroll' else 'book open')
     return self
 end
 
@@ -221,13 +281,23 @@ end
 
 function Reader:CreateBook()
     -- The texture has transparent margins on both sides of the binding.
-    self.Paper = CreatePaper(self.Layer, bookTexture, 728, 398)
-    self.Spread = Layout.Grid(self.Paper, Tracks(101, 250, 30, 250, 97), Tracks(15, 328, 15, 32, 8))
+    local format = self.Options.Format
+    if format then
+        self.Paper = CreatePaper(self.Layer, bookTexture, format.Width, format.Height)
+        self.Spread = Layout.Grid(self.Paper, Tracks(table.unpack(format.Columns)), Tracks(table.unpack(format.Rows)))
+    else
+        self.Paper = CreatePaper(self.Layer, bookTexture, 728, 398)
+        self.Spread = Layout.Grid(self.Paper, Tracks(101, 250, 30, 250, 97), Tracks(15, 328, 15, 32, 8))
+    end
 
     local left = self:CreateFooter(self.Spread, 2)
     local right = self:CreateFooter(self.Spread, 4)
 
-    self.Take = CreateButton(left, 2, 'Take', function() self:TakeItem() end)
+    self.Take = CreateButton(left, 2, self.Options.Action or 'Take', self.Options.OnAction or function() self:TakeItem() end)
+    if self.Options.Return then
+        self.Return = CreateButton(right, 4, self.Options.Return, self.Options.OnReturn)
+        self.Return.Visible = false
+    end
     self.Previous = CreateButton(left, 4, 'Prev', function() self:Turn(-1) end)
     self.Next = CreateButton(right, 2, 'Next', function() self:Turn(1) end)
     self.Close = CreateButton(right, 4, 'Close', function() self.Submit(0) end)
@@ -242,7 +312,9 @@ function Reader:CreateBook()
     end, self.Root)
 
     Services.UserInputService.GamepadButtonDown:Connect(function(event)
-        if event.ButtonName == 'leftshoulder' then
+        if self.Options.Gamepad and self.Options.Gamepad(event) then
+            return
+        elseif event.ButtonName == 'leftshoulder' then
             self:Turn(-1)
         elseif event.ButtonName == 'rightshoulder' then
             self:Turn(1)
@@ -293,13 +365,21 @@ function Reader:ShowPages(first)
         label.TextSize = math.max(1, math.floor(16 * self.PaperRatio))
     end
 
+    self.RightNumber.Visible = true
     self.LeftNumber.Text = tostring(first)
-    self.RightNumber.Text = tostring(first + 1)
+    self.RightNumber.Text = if self.Options.Format and not pages[first + 1] then '' else tostring(first + 1)
     self.Previous.Visible = first > 1
     self.Next.Visible = first + 2 <= #pages
+    if self.Blocked then
+        self.Previous.Visible, self.Next.Visible = false, false
+        self.Right.Visible, self.RightNumber.Visible = false, false
+    end
 end
 
 function Reader:Turn(direction)
+    if self.Blocked then
+        return
+    end
     local first = self.First + 2 * direction
 
     if first < 1 or first > #self.Document.Pages then
@@ -315,7 +395,7 @@ function Reader:Turn(direction)
         self.Next:Focus()
     end
 
-    Services.SoundService.playSound(if direction > 0 then 'book page2' else 'book page')
+    Services.SoundService.playSound(if direction > 0 and not self.Options.Format then 'book page2' else 'book page')
 end
 
 function Reader:OnKeyDown(key)
@@ -330,9 +410,9 @@ function Reader:OnKeyDown(key)
         elseif key == 'PageUp' or key == 'Up' then
             self.Scroll.SetPosition(0, y - (if key == 'Up' then step else jump))
         end
-    elseif key == 'PageDown' or key == 'Right' then
+    elseif key == 'PageDown' or key == 'Right' or key == 'Down' then
         self:Turn(1)
-    elseif key == 'PageUp' or key == 'Left' then
+    elseif key == 'PageUp' or key == 'Left' or key == 'Up' then
         self:Turn(-1)
     end
 end

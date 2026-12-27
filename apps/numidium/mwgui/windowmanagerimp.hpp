@@ -101,7 +101,6 @@ namespace MWGui
     class HUD;
     class StatsWindow;
     class InventoryWindow;
-    struct JournalWindow;
     class TextInputDialog;
     class InfoBoxDialog;
     class AlchemyWindow;

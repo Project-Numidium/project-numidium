@@ -58,12 +58,6 @@ function PlayerControls.GetWindowRequest(state)
         elseif state.Window == 'Inventory' or state.Window == 'Container' then
             return 'Close'
         end
-    elseif InputActionService:WasPressed('Journal') then
-        if state.Window == 'Journal' then
-            return 'Close'
-        elseif state.JournalEnabled then
-            return 'Journal'
-        end
     elseif InputActionService:WasPressed('QuickKeysMenu') then
         return if state.Window == 'QuickKeys' then 'Close' else 'QuickKeys'
     end

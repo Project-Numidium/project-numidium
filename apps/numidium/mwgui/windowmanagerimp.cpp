@@ -101,8 +101,6 @@
 #include "itemview.hpp"
 #include "itemwidget.hpp"
 #include "jailscreen.hpp"
-#include "journalviewmodel.hpp"
-#include "journalwindow.hpp"
 #include "keyboardnavigation.hpp"
 #include "levelupdialog.hpp"
 #include "loadingscreen.hpp"
@@ -399,12 +397,6 @@ namespace MWGui
         mWindows.push_back(std::move(tradeWindow));
         trackWindow(mTradeWindow, makeBarterWindowSettingValues());
         mGuiModeStates[GM_Barter] = GuiModeState({ mInventoryWindow, mTradeWindow });
-
-        constexpr VFS::Path::NormalizedView menubookOptionsOverTexture("textures/tx_menubook_options_over.dds");
-        const bool questList = mResourceSystem->getVFS()->exists(menubookOptionsOverTexture);
-        auto journal = JournalWindow::create(JournalViewModel::create(), questList, mEncoding);
-        mGuiModeStates[GM_Journal] = GuiModeState(journal.get());
-        mWindows.push_back(std::move(journal));
 
         mMessageBoxManager = std::make_unique<MessageBoxManager>(
             mStore->get<ESM::GameSetting>().find("fMessageTimePerChar")->mValue.getFloat());

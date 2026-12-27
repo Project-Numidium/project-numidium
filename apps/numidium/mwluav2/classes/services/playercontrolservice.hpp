@@ -51,7 +51,6 @@ namespace LuaV2
         bool mUiEnabled = false;
         bool mMagicEnabled = false;
         bool mFightingEnabled = false;
-        bool mJournalEnabled = false;
         bool mCharacterReady = false;
         bool mWerewolf = false;
         std::string_view mStance;

@@ -121,7 +121,6 @@ namespace LuaV2
                 && !windows->isInteractiveMessageBoxActive();
             mMagicEnabled = input.getControlSwitch("playermagic");
             mFightingEnabled = input.getControlSwitch("playerfighting");
-            mJournalEnabled = windows->isAllowed(MWGui::GW_Magic);
             mCharacterReady = world.getGlobalFloat(MWWorld::Globals::sCharGenState) == -1;
             mWerewolf = cls.getNpcStats(player).isWerewolf();
             mStance = "Nothing";
@@ -139,9 +138,6 @@ namespace LuaV2
                     break;
                 case MWGui::GM_Container:
                     mWindow = "Container";
-                    break;
-                case MWGui::GM_Journal:
-                    mWindow = "Journal";
                     break;
                 case MWGui::GM_QuickKeysMenu:
                     mWindow = "QuickKeys";
@@ -253,7 +249,6 @@ namespace LuaV2
             {
                 flag("UiEnabled", state.mUiEnabled);
                 flag("MagicEnabled", state.mMagicEnabled);
-                flag("JournalEnabled", state.mJournalEnabled);
                 flag("CharacterReady", state.mCharacterReady);
                 flag("Werewolf", state.mWerewolf);
                 pushString(lua, state.mWindow);

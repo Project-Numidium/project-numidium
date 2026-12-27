@@ -3,5 +3,5 @@ export type ControlActions = {
     UsePressed: boolean?,
     AttackType: string?,
     Stance: ("Nothing" | "Weapon" | "Spell")?,
-    Window: ("Inventory" | "QuickKeys" | "Journal" | "Close")?,
+    Window: ("Inventory" | "QuickKeys" | "Close")?,
 }

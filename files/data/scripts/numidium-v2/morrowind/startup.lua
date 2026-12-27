@@ -113,6 +113,10 @@ function Startup.StartWorldUI()
 
     inventory:Mount()
 
+    local Journal = require('scripts.numidium-v2.morrowind.ui.journal')
+    local journal = Journal.new()
+    journal:Mount()
+
     local RestDialog = require('scripts.numidium-v2.morrowind.ui.rest_dialog')
     local rest = RestDialog.new()
 

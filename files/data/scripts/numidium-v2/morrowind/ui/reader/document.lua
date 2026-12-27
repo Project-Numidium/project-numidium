@@ -1,4 +1,5 @@
 local Services = Numidium.Services
+local Keywords = require('scripts.numidium-v2.morrowind.keywords')
 local FontService = Services.FontService
 local Alignment = Numidium.Enum.Alignment
 local alignments = {left = Alignment.Start, center = Alignment.Center, right = Alignment.End}
@@ -65,13 +66,12 @@ local function ParseAttributes(tag)
     return attributes
 end
 
-function Document.new(record, actor)
+function Document.Blank(width, height)
     local self = setmetatable({}, Document)
-    self.Width = if record.IsScroll then 390 else 250
-    self.PageHeight = if record.IsScroll then math.huge else 328
+    self.Width = width
+    self.PageHeight = height
     self.Pages = {}
     self.Alignment = Alignment.Start
-    self.Values = PlayerValues(actor)
     self.Buffer = {}
 
     local fonts = FontService:GetFonts()
@@ -81,6 +81,12 @@ function Document.new(record, actor)
     self.Color = black
 
     self:NewPage()
+    return self
+end
+
+function Document.new(record, actor)
+    local self = Document.Blank(if record.IsScroll then 390 else 250, if record.IsScroll then math.huge else 328)
+    self.Values = PlayerValues(actor)
     self:Parse(record.Text)
 
     return self
@@ -122,6 +128,28 @@ function Document:FlushText()
 
     for _, line in ipairs(string.split(wrapped, '\n')) do
         self:AddRow({Text = line, Font = self.Font, Color = self.Color, Height = lineHeight})
+    end
+end
+
+function Document:Paragraph(text, color, topics, activate)
+    text = Keywords.Normalize(text)
+    local wrapped = FontService:WrapText(text, self.Width, {Font = self.Font, TextSize = lineHeight})
+
+    -- Paginate the whole text, but only match topics for paragraphs on visible pages.
+    local resolved
+    local function Resolve(index)
+        if not resolved then
+            local matches = Keywords.Find(text, topics)
+            resolved = if #matches == 0 then {} else Keywords.Lines(text, wrapped, matches, topics)
+        end
+        return resolved[index]
+    end
+
+    for index, line in string.split(wrapped, '\n') do
+        self:AddRow({
+            Text = line, Font = self.Font, Color = color, Height = lineHeight,
+            Activate = activate, Resolve = if topics then Resolve else nil, Line = index,
+        })
     end
 end
 

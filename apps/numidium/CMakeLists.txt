@@ -33,13 +33,13 @@ add_numidium_dir (mwinput
 
 add_numidium_dir (mwgui
     layout textinput widgets race class birth review windowmanagerimp dialogue
-    windowbase statswindow messagebox journalwindow charactercreation
+    windowbase statswindow messagebox charactercreation
     windowpinnablebase tooltips scrollwindow bookwindow resourceskin
     formatting inventorywindow container hud countdialog tradewindow
     confirmationdialog alchemywindow referenceinterface spellwindow quickkeysmenu
     itemselection spellbuyingwindow loadingscreen levelupdialog spellcreationdialog
     enchantingdialog trainingwindow travelwindow exposedwindow cursor spellicons
-    merchantrepair repair soulgemdialog companionwindow bookpage journalviewmodel journalbooks
+    merchantrepair repair soulgemdialog companionwindow bookpage
     itemmodel containeritemmodel inventoryitemmodel sortfilteritemmodel itemview
     tradeitemmodel companionitemmodel pickpocketitemmodel controllers
     recharge mode videowidget backgroundimage itemwidget screenfader debugwindow spellmodel spellview
