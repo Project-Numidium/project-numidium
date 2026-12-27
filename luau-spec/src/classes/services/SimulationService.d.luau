@@ -20,6 +20,10 @@ export type SimulationService = {
     RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
+    --- SERVER. Grounded actors supported by this placement's collision geometry.
+    GetActorsStandingOn: (self: SimulationService, object: WorldObject) -> {Actor},
+    --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.
+    GetActorsTouching: (self: SimulationService, object: WorldObject) -> {Actor},
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
@@ -35,4 +39,7 @@ export type SimulationService = {
     PlaySound3D: (self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
     PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
     AnimationMarker: Signal<string>,
+    --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
+    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch.
+    AirborneStep: Signal<Actor, number, boolean, boolean, boolean>?,
 }

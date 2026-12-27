@@ -19,6 +19,7 @@ namespace LuaV2
 
     // Feet Z below which a Morrowind actor swims. Uses the rendered height, never the camera.
     std::optional<float> swimLevel(const World& world, const ObjectState& actor, float height);
+    float descentScale(const ObjectState& actor);
 
     Movement readMovementRequest(lua_State* lua);
 

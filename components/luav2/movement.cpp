@@ -11,6 +11,7 @@
 
 #include <luav2/movementrules.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -191,12 +192,25 @@ namespace LuaV2
         void pushAttributes(lua_State* lua, const Attributes& attributes)
         {
             for (const auto& [key, value] : attributes)
+            {
                 if (const auto* number = std::get_if<double>(&value))
-                {
                     lua_pushnumber(lua, *number);
-                    lua_setfield(lua, -2, key.c_str());
-                }
+                else if (const auto* flag = std::get_if<bool>(&value))
+                    lua_pushboolean(lua, *flag);
+                else
+                    continue;
+                lua_setfield(lua, -2, key.c_str());
+            }
         }
+    }
+
+    float descentScale(const ObjectState& actor)
+    {
+        const auto it = actor.mAttributes.find("DescentScale");
+        if (it != actor.mAttributes.end())
+            if (const auto* scale = std::get_if<double>(&it->second))
+                return static_cast<float>(std::clamp(*scale, 0.0, 1.0));
+        return 1.f;
     }
 
     std::optional<float> swimLevel(const World& world, const ObjectState& actor, float height)
@@ -299,19 +313,25 @@ namespace LuaV2
                 return {};
 
             const auto start = motion.mPosition;
+            const bool launched = motion.mIsOnGround && local.z() > 0 && !motion.mFlying
+                && start.z() >= motion.mSwimLevel;
             if (cast)
                 Physics::recoverCharacter(scene, settings, motion, recovery, local, movement.mYaw, movement.mPitch);
             const auto velocity = Physics::characterVelocity(motion, local, movement.mYaw, movement.mPitch);
             if (!cast)
                 return MovementDelta{ velocity.x() * seconds, velocity.y() * seconds, 0, {}, true, fatigue };
 
+            const float startHeight = motion.mPosition.z();
+            if (actor)
+                motion.mSlowFall = descentScale(actor->mState);
             Physics::moveCharacter(scene, settings, motion, velocity, static_cast<float>(seconds));
             const auto displacement = motion.mPosition - start;
             if (!std::isfinite(displacement.length2()) || !(motion.mInertia.length2() <= 4096.f * 4096.f))
                 return {};
             return MovementDelta{ displacement.x(), displacement.y(), displacement.z(),
                 { motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() },
-                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying, recovery };
+                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying, recovery,
+                motion.mPosition.z() - startHeight, launched };
         }
         catch (const std::exception& error)
         {

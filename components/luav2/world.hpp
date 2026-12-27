@@ -288,6 +288,17 @@ namespace LuaV2
             Point mPosition;
         };
         std::vector<Crossing> mCrossings;
+        // Deliver accepted physics steps after movement, outside any nested script calls.
+        struct AirborneStep
+        {
+            ObjectPtr mActor;
+            std::uint32_t mTravelSequence;
+            float mVerticalDelta;
+            bool mWasGrounded;
+            bool mGrounded;
+            bool mLaunched;
+        };
+        std::vector<AirborneStep> mAirborneSteps;
         std::vector<std::string> mAnimationMarkers;
         bool mSimulationDirty = false;
         bool mAutosaveRequested = false;

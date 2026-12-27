@@ -37,6 +37,8 @@ namespace LuaV2
         int sampleAttachment(lua_State* lua);
         int getActive(lua_State* lua);
         int getObjectsInRadius(lua_State* lua);
+        template <bool Standing>
+        int getContactActors(lua_State* lua);
         int setCellPinned(lua_State* lua);
         int resolvePlacement(lua_State* lua);
         int voice(lua_State* lua);
@@ -144,12 +146,19 @@ namespace LuaV2
             auto& marker = runtime.createSignal();
             marker.push(lua);
             lua_setfield(lua, -2, "AnimationMarker");
+            auto& airborne = runtime.createSignal();
+            airborne.push(lua);
+            lua_setfield(lua, -2, "AirborneStep");
             lua_pushlightuserdata(lua, &view);
             setFunction<setCellPinned>(lua, "SetCellPinned", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<resolvePlacement>(lua, "ResolvePlacement", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<getObjectsInRadius>(lua, "GetObjectsInRadius", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getContactActors<true>>(lua, "GetActorsStandingOn", 1);
+            lua_pushlightuserdata(lua, &view);
+            setFunction<getContactActors<false>>(lua, "GetActorsTouching", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<markerPlacement>(lua, "GetMarkerPlacement", 1);
             lua_pushlightuserdata(lua, &view);
@@ -243,7 +252,7 @@ namespace LuaV2
             world.mPlaceActors = [&view] { placePendingActors(view); };
             view.mStepSimulation = RegistryRef(lua, -1);
             lua_pop(lua, 1);
-            world.mSimulate = [&view, &marker, &world](double seconds) {
+            world.mSimulate = [&view, &marker, &airborne, &world](double seconds) {
                 view.mMovedActors.clear();
                 view.mCellActors.clear();
                 if (view.mNavigationTiles)
@@ -262,6 +271,20 @@ namespace LuaV2
                 }
                 stepCombat(view, seconds);
                 stepIdleActors(view, static_cast<float>(seconds));
+                auto steps = std::exchange(world.mAirborneSteps, {});
+                for (const auto& step : steps)
+                {
+                    if (!step.mActor->mValid || step.mActor->mState.mTravelSequence != step.mTravelSequence)
+                        continue;
+                    airborne.emitArguments([&](lua_State* state) {
+                        view.push(state, step.mActor);
+                        lua_pushnumber(state, step.mVerticalDelta);
+                        lua_pushboolean(state, step.mWasGrounded);
+                        lua_pushboolean(state, step.mGrounded);
+                        lua_pushboolean(state, step.mLaunched);
+                        return 5;
+                    });
+                }
                 auto markers = std::exchange(world.mAnimationMarkers, {});
                 for (const auto& id : markers)
                     marker.emit(std::string_view(id));
@@ -436,6 +459,7 @@ namespace LuaV2
             state.mInertia = {};
             state.mRecovery = {};
             state.mGrounded = true;
+            ++state.mTravelSequence;
             const auto moved = world.put(std::move(state));
             world.setAttribute(moved, "Transferred", true, true);
             moved->mNavigationAgent.reset();
@@ -722,6 +746,56 @@ namespace LuaV2
             return 1;
         }
 
+        template <bool Standing>
+        int getContactActors(lua_State* lua)
+        {
+            auto& view = bindings(lua);
+            auto& world = view.world();
+            const auto target = checkObject(lua, 2, view);
+            const auto& object = target->mState;
+            lua_newtable(lua);
+            if (!object.mNetworkId || isA(object.mKind, "Actor") || !world.mActiveCells.contains(object.mParent))
+                return 1;
+
+            const Physics::BodyFilter onlyTarget = [&](std::uint32_t body) { return body == object.mNetworkId; };
+            int index = 0;
+            for (const auto& [id, actor] : world.actors())
+            {
+                const auto& state = actor->mState;
+                if (!sharesSpace(state.mParent, object.mParent) || !world.mActiveCells.contains(state.mParent)
+                    || !isSolidActor(state) || !world.mReplication.interacts(actor, target)
+                    || (Standing && (!state.mGrounded || actor->mFlying)))
+                    continue;
+                const auto& cast = world.castFor(state.mParent);
+                if (!cast)
+                    continue;
+                const auto shape = world.characterSettings(state);
+                auto center = state.mPosition;
+                center.mZ += shape.mHeight / 2;
+                Physics::Query query{ center, center, shape.mRadius, shape.mHeight, !Standing, true };
+                if constexpr (Standing)
+                {
+                    // Probe the first visible supporting surface, including the gap left by movement.
+                    query.mTo.mZ -= 2 * shape.mGroundOffset + shape.mCollisionMargin;
+                    query.mMaxSlope = shape.mMaxSlope;
+                    const auto hit = world.actorCast(actor, state.mParent)(query);
+                    if (!hit || hit->mBodyId != object.mNetworkId)
+                        continue;
+                }
+                else
+                {
+                    query.mFilter = &onlyTarget;
+                    query.mRadius += shape.mCollisionMargin;
+                    query.mHeight += 2 * shape.mCollisionMargin;
+                    if (!cast(query))
+                        continue;
+                }
+                view.push(lua, actor);
+                lua_rawseti(lua, -2, ++index);
+            }
+            return 1;
+        }
+
         int wanderPoint(lua_State* lua)
         {
             auto& view = bindings(lua);
@@ -815,6 +889,7 @@ namespace LuaV2
                 .mIsOnGround = state.mGrounded };
             motion.mFlying = state.mAttributes.contains("Flying") && state.mAttributes.at("Flying") == Value(true);
             object->mFlying = motion.mFlying;
+            motion.mSlowFall = descentScale(state);
             if (const auto level = swimLevel(world, state, settings.mHeight))
                 motion.mSwimLevel = *level;
 
@@ -836,12 +911,18 @@ namespace LuaV2
             const Physics::SweepWorld collision(cast, settings, others);
             auto recovery = state.mRecovery;
             Physics::recoverCharacter(collision, settings, motion, recovery, velocity, state.mRotation.mZ, 0);
+            const float startHeight = motion.mPosition.z();
+            const bool launched = state.mGrounded && velocity.z() > 0 && !motion.mFlying && startHeight >= motion.mSwimLevel;
             Physics::moveCharacter(collision, settings, motion,
                 Physics::characterVelocity(motion, velocity, state.mRotation.mZ, 0), dt);
+            const bool grounded = motion.mIsOnGround && !motion.mIsOnSlope;
+            if (launched || !state.mGrounded || !grounded)
+                world.mAirborneSteps.push_back({ object, state.mTravelSequence, motion.mPosition.z() - startHeight,
+                    state.mGrounded, grounded, launched });
             const Point feet{ motion.mPosition.x(), motion.mPosition.y(), motion.mPosition.z() };
             const Point inertia{ motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() };
             if (feet == pos && inertia == state.mInertia && recovery == state.mRecovery
-                && motion.mIsOnGround == state.mGrounded
+                && grounded == state.mGrounded
                 && yaw == state.mRotation.mZ)
                 return;
 
@@ -850,7 +931,7 @@ namespace LuaV2
             next.mRotation.mZ = yaw;
             next.mInertia = inertia;
             next.mRecovery = recovery;
-            next.mGrounded = motion.mIsOnGround;
+            next.mGrounded = grounded;
             world.put(std::move(next));
         }
 
