@@ -15,6 +15,7 @@
 #include <components/resource/bgsmfilemanager.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <components/resource/collisionshapemanager.hpp>
+#include <components/resource/osgcollision.hpp>
 #include <components/resource/foreachcollisionobject.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
@@ -182,10 +183,7 @@ namespace
         Resource::SceneManager sceneManager(
             &vfs, &imageManager, &nifFileManager, &bgsmFileManager, &sptFileManager, expiryDelay);
         Resource::CollisionShapeManager collisionShapeManager(&vfs, nifFileManager, expiryDelay,
-            [&](VFS::Path::NormalizedView path) {
-                osg::ref_ptr<const osg::Node> node(sceneManager.getTemplate(path));
-                return Resource::loadSceneCollision(*const_cast<osg::Node*>(node.get()), path);
-            });
+            Resource::makeOsgCollisionLoader(sceneManager));
 
         Resource::forEachCollisionObject(
             readers, vfs, collisionShapeManager, esmData, [](const ESM::Cell& cell, const Resource::CollisionObject& object) {

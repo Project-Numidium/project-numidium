@@ -16,6 +16,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/conversion.hpp>
 #include <components/resource/collisionshapemanager.hpp>
+#include <components/resource/osgcollision.hpp>
 #include <components/resource/collisionshapeinstance.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -84,11 +85,7 @@ namespace MWPhysics
         : mPhysicsDt(1.f / 60.f)
         , mShapeManager(std::make_unique<Resource::CollisionShapeManager>(resourceSystem->getVFS(),
               *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay,
-              [scenes = resourceSystem->getSceneManager()](VFS::Path::NormalizedView name) {
-                  osg::ref_ptr<const osg::Node> node(scenes->getTemplate(name));
-                  // OSG only exposes mutable traversal, but the importer reads the node.
-                  return Resource::loadSceneCollision(*const_cast<osg::Node*>(node.get()), name);
-              }))
+              Resource::makeOsgCollisionLoader(*resourceSystem->getSceneManager())))
         , mResourceSystem(resourceSystem)
         , mDebugDrawEnabled(false)
         , mTimeAccum(0.0f)

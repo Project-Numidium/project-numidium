@@ -16,6 +16,7 @@
 #include <components/physics/characterworld.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <components/resource/collisionshapemanager.hpp>
+#include <components/resource/osgcollision.hpp>
 
 #include <osg/Geometry>
 #include <osg/MatrixTransform>
