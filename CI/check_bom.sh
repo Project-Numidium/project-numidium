@@ -1,5 +1,9 @@
-#!/bin/bash -ex
+#!/bin/bash
+set -euo pipefail
 
-git grep -lI $'\xEF\xBB\xBF' -- ':(exclude)extern/' &&
-    ( echo 'Files contain UTF-8 BOM. Save them as UTF-8 without BOM'; exit -1 )
-exit 0
+if git grep -lI $'\xEF\xBB\xBF' -- ':(exclude)extern/'; then
+    echo 'Save these files as UTF-8 without a BOM.'
+    exit 1
+else
+    [[ $? == 1 ]]
+fi

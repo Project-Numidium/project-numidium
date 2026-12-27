@@ -1,6 +1,10 @@
-#!/bin/bash -ex
+#!/bin/bash
+set -euo pipefail
 
-git ls-files -- ':(exclude)extern/' '*.cpp' '*.hpp' '*.h' |
-    grep -vP '/[a-z0-9]+\.(cpp|hpp|h)$' &&
-    ( echo 'File names do not follow the naming convention, see https://gitlab.com/house-aeternus/project-numidium/-/blob/main/CODESTYLE.md#files-and-layout'; exit -1 )
-exit 0
+git ls-files -z -- ':(exclude)extern/' '*.cpp' '*.hpp' '*.h' |
+    while IFS= read -r -d '' file; do
+        if [[ ! ${file##*/} =~ ^[a-z0-9]+\.(cpp|hpp|h)$ ]]; then
+            echo "Use lowercase letters and digits in C++ filenames: $file"
+            exit 1
+        fi
+    done
