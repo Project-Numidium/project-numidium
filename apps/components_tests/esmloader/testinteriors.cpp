@@ -3,7 +3,14 @@
 #include <components/esmloader/tes4index.hpp>
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/recordcatalog.hpp>
+#include <components/network/actorprotocol.hpp>
+#include <components/network/client.hpp>
 #include <components/network/content.hpp>
+#include <components/network/movementtick.hpp>
+#include <components/network/server.hpp>
+#include <components/network/sessionscripts.hpp>
+#include <components/resource/collisionshape.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -12,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace
 {
@@ -160,13 +168,173 @@ namespace
         expectError("Cyclic TES4 enable parent", [&] { loadWorldContent(FilesList{ base, cyclic }, "Room"); });
     }
 
+    void verifyRoster(Network::WorldSession session)
+    {
+        using namespace Network;
+        session.startObjects();
+        SessionScripts scripts(session);
+        session.prepareSpawn(scripts.movement());
+        const auto& graph = *session.graph();
+        check(graph.mSimulate && graph.mGameSettings.empty() && !graph.mCombatEnabled && !graph.mExecuteInventory
+                && !graph.mPlaceActors && !graph.mTimePassage && !graph.mRestAction,
+            "Incorrect simulation services");
+        check(scripts.activation().decide({ .mTargetType = "Door", .mSource = "Player" })
+                == LuaV2::ActivationDecision::Reject,
+            "Unimplemented activation must fail closed");
+        const auto account = AccountId::generate();
+        const auto* first = session.createCharacter(account, "Prisoner");
+        check(first && first->mActor.mYaw == 1.25f && first->mActor.mPitch == -0.25f, "Marker orientation lost");
+        const auto character = first->mCharacter;
+        const auto actor = first->mActor.mId;
+        session.addPlayer(*first);
+        scripts.step(movementSeconds);
+        const auto clock = graph.find("simulation");
+        check(clock->mState.mAttributes.contains("Seconds") && !clock->mState.mAttributes.contains("Year"),
+            "Unexpected simulation clock");
+        const auto moved = session.stepPlayer(actor, MovementIntent{ 1, { .mRight = 1, .mYaw = -1, .mPitch = 0.25f } },
+            scripts.movement(), movementSeconds);
+        check(moved && moved->mYaw == -1, "Rejected valid movement");
+        session.removePlayer(actor);
+        const auto* restored = session.selectCharacter(account, character);
+        check(restored && restored->mActor.mId != actor && restored->mActor.mX == moved->mX
+                && restored->mActor.mY == moved->mY && restored->mActor.mYaw == -1 && restored->mActor.mPitch == 0.25f,
+            "Resume replaced saved pose or reused a runtime actor");
+    }
+
+    Physics::Point verifyConnection(Network::Transport& transport, Network::WorldSession session,
+        const Network::Content::Manifest& clientContent, bool singlePlayer, Network::WorldSave& save)
+    {
+        using namespace Network;
+        using Clock = std::chrono::steady_clock;
+        const auto port
+            = static_cast<std::uint16_t>(singlePlayer ? 0 : 32000 + Clock::now().time_since_epoch().count() % 10000);
+        Server server(transport, port, std::move(session), save, singlePlayer);
+        save.mConfig.mWorldId = server.worldId();
+        Client client(transport, port, makeHello(clientContent.mFingerprint, AccountId::generate()), false,
+            singlePlayer ? server.connectLocal() : 0);
+        const auto graph = client.world();
+        graph->mRecords = clientContent.mScripts->mRecords;
+        const auto wait = [&](auto ready) {
+            const auto deadline = Clock::now() + std::chrono::seconds(6);
+            do
+            {
+                transport.poll();
+                if (singlePlayer)
+                    server.pollBeforeEntry();
+                else
+                    server.poll();
+                client.poll();
+                if (ready())
+                    return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } while (Clock::now() < deadline);
+            throw std::runtime_error("Timed out waiting for TES4 admission or movement");
+        };
+        wait([&] { return client.connected(); });
+        const auto assignment = client.assignment().value();
+        const auto actor = graph->find("actor:" + std::to_string(assignment.mActor));
+        check(actor && actor->mState.mRecord == "record:oblivion.esm:0x7" && !actor->mState.mMorrowind
+                && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
+            "Wrong replicated player base or transform");
+
+        auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
+        scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
+            local services = Numidium.Services
+            assert(not services.WeatherService and not services.CombatService and not services.InventoryService)
+            local pause = services.TimeService:Pause()
+            assert((pause ~= nil) == services.MultiplayerService.IsPrivate)
+            services.RunService.PreRender:Connect(function()
+                if pause then pause:Release() end
+            end)
+        )",
+            "test" });
+        SessionScripts replica(scripts, assignment.mWorld, assignment.mCharacter, nullptr,
+            singlePlayer ? SessionMode::Private : SessionMode::Multiplayer, graph);
+        check(graph->mPause.expired() != singlePlayer, "Incorrect client pause permission");
+        const auto start = actor->mState.mPosition;
+        const LuaV2::Movement input{ .mRight = 1, .mRun = true, .mYaw = 0.5f, .mPitch = 0.25f };
+        LuaV2::Runtime runtime(LuaV2::Role::Client, clientContent.mScripts);
+        LuaV2::MovementService prediction;
+        runtime.withState([&](lua_State* lua) { prediction.loadRules(lua, *graph); });
+        const auto delta = prediction.simulate(input, movementSeconds, start, {});
+        check(delta && delta->mX > 0, "Client prediction failed");
+        if (singlePlayer)
+        {
+            const auto paused = server.advanceLocal(0.1, input, 0, !graph->mPause.expired());
+            check(paused.mPosition == start, "Paused player moved");
+        }
+        replica.step(movementSeconds);
+        check(graph->mPause.expired(), "Pause handle was not released");
+        for (unsigned i = 1; i <= stepsPerSnapshot; ++i)
+        {
+            if (singlePlayer)
+                server.advanceLocal(movementSeconds, input, 0, false);
+            else
+                client.send(makeMovement({ i, input }));
+        }
+        wait([&] { return actor->mState.mRevision >= stepsPerSnapshot; });
+        check(actor->mState.mPosition.mX > start.mX && actor->mState.mGrounded, "No grounded movement");
+        check(std::abs(actor->mState.mPosition.mX - start.mX - delta->mX * stepsPerSnapshot) < 0.01,
+            "Client and server velocities diverged");
+        server.checkpoint();
+        server.saveCharactersOnExit();
+        return actor->mState.mPosition;
+    }
+
+    void testSession(const std::filesystem::path& dir)
+    {
+        using namespace Network;
+        const auto file = dir / "Oblivion.esm";
+        const auto editor = [](std::string id) { return sub("EDID", id + '\0'); };
+        const auto cell = record("CELL", 1, editor("ImperialDungeon01") + sub("DATA", bytes(std::uint8_t(1))));
+        const auto marker = record("REFR", 10,
+            editor("CGPlayerStartMarker") + sub("NAME", bytes(3u))
+                + sub("DATA", bytes(ESM::Position{ { 32, -16, 8 }, { -0.25f, 0, 1.25f } })));
+        std::ofstream(file, std::ios::binary)
+            << header() << group("STAT", 0, record("STAT", 3, sub("MODL", std::string("MarkerX.nif") + '\0')))
+            << group("NPC_", 0, record("NPC_", 7, editor("Player"))) << group("CELL", 0, cell + children(marker));
+        const auto server = Content::prepare({ file });
+        const auto client = Content::prepare({ file });
+        check(server.mFingerprint == Content::fingerprint({ file })
+                && server.mScripts->mRecords->sessionRules() == client.mScripts->mRecords->sessionRules()
+                && client.mScripts->mRecords->sessionRules(),
+            "Inconsistent policy selection");
+        auto data = std::make_shared<WorldContent>(loadWorldContent(FilesList{ file }, "ImperialDungeon01"));
+        const auto mixed = dir / "Mixed.esm";
+        std::ofstream(mixed, std::ios::binary) << "TES3";
+        expectError("Mixed TES3 and TES4", [&] { Content::prepare({ file, mixed }); });
+        expectError("different game rules", [&] { Content::preparePlayerStart(*data, {}); });
+        auto missing = *data;
+        missing.mTes4.reset();
+        expectError("CGPlayerStartMarker", [&] { Content::preparePlayerStart(missing, server); });
+        Content::preparePlayerStart(*data, server);
+        auto floor = std::make_shared<Resource::CollisionShape>();
+        floor->mRoot = Physics::Box{ { 512, 512, 4 } };
+        data->mGeometry.push_back({ 99, std::move(floor), { { 0, 0, -4 } } });
+        WorldSession session(server.mFingerprint, DoorState{}, {}, server.mScripts, {}, data);
+        verifyRoster(session);
+        Transport transport;
+        WorldSave save{ dir, { { file }, data->mCellName } };
+        const auto local = verifyConnection(transport, session, client, true, save);
+        save.mConfig.mWorldId.reset();
+        const auto remote = verifyConnection(transport, session, client, false, save);
+        check(std::abs(local.mX - remote.mX) < 0.01f && local.mY == remote.mY && local.mZ == remote.mZ,
+            "Private and dedicated movement diverged");
+
+        WorldStore restored(save, session);
+        check(session.identity().mPositions.size() == 1, "Missing saved character");
+        const auto& pose = session.identity().mPositions.begin()->second;
+        check(pose.mYaw == 0.5f && pose.mPitch == 0.25f && std::abs(remote.mX - pose.mX) < 1,
+            "Saved position or facing lost on restart");
+    }
+
     void testInstalled(const std::filesystem::path& path)
     {
         Network::Content::Config config;
         config.mContent = { path };
         config.mCell = "ImperialDungeon01";
         config.mArchives = { "Oblivion - Meshes.bsa" };
-        const auto session = Network::Content::loadWorld(config);
+        auto session = Network::Content::loadWorld(config);
         const auto& world = *session.worldContent();
         const auto& records = *session.scripts()->mRecords;
         const auto& data = *world.mTes4;
@@ -216,6 +384,15 @@ namespace
             counts["STAT"] == 387 && counts["LIGH"] == 19 && counts["NPC_"] == 9 && counts["CREA"] == 5, "Base types");
         const auto client = loadWorldContent(FilesList{ "builtin.nscripts", path }, config.mCell);
         compare(world, client);
+        check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
+            "Incorrect stock player start");
+        session.startObjects();
+        Network::SessionScripts scripts(session, Network::SessionMode::Private);
+        session.prepareSpawn(scripts.movement());
+        const auto* player = session.createCharacter(Network::AccountId::generate(), "Prisoner");
+        check(player && player->mActor.mYaw == marker->mYaw, "Stock prison spawn failed");
+        session.addPlayer(*player);
+        scripts.step(Network::movementSeconds);
         std::cout << data.mDisplayName << ": " << data.mReferences.size() << " references, " << world.mPlacements.size()
                   << " models, " << world.mGeometry.size() << " collision entries, " << world.mPortals.size()
                   << " portals\n";
@@ -230,6 +407,7 @@ int main(int argc, char** argv)
             / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(dir);
         testPlugins(dir);
+        testSession(dir);
         if (argc == 2)
             testInstalled(argv[1]);
         std::cout << "Interior checks passed\n";

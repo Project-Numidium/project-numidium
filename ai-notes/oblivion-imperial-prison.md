@@ -17,20 +17,20 @@ Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` c
 | `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
 | Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
 
-## Where the current path stops
+## Integration status after phase 2
 
-| Boundary | Current behavior | Required change |
+| Boundary | Current behavior | Remaining work |
 | --- | --- | --- |
 | Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) returns false after store setup and `engineReady(false)`. Its fixed `worldReady` branch runs `applicationFrame` without network updates or world synchronization. | Allow preparation while the title remains alive. Flipping the boolean alone would run TES3 player and setting initialization. |
-| Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). The [catalog](../components/esmloader/recordloader.cpp) skips TES4 and [world loader](../components/esmloader/worldcontent.cpp) rejects it. | Feed both from one TES4 index. Keep the manifest, graph and admission path. |
-| Rules | [SessionScripts](../components/network/sessionscripts.cpp) prepares TES3 content. [Simulation](../components/luav2/simulation.cpp), [movement](../components/luav2/movement.cpp) and [activation](../components/luav2/activation.cpp) load Morrowind modules directly. | Select rules for server, client replica and prediction together. Client game selection alone cannot set server rules. |
+| Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | Validate collision against the prison assets in phase 3. |
+| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement and activation defaults. | Calibrate movement in phase 3. Add explicit interactions in phase 6. |
 | Presentation | [StateManager](../apps/numidium/mwstate/statemanagerimp.cpp) calls [World::setupPlayer](../apps/numidium/mwworld/worldimp.cpp), which fetches a TES3 NPC. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) also copies that NPC and its appearance. [World UI](../files/data/scripts/numidium-v2/world_ui.v2.lua) calls a missing Oblivion `StartWorldUI`. | Split common session attachment from game-specific actor presentation and provide the Oblivion world entry points. |
 
 ## Phase 1 — Load the cell headlessly
 
 **Implemented for TES4 interiors.** The [index](../components/esmloader/tes4index.cpp) maps plugin-relative keys to the winning records. The [cell reader](../components/esmloader/tes4cell.cpp) loads children on demand and keeps excluded references with their reasons. The server and client share the record definitions and marker filtering. The loader has no default prison cell, player marker or quest policy. The [Oblivion startup module](../files/data/scripts/numidium-v2/oblivion/startup.lua) selects the starting cell when the session service becomes available.
 
-The installed master and Meshes BSA produced 467 references, one pathgrid, 389 model placements, 335 collision entries and four teleport links. These are loading checks. The existing Gamebryo collision approximation still needs phase 3 validation. The server stops before running TES3 simulation on TES4 data.
+The installed master and Meshes BSA produced 467 references, one pathgrid, 389 model placements, 335 collision entries and four teleport links. These are loading checks. The existing Gamebryo collision approximation still needs phase 3 validation.
 
 The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) runs with synthetic plugins in CTest. To include the stock data, run the following from a disposable directory under `ai-tests/` one level below it.
 
@@ -47,6 +47,14 @@ The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) runs w
 **Pass when** server and client agree on a sorted placement inventory, including reasons for each exclusion. Markers never render or collide. Missing masters, unknown cells and broken links give actionable errors. A TES3 fixture still loads unchanged.
 
 ## Phase 2 — Run an authoritative Oblivion session
+
+**Implemented and tested headlessly.** The [rules selector](../components/luav2/sessionrules.cpp) attaches trusted Luau policy to the validated record catalog. The script bundle carries it to the authority, replica and prediction. TES4 network and save fingerprints include the embedded policy source, so changing it requires a rebuild and matching content. The existing TES3 fingerprints and service modules remain in use for Morrowind.
+
+[Oblivion session policy](../files/data/scripts/numidium-v2/oblivion/session.lua) selects the cell, player base and marker. C++ validates the base and transform, queries Jolt and supplies the first pose to the roster. A character keeps its UUID and saved pose when assigned a new runtime actor. The player base resolves independently of both. The shared tick advances simulation seconds. Activation defaults to rejection. The server skips TES3 calendar, weather, combat, dialogue, inventory defaults and MWScript.
+
+The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) admits private and dedicated clients over a synthetic solid floor, compares input with client prediction, checks private pause, restores a saved SQLite pose, and rejects mixed formats and missing markers. The optional stock check above also resolves the real player, spawns at the prison start and runs a simulation tick. Movement values are provisional. These checks leave the actual prison traversal to phase 3, client presentation to phase 4 and the playable New transition to phase 5.
+
+### Original acceptance criteria
 
 - Select a game ruleset from the validated ordered content on both ends. Carry it through the script bundle, compatibility checks and world creation. Preserve existing Morrowind behavior. Reject unsupported combinations before admission.
 - Keep the clock, fixed tick, graph, replication, Jolt queries and session lifecycle shared. Provide a minimal Oblivion Luau v2 simulation step, movement parameters and default-deny activation rules. Gate TES3 globals, calendar, weather, combat, inventory defaults, dialogue and MWScript initialization. The server must still install its simulation callback.
