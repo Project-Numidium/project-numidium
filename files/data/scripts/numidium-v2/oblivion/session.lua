@@ -8,15 +8,21 @@ function Session.Start(cell)
     return 'oblivion.esm:0x7', 'CGPlayerStartMarker'
 end
 
--- Provisional world units and speeds until character bounds and locomotion are calibrated.
+-- Feet-relative dimensions in world units. Limit the floor search to the marker's
+-- immediate vicinity so a missing floor cannot spawn the player on another level.
 local character = table.freeze({
     Radius = 24,
     Height = 128,
+    EyeHeight = 112,
+    SpawnLift = 16,
+    SpawnDrop = 48,
     StepUp = 24,
     StepDown = 32,
     MaxSlope = 45,
     Gravity = 784,
-    ExtraSteps = false,
+    MaxFallSpeed = 4000,
+    -- The edge of a slanted riser can hide the tread from a single walking step.
+    ExtraSteps = true,
 })
 
 local function Velocity(input, _seconds, _position, _actor, grounded, onSlope)

@@ -70,6 +70,13 @@ namespace LuaV2
             settings.mStepDown = read("StepDown");
             settings.mMaxSlope = read("MaxSlope");
             settings.mGravity = read("Gravity");
+            settings.mEyeHeight = read("EyeHeight", true);
+            settings.mSpawnLift = read("SpawnLift", true);
+            settings.mSpawnDrop = read("SpawnDrop", true);
+            if (settings.mEyeHeight > settings.mHeight || (settings.mSpawnLift > 0 && settings.mSpawnDrop == 0))
+                throw std::invalid_argument("Invalid eye height or spawn probe");
+            if (const float speed = read("MaxFallSpeed", true); speed > 0)
+                settings.mMaxFallSpeed = -speed;
             settings.mUpwardEscape = read("UpwardEscape", true);
             if (settings.mUpwardEscape > settings.mCollisionMargin)
                 throw std::invalid_argument("UpwardEscape exceeds the character collision margin");
@@ -269,7 +276,36 @@ namespace LuaV2
         const auto others = occupants(*mWorld, actor, cell);
         const auto cast = mWorld->actorCast(actor, cell);
         const auto settings = actor ? mWorld->characterSettings(actor->mState) : mWorld->mCharacterSettings;
-        return Physics::SweepWorld(cast, settings, others).findSpawn(anchor, tryAnchor);
+        const Physics::SweepWorld scene(cast, settings, others);
+        if (!actorId.empty() || settings.mSpawnDrop == 0)
+            return scene.findSpawn(anchor, tryAnchor);
+
+        // A fixed start must be safe at the authored point and again at the exact
+        // integral feet position that the roster, server and replica will share.
+        const auto reject = [&](const char* reason) {
+            throw std::runtime_error("Unsafe player start in " + std::string(cell) + ": " + reason);
+        };
+        if (!cast)
+            reject("no collision scene");
+        const float halfHeight = settings.mHeight / 2;
+        const auto check = [&](Point feet, bool integral) {
+            const osg::Vec3f from(feet.mX, feet.mY, anchor.mZ + settings.mSpawnLift + halfHeight);
+            const osg::Vec3f to(feet.mX, feet.mY, anchor.mZ - settings.mSpawnDrop + halfHeight);
+            const auto floor = scene.sweep(from, to);
+            if (floor.mFraction >= 1 || floor.mActor)
+                reject("no support below the marker");
+            feet.mZ = floor.mEndPos.z() - halfHeight + settings.mGroundOffset;
+            if (integral)
+                feet.mZ = std::ceil(feet.mZ);
+            const Point center{ feet.mX, feet.mY, feet.mZ + halfHeight };
+            if (cast({ center, center, settings.mRadius, settings.mHeight, true, true }))
+                reject("standing volume obstructed");
+            if (!scene.supported(feet))
+                reject("unwalkable ground");
+            return feet;
+        };
+        check(anchor, false);
+        return check({ std::round(anchor.mX), std::round(anchor.mY), anchor.mZ }, true);
     }
 
     std::optional<MovementDelta> MovementService::simulate(

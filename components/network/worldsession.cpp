@@ -976,7 +976,8 @@ namespace Network
 
         const auto& scene = *mScenes.at(actor.mParent);
         const auto filter = mObjects->collisionFilter(mObjects->find(actor.mId));
-        const Physics::Point eyes{ feet.mX, feet.mY, feet.mZ + actor.mBounds.mHeight };
+        const float eyeHeight = mObjects->mCharacterSettings.mEyeHeight;
+        const Physics::Point eyes{ feet.mX, feet.mY, feet.mZ + (eyeHeight > 0 ? eyeHeight : actor.mBounds.mHeight) };
         // Loose items use the same strict limit as placement. Other interactions allow
         // for the render eye offset on a server-confirmed surface.
         const float margin = target.mStack ? 0.f : 8.f;

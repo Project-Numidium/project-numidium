@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <components/esm4/common.hpp>
 #include <components/esmloader/recordloader.hpp>
 #include <components/esmloader/tes4index.hpp>
@@ -10,16 +13,22 @@
 #include <components/network/movementtick.hpp>
 #include <components/network/server.hpp>
 #include <components/network/sessionscripts.hpp>
+#include <components/nif/collisionloader.hpp>
+#include <components/nif/data.hpp>
+#include <components/nif/extra.hpp>
+#include <components/nif/physics.hpp>
 #include <components/resource/collisionshape.hpp>
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 #include <thread>
+
+#include <components/files/collections.hpp>
+#include <components/toutf8/toutf8.hpp>
+#include <components/vfs/manager.hpp>
+#include <components/vfs/registerarchives.hpp>
 
 namespace
 {
@@ -168,6 +177,79 @@ namespace
         expectError("Cyclic TES4 enable parent", [&] { loadWorldContent(FilesList{ base, cyclic }, "Room"); });
     }
 
+    void testAuthoredCollision()
+    {
+        // Synthetic data uses the same links as the stock architecture and gate.
+        Nif::NiNode root{};
+        root.mTransform = Nif::NiTransform::getIdentity();
+        root.mTransform.mTranslation.set(3, 0, 0);
+        root.mExtra = nullptr;
+        root.mController = nullptr;
+        Nif::NiIntegerExtraData flags{};
+        flags.mData = 2;
+        flags.mRecordType = Nif::RC_BSXFlags;
+        root.mExtraList.emplace_back(&flags);
+        Nif::bhkCollisionObject object{};
+        Nif::bhkRigidBody body{};
+        body.mRecordType = Nif::RC_bhkRigidBody;
+        body.mHavokFilter.mLayer = 1;
+        body.mInfo.mTranslation.set(20, 0, 0, 0);
+        object.mBody = &body;
+        root.mCollision = &object;
+
+        Nif::NiTriStripsData data{};
+        data.mVertices = { { -64, -64, 0 }, { 64, -64, 0 }, { -64, 64, 0 }, { 64, 64, 0 } };
+        data.mStrips = { { 0, 1, 2, 3 } };
+        Nif::bhkNiTriStripsShape strips{};
+        strips.mData.emplace_back(&data);
+        Nif::bhkMoppBvTreeShape tree{};
+        tree.mShape = &strips;
+        body.mShape = &tree;
+        Nif::NIFFile file(VFS::Path::NormalizedView("meshes/test.nif"));
+        file.mVersion = Nif::NIFFile::VER_OB;
+        file.mRoots.push_back(&root);
+        Nif::CollisionLoader loader;
+        auto shape = loader.load(file);
+        check(shape->mChildren.size() == 1, "Missing MOPP child");
+        const auto mesh = std::get<std::shared_ptr<const Physics::TriangleMesh>>(shape->mChildren.front().mShape);
+        check(mesh->mTriangles.size() == 2, "Missing triangle strip");
+        for (const auto& t : mesh->mTriangles)
+        {
+            const auto& v = mesh->mVertices;
+            check(((v[t[1]] - v[t[0]]) ^ (v[t[2]] - v[t[0]])).z() > 0, "Reversed strip winding");
+        }
+        Physics::Scene scene({ { 1, shape, {}, 2 } });
+        check(scene.rayCast({ -110, 0, 8 }, { -110, 0, -8 }) && !scene.rayCast({ 140, 0, 8 }, { 140, 0, -8 }),
+            "Model units, placement scale or plain body offset changed");
+        strips.mHavokFilters.push_back({ 12, 0, 0 });
+        check(!loader.load(file)->hasCollision(), "Trigger strip blocked movement");
+        strips.mHavokFilters.clear();
+        data.mStrips.front().back() = 4;
+        expectError("triangle index", [&] { loader.load(file); });
+
+        Nif::bhkBoxShape box{};
+        box.mExtents.set(1, 2, 3);
+        Nif::bhkConvexTransformShape offset{};
+        offset.mShape = &box;
+        offset.mTransform.makeTranslate(1, 0, 0);
+        Nif::bhkListShape list{};
+        list.mSubshapes.emplace_back(&offset);
+        body.mShape = &list;
+        body.mRecordType = Nif::RC_bhkRigidBodyT;
+        body.mInfo.mTranslation.set(2, 0, 0, 0);
+        body.mInfo.mRotation = osg::Quat(std::numbers::pi / 2, osg::Vec3f(0, 0, 1));
+        const auto bounds = Physics::Scene::localBounds(loader.load(file));
+        check(std::abs(bounds.mCenter.mX - 17) < 0.01f && std::abs(bounds.mCenter.mY - 7) < 0.01f
+                && std::abs(bounds.mHalfExtents.mX - 14) < 0.01f,
+            "Nested transformed box used the wrong coordinate system");
+        body.mHavokFilter.mLayer = 15;
+        check(!loader.load(file)->hasCollision(), "Non-collidable body blocked movement");
+        Nif::bhkSimpleShapePhantom phantom{};
+        phantom.mShape = &box;
+        object.mBody = &phantom;
+        check(!loader.load(file)->hasCollision(), "Phantom blocked movement");
+    }
+
     void verifyRoster(Network::WorldSession session)
     {
         using namespace Network;
@@ -184,6 +266,8 @@ namespace
         const auto account = AccountId::generate();
         const auto* first = session.createCharacter(account, "Prisoner");
         check(first && first->mActor.mYaw == 1.25f && first->mActor.mPitch == -0.25f, "Marker orientation lost");
+        check(first->mActor.mX == 32 && first->mActor.mY == -16 && first->mActor.mZ == 1,
+            "Spawn search moved away from the fixed start");
         const auto character = first->mCharacter;
         const auto actor = first->mActor.mId;
         session.addPlayer(*first);
@@ -201,15 +285,16 @@ namespace
             "Resume replaced saved pose or reused a runtime actor");
     }
 
-    Physics::Point verifyConnection(Network::Transport& transport, Network::WorldSession session,
-        const Network::Content::Manifest& clientContent, bool singlePlayer, Network::WorldSave& save)
+    template <class Test>
+    auto withConnection(Network::Transport& transport, Network::WorldSession session,
+        const Network::Content::Manifest& clientContent, bool singlePlayer, std::optional<Network::WorldSave> save,
+        Test test)
     {
         using namespace Network;
         using Clock = std::chrono::steady_clock;
         const auto port
             = static_cast<std::uint16_t>(singlePlayer ? 0 : 32000 + Clock::now().time_since_epoch().count() % 10000);
         Server server(transport, port, std::move(session), save, singlePlayer);
-        save.mConfig.mWorldId = server.worldId();
         Client client(transport, port, makeHello(clientContent.mFingerprint, AccountId::generate()), false,
             singlePlayer ? server.connectLocal() : 0);
         const auto graph = client.world();
@@ -231,14 +316,25 @@ namespace
             throw std::runtime_error("Timed out waiting for TES4 admission or movement");
         };
         wait([&] { return client.connected(); });
-        const auto assignment = client.assignment().value();
-        const auto actor = graph->find("actor:" + std::to_string(assignment.mActor));
-        check(actor && actor->mState.mRecord == "record:oblivion.esm:0x7" && !actor->mState.mMorrowind
-                && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
-            "Wrong replicated player base or transform");
+        return test(server, client, wait);
+    }
 
-        auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
-        scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
+    Physics::Point verifyConnection(Network::Transport& transport, Network::WorldSession session,
+        const Network::Content::Manifest& clientContent, bool singlePlayer, Network::WorldSave& save)
+    {
+        using namespace Network;
+        return withConnection(transport, std::move(session), clientContent, singlePlayer, save,
+            [&](Server& server, Client& client, const auto& wait) {
+                save.mConfig.mWorldId = server.worldId();
+                const auto graph = client.world();
+                const auto assignment = client.assignment().value();
+                const auto actor = graph->find("actor:" + std::to_string(assignment.mActor));
+                check(actor && actor->mState.mRecord == "record:oblivion.esm:0x7" && !actor->mState.mMorrowind
+                        && actor->mState.mParent == "cell:ImperialDungeon01" && actor->mState.mRotation.mZ == 1.25f,
+                    "Wrong replicated player base or transform");
+
+                auto scripts = std::make_shared<LuaV2::Bundle>(*clientContent.mScripts);
+                scripts->mSources.push_back({ LuaV2::ScriptKind::Client, "pause.lua", R"(
             local services = Numidium.Services
             assert(not services.WeatherService and not services.CombatService and not services.InventoryService)
             local pause = services.TimeService:Pause()
@@ -247,38 +343,39 @@ namespace
                 if pause then pause:Release() end
             end)
         )",
-            "test" });
-        SessionScripts replica(scripts, assignment.mWorld, assignment.mCharacter, nullptr,
-            singlePlayer ? SessionMode::Private : SessionMode::Multiplayer, graph);
-        check(graph->mPause.expired() != singlePlayer, "Incorrect client pause permission");
-        const auto start = actor->mState.mPosition;
-        const LuaV2::Movement input{ .mRight = 1, .mRun = true, .mYaw = 0.5f, .mPitch = 0.25f };
-        LuaV2::Runtime runtime(LuaV2::Role::Client, clientContent.mScripts);
-        LuaV2::MovementService prediction;
-        runtime.withState([&](lua_State* lua) { prediction.loadRules(lua, *graph); });
-        const auto delta = prediction.simulate(input, movementSeconds, start, {});
-        check(delta && delta->mX > 0, "Client prediction failed");
-        if (singlePlayer)
-        {
-            const auto paused = server.advanceLocal(0.1, input, 0, !graph->mPause.expired());
-            check(paused.mPosition == start, "Paused player moved");
-        }
-        replica.step(movementSeconds);
-        check(graph->mPause.expired(), "Pause handle was not released");
-        for (unsigned i = 1; i <= stepsPerSnapshot; ++i)
-        {
-            if (singlePlayer)
-                server.advanceLocal(movementSeconds, input, 0, false);
-            else
-                client.send(makeMovement({ i, input }));
-        }
-        wait([&] { return actor->mState.mRevision >= stepsPerSnapshot; });
-        check(actor->mState.mPosition.mX > start.mX && actor->mState.mGrounded, "No grounded movement");
-        check(std::abs(actor->mState.mPosition.mX - start.mX - delta->mX * stepsPerSnapshot) < 0.01,
-            "Client and server velocities diverged");
-        server.checkpoint();
-        server.saveCharactersOnExit();
-        return actor->mState.mPosition;
+                    "test" });
+                SessionScripts replica(scripts, assignment.mWorld, assignment.mCharacter, nullptr,
+                    singlePlayer ? SessionMode::Private : SessionMode::Multiplayer, graph);
+                check(graph->mPause.expired() != singlePlayer, "Incorrect client pause permission");
+                const auto start = actor->mState.mPosition;
+                const LuaV2::Movement input{ .mRight = 1, .mRun = true, .mYaw = 0.5f, .mPitch = 0.25f };
+                LuaV2::Runtime runtime(LuaV2::Role::Client, clientContent.mScripts);
+                LuaV2::MovementService prediction;
+                runtime.withState([&](lua_State* lua) { prediction.loadRules(lua, *graph); });
+                const auto delta = prediction.simulate(input, movementSeconds, start, {});
+                check(delta && delta->mX > 0, "Client prediction failed");
+                if (singlePlayer)
+                {
+                    const auto paused = server.advanceLocal(0.1, input, 0, !graph->mPause.expired());
+                    check(paused.mPosition == start, "Paused player moved");
+                }
+                replica.step(movementSeconds);
+                check(graph->mPause.expired(), "Pause handle was not released");
+                for (unsigned i = 1; i <= stepsPerSnapshot; ++i)
+                {
+                    if (singlePlayer)
+                        server.advanceLocal(movementSeconds, input, 0, false);
+                    else
+                        client.send(makeMovement({ i, input }));
+                }
+                wait([&] { return actor->mState.mRevision >= stepsPerSnapshot; });
+                check(actor->mState.mPosition.mX > start.mX && actor->mState.mGrounded, "No grounded movement");
+                check(std::abs(actor->mState.mPosition.mX - start.mX - delta->mX * stepsPerSnapshot) < 0.01,
+                    "Client and server velocities diverged");
+                server.checkpoint();
+                server.saveCharactersOnExit();
+                return actor->mState.mPosition;
+            });
     }
 
     void testSession(const std::filesystem::path& dir)
@@ -312,6 +409,17 @@ namespace
         floor->mRoot = Physics::Box{ { 512, 512, 4 } };
         data->mGeometry.push_back({ 99, std::move(floor), { { 0, 0, -4 } } });
         WorldSession session(server.mFingerprint, DoorState{}, {}, server.mScripts, {}, data);
+        const auto unsafe = [&](Physics::Geometry geometry) {
+            auto copy = std::make_shared<WorldContent>(*data);
+            copy->mGeometry = std::move(geometry);
+            WorldSession blocked(server.mFingerprint, DoorState{}, {}, server.mScripts, {}, copy);
+            blocked.startObjects();
+            SessionScripts scripts(blocked);
+            expectError("Unsafe player start", [&] { blocked.prepareSpawn(scripts.movement()); });
+        };
+        const auto floorShape = data->mGeometry.front().mShape;
+        unsafe({ { 1, floorShape, { { 0, 0, -150 } } } });
+        unsafe({ data->mGeometry.front(), { 2, floorShape, { { 0, 0, 110 } } } });
         verifyRoster(session);
         Transport transport;
         WorldSave save{ dir, { { file }, data->mCellName } };
@@ -328,6 +436,162 @@ namespace
             "Saved position or facing lost on restart");
     }
 
+    using Trace = std::vector<Physics::Point>;
+
+    constexpr LuaV2::Movement approach{ .mForward = 1, .mRun = true, .mYaw = -std::numbers::pi_v<float> / 2 };
+
+    Trace approachGate(Network::Transport& transport, const Network::WorldSession& session,
+        const Network::Content::Manifest& clientContent, bool singlePlayer)
+    {
+        using namespace Network;
+        return withConnection(
+            transport, session, clientContent, singlePlayer, {}, [&](Server& server, Client& client, const auto& wait) {
+                Trace trace;
+                const auto assignment = client.assignment().value();
+                const auto graph = client.world();
+                SessionScripts replica(clientContent.mScripts, assignment.mWorld, assignment.mCharacter, nullptr,
+                    singlePlayer ? SessionMode::Private : SessionMode::Multiplayer, graph);
+                const auto actor = graph->find("actor:" + std::to_string(assignment.mActor));
+                check(actor && actor->mState.mPosition.mX == 568, "Did not replicate the prison start");
+                for (unsigned i = 1; i <= 90; ++i)
+                {
+                    if (singlePlayer)
+                        server.advanceLocal(movementSeconds, approach, 0, false);
+                    else
+                        client.send(makeMovement({ i, approach }));
+                    // Keep each burst inside the authoritative input queue.
+                    if (i % (3 * stepsPerSnapshot) == 0)
+                    {
+                        wait([&] { return actor->mState.mRevision == i; });
+                        trace.push_back(actor->mState.mPosition);
+                    }
+                }
+                check(trace.back().mX > 359 && trace.back().mX < 365 && actor->mState.mGrounded,
+                    "Network player failed to stop at the gate");
+                return trace;
+            });
+    }
+
+    Trace replay(Network::WorldSession session, Network::SessionMode mode, bool stairs)
+    {
+        using namespace Network;
+        session.startObjects();
+        SessionScripts scripts(session, mode);
+        session.prepareSpawn(scripts.movement());
+        const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
+        check(player && player->mActor.mYaw == session.worldContent()->mEntry->rot[2], "Spawn heading changed");
+        session.addPlayer(*player);
+        const auto actor = session.graph()->find("actor:" + std::to_string(player->mActor.mId));
+        const auto& state = actor->mState;
+        const auto& cast = session.graph()->mCast;
+        Trace trace;
+        const auto move = [&](int count, LuaV2::Movement input) {
+            for (int i = 0; i < count; ++i)
+            {
+                const auto sequence = static_cast<std::uint32_t>(trace.size() + 1);
+                session.stepKinematics(movementSeconds);
+                session.stepPlayer(
+                    player->mActor.mId, MovementIntent{ sequence, input }, scripts.movement(), movementSeconds);
+                scripts.step(movementSeconds);
+                check(state.mRevision == sequence && state.mRotation.mZ == input.mYaw, "Lost input or facing");
+                check(state.mPosition.mZ > -135 && state.mPosition.mZ < 360, "Escaped the prison floor");
+                trace.push_back(state.mPosition);
+            }
+        };
+        if (stairs)
+        {
+            move(1, {});
+            const auto start = state.mPosition;
+            const auto step = cast({ { start.mX, start.mY, 260 }, { start.mX, start.mY, 120 } });
+            check(step && step->mBodyId == 0x32b45 && state.mGrounded, "Missing stair support");
+            move(165, { .mForward = 1 });
+            const auto end = state.mPosition;
+            std::cout << "Stairs " << start.mY << " " << start.mZ << " -> " << end.mY << " " << end.mZ << '\n';
+            check(
+                end.mY - start.mY > 280 && end.mZ - start.mZ > 120 && state.mGrounded, "Could not climb prison stairs");
+            return trace;
+        }
+
+        check(state.mPosition.mX == 568 && state.mPosition.mY == -54, "Prison marker XY changed");
+        move(5, {});
+        check(state.mGrounded && std::abs(state.mPosition.mZ + 102) < 2, "Missing support at prison marker");
+        const auto floor = cast({ { 568, -54, -80 }, { 568, -54, -140 } });
+        check(floor && floor->mBodyId == 0x1fc04 && floor->mNormal.mZ > 0.7f, "Wrong prison floor or winding");
+
+        move(80, approach);
+        const auto atGate = state.mPosition;
+        const float eyes = atGate.mZ + session.graph()->mCharacterSettings.mEyeHeight;
+        const auto barrier = cast({ { atGate.mX, atGate.mY, eyes }, { 300, atGate.mY, eyes } });
+        check(barrier && barrier->mBodyId == 0x1fc44
+                && std::abs(atGate.mX - barrier->mPosition.mX - state.mBounds.mRadius) < 1,
+            "Player did not stop at the locked gate");
+        move(20, approach);
+        check(std::abs(state.mPosition.mX - atGate.mX) < 1 && state.mGrounded, "Gate allowed continued movement");
+        move(80, { .mRight = 1, .mRun = true });
+        move(110, { .mForward = 1, .mRun = true });
+        const auto atWall = state.mPosition;
+        move(60, { .mForward = 1, .mRight = 1, .mRun = true });
+        check(state.mPosition.mX - atWall.mX > 90 && std::abs(state.mPosition.mY - atWall.mY) < 4 && state.mGrounded,
+            "Did not slide along the wall");
+        move(60, {});
+        check(state.mGrounded && state.mPosition.mZ > -120, "Lost ground after stopping");
+        return trace;
+    }
+
+    Network::WorldSession stairStart(const Network::WorldSession& session)
+    {
+        auto content = std::make_shared<WorldContent>(*session.worldContent());
+        content->mEntry = ESM::Position{ { -486, 450, 186 }, {} };
+        return Network::WorldSession(session.fingerprint(), session.door(), {}, session.scripts(), {}, content);
+    }
+
+    void verifyPrison(const Network::WorldSession& dedicated, const Network::WorldSession& embedded)
+    {
+        using namespace Network;
+        const auto& a = dedicated.worldContent()->mGeometry;
+        const auto& b = embedded.worldContent()->mGeometry;
+        check(dedicated.fingerprint() == embedded.fingerprint() && a.size() == b.size(), "Different VFS results");
+        for (std::size_t i = 0; i < a.size(); ++i)
+            check(a[i].mId == b[i].mId && a[i].mShape->mFileHash == b[i].mShape->mFileHash
+                    && a[i].mShape->mChildren.size() == b[i].mShape->mChildren.size(),
+                "Collision inventory mismatch");
+        const auto body = [&](unsigned id) -> const Physics::Body& {
+            const auto it = std::ranges::find(a, id, &Physics::Body::mId);
+            check(it != a.end(), "Missing prison collision body " + std::to_string(id));
+            return *it;
+        };
+        const auto& gate = body(0x1fc44);
+        const auto& wall = body(0x1fc41);
+        check(gate.mLayer == Physics::Layer::Door && gate.mShape->mChildren.size() == 2
+                && std::ranges::all_of(gate.mShape->mChildren,
+                    [](const auto& child) { return std::holds_alternative<Resource::ConvexHull>(child.mShape); }),
+            "Missing gate hulls");
+        check(wall.mShape->mChildren.size() == 2
+                && std::ranges::all_of(wall.mShape->mChildren,
+                    [](const auto& child) { return std::holds_alternative<Physics::Box>(child.mShape); }),
+            "Missing secret wall boxes");
+        check(std::ranges::find(a, 0x97a3b, &Physics::Body::mId) == a.end(), "Solid trigger zone");
+        Transport transport;
+        const Content::Manifest client{ embedded.fingerprint(), embedded.scripts() };
+        const auto localGate = approachGate(transport, embedded, client, true);
+        const auto remoteGate = approachGate(transport, dedicated, client, false);
+        for (std::size_t i = 0; i < localGate.size(); ++i)
+            check(std::hypot(localGate[i].mX - remoteGate[i].mX, localGate[i].mY - remoteGate[i].mY,
+                      localGate[i].mZ - remoteGate[i].mZ)
+                    < 0.01f,
+                "Replicated gate approach drifted at snapshot " + std::to_string(i + 1));
+        for (bool stairs : { false, true })
+        {
+            const auto local = replay(stairs ? stairStart(embedded) : embedded, SessionMode::Private, stairs);
+            const auto remote = replay(stairs ? stairStart(dedicated) : dedicated, SessionMode::Multiplayer, stairs);
+            check(local.size() == remote.size(), "Unequal trace sizes");
+            for (std::size_t i = 0; i < local.size(); ++i)
+                check(std::hypot(local[i].mX - remote[i].mX, local[i].mY - remote[i].mY, local[i].mZ - remote[i].mZ)
+                        < 0.001f,
+                    "Prison trace drift at tick " + std::to_string(i + 1));
+        }
+    }
+
     void testInstalled(const std::filesystem::path& path)
     {
         Network::Content::Config config;
@@ -336,6 +600,11 @@ namespace
         config.mArchives = { "Oblivion - Meshes.bsa" };
         auto session = Network::Content::loadWorld(config);
         const auto& world = *session.worldContent();
+        ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
+        VFS::Manager vfs;
+        Files::Collections files({ path.parent_path() });
+        VFS::registerArchives(&vfs, files, config.mArchives, true, {}, &encoder.getStatelessEncoder());
+
         const auto& records = *session.scripts()->mRecords;
         const auto& data = *world.mTes4;
         check(world.mRecords == session.scripts()->mRecords, "Server catalog was reloaded");
@@ -386,13 +655,7 @@ namespace
         compare(world, client);
         check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
             "Incorrect stock player start");
-        session.startObjects();
-        Network::SessionScripts scripts(session, Network::SessionMode::Private);
-        session.prepareSpawn(scripts.movement());
-        const auto* player = session.createCharacter(Network::AccountId::generate(), "Prisoner");
-        check(player && player->mActor.mYaw == marker->mYaw, "Stock prison spawn failed");
-        session.addPlayer(*player);
-        scripts.step(Network::movementSeconds);
+        verifyPrison(session, Network::Content::loadWorld(config, &vfs));
         std::cout << data.mDisplayName << ": " << data.mReferences.size() << " references, " << world.mPlacements.size()
                   << " models, " << world.mGeometry.size() << " collision entries, " << world.mPortals.size()
                   << " portals\n";
@@ -406,6 +669,7 @@ int main(int argc, char** argv)
         const auto dir = std::filesystem::temp_directory_path() / "numidium" / "tests"
             / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(dir);
+        testAuthoredCollision();
         testPlugins(dir);
         testSession(dir);
         if (argc == 2)

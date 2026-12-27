@@ -17,20 +17,20 @@ Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` c
 | `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
 | Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
 
-## Integration status after phase 2
+## Integration status after phase 3
 
 | Boundary | Current behavior | Remaining work |
 | --- | --- | --- |
 | Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) returns false after store setup and `engineReady(false)`. Its fixed `worldReady` branch runs `applicationFrame` without network updates or world synchronization. | Allow preparation while the title remains alive. Flipping the boolean alone would run TES3 player and setting initialization. |
-| Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | Validate collision against the prison assets in phase 3. |
-| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement and activation defaults. | Calibrate movement in phase 3. Add explicit interactions in phase 6. |
+| Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | Both VFS paths now yield the same authored collision. Compare it with client visuals in phase 4. |
+| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement and activation defaults. | Compare movement with original-game measurements when available. Add explicit interactions in phase 6. |
 | Presentation | [StateManager](../apps/numidium/mwstate/statemanagerimp.cpp) calls [World::setupPlayer](../apps/numidium/mwworld/worldimp.cpp), which fetches a TES3 NPC. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) also copies that NPC and its appearance. [World UI](../files/data/scripts/numidium-v2/world_ui.v2.lua) calls a missing Oblivion `StartWorldUI`. | Split common session attachment from game-specific actor presentation and provide the Oblivion world entry points. |
 
 ## Phase 1 — Load the cell headlessly
 
 **Implemented for TES4 interiors.** The [index](../components/esmloader/tes4index.cpp) maps plugin-relative keys to the winning records. The [cell reader](../components/esmloader/tes4cell.cpp) loads children on demand and keeps excluded references with their reasons. The server and client share the record definitions and marker filtering. The loader has no default prison cell, player marker or quest policy. The [Oblivion startup module](../files/data/scripts/numidium-v2/oblivion/startup.lua) selects the starting cell when the session service becomes available.
 
-The installed master and Meshes BSA produced 467 references, one pathgrid, 389 model placements, 335 collision entries and four teleport links. These are loading checks. The existing Gamebryo collision approximation still needs phase 3 validation.
+The phase 1 visual approximation produced 335 collision entries from 389 model placements. Phase 3 supersedes this count with the authored collision result below.
 
 The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) runs with synthetic plugins in CTest. To include the stock data, run the following from a disposable directory under `ai-tests/` one level below it.
 
@@ -52,7 +52,7 @@ The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) runs w
 
 [Oblivion session policy](../files/data/scripts/numidium-v2/oblivion/session.lua) selects the cell, player base and marker. C++ validates the base and transform, queries Jolt and supplies the first pose to the roster. A character keeps its UUID and saved pose when assigned a new runtime actor. The player base resolves independently of both. The shared tick advances simulation seconds. Activation defaults to rejection. The server skips TES3 calendar, weather, combat, dialogue, inventory defaults and MWScript.
 
-The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) admits private and dedicated clients over a synthetic solid floor, compares input with client prediction, checks private pause, restores a saved SQLite pose, and rejects mixed formats and missing markers. The optional stock check above also resolves the real player, spawns at the prison start and runs a simulation tick. Movement values are provisional. These checks leave the actual prison traversal to phase 3, client presentation to phase 4 and the playable New transition to phase 5.
+The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) admits private and dedicated clients over a synthetic solid floor, compares input with client prediction, checks private pause, restores a saved SQLite pose, and rejects mixed formats and missing markers. The optional stock check above also resolves the real player and spawns at the prison start. Client presentation remains in phase 4 and the playable New transition in phase 5.
 
 ### Original acceptance criteria
 
@@ -64,7 +64,21 @@ The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) admits
 
 ## Phase 3 — Prove the prison is walkable in Jolt
 
-- Run [cell collision loading](../components/esmloader/cellcollision.cpp) against the actual placements in both VFS paths. The [Gamebryo collision loader](../components/nif/collisionloader.cpp) currently approximates collision using visible geometry. The earlier scan of 172 static model paths found 108 with MOPP wrappers and 108 with triangle strips. Inspect the gate and moving wall separately.
+**Implemented and tested headlessly.** The [NIF reader](../components/nif/havokcollision.cpp) follows authored collision links from scene nodes through rigid bodies to shapes. Jolt builds acceleration structures from the geometry under MOPP wrappers. Early bhk lengths use seven model units per Havok unit. Triangle strip vertices already use model units. Node transforms, transformed bodies, shape transforms, placement scale, winding and nonblocking filters apply during import and placement. No prison model needed visual fallback. Later NIF streams still log per-asset visual fallback. This covers static collision. The secret wall and gate remain closed.
+
+The [Luau v2 session policy](../files/data/scripts/numidium-v2/oblivion/session.lua) owns the character dimensions, eye height, allowed spawn search, slope, step probes, gravity, fall speed, movement speeds and jump. The [shared movement service](../components/luav2/movement.cpp) checks support and standing clearance at the authored marker and again at the rounded network position. A positive `SpawnDrop` opts into the bounded search. Morrowind retains its existing search. The values are tuned for prison traversal and await comparison with original Oblivion.
+
+The optional installed-data test above verified the following with the stock master and Meshes BSA.
+
+- Dedicated and client-supplied VFS paths each produced 467 references, 389 placements, 336 collision bodies and four portals. Floor `0001FC04` uses triangle strips, gate `0001FC44` has two convex hulls, wall `0001FC41` has two boxes and trigger `00097A3B` stays nonblocking.
+- The player settled near `(568, -54, -102)` with the marker heading. A 415-tick replay checked grounding, turns, stopping one radius from the locked gate, wall sliding and standing still. A separate 166-tick test started on stair `00032B45` and climbed about 135 units. The longer step probes let the shared solver clear a slanted riser.
+- Private and multiplayer authority positions agreed within 0.001 units on every replay tick. A separate 90-tick gate approach compared the private and loopback network paths within 0.01 units at each sampled snapshot. Synthetic checks cover malformed geometry, filters, transforms and unsafe starts without requiring installed game files.
+
+**Morrowind regression check.** A comparison with the affected sources rebuilt from `ae7b9712e7` gave identical body counts, spawns, movement distances and jump/landing results in the Seyda Neen exterior and Census Office. Both had zero prediction corrections at 30 and 144 FPS. The [historical baseline](../apps/numidium_server/physicsparity/baseline.py) still expects a different exterior spawn and a failed headwind check. Both differences predate phase 3. The frozen Jolt replay matched. This comparison checks for regressions against phase 2 and leaves upstream parity differences open.
+
+### Original acceptance criteria
+
+- Run [cell collision loading](../components/esmloader/cellcollision.cpp) against the actual placements in both VFS paths. The [Gamebryo collision loader](../components/nif/collisionloader.cpp) originally approximated collision using visible geometry. The earlier scan of 172 static model paths found 108 with MOPP wrappers and 108 with triangle strips. Inspect the gate and moving wall separately.
 - Follow authored collision object, rigid body and shape links. Prioritize the shapes required by the floor, walls, steps, gate and passage. Rebuild meshes in Jolt, check transforms, units, winding, scaling and filters, then cover convex shapes and primitives as encountered. Record any visual fallback per asset. Exclude triggers, markers and intentional non-solids from blocking geometry.
 - Use the existing character solver with Oblivion-specific dimensions, eye height, speed, gravity, slopes and step limits in Luau. Test a downward sweep and standing clearance at the marker before admitting the player. Reject unsafe starts with a diagnostic. Check grounding again after network coordinate rounding.
 
