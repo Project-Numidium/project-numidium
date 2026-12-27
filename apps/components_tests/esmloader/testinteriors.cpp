@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <components/esm4/common.hpp>
+#include <components/esmloader/interior.hpp>
 #include <components/esmloader/recordloader.hpp>
 #include <components/esmloader/tes4index.hpp>
 #include <components/esmloader/worldcontent.hpp>
@@ -608,6 +609,13 @@ namespace
         const auto& records = *session.scripts()->mRecords;
         const auto& data = *world.mTes4;
         check(world.mRecords == session.scripts()->mRecords, "Server catalog was reloaded");
+        const auto interior = describeInterior(world, records);
+        check(interior.mLights.size() == 19
+                && std::ranges::all_of(interior.mLights,
+                    [](const auto& light) { return light.mLight.mRadius > 0 && std::isfinite(light.mLight.mRadius); }),
+            "Missing model-less light or invalid light radius");
+        check(interior.mAmbient[0] == (data.mLighting.ambient & 255) / 255.f && interior.mAmbient[3] == 1,
+            "Invalid ambient conversion");
         check(data.mKey == "oblivion.esm:0x1fbb9", "Prison identity");
         check(!data.mDisplayName.empty() && data.mLighting.ambient != 0, "Interior metadata");
         check(data.mReferences.size() == 467 && data.mOtherChildren.at(ESM4::REC_PGRD) == 1, "Stock child inventory");

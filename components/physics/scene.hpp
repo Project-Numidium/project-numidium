@@ -38,6 +38,8 @@ namespace Physics
     using InteractionMeshLoader
         = std::function<std::shared_ptr<const Resource::CollisionShape>(const Resource::CollisionShape&)>;
 
+    struct WorldQueries;
+
     // Geometry can be shared. Broadphase state and transforms belong to one simulation.
     class Scene
     {
@@ -45,6 +47,7 @@ namespace Physics
         explicit Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid = {},
             std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {});
         ~Scene();
+        const WorldQueries& debugQueries() const;
 
         BodyHandle handle(std::uint32_t placement) const;
         std::optional<std::uint32_t> placement(BodyHandle handle) const;

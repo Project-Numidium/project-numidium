@@ -1,16 +1,19 @@
 #include "tes4index.hpp"
 
 #include "cellindex.hpp"
+#include "interior.hpp"
 #include "worldcontent.hpp"
 
 #include <set>
 #include <stdexcept>
 
 #include <components/esm4/loadachr.hpp>
+#include <components/esm4/loadligh.hpp>
 #include <components/esm4/model.hpp>
 #include <components/esm4/reader.hpp>
 #include <components/files/openfile.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/sceneutil/lightcommon.hpp>
 #include <components/toutf8/toutf8.hpp>
 
 namespace EsmLoader
@@ -222,6 +225,33 @@ namespace EsmLoader
             }
         }
         return cell;
+    }
+
+    Interior describeInterior(const CellContent& cell, const LuaV2::RecordCatalog& records)
+    {
+        if (!cell.mTes4)
+            throw std::invalid_argument("No interior lighting data for " + cell.mCellName);
+        const auto color = [](std::uint32_t rgb) -> Render::Color {
+            return { (rgb & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, ((rgb >> 16) & 255) / 255.f, 1.f };
+        };
+        const auto& lights = cell.mTes4->mLighting;
+        Interior result{ color(lights.ambient), color(lights.directional), color(lights.fogColor), lights.fogNear,
+            lights.fogFar, static_cast<float>(lights.rotationXY), static_cast<float>(lights.rotationZ), {} };
+        // Model-less lights have no render placement, but still illuminate the cell.
+        for (const auto& item : cell.mTes4->mReferences)
+        {
+            if (item.mBaseType != "LIGH"
+                || (item.mDisposition != Tes4Disposition::Placed && item.mDisposition != Tes4Disposition::NoModel))
+                continue;
+            const auto& fields = records.find(item.mBaseKey, "LIGH")->mFields;
+            ESM4::Light light{};
+            light.mData.colour = static_cast<std::uint32_t>(std::get<double>(fields.at("Color")));
+            light.mData.radius = static_cast<std::uint32_t>(std::get<double>(fields.at("Radius")));
+            light.mData.flags = static_cast<std::int32_t>(std::get<double>(fields.at("Flags")));
+            result.mLights.push_back(
+                { item.mReference.mId.toUint32(), item.mReference.mPos, SceneUtil::LightCommon(light) });
+        }
+        return result;
     }
 
     WorldContent loadTes4World(std::shared_ptr<const Tes4Index> index, std::string_view cell,

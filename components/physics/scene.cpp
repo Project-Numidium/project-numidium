@@ -281,6 +281,11 @@ namespace Physics
 
     Scene::~Scene() = default;
 
+    const WorldQueries& Scene::debugQueries() const
+    {
+        return *mImpl->mQueries;
+    }
+
     BodyHandle Scene::handle(std::uint32_t placement) const
     {
         const auto it = mImpl->mBodies.find(placement);

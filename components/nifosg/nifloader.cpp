@@ -982,6 +982,14 @@ namespace NifOsg
                     const Nif::NiKeyframeController* key = static_cast<const Nif::NiKeyframeController*>(ctrl.getPtr());
                     if (key->mData.empty() && key->mInterpolator.empty())
                         continue;
+                    // An empty manager-controlled blend has no standalone animation track.
+                    // Keep the authored transform until a sequence supplies its inputs.
+                    if (const auto* blend = key->mInterpolator.empty()
+                            ? nullptr
+                            : dynamic_cast<const Nif::NiBlendTransformInterpolator*>(key->mInterpolator.getPtr());
+                        blend && (blend->mFlags & Nif::NiBlendInterpolator::Flag_ManagerControlled)
+                        && blend->mItems.empty())
+                        continue;
                     if (!key->mInterpolator.empty()
                         && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator)
                     {

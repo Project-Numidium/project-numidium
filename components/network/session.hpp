@@ -42,6 +42,8 @@ namespace Network
             bool chooseCharacter = false, std::vector<std::string> additionalCells = {},
             std::string bindAddress = "127.0.0.1", std::string name = {}, bool copyPrivate = false);
         std::vector<WorldSummary> worlds();
+        // Immutable local assets may be shared with the renderer. Remote clients resolve their own copy.
+        const auto& localContent() const { return mLocalContent; }
         const auto& content() const { return mContent; }
         const std::string& address() const { return isHosting() ? mBindAddress : mAddress; }
         std::uint16_t port() const { return mPort; }
@@ -150,6 +152,7 @@ namespace Network
         std::future<PreparedContent> mCancelled;
 
         std::optional<Transport> mTransport;
+        std::shared_ptr<const EsmLoader::WorldContent> mLocalContent;
         std::optional<Server> mServer;
         std::optional<Client> mClient;
         LuaV2::Runtime* mApplication;

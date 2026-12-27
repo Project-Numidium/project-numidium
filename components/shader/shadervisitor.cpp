@@ -340,7 +340,7 @@ namespace Shader
                 std::string normalHeightMap = normalMapFileName;
                 Misc::StringUtils::replaceLast(normalHeightMap, ".", mNormalHeightMapPattern + ".");
                 const VFS::Path::Normalized normalHeightMapPath(normalHeightMap);
-                if (mImageManager.getVFS()->exists(normalHeightMapPath))
+                if (!mNormalHeightMapPattern.empty() && mImageManager.getVFS()->exists(normalHeightMapPath))
                 {
                     image = mImageManager.getImage(normalHeightMapPath);
                     normalHeight = true;

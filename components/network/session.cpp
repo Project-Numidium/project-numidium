@@ -329,6 +329,7 @@ namespace Network
     void Session::close()
     {
         mClientRuntime.reset();
+        mLocalContent.reset();
         mScripts.reset();
         mClient.reset();
         mServer.reset();
@@ -394,6 +395,7 @@ namespace Network
                 save.mRestore = mPlayRequest;
             save.mConfig.mWorldName = mWorldName;
             save.mConfig.mCopyPrivate = mCopyPrivate;
+            mLocalContent = content.mWorld->worldContent();
             mServer.emplace(*mTransport, mPort, std::move(content.mWorld), std::move(save), mSinglePlayer, mBindAddress);
         }
         mLoadStatus->store({ Content::LoadStage::Player });
