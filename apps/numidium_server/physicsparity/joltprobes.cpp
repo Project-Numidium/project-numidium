@@ -261,6 +261,39 @@ namespace
         return true;
     }
 
+    bool verifyVelothiRim(const Cast& cast, CharacterSettings settings)
+    {
+        // WeirdJump: the vertical end face and entrance platform meet under the player's feet.
+        settings.mRadius = 29.28f;
+        settings.mHeight = 133;
+        const SweepWorld world(cast, settings, {});
+        constexpr float yaw = 0.5584216f;
+        for (const int rate : { 30, 60, 120 })
+            for (const float speed : { 90.f, 154.552f, 270.f })
+                for (int duration = 1; duration <= 15; ++duration)
+                {
+                    CharacterMotion actor{ .mPosition = { -799, -66164, 612 } };
+                    RecoveryState recovery;
+                    for (int tick = -3; tick < duration + 60; ++tick)
+                    {
+                        const auto& feet = actor.mPosition;
+                        if (!world.supported({ feet.x(), feet.y(), feet.z() }))
+                            return false;
+                        actor.mIsOnGround = true;
+                        const osg::Vec3f input(0, tick >= 0 && tick < duration ? speed : 0.f, 0);
+                        recoverCharacter(world, settings, actor, recovery, input, yaw, 0);
+                        moveCharacter(world, settings, actor, characterVelocity(actor, input, yaw, 0), 1.f / rate);
+                        if (!actor.mIsOnGround || actor.mIsOnSlope || actor.mInertia.z() != 0)
+                        {
+                            std::cerr << "Velothi rim lost support at " << rate << " Hz, speed " << speed
+                                      << ", duration " << duration << ", tick " << tick << '\n';
+                            return false;
+                        }
+                    }
+                }
+        return true;
+    }
+
     bool installed(const char* config)
     {
         const auto world = Network::Content::loadWorld(Network::Content::readConfig(config));
@@ -370,6 +403,8 @@ namespace
             CharacterSettings settings;
             settings.mExtraSteps = true;
             settings.mUpwardEscape = 0.004f;
+            if (!verifyVelothiRim(cast, settings))
+                return false;
             const SweepWorld ledge(cast, settings, {});
             for (float yaw : { 0.64159453f, 0.64577182f })
             {

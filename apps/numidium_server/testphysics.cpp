@@ -441,6 +441,58 @@ namespace
         require(ramp.supported({}), "A 45 degree slope should be walkable by default");
         settings.mMaxSlope = 40;
         require(!ramp.supported({}), "Ignored configured slope limit");
+        require(ramp.groundContact({}) == Physics::GroundContact::Steep, "A steep slope lost ground contact");
+        Physics::CharacterMotion actor{ .mIsOnGround = true };
+        Physics::moveCharacter(ramp, settings, actor, {}, static_cast<float>(movementSeconds));
+        require(!actor.mIsOnGround && !actor.mIsOnSlope, "Distant steep terrain caught the extended step-down sweep");
+        Physics::moveCharacter(ramp, settings, actor, {}, static_cast<float>(movementSeconds));
+        require(actor.mIsOnGround && actor.mIsOnSlope && actor.mInertia.z() < 0,
+            "Close steep contact should preserve sliding inertia");
+    }
+
+    void verifyLedgeContacts()
+    {
+        using namespace Physics;
+        // A vertical face shares an edge with the top of a platform. Reverse the
+        // triangle order to exercise both choices of first contact.
+        for (const bool reverse : { false, true })
+        {
+            auto mesh = std::make_shared<TriangleMesh>();
+            mesh->mVertices = { { -100, -100, 0 }, { 100, -100, 0 }, { 100, 50, 0 }, { -100, 50, 0 },
+                { 100, 50, -40 }, { -100, 50, -40 } };
+            mesh->mTriangles = { { 0, 1, 2 }, { 0, 2, 3 }, { 3, 2, 4 }, { 3, 4, 5 } };
+            if (reverse)
+                std::ranges::reverse(mesh->mTriangles);
+            auto platform = std::make_shared<Resource::CollisionShape>();
+            platform->mRoot = std::move(mesh);
+            const Scene scene({ { 1, platform, {} }, box(2, { 0, 0, -210 }, { 500, 500, 10 }) });
+            const Cast cast = [&](const Query& query) { return scene.cast(query); };
+            const CharacterSettings settings{ .mExtraSteps = true };
+            const SweepWorld world(cast, settings, {});
+            for (int y = 35; y < 64; ++y)
+                require(world.supported({ 0, static_cast<float>(y), 1 }), "Rim masked the platform top");
+
+            for (int rate : { 30, 60, 120 })
+            {
+                CharacterMotion actor{ .mPosition = { 0, 0, 1 }, .mIsOnGround = true };
+                int takeoffs = 0;
+                int landings = 0;
+                for (int i = 0; i < 2 * rate; ++i)
+                {
+                    const bool before = actor.mIsOnGround;
+                    const osg::Vec3f input(0, i < rate ? 150.f : 0.f, 0);
+                    moveCharacter(world, settings, actor, characterVelocity(actor, input, 0, 0), 1.f / rate);
+                    if (actor.mPosition.y() < 64)
+                        require(actor.mIsOnGround && !actor.mIsOnSlope, "Walking along the rim triggered a fall");
+                    if (actor.mPosition.y() > 66 && actor.mPosition.z() > -198)
+                        require(!actor.mIsOnGround, "Real drop retained ground contact");
+                    takeoffs += before && !actor.mIsOnGround;
+                    landings += !before && actor.mIsOnGround;
+                }
+                require(takeoffs == 1 && landings == 1 && std::abs(actor.mPosition.z() + 199) < 0.01f,
+                    "Walking off a platform did not produce one fall and landing");
+            }
+        }
     }
 
     osg::Vec3f verifyPrediction(WorldSession world, int fps, unsigned latency, float forward)
@@ -677,6 +729,25 @@ namespace
             require(state.mGrounded && !actor->mPrivate.contains("Jumping"), "Landing did not clear jumping state");
         };
         const auto before = health(actor);
+        const auto landings = [&] {
+            return std::ranges::count_if(graph.mReplication.mOutgoing, [](const auto& event) {
+                return event.mName == "Numidium.Sound3D" && std::get<std::string>(event.mArguments.at(1)) == "DefaultLand";
+            });
+        };
+        const auto contactGap = [&](float drop) {
+            const auto travel = actor->mState.mTravelSequence;
+            graph.mAirborneSteps.push_back({ actor, travel, 0, true, false, false });
+            graph.mAirborneSteps.push_back({ actor, travel, -drop, false, false, false });
+            graph.mAirborneSteps.push_back({ actor, travel, 0, false, true, false });
+            runtime.step(movementSeconds);
+        };
+        graph.mAirborneSteps.push_back({ actor, actor->mState.mTravelSequence, -5, false, true, false });
+        runtime.step(movementSeconds);
+        require(landings() == 0, "An initial contact played a landing without an airborne episode");
+        contactGap(0.5f);
+        require(landings() == 0, "A sub-clearance contact gap played a landing sound");
+        contactGap(5.f);
+        require(landings() == 1, "A genuine short fall did not play exactly one landing sound");
         const auto initial = fatigue();
         step(true);
         require(!state.mGrounded && fatigue() == initial - 7, "Takeoff did not charge load-adjusted jump fatigue");
@@ -688,6 +759,7 @@ namespace
         require(fatigue() == initial - 7 && progress() == jumpUse, "Jump input in midair counted as a second launch");
         land();
         require(health(actor) == before, "Normal jump caused fall damage");
+        require(landings() == 2, "Jump did not produce exactly one additional landing sound");
         require(damageNotices(graph, state.mId, true) == 0, "Safe landing flashed the HUD");
         graph.setAttribute(actor, "Jump", 20., true);
         step(true);
@@ -1688,6 +1760,7 @@ void verifyPhysics()
     verifySwimLevel();
     verifyWaterEntry();
     verifyJumpAndLanding();
+    verifyLedgeContacts();
     verifyEnvironmentalDamage(true);
     verifyEnvironmentalDamage(false);
     verifyInputBuffer(server.movement());
