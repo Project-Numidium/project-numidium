@@ -32,7 +32,10 @@ test('classes and services use explicit directories regardless of declaration sy
         const file = entry.source.file;
         if (file.startsWith('src/classes/services/')) {
             assert.equal(entry.kind, 'Service');
-            assert.equal(file, 'src/classes/services/' + entry.name + '.d.luau');
+            // Supporting types can share the declaration file of their owning service.
+            const owner = types.get(file.slice('src/classes/services/'.length, -'.d.luau'.length));
+            assert.equal(owner?.kind, 'Service', file);
+            assert.equal(owner.source.file, file);
         } else if (file.startsWith('src/classes/')) {
             assert.equal(entry.kind, 'Class');
             assert.equal(file, 'src/classes/' + entry.name + '.d.luau');
