@@ -24,7 +24,10 @@ local Services = Numidium.Services
 Services.RunService.EngineReady:Connect(function()
     Game.Initialize()
     local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
-    local title = Game.StartTitle()
+    -- Start unbound, then supply a session fixture to exercise the playable layout.
+    local TitleScreen = require('scripts.numidium-v2.oblivion.ui.title_screen')
+    local title = TitleScreen.new()
+    title:Mount()
     local credits = false
     local exitFrame = 0
     local Signal = require('scripts.numidium-v2.signal')
@@ -62,6 +65,9 @@ Services.RunService.EngineReady:Connect(function()
                 failed:Fire('Preparation cancelled by test')
                 title.NewGameIntro:OnInput('Escape')
                 assert(entries == 2 and not title.NewGameIntro.Playing and title.Overlay.Visible)
+                assert(title.ErrorDialog.Root.Visible)
+                title:OnInput('Escape')
+                assert(not title.ErrorDialog.Root.Visible)
                 return
             end
 
@@ -95,7 +101,7 @@ Services.RunService.EngineReady:Connect(function()
         assert(title.Actions.Root.AbsoluteSize.X < width)
         for index, name in {'Continue', 'New', 'Load', 'Multiplayer', 'Options', 'Credits', 'Exit'} do
             assert(buttons[index].Root.Name == name)
-            assert(buttons[index].Root.Enabled == (index >= 5 or (starts > 0 and index == 2)))
+            assert(buttons[index].Root.Enabled == (index >= 5 or (title.Network ~= nil and index == 2)))
             assert(buttons[index].Label.TextColor:asHex() == '752e17')
             assert(buttons[index].Label.Opacity == 1)
             assert(buttons[index].Label.TextSize <= math.round(height * 28 / 960))
@@ -118,13 +124,34 @@ Services.RunService.EngineReady:Connect(function()
             return
         end
 
-        -- Exercise real playback with only the unavailable server lifecycle supplied by the fixture.
+        -- Exercise real playback, validating cancellation and name entry before preparation.
         if starts < 3 then
-            if starts == 0 then
+            if not title.Network then
                 title:BindSession(network)
             end
 
-            buttons[2]:FireActivated()
+            if not title.NameDialog or not title.NameDialog.Root.Visible then
+                buttons[2]:FireActivated()
+                return
+            end
+
+            local dialog = title.NameDialog
+            assert(dialog.Root.Visible and Services.UIService:GetFocusedWidget() == dialog.Entry)
+
+            if starts == 0 then
+                for _, name in {'', ' space', 'space ', string.rep('x', 65)} do
+                    dialog.Entry.Text = name
+                    dialog:Close(true)
+                    assert(dialog.Root.Visible and starts == 0)
+                end
+
+                title:OnInput('Escape')
+                assert(not dialog.Root.Visible)
+                buttons[2]:FireActivated()
+            end
+
+            dialog.Entry.Text = 'Title test'
+            dialog.Confirm:FireActivated()
             title:PrepareGame('Duplicate')
             assert(starts == entries + 1 and not title.NewGameIntro.Playing)
             prepared:Fire()
@@ -221,8 +248,8 @@ def run_title(binary, data, profile):
         raise SystemExit("Oblivion title test failed")
     sounds = tuple(line.split("TITLE_SOUND ")[1] for line in game.stdout.splitlines() if "TITLE_SOUND " in line)
     ok, cancel = "sound/fx/ui/menu/ui_menu_ok.wav true", "sound/fx/ui/menu/ui_menu_cancel.wav true"
-    # Options, back, Credits, three New presses, then four Exit confirmations.
-    if sounds != (ok, cancel, ok) + (ok,) * 3 + (cancel, cancel) * 4:
+    # Options, Credits, cancelled name entry, three named starts, error dismissal and four Exit dialogs.
+    if sounds != (ok, cancel, ok, ok, cancel) + (ok,) * 7 + (cancel, cancel) * 4:
         raise SystemExit(f"Unexpected Oblivion title sound playback {sounds}")
     print("OBLIVION_TITLE_PASSED")
 

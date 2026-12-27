@@ -20,6 +20,30 @@ function Startup.StartLoading()
     background.Source = Theme.Background
     background.Parent = UI.Root
 
+    local progress = UI.TextLabel.new()
+    progress.Name = 'LoadingProgress'
+    progress.Size = LayoutVector.new(1, 0, 0.24, 0)
+    progress.Position = LayoutVector.new(0, 0, 0.70, 0)
+    progress.TextAlignH = Numidium.Enum.Alignment.Center
+    progress.TextAlignV = Numidium.Enum.Alignment.Center
+    progress.TextColor = Theme.Normal
+    progress.Visible = false
+    progress.Parent = background
+
+    Services.RunService.EngineReady:Connect(function()
+        local Localize = Services.L10NService.GetContext('LuaV2Title')
+
+        Loading.ProgressChanged:Connect(function()
+            local width, height = UI.GetViewportSize()
+
+            progress.TextSize = math.max(12, math.round(math.min(width / 1280, height / 960) * 28))
+            progress.Visible = true
+            progress.Text = string.format('%s  %d%%\n%s', Loading.Label, math.round(Loading.Progress * 100),
+                Localize('CancelLoading'))
+        end)
+        Loading.LoadingFinished:Connect(function() progress.Visible = false end)
+    end)
+
     if Loading.SkipMenu then
         return
     end
@@ -55,17 +79,40 @@ function Startup.Initialize()
     end
 end
 
+function Startup.StartControls()
+    if Services.CameraService and Services.PlayerControlService then
+        local PlayerControls = require('scripts.numidium-v2.oblivion.player_controls')
+        local controls = PlayerControls.new()
+
+        controls:Mount()
+    end
+end
+
+function Startup.StartPauseMenu()
+    if Services.NetworkService then
+        local PauseMenu = require('scripts.numidium-v2.oblivion.ui.pause_menu')
+        local menu = PauseMenu.new()
+
+        menu:Mount()
+    end
+end
+
+function Startup.StartWorldUI()
+    local HUD = require('scripts.numidium-v2.oblivion.ui.hud')
+    local hud = HUD.new()
+
+    hud:Mount()
+end
+
 function Startup.StartTitle()
     local TitleScreen = require('scripts.numidium-v2.oblivion.ui.title_screen')
     local title = TitleScreen.new()
 
-    title:Mount()
-
-    -- Bind the New action once the game supplies movement, pause and return controls.
-    if Startup.StartControls and Services.NetworkService then
+    if Services.NetworkService and Services.PlayerControlService and Services.CameraService then
         title:BindSession(Services.NetworkService)
     end
 
+    title:Mount(Services.LoadingService.SkipMenu)
     return title
 end
 

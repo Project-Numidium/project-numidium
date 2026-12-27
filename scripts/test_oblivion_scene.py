@@ -17,6 +17,9 @@ local Run = Services.RunService
 Run.EngineReady:Connect(function()
     Game.Initialize()
     local title = Game.StartTitle()
+    local PauseMenu = require('scripts.numidium-v2.oblivion.ui.pause_menu')
+    local pause = PauseMenu.new()
+    pause:Mount()
     local network = Services.NetworkService
     local controls = Services.PlayerControlService
     local entered, left, prepared = 0, 0, 0
@@ -26,7 +29,8 @@ Run.EngineReady:Connect(function()
     local queued = false
     local timeout = 35
 
-    title:BindSession(network)
+    assert(title.Network == network and title.Actions.ByName.New.Root.Enabled)
+    assert(Services.CameraService and not Services.CameraService.CurrentCamera)
     network.ConnectionFailed:Connect(function(reason)
         print('SCENE_FAILED', reason)
         Services.MenuService.Quit()
@@ -58,7 +62,7 @@ Run.EngineReady:Connect(function()
         leaving = false
     end)
     controls.InputStep:Connect(function(state)
-        assert(entered > left and state.CharacterReady)
+        assert(entered > left and state.CharacterReady and not pause.Capture)
         if elapsed < 1.5 then
             assert(math.abs(state.Yaw - 1.329) < 0.01)
             return
@@ -86,24 +90,41 @@ Run.EngineReady:Connect(function()
 
             if previous < 0.5 and elapsed >= 0.5 then
                 print('SCENE_MARKER', entered)
+            elseif previous < 0.7 and elapsed >= 0.7 then
+                pause:OnInput(if entered == 1 then 'Escape' else 'start')
+                assert(pause.Capture and Services.UIService:IsInputCaptured())
+            elseif previous < 1.2 and elapsed >= 1.2 then
+                assert(Services.UIService:IsPaused())
+                pause:OnInput(if entered == 1 then 'Escape' else 'b')
+                assert(not pause.Capture)
+                print('SCENE_RESUMED')
             elseif previous < 3.5 and elapsed >= 3.5 then
                 print('SCENE_GATE', entered)
+            elseif previous < 4 and elapsed >= 4 then
+                pause:Open()
+                pause.Buttons[2]:FireActivated()
+                assert(pause.Dialog.Root.Visible)
             elseif elapsed >= 4.5 then
                 leaving = true
-                network:Disconnect()
+                pause.Dialog.Confirm:FireActivated()
             end
         elseif not title.StartingGame and title.Overlay.Visible and title.Video.PlaybackState == 'Playing' then
             assert(Services.UIService:IsInputCaptured())
             if not queued then
                 queued = true
                 title:PrepareGame('Cancelled before loading')
-                network:Disconnect()
+                title:OnInput('Escape')
             elseif left == 2 then
                 assert(Run.GetGameState() == 'NoGame')
                 print('OBLIVION_SCENE_PASSED')
                 Services.MenuService.Quit()
             else
-                title:PrepareGame('Scene test ' .. tostring(left + 1))
+                title.Actions.ByName.New:FireActivated()
+                local dialog = title.NameDialog
+                assert(dialog and dialog.Root.Visible)
+                dialog.Entry.Text = 'Scene test ' .. tostring(left + 1)
+                dialog.Confirm:FireActivated()
+                assert(not dialog.Root.Visible and title.StartingGame == 'Preparing')
             end
         end
     end)
@@ -128,7 +149,8 @@ Services.RunService.PreRender:Connect(function()
     local eyes = actor.Position + Vector3.new(0, 0, 112)
     local gate = Services.PhysicsService:Raycast(eyes, eyes - Vector3.new(64, 0, 0))
 
-    assert(gate and math.abs(eyes.X - gate.Position.X - actor.CollisionRadius) < 4)
+    assert(gate and gate.Object and gate.Object.Name ~= '')
+    assert(math.abs(eyes.X - gate.Position.X - actor.CollisionRadius) < 4)
     print('GATE_CONTACT', eyes.X, gate.Position.X)
     checked = true
 end)
@@ -139,17 +161,64 @@ end)
 '''
 
 
-def prepare(binary, data, profile):
+SKIP_CHECK = '''
+local Services = Numidium.Services
+local Run = Services.RunService
+local entered, sampled, leaving, left = false, false, false, false
+local remaining = 30
+
+Run.WorldEntered:Connect(function()
+    assert(Services.LoadingService.SkipMenu)
+    entered = true
+end)
+Run.WorldLeft:Connect(function()
+    assert(leaving)
+    left = true
+end)
+Run.EngineReady:Connect(function()
+    Services.PlayerControlService.InputStep:Connect(function(state)
+        assert(entered and state.Enabled and not Services.UIService:IsInputCaptured())
+        sampled = true
+    end)
+end)
+Run.PreRender:Connect(function(dt)
+    -- WorldLeft releases the scope. StateManager completes the return on its next update.
+    if left and Run.GetGameState() == 'NoGame' then
+        assert(Services.UIService:IsInputCaptured())
+        print('SKIP_MENU_PASSED')
+        Services.MenuService.Quit()
+    elseif sampled and not leaving then
+        leaving = true
+        Services.NetworkService:Disconnect()
+    end
+    remaining -= dt
+    if remaining < 0 then
+        Services.MenuService.Quit()
+    end
+end)
+'''
+
+
+def prepare(binary, data, profile, skip_menu=False):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"
-    (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
-    world = scripts / "world_ui.v2.lua"
-    world.write_text(world.read_text(encoding="utf-8") + WORLD, encoding="utf-8")
-    # Keep the real loading layer but omit the four startup movies covered by the title test.
-    loading = scripts / "oblivion/startup.lua"
-    loading.write_text(loading.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then"),
-                       encoding="utf-8")
+    if skip_menu:
+        # Exercise all production entry points, including the real movement controller.
+        with (scripts / "startup.v2.lua").open("a", encoding="utf-8") as startup:
+            startup.write(SKIP_CHECK)
+    else:
+        (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
+        # The fixed gate approach above owns the single movement request for this test.
+        (scripts / "controls.v2.lua").write_text("", encoding="utf-8")
+        # The same application scope above drives the real pause controller for both entries.
+        (scripts / "pause.v2.lua").write_text("", encoding="utf-8")
+        world = scripts / "world_ui.v2.lua"
+        world.write_text(world.read_text(encoding="utf-8") + WORLD, encoding="utf-8")
+        # Keep the real loading layer but omit the four startup movies covered by the title test.
+        loading = scripts / "oblivion/startup.lua"
+        loading.write_text(loading.read_text(encoding="utf-8").replace("if Loading.SkipMenu then", "if true then"),
+                           encoding="utf-8")
     (profile / "data").mkdir()
     (profile / "numidium.cfg").write_text(
         f'no-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
@@ -173,8 +242,19 @@ def run(binary, data, profile):
             or result.returncode or "OBLIVION_SCENE_PASSED" not in text or " E] " in text
             or any(text.count(key) != 2 for key in ("PREPARATION_CANCELLED", "SCENE_MARKER", "SCENE_GATE",
                                                      "FLOOR_CONTACT", "Attached camera at",
-                                                     "Detached interior scene", "GATE_CONTACT", "SCENE_STOPPED"))):
+                                                     "Detached interior scene", "GATE_CONTACT", "SCENE_RESUMED", "SCENE_STOPPED"))):
         raise SystemExit(f"Scene test failed ({result.returncode}). See {profile / 'client.log'}")
+    profile = profile / "skip"
+    profile.mkdir()
+    prepare(binary, data, profile, skip_menu=True)
+    with (profile / "client.log").open("w", encoding="utf-8") as log:
+        result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"], cwd=profile,
+                                env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
+                                stdout=log, stderr=subprocess.STDOUT, timeout=90)
+    text = (profile / "client.log").read_text(encoding="utf-8", errors="replace")
+    if (result.returncode or "SKIP_MENU_PASSED" not in text or " E] " in text
+            or "video/oblivionintro.bik" in text or text.count("Attached camera at") != 1):
+        raise SystemExit(f"Skip-menu test failed ({result.returncode}). See {profile / 'client.log'}")
     print("OBLIVION_SCENE_PASSED")
 
 

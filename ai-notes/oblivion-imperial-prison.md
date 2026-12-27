@@ -17,14 +17,14 @@ Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` c
 | `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
 | Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
 
-## Integration status after phase 4
+## Integration status after phase 5
 
 | Boundary | Current behavior | Remaining work |
 | --- | --- | --- |
-| Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) keeps application services alive and pumps session updates and synchronization once per replica frame. | Enable New when the normal profile can control, pause and leave a session. |
+| Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) keeps application services alive and pumps session updates and synchronization once per replica frame. | New is enabled for playable profiles. Continue, Load and Multiplayer remain gated. |
 | Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | The floor and gate have been compared with the Jolt overlay. Keep the checks when extending animated collision. |
 | Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement and activation defaults. | Compare movement with original-game measurements when available. Add explicit interactions in phase 6. |
-| Presentation | [SceneView](../apps/numidium/mwluav2/sceneview.cpp) attaches the assigned cell directly to the replica. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) retains the native Morrowind player and equipment adapters. | Add the Oblivion controls, pause menu and HUD. Validate the original heading in game. |
+| Presentation | [SceneView](../apps/numidium/mwluav2/sceneview.cpp) attaches the assigned cell directly to the replica. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) retains the native Morrowind player and equipment adapters. | The Oblivion controls, pause menu and HUD are in Luau. Validate the original heading in game. |
 
 ## Phase 1 — Load the cell headlessly
 
@@ -86,7 +86,7 @@ The optional installed-data test above verified the following with the stock mas
 
 ## Phase 4 — Attach a client scene and first-person camera
 
-**Implemented for prepared interior sessions.** [NetworkService](../apps/numidium/mwluav2/classes/services/networkservice.cpp) tracks title, preparing, prepared, playing and leaving. The private simulation waits through the intro. The renderer attaches on entry and restores the camera on detach. The normal title keeps New gated until phase 5. The test profile explicitly binds the title to the real network service.
+**Implemented for prepared interior sessions.** [NetworkService](../apps/numidium/mwluav2/classes/services/networkservice.cpp) tracks title, preparing, prepared, playing and leaving. The private simulation waits through the intro. The renderer attaches on entry and restores the camera on detach. Phase 5 binds the normal title to the real network service.
 
 - The [TES4 cell adapter](../components/esmloader/tes4cell.cpp) converts cell lighting and light records, including model-less lights, to shared descriptions. [InteriorScene](../apps/numidium/mwrender/interiorscene.cpp) owns OSG nodes, shaders, lighting, frustum and scene attachment. It uses the same model transforms as the physics loader. Changes to replicated placements update the existing nodes and client query geometry.
 - [Session.Presentation](../files/data/scripts/numidium-v2/oblivion/session.lua) returns the projection, normal-map suffix and first-person camera function. It uses a 65-degree vertical field of view, 3 and 8192 world-unit clipping planes and the existing 112-unit eye height. These are provisional. The generic presenter supplies accepted angles, validates the eye offset against the shared character hull and updates the camera and sound listener from one pose. It consumes private local steps or the existing multiplayer prediction and reconciliation path.
@@ -110,15 +110,23 @@ The RelWithDebInfo build and all 22 preset tests passed. The installed-data titl
 
 ## Phase 5 — Connect New, controls and return to title
 
-Implement this in the Oblivion v2 modules. Reuse the [existing title flow](../files/data/scripts/numidium-v2/ui/title_menu.lua) and [NetworkService](../luau-spec/src/classes/services/NetworkService.d.luau) lifecycle. Keep the current title art, video sequence, sounds and dialogs.
+**Implemented for a private session.** Choose New, name the world and confirm Create World. Controller users can accept the suggested name. Escape or Start cancels preparation and skips the new-game movie during playback. The command-line `--skip-menu` path uses the same session lifecycle with the default world name and bypasses the title and intro movies.
+
+- [PlayerControls](../files/data/scripts/numidium-v2/oblivion/player_controls.lua) reads the existing action bindings. The defaults are WASD and mouse or the two sticks. Left Shift changes speed, Caps Lock toggles always-run, Left Ctrl sneaks and E jumps. Controller speed follows stick deflection. Press the left stick to sneak and use the left trigger to jump.
+- [PauseMenu](../files/data/scripts/numidium-v2/oblivion/ui/pause_menu.lua) opens on Escape or Start. It suspends private simulation through the scoped input capture. Select Return to Game, Return to Title or Exit Game. The latter two require confirmation. [HUD](../files/data/scripts/numidium-v2/oblivion/ui/hud.lua) shows the stock reticle and the name of the object under it. Activation remains disabled.
+- The client routes input to the script controller without invoking native player actions. [CameraService](../luau-spec/src/classes/services/CameraService.d.luau) supplies relative look while the native camera object is optional. Text entry uses the existing Luau editor skin when native window skins are unavailable.
+- [Title smoke test](../scripts/test_oblivion_title.py) covers unbound and playable menus, invalid names, cancellation, error handling, music and movies. [Scene test](../scripts/test_oblivion_scene.py) covers two private sessions and a separate skip-menu launch. Run both with the installed-data arguments shown in phase 4. A separate disposable SDL test client exercised keyboard, mouse and virtual gamepad input with the stock assets.
+- **Verification** — The full RelWithDebInfo build, all 22 CTest tests, both installed-data Oblivion tests and both Morrowind render scenes passed. Escape cancelled an active record load. A subsequent named start reached the gate. A forced missing-cell failure displayed a dialog, and the virtual gamepad started another session, reached the gate and returned to the title. A physical gamepad and remote multiplayer were outside this check.
+
+### Original acceptance criteria
 
 1. In application CLIENT startup, configure `SetStartingCell("ImperialDungeon01")` when sessions are supported. Add a New action to [TitleScreen](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua). Collect a valid world name, lock repeated input and call `PrepareNewGame(name)`. Keep Continue, Load and Multiplayer gated independently.
-2. Show loading progress. The [Oblivion title](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua) already plays `video/OblivionIntro.bik` between `WorldPrepared` and `EnterWorld()`, with Escape and gamepad Start routed through the shared video sequence. The [title test](../scripts/test_oblivion_title.py) supplies session events until world entry is implemented. Replace the default world name with the naming dialog, then verify playback, cancellation and return to title with a live session. Do not replay the four startup videos.
+2. Show loading progress. The [Oblivion title](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua) already plays `video/OblivionIntro.bik` between `WorldPrepared` and `EnterWorld()`, with Escape and gamepad Start routed through the shared video sequence. The [title test](../scripts/test_oblivion_title.py) supplies session events for isolated playback checks. Verify the naming dialog, playback, cancellation and return to title with a live session. Do not replay the four startup videos.
 3. Implement `StartControls`, `StartPauseMenu` and `StartWorldUI`. Use `InputActionService`, `PlayerControlService.InputStep` and `RequestMovement`, plus `CameraService.LookInput` and `Rotate`. Bind controls once and suppress them while loading, paused or in a modal. Mount a minimal crosshair and focus prompt only in the admitted world UI.
 4. Preserve `Session::advanceLocal` for immediate private movement. Use [Prediction](../components/network/prediction.cpp) and reconciliation for hosted and remote clients with the same movement policy. Never drive a second simulation from the camera.
 5. Cancel preparation through `Disconnect()`. Handle `ConnectionFailed`, `Disconnected`, `WorldLeft` and scope `Stopping` without double cleanup. Restore focus, cursor, music and title video on return. Surface errors in the existing Luau dialog. Test a second New after both failure and normal exit.
 
-**Pass when** keyboard/mouse and controller both complete the first playable milestone. Update [the title smoke test](../scripts/test_oblivion_title.py), which currently expects New disabled, to cover both title-only and playable profiles. Exercise skip-menu startup through the same session path.
+**Pass when** keyboard/mouse and controller both complete the first playable milestone. Update [the title smoke test](../scripts/test_oblivion_title.py) to cover both title-only and playable profiles. Exercise skip-menu startup through the same session path.
 
 ## Phase 6 — Make the passage and travel interactive
 
@@ -143,7 +151,7 @@ Bring up actor presentation, navigation, dialogue, character creation, escort be
 
 ## Delivery and regression checks
 
-- **Next change** — Connect the normal Oblivion profile to the prepared session with controls, pause and return to title. Reuse the real entry and teardown paths exercised by the scene test.
+- **Next change** — Implement server-authorized activation and same-cell transitions in phase 6. Keep the prison gate locked and preserve the phase 5 entry and exit checks.
 - **API boundary** — Use the existing [RunService](../luau-spec/src/classes/services/RunService.d.luau) events and service methods first. Clarify which services exist at `EngineReady` for title-only profiles. If presence alone cannot indicate readiness, propose a read-only session capability before expanding the API. Keep native bindings, `luau-spec/src`, service availability tests and [packaged modules](../files/data/CMakeLists.txt) synchronized. Never put prison IDs in generic engine code.
 - **Automated gates** — Extend the [physics](../apps/numidium_server/testphysics.cpp), [scripting](../apps/numidium_server/testscripting.cpp), [connection](../apps/numidium_server/testconnection.cpp) and [persistence](../apps/numidium_server/testpersistence.cpp) suites with synthetic data. Run `cmake --build --preset relwithdebinfo` and `ctest --preset relwithdebinfo`. Preserve Morrowind new game, movement, activation, saves and [render baselines](../scripts/test_render_baseline.py).
 - **Local verification** — Keep installed game data read-only. Put profiles, traces, captures and generated fixtures under `ai-tests/`. Record authoritative feet, heading, grounded state, scene counts, rejected placements and corrections at each checkpoint. Compare live heading and lighting against an original-game capture, then repeat the gate check with player input.

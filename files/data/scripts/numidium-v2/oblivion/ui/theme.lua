@@ -37,6 +37,8 @@ local Theme = {
     Logo = 'textures/menus/loading/tes_oblivion_logo_final.dds',
     Transition = 'textures/menus/loading/tes_oblivion_logo_bink.dds',
     Arrow = 'textures/menus/misc/cursor.dds',
+    Reticle = 'textures/menus/misc/hud_reticle.dds',
+    Highlight = Colors:FromHex('#ffe6b4'),
     Normal = Colors:FromHex('#752e17'),
     Version = Colors:FromHex('#d39c5b'),
 }

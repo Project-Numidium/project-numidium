@@ -72,23 +72,67 @@ function TitleScreen.new()
     return self
 end
 
+local function ValidName(name)
+    if #name == 0 or #name > 64 or name:sub(1, 1) == ' ' or name:sub(-1) == ' ' or not utf8.len(name) then
+        return false
+    end
+
+    for _, code in utf8.codes(name) do
+        if code < 32 or (code >= 127 and code <= 159) then
+            return false
+        end
+    end
+
+    return true
+end
+
+function TitleScreen:RequestNew()
+    if self.StartingGame or self.Modal and self.Modal.Root.Visible then
+        return
+    end
+
+    if not self.NameDialog then
+        local Confirmation = require('scripts.numidium-v2.oblivion.ui.components.confirmation')
+        local dialog = Confirmation.new(self.Root)
+
+        dialog:AddEntry(ValidName)
+        dialog.Confirmed:Connect(function() self:PrepareGame(dialog.Entry.Text) end)
+        self.NameDialog = dialog
+    end
+
+    self.Modal = self.NameDialog
+    self.Modal.Entry.Text = if Input:GetLastInputDevice() == Numidium.Enum.InputDevice.Controller then Localize('NewGame') else ''
+    self.Modal:Open(Localize('MPWorldName'), Localize('CreateWorld'))
+end
+
 function TitleScreen:BindSession(network)
+    if self.Network then
+        return
+    end
+
     self.Network = network
     local button = self.Actions.ByName.New
 
     button.SetEnabled(true)
     button.Root.Selectable = true
-    button.Activated:Connect(function() self:PrepareGame(Localize('NewGame')) end)
+    button.Activated:Connect(function() self:RequestNew() end)
     network.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
     network.ConnectionFailed:Connect(function(reason) self:RestoreTitle(reason) end)
-    network.Disconnected:Connect(function()
-        -- Once entered, WorldLeft restores input after the old scope has released its captures.
+    network.Disconnected:Connect(function(reason)
+        local failure = if reason ~= 'Disconnected by client' then reason else nil
+
         if self.Root.Visible then
-            self:RestoreTitle()
+            self:RestoreTitle(failure)
+        else
+            -- Wait for the old world scope to release its input captures.
+            self.DisconnectReason = failure
         end
     end)
     Services.RunService.WorldEntered:Connect(function() self:Hide() end)
-    Services.RunService.WorldLeft:Connect(function() self:RestoreTitle() end)
+    Services.RunService.WorldLeft:Connect(function()
+        self:RestoreTitle(self.DisconnectReason)
+        self.DisconnectReason = nil
+    end)
 end
 
 function TitleScreen:PrepareGame(name)
@@ -100,20 +144,33 @@ function TitleScreen:PrepareGame(name)
     self.Overlay.Visible = false
     self.Video.Source = ''
     Menu.StopMusic()
-    self.Network:PrepareNewGame(name)
+    local ok, reason = pcall(self.Network.PrepareNewGame, self.Network, name)
+
+    if not ok then
+        self:RestoreTitle(reason)
+    end
 end
 
 function TitleScreen:OnWorldPrepared()
     if self.StartingGame == 'Preparing' then
         self.StartingGame = 'Intro'
-        self.NewGameIntro:Play()
+        if self.SkipIntro then
+            self:EnterGame()
+        else
+            self.NewGameIntro:Play()
+        end
     end
 end
 
 function TitleScreen:EnterGame()
     if self.StartingGame == 'Intro' then
         self.StartingGame = 'Entering'
-        self.Network:EnterWorld()
+        local ok, reason = pcall(self.Network.EnterWorld, self.Network)
+
+        if not ok then
+            self.Network:Disconnect()
+            self:RestoreTitle(reason)
+        end
     end
 end
 
@@ -129,6 +186,13 @@ function TitleScreen:Hide()
     self.Capture = nil
 end
 
+function TitleScreen:CaptureTitle()
+    self.Capture = Services.UIService:CaptureInput(self.Root, {
+        CursorMode = Numidium.Enum.CursorMode.Free,
+        OverNativeUI = true,
+    })
+end
+
 function TitleScreen:RestoreTitle(reason)
     if not self.StartingGame and self.Root.Visible then
         return
@@ -139,14 +203,25 @@ function TitleScreen:RestoreTitle(reason)
     end
 
     self.StartingGame = nil
+    self.SkipIntro = false
     self.NewGameIntro:Cancel()
 
     if not self.Root.Visible then
         self.Root.Visible = true
-        self.Capture = Services.UIService:CaptureInput(self.Root, {CursorMode = Numidium.Enum.CursorMode.Free})
+        self:CaptureTitle()
     end
 
     self:ShowTitle()
+
+    if reason and reason ~= '' then
+        if not self.ErrorDialog then
+            local Confirmation = require('scripts.numidium-v2.oblivion.ui.components.confirmation')
+            self.ErrorDialog = Confirmation.new(self.Root)
+        end
+
+        self.Modal = self.ErrorDialog
+        self.Modal:Open(Localize('WorldStartFailed') .. '\n' .. reason)
+    end
 end
 
 function TitleScreen:RequestExit()
@@ -158,6 +233,7 @@ function TitleScreen:RequestExit()
         self.ExitDialog.Confirmed:Connect(Menu.Quit)
     end
 
+    self.Modal = self.ExitDialog
     self.ExitDialog:Open(Localize('ExitGamePrompt'), Localize('ExitGame'))
 end
 
@@ -236,8 +312,8 @@ function TitleScreen:Resize()
         self:ResizeOptions()
     end
 
-    if self.ExitDialog and self.ExitDialog.Root.Visible then
-        self.ExitDialog:Resize(width, height)
+    if self.Modal and self.Modal.Root.Visible then
+        self.Modal:Resize(width, height)
     end
 end
 
@@ -274,12 +350,22 @@ function TitleScreen:Update(dt)
 end
 
 function TitleScreen:OnInput(key)
-    if not self.Root.Visible or not self.Overlay.Visible then
+    if not self.Root.Visible then
         return
     end
 
-    if self.ExitDialog and self.ExitDialog.Root.Visible then
-        self.ExitDialog:OnInput(key)
+    if self.StartingGame == 'Preparing' and (key == 'Escape' or key == 'start') then
+        self.StartingGame = 'Cancelling'
+        self.Network:Disconnect()
+        return
+    end
+
+    if not self.Overlay.Visible then
+        return
+    end
+
+    if self.Modal and self.Modal.Root.Visible then
+        self.Modal:OnInput(key)
     elseif self.MusicButton.Root.Visible then
         if key == 'Escape' or key == 'b' or key == 'start' then
             Theme.PlaySound(Theme.Sounds.Cancel)
@@ -290,14 +376,20 @@ function TitleScreen:OnInput(key)
     end
 end
 
-function TitleScreen:Mount()
+function TitleScreen:Mount(skipMenu)
     self.Root.Parent = UI.Root
-    self.Capture = Services.UIService:CaptureInput(self.Root, {CursorMode = Numidium.Enum.CursorMode.Free})
+    self:CaptureTitle()
     Input.KeyDown:Connect(function(event) self:OnInput(event.ScanCodeName) end, self.Root)
     Input.GamepadButtonDown:Connect(function(event) self:OnInput(event.ButtonName) end, self.Root)
     Services.RunService.PreRender:Connect(function(dt) self:Update(dt) end)
 
-    self.Intro:Play()
+    if skipMenu and self.Network then
+        self.SkipIntro = true
+        self.Overlay.Visible = true
+        self:PrepareGame(Localize('NewGame'))
+    else
+        self.Intro:Play()
+    end
 end
 
 return table.freeze(TitleScreen)

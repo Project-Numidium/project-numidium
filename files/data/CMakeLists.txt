@@ -184,11 +184,14 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/class/tooltip.lua
     scripts/numidium-v2/morrowind/ui/message_stack.lua
     scripts/numidium-v2/game.lua
+    scripts/numidium-v2/oblivion/player_controls.lua
     scripts/numidium-v2/oblivion/session.lua
     scripts/numidium-v2/oblivion/startup.lua
     scripts/numidium-v2/oblivion/ui/components/artwork.lua
     scripts/numidium-v2/oblivion/ui/components/button.lua
     scripts/numidium-v2/oblivion/ui/components/confirmation.lua
+    scripts/numidium-v2/oblivion/ui/hud.lua
+    scripts/numidium-v2/oblivion/ui/pause_menu.lua
     scripts/numidium-v2/oblivion/ui/theme.lua
     scripts/numidium-v2/oblivion/ui/title_screen.lua
     scripts/numidium-v2/oblivion/ui/title_actions.lua
