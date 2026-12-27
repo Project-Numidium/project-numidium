@@ -1,0 +1,111 @@
+# Oblivion Imperial Prison implementation plan
+
+Baseline `4dae075356` on main, after [rendering phase 1](vsg-rendering-phase-1.md). This expands the first playable cell milestone in the [Oblivion inventory](oblivion-support.md). Jolt is the physics backend. Use the current OSG client for reference captures. VSG can consume the same placement and render data later.
+
+**First playable milestone, end of phase 5.** From the existing Oblivion title, choose New, enter the correct cell facing the intended direction, walk and look around in first person, collide with the floor, walls and closed gate, pause, return to title and repeat. The embedded server owns the player. A dedicated server must be able to simulate the same cell without a window. The first interactive milestone adds the secret passage and travel in phase 6. The scripted tutorial comes later.
+
+## What the installed game establishes
+
+Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` confirmed these records. IDs below are local to the stock master. Resolve them against the loaded plugins. Coordinates are source values rounded for inspection.
+
+| Record | Evidence and use |
+| --- | --- |
+| `ImperialDungeon01` · CELL `0001FBB9` | 453 REFR, 9 ACHR, 5 ACRE and 1 PGRD. The REFR include 387 STAT, 19 LIGH, 11 DOOR and 9 ACTI. Six child records are initially disabled and seven have enable parents. These sets overlap. |
+| `Charactergen` · QUST `0002466E` | Stage 5 moves the player to `CGPlayerStartMarker`. This resolves the earlier spawn question. The E3 marker is a different reference. |
+| `CGPlayerStartMarker` · REFR `00032AB5` | XMarkerHeading at `(567.867, -53.917, -101.598)`, Z rotation `1.329` radians. Use the loaded transform, then validate feet placement and heading in the engine. `Player` NPC_ `00000007` is a base record, not the network actor ID. |
+| `CGPlayerCellDoor` · `0001FC44` | Has lock and ownership data. Use it as the closed barrier and first denied interaction. |
+| `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
+| Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
+
+## Where the current path stops
+
+| Boundary | Current behavior | Required change |
+| --- | --- | --- |
+| Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) returns false after store setup and `engineReady(false)`. Its fixed `worldReady` branch runs `applicationFrame` without network updates or world synchronization. | Allow preparation while the title remains alive. Flipping the boolean alone would run TES3 player and setting initialization. |
+| Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). The [catalog](../components/esmloader/recordloader.cpp) skips TES4 and [world loader](../components/esmloader/worldcontent.cpp) rejects it. | Feed both from one TES4 index. Keep the manifest, graph and admission path. |
+| Rules | [SessionScripts](../components/network/sessionscripts.cpp) prepares TES3 content. [Simulation](../components/luav2/simulation.cpp), [movement](../components/luav2/movement.cpp) and [activation](../components/luav2/activation.cpp) load Morrowind modules directly. | Select rules for server, client replica and prediction together. Client game selection alone cannot set server rules. |
+| Presentation | [StateManager](../apps/numidium/mwstate/statemanagerimp.cpp) calls [World::setupPlayer](../apps/numidium/mwworld/worldimp.cpp), which fetches a TES3 NPC. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) also copies that NPC and its appearance. [World UI](../files/data/scripts/numidium-v2/world_ui.v2.lua) calls a missing Oblivion `StartWorldUI`. | Split common session attachment from game-specific actor presentation and provide the Oblivion world entry points. |
+
+## Phase 1 — Load the cell headlessly
+
+**Implemented for TES4 interiors.** The [index](../components/esmloader/tes4index.cpp) maps plugin-relative keys to the winning records. The [cell reader](../components/esmloader/tes4cell.cpp) loads children on demand and keeps excluded references with their reasons. The server and client share the record definitions and marker filtering. The loader has no default prison cell, player marker or quest policy. The [Oblivion startup module](../files/data/scripts/numidium-v2/oblivion/startup.lua) selects the starting cell when the session service becomes available.
+
+The installed master and Meshes BSA produced 467 references, one pathgrid, 389 model placements, 335 collision entries and four teleport links. These are loading checks. The existing Gamebryo collision approximation still needs phase 3 validation. The server stops before running TES3 simulation on TES4 data.
+
+The [interior test](../apps/components_tests/esmloader/testinteriors.cpp) runs with synthetic plugins in CTest. To include the stock data, run the following from a disposable directory under `ai-tests/` one level below it.
+
+```powershell
+& ../../build/msvc2026-x64/RelWithDebInfo/numidium-esmloader-test.exe 'C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm'
+```
+
+### Original acceptance criteria
+
+- Start with an opt-in local data test. Reproduce the catalog skip and world rejection, then make the test resolve the cell, marker, gate, wall pair and all four outgoing XTEL records. Keep permanent synthetic tests independent of the licensed data.
+- Reuse the [ESM4 reader](../components/esm4/reader.cpp) and [reference parser](../components/esm4/loadrefr.cpp). Index master mappings, winning overrides, persistent and temporary children, deleted references, enable parents, scale, transform, base model, lights, ambient cell data, locks and links. Report unsupported types separately. Retain actor and creature identities without starting AI.
+- Populate [WorldContent and CellContent](../components/esmloader/worldcontent.hpp) for interiors. Resolve editor IDs at the boundary. Use plugin identity plus local FormID for durable keys and map those to existing runtime IDs. Test the client's extra `builtin.nscripts` offset, two plugins with the same local ID and a changed load order. Keep localized names for display.
+
+**Pass when** server and client agree on a sorted placement inventory, including reasons for each exclusion. Markers never render or collide. Missing masters, unknown cells and broken links give actionable errors. A TES3 fixture still loads unchanged.
+
+## Phase 2 — Run an authoritative Oblivion session
+
+- Select a game ruleset from the validated ordered content on both ends. Carry it through the script bundle, compatibility checks and world creation. Preserve existing Morrowind behavior. Reject unsupported combinations before admission.
+- Keep the clock, fixed tick, graph, replication, Jolt queries and session lifecycle shared. Provide a minimal Oblivion Luau v2 simulation step, movement parameters and default-deny activation rules. Gate TES3 globals, calendar, weather, combat, inventory defaults, dialogue and MWScript initialization. The server must still install its simulation callback.
+- In [WorldSession](../components/network/worldsession.cpp) and [PlayerRoster](../components/network/playerroster.cpp), separate character UUID, runtime actor and player base. Resolve the Oblivion start marker from game policy into `mEntry`. Carry its rotation through initial `mSpawn`, which currently copies only coordinates and cell. Restored characters keep their saved pose.
+
+**Pass when** a synthetic interior with a solid floor admits a private player and a dedicated client, advances the same input, pauses only the private world and disconnects cleanly. No dummy TES3 player, settings or graphics context are needed.
+
+## Phase 3 — Prove the prison is walkable in Jolt
+
+- Run [cell collision loading](../components/esmloader/cellcollision.cpp) against the actual placements in both VFS paths. The [Gamebryo collision loader](../components/nif/collisionloader.cpp) currently approximates collision using visible geometry. The earlier scan of 172 static model paths found 108 with MOPP wrappers and 108 with triangle strips. Inspect the gate and moving wall separately.
+- Follow authored collision object, rigid body and shape links. Prioritize the shapes required by the floor, walls, steps, gate and passage. Rebuild meshes in Jolt, check transforms, units, winding, scaling and filters, then cover convex shapes and primitives as encountered. Record any visual fallback per asset. Exclude triggers, markers and intentional non-solids from blocking geometry.
+- Use the existing character solver with Oblivion-specific dimensions, eye height, speed, gravity, slopes and step limits in Luau. Test a downward sweep and standing clearance at the marker before admitting the player. Reject unsafe starts with a diagnostic. Check grounding again after network coordinate rounding.
+
+**Pass when** the headless player stands at the verified marker, walks, turns, slides along walls, stops at the locked gate and cannot fall through the floor. Replay a fixed input trace on embedded and dedicated authority. Include steps elsewhere in the cell via a test placement. Fail on missing critical collision or unexplained drift.
+
+## Phase 4 — Attach a client scene and first-person camera
+
+- Replace the fixed startup branch with explicit title, preparing, prepared, playing and leaving states. Keep [application bindings](../apps/numidium/mwluav2/bindings.cpp) safe before a player exists. Pump network updates and [syncWorld](../apps/numidium/mwluav2/classes/services/networkservice.cpp) exactly once per frame during preparation. Retain the renderer initialization resources needed after title startup. Make cancellation and partial initialization unwind to title.
+- Split scene initialization from TES3 globals, native gameplay windows and player setup. Attach a first-person camera to the admitted actor's accepted feet and view rotation. Use the shared character hull. Defer body meshes, face generation, equipment and third person. Audit camera, focus, HUD, sound listener and teardown for implicit TES3 player access.
+- Build static visuals from local VFS assets keyed to the server's resolved placements. Apply authoritative enable state, doors and changes once. Compare collision overlays with the rendered gate and floor. Check light radii, ambient lighting, texture paths, normals, alpha and camera clipping using the current [render descriptions](../components/render/scene.hpp). Keep OSG and future VSG objects out of network and Luau data.
+
+**Pass when** a test client enters via a real prepared session, captures the view at the marker and the gate, then unloads twice without duplicate geometry, stale callbacks or a graphics dependency on the server. Compare heading to an original-game capture before claiming visual parity.
+
+## Phase 5 — Connect New, controls and return to title
+
+Implement this in the Oblivion v2 modules. Reuse the [existing title flow](../files/data/scripts/numidium-v2/ui/title_menu.lua) and [NetworkService](../luau-spec/src/classes/services/NetworkService.d.luau) lifecycle. Keep the current title art, video sequence, sounds and dialogs.
+
+1. In application CLIENT startup, configure `SetStartingCell("ImperialDungeon01")` when sessions are supported. Add a New action to [TitleScreen](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua). Collect a valid world name, lock repeated input and call `PrepareNewGame(name)`. Keep Continue, Load and Multiplayer gated independently.
+2. Show loading progress. The [Oblivion title](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua) already plays `video/OblivionIntro.bik` between `WorldPrepared` and `EnterWorld()`, with Escape and gamepad Start routed through the shared video sequence. The [title test](../scripts/test_oblivion_title.py) supplies session events until world entry is implemented. Replace the default world name with the naming dialog, then verify playback, cancellation and return to title with a live session. Do not replay the four startup videos.
+3. Implement `StartControls`, `StartPauseMenu` and `StartWorldUI`. Use `InputActionService`, `PlayerControlService.InputStep` and `RequestMovement`, plus `CameraService.LookInput` and `Rotate`. Bind controls once and suppress them while loading, paused or in a modal. Mount a minimal crosshair and focus prompt only in the admitted world UI.
+4. Preserve `Session::advanceLocal` for immediate private movement. Use [Prediction](../components/network/prediction.cpp) and reconciliation for hosted and remote clients with the same movement policy. Never drive a second simulation from the camera.
+5. Cancel preparation through `Disconnect()`. Handle `ConnectionFailed`, `Disconnected`, `WorldLeft` and scope `Stopping` without double cleanup. Restore focus, cursor, music and title video on return. Surface errors in the existing Luau dialog. Test a second New after both failure and normal exit.
+
+**Pass when** keyboard/mouse and controller both complete the first playable milestone. Update [the title smoke test](../scripts/test_oblivion_title.py), which currently expects New disabled, to cover both title-only and playable profiles. Exercise skip-menu startup through the same session path.
+
+## Phase 6 — Make the passage and travel interactive
+
+- Route focus and intent through the existing activation path. Distinguish the [session CLIENT request and SERVER handler](../luau-spec/src/classes/services/ActivationService.d.luau) from the world UI's presentation signals. Validate target, cell, reach, line of sight, lock and progression on the server. Show the rejection reason in Luau.
+- Implement the switch and secret wall as a server-owned state transition. Replicate start tick, direction and progress so collision, visuals, sound and late join agree. Use a test-only authorized trigger until the escort can operate it. Keep the gate locked under normal starting conditions.
+- Test same-cell XTEL first, then a permitted round trip to `ImperialDungeon02`. Use the source XTEL arrival transform, resolve the target reference's owning cell, validate clearance, wait for the destination snapshot and reset prediction. Preserve the last safe pose on failure. Test the separately scripted `ImperialDungeon04` link independently.
+
+**Pass when** an authorized transition opens a traversable passage exactly once, a blocked action cannot bypass it, and travel works both ways without duplicate actors, stale collision or a second client moving involuntarily.
+
+## Phase 7 — Prove persistence and multiplayer
+
+- Reuse [SQLite world storage](../components/network/worldstore.cpp), existing character identities, fingerprints and [SaveService](../luau-spec/src/classes/services/SaveService.d.luau). Persist cell, pose, facing, reference changes and progression at their proper world or character scope. Restore state before showing the scene. Keep private worlds and hosted copies separate.
+- Test private save, restart, resume and incompatible content. Then test host plus guest and two dedicated clients, including simultaneous spawn clearance, reconnect, late join during wall motion, conflicting activation and a client travelling alone. Private pause must never freeze a shared world.
+
+**Pass when** both clients converge, independent character positions survive restart, and a mismatched installation fails cleanly. Enable Continue, Load and Multiplayer only as each corresponding flow passes.
+
+## Phase 8 — Build the scripted opening
+
+Bring up actor presentation, navigation, dialogue, character creation, escort behavior and quest conditions incrementally. Inventory the required QUST, SCPT, PACK and dialogue records against the installed data. Decide the scope of TES4 script compatibility separately. For the first sequence, express progression in server Luau v2 and presentation in client Luau v2. Define late-join and shared escort rules before adding combat, inventory, traps, dynamic props and subsequent cells.
+
+**Pass when** a new character can reach the next agreed tutorial checkpoint through normal play, save and resume there, and repeat with a guest without test triggers. A walkthrough of the entire escape and Tamriel exterior streaming are separate milestones.
+
+## Delivery and regression checks
+
+- **First change to implement** — Add a failing TES4 catalog and cell test using the marker and linked doors, then the shared interior provider. Keep New disabled until a prepared scene is usable. Collision investigation can start as soon as phase 1 supplies placements.
+- **API boundary** — Use the existing [RunService](../luau-spec/src/classes/services/RunService.d.luau) events and service methods first. Clarify which services exist at `EngineReady` for title-only profiles. If presence alone cannot indicate readiness, propose a read-only session capability before expanding the API. Keep native bindings, `luau-spec/src`, service availability tests and [packaged modules](../files/data/CMakeLists.txt) synchronized. Never put prison IDs in generic engine code.
+- **Automated gates** — Extend the [physics](../apps/numidium_server/testphysics.cpp), [scripting](../apps/numidium_server/testscripting.cpp), [connection](../apps/numidium_server/testconnection.cpp) and [persistence](../apps/numidium_server/testpersistence.cpp) suites with synthetic data. Run `cmake --build --preset relwithdebinfo` and `ctest --preset relwithdebinfo`. Preserve Morrowind new game, movement, activation, saves and [render baselines](../scripts/test_render_baseline.py).
+- **Local verification** — Keep installed game data read-only. Put profiles, traces, captures and generated fixtures under `ai-tests/`. Record authoritative feet, heading, grounded state, scene counts, rejected placements and corrections at each checkpoint. The record inspection above verifies source data only. Live collision, lighting and gameplay are still to be tested.
