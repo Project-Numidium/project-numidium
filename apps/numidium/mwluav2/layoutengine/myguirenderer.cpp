@@ -19,6 +19,8 @@
 #include <MyGUI_TextBox.h>
 #include <MyGUI_TextIterator.h>
 
+#include <osg/BlendFunc>
+#include <osg/StateSet>
 #include <osg/Texture2D>
 
 #include <components/debug/debuglog.hpp>
@@ -141,7 +143,7 @@ namespace LuaV2
             node.mVideo = nullptr;
             if (node.mScriptView)
                 node.mScriptView->clear();
-            node.mTiledTexture.reset();
+            node.mImageOverride.reset();
             node.mDisplayedImage.reset();
         }
     }
@@ -293,32 +295,42 @@ namespace LuaV2
                 source = static_cast<MyGUIPlatform::OSGTexture*>(
                     MyGUI::RenderManager::getInstance().getTexture(node.mSource));
             auto* texture = source;
-            std::unique_ptr<MyGUIPlatform::OSGTexture> tiledTexture;
-            if (!live && source && source->getWidth() > 0 && source->getHeight() > 0
-                && (node.mTileHorizontal || node.mTileVertical))
+            std::unique_ptr<MyGUIPlatform::OSGTexture> imageOverride;
+            const bool tile = !live && (node.mTileHorizontal || node.mTileVertical);
+            if (source && source->getWidth() > 0 && source->getHeight() > 0 && (tile || node.mAdditive))
             {
-                // Share the pixels with the source without changing its wrap mode.
-                osg::ref_ptr<osg::Texture2D> tiled = new osg::Texture2D(*source->getTexture());
-                if (node.mTileHorizontal)
-                    tiled->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
-                if (node.mTileVertical)
-                    tiled->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
-                tiledTexture = std::make_unique<MyGUIPlatform::OSGTexture>(tiled, source->getInjectState());
-                texture = tiledTexture.get();
+                // Keep sampler and blend changes local to this image, even when its source is shared.
+                osg::ref_ptr<osg::Texture2D> pixels = source->getTexture();
+                if (tile)
+                {
+                    pixels = new osg::Texture2D(*pixels);
+                    if (node.mTileHorizontal)
+                        pixels->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
+                    if (node.mTileVertical)
+                        pixels->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
+                }
+                osg::ref_ptr<osg::StateSet> state = source->getInjectState();
+                if (node.mAdditive)
+                {
+                    state = state ? new osg::StateSet(*state) : new osg::StateSet;
+                    state->setAttributeAndModes(new osg::BlendFunc(osg::BlendFunc::SRC_ALPHA, osg::BlendFunc::ONE));
+                }
+                imageOverride = std::make_unique<MyGUIPlatform::OSGTexture>(pixels, state);
+                texture = imageOverride.get();
             }
             node.mWidget->setRenderItemTexture(texture);
-            node.mTiledTexture = std::move(tiledTexture);
+            node.mImageOverride = std::move(imageOverride);
             node.mDisplayedImage = image;
             mTextureChanged = true;
         }
-        if (textureChanged || (resized && node.mTiledTexture))
+        if (textureChanged || (resized && node.mImageOverride))
         {
             float u = 1.f;
             float v = 1.f;
-            if (node.mTiledTexture && node.mTileHorizontal)
-                u = static_cast<float>(coord.width) / node.mTiledTexture->getWidth();
-            if (node.mTiledTexture && node.mTileVertical)
-                v = static_cast<float>(coord.height) / node.mTiledTexture->getHeight();
+            if (!live && node.mImageOverride && node.mTileHorizontal)
+                u = static_cast<float>(coord.width) / node.mImageOverride->getWidth();
+            if (!live && node.mImageOverride && node.mTileVertical)
+                v = static_cast<float>(coord.height) / node.mImageOverride->getHeight();
             node.mWidget->getSubWidgetMain()->_setUVSet(
                 node.mImage.mFlipY ? MyGUI::FloatRect(0.f, v, u, 0.f) : MyGUI::FloatRect(0.f, 0.f, u, v));
         }

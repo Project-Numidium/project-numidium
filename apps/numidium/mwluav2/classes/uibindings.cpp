@@ -338,6 +338,8 @@ namespace LuaV2
                 lua_pushboolean(lua, node.mTileHorizontal);
             else if (key == "TileVertical" && node.mKind == WidgetKind::ImageLabel)
                 lua_pushboolean(lua, node.mTileVertical);
+            else if (key == "Additive" && node.mKind == WidgetKind::ImageLabel)
+                lua_pushboolean(lua, node.mAdditive);
             else if (key == "ColorTint" && node.mKind == WidgetKind::ImageLabel)
                 LuaUtil::pushMathValue(lua, node.mColorTint);
             else if (key == "PlaybackState" && node.mKind == WidgetKind::VideoFrame)
@@ -457,12 +459,14 @@ namespace LuaV2
                 node.mSourceChanged = true;
                 node.mPlaybackState = node.mSource.empty() ? "Stopped" : "Pending";
             }
-            else if (node.mKind == WidgetKind::ImageLabel && (key == "TileHorizontal" || key == "TileVertical"))
+            else if (node.mKind == WidgetKind::ImageLabel
+                && (key == "TileHorizontal" || key == "TileVertical" || key == "Additive"))
             {
-                bool& tile = key == "TileHorizontal" ? node.mTileHorizontal : node.mTileVertical;
+                bool& flag = key == "Additive" ? node.mAdditive
+                    : key == "TileHorizontal" ? node.mTileHorizontal : node.mTileVertical;
                 const bool value = checkBoolean(lua, 3);
-                node.mSourceChanged |= tile != value;
-                tile = value;
+                node.mSourceChanged |= flag != value;
+                flag = value;
                 return 0;
             }
             else if (key == "ColorTint" && node.mKind == WidgetKind::ImageLabel)

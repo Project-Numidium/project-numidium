@@ -131,7 +131,7 @@ namespace LuaV2
         MyGUI::Widget* mWidget = nullptr;
         CursorHandle mCursor;
         MWGui::VideoWidget* mVideo = nullptr;
-        std::unique_ptr<MyGUIPlatform::OSGTexture> mTiledTexture;
+        std::unique_ptr<MyGUIPlatform::OSGTexture> mImageOverride;
         ImageResource mImage;
         std::shared_ptr<MyGUI::ITexture> mDisplayedImage;
         std::string mName;
@@ -164,6 +164,7 @@ namespace LuaV2
         bool mSourceChanged = false;
         bool mTileHorizontal = false;
         bool mTileVertical = false;
+        bool mAdditive = false;
         bool mFocusRequested = false;
         bool mEnabled = true;
         bool mSelectable = false;
