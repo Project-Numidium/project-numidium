@@ -1103,39 +1103,39 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
     </message>
     <message>
         <source>Terrain</source>
-        <translation>Teren</translation>
+        <translation type="vanished">Teren</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Controls how large an object must be to be visible in the scene. The object’s size is divided by its distance to the camera and the result of the division is compared with this value. The smaller this value is, the more objects you will see in the scene.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Kontroluje, jak duży musi być obiekt, aby był widoczny na scenie. Rozmiar obiektu jest dzielony przez jego odległość od kamery, a wynik tego dzielenia jest porównywany z tą wartością. Im mniejsza jest ta wartość, tym więcej obiektów zobaczysz na scenie.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Kontroluje, jak duży musi być obiekt, aby był widoczny na scenie. Rozmiar obiektu jest dzielony przez jego odległość od kamery, a wynik tego dzielenia jest porównywany z tą wartością. Im mniejsza jest ta wartość, tym więcej obiektów zobaczysz na scenie.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Object Paging Min Size</source>
-        <translation>Minimalny rozmiar stronicowania obiektów</translation>
+        <translation type="vanished">Minimalny rozmiar stronicowania obiektów</translation>
     </message>
     <message>
         <source>Viewing Distance</source>
-        <translation>Dystans widzenia</translation>
+        <translation type="vanished">Dystans widzenia</translation>
     </message>
     <message>
         <source> cells</source>
-        <translation> obszaru gry</translation>
+        <translation type="vanished"> obszaru gry</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If true, use paging and LOD algorithms to display the entire terrain. If false, only display terrain of the loaded cells.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli włączone, używaj stronicowania i algorytmów LOD do wyświetlania całego terenu. Jeśli wyłączone, wyświetlany jest tylko teren załadowanych obszarów gry.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli włączone, używaj stronicowania i algorytmów LOD do wyświetlania całego terenu. Jeśli wyłączone, wyświetlany jest tylko teren załadowanych obszarów gry.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Distant Land</source>
-        <translation>Odległy teren</translation>
+        <translation type="vanished">Odległy teren</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use object paging for active cells grid.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Używaj stronicowania obiektów dla siatki aktywnych obszarów gry.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Używaj stronicowania obiektów dla siatki aktywnych obszarów gry.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Active Grid Object Paging</source>
-        <translation>Stronicowanie obiektów aktywnej siatki</translation>
+        <translation type="vanished">Stronicowanie obiektów aktywnej siatki</translation>
     </message>
     <message>
         <source>Post Processing</source>

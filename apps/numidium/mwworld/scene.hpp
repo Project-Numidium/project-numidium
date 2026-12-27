@@ -134,7 +134,7 @@ namespace MWWorld
             const osg::Vec3f& playerPos, std::vector<PositionCellGrid>& exteriorPositions);
         void preloadCellWithSurroundings(MWWorld::CellStore& cell);
         void preloadCell(MWWorld::CellStore& cell);
-        void preloadTerrain(const osg::Vec3f& pos, ESM::RefId worldspace, bool sync = false);
+        void preloadTerrain(const PositionCellGrid& position);
 
         osg::Vec4i gridCenterToBounds(const osg::Vec2i& centerCell) const;
         osg::Vec2i getNewGridCenter(const osg::Vec3f& pos, const osg::Vec2i* currentGridCenter = nullptr) const;
@@ -150,6 +150,7 @@ namespace MWWorld
         ~Scene();
 
         void reloadTerrain();
+        void reconfigureTerrain();
 
         void playerMoved(const osg::Vec3f& pos);
 

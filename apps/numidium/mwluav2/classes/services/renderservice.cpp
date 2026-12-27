@@ -11,6 +11,7 @@
 #include "../../../mwbase/world.hpp"
 #include "../../../mwworld/weather.hpp"
 #include "../../../mwrender/camera.hpp"
+#include "../../../mwrender/renderingmanager.hpp"
 
 namespace LuaV2
 {
@@ -117,7 +118,8 @@ namespace LuaV2
 
         int usesDistantTerrain(lua_State* state)
         {
-            lua_pushboolean(state, Settings::terrain().mDistantTerrain);
+            const auto* renderer = MWBase::Environment::get().getWorld()->getRenderingManager();
+            lua_pushboolean(state, renderer ? renderer->usesDistantTerrain() : Settings::terrain().mDistantTerrain.get());
             return 1;
         }
     }

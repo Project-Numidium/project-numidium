@@ -8,6 +8,7 @@
 #include <variant>
 
 #include <components/sdlutil/vsyncmode.hpp>
+#include <components/settings/categories.hpp>
 #include <components/settings/windowmode.hpp>
 
 #include "displayservice.hpp"
@@ -34,6 +35,7 @@ namespace LuaV2
 
     private:
         std::map<std::size_t, SettingValue> mPending;
+        Settings::CategorySettingVector mTerrainChanges;
         bool mSaveRequested = false;
         bool mResetLighting = false;
     };

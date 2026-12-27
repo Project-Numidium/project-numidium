@@ -383,6 +383,10 @@ namespace MWWorld
             mTerrainPreloadItem->abort();
             mTerrainPreloadItem->waitTillDone();
         }
+        // Independent views cache rendering nodes across reset(). Never carry them across
+        // terrain configuration changes or allow a completed job to republish stale positions.
+        mTerrainPreloadItem.reset();
+        mTerrainViews.clear();
         setTerrainPreloadPositions({});
     }
 
@@ -437,6 +441,7 @@ namespace MWWorld
         if (terrain != mTerrain)
         {
             clearAllTasks();
+            abortTerrainPreloadExcept(nullptr);
             mTerrain = terrain;
         }
     }

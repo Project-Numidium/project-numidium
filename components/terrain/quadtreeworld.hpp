@@ -41,6 +41,7 @@ namespace Terrain
 
         void enable(bool enabled) override;
 
+        /// Zero restricts traversal to the active grid, including when the camera is outside it.
         void setViewDistance(float distance) override;
 
         void cacheCell(View* view, int x, int y) override {}
@@ -102,7 +103,7 @@ namespace Terrain
         bool mQuadTreeBuilt;
         float mLodFactor;
         int mVertexLodMod;
-        float mViewDistance;
+        std::atomic<float> mViewDistance;
         float mMinSize;
         bool mDebugTerrainChunks;
         std::unique_ptr<DebugChunkManager> mDebugChunkManager;

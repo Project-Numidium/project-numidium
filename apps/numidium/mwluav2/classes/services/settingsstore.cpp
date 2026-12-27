@@ -92,6 +92,10 @@ namespace LuaV2
             Setting{ "Graphics", "PostProcessing", "Post Processing", "enabled", false },
             Setting{ "Graphics", "TextureFiltering", "General", "texture mipmap", TextureFiltering{} },
             Setting{ "Graphics", "Anisotropy", "General", "anisotropy", 0 },
+            Setting{ "Terrain", "DistantTerrain", "Terrain", "distant terrain", false },
+            Setting{ "Terrain", "ObjectPaging", "Terrain", "object paging", false },
+            Setting{ "Terrain", "ObjectPagingActiveGrid", "Terrain", "object paging active grid", false },
+            Setting{ "Terrain", "ObjectPagingMinSize", "Terrain", "object paging min size", 0.f },
             Setting{ "Water", "Shader", "Water", "shader", false },
             Setting{ "Water", "Refraction", "Water", "refraction", false },
             Setting{ "Water", "SunlightScattering", "Water", "sunlight scattering", false },
@@ -345,8 +349,11 @@ namespace LuaV2
                             changed);
                     else
                     {
+                        auto& updates = setting.mGroup == "Terrain" ? mTerrainChanges
+                            : setting.mGroup == "Language"         ? restartSettings
+                                                                  : changed;
                         store(Settings::get<decltype(type)>(setting.mCategory, setting.mKey),
-                            std::get<decltype(type)>(input), setting.mGroup == "Language" ? restartSettings : changed);
+                            std::get<decltype(type)>(input), updates);
                         if (setting.mGroup == "Shadows" && setting.mKey != "enable indoor shadows"
                             && std::is_same_v<decltype(type), bool>)
                             updateShadows = true;
@@ -380,6 +387,10 @@ namespace LuaV2
             Settings::general().mPreferredLocales.set(*locales);
             restartSettings.emplace("General", "preferred locales");
         }
+        // Update widgets immediately, but rebuild terrain only once when the edits are confirmed.
+        Settings::Manager::resetPendingChanges(mTerrainChanges);
+        if (mSaveRequested)
+            changed.merge(mTerrainChanges);
         // The localization manager reads these preferences at startup.
         Settings::Manager::resetPendingChanges(restartSettings);
         auto& env = MWBase::Environment::get();

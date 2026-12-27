@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <span>
 
 
 #include <osg/ref_ptr>
@@ -637,7 +638,7 @@ namespace MWWorld
         if (mRendering.pagingUnlockCache())
             mPreloader->abortTerrainPreloadExcept(nullptr);
         if (!mPreloader->isTerrainLoaded(PositionCellGrid{ pos, newGrid }, mRendering.getReferenceTime()))
-            preloadTerrain(pos, playerCellIndex.mWorldspace, true);
+            preloadTerrain({ pos, newGrid });
         mPagedRefs.clear();
         mRendering.getPagedRefnums(newGrid, mPagedRefs);
 
@@ -1261,19 +1262,10 @@ namespace MWWorld
         mPreloader->preload(cell, mRendering.getReferenceTime());
     }
 
-    void Scene::preloadTerrain(const osg::Vec3f& pos, ESM::RefId worldspace, bool sync)
+    void Scene::preloadTerrain(const PositionCellGrid& position)
     {
-        if (mRendering.getTerrain()->getWorldspace() != worldspace)
-            throw std::runtime_error("preloadTerrain can only work with the current exterior worldspace");
-
-        ESM::ExteriorCellLocation cellPos = ESM::positionToExteriorCellLocation(pos.x(), pos.y(), worldspace);
-        // Teleports preload their destination alone.
-        const std::vector<PositionCellGrid> positions = terrainPreloadPositions(
-            pos, pos, osg::Vec3f(), false, gridCenterToBounds({ cellPos.mX, cellPos.mY }), worldspace);
-        mPreloader->abortTerrainPreloadExcept(&positions.front());
-        mPreloader->setTerrainPreloadPositions(positions);
-        if (!sync)
-            return;
+        mPreloader->abortTerrainPreloadExcept(&position);
+        mPreloader->setTerrainPreloadPositions(std::span(&position, 1));
 
         Loading::Listener* loadingListener = MWBase::Environment::get().getWindowManager()->getLoadingScreen();
         Loading::ScopedLoad load(loadingListener);
@@ -1281,6 +1273,55 @@ namespace MWWorld
         loadingListener->setLabel("#{NumidiumEngine:LoadingTerrain}");
 
         mPreloader->syncTerrainLoad(*loadingListener);
+    }
+
+    void Scene::reconfigureTerrain()
+    {
+        if (!mRendering.terrainSettingsChanged())
+            return;
+
+        // Only terrain jobs traverse the quadtree. Ordinary cell/model preloads can continue.
+        mPreloader->abortTerrainPreloadExcept(nullptr);
+        mRendering.reconfigureTerrain();
+        if (!mCurrentCell || !mCurrentCell->isExterior())
+        {
+            mPagedRefs.clear();
+            return;
+        }
+
+        // The grid can lag the player near cell boundaries. Use the actual loaded grid.
+        const osg::Vec4i grid = gridCenterToBounds(mCurrentGridCenter);
+        preloadTerrain({ mWorld.getPlayerPtr().getRefData().getPosition().asVec3(), grid });
+        std::vector<ESM::RefNum> pagedRefs;
+        mRendering.getPagedRefnums(grid, pagedRefs);
+        if (pagedRefs == mPagedRefs)
+            return;
+        mPagedRefs.swap(pagedRefs);
+
+        // Change only the visual representation. Leave physics, scripts and gameplay registrations alone.
+        for (CellStore* cell : mActiveCells)
+        {
+            InsertVisitor visitor(*cell, nullptr);
+            cell->forEach(visitor);
+            visitor.insert([&](const Ptr& ptr) {
+                const auto refnum = ptr.getCellRef().getRefNum();
+                if (!refnum.hasContentFile() || !ptr.getRefData().getBaseNode())
+                    return;
+                const bool paged = std::binary_search(mPagedRefs.begin(), mPagedRefs.end(), refnum);
+                if (paged == isPagedRef(ptr))
+                    return;
+                if (paged)
+                {
+                    mRendering.removeObject(ptr);
+                    ptr.getRefData().setBaseNode(pagedNode);
+                }
+                else
+                {
+                    ptr.getClass().insertObjectRendering(ptr, getModel(ptr), mRendering);
+                    setNodeRotation(ptr, mRendering, makeDirectNodeRotation(ptr));
+                }
+            });
+        }
     }
 
     void Scene::reloadTerrain()

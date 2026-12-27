@@ -164,7 +164,7 @@ function VideoSettings:UpdatePicker(control, value, options)
     end
 end
 
-function VideoSettings:CreateToggle(section, group, name, key)
+function VideoSettings:CreateToggle(section, group, name, key, onToggle)
     local columns = Layout.Grid(CreateRow(section, 28),
         {GridTrack.Pixels(60), GridTrack.Fraction(1)},
         {GridTrack.Pixels(24)})
@@ -184,7 +184,14 @@ function VideoSettings:CreateToggle(section, group, name, key)
 
     UpdateToggleLabel(group[name])
     group:GetChangedSignal(name):Connect(UpdateToggleLabel, item.Root)
-    item.Activated:Connect(function() group[name] = not group[name] end)
+    item.Activated:Connect(function()
+        local value = not group[name]
+        group[name] = value
+
+        if onToggle then
+            onToggle(value)
+        end
+    end)
     RegisterFocus(section, item.Root)
 
     return item, caption
@@ -314,14 +321,41 @@ function VideoSettings:CreateDetailPage()
             tostring(value) .. '×'
     end))
 
-    if RenderService:UsesDistantTerrain() then
-        self:CreateSlider(detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValue',
-            {Minimum = 2500, Maximum = 7168, Step = 1})
-    else
-        self:CreateSlider(detail, SettingsService.Camera, 'ViewingDistance', 'ViewDistanceValueCells',
-            {Minimum = 2500, Maximum = 81920, Step = 1},
-            function(value) return {cells = value / 8192} end)
+    local cellSize = 8192
+    local terrain = SettingsService.Terrain
+    local camera = SettingsService.Camera
+    local distance = self:CreateSlider(detail, camera, 'ViewingDistance', 'ViewDistanceValueCells',
+        {Minimum = cellSize / 4, Maximum = math.max(10 * cellSize, camera.ViewingDistance), Step = 1},
+        function(value) return {cells = value / cellSize} end)
+
+    MorrowindUI.Label.new(CreateRow(detail, 26), LocalizeEngine('TerrainApplyHint'), LayoutVector.new(1, 0, 0, 22))
+    self:CreateToggle(detail, terrain, 'DistantTerrain', 'DistantLand', function(enabled)
+        -- Profiles saved by the launcher can have both switches off.
+        if enabled then
+            terrain.ObjectPaging = true
+        end
+    end)
+
+    local paging = self:CreateToggle(detail, terrain, 'ObjectPaging', 'ObjectPaging')
+    local activeGrid = self:CreateToggle(detail, terrain, 'ObjectPagingActiveGrid', 'ObjectPagingActiveGrid')
+    local minSize = self:CreateSlider(detail, terrain, 'ObjectPagingMinSize', 'ObjectPagingMinSizeValue',
+        {Minimum = .001, Maximum = .25, Step = .001})
+
+    local function UpdateTerrainControls()
+        local enabled = terrain.DistantTerrain
+        local pageObjects = enabled and terrain.ObjectPaging
+
+        -- Preserve long distances from existing profiles, even when distant land is off.
+        distance.Maximum = math.max(camera.ViewingDistance, if enabled then 10 * cellSize else 7168)
+        distance.Value = camera.ViewingDistance
+        paging.SetEnabled(enabled)
+        activeGrid.SetEnabled(pageObjects)
+        minSize.Root.Enabled = pageObjects
     end
+
+    terrain:GetChangedSignal('DistantTerrain'):Connect(UpdateTerrainControls, detail.Root)
+    terrain:GetChangedSignal('ObjectPaging'):Connect(UpdateTerrainControls, detail.Root)
+    UpdateTerrainControls()
 
     detail.Scroll.Content.Size = LayoutVector.new(1, 0, 0, detail.Height)
 end

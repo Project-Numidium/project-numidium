@@ -37,7 +37,7 @@ namespace LuaV2
     {
         lua_newtable(lua);
         for (const char* name : { "Audio", "Interface", "Gameplay", "Input", "Language", "Video", "Camera", "Graphics",
-                 "Water", "Lighting", "Shadows" })
+                 "Terrain", "Water", "Lighting", "Shadows" })
         {
             pushUserdata(lua, settingsGroupType, SettingsGroup{ screen, name });
             lua_setfield(lua, -2, name);

@@ -202,21 +202,6 @@ void Launcher::SettingsPage::on_runScriptAfterStartupBrowseButton_clicked()
     runScriptAfterStartupField->setText(path);
 }
 
-namespace
-{
-    constexpr double cellSizeInUnits = 8192;
-
-    double convertToCells(double unitRadius)
-    {
-        return unitRadius / cellSizeInUnits;
-    }
-
-    int convertToUnits(double cellGridRadius)
-    {
-        return static_cast<int>(cellSizeInUnits * cellGridRadius);
-    }
-}
-
 bool Launcher::SettingsPage::loadSettings()
 {
     // Game mechanics
@@ -269,15 +254,6 @@ bool Launcher::SettingsPage::loadSettings()
         loadSettingBool(Settings::game().mTurnToMovementDirection, *turnToMovementDirectionCheckBox);
         loadSettingBool(Settings::game().mSmoothMovement, *smoothMovementCheckBox);
         loadSettingBool(Settings::game().mPlayerMovementIgnoresAnimation, *playerMovementIgnoresAnimationCheckBox);
-
-        connect(distantLandCheckBox, &QCheckBox::toggled, this, &SettingsPage::slotDistantLandToggled);
-        bool distantLandEnabled = Settings::terrain().mDistantTerrain && Settings::terrain().mObjectPaging;
-        distantLandCheckBox->setCheckState(distantLandEnabled ? Qt::Checked : Qt::Unchecked);
-        slotDistantLandToggled(distantLandEnabled);
-
-        loadSettingBool(Settings::terrain().mObjectPagingActiveGrid, *activeGridObjectPagingCheckBox);
-        viewingDistanceComboBox->setValue(convertToCells(Settings::camera().mViewingDistance));
-        objectPagingMinSizeComboBox->setValue(Settings::terrain().mObjectPagingMinSize);
 
         loadSettingBool(Settings::game().mDayNightSwitches, *nightDaySwitchesCheckBox);
 
@@ -513,16 +489,6 @@ void Launcher::SettingsPage::saveSettings()
         saveSettingBool(*smoothMovementCheckBox, Settings::game().mSmoothMovement);
         saveSettingBool(*playerMovementIgnoresAnimationCheckBox, Settings::game().mPlayerMovementIgnoresAnimation);
 
-        const bool wantDistantLand = distantLandCheckBox->checkState() == Qt::Checked;
-        if (wantDistantLand != (Settings::terrain().mDistantTerrain && Settings::terrain().mObjectPaging))
-        {
-            Settings::terrain().mDistantTerrain.set(wantDistantLand);
-            Settings::terrain().mObjectPaging.set(wantDistantLand);
-        }
-
-        saveSettingBool(*activeGridObjectPagingCheckBox, Settings::terrain().mObjectPagingActiveGrid);
-        Settings::camera().mViewingDistance.set(convertToUnits(viewingDistanceComboBox->value()));
-        Settings::terrain().mObjectPagingMinSize.set(objectPagingMinSizeComboBox->value());
         saveSettingBool(*nightDaySwitchesCheckBox, Settings::game().mDayNightSwitches);
         saveSettingBool(*postprocessEnabledCheckBox, Settings::postProcessing().mEnabled);
         saveSettingBool(*postprocessTransparentPostpassCheckBox, Settings::postProcessing().mTransparentPostpass);
@@ -642,12 +608,6 @@ void Launcher::SettingsPage::slotSkyBlendingToggled(bool checked)
 {
     skyBlendingStartComboBox->setEnabled(checked);
     skyBlendingStartLabel->setEnabled(checked);
-}
-
-void Launcher::SettingsPage::slotDistantLandToggled(bool checked)
-{
-    activeGridObjectPagingCheckBox->setEnabled(checked);
-    objectPagingMinSizeComboBox->setEnabled(checked);
 }
 
 void Launcher::SettingsPage::slotOpenFile(QTreeWidgetItem* item)

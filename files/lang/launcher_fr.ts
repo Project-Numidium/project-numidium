@@ -868,19 +868,19 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
     </message>
     <message>
         <source>Terrain</source>
-        <translation>Terrain</translation>
+        <translation type="vanished">Terrain</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Controls how large an object must be to be visible in the scene. The object’s size is divided by its distance to the camera and the result of the division is compared with this value. The smaller this value is, the more objects you will see in the scene.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Cette option contrôle la taille apparente minimale que les objets doivent avoir pour être visibles à l&apos;écran. Le rapport entre la taille de l&apos;objet et sa distance à la caméra est comparé à cette valeur seuil. Plus cette valeur est faible, plus le nombre d&apos;objets visibles à l&apos;écran sera élevé.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;body&gt;&lt;p&gt;Cette option contrôle la taille apparente minimale que les objets doivent avoir pour être visibles à l&apos;écran. Le rapport entre la taille de l&apos;objet et sa distance à la caméra est comparé à cette valeur seuil. Plus cette valeur est faible, plus le nombre d&apos;objets visibles à l&apos;écran sera élevé.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If true, use paging and LOD algorithms to display the entire terrain. If false, only display terrain of the loaded cells.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Si l&apos;option est activée, le moteur utilise la pagination et différents niveau de détails (LOD) afin d&apos;afficher le terrain entier.&lt;/p&gt;&lt;p&gt;Si elle est désactivée, seul le terrain de jeu actif est affiché.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;body&gt;&lt;p&gt;Si l&apos;option est activée, le moteur utilise la pagination et différents niveau de détails (LOD) afin d&apos;afficher le terrain entier.&lt;/p&gt;&lt;p&gt;Si elle est désactivée, seul le terrain de jeu actif est affiché.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use object paging for active cells grid.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;Si l&apos;option est activée, utilise la pagination des objets pour rendre l&apos;espace de jeu actif.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;body&gt;&lt;p&gt;Si l&apos;option est activée, utilise la pagination des objets pour rendre l&apos;espace de jeu actif.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this setting is true, supporting models will make use of day night switch nodes.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
@@ -1036,7 +1036,7 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
     </message>
     <message>
         <source> cells</source>
-        <translation>cellules</translation>
+        <translation type="vanished">cellules</translation>
     </message>
     <message>
         <source>Tooltip</source>
@@ -1212,19 +1212,19 @@ Les logs et préférences modifiées y seront sauvegardés.</translation>
     </message>
     <message>
         <source>Object Paging Min Size</source>
-        <translation>Taille min des objets pour leur pagination</translation>
+        <translation type="vanished">Taille min des objets pour leur pagination</translation>
     </message>
     <message>
         <source>Viewing Distance</source>
-        <translation>Distance d&apos;affichage</translation>
+        <translation type="vanished">Distance d&apos;affichage</translation>
     </message>
     <message>
         <source>Distant Land</source>
-        <translation>Terrain distant</translation>
+        <translation type="vanished">Terrain distant</translation>
     </message>
     <message>
         <source>Active Grid Object Paging</source>
-        <translation>Pagination pour l&apos;espace actif</translation>
+        <translation type="vanished">Pagination pour l&apos;espace actif</translation>
     </message>
     <message>
         <source>Transparent Postpass</source>

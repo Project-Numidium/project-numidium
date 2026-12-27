@@ -179,7 +179,7 @@ namespace MWRender
     osg::ref_ptr<osg::Node> ObjectPaging::getChunk(float size, const osg::Vec2f& center, unsigned char /*lod*/,
         unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool compile)
     {
-        if (activeGrid && !mActiveGrid)
+        if (!mEnabled || (activeGrid && !mActiveGrid))
             return nullptr;
 
         const ChunkId id = std::make_tuple(center, size, activeGrid);
@@ -513,10 +513,8 @@ namespace MWRender
         : Resource::NodeResourceManager<ChunkId>(nullptr, Settings::cells().mCacheExpiryDelay)
         , Terrain::QuadTreeWorld::ChunkManager(worldspace)
         , mSceneManager(sceneManager)
-        , mActiveGrid(Settings::terrain().mObjectPagingActiveGrid)
         , mDebugBatches(Settings::terrain().mDebugChunks)
         , mMergeFactor(Settings::terrain().mObjectPagingMergeFactor)
-        , mMinSize(Settings::terrain().mObjectPagingMinSize)
         , mMinSizeMergeFactor(Settings::terrain().mObjectPagingMinSizeMergeFactor)
         , mMinSizeCostMultiplier(Settings::terrain().mObjectPagingMinSizeCostMultiplier)
         , mRefTrackerLocked(false)
@@ -1167,6 +1165,29 @@ namespace MWRender
         return true;
     }
 
+    void ObjectPaging::configure(bool enabled, bool activeGrid, float minSize)
+    {
+        if (mEnabled == enabled && mActiveGrid == activeGrid && mMinSize == minSize)
+            return;
+
+        // Minimum size only affects distant meshes. Active-grid changes only affect nearby batches.
+        if (!enabled)
+            mCache->clear();
+        else
+        {
+            std::vector<ChunkId> invalid;
+            mCache->call([&](const ChunkId& id, osg::Object*) {
+                if (std::get<2>(id) ? !activeGrid : minSize != mMinSize)
+                    invalid.push_back(id);
+            });
+            for (const auto& id : invalid)
+                mCache->removeFromObjectCache(id);
+        }
+        mEnabled = enabled;
+        mActiveGrid = activeGrid;
+        mMinSize = minSize;
+    }
+
     void ObjectPaging::clear()
     {
         std::lock_guard<std::mutex> lock(mRefTrackerMutex);
@@ -1204,8 +1225,8 @@ namespace MWRender
                 if (!std::get<2>(chunkId))
                     return;
                 const osg::Vec2f& center = std::get<0>(chunkId);
-                const bool activeGrid = (center.x() > mActiveGrid.x() || center.y() > mActiveGrid.y()
-                    || center.x() < mActiveGrid.z() || center.y() < mActiveGrid.w());
+                const bool activeGrid = (center.x() > mActiveGrid.x() && center.y() > mActiveGrid.y()
+                    && center.x() < mActiveGrid.z() && center.y() < mActiveGrid.w());
                 if (!activeGrid)
                     return;
 

@@ -2799,6 +2799,13 @@ export type SettingsService = {
         TextureFiltering: string,
         Anisotropy: number,
     },
+    -- Terrain edits are applied together on SettingsService:Save(). Camera.ViewingDistance changes live.
+    Terrain: SettingsWatch & {
+        DistantTerrain: boolean,
+        ObjectPaging: boolean,
+        ObjectPagingActiveGrid: boolean,
+        ObjectPagingMinSize: number,
+    },
     Water: SettingsWatch & {
         Shader: boolean,
         Refraction: boolean,

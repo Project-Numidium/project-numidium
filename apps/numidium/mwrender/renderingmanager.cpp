@@ -51,7 +51,6 @@
 #include <components/misc/constants.hpp>
 
 #include <components/terrain/quadtreeworld.hpp>
-#include <components/terrain/terraingrid.hpp>
 
 #include <components/esm3/loadcell.hpp>
 #include <components/esm4/loadcell.hpp>
@@ -208,6 +207,10 @@ namespace MWRender
         , mResourceSystem(resourceSystem)
         , mWorkQueue(workQueue)
         , mNavigator(navigator)
+        , mDistantTerrain(Settings::terrain().mDistantTerrain)
+        , mPageObjects(Settings::terrain().mObjectPaging)
+        , mPageActiveGrid(Settings::terrain().mObjectPagingActiveGrid)
+        , mPagingMinSize(Settings::terrain().mObjectPagingMinSize)
         , mNightEyeFactor(0.f)
         // TODO: Near clip should not need to be bounded like this, but too small values break OSG shadow calculations
         // CPU-side. See issue: #6072
@@ -325,7 +328,6 @@ namespace MWRender
 
         WorldspaceChunkMgr& chunkMgr = getWorldspaceChunkMgr(ESM::Cell::sDefaultWorldspaceId);
         mTerrain = chunkMgr.mTerrain.get();
-        mGroundcover = chunkMgr.mGroundcover.get();
         mObjectPaging = chunkMgr.mObjectPaging.get();
 
         mStateUpdater = new SceneUtil::StateUpdater();
@@ -683,7 +685,6 @@ namespace MWRender
             {
                 mTerrain->enable(false);
                 mTerrain = newChunks.mTerrain.get();
-                mGroundcover = newChunks.mGroundcover.get();
                 mObjectPaging = newChunks.mObjectPaging.get();
             }
         }
@@ -1172,8 +1173,8 @@ namespace MWRender
         mSky->setMoonColour(false);
 
         notifyWorldSpaceChanged();
-        if (mObjectPaging)
-            mObjectPaging->clear();
+        for (auto& [id, chunks] : mWorldspaceChunks)
+            chunks.mObjectPaging->clear();
     }
 
     MWRender::Animation* RenderingManager::getAnimation(const MWWorld::Ptr& ptr)
@@ -1307,10 +1308,9 @@ namespace MWRender
             setScreenRes(width, height);
         }
 
-        // Since our fog is not radial yet, we should take FOV in account, otherwise terrain near viewing distance may
-        // disappear. Limit FOV here just for sure, otherwise viewing distance can be too high.
-        float distanceMult = std::cos(osg::DegreesToRadians(std::min(fov, 140.f)) / 2.f);
-        mTerrain->setViewDistance(mViewDistance * (distanceMult ? 1.f / distanceMult : 1.f));
+        const float distance = terrainViewDistance();
+        for (auto& [id, chunks] : mWorldspaceChunks)
+            chunks.mTerrain->setViewDistance(distance);
 
         if (mPostProcessor)
         {
@@ -1351,6 +1351,48 @@ namespace MWRender
         mStateUpdater->setAmbientColor(color);
     }
 
+    float RenderingManager::terrainViewDistance() const
+    {
+        if (!mDistantTerrain)
+            return 0.f;
+
+        // Fog is not radial. Keep terrain visible at the edges of the field of view.
+        const float fov = mFieldOfViewOverridden ? mFieldOfViewOverride : mFieldOfView;
+        return mViewDistance / std::cos(osg::DegreesToRadians(std::min(fov, 140.f)) / 2.f);
+    }
+
+    void RenderingManager::configureTerrain(WorldspaceChunkMgr& chunks)
+    {
+        chunks.mObjectPaging->configure(mDistantTerrain && mPageObjects, mPageActiveGrid, mPagingMinSize);
+        chunks.mTerrain->setViewDistance(terrainViewDistance());
+    }
+
+    bool RenderingManager::terrainSettingsChanged() const
+    {
+        const auto& settings = Settings::terrain();
+        if (mDistantTerrain != settings.mDistantTerrain)
+            return true;
+        // Ignore edits to inactive options and toggles reverted before confirmation.
+        return mDistantTerrain && (mPageObjects != settings.mObjectPaging
+            || (mPageObjects && (mPageActiveGrid != settings.mObjectPagingActiveGrid
+                || mPagingMinSize != settings.mObjectPagingMinSize)));
+    }
+
+    void RenderingManager::reconfigureTerrain()
+    {
+        const auto& settings = Settings::terrain();
+        mDistantTerrain = settings.mDistantTerrain;
+        mPageObjects = settings.mObjectPaging;
+        mPageActiveGrid = settings.mObjectPagingActiveGrid;
+        mPagingMinSize = settings.mObjectPagingMinSize;
+        for (auto& [id, chunks] : mWorldspaceChunks)
+        {
+            configureTerrain(chunks);
+            // Paging changes can invalidate a view even when its distance was unchanged.
+            chunks.mTerrain->rebuildViews();
+        }
+    }
+
     RenderingManager::WorldspaceChunkMgr& RenderingManager::getWorldspaceChunkMgr(ESM::RefId worldspace)
     {
         auto existingChunkMgr = mWorldspaceChunks.find(worldspace);
@@ -1360,45 +1402,33 @@ namespace MWRender
 
         const float lodFactor = Settings::terrain().mLodFactor;
         const bool groundcover = Settings::groundcover().mEnabled && worldspace == ESM::Cell::sDefaultWorldspaceId;
-        const bool distantTerrain = Settings::terrain().mDistantTerrain;
         const double expiryDelay = Settings::cells().mCacheExpiryDelay;
-        if (distantTerrain || groundcover)
+        const int compMapResolution = Settings::terrain().mCompositeMapResolution;
+        const int compMapPower = Settings::terrain().mCompositeMapLevel;
+        const float compMapLevel = static_cast<float>(std::pow(2, compMapPower));
+        const int vertexLodMod = Settings::terrain().mVertexLodMod;
+        const float maxCompGeometrySize = Settings::terrain().mMaxCompositeGeometrySize;
+        const bool debugChunks = Settings::terrain().mDebugChunks;
+        auto quadTreeWorld = std::make_unique<Terrain::QuadTreeWorld>(mSceneRoot, mRootNode, mResourceSystem,
+            mTerrainStorage.get(), Mask_Terrain, Mask_PreCompile, Mask_Debug, compMapResolution, compMapLevel,
+            lodFactor, vertexLodMod, maxCompGeometrySize, debugChunks, worldspace, expiryDelay);
+        // Keep the tracker alive even with paging off so moved and disabled objects stay excluded.
+        newChunkMgr.mObjectPaging = std::make_unique<ObjectPaging>(mResourceSystem->getSceneManager(), worldspace);
+        quadTreeWorld->addChunkManager(newChunkMgr.mObjectPaging.get());
+        mResourceSystem->addResourceManager(newChunkMgr.mObjectPaging.get());
+        if (groundcover)
         {
-            const int compMapResolution = Settings::terrain().mCompositeMapResolution;
-            const int compMapPower = Settings::terrain().mCompositeMapLevel;
-            const float compMapLevel = static_cast<float>(std::pow(2, compMapPower));
-            const int vertexLodMod = Settings::terrain().mVertexLodMod;
-            const float maxCompGeometrySize = Settings::terrain().mMaxCompositeGeometrySize;
-            const bool debugChunks = Settings::terrain().mDebugChunks;
-            auto quadTreeWorld = std::make_unique<Terrain::QuadTreeWorld>(mSceneRoot, mRootNode, mResourceSystem,
-                mTerrainStorage.get(), Mask_Terrain, Mask_PreCompile, Mask_Debug, compMapResolution, compMapLevel,
-                lodFactor, vertexLodMod, maxCompGeometrySize, debugChunks, worldspace, expiryDelay);
-            if (Settings::terrain().mObjectPaging)
-            {
-                newChunkMgr.mObjectPaging
-                    = std::make_unique<ObjectPaging>(mResourceSystem->getSceneManager(), worldspace);
-                quadTreeWorld->addChunkManager(newChunkMgr.mObjectPaging.get());
-                mResourceSystem->addResourceManager(newChunkMgr.mObjectPaging.get());
-            }
-            if (groundcover)
-            {
-                const float groundcoverDistance = Settings::groundcover().mRenderingDistance;
-                const float density = Settings::groundcover().mDensity;
+            const float groundcoverDistance = Settings::groundcover().mRenderingDistance;
+            const float density = Settings::groundcover().mDensity;
 
-                newChunkMgr.mGroundcover = std::make_unique<Groundcover>(
-                    mResourceSystem->getSceneManager(), density, groundcoverDistance, mGroundCoverStore);
-                quadTreeWorld->addChunkManager(newChunkMgr.mGroundcover.get());
-                mResourceSystem->addResourceManager(newChunkMgr.mGroundcover.get());
-            }
-            newChunkMgr.mTerrain = std::move(quadTreeWorld);
+            newChunkMgr.mGroundcover = std::make_unique<Groundcover>(
+                mResourceSystem->getSceneManager(), density, groundcoverDistance, mGroundCoverStore);
+            quadTreeWorld->addChunkManager(newChunkMgr.mGroundcover.get());
+            mResourceSystem->addResourceManager(newChunkMgr.mGroundcover.get());
         }
-        else
-            newChunkMgr.mTerrain = std::make_unique<Terrain::TerrainGrid>(mSceneRoot, mRootNode, mResourceSystem,
-                mTerrainStorage.get(), Mask_Terrain, worldspace, expiryDelay, Mask_PreCompile, Mask_Debug);
-
+        newChunkMgr.mTerrain = std::move(quadTreeWorld);
         newChunkMgr.mTerrain->setTargetFrameRate(Settings::cells().mTargetFramerate);
-        float distanceMult = std::cos(osg::DegreesToRadians(std::min(mFieldOfView, 140.f)) / 2.f);
-        newChunkMgr.mTerrain->setViewDistance(mViewDistance * (distanceMult ? 1.f / distanceMult : 1.f));
+        configureTerrain(newChunkMgr);
         newChunkMgr.mTerrain->enableHeightCullCallback(Settings::terrain().mWaterCulling);
 
         return mWorldspaceChunks.emplace(worldspace, std::move(newChunkMgr)).first->second;

@@ -676,7 +676,7 @@ namespace MWWorld
             if (reference.getCellRef().getRefNum().hasContentFile())
             {
                 int type = mStore.find(reference.getCellRef().getRefId());
-                if (mRendering->pagingEnableObject(type, reference, true))
+                if (reference.getCellRef().getCount() && mRendering->pagingEnableObject(type, reference, true))
                     mWorldScene->reloadTerrain();
             }
         }
@@ -920,6 +920,9 @@ namespace MWWorld
                 throw std::runtime_error("can not delete player object");
 
             ptr.getCellRef().setCount(0);
+            if (ptr.getCellRef().hasContentFile()
+                && mRendering->pagingEnableObject(mStore.find(ptr.getCellRef().getRefId()), ptr, false))
+                mWorldScene->reloadTerrain();
 
             if (ptr.isInCell()
                 && mWorldScene->getActiveCells().find(ptr.getCell()) != mWorldScene->getActiveCells().end()
@@ -939,6 +942,9 @@ namespace MWWorld
         if (ptr.mRef->isDeleted())
         {
             ptr.getCellRef().setCount(1);
+            if (ptr.getRefData().isEnabled()
+                && mRendering->pagingEnableObject(mStore.find(ptr.getCellRef().getRefId()), ptr, true))
+                mWorldScene->reloadTerrain();
             if (mWorldScene->getActiveCells().find(ptr.getCell()) != mWorldScene->getActiveCells().end()
                 && ptr.getRefData().isEnabled())
             {
@@ -1910,6 +1916,8 @@ namespace MWWorld
     void World::processChangedSettings(const Settings::CategorySettingVector& settings)
     {
         mRendering->processChangedSettings(settings);
+        if (std::ranges::any_of(settings, [](const auto& setting) { return setting.first == "Terrain"; }))
+            mWorldScene->reconfigureTerrain();
     }
 
     bool World::isFlying(const MWWorld::Ptr& ptr) const

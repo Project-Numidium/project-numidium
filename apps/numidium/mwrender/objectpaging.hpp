@@ -21,6 +21,8 @@ namespace MWRender
     {
     public:
         ObjectPaging(Resource::SceneManager* sceneManager, ESM::RefId worldspace);
+        // Call between terrain traversals, with preloading stopped. Keeps reference overrides intact.
+        void configure(bool enabled, bool activeGrid, float minSize);
         ~ObjectPaging() = default;
 
         osg::ref_ptr<osg::Node> getChunk(float size, const osg::Vec2f& center, unsigned char lod, unsigned int lodFlags,
@@ -49,10 +51,11 @@ namespace MWRender
 
     private:
         Resource::SceneManager* mSceneManager;
-        bool mActiveGrid;
+        bool mEnabled = false;
+        bool mActiveGrid = false;
         bool mDebugBatches;
         float mMergeFactor;
-        float mMinSize;
+        float mMinSize = 0.f;
         float mMinSizeMergeFactor;
         float mMinSizeCostMultiplier;
 

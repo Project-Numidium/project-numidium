@@ -69,7 +69,8 @@ namespace Terrain
                     return Deeper;
             }
             dist = std::max(0.f, dist + mDistanceModifier);
-            if (dist > mViewDistance && !activeGrid) // for Scene<->ObjectPaging sync the activegrid must remain loaded
+            // The active grid must stay complete for scene/object paging synchronization.
+            if (!activeGrid && (mViewDistance == 0.f || dist > mViewDistance))
                 return StopTraversal;
             return getNativeLodLevel(node, mMinSize)
                     <= convertDistanceToLodLevel(dist, mMinSize, mFactor, mCellSizeInUnits)

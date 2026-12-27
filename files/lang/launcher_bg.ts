@@ -1096,39 +1096,39 @@ Logs and settings changed through the launcher and in-game will be saved here.</
     </message>
     <message>
         <source>Terrain</source>
-        <translation>Терен</translation>
+        <translation type="vanished">Терен</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Controls how large an object must be to be visible in the scene. The object’s size is divided by its distance to the camera and the result of the division is compared with this value. The smaller this value is, the more objects you will see in the scene.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Контролирайте колко голям трябва да е обектът, за да е видим. Размерът на обекта се дели на разстоянието до камерата и резултатът се сравнява с тази стойност. Колкото по-малка е стойността, толкова повече обекти се виждат.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Контролирайте колко голям трябва да е обектът, за да е видим. Размерът на обекта се дели на разстоянието до камерата и резултатът се сравнява с тази стойност. Колкото по-малка е стойността, толкова повече обекти се виждат.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Object Paging Min Size</source>
-        <translation>Мин. размер за страниране на обекти</translation>
+        <translation type="vanished">Мин. размер за страниране на обекти</translation>
     </message>
     <message>
         <source>Viewing Distance</source>
-        <translation>Разстояние на видимост</translation>
+        <translation type="vanished">Разстояние на видимост</translation>
     </message>
     <message>
         <source> cells</source>
-        <translation> клетки</translation>
+        <translation type="vanished"> клетки</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If true, use paging and LOD algorithms to display the entire terrain. If false, only display terrain of the loaded cells.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, се използват алгоритми с ниво на детайлите за показване на целия терен. Когато е изключено, се показва само теренът на заредените клетки.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, се използват алгоритми с ниво на детайлите за показване на целия терен. Когато е изключено, се показва само теренът на заредените клетки.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Distant Land</source>
-        <translation>Далечна земя</translation>
+        <translation type="vanished">Далечна земя</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use object paging for active cells grid.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Използвайте страниране на обекти за решетката от активни клетки.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Използвайте страниране на обекти за решетката от активни клетки.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Active Grid Object Paging</source>
-        <translation>Страниране на обекти в активната решетка</translation>
+        <translation type="vanished">Страниране на обекти в активната решетка</translation>
     </message>
     <message>
         <source>Post Processing</source>

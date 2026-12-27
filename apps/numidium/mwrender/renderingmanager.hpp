@@ -139,6 +139,9 @@ namespace MWRender
 
         const std::shared_ptr<SceneUtil::WorkQueue>& getWorkQueue() const;
         Terrain::World* getTerrain();
+        bool usesDistantTerrain() const { return mDistantTerrain; }
+        bool terrainSettingsChanged() const;
+        void reconfigureTerrain();
 
         void preloadCommonAssets(const MWWorld::WeatherStore&);
 
@@ -314,6 +317,8 @@ namespace MWRender
             std::unique_ptr<Groundcover> mGroundcover;
         };
 
+        float terrainViewDistance() const;
+        void configureTerrain(WorldspaceChunkMgr& chunks);
         WorldspaceChunkMgr& getWorldspaceChunkMgr(ESM::RefId worldspace);
 
         void reportStats() const;
@@ -346,11 +351,15 @@ namespace MWRender
         std::unique_ptr<Pathgrid> mPathgrid;
         std::unique_ptr<Objects> mObjects;
         std::unique_ptr<Water> mWater;
+        // Lazy worldspaces must use the applied values even while an options edit is pending.
+        bool mDistantTerrain;
+        bool mPageObjects;
+        bool mPageActiveGrid;
+        float mPagingMinSize;
         std::unordered_map<ESM::RefId, WorldspaceChunkMgr> mWorldspaceChunks;
         Terrain::World* mTerrain;
         std::unique_ptr<TerrainStorage> mTerrainStorage;
         ObjectPaging* mObjectPaging;
-        Groundcover* mGroundcover;
         std::unique_ptr<SkyManager> mSky;
         std::unique_ptr<FogManager> mFog;
         std::unique_ptr<ScreenshotManager> mScreenshotManager;

@@ -29710,10 +29710,60 @@
           }
         },
         {
+          "name": "Terrain",
+          "source": {
+            "file": "src/classes/services/SettingsService.d.luau",
+            "line": 59
+          },
+          "description": "Terrain edits are applied together on SettingsService:Save(). Camera.ViewingDistance changes live.",
+          "type": {
+            "kind": "Intersection",
+            "types": [
+              {
+                "kind": "Reference",
+                "name": "SettingsWatch"
+              },
+              {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "DistantTerrain",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ObjectPaging",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ObjectPagingActiveGrid",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "boolean"
+                    }
+                  },
+                  {
+                    "name": "ObjectPagingMinSize",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "number"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "Water",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 58
+            "line": 65
           },
           "type": {
             "kind": "Intersection",
@@ -29783,7 +29833,7 @@
           "name": "Lighting",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 67
+            "line": 74
           },
           "type": {
             "kind": "Intersection",
@@ -29897,7 +29947,7 @@
           "name": "Shadows",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 81
+            "line": 88
           },
           "type": {
             "kind": "Intersection",
@@ -29977,7 +30027,7 @@
           "name": "Save",
           "source": {
             "file": "src/classes/services/SettingsService.d.luau",
-            "line": 91
+            "line": 98
           },
           "parameters": [],
           "returns": []
