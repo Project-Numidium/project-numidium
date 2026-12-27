@@ -30,6 +30,7 @@
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadtree.hpp>
 #include <components/esm4/loadwrld.hpp>
+#include <components/esm4/model.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/rng.hpp>
@@ -141,7 +142,7 @@ namespace MWRender
             if (MWClass::ESM4Impl::isFlaggedMarker(*record) && !MWClass::ESM4Impl::isFlaggedHasDistantLOD(*record))
                 return {};
             // TODO: There should be a better way to hide unflagged markers
-            if (MWClass::ESM4Impl::isMarkerModel(record->mModel.getOriginal()))
+            if (ESM4::isMarkerModel(record->mModel.getOriginal()))
                 return {};
             return record->mModel.getNormalized();
         }

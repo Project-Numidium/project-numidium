@@ -338,8 +338,8 @@ namespace Network::Content
     }
 
     static Manifest prepareSources(
-        const std::vector<std::filesystem::path>& content, ContentFingerprint* saveFingerprint, bool withRecords = true,
-        const LoadProgress& progress = {})
+        const std::vector<std::filesystem::path>& content, ContentFingerprint* saveFingerprint,
+        std::shared_ptr<const LuaV2::RecordCatalog> records = {})
     {
         const auto sources = saveFingerprint ? LuaV2::SourceSet::All : LuaV2::SourceSet::ClientOnly;
         auto scripts = std::make_shared<LuaV2::Bundle>();
@@ -385,19 +385,18 @@ namespace Network::Content
         }
         if (saveFingerprint)
             *saveFingerprint = savedContent.finish();
-        if (withRecords)
-            scripts->mRecords = EsmLoader::loadRecords(content, fileProgress(progress, LoadStage::Records));
+        scripts->mRecords = std::move(records);
         return { manifest.finish(), std::move(scripts) };
     }
 
     Manifest prepare(const std::vector<std::filesystem::path>& content)
     {
-        return prepareSources(content, nullptr);
+        return prepareSources(content, nullptr, EsmLoader::loadRecords(content));
     }
 
     ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
     {
-        return prepareSources(content, nullptr, false).mFingerprint;
+        return prepareSources(content, nullptr).mFingerprint;
     }
 
     static void loadServerCollision(const Config& config, EsmLoader::WorldContent& worldData)
@@ -441,10 +440,10 @@ namespace Network::Content
         if (progress)
             progress({ LoadStage::Content });
         ContentFingerprint saveFingerprint;
-        auto manifest = prepareSources(config.mContent, &saveFingerprint, true, progress);
         auto worldData = std::make_shared<EsmLoader::WorldContent>(EsmLoader::loadWorldContent(config.mContent, config.mCell,
             config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells),
-            config.mFallbackCell));
+            config.mFallbackCell, fileProgress(progress, LoadStage::Records)));
+        auto manifest = prepareSources(config.mContent, &saveFingerprint, worldData->mRecords);
         worldData->mInventory.mTrainBaseSkills = config.mTrainBaseSkills;
         if (vfs)
         {

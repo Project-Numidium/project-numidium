@@ -1,6 +1,7 @@
 #include "worldcontent.hpp"
 #include "cellindex.hpp"
 #include "inventory.hpp"
+#include "tes4index.hpp"
 
 #include <components/misc/resourcehelpers.hpp>
 #include <components/luav2/morrowindrecords.hpp>
@@ -19,12 +20,13 @@ namespace EsmLoader
         const auto base = it->mBase.serializeText();
         const auto* record = records.find(base);
         using namespace LuaV2::MorrowindRecords;
-        if (!record || (record->mType != &Static && record->mType != &Activator && record->mType != &Light))
+        if (!record || (!mTes4 && record->mType != &Static && record->mType != &Activator && record->mType != &Light))
             return {};
         // Fixed lights use a Light record but are not inventory stacks.
         const auto& pos = it->mPosition;
         return LuaV2::ObjectState{ .mId = std::to_string(id),
-            .mKind = record->mType == &Activator ? LuaV2::Kind::Activator : LuaV2::Kind::Static,
+            .mKind = record->mType == &Activator || record->mType->mCollection == "ACTI"
+                ? LuaV2::Kind::Activator : LuaV2::Kind::Static,
             .mName = record->mName.empty() ? base : record->mName,
             .mParent = "cell:" + mCellName,
             .mRecord = "record:" + base,
@@ -35,6 +37,8 @@ namespace EsmLoader
 
     CellContent WorldContent::readCell(std::string_view name) const
     {
+        if (mIndex && mIndex->mTes4)
+            return mIndex->mTes4->readCell(name);
         const auto cellId = cellKey(name);
         CellContent region;
         region.mCellName = name;

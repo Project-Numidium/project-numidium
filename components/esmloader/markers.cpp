@@ -1,7 +1,9 @@
 #include "worldcontent.hpp"
 #include "cellindex.hpp"
+#include "tes4index.hpp"
 
 #include <components/misc/coordinateconverter.hpp>
+#include <components/misc/strings/algorithm.hpp>
 
 #include <cmath>
 #include <deque>
@@ -12,6 +14,29 @@ namespace EsmLoader
 {
     std::optional<LuaV2::Destination> WorldContent::markerPlacement(std::string_view cell, std::string_view marker) const
     {
+        if (mIndex && mIndex->mTes4)
+        {
+            const auto resolved = resolveCell(cell);
+            if (!resolved || marker.empty())
+                return {};
+            const auto find = [&](const CellContent& content) -> std::optional<LuaV2::Destination> {
+                for (const auto& item : content.mTes4->mReferences)
+                {
+                    const auto& ref = item.mReference;
+                    if (item.mDisposition == Tes4Disposition::Marker
+                        && (Misc::StringUtils::ciEqual(marker, ref.mEditorId)
+                            || Misc::StringUtils::ciEqual(marker, item.mKey)))
+                        return LuaV2::Destination{ content.mCellName,
+                            { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] }, ref.mPos.rot[2] };
+                }
+                return {};
+            };
+            if (*resolved == mCellName)
+                return find(*this);
+            if (const auto it = mAdditionalCells.find(cellKey(*resolved)); it != mAdditionalCells.end())
+                return find(it->second);
+            return find(readCell(*resolved));
+        }
         const auto id = cellKey(cell);
         if (!mIndex || !mIndex->mCells.contains(id))
             return {};

@@ -74,6 +74,8 @@ namespace Network
 
     void WorldSession::startObjects()
     {
+        if (mWorldContent && mWorldContent->mTes4)
+            throw std::runtime_error("TES4 interior loaded, but TES4 simulation rules are not available yet");
         using LuaV2::Kind;
         // WorldSession can be copied before hosting. Each live server needs its own graph.
         mObjects = std::make_shared<LuaV2::World>();

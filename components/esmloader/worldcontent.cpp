@@ -3,6 +3,8 @@
 #include "actorrecords.hpp"
 #include "cellindex.hpp"
 #include "inventory.hpp"
+#include "recordloader.hpp"
+#include "tes4index.hpp"
 
 #include <algorithm>
 #include <map>
@@ -36,10 +38,17 @@ namespace EsmLoader
 {
     WorldContent loadWorldContent(std::span<const std::filesystem::path> content, std::string_view cellName,
         std::span<const std::string> additional, bool normaliseRaceSpeed,
-        const std::function<void(std::size_t, float)>& progress, std::string_view fallbackCell)
+        const std::function<void(std::size_t, float)>& progress, std::string_view fallbackCell,
+        const std::function<void(std::size_t, float)>& recordProgress)
     {
         if (content.empty() || content.size() > 255)
             throw std::runtime_error("Select between 1 and 255 content files");
+        if (auto index = loadTes4Index(content, recordProgress))
+        {
+            if (progress)
+                progress(0, 0.f);
+            return loadTes4World(std::move(index), cellName, additional, fallbackCell);
+        }
         auto catalog = std::make_shared<CellIndex>();
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         auto& models = catalog->mModels;
@@ -48,6 +57,7 @@ namespace EsmLoader
         const auto requestedCell = cellKey(cellName);
         ActorRecords actors;
         WorldContent result;
+        result.mRecords = loadRecords(content, recordProgress);
         result.mIndex = catalog;
         auto& scripts = result.mScripts;
         const auto keyOf = [](const ESM::RefId& id) {
@@ -79,7 +89,7 @@ namespace EsmLoader
                 continue;
             auto stream = Files::openBinaryInputFileStream(path);
             if (ESM::readFormat(*stream) != ESM::Format::Tes3)
-                throw std::runtime_error("The headless door loader currently requires TES3 plugins");
+                throw std::runtime_error("Mixed TES3 and TES4 world content is unsupported");
             stream->seekg(0);
             auto item = readers.get(index);
             auto& reader = *item;

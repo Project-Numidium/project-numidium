@@ -4,7 +4,7 @@
 #include <components/esm4/inventory.hpp>
 #include <components/esm4/loadstat.hpp>
 #include <components/esm4/loadtree.hpp>
-#include <components/misc/strings/algorithm.hpp>
+#include <components/esm4/model.hpp>
 #include <components/vfs/pathutil.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -78,14 +78,6 @@ namespace MWClass
                 return false;
         }
 
-        inline bool isMarkerModel(std::string_view model)
-        {
-            return Misc::StringUtils::ciStartsWith(model, "marker");
-        }
-        inline bool isLodModel(std::string_view model)
-        {
-            return Misc::StringUtils::ciEndsWith(model, "lod.nif");
-        }
     }
 
     // Base for many ESM4 Classes
@@ -133,8 +125,7 @@ namespace MWClass
                 return {};
             const VFS::Path::NormalizedView model = getClassModel<Record>(ptr);
 
-            // TODO: There should be a better way to hide unflagged markers
-            if (ESM4Impl::isMarkerModel(model.value()) || ESM4Impl::isLodModel(model.value()))
+            if (ESM4::isMarkerModel(model.value()) || ESM4::isLodModel(model.value()))
                 return {};
 
             return model;

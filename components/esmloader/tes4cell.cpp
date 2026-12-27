@@ -1,0 +1,250 @@
+#include "tes4index.hpp"
+
+#include "cellindex.hpp"
+#include "worldcontent.hpp"
+
+#include <set>
+#include <stdexcept>
+
+#include <components/esm4/loadachr.hpp>
+#include <components/esm4/model.hpp>
+#include <components/esm4/reader.hpp>
+#include <components/files/openfile.hpp>
+#include <components/misc/strings/lower.hpp>
+#include <components/toutf8/toutf8.hpp>
+
+namespace EsmLoader
+{
+    namespace
+    {
+        // Each streaming request owns its readers. The shared index never seeks a live client or server stream.
+        class CellReader
+        {
+            const Tes4Index& mIndex;
+            ToUTF8::Utf8Encoder mEncoder{ ToUTF8::WINDOWS_1252 };
+            std::map<std::size_t, std::unique_ptr<ESM4::Reader>> mReaders;
+
+        public:
+            explicit CellReader(const Tes4Index& index)
+                : mIndex(index)
+            {
+            }
+
+            ESM4::Reference read(ESM::FormId id, const Tes4Location& location)
+            {
+                const auto& path = mIndex.mFiles.at(location.mFile);
+                auto& reader = mReaders[location.mFile];
+                if (!reader)
+                {
+                    reader = std::make_unique<ESM4::Reader>(
+                        Files::openBinaryInputFileStream(path), path, nullptr, &mEncoder.getStatelessEncoder());
+                    reader->setModIndex(static_cast<std::uint32_t>(location.mFile));
+                    reader->updateModIndices(mIndex.mIndices);
+                }
+                auto context = reader->getContext();
+                context.filePos = location.mOffset;
+                context.fileRead = location.mOffset;
+                context.currCell = location.mCell;
+                if (!reader->restoreContext(context) || reader->getFormIdFromHeader() != id
+                    || reader->hdr().record.typeId != location.mType)
+                    throw std::runtime_error("TES4 reference changed after indexing: " + mIndex.key(id));
+                reader->getRecordData();
+                ESM4::Reference ref{};
+                if (location.mType == ESM4::REC_REFR)
+                    ref.load(*reader);
+                else
+                {
+                    ESM4::ActorCharacter actor{};
+                    actor.load(*reader);
+                    ref.mId = actor.mId;
+                    ref.mParent = actor.mParent;
+                    ref.mFlags = actor.mFlags;
+                    ref.mGameFormat = reader->gameFormat();
+                    ref.mEditorId = std::move(actor.mEditorId);
+                    ref.mFullName = std::move(actor.mFullName);
+                    ref.mBaseObj = actor.mBaseObj;
+                    ref.mPos = actor.mPos;
+                    ref.mScale = actor.mScale;
+                    ref.mOwner = actor.mOwner;
+                    ref.mGlobal = actor.mGlobal;
+                    ref.mEsp = actor.mEsp;
+                    ref.mCount = actor.mCount;
+                }
+                return ref;
+            }
+
+            bool enabled(const ESM4::Reference& ref)
+            {
+                auto parent = ref.mEsp;
+                bool enabled = !(ref.mFlags & ESM4::Rec_Disabled);
+                bool invert = false;
+                std::set<ESM::FormId> visited;
+                while (parent.parent.mIndex)
+                {
+                    if (!visited.insert(parent.parent).second)
+                        throw std::runtime_error("Cyclic TES4 enable parent for " + mIndex.key(ref.mId));
+                    const auto it = mIndex.mLocations.find(parent.parent);
+                    if (it == mIndex.mLocations.end() || it->second.mDeleted || it->second.mType == ESM4::REC_PGRD)
+                        throw std::runtime_error(
+                            "Invalid enable parent " + mIndex.key(parent.parent) + " for " + mIndex.key(ref.mId));
+                    invert ^= (parent.flags & ESM4::EnableParent::Flag_Inversed) != 0;
+                    const auto source = read(it->first, it->second);
+                    enabled = !(source.mFlags & ESM4::Rec_Disabled);
+                    parent = source.mEsp;
+                }
+                return enabled != invert;
+            }
+
+            void addDoor(CellContent& cell, const ESM4::Reference& ref, const LuaV2::RecordDefinition& base)
+            {
+                const auto id = ref.mId.toUint32();
+                const auto record = "record:" + base.mId;
+                cell.mDoorRecords.try_emplace(record,
+                    LuaV2::ObjectState{ .mId = record,
+                        .mKind = LuaV2::Kind::Record,
+                        .mName = base.mName,
+                        .mModel = base.mModel,
+                        .mAttributes = base.mFields });
+                auto& door = cell.mDoors[id];
+                door = { .mId = std::to_string(id),
+                    .mKind = LuaV2::Kind::Door,
+                    .mName = base.mName,
+                    .mParent = "cell:" + cell.mCellName,
+                    .mRecord = record,
+                    .mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
+                    .mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] },
+                    .mNetworkId = id };
+                if (ref.mIsLocked)
+                {
+                    door.mAttributes["Locked"] = true;
+                    door.mAttributes["LockLevel"] = double(ref.mLockLevel);
+                }
+                if (ref.mKey.mIndex)
+                    door.mAttributes["KeyId"] = mIndex.key(ref.mKey);
+                if (ref.mOwner.mIndex)
+                    door.mAttributes["OwnerId"] = mIndex.key(ref.mOwner);
+                if (base.mFields.contains("ScriptId"))
+                    door.mAttributes["Scripted"] = true;
+                const auto target = ref.mDoor.destDoor;
+                if (!target.mIndex)
+                    return;
+                const auto it = mIndex.mLocations.find(target);
+                if (it == mIndex.mLocations.end() || it->second.mDeleted || it->second.mType != ESM4::REC_REFR)
+                    throw std::runtime_error(
+                        "Broken TES4 XTEL from " + mIndex.key(ref.mId) + " to " + mIndex.key(target));
+                const auto dest = mIndex.mInteriors.find(it->second.mCell);
+                const auto targetRef = read(target, it->second);
+                if (!targetRef.mBaseObj.mIndex || !mIndex.mRecords->find(mIndex.key(targetRef.mBaseObj), "DOOR"))
+                    throw std::runtime_error("TES4 XTEL does not point to a door: " + mIndex.key(target));
+                door.mAttributes["Teleport"] = true;
+                if (dest == mIndex.mInteriors.end())
+                {
+                    door.mAttributes["UnsupportedDestination"] = true;
+                    return;
+                }
+                const auto& name = dest->second.mEditorId;
+                door.mAttributes["DestinationCellId"] = name;
+                const auto& pose = ref.mDoor.destPos;
+                cell.mPortals[id] = { name, { pose.pos[0], pose.pos[1], pose.pos[2] }, pose.rot[2], false };
+            }
+        };
+    }
+
+    CellContent Tes4Index::readCell(std::string_view name) const
+    {
+        const auto found = mCells.find(Misc::StringUtils::lowerCase(name));
+        if (found == mCells.end())
+            throw std::runtime_error("Unknown TES4 interior: " + std::string(name));
+        const auto& interior = mInteriors.at(found->second);
+        auto data = std::make_shared<Tes4Cell>();
+        data->mKey = key(found->second);
+        data->mDisplayName = interior.mName;
+        data->mLighting = interior.mLighting;
+        CellContent cell;
+        cell.mTes4 = data;
+        cell.mCellName = interior.mEditorId;
+        cell.mWaterLevel = interior.mWater;
+        CellReader reader(*this);
+        for (const auto id : interior.mChildren)
+        {
+            const auto& location = mLocations.at(id);
+            if (location.mType == ESM4::REC_PGRD)
+            {
+                if (!location.mDeleted)
+                    ++data->mOtherChildren[location.mType];
+                continue;
+            }
+            auto& item = data->mReferences.emplace_back();
+            item.mKey = key(id);
+            item.mType = location.mType;
+            if (location.mDeleted)
+            {
+                item.mDisposition = Tes4Disposition::Deleted;
+                item.mReference.mId = id;
+                continue;
+            }
+            auto& ref = item.mReference;
+            ref = reader.read(id, location);
+            if (ref.mBaseObj.mIndex)
+                item.mBaseKey = key(ref.mBaseObj);
+            const auto* base = mRecords->find(item.mBaseKey);
+            if (base)
+                item.mBaseType = base->mType->mCollection;
+            else if (const auto it = mUnsupportedBases.find(ref.mBaseObj); it != mUnsupportedBases.end())
+                item.mBaseType = ESM::printName(it->second);
+            if (!reader.enabled(ref))
+                item.mDisposition = Tes4Disposition::Disabled;
+            else if (location.mType != ESM4::REC_REFR)
+                item.mDisposition = Tes4Disposition::Actor;
+            else if (!base && !item.mBaseType.empty())
+                item.mDisposition = Tes4Disposition::Unsupported;
+            else if (!base)
+                item.mDisposition = Tes4Disposition::MissingBase;
+            else if (ref.mIsMapMarker || ESM4::isMarkerModel(base->mModel))
+                item.mDisposition = Tes4Disposition::Marker;
+            else if (ESM4::isLodModel(base->mModel))
+                item.mDisposition = Tes4Disposition::Lod;
+            else
+            {
+                if (base->mType->mCollection == "DOOR")
+                    reader.addDoor(cell, ref, *base);
+                else if (base->mType->mCollection == "STAT" || base->mType->mCollection == "ACTI"
+                    || base->mType->mCollection == "LIGH")
+                    cell.mScenery.push_back({ id.toUint32(), ESM::RefId::stringRefId(base->mId), ref.mPos });
+                if (base->mModel.empty())
+                    item.mDisposition = Tes4Disposition::NoModel;
+                else
+                {
+                    item.mDisposition = Tes4Disposition::Placed;
+                    cell.mPlacements.push_back(
+                        { id.toUint32(), VFS::Path::Normalized(base->mModel), ref.mPos, ref.mScale });
+                }
+            }
+        }
+        return cell;
+    }
+
+    WorldContent loadTes4World(std::shared_ptr<const Tes4Index> index, std::string_view cell,
+        std::span<const std::string> additional, std::string_view fallback)
+    {
+        auto catalog = std::make_shared<CellIndex>();
+        catalog->mTes4 = std::move(index);
+        WorldContent result;
+        result.mRecords = catalog->mTes4->mRecords;
+        result.mIndex = catalog;
+        if (!fallback.empty() && !result.resolveCell(cell))
+            cell = fallback;
+        static_cast<CellContent&>(result) = result.readCell(cell);
+        for (const auto& name : additional)
+        {
+            const auto resolved = result.resolveCell(name);
+            if (!resolved && !fallback.empty())
+                continue;
+            if (!resolved)
+                throw std::runtime_error("Unknown additional TES4 interior: " + name);
+            if (*resolved != result.mCellName)
+                result.mAdditionalCells.try_emplace(cellKey(*resolved), result.readCell(*resolved));
+        }
+        return result;
+    }
+}

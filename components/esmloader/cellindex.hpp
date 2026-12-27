@@ -13,9 +13,12 @@
 
 namespace EsmLoader
 {
+    struct Tes4Index;
+
     // Keep reader offsets in plugin order. Only moved references need a cross-cell lookup.
     struct CellIndex
     {
+        std::shared_ptr<const Tes4Index> mTes4;
         std::map<ESM::RefId, ESM::Cell> mCells;
         std::map<ESM::RefId, std::shared_ptr<const ESM::Pathgrid>> mPathgrids;
         std::map<ESM::FormId, std::pair<ESM::RefId, ESM::CellRef>> mMoves;

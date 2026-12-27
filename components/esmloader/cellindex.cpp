@@ -1,4 +1,5 @@
 #include "cellindex.hpp"
+#include "tes4index.hpp"
 #include "worldcontent.hpp"
 
 #include <components/esm3/esmreader.hpp>
@@ -19,6 +20,12 @@ namespace EsmLoader
             return {};
         if (Misc::StringUtils::ciEqual(name, mCellName))
             return mCellName;
+        if (mIndex && mIndex->mTes4)
+        {
+            if (const auto* cell = mIndex->mTes4->findCell(name))
+                return cell->mEditorId;
+            return {};
+        }
 
         ESM::RefId id;
         try

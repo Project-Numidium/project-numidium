@@ -1,4 +1,5 @@
 #include "recordloader.hpp"
+#include "tes4index.hpp"
 
 #include <components/esm/format.hpp>
 #include <components/esm3/esmreader.hpp>
@@ -593,6 +594,8 @@ namespace EsmLoader
     std::shared_ptr<const LuaV2::RecordCatalog> loadRecords(std::span<const std::filesystem::path> files,
         const std::function<void(std::size_t, float)>& progress)
     {
+        if (const auto index = loadTes4Index(files, progress, false))
+            return index->mRecords;
         auto catalog = std::make_shared<LuaV2::RecordCatalog>();
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         ESM::ReadersCache readers;

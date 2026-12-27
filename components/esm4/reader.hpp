@@ -226,6 +226,13 @@ namespace ESM4
         inline std::size_t getFileSize() const { return mFileSize; }
         inline std::size_t getFileOffset() const { return mSavedStream ? mSavedStream->tellg() : mStream->tellg(); }
 
+        // Immediately after a grouped record header, before decompression changes dataSize.
+        // Avoid copying the whole group stack and seeking the stream for each indexed reference.
+        std::size_t groupedRecordOffset() const
+        {
+            return mCtx.fileRead - mCtx.recHeaderSize - mCtx.recordHeader.record.dataSize;
+        }
+
         // Methods added for saving/restoring context
         ReaderContext getContext(); // WARN: must be called immediately after reading the record header
 

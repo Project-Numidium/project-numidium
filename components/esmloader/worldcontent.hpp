@@ -30,6 +30,7 @@ namespace EsmLoader
     };
 
     struct CellIndex;
+    struct Tes4Cell;
 
     // Scenery has no simulation state until a script requests a specific placement.
     struct Scenery
@@ -47,6 +48,7 @@ namespace EsmLoader
 
     struct CellContent
     {
+        std::shared_ptr<const Tes4Cell> mTes4;
         ESM::FormId mDoor{};
         ESM::Position mDoorPosition{};
         std::optional<ESM::Position> mEntry;
@@ -70,6 +72,7 @@ namespace EsmLoader
     // Shared plugin records and the initial cell. Other interiors and exteriors stream from the index.
     struct WorldContent : CellContent
     {
+        std::shared_ptr<const LuaV2::RecordCatalog> mRecords;
         std::map<ESM::RefId, CellContent> mAdditionalCells;
         std::shared_ptr<const CellIndex> mIndex;
         std::function<LuaV2::World::AnimationKeys(std::string_view)> mLoadAnimationKeys;
@@ -92,7 +95,8 @@ namespace EsmLoader
 
     WorldContent loadWorldContent(std::span<const std::filesystem::path> content, std::string_view cellName,
         std::span<const std::string> additional = {}, bool normaliseRaceSpeed = false,
-        const std::function<void(std::size_t, float)>& progress = {}, std::string_view fallbackCell = {});
+        const std::function<void(std::size_t, float)>& progress = {}, std::string_view fallbackCell = {},
+        const std::function<void(std::size_t, float)>& recordProgress = {});
 }
 
 #endif
