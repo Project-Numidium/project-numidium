@@ -1656,6 +1656,7 @@ namespace
         addCombatWeapon(*content, *records, "shooter", type, 5, "w/shooter.nif");
         if (type != 11)
             addCombatWeapon(*content, *records, "ammo", type + 3, 2);
+        catalog.mContents[archer.mRecord].mEntries.back().mCount = 8;
         const bool spear = scenario == RangedScenario::Spear;
         if (spear)
         {
@@ -1738,6 +1739,9 @@ namespace
             advance(1);
         require(attrs.contains("AttackType") && attrs.at("AttackType") == Value(std::string("shoot")),
             "Archer did not start a ranged attack");
+        const auto ammunition = graph.equipped("500", type == 11 ? "CarriedRight" : "Ammunition");
+        require(ammunition && ammunition->mState.mStack->mCount == 8,
+            "Drawing a ranged attack split the ammunition or thrown weapon stack");
         if (spear)
         {
             // 128 base * 1.5 spear reach * 1.5 retreat factor + both half-depths = 336.
@@ -1813,7 +1817,7 @@ namespace
         addCombatWeapon(*content, *records, "long bow", 9, 4, "w/w_longbow.nif");
         content->mInventory.mContents[content->mInventory.mPlaced.front().mRecord].mEntries.clear();
         content->mInventory.mContents["record:player"].mEntries
-            = { { "record:chargen dagger", 1 }, { "record:iron arrow", 54 }, { "record:long bow", 1 } };
+            = { { "record:chargen dagger", 1 }, { "record:iron arrow", 54 }, { "record:long bow", 3 } };
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
         WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
@@ -1837,6 +1841,9 @@ namespace
         };
         require(use(dagger, "CarriedRight") && use(arrows, "Ammunition"), "Initial archer equipment failed");
         const auto revision = gear->mState.mRevision;
+        const auto original = bow->mState;
+        const auto objects = graph.objects().size();
+        const auto events = graph.mOutgoingTransactions.size();
         const auto approve = graph.mEquipmentRequested;
         int requests = 0;
         graph.mEquipmentRequested = [&](const World::EquipmentChange& change) {
@@ -1845,6 +1852,8 @@ namespace
                                                             : World::EquipmentDecision::Allow;
         };
         require(!use(bow, "CarriedRight") && requests == 2 && gear->mState.mRevision == revision
+                && graph.objects().size() == objects && graph.mOutgoingTransactions.size() == events
+                && bow->mState.mRevision == original.mRevision && bow->mState.mStack->mCount == 3
                 && graph.equipped(actor, "CarriedRight") == dagger && bow->mState.mStack->mSlot.empty(),
             "Rejected weapon replacement changed the loadout");
         graph.mEquipmentRequested = approve;
@@ -1852,9 +1861,18 @@ namespace
                 && graph.equipped(actor, "CarriedRight") == bow && graph.equipped(actor, "Ammunition") == arrows
                 && dagger->mState.mStack->mSlot.empty() && dagger->mState.mParent == "inventory:" + actor
                 && arrows->mState.mStack->mCount == 54 && graph.mConsumables.empty()
-                && !graph.mOutgoingTransactions.empty()
-                && graph.mOutgoingTransactions.back().mAction == InventoryAction::Equip,
+                && bow->mState.mStack->mCount == 1 && graph.mOutgoingTransactions.size() == events + 1
+                && graph.mOutgoingTransactions.back().mAction == InventoryAction::Equip
+                && graph.mOutgoingTransactions.back().mItems.at(0).mCount == 1,
             "Using a bow did not replace the dagger in a single equip transaction");
+        const auto remainder = std::ranges::find_if(graph.objects(), [&](const auto& pair) {
+            const auto& state = pair.second->mState;
+            return pair.second != bow && state.mParent == original.mParent && state.mRecord == original.mRecord;
+        });
+        require(graph.objects().size() == objects + 1 && remainder != graph.objects().end()
+                && remainder->second->mState.mStack->mSlot.empty() && remainder->second->mState.mStack->mCount == 2,
+            "Equipping a bow lost or duplicated the rest of the stack");
+        const auto spare = remainder->second;
         auto fighter = graph.find(actor);
         graph.mActiveCells.insert(fighter->mState.mParent);
         graph.setAttribute(fighter, "FortifyAttack", 200., true);
@@ -1924,7 +1942,7 @@ namespace
         require(bow->mState.mStack->mCondition == 100, "Launcher wore out before impact");
         scripts.step(0.05);
         require(!fighter->mMechanics.contains("Pending1") && number(target, "Health") < 100
-                && bow->mState.mStack->mCondition == 99,
+                && bow->mState.mStack->mCondition == 99 && spare->mState.mStack->mCondition == 100,
             "A target moving into the flight path should intercept the arrow and wear the launcher once");
         require(std::ranges::any_of(graph.objects(), [](const auto& pair) {
             const auto& state = pair.second->mState;
@@ -2040,6 +2058,8 @@ namespace
         records->insert({ &MorrowindRecords::Skill, "ShortBlade", {}, {}, { { "Specialization", 2. } } });
         addCombatWeapon(*content, *records, "dagger", 0, 20);
         addCombatWeapon(*content, *records, "sword", 1, 10);
+        for (auto& entry : catalog.mContents[creature.mRecord].mEntries)
+            entry.mCount = 2;
         auto bundle = std::make_shared<Bundle>();
         bundle->mRecords = records;
         WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
@@ -2052,7 +2072,8 @@ namespace
         for (int i = 0; i < 10; ++i)
             scripts.step(0.05);
         const auto weapon = graph.equipped("500", "CarriedRight");
-        require(weapon && weapon->mState.mRecord == (stealth == 0 ? "record:sword" : "record:dagger"),
+        require(weapon && weapon->mState.mStack->mCount == 1
+                && weapon->mState.mRecord == (stealth == 0 ? "record:sword" : "record:dagger"),
             "Creature must use Stealth for dagger eligibility and Combat for accuracy");
     }
 

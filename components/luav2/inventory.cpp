@@ -440,7 +440,7 @@ namespace LuaV2
             if (action != Action::Pickup && !mWorld.allowsActivation(player, target, action == Action::TakeAll ? "TakeAll" : "Transfer"))
                 return false;
         }
-        // Resolve Use first. Invalid slots, stale stacks and partial equips must never trigger script requests.
+        // Resolve Use first. Invalid slots and stale stacks must never trigger script requests.
         const bool equipping = !transaction.mEquipmentChanges.empty()
             && transaction.mEquipmentChanges.back().mAction == Action::Equip;
         if (!transaction.mEquipmentChanges.empty() && mWorld.mEquipmentRequested)
@@ -453,6 +453,19 @@ namespace LuaV2
                     return decision == World::EquipmentDecision::Handled && change.mItem == target
                         && action != Action::Transfer && action != Action::TakeAll;
             }
+        }
+
+        if (transaction.mSplitForEquip)
+        {
+            // Keep the requested identity on the equipped unit. Allocate the remainder only
+            // after both equipment changes have been authorized, including scripted vetoes.
+            auto remainder = target->mState;
+            remainder.mId = allocateId();
+            remainder.mNetworkId = 0;
+            --remainder.mStack->mCount;
+            if (mWorld.mReplication.policy(target->mState))
+                transaction.mSplits.emplace_back(target, remainder.mId);
+            transaction.mWrites.emplace_back(std::move(remainder), target->mPrivate);
         }
 
         // Capture before commit moves split stacks and scripted hooks can remove or replace items.
@@ -471,7 +484,8 @@ namespace LuaV2
 
         for (const auto& item : items)
         {
-            const auto count = action == Action::TakeAll ? item->mState.mStack->mCount : request.mCount;
+            const auto count = action == Action::TakeAll ? item->mState.mStack->mCount
+                : transaction.mSplitForEquip ? 1u : request.mCount;
             const auto index = event.mItems.size();
             event.mItems.push_back({ item->mState.mRecord, count,
                 index < transaction.mTaken.size() ? transaction.mTaken[index].mId : std::string{} });
@@ -748,7 +762,12 @@ namespace LuaV2
                     return false;
                 if (action == Action::Equip)
                 {
-                    if (count != state.mStack->mCount)
+                    if (decision->mEquipOne && state.mStack->mCount > 1)
+                    {
+                        transaction.mSplitForEquip = true;
+                        state.mStack->mCount = 1;
+                    }
+                    else if (count != state.mStack->mCount)
                         return false;
                     // Authorize both changes before publishing either stack or the new loadout.
                     if (const auto slot = slots.mSlots.find(request.mSlot); slot != slots.mSlots.end())

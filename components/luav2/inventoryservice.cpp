@@ -402,7 +402,9 @@ namespace LuaV2
                                 reason = checkString(state, -1);
                             lua_pop(state, 1);
                         }
-                        if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Equip")
+                        if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "EquipOne")
+                            result = World::InventoryDecision{ .mAction = Action::Equip, .mEquipOne = true };
+                        else if (lua_type(state, -1) == LUA_TSTRING && checkString(state, -1) == "Equip")
                             result = World::InventoryDecision{ Action::Equip };
                         else if (input.mAction == Action::Use && lua_type(state, -1) == LUA_TSTRING
                             && checkString(state, -1) == "Craft")

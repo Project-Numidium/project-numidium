@@ -19,17 +19,8 @@ function Inventory.CalculateLoad(actor, strengthMultiplier, weight, baseStrength
 end
 
 function Inventory.CanEquip(item, slot)
-    if item.Count > 1 then
-        if not item:IsA("Weapon") then
-            return false
-        end
-
-        local weaponType = item.Record.Type
-
-        if weaponType ~= Enum.WeaponType.MarksmanThrown and weaponType ~= Enum.WeaponType.Arrow
-            and weaponType ~= Enum.WeaponType.Bolt then
-            return false
-        end
+    if item.Count > 1 and not item:IsA("Weapon") then
+        return false
     end
 
     if item.Condition == 0 and not item:IsA("Clothing") and not item:IsA("Light") then
@@ -126,6 +117,15 @@ function Inventory.Decide(actor, action, target, destination, slot, count, nativ
     end
 
     if (action == "Equip" or action == "Use") and Inventory.CanEquip(target, slot) then
+        if target.Count > 1 then
+            local weaponType = target.Record.Type
+
+            if weaponType ~= Enum.WeaponType.MarksmanThrown and weaponType ~= Enum.WeaponType.Arrow
+                and weaponType ~= Enum.WeaponType.Bolt then
+                return "EquipOne"
+            end
+        end
+
         return "Equip"
     end
 

@@ -199,6 +199,7 @@ namespace LuaV2
             };
             std::vector<Acquisition> mTaken;
             std::vector<World::EquipmentChange> mEquipmentChanges;
+            bool mSplitForEquip = false;
             bool mCrafting = false;
             bool mReading = false;
         };
