@@ -52,10 +52,6 @@ return function(service)
         return context:IsRunning(name)
     end)
 
-    service:RegisterFunction('GetJournalIndex', function(context, id)
-        return context:GetJournal(id)
-    end)
-
     service:RegisterFunction('GetItemCount', function(context, id)
         return context:GetItemCount(id)
     end)

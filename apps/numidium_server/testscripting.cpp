@@ -1,6 +1,7 @@
 #include <components/lua/configuration.hpp>
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/inventory.hpp>
+#include <components/luav2/worldbindings.hpp>
 #include <components/network/session.hpp>
 #include <components/mwscript/runtime.hpp>
 
@@ -219,6 +220,23 @@ end
         }
         const auto first = graph->find("player:1");
         const auto second = graph->find("player:2");
+        // A reader may only request pages for its own authenticated character.
+        auto& privatePages = graph->find(first->mState.mActor)->pages().mPortable;
+        privatePages["Morrowind.Journal/History/0"] = Persistence::Value{ Persistence::Value::Array{
+            Persistence::Value{ Persistence::Value::Map{ { "Text", Persistence::Value{ std::string(2400, 'x') } } } } } };
+        privatePages["Morrowind.Journal/Count"] = Persistence::Value{ 1. };
+        const auto& messages = graph->mReplication.mOutgoing;
+        view.dispatchRemote({ "Numidium.Journal", { 0., 1. }, second->mState.mId });
+        if (messages.empty() || messages.back().mPlayer != second->mState.mId
+            || messages.back().mArguments.size() != 1 || std::get<double>(messages.back().mArguments[0]) != 0.)
+            throw std::runtime_error("Journal history leaked to another character");
+        view.dispatchRemote({ "Numidium.Journal", { 0., 1. }, first->mState.mId });
+        if (messages.back().mPlayer != first->mState.mId || messages.back().mArguments.size() != 8)
+            throw std::runtime_error("Did not send the owner's first fragment");
+        view.dispatchRemote({ "Numidium.Journal", { 0., 2049. }, first->mState.mId });
+        if (messages.back().mPlayer != first->mState.mId || messages.back().mArguments.size() != 5
+            || std::get<double>(messages.back().mArguments.at(2)) != 2049.)
+            throw std::runtime_error("Failed to resume a fragmented journal page");
         interpreter.joined(first);
         interpreter.joined(second);
         interpreter.step(0.05);

@@ -2182,6 +2182,19 @@ void verifyDialogue(const Network::Content::Config& config)
     require(removals == 1, "Missing or duplicate ring removal for the dialogue transcript");
     require(actor->mMechanics.at("MWJournal").at("ms_fargothring") == LuaV2::Value(100.),
         "Fargoth did not receive his ring");
+    const auto& journal = actor->pages().mPortable;
+    const auto& history = std::get<Persistence::Value::Array>(journal.at("Morrowind.Journal/History/0").mData);
+    unsigned entries = 0;
+    unsigned responses = 0;
+    for (const auto& row : history)
+    {
+        const auto& fields = std::get<Persistence::Value::Map>(row.mData);
+        if (fields.contains("Day") && std::get<std::string>(fields.at("Id").mData) == "ms_fargothring")
+            ++entries;
+        if (fields.contains("Speaker") && std::get<std::string>(fields.at("Speaker").mData) == "Fargoth")
+            ++responses;
+    }
+    require(entries == 2 && responses >= 2, "Missing or repeated Fargoth journal entries or topic responses");
     const auto persuade = [&] {
         require(page && page->mData.contains("Persuasion"), "No persuasion service for Fargoth");
         choose(static_cast<std::uint8_t>(std::get<double>(page->mData.at("Persuasion"))));

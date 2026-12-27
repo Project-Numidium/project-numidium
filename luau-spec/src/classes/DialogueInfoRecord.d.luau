@@ -11,6 +11,8 @@ declare extern type DialogueInfoRecord extends Record with
     read FactionLess: boolean
     read PlayerFactionId: string
     read Cell: string
+    read JournalIndex: number
+    read QuestStatus: number
     read Disposition: number
     read Rank: number
     read Gender: number

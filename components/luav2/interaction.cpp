@@ -353,7 +353,14 @@ namespace LuaV2
             call(lua, 3, 1);
             lua_setfield(lua, crime, "Disposition");
             call(lua, 5, 1);
-            call(lua, 2, 1);
+            loadText(lua, sTes3Journal, "morrowind/dialogue/journal.lua");
+            view.mPersistenceService.push(lua);
+            view.mReplicationService.push(lua);
+            lua_pushvalue(lua, -4); // Conditions
+            loadText(lua, sPrivatePages, "private_pages.lua");
+            call(lua, 0, 1);
+            call(lua, 4, 1);
+            call(lua, 3, 1);
         }
 
         World::VoiceLine selectVoice(WorldBindings& view, const ObjectPtr& speaker, const ObjectPtr& actor,

@@ -151,12 +151,9 @@ namespace MWScriptServer
         int button(lua_State* lua);
         int activate(lua_State* lua);
         int setProfile(lua_State* lua);
-        int getJournal(lua_State* lua);
-        int setJournal(lua_State* lua);
         int itemCount(lua_State* lua);
         int setDisabled(lua_State* lua);
         int hasSpell(lua_State* lua);
-        int addTopic(lua_State* lua);
         int changeItems(lua_State* lua);
     }
 
@@ -191,6 +188,8 @@ namespace MWScriptServer
         bindService<dialogueText<false>>(lua, *this, "Format");
         bindService<dialogueText<true>>(lua, *this, "Execute");
         bindService<dialogueGlobal>(lua, *this, "Global");
+        lua_getfield(lua, services, "TimeService");
+        lua_setfield(lua, -2, "Time");
         loadText(lua, mapScript, "commands/map.lua");
         lua_newtable(lua);
         LuaV2::pushActorOperations(lua, mView);
@@ -203,7 +202,9 @@ namespace MWScriptServer
         lua_getfield(lua, services, "WeatherService");
         mView.mRest.push(lua);
         lua_getfield(lua, services, "CombatService");
-        call(lua, 16, 1);
+        call(lua, 16, 2);
+        mContextMethods = RegistryRef(lua, -1);
+        lua_pop(lua, 1);
         mFactionNames = RegistryRef(lua, -1);
         lua_pop(lua, 1);
     }
@@ -242,6 +243,17 @@ namespace MWScriptServer
         lua_pushboolean(lua, frame.mActor && mTemporary[frame.mPlayer->mState.mCharacter]["cell"] != LuaV2::Value(frame.mActor->mState.mParent));
         lua_setfield(lua, -2, "CellChanged");
 
+        // First-party scripts supply methods backed by their own gameplay state.
+        mContextMethods.push(lua);
+        lua_pushnil(lua);
+        while (lua_next(lua, -2))
+        {
+            lua_pushvalue(lua, -2);
+            lua_pushvalue(lua, -2);
+            lua_rawset(lua, -6);
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
         bindContext<resolve>(lua, *this, "Resolve");
         bindContext<getLocal>(lua, *this, "GetLocal");
         bindContext<setLocal>(lua, *this, "SetLocal");
@@ -254,11 +266,8 @@ namespace MWScriptServer
         bindContext<button>(lua, *this, "GetButtonPressed");
         bindContext<::MWScriptServer::activate>(lua, *this, "Activate");
         bindContext<setProfile>(lua, *this, "SetProfile");
-        bindContext<getJournal>(lua, *this, "GetJournal");
-        bindContext<setJournal>(lua, *this, "SetJournal");
         bindContext<setDisabled>(lua, *this, "SetDisabled");
         bindContext<hasSpell>(lua, *this, "HasSpell");
-        bindContext<addTopic>(lua, *this, "AddTopic");
         bindContext<itemCount>(lua, *this, "GetItemCount");
         bindContext<changeItems>(lua, *this, "ChangeItems");
         lua_setreadonly(lua, -1, true);
@@ -405,22 +414,6 @@ namespace MWScriptServer
             return 0;
         }
 
-        int getJournal(lua_State* lua)
-        {
-            const auto& journal = personal(lua).mActor->mMechanics["MWJournal"];
-            auto it = journal.find(lower(checkString(lua, 2)));
-            lua_pushnumber(lua, it == journal.end() ? 0 : std::get<double>(it->second));
-            return 1;
-        }
-
-        int setJournal(lua_State* lua)
-        {
-            auto& frame = personal(lua);
-            frame.mActor->mMechanics["MWJournal"][lower(checkString(lua, 2))] = double(checkInteger<int>(lua, 3));
-            frame.mEngine.mWorld.mSimulationDirty = true;
-            return 0;
-        }
-
         std::vector<ObjectPtr> items(Invocation& frame, const std::string& id)
         {
             if (!frame.mTarget)
@@ -431,14 +424,6 @@ namespace MWScriptServer
                 if (node->mState.mParent == parent && node->mState.mStack && recordId(node) == id)
                     matches.push_back(node);
             return matches;
-        }
-
-        int addTopic(lua_State* lua)
-        {
-            auto& frame = personal(lua);
-            frame.mActor->mMechanics["MWTopics"][lower(checkString(lua, 2))] = true;
-            frame.mEngine.mWorld.mSimulationDirty = true;
-            return 0;
         }
 
         int setDisabled(lua_State* lua)

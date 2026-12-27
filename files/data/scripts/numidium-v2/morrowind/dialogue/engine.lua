@@ -1,8 +1,10 @@
-local catalog, Conditions = ...
+local catalog, Conditions, Journal = ...
+Conditions.History = Journal
 local State = Conditions.State
 
 local Engine = {}
 Engine.__index = Engine
+Engine.Journal = Journal
 Engine.FactionNames = State.FactionNames
 Engine.Reputation = State.Reputation
 
@@ -19,6 +21,8 @@ for _, dialogue in catalog or {} do
 
     if dialogue.Type == 2 then
         table.insert(greetings, dialogue)
+    elseif dialogue.Type == 4 then
+        Journal.Register(dialogue)
     elseif category then
         category[string.lower(dialogue.Name)] = dialogue
     end
@@ -126,6 +130,14 @@ function Engine:Read(topic, info, isRefusal)
         return nil
     end
 
+    local entry = not isRefusal and topics[string.lower(topic)]
+    if entry and info.RecordId ~= '' then
+        Journal.Response(self.Actor, entry.Name, info.RecordId, self.Speaker.Name, text)
+        self.LastTopic = entry.Name
+    else
+        self.LastTopic = nil
+    end
+
     if info.ResultScript ~= '' and not State.Bridge.Execute(self.Actor, self.Speaker, info.ResultScript) then
         -- A failed result script must not erase the response or mark it as exhausted.
         return text
@@ -133,7 +145,7 @@ function Engine:Read(topic, info, isRefusal)
 
     State.Remember(self.Actor, 'MWSpeakers', self.Speaker.Id)
 
-    if not isRefusal and topics[string.lower(topic)] and info.RecordId ~= '' then
+    if self.LastTopic and info.RecordId ~= '' then
         State.Remember(self.Actor, 'MWResponses', info.RecordId)
     end
 

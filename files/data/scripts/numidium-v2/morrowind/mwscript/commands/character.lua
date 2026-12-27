@@ -68,10 +68,6 @@ return function(service, rest)
         rest:Wake(context.Player)
     end)
 
-    service:RegisterCommand('SetJournalIndex', function(context, id, index)
-        context:SetJournal(id, index)
-    end)
-
     service:RegisterCommand('AddItem', function(context, id, count)
         context:ChangeItems(id, math.abs(count))
     end)

@@ -76,12 +76,22 @@ function Dialogue.RegisterCommands(service, bridge)
         Engine.LearnTopic(context.Actor, topic)
     end)
 
+    service:RegisterCommand('ClearInfoActor', function(context)
+        local conversation = conversations[context.Actor]
+        if conversation and conversation.Target == context.Target and conversation.Engine.LastTopic then
+            Engine.Journal.Clear(context.Actor, conversation.Engine.LastTopic, conversation.Target.Name)
+            conversation.Engine.LastTopic = nil
+        end
+    end)
+
+    service:RegisterCommand('SetJournalIndex', Engine.Journal.SetIndex)
+    service:RegisterFunction('GetJournalIndex', Engine.Journal.GetIndex)
+
     service:RegisterCommand('Journal', function(context, id, index)
-        if index <= context:GetJournal(id) then
+        if not Engine.Journal.Add(context, id, index) then
             return
         end
 
-        context:SetJournal(id, index)
         local conversation = conversations[context.Actor]
 
         if conversation and conversation.Reading then
@@ -119,7 +129,11 @@ function Dialogue.RegisterCommands(service, bridge)
         end
     end)
 
-    return Engine.FactionNames
+    return Engine.FactionNames, {
+        GetJournal = Engine.Journal.GetIndex,
+        SetJournal = Engine.Journal.SetIndex,
+        AddTopic = function(context, topic) Engine.LearnTopic(context.Actor, topic) end,
+    }
 end
 
 function Dialogue.new(actor, target)

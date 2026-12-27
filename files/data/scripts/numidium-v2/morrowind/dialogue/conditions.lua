@@ -398,7 +398,7 @@ function Conditions:Test(condition)
 
         return if name == 'Local' then matched else not matched
     elseif name == 'Journal' then
-        self.Journal = self.Journal or Native.Load(self.Actor, 'MWJournal')
+        self.Journal = self.Journal or Conditions.History.Indices(self.Actor)
         return Compare(self.Journal[id] or 0, condition)
     elseif name == 'Item' then
         return Compare(self:ItemCount(id), condition)

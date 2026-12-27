@@ -13,6 +13,12 @@ local function SaveValue(object, group, key, value)
     Native.Save(object, group, data, true)
 end
 
+State.SetValue = SaveValue
+
+function State.Forget(actor, group, key)
+    SaveValue(actor, group, key, nil)
+end
+
 function State.Remember(actor, group, key)
     SaveValue(actor, group, key, true)
 end

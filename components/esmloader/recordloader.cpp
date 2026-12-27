@@ -400,6 +400,8 @@ namespace EsmLoader
                 fields["FactionLess"] = record.mFactionLess;
                 fields["PlayerFactionId"] = id(record.mPcFaction);
                 fields["Cell"] = id(record.mCell);
+                fields["JournalIndex"] = double(record.mData.mJournalIndex);
+                fields["QuestStatus"] = double(record.mQuestStatus);
                 fields["Disposition"] = double(record.mData.mDisposition);
                 fields["Rank"] = double(record.mData.mRank);
                 fields["Gender"] = double(record.mData.mGender);
