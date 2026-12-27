@@ -95,6 +95,19 @@ namespace LuaV2
             }
         }
 
+        void manifest(lua_State* lua, const std::vector<std::string>& files)
+        {
+            lua_newtable(lua);
+            int index = 0;
+            for (const auto& name : files)
+            {
+                pushString(lua, name);
+                lua_rawseti(lua, -2, ++index);
+            }
+            lua_setreadonly(lua, -1, true);
+            lua_setfield(lua, -2, "Files");
+        }
+
         void slot(lua_State* lua, Network::WorldId world, const Network::CharacterSummary& character,
             const Network::Snapshot* snapshot)
         {
@@ -103,6 +116,7 @@ namespace LuaV2
             text(lua, "CharacterId", character.mId.toString());
             if (snapshot)
             {
+                manifest(lua, snapshot->mFiles);
                 text(lua, "Id", snapshot->mId.toString());
                 text(lua, "Description", snapshot->mDescription);
                 text(lua, "Kind", snapshot->mKind);
@@ -142,9 +156,10 @@ namespace LuaV2
                 continue;
             const auto current = session.assignment();
             const bool active = current && current->mWorld == world.mId;
-            if (!active && !world.mStatus.empty())
+            if (!active && !world.mStatus.empty() && world.mStatus != "ContentMismatch")
                 continue;
             lua_newtable(lua);
+            manifest(lua, world.mFiles);
             text(lua, "Id", world.mId.toString());
             text(lua, "Name", displayName(world));
             number(lua, "LastPlayed", double(world.mLastPlayed));

@@ -1,3 +1,4 @@
+local Compatibility = require('scripts.numidium-v2.morrowind.ui.save_games.compatibility')
 local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
 local NetworkService = Numidium.Services.NetworkService
@@ -130,7 +131,7 @@ function Host:Select(world)
     local status = if world then world.Status else ''
 
     self.Menu.Error.Text = if status == '' then '' else Localize('MP' .. status)
-    self.Menu.Submit.SetEnabled(status == '')
+    self.Menu.Submit.SetEnabled(status == '' or status == 'ContentMismatch')
     self.Menu.Submit.Label.Text = Localize(if world and world.IsPrivate then 'MPHostCopy' else 'MPHost')
 end
 
@@ -154,9 +155,14 @@ function Host:Submit()
         return
     end
 
-    if world and world.Status ~= '' then
+    if world and world.Status ~= '' and world.Status ~= 'ContentMismatch' then
         return
     end
+
+    Compatibility.Confirm(world and world.Files, function() self:Start(address, port, world) end)
+end
+
+function Host:Start(address, port, world)
 
     if world and world.IsPrivate then
         local copyName = world.Name .. Localize('MPCopySuffix')

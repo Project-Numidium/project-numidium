@@ -1,3 +1,4 @@
+local Compatibility = require('scripts.numidium-v2.morrowind.ui.save_games.compatibility')
 local Services = Numidium.Services
 local MenuService = Services.MenuService
 local SaveService = Services.SaveService
@@ -79,6 +80,10 @@ function PauseMenu:OnGamepadButtonDown(event)
 end
 
 function PauseMenu:Toggle()
+    if Compatibility.Cancel() then
+        return
+    end
+
     if self.Root.Visible then
         self:Back()
     else
@@ -149,7 +154,9 @@ function PauseMenu:OfferLastSave()
         if slot.Id and slot.Description then
             local question = LocalizeEngine('AskLoadLastSave', {save = slot.Description})
 
-            self.Confirmation:Open(question, function() self:ReloadAfterDeath(slot) end, UIService:GetFocusedWidget())
+            self.Confirmation:Open(question, function()
+                Compatibility.Confirm(slot.Files, function() self:ReloadAfterDeath(slot) end)
+            end, UIService:GetFocusedWidget())
             return
         end
     end
@@ -174,7 +181,7 @@ function PauseMenu:Update(dt)
 end
 
 function PauseMenu:Back()
-    if self.Confirmation:Close() then
+    if Compatibility.Cancel() or self.Confirmation:Close() then
         return
     end
 

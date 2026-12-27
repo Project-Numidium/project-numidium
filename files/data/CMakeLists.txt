@@ -249,6 +249,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/options/video_settings.lua
     scripts/numidium-v2/morrowind/ui/save_game/dialog.lua
     scripts/numidium-v2/morrowind/ui/components/confirmation.lua
+    scripts/numidium-v2/morrowind/ui/save_games/compatibility.lua
     scripts/numidium-v2/morrowind/ui/save_games/controls.lua
     scripts/numidium-v2/morrowind/ui/save_games/list.lua
     scripts/numidium-v2/morrowind/ui/save_games/preview.lua

@@ -1,3 +1,4 @@
+local Compatibility = require('scripts.numidium-v2.morrowind.ui.save_games.compatibility')
 local UI = Numidium.UI
 local MorrowindUI = UI.Morrowind
 local Services = Numidium.Services
@@ -78,7 +79,7 @@ function LoadDialog.new()
 end
 
 function LoadDialog:Back()
-    if self.Modal:Close() or self.Dropdown.Close(true) then
+    if Compatibility.Cancel() or self.Modal:Close() or self.Dropdown.Close(true) then
         return
     end
 
@@ -86,7 +87,7 @@ function LoadDialog:Back()
 end
 
 function LoadDialog:OpenWorldPicker()
-    if not self.Modal:IsOpen() then
+    if not Compatibility.IsOpen() and not self.Modal:IsOpen() then
         self.WorldPicker.Open()
     end
 end
@@ -145,7 +146,7 @@ function LoadDialog:LoadSelected()
         return
     end
 
-    self:RequestLoad(slot)
+    Compatibility.Confirm(slot.Files, function() self:RequestLoad(slot) end)
 end
 
 function LoadDialog:RefreshSlots(initialSlot)

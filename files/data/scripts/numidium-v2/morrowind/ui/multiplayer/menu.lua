@@ -1,3 +1,4 @@
+local Compatibility = require('scripts.numidium-v2.morrowind.ui.save_games.compatibility')
 local UI = Numidium.UI
 local Services = Numidium.Services
 local Localize = Services.L10NService.GetContext('LuaV2Title')
@@ -147,7 +148,7 @@ function Menu:Failed(code, lost)
 end
 
 function Menu:Back()
-    if self.Controller.State == 'Cancelling' or self.Dialogs:Back() then
+    if Compatibility.Cancel() or self.Controller.State == 'Cancelling' or self.Dialogs:Back() then
         return
     end
 

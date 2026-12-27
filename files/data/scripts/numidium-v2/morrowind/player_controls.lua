@@ -148,7 +148,11 @@ function PlayerControls:OnInputStep(state, camera)
             local snapshots = SaveService:GetSnapshots(Network:GetWorldId(), Network:GetCharacterId())
 
             if snapshots[1] then
-                SaveService:PlayWorld(snapshots[1].WorldId, snapshots[1].CharacterId, snapshots[1].Id)
+                local Compatibility = require('scripts.numidium-v2.morrowind.ui.save_games.compatibility')
+                local slot = snapshots[1]
+                Compatibility.Confirm(slot.Files, function()
+                    SaveService:PlayWorld(slot.WorldId, slot.CharacterId, slot.Id)
+                end)
                 return
             end
         end
