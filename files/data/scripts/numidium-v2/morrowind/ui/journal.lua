@@ -27,11 +27,17 @@ end
 
 function Journal.new()
     local self = setmetatable({}, Journal)
-    self.Entries = {}
+    self.OpenTopic = function(topic) self:Show('Topic', topic) end
     self.Quests = {}
     self.Topics = {}
     self.Links = {}
     return self
+end
+
+local function AddSpacing(document)
+    if document.Page.Height > 0 then
+        document:AddRow({Text = '', Height = 30, Color = black, Font = document.Font})
+    end
 end
 
 function Journal:Append(row)
@@ -53,7 +59,18 @@ function Journal:Append(row)
     end
 
     if row.Text then
-        table.insert(self.Entries, row)
+        -- Paginate as private pages arrive, keeping each callback bounded even after FillJournal.
+        local document = self.Timeline or Document.Blank(240, 320)
+        self.Timeline = document
+
+        AddSpacing(document)
+        if document.Page.Height + 32 > document.PageHeight then
+            document:NewPage()
+        end
+        local date = string.format('%d %s (%s %d)', row.Day, Calendar('month' .. row.Month),
+            Calendar('day'), row.DaysPassed)
+        document:Paragraph(date, red)
+        document:Paragraph(row.Text, black, self.Links, self.OpenTopic)
     end
 
     if not row.Name or row.Name == '' then
@@ -72,7 +89,7 @@ function Journal:Append(row)
             table.remove(quest.Entries, 1)
             quest.Recovered = nil
         end
-        table.insert(quest.Entries, row)
+        table.insert(quest.Entries, {Text = row.Text})
     elseif row.Recovered and row.StageText and row.StageText ~= '' then
         quest.Recovered = row.Info
         table.insert(quest.Entries, {Text = row.StageText})
@@ -80,38 +97,25 @@ function Journal:Append(row)
 end
 
 function Journal:Document(kind, name)
+    if not kind and self.Timeline then
+        return self.Timeline
+    end
     local document = Document.Blank(240, 320)
-    local entries = self.Entries
-    if kind then
-        document:Paragraph(name, red)
-        entries = if kind == 'Topic' then self.Topics[name] else self.Quests[Keywords.Fold(name)].Entries
-    end
-
-    if not kind and #entries == 0 then
+    if not kind then
         document:Paragraph(Engine('JournalEmpty'), red)
+        return document
     end
 
-    local function OpenTopic(topic)
-        self:Show('Topic', topic)
-    end
+    document:Paragraph(name, red)
+    local entries = if kind == 'Topic' then self.Topics[name] else self.Quests[Keywords.Fold(name)].Entries
 
     for index, row in entries do
-        if index > 1 and document.Page.Height > 0 then
-            document:AddRow({Text = '', Height = 30, Color = black, Font = document.Font})
+        if index > 1 then
+            AddSpacing(document)
         end
-        if not kind then
-            if document.Page.Height + 32 > document.PageHeight then
-                document:NewPage()
-            end
-            local date = string.format('%d %s (%s %d)', row.Day, Calendar('month' .. row.Month),
-                Calendar('day'), row.DaysPassed)
-            document:Paragraph(date, red)
-        end
-
         local text = if row.Speaker then string.format('%s, "%s"', row.Speaker, row.Text) else row.Text
-        document:Paragraph(text, black, self.Links, OpenTopic)
+        document:Paragraph(text, black, self.Links, self.OpenTopic)
     end
-
     return document
 end
 
@@ -124,6 +128,7 @@ function Journal:Show(kind, name, refresh)
     if kind == 'Topic' and not self.Links[name] then
         kind, name = nil, nil
     end
+    local atEnd = book.PageCount and book.First + 1 >= book.PageCount
     self:HideOptions()
     if not self.Kind then
         self.Bookmark = book.First
@@ -132,7 +137,7 @@ function Journal:Show(kind, name, refresh)
     local document = self:Document(kind, name)
     local first = if kind then 1 else self.Bookmark
     if refresh then
-        first = if not kind and book.First == LastSpread(book.Document) then LastSpread(document) else book.First
+        first = if not kind and atEnd then LastSpread(document) else book.First
     else
         Flip()
     end

@@ -150,15 +150,11 @@ local function CreatePage(parent, page, width, ratio)
     -- Round shared row edges so fractional line heights never accumulate into a clipped page.
     local top = 0
 
-    for _, row in ipairs(page.Rows) do
+    for _, row in Document.VisibleRows(page, width) do
         local bottom = top + row.Height
         local height = math.round(bottom * ratio) - math.round(top * ratio)
         top = bottom
 
-        if row.Resolve then
-            row.Spans = row.Resolve(row.Line)
-            row.Resolve = nil
-        end
         if row.Spans then
             CreateSpans(column, row, ratio, height)
         elseif row.Source then
@@ -352,6 +348,7 @@ function Reader:ShowPages(first)
     local width = self.Document.Width
 
     self.First = first
+    self.PageCount = #pages
     self.Left = CreatePage(self.Spread, pages[first], width, self.PaperRatio)
     self.Left.GridColumn, self.Left.GridRow = 2, 2
     self.Left.GridAlignSelf = Alignment.Start

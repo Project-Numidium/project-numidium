@@ -131,26 +131,56 @@ function Document:FlushText()
     end
 end
 
+-- Store one range per page instead of retaining a widget row and link resolver per line.
+-- Journal history can span thousands of pages, but only one spread is visible at a time.
 function Document:Paragraph(text, color, topics, activate)
     text = Keywords.Normalize(text)
     local wrapped = FontService:WrapText(text, self.Width, {Font = self.Font, TextSize = lineHeight})
+    local lines = string.split(wrapped, '\n')
+    local first = 1
 
-    -- Paginate the whole text, but only match topics for paragraphs on visible pages.
-    local resolved
-    local function Resolve(index)
-        if not resolved then
-            local matches = Keywords.Find(text, topics)
-            resolved = if #matches == 0 then {} else Keywords.Lines(text, wrapped, matches, topics)
+    while first <= #lines do
+        if self.Page.Height + lineHeight > self.PageHeight then
+            self:NewPage()
         end
-        return resolved[index]
+        if self.Page.Height == 0 and lines[first] == '' then
+            first += 1
+            continue
+        end
+        local count = math.min(#lines - first + 1, math.floor((self.PageHeight - self.Page.Height) / lineHeight))
+        self:AddRow({
+            Text = text, FirstLine = first, Font = self.Font, Color = color,
+            Height = count * lineHeight, Topics = topics, Activate = activate,
+        })
+        self.Page.HasParagraphs = true
+        first += count
+    end
+end
+
+function Document.VisibleRows(page, width)
+    if not page.HasParagraphs then
+        return page.Rows
     end
 
-    for index, line in string.split(wrapped, '\n') do
-        self:AddRow({
-            Text = line, Font = self.Font, Color = color, Height = lineHeight,
-            Activate = activate, Resolve = if topics then Resolve else nil, Line = index,
-        })
+    local rows = {}
+    for _, row in page.Rows do
+        if not row.FirstLine then
+            table.insert(rows, row)
+            continue
+        end
+        local wrapped = FontService:WrapText(row.Text, width, {Font = row.Font, TextSize = lineHeight})
+        local lines = string.split(wrapped, '\n')
+        local matches = row.Topics and Keywords.Find(row.Text, row.Topics)
+        local spans = if matches and #matches > 0 then Keywords.Lines(row.Text, wrapped, matches, row.Topics) else nil
+
+        for index = row.FirstLine, row.FirstLine + row.Height / lineHeight - 1 do
+            table.insert(rows, {
+                Text = lines[index], Font = row.Font, Color = row.Color, Height = lineHeight,
+                Alignment = row.Alignment, Activate = row.Activate, Spans = spans and spans[index],
+            })
+        end
     end
+    return rows
 end
 
 function Document:AddImage(attributes)
