@@ -10,7 +10,6 @@ namespace MWClass
     class NpcCustomData;
     class ContainerCustomData;
     class DoorCustomData;
-    class CreatureLevListCustomData;
 }
 
 namespace MWWorld
@@ -36,9 +35,6 @@ namespace MWWorld
 
         virtual MWClass::DoorCustomData& asDoorCustomData();
         virtual const MWClass::DoorCustomData& asDoorCustomData() const;
-
-        virtual MWClass::CreatureLevListCustomData& asCreatureLevListCustomData();
-        virtual const MWClass::CreatureLevListCustomData& asCreatureLevListCustomData() const;
 
         virtual MWClass::ESM4NpcCustomData& asESM4NpcCustomData();
         virtual const MWClass::ESM4NpcCustomData& asESM4NpcCustomData() const;

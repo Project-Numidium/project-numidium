@@ -220,7 +220,6 @@ namespace
     bool InsertVisitor::operator()(const MWWorld::Ptr& ptr)
     {
         // do not insert directly as we can't modify the cell from within the visitation
-        // CreatureLevList::insertObjectRendering may spawn a new creature
         mToInsert.push_back(ptr);
         return true;
     }

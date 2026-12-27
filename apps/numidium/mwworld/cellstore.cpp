@@ -1268,29 +1268,19 @@ namespace MWWorld
                 clearCorpse(ptr, mStore);
                 ptr.getClass().respawn(ptr);
             }
-            for (LiveCellRefBase& base : get<ESM::CreatureLevList>().mList)
-            {
-                Ptr ptr = getCurrentPtr(&base);
-                if (!ptr.mRef->isDeleted() && ptr.getRefData().hasCustomData())
-                    ptr.getClass().respawn(ptr);
-            }
             for (const auto& [base, _] : mMovedHere)
             {
                 switch (base->getType())
                 {
                     case ESM::Creature::sRecordId:
                     case ESM::NPC::sRecordId:
-                    case ESM::CreatureLevList::sRecordId:
                     {
                         MWWorld::Ptr ptr(base, this);
                         if (ptr.mRef->isDeleted() || !ptr.getRefData().hasCustomData())
                             continue;
                         // Remove actors that have been dead a while, but don't belong here and didn't get hit by the
                         // logic above
-                        if (ptr.getClass().isActor())
-                            clearCorpse(ptr, mStore);
-                        else // Respawn lists in their new position
-                            ptr.getClass().respawn(ptr);
+                        clearCorpse(ptr, mStore);
                         break;
                     }
                     default:

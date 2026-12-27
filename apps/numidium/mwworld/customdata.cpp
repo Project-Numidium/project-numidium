@@ -63,20 +63,6 @@ namespace MWWorld
         throw std::logic_error(error.str());
     }
 
-    MWClass::CreatureLevListCustomData& CustomData::asCreatureLevListCustomData()
-    {
-        std::stringstream error;
-        error << "bad cast " << typeid(this).name() << " to CreatureLevListCustomData";
-        throw std::logic_error(error.str());
-    }
-
-    const MWClass::CreatureLevListCustomData& CustomData::asCreatureLevListCustomData() const
-    {
-        std::stringstream error;
-        error << "bad cast " << typeid(this).name() << " to CreatureLevListCustomData";
-        throw std::logic_error(error.str());
-    }
-
     MWClass::ESM4NpcCustomData& CustomData::asESM4NpcCustomData()
     {
         std::stringstream error;
