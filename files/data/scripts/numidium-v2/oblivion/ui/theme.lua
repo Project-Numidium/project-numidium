@@ -5,14 +5,39 @@ local Colors = Numidium.Colors
 
 local smallFont = 'Default'
 
+local function Texture(path, width, height)
+    return table.freeze({Source = 'textures/menus/' .. path .. '.dds', Width = width, Height = height})
+end
+
 local Theme = {
+    Sounds = table.freeze({
+        Accept = 'sound/fx/ui/menu/ui_menu_ok.wav',
+        Cancel = 'sound/fx/ui/menu/ui_menu_cancel.wav',
+    }),
+    Selection = Texture('dialog/dialog_selection_full', 2048, 64),
+    SelectionEnd = Texture('dialog/dialog_selection_cut', 128, 64),
+    Paper = Texture('genericbackground/center_background', 1024, 1024),
+    Corners = Texture('genericbackground/edge_corners', 128, 128),
+    Horizontal = Texture('genericbackground/edge_horizontal', 1024, 128),
+    Vertical = Texture('genericbackground/edge_vertical', 128, 1024),
+    Focus = table.freeze({
+        Center = Texture('focus/focus_center_x4', 4, 4),
+        Top = Texture('focus/focus_top', 1024, 16),
+        Bottom = Texture('focus/focus_bottom', 1024, 16),
+        Left = Texture('focus/focus_left', 8, 256),
+        Right = Texture('focus/focus_right', 16, 256),
+        TopLeft = Texture('focus/focus_top_left', 32, 32),
+        TopRight = Texture('focus/focus_top_right', 32, 16),
+        BottomLeft = Texture('focus/focus_bottom_left', 8, 32),
+        BottomRight = Texture('focus/focus_bottom_right', 16, 16),
+        FadeRight = Texture('focus/focus_bottom_right_fade_right', 8, 8),
+        FadeBottom = Texture('focus/focus_bottom_right_fade_bottom', 8, 8),
+    }),
     Background = 'textures/menus/loading/loading_background.dds',
     Logo = 'textures/menus/loading/tes_oblivion_logo_final.dds',
     Transition = 'textures/menus/loading/tes_oblivion_logo_bink.dds',
     Arrow = 'textures/menus/misc/cursor.dds',
     Normal = Colors:FromHex('#752e17'),
-    Highlight = Colors:FromHex('#ba541e'),
-    Pressed = Colors:FromHex('#461d10'),
     Version = Colors:FromHex('#d39c5b'),
 }
 
@@ -41,6 +66,11 @@ function Theme.Initialize()
             Hotspot = {X = 0, Y = 0},
         })
     end
+end
+
+function Theme.PlaySound(path)
+    local SoundService = Services.SoundService
+    return path ~= nil and SoundService ~= nil and SoundService:PlaySoundFile(path)
 end
 
 function Theme.GetSmallFont()

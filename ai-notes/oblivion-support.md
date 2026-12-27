@@ -18,6 +18,29 @@ python -B scripts/test_oblivion_title.py --numidium build/msvc2026-x64/RelWithDe
 
 The full playback test passed at 960 × 720. Mouse and keyboard controls were exercised in the client. Gamepad Start was checked with a simulated event. Physical controller testing is still open. Morrowind startup passed, though the save-resume test hit animation assertions on two runs.
 
+### Title buttons and confirmation dialogs
+
+The [Oblivion theme](../files/data/scripts/numidium-v2/oblivion/ui/theme.lua) resolves these paths against the installed archives. The XML in `Oblivion - Misc.bsa` provided layout references. The following texture paths are relative to `textures/menus/` in `Oblivion - Textures - Compressed.bsa`.
+
+| Use | Menu definition | DDS resources |
+|---|---|---|
+| Floating button hover | `menus/prefabs/button_floating.xml` | `dialog/dialog_selection_full.dds` and `dialog/dialog_selection_cut.dds` |
+| Parchment and patterned frame | `menus/message_menu.xml` and `menus/prefabs/generic_background.xml` | `genericbackground/center_background.dds`, `edge_corners.dds`, `edge_horizontal.dds` and `edge_vertical.dds` in the same directory |
+| Highlighted dialog choice | `menus/prefabs/focus_box.xml` | `focus/focus_center_x4.dds`, four edge strips, four corners and two bottom-right fades under `focus/` |
+
+[Artwork](../files/data/scripts/numidium-v2/oblivion/ui/components/artwork.lua) clips the shared corner and edge textures at offsets 0 and 64. The [confirmation](../files/data/scripts/numidium-v2/oblivion/ui/components/confirmation.lua) uses a 700-unit paper width surrounded by a 44-unit border at 1280 × 960. It wraps the prompt, resizes the panel and captures input until closed. Exit Game requires confirmation. Cancel, Escape and gamepad B dismiss the dialog.
+
+### Oblivion UI sounds
+
+The [theme](../files/data/scripts/numidium-v2/oblivion/ui/theme.lua) uses `SoundService:PlaySoundFile(path)` to play non-spatial effects from `Oblivion - Sounds.bsa`. The VFS resolves replacement files at the same paths. Redirecting a SOUN record alone does not change these clicks.
+
+| Theme entry | Original SOUN record | Sound file | Usage |
+|---|---|---|---|
+| `Theme.Sounds.Accept` | `UIMenuOK` | `sound/fx/ui/menu/ui_menu_ok.wav` | Default for buttons and general confirmations |
+| `Theme.Sounds.Cancel` | `UIMenuCancel` | `sound/fx/ui/menu/ui_menu_cancel.wav` | Exit, Exit Game, Cancel and backing out |
+
+Set `button.ClickSound = Theme.Sounds.Cancel` for a return button or set it to `nil` for a silent button. For a shortcut, activate the corresponding button with `button:FireActivated()` so its sound plays once. Where there is no button, use `Theme.PlaySound(Theme.Sounds.Cancel)`.
+
 ## Original investigation
 
 Read-only investigation of the working tree based on `d47e478b62` on `main`, including local changes present during the audit. The phases below are proposals. No engine, game, configuration, or build changes were made for this investigation. Numidium was not launched. Recheck these findings as the client and server evolve.

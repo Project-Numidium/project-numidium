@@ -3,18 +3,11 @@ local LayoutVector = UI.LayoutVector
 local Services = Numidium.Services
 local Localize = Services.L10NService.GetContext('LuaV2Title')
 local Layout = require('scripts.numidium-v2.ui.layout')
-local TextButton = require('scripts.numidium-v2.ui.components.text_button')
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
+local Button = require('scripts.numidium-v2.oblivion.ui.components.button')
 
 local TitleActions = {}
 TitleActions.__index = TitleActions
-
-local function UpdateAppearance(button)
-    button.Label.TextColor = if button.Pressed then Theme.Pressed
-        elseif button.Hovered or button.Focused then Theme.Highlight
-        else Theme.Normal
-    button.Label.Opacity = if button.Root.Enabled then 1 else 0.58
-end
 
 function TitleActions.new(parent, actions)
     local self = setmetatable({}, TitleActions)
@@ -23,14 +16,14 @@ function TitleActions.new(parent, actions)
     self.Buttons = {}
 
     for _, name in {'Continue', 'New', 'Load', 'Multiplayer', 'Options', 'Credits', 'Exit'} do
-        local button = TextButton.new()
-        button.Root.Name = name
-        button.Label.Text = Localize(name)
+        local button = Button.new(name, Localize(name))
         button.Root.Parent = self.Root
-
-        button.StateChanged:Connect(UpdateAppearance)
         button.SetEnabled(actions[name] ~= nil)
         button.Root.Selectable = button.Root.Enabled
+
+        if name == 'Exit' then
+            button.ClickSound = Theme.Sounds.Cancel
+        end
 
         if actions[name] then
             button.Activated:Connect(actions[name])
@@ -43,30 +36,34 @@ function TitleActions.new(parent, actions)
 end
 
 function TitleActions:Resize(width, height)
-    local size = math.max(1, math.floor(math.min(height / 24, width / 32)))
+    local scale = math.min(width / 1280, height / 960)
+    local size = math.max(1, math.round(28 * scale))
     local total = 0
 
     for _, button in self.Buttons do
         total += Services.FontService:MeasureText(button.Label.Text, {TextSize = size}).X
     end
 
-    total += #self.Buttons * size * 0.86
-    if total > width * 0.88 then
-        size = math.max(1, math.floor(size * width * 0.88 / total))
+    -- Leave room for Multiplayer in the original horizontal row.
+    local available = width * 0.94 - #self.Buttons * math.round(40 * scale)
+
+    if total > available then
+        size = math.max(1, math.floor(size * available / total))
     end
 
-    local padding = math.floor(size * 0.86)
     local rowWidth = 0
 
     for _, button in self.Buttons do
-        button.Label.TextSize = size
-        local buttonWidth = Services.FontService:MeasureText(button.Label.Text, {TextSize = size}).X + padding
-        button.Root.Size = LayoutVector.new(0, buttonWidth, 1, 0)
-        rowWidth += buttonWidth
+        rowWidth += Button.ResizeFloating(button, size, scale)
     end
 
-    self.Root.Size = LayoutVector.new(0, rowWidth, 0, math.round(size * 1.5))
-    self.Root.Position = LayoutVector.new(0.5, math.round(-rowWidth / 2), 0.785, math.round(-size * 0.75))
+    local gaps = #self.Buttons - 1
+    local gap = math.clamp(math.floor((width * 0.94 - rowWidth) / gaps), 0, math.round(25 * scale))
+
+    rowWidth += gap * gaps
+    self.Root.FlexGap = gap
+    self.Root.Size = LayoutVector.new(0, rowWidth, 0, math.round(64 * scale))
+    self.Root.Position = LayoutVector.new(0.5, math.round(-rowWidth / 2), 0.79, math.round(-32 * scale))
 end
 
 function TitleActions:Navigate(key)

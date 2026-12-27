@@ -5,6 +5,7 @@
 
 #include <components/lua/binding.hpp>
 #include <components/lua/sharedvalues.hpp>
+#include <components/luav2/content.hpp>
 
 namespace LuaV2
 {
@@ -18,6 +19,10 @@ namespace LuaV2
     void registerColors(lua_State* lua)
     {
         using namespace LuaUtil::Binding;
+        // Title scripts can use Color methods before any TES3 content initializes the shared metatables.
+        pushMathValues(lua);
+        lua_pop(lua, 1);
+
         lua_newtable(lua);
         setFunction<fromRgb>(lua, "FromRGB");
         setFunction<fromHsl>(lua, "FromHSL");

@@ -6,7 +6,7 @@ local Input = Services.UserInputService
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local TitleActions = require('scripts.numidium-v2.oblivion.ui.title_actions')
 local VideoSequence = require('scripts.numidium-v2.ui.video_sequence')
-local TextButton = require('scripts.numidium-v2.ui.components.text_button')
+local Button = require('scripts.numidium-v2.oblivion.ui.components.button')
 local Localize = Services.L10NService.GetContext('LuaV2Title')
 
 local fill = LayoutVector.new(1, 0, 1, 0)
@@ -61,7 +61,7 @@ function TitleScreen.new()
     self.Actions = TitleActions.new(self.Overlay, {
         Options = function() self:ShowOptions(true) end,
         Credits = if Services.VFSService.FileExists(credits) then function() self:PlayCredits() end else nil,
-        Exit = function() Menu.Quit() end,
+        Exit = function() self:RequestExit() end,
     })
 
     self.Intro = VideoSequence.new(self.Video, {logo}, function() self:ShowTitle() end)
@@ -70,12 +70,22 @@ function TitleScreen.new()
     return self
 end
 
+function TitleScreen:RequestExit()
+    if not self.ExitDialog then
+        local Confirmation = require('scripts.numidium-v2.oblivion.ui.components.confirmation')
+
+        self.ExitDialog = Confirmation.new(self.Root)
+        self.ExitDialog.Confirm.ClickSound = Theme.Sounds.Cancel
+        self.ExitDialog.Confirmed:Connect(Menu.Quit)
+    end
+
+    self.ExitDialog:Open(Localize('ExitGamePrompt'), Localize('ExitGame'))
+end
+
 function TitleScreen:CreateOptions()
-    local button = TextButton.new()
-    button.Root.Name = 'TitleMusic'
+    local button = Button.new('TitleMusic', '')
     button.Root.Visible = false
     button.Root.Parent = self.Overlay
-    button.Label.TextColor = Theme.Normal
     button.Activated:Connect(function()
         self.MusicEnabled = not self.MusicEnabled
         self.MusicRetry = 0
@@ -95,6 +105,7 @@ function TitleScreen:ShowOptions(open)
 
     if open then
         self.MusicButton.Label.Text = Localize(if self.MusicEnabled then 'MuteTitleMusic' else 'PlayTitleMusic')
+        self:ResizeOptions()
         self.MusicButton.Root:Focus()
     else
         self.Actions:Navigate('Right')
@@ -141,9 +152,21 @@ function TitleScreen:Resize()
     self.Version.Size = LayoutVector.new(1, 0, 0, math.max(12, Pixels(20)))
 
     self.Actions:Resize(width, height)
-    self.MusicButton.Root.Size = LayoutVector.new(1, 0, 0, Pixels(60))
-    self.MusicButton.Root.Position = LayoutVector.new(0, 0, 0.785, Pixels(-30))
-    self.MusicButton.Label.TextSize = math.max(1, math.floor(40 * scale))
+
+    if self.MusicButton.Root.Visible then
+        self:ResizeOptions()
+    end
+
+    if self.ExitDialog and self.ExitDialog.Root.Visible then
+        self.ExitDialog:Resize(width, height)
+    end
+end
+
+function TitleScreen:ResizeOptions()
+    local scale = math.min(self.Width / 1280, self.Height / 960)
+    local width = Button.ResizeFloating(self.MusicButton, math.max(1, math.round(28 * scale)), scale)
+
+    self.MusicButton.Root.Position = LayoutVector.new(0.5, math.round(-width / 2), 0.79, math.round(-32 * scale))
 end
 
 function TitleScreen:Update(dt)
@@ -171,8 +194,11 @@ function TitleScreen:OnInput(key)
         return
     end
 
-    if self.MusicButton.Root.Visible then
+    if self.ExitDialog and self.ExitDialog.Root.Visible then
+        self.ExitDialog:OnInput(key)
+    elseif self.MusicButton.Root.Visible then
         if key == 'Escape' or key == 'b' or key == 'start' then
+            Theme.PlaySound(Theme.Sounds.Cancel)
             self:ShowOptions(false)
         end
     else

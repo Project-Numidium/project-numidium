@@ -21,10 +21,12 @@ local Services = Numidium.Services
 
 Services.RunService.EngineReady:Connect(function()
     Game.Initialize()
+    local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
     local title = Game.StartTitle()
     local credits = false
+    local exitFrame = 0
 
-    Services.RunService.PreRender:Connect(function()
+    local function CheckFrame()
         if title.Video.PlaybackState ~= 'Playing' then
             return
         end
@@ -39,6 +41,7 @@ Services.RunService.EngineReady:Connect(function()
         end
 
         assert(title.Video.Looped)
+        assert(title.Version.TextColor:asHex() == 'd39c5b')
         assert(Services.MenuService.IsMusicPlaying())
         assert(Services.CursorService.DefaultCursor.Name == 'Oblivion.Arrow')
         assert(Services.FontService.DefaultFont == 'Oblivion.Regular')
@@ -49,18 +52,24 @@ Services.RunService.EngineReady:Connect(function()
         end
 
         local buttons = title.Actions.Buttons
-        local width = Numidium.UI.GetViewportSize()
+        local width, height = Numidium.UI.GetViewportSize()
 
         assert(title.Actions.Root.AbsoluteSize.X < width)
         for index, name in {'Continue', 'New', 'Load', 'Multiplayer', 'Options', 'Credits', 'Exit'} do
             assert(buttons[index].Root.Name == name)
             assert(buttons[index].Root.Enabled == (index >= 5))
+            assert(buttons[index].Label.TextColor:asHex() == '752e17')
+            assert(buttons[index].Label.Opacity == 1)
+            assert(buttons[index].Label.TextSize <= math.round(height * 28 / 960))
         end
 
-        if credits then
-            print('OBLIVION_TITLE_PASSED')
-            buttons[7]:FireActivated()
-        else
+        if not credits then
+            assert(Theme.Sounds.Accept == 'sound/fx/ui/menu/ui_menu_ok.wav')
+            assert(Theme.Sounds.Cancel == 'sound/fx/ui/menu/ui_menu_cancel.wav')
+            assert(title.MusicButton.ClickSound == Theme.Sounds.Accept)
+            assert(Services.SoundService:PlaySoundFile('') == false)
+            assert(Services.SoundService:PlaySoundFile('sound/missing-title-click.wav') == false)
+            buttons[1]:FireActivated()
             buttons[5]:FireActivated()
             assert(title.MusicButton.Root.Visible)
             title:OnInput('Escape')
@@ -68,16 +77,74 @@ Services.RunService.EngineReady:Connect(function()
             buttons[6]:FireActivated()
             assert(title.Credits.Playing)
             credits = true
+            return
+        end
+
+        exitFrame += 1
+        local dialog = title.ExitDialog
+
+        if exitFrame == 1 then
+            buttons[7]:FireActivated()
+            assert(title.ExitDialog.Root.Visible)
+        elseif exitFrame == 4 then
+            assert(dialog.Message.Text == 'Exit the game?')
+            assert(dialog.Message.TextColor == Theme.Normal)
+            assert(dialog.Confirm.Label.TextColor == Theme.Normal and dialog.Cancel.Label.TextColor == Theme.Normal)
+            assert(dialog.Confirm.Label.Text == 'Exit Game' and dialog.Cancel.Label.Text == 'Cancel')
+            assert(Services.UIService:GetFocusedWidget() == dialog.Cancel.Root)
+            assert(dialog.Panel.AbsoluteSize.X == 591 and dialog.Panel.AbsoluteSize.Y == 201)
+            title:OnInput('Escape')
+            assert(not dialog.Root.Visible)
+        elseif exitFrame == 7 then
+            buttons[7]:FireActivated()
+            dialog.Cancel:FireActivated()
+            assert(not dialog.Root.Visible)
+        elseif exitFrame == 10 then
+            buttons[7]:FireActivated()
+            title:OnInput('b')
+            assert(not dialog.Root.Visible)
+            buttons[7]:FireActivated()
+        elseif exitFrame == 13 then
+            title:OnInput('dpup')
+        elseif exitFrame == 16 then
+            assert(Services.UIService:GetFocusedWidget() == dialog.Confirm.Root)
+            dialog.Confirm:FireActivated()
+            assert(not dialog.Root.Visible)
+            print('OBLIVION_TITLE_PASSED')
+        end
+    end
+
+    Services.RunService.PreRender:Connect(function()
+        local ok, message = pcall(CheckFrame)
+
+        if not ok then
+            print('Oblivion title check failed', message)
+            Services.MenuService.Quit()
         end
     end)
 end)
 """
 
 
+# Trace actual playback in the private theme before its exports are frozen.
+TRACE_SOUND = """
+local PlaySound = Theme.PlaySound
+function Theme.PlaySound(path)
+    local started = PlaySound(path)
+    print('TITLE_SOUND ' .. tostring(path) .. ' ' .. tostring(started))
+    return started
+end
+"""
+
+
 def run_title(binary, data, profile):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
-    (resources / "vfs/scripts/numidium-v2/startup.v2.lua").write_text(CHECK_TITLE, encoding="utf-8")
+    scripts = resources / "vfs/scripts/numidium-v2"
+    (scripts / "startup.v2.lua").write_text(CHECK_TITLE, encoding="utf-8")
+    theme = scripts / "oblivion/ui/theme.lua"
+    export = "return table.freeze(Theme)"
+    theme.write_text(theme.read_text(encoding="utf-8").replace(export, TRACE_SOUND + export), encoding="utf-8")
     (profile / "data").mkdir()
     (profile / "numidium.cfg").write_text(
         f'no-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
@@ -100,6 +167,11 @@ def run_title(binary, data, profile):
     if game.returncode or videos != MOVIES or "OBLIVION_TITLE_PASSED" not in game.stdout or " E] " in game.stdout:
         print(game.stdout)
         raise SystemExit("Oblivion title test failed")
+    sounds = tuple(line.split("TITLE_SOUND ")[1] for line in game.stdout.splitlines() if "TITLE_SOUND " in line)
+    ok, cancel = "sound/fx/ui/menu/ui_menu_ok.wav true", "sound/fx/ui/menu/ui_menu_cancel.wav true"
+    # Options, back, Credits, then four Exit presses paired with Escape, Cancel, B, and Exit Game.
+    if sounds != (ok, cancel, ok) + (cancel, cancel) * 4:
+        raise SystemExit(f"Unexpected Oblivion title sound playback {sounds}")
     print("OBLIVION_TITLE_PASSED")
 
 
