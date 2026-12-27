@@ -11,6 +11,7 @@ export type SettingsService = {
         TooltipDelay: number,
         Subtitles: boolean,
         Crosshair: boolean,
+        HitFader: boolean,
         MouseEmulationCursor: boolean,
     },
     Gameplay: SettingsWatch & {

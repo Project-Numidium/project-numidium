@@ -60,6 +60,7 @@ namespace LuaV2
             Setting{ "Interface", "TooltipDelay", "GUI", "tooltip delay", 0.f },
             Setting{ "Interface", "Subtitles", "GUI", "subtitles", false },
             Setting{ "Interface", "Crosshair", "HUD", "crosshair", false },
+            Setting{ "Interface", "HitFader", "GUI", "hit fader", false },
             Setting{ "Interface", "MouseEmulationCursor", "HUD", "mouse emulation cursor", false },
             Setting{ "Gameplay", "AllowStealingFromKnockedOutActors", "Game",
                 "always allow stealing from knocked out actors", false },

@@ -176,7 +176,6 @@ namespace MWGui
         , mVideoWidget(nullptr)
         , mWerewolfFader(nullptr)
         , mBlindnessFader(nullptr)
-        , mHitFader(nullptr)
         , mScreenFader(nullptr)
         , mDebugWindow(nullptr)
         , mPostProcessorHud(nullptr)
@@ -512,19 +511,6 @@ namespace MWGui
         auto blindnessFader = std::make_unique<ScreenFader>("black");
         mBlindnessFader = blindnessFader.get();
         mWindows.push_back(std::move(blindnessFader));
-
-        // fall back to player_hit_01.dds if bm_player_hit_01.dds is not available
-        std::string hitFaderTexture = "textures\\bm_player_hit_01.dds";
-        const std::string hitFaderLayout = "numidium_screen_fader_hit.layout";
-        MyGUI::FloatCoord hitFaderCoord(0, 0, 1, 1);
-        if (!mResourceSystem->getVFS()->exists(hitFaderTexture))
-        {
-            hitFaderTexture = "textures\\player_hit_01.dds";
-            hitFaderCoord = MyGUI::FloatCoord(0.2f, 0.25f, 0.6f, 0.5f);
-        }
-        auto hitFader = std::make_unique<ScreenFader>(hitFaderTexture, hitFaderLayout, hitFaderCoord);
-        mHitFader = hitFader.get();
-        mWindows.push_back(std::move(hitFader));
 
         auto screenFader = std::make_unique<ScreenFader>("black");
         mScreenFader = screenFader.get();
@@ -2270,19 +2256,6 @@ namespace MWGui
     void WindowManager::setBlindness(const int percent)
     {
         mBlindnessFader->notifyAlphaChanged(percent / 100.f);
-    }
-
-    void WindowManager::activateHitOverlay(bool interrupt)
-    {
-        if (!Settings::gui().mHitFader)
-            return;
-
-        if (!interrupt && !mHitFader->isEmpty())
-            return;
-
-        mHitFader->clearQueue();
-        mHitFader->fadeTo(100, 0.0f);
-        mHitFader->fadeTo(0, 0.5f);
     }
 
     void WindowManager::setWerewolfOverlay(bool set)

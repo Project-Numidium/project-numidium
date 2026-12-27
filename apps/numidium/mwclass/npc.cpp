@@ -647,8 +647,6 @@ namespace MWClass
             return;
 
         bool hasDamage = false;
-        bool hasHealthDamage = false;
-        float healthDamage = 0.f;
         for (auto& [stat, damage] : damages)
         {
             if (damage < 0.001f)
@@ -657,8 +655,6 @@ namespace MWClass
 
             if (stat == "health")
             {
-                hasHealthDamage = true;
-                healthDamage = damage;
                 MWMechanics::DynamicStat<float> health(getCreatureStats(ptr).getHealth());
                 health.setCurrent(health.getCurrent() - damage);
                 stats.setHealth(health);
@@ -686,12 +682,6 @@ namespace MWClass
             auto& prng = MWBase::Environment::get().getWorld()->getPrng();
             if (Misc::Rng::roll0to99(prng) < chance)
                 MWBase::Environment::get().getDialogueManager()->say(ptr, ESM::RefId::stringRefId("hit"));
-        }
-
-        if (hasHealthDamage && healthDamage > 0.0f)
-        {
-            if (ptr == MWMechanics::getPlayer())
-                MWBase::Environment::get().getWindowManager()->activateHitOverlay();
         }
 
         if (!wasDead && getCreatureStats(ptr).isDead())

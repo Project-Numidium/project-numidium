@@ -13,19 +13,14 @@ namespace MWWorld
 
 namespace MWMechanics
 {
-    struct MagicApplicationResult
+    enum class MagicApplicationResult
     {
-        enum class Type
-        {
-            APPLIED,
-            REMOVED,
-            REFLECTED
-        };
-        Type mType;
-        bool mShowHit;
+        APPLIED,
+        REMOVED,
+        REFLECTED
     };
 
-    // Applies a tick of a single effect. Returns true if the effect should be removed immediately
+    // Applies one tick and reports whether the effect stays, is removed or is reflected.
     MagicApplicationResult applyMagicEffect(const MWWorld::Ptr& target, const MWWorld::Ptr& caster,
         ActiveSpells::ActiveSpellParams& spellParams, ESM::ActiveEffect& effect, float dt,
         bool playNonLoopingEffect = true);

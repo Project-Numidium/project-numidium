@@ -200,6 +200,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/inventory/stats.lua
     scripts/numidium-v2/morrowind/ui/components/active_effects.lua
     scripts/numidium-v2/morrowind/ui/hud/controller.lua
+    scripts/numidium-v2/morrowind/ui/hud/hit_fader.lua
     scripts/numidium-v2/morrowind/ui/hud/minimap.lua
     scripts/numidium-v2/morrowind/ui/hud/vitals.lua
     scripts/numidium-v2/morrowind/ui/hud/equipment_slot.lua
@@ -392,7 +393,6 @@ set(BUILTIN_DATA_FILES
     mygui/numidium_companion_window.layout
     mygui/numidium_recharge_dialog.layout
     mygui/numidium_screen_fader.layout
-    mygui/numidium_screen_fader_hit.layout
     mygui/numidium_debug_window.layout
     mygui/numidium_debug_window.skin.xml
     mygui/numidium_postprocessor_hud.layout

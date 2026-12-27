@@ -6,6 +6,7 @@ local Theme = UI.Morrowind
 local Enum = Numidium.Enum
 local Layout = require('scripts.numidium-v2.ui.layout')
 local BottomLeft = require('scripts.numidium-v2.morrowind.ui.hud.bottom_left')
+local HitFader = require('scripts.numidium-v2.morrowind.ui.hud.hit_fader')
 local Minimap = require('scripts.numidium-v2.morrowind.ui.hud.minimap')
 local Effects = require('scripts.numidium-v2.morrowind.ui.components.active_effects')
 local View = require('scripts.numidium-v2.morrowind.ui.tooltips.view')
@@ -35,6 +36,7 @@ function HUD.new(mapController, parent)
     self.Root.Parent = parent or UI.Root
     self.Tooltip = Theme.Tooltip.new()
 
+    self.Hit = HitFader.new(self.Root)
     self.View = View.new(self.Tooltip)
     self.BottomLeft = BottomLeft.new(self.Root, self.Tooltip, self.View)
     self:CreateBottomRight()
@@ -61,6 +63,10 @@ function HUD:CreateBottomRight()
 end
 
 function HUD:Mount()
+    local damage = Services.ReplicationService:GetEvent('Numidium.Damage')
+    damage.OnClientEvent:Connect(function(interrupt)
+        self.Hit:Play(interrupt)
+    end)
     Services.RunService.PreRender:Connect(function(dt) self:Update(dt) end, self.Root)
 end
 
@@ -69,6 +75,7 @@ function HUD:Update(dt)
     local actor = player and player.IsValid and player.Actor
 
     if not actor or not Services.UIService:IsHUDVisible() then
+        self.Hit:Clear()
         if self.Root.Visible then
             self.Root.Visible = false
             self.Tooltip:Hide()
@@ -81,6 +88,7 @@ function HUD:Update(dt)
         self.Root.Visible = true
     end
 
+    self.Hit:Update(dt)
     self.BottomLeft:Update(actor, dt, ShowIndicator('Stats'), ShowIndicator('Inventory'), ShowIndicator('Magic'))
     self:UpdateBottomRight(actor, dt)
 end

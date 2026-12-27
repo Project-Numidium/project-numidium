@@ -2231,9 +2231,6 @@ namespace MWWorld
 
             if (healthPerSecond > 0.0f)
             {
-                if (actor == getPlayerPtr())
-                    MWBase::Environment::get().getWindowManager()->activateHitOverlay(false);
-
                 auto healthDamage = ESM::RefId::stringRefId("Health Damage");
                 if (!MWBase::Environment::get().getSoundManager()->getSoundPlaying(actor, healthDamage))
                     MWBase::Environment::get().getSoundManager()->playSound3D(actor, healthDamage, 1.0f, 1.0f);
@@ -2265,9 +2262,6 @@ namespace MWWorld
 
             if (healthPerSecond > 0.0f)
             {
-                if (actor == getPlayerPtr())
-                    MWBase::Environment::get().getWindowManager()->activateHitOverlay(false);
-
                 auto healthDamage = ESM::RefId::stringRefId("Health Damage");
                 if (!MWBase::Environment::get().getSoundManager()->getSoundPlaying(actor, healthDamage))
                     MWBase::Environment::get().getSoundManager()->playSound3D(actor, healthDamage, 1.0f, 1.0f);

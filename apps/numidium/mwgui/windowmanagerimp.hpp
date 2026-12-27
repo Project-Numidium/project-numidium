@@ -359,7 +359,6 @@ namespace MWGui
         /// Darken the screen to a specified percentage
         void setBlindness(const int percent) override;
 
-        void activateHitOverlay(bool interrupt) override;
         void setWerewolfOverlay(bool set) override;
 
         void toggleDebugWindow() override;
@@ -470,7 +469,6 @@ namespace MWGui
         VideoWidget* mVideoWidget;
         ScreenFader* mWerewolfFader;
         ScreenFader* mBlindnessFader;
-        ScreenFader* mHitFader;
         ScreenFader* mScreenFader;
         DebugWindow* mDebugWindow;
         PostProcessorHud* mPostProcessorHud;

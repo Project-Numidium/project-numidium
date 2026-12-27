@@ -75,7 +75,6 @@ namespace MWMechanics
 {
     struct ActiveSpells::UpdateContext
     {
-        bool mUpdatedHitOverlay = false;
         bool mUpdateSpellWindow = false;
         bool mPlayNonLooping = false;
         bool mEraseRemoved = false;
@@ -385,7 +384,7 @@ namespace MWMechanics
                 continue;
             }
             auto result = applyMagicEffect(ptr, caster, *spellIt, *it, duration, context.mPlayNonLooping);
-            if (result.mType == MagicApplicationResult::Type::REFLECTED)
+            if (result == MagicApplicationResult::REFLECTED)
             {
                 ESM::IndexedENAMstruct& reflected = reflectedEffects.emplace_back();
                 reflected.mData.mDuration = static_cast<int32_t>(it->mDuration);
@@ -394,18 +393,10 @@ namespace MWMechanics
                 reflected.mIndex = static_cast<uint32_t>(it->mEffectIndex);
                 it = spellIt->mEffects.erase(it);
             }
-            else if (result.mType == MagicApplicationResult::Type::REMOVED)
+            else if (result == MagicApplicationResult::REMOVED)
                 it = spellIt->mEffects.erase(it);
             else
-            {
-                const MWWorld::Ptr player = MWMechanics::getPlayer();
                 ++it;
-                if (!context.mUpdatedHitOverlay && result.mShowHit && ptr == player)
-                {
-                    MWBase::Environment::get().getWindowManager()->activateHitOverlay(false);
-                    context.mUpdatedHitOverlay = true;
-                }
-            }
             removedSpell = applyPurges(ptr, &spellIt, &it);
             if (removedSpell)
                 break;
