@@ -48,6 +48,10 @@ end
 function Startup.Initialize()
     local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
     Theme.Initialize()
+
+    if Services.NetworkService then
+        Services.NetworkService:SetStartingCell('ImperialDungeon01')
+    end
 end
 
 function Startup.StartTitle()
@@ -55,6 +59,11 @@ function Startup.StartTitle()
     local title = TitleScreen.new()
 
     title:Mount()
+
+    if Services.NetworkService then
+        title:BindSession(Services.NetworkService)
+    end
+
     return title
 end
 

@@ -10,6 +10,8 @@ import tempfile
 MOVIES = (
     "bethesda softworks hd720p.bik", "2k games.bik", "game studios.bik", "oblivion legal.bik",
     "oblivion iv logo.bik", "map loop.bik", "creditsmenu.bik", "map loop.bik",
+    "oblivionintro.bik", "map loop.bik", "oblivionintro.bik", "map loop.bik",
+    "oblivionintro.bik", "map loop.bik",
 )
 ARCHIVES = ("Meshes", "Textures - Compressed", "Sounds", "Voices1", "Voices2", "Misc")
 
@@ -25,6 +27,23 @@ Services.RunService.EngineReady:Connect(function()
     local title = Game.StartTitle()
     local credits = false
     local exitFrame = 0
+    local Signal = require('scripts.numidium-v2.signal')
+    local prepared = Signal.new()
+    local disconnected = Signal.new()
+    local failed = Signal.new()
+    local starts, entries = 0, 0
+    local network = {
+        WorldPrepared = prepared.Event,
+        Disconnected = disconnected.Event,
+        ConnectionFailed = failed.Event,
+        PrepareNewGame = function(_, name)
+            assert(#name > 0)
+            starts += 1
+        end,
+        EnterWorld = function()
+            entries += 1
+        end,
+    }
 
     local function CheckFrame()
         if title.Video.PlaybackState ~= 'Playing' then
@@ -33,6 +52,25 @@ Services.RunService.EngineReady:Connect(function()
 
         if title.Credits.Playing then
             title.Credits:Advance()
+            return
+        end
+
+        if title.NewGameIntro.Playing then
+            assert(not title.Video.Looped and not title.Overlay.Visible)
+            assert(not Services.MenuService.IsMusicPlaying())
+            if starts == 3 then
+                failed:Fire('Preparation cancelled by test')
+                title.NewGameIntro:OnInput('Escape')
+                assert(entries == 2 and not title.NewGameIntro.Playing and title.Overlay.Visible)
+                return
+            end
+
+            title.NewGameIntro:OnInput('Space')
+            assert(entries == starts - 1)
+            title.NewGameIntro:OnInput(if starts == 1 then 'Escape' else 'start')
+            title.NewGameIntro:OnInput('Escape')
+            assert(entries == starts and not title.NewGameIntro.Playing)
+            disconnected:Fire()
             return
         end
 
@@ -57,7 +95,7 @@ Services.RunService.EngineReady:Connect(function()
         assert(title.Actions.Root.AbsoluteSize.X < width)
         for index, name in {'Continue', 'New', 'Load', 'Multiplayer', 'Options', 'Credits', 'Exit'} do
             assert(buttons[index].Root.Name == name)
-            assert(buttons[index].Root.Enabled == (index >= 5))
+            assert(buttons[index].Root.Enabled == (index >= 5 or (starts > 0 and index == 2)))
             assert(buttons[index].Label.TextColor:asHex() == '752e17')
             assert(buttons[index].Label.Opacity == 1)
             assert(buttons[index].Label.TextSize <= math.round(height * 28 / 960))
@@ -77,6 +115,20 @@ Services.RunService.EngineReady:Connect(function()
             buttons[6]:FireActivated()
             assert(title.Credits.Playing)
             credits = true
+            return
+        end
+
+        -- Exercise real playback with only the unavailable server lifecycle supplied by the fixture.
+        if starts < 3 then
+            if starts == 0 then
+                title:BindSession(network)
+            end
+
+            buttons[2]:FireActivated()
+            title:PrepareGame('Duplicate')
+            assert(starts == entries + 1 and not title.NewGameIntro.Playing)
+            prepared:Fire()
+            assert(title.NewGameIntro.Playing)
             return
         end
 
@@ -169,8 +221,8 @@ def run_title(binary, data, profile):
         raise SystemExit("Oblivion title test failed")
     sounds = tuple(line.split("TITLE_SOUND ")[1] for line in game.stdout.splitlines() if "TITLE_SOUND " in line)
     ok, cancel = "sound/fx/ui/menu/ui_menu_ok.wav true", "sound/fx/ui/menu/ui_menu_cancel.wav true"
-    # Options, back, Credits, then four Exit presses paired with Escape, Cancel, B, and Exit Game.
-    if sounds != (ok, cancel, ok) + (cancel, cancel) * 4:
+    # Options, back, Credits, three New presses, then four Exit confirmations.
+    if sounds != (ok, cancel, ok) + (ok,) * 3 + (cancel, cancel) * 4:
         raise SystemExit(f"Unexpected Oblivion title sound playback {sounds}")
     print("OBLIVION_TITLE_PASSED")
 

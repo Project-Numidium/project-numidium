@@ -11,19 +11,23 @@ function VideoSequence.new(video, paths, finished)
     self.Index = 0
     self.Finished = finished
 
-    UserInput.KeyDown:Connect(function(event)
-        if event.ScanCodeName == 'Escape' then
-            self:Advance()
-        end
-    end, video)
-
-    UserInput.GamepadButtonDown:Connect(function(event)
-        if event.ButtonName == 'start' then
-            self:Advance()
-        end
-    end, video)
+    UserInput.KeyDown:Connect(function(event) self:OnInput(event.ScanCodeName) end, video)
+    UserInput.GamepadButtonDown:Connect(function(event) self:OnInput(event.ButtonName) end, video)
 
     return self
+end
+
+function VideoSequence:OnInput(key)
+    if key == 'Escape' or key == 'start' then
+        self:Advance()
+    end
+end
+
+function VideoSequence:Cancel()
+    if self.Playing then
+        self.Playing = false
+        self.Video.Source = ''
+    end
 end
 
 function VideoSequence:Play()

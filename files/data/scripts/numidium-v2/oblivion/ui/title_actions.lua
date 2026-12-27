@@ -14,6 +14,7 @@ function TitleActions.new(parent, actions)
     self.Root = Layout.Row(parent)
     self.Root.Name = 'TitleActions'
     self.Buttons = {}
+    self.ByName = {}
 
     for _, name in {'Continue', 'New', 'Load', 'Multiplayer', 'Options', 'Credits', 'Exit'} do
         local button = Button.new(name, Localize(name))
@@ -30,6 +31,7 @@ function TitleActions.new(parent, actions)
         end
 
         table.insert(self.Buttons, button)
+        self.ByName[name] = button
     end
 
     return self

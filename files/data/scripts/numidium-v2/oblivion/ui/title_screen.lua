@@ -13,6 +13,7 @@ local fill = LayoutVector.new(1, 0, 1, 0)
 local logo = 'video/Oblivion iv logo.bik'
 local map = 'video/Map loop.bik'
 local credits = 'video/CreditsMenu.bik'
+local newGameIntro = 'video/OblivionIntro.bik'
 local music = 'music/special/tes4title.mp3'
 
 local TitleScreen = {}
@@ -66,8 +67,81 @@ function TitleScreen.new()
 
     self.Intro = VideoSequence.new(self.Video, {logo}, function() self:ShowTitle() end)
     self.Credits = VideoSequence.new(self.Video, {credits}, function() self:ShowTitle() end)
+    self.NewGameIntro = VideoSequence.new(self.Video, {newGameIntro}, function() self:EnterGame() end)
     self:CreateOptions()
     return self
+end
+
+function TitleScreen:BindSession(network)
+    self.Network = network
+    local button = self.Actions.ByName.New
+
+    button.SetEnabled(true)
+    button.Root.Selectable = true
+    button.Activated:Connect(function() self:PrepareGame(Localize('NewGame')) end)
+    network.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
+    network.ConnectionFailed:Connect(function(reason) self:RestoreTitle(reason) end)
+    network.Disconnected:Connect(function() self:RestoreTitle() end)
+    Services.RunService.WorldEntered:Connect(function() self:Hide() end)
+    Services.RunService.WorldLeft:Connect(function() self:RestoreTitle() end)
+end
+
+function TitleScreen:PrepareGame(name)
+    if self.StartingGame or not self.Overlay.Visible then
+        return
+    end
+
+    self.StartingGame = 'Preparing'
+    self.Overlay.Visible = false
+    self.Video.Source = ''
+    Menu.StopMusic()
+    self.Network:PrepareNewGame(name)
+end
+
+function TitleScreen:OnWorldPrepared()
+    if self.StartingGame == 'Preparing' then
+        self.StartingGame = 'Intro'
+        self.NewGameIntro:Play()
+    end
+end
+
+function TitleScreen:EnterGame()
+    if self.StartingGame == 'Intro' then
+        self.StartingGame = 'Entering'
+        self.Network:EnterWorld()
+    end
+end
+
+function TitleScreen:Hide()
+    if not self.Root.Visible then
+        return
+    end
+
+    self.NewGameIntro:Cancel()
+    self.Video.Source = ''
+    self.Root.Visible = false
+    self.Capture:Release()
+    self.Capture = nil
+end
+
+function TitleScreen:RestoreTitle(reason)
+    if not self.StartingGame and self.Root.Visible then
+        return
+    end
+
+    if reason then
+        print('World could not start', reason)
+    end
+
+    self.StartingGame = nil
+    self.NewGameIntro:Cancel()
+
+    if not self.Root.Visible then
+        self.Root.Visible = true
+        self.Capture = Services.UIService:CaptureInput(self.Root, {CursorMode = Numidium.Enum.CursorMode.Free})
+    end
+
+    self:ShowTitle()
 end
 
 function TitleScreen:RequestExit()
@@ -170,11 +244,16 @@ function TitleScreen:ResizeOptions()
 end
 
 function TitleScreen:Update(dt)
+    if not self.Root.Visible then
+        return
+    end
+
     self:Resize()
     self.Intro:Update()
     self.Credits:Update()
+    self.NewGameIntro:Update()
 
-    if self.MusicEnabled and not self.Credits.Playing then
+    if self.MusicEnabled and not self.Credits.Playing and not self.StartingGame then
         self.MusicRetry -= dt
 
         if self.MusicRetry <= 0 and not Menu.IsMusicPlaying() then
