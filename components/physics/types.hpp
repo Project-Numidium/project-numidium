@@ -44,6 +44,33 @@ namespace Physics
     {
         Point mPosition;
         float mRotation[4] = { 0, 0, 0, 1 };
+        bool operator==(const Transform&) const = default;
+    };
+
+    // The pose maps the original model coordinates of one rigid part to world space.
+    struct RigidState
+    {
+        std::uint32_t mNode = 0;
+        Transform mPose;
+        Point mLinear;
+        Point mAngular;
+        bool mAwake = false;
+        bool operator==(const RigidState&) const = default;
+    };
+
+    struct DynamicsSettings
+    {
+        float mGravity = 0;
+        float mActorRadiusScale = 0;
+        float mMaxPushSpeed = 0;
+        bool mLayers[256]{};
+        bool mSettle = false;
+    };
+
+    struct Pusher
+    {
+        Occupant mActor;
+        Point mPrevious;
     };
 
     Transform interpolate(const Transform& from, const Transform& to, float progress);

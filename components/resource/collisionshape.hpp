@@ -59,6 +59,31 @@ namespace Resource
         Physics::Layer mLayer = Physics::Layer::World;
     };
 
+    struct RigidPart
+    {
+        unsigned mBody;
+        unsigned mNode;
+        unsigned char mLayer;
+        bool mMovable;
+        float mMass;
+        float mFriction;
+        float mRestitution;
+        float mLinearDamping;
+        float mAngularDamping;
+        osg::Matrixf mFrame;
+    };
+
+    struct SwingJoint
+    {
+        struct End
+        {
+            unsigned mBody;
+            osg::Vec3f mPivot, mTwist, mPlane;
+        };
+        End mA, mB;
+        float mCone, mPlaneMin, mPlaneMax, mTwistMin, mTwistMax, mFriction;
+    };
+
     // Each list is a compound in source traversal order. Animation indexes address solid children only.
     struct CollisionShape
     {
@@ -71,6 +96,10 @@ namespace Resource
         VFS::Path::Normalized mFileName;
         std::string mFileHash;
         VisualCollisionType mVisualCollisionType = VisualCollisionType::None;
+
+        std::vector<RigidPart> mParts;
+        std::vector<SwingJoint> mJoints;
+        bool mUnsupportedJoint = false;
 
         bool hasCollision() const { return mRoot || !mChildren.empty(); }
     };

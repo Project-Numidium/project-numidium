@@ -5,14 +5,19 @@
 #include <Jolt/Physics/Collision/TransformedShape.h>
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
+#include <map>
 
 #include <algorithm>
 #include <cmath>
@@ -42,16 +47,27 @@ namespace Physics::Jolt
             }
         };
 
-        struct StaticLayers final : JPH::BroadPhaseLayerInterface, JPH::ObjectVsBroadPhaseLayerFilter,
-                                    JPH::ObjectLayerPairFilter
+        constexpr JPH::ObjectLayer fixedLayer = 0;
+        constexpr JPH::ObjectLayer movingLayer = 1;
+        constexpr JPH::ObjectLayer pusherLayer = 2;
+
+        struct SceneLayers final : JPH::BroadPhaseLayerInterface,
+                                   JPH::ObjectVsBroadPhaseLayerFilter,
+                                   JPH::ObjectLayerPairFilter
         {
             JPH::uint GetNumBroadPhaseLayers() const override { return 1; }
             JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer) const override { return JPH::BroadPhaseLayer(0); }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-            const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer) const override { return "Static"; }
+            const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer) const override
+            {
+                return "Scene";
+            }
 #endif
             bool ShouldCollide(JPH::ObjectLayer, JPH::BroadPhaseLayer) const override { return true; }
-            bool ShouldCollide(JPH::ObjectLayer, JPH::ObjectLayer) const override { return true; }
+            bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override
+            {
+                return a == movingLayer || b == movingLayer;
+            }
         };
 
         JPH::RVec3 position(Point p)
@@ -78,10 +94,13 @@ namespace Physics::Jolt
             Layer mLayer;
             std::uint64_t mGeneration;
             Usage mUsage;
+            bool mResume = false;
         };
 
         std::vector<std::uint32_t> mFree;
-        StaticLayers mLayers;
+        SceneLayers mLayers;
+        std::unique_ptr<JPH::JobSystemSingleThreaded> mJobs;
+        std::map<std::uint32_t, std::vector<JPH::Ref<JPH::TwoBodyConstraint>>> mJoints;
         JPH::PhysicsSystem mSystem;
         std::vector<Entry> mBodies;
 
@@ -93,6 +112,9 @@ namespace Physics::Jolt
         ~Impl()
         {
             auto& bodies = mSystem.GetBodyInterface();
+            for (const auto& [id, joints] : mJoints)
+                for (const auto& joint : joints)
+                    mSystem.RemoveConstraint(joint);
             for (const auto& body : mBodies)
             {
                 if (body.mId.IsInvalid())
@@ -168,6 +190,8 @@ namespace Physics::Jolt
             {
                 const auto index = static_cast<std::uint32_t>(body.GetUserData());
                 const Entry& entry = mScene.mBodies.at(index);
+                if (mQuery.mIgnoreDynamic && entry.mLayer == Layer::Dynamic)
+                    return false;
                 if ((entry.mUsage == Usage::Rays && mHull)
                     || (entry.mUsage == Usage::Hulls && !mHull))
                     return false;
@@ -246,8 +270,8 @@ namespace Physics::Jolt
 
     Scene::~Scene() = default;
 
-    BodyHandle Scene::add(std::uint32_t placementId, const Resource::CollisionShape& source,
-        const Transform& transform, Layer layer, float scale, Usage usage)
+    BodyHandle Scene::add(std::uint32_t placementId, const Resource::CollisionShape& source, const Transform& transform,
+        Layer layer, float scale, Usage usage, const Resource::RigidPart* dynamic)
     {
         const auto& q = transform.mRotation;
         if (!(scale > 0 && scale <= 1e4f))
@@ -263,7 +287,22 @@ namespace Physics::Jolt
         const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
         if (!rotation.IsNormalized())
             throw std::invalid_argument("Invalid physics rotation");
-        JPH::BodyCreationSettings settings(shape, position(transform.mPosition), rotation, JPH::EMotionType::Static, 0);
+        JPH::BodyCreationSettings settings(shape, position(transform.mPosition), rotation,
+            dynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static, dynamic ? movingLayer : fixedLayer);
+        if (dynamic)
+        {
+            for (float value :
+                { dynamic->mFriction, dynamic->mRestitution, dynamic->mLinearDamping, dynamic->mAngularDamping })
+                if (!std::isfinite(value))
+                    throw std::invalid_argument("Invalid rigid body response");
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+            settings.mMassPropertiesOverride.mMass = dynamic->mMass;
+            settings.mFriction = std::clamp(dynamic->mFriction, 0.f, 1.f);
+            settings.mRestitution = std::clamp(dynamic->mRestitution, 0.f, 1.f);
+            settings.mLinearDamping = std::clamp(dynamic->mLinearDamping, 0.f, 1.f);
+            settings.mAngularDamping = std::clamp(dynamic->mAngularDamping, 0.f, 1.f);
+            settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        }
         const bool append = mImpl->mFree.empty();
         const auto index = append ? static_cast<std::uint32_t>(mImpl->mBodies.size()) : mImpl->mFree.back();
         settings.mUserData = index;
@@ -283,20 +322,183 @@ namespace Physics::Jolt
         return { index, entry.mGeneration };
     }
 
+    std::vector<BodyHandle> Scene::addAssembly(std::uint32_t placementId, const Resource::CollisionShape& shape,
+        const Transform& transform, float scale, bool settle, bool simulate)
+    {
+        auto& bodies = mImpl->mSystem.GetBodyInterface();
+        std::vector<BodyHandle> handles;
+        for (const auto& part : shape.mParts)
+        {
+            Resource::CollisionShape source;
+            for (const auto& child : shape.mChildren)
+                if (child.mRecordIndex == static_cast<int>(part.mNode))
+                    source.mChildren.push_back(child);
+            const auto handle = add(placementId, source, transform, part.mMovable ? Layer::Dynamic : Layer::World,
+                scale, Usage::All, simulate && part.mMovable ? &part : nullptr);
+            handles.push_back(handle);
+            if (simulate && settle && part.mMovable)
+                bodies.ActivateBody(mImpl->get(handle).mId);
+        }
+        if (!simulate || shape.mJoints.empty())
+            return handles;
+
+        JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(static_cast<unsigned>(handles.size()));
+        for (unsigned i = 0; i < handles.size(); ++i)
+            bodies.SetCollisionGroup(mImpl->get(handles[i]).mId, JPH::CollisionGroup(filter, placementId, i));
+
+        const auto& q = transform.mRotation;
+        const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
+        const auto world = [&](osg::Vec3f v) { return rotation * JPH::Vec3(v.x(), v.y(), v.z()); };
+        const auto frame
+            = [&](const Resource::SwingJoint::End& end, JPH::RVec3& pivot, JPH::Vec3& twist, JPH::Vec3& plane) {
+                  const auto it = std::ranges::find(shape.mParts, end.mBody, &Resource::RigidPart::mBody);
+                  if (it == shape.mParts.end())
+                      throw std::invalid_argument("Joint endpoint missing");
+                  pivot = position(transform.mPosition) + world(end.mPivot * it->mFrame) * scale;
+                  twist = world(osg::Matrixf::transform3x3(end.mTwist, it->mFrame)).NormalizedOr(JPH::Vec3::sZero());
+                  plane = world(osg::Matrixf::transform3x3(end.mPlane, it->mFrame));
+                  plane = (plane - twist * plane.Dot(twist)).NormalizedOr(JPH::Vec3::sZero());
+                  if (!(pivot.LengthSq() <= 1e16) || !twist.IsNormalized() || !plane.IsNormalized())
+                      throw std::invalid_argument("Degenerate joint axes");
+                  return static_cast<unsigned>(it - shape.mParts.begin());
+              };
+
+        for (const auto& joint : shape.mJoints)
+        {
+            for (float value :
+                { joint.mCone, joint.mPlaneMin, joint.mPlaneMax, joint.mTwistMin, joint.mTwistMax, joint.mFriction })
+                if (!std::isfinite(value))
+                    throw std::invalid_argument("Invalid joint limits");
+            JPH::SwingTwistConstraintSettings settings;
+            const auto a = frame(joint.mA, settings.mPosition1, settings.mTwistAxis1, settings.mPlaneAxis1);
+            const auto b = frame(joint.mB, settings.mPosition2, settings.mTwistAxis2, settings.mPlaneAxis2);
+            if (a == b || (!shape.mParts[a].mMovable && !shape.mParts[b].mMovable))
+                throw std::invalid_argument("Invalid joint endpoints");
+            filter->DisableCollision(a, b);
+            // Jolt uses a symmetric swing cone about the authored twist axis.
+            constexpr float pi = std::numbers::pi_v<float>;
+            settings.mNormalHalfConeAngle = std::clamp(joint.mCone, 0.f, pi);
+            settings.mPlaneHalfConeAngle = std::min(pi, std::max(std::abs(joint.mPlaneMin), std::abs(joint.mPlaneMax)));
+            settings.mTwistMinAngle = std::clamp(joint.mTwistMin, -pi, pi);
+            settings.mTwistMaxAngle = std::clamp(joint.mTwistMax, settings.mTwistMinAngle, pi);
+            settings.mMaxFrictionTorque = std::max(0.f, joint.mFriction) * scale * scale;
+            JPH::Ref<JPH::TwoBodyConstraint> constraint
+                = bodies.CreateConstraint(&settings, mImpl->get(handles[a]).mId, mImpl->get(handles[b]).mId);
+            mImpl->mSystem.AddConstraint(constraint);
+            mImpl->mJoints[placementId].push_back(constraint);
+        }
+        return handles;
+    }
+
+    RigidState Scene::readBody(BodyHandle handle) const
+    {
+        const auto id = mImpl->get(handle).mId;
+        auto& bodies = mImpl->mSystem.GetBodyInterface();
+        JPH::RVec3 p;
+        JPH::Quat q;
+        bodies.GetPositionAndRotation(id, p, q);
+        return { 0, { point(p), { q.GetX(), q.GetY(), q.GetZ(), q.GetW() } }, point(bodies.GetLinearVelocity(id)),
+            point(bodies.GetAngularVelocity(id)), bodies.IsActive(id) };
+    }
+
+    void Scene::writeBody(BodyHandle handle, const RigidState& state)
+    {
+        const auto id = mImpl->get(handle).mId;
+        auto& bodies = mImpl->mSystem.GetBodyInterface();
+        setTransform(handle, state.mPose);
+        bodies.SetLinearAndAngularVelocity(id, JPH::Vec3(position(state.mLinear)), JPH::Vec3(position(state.mAngular)));
+        if (bodies.IsAdded(id))
+        {
+            if (state.mAwake)
+                bodies.ActivateBody(id);
+            else if (bodies.IsActive(id))
+                bodies.DeactivateBody(id);
+        }
+    }
+
+    void Scene::simulate(float seconds, const DynamicsSettings& settings, std::span<const Pusher> actors)
+    {
+        if (!(seconds > 0 && seconds <= 1))
+            throw std::invalid_argument("Invalid rigid simulation step");
+        auto& system = mImpl->mSystem;
+        if (!mImpl->mJobs)
+        {
+            mImpl->mJobs = std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
+            auto tuning = system.GetPhysicsSettings();
+            tuning.mNumVelocitySteps = 20;
+            tuning.mNumPositionSteps = 5;
+            tuning.mPointVelocitySleepThreshold = 1.f;
+            system.SetPhysicsSettings(tuning);
+        }
+        system.SetGravity(JPH::Vec3(0, 0, -settings.mGravity));
+        auto& bodies = system.GetBodyInterface();
+        // Temporary proxies only participate in the solver. No actor can leak into a scene ray or
+        // collide with itself during movement prediction. Never sweep a teleport across the cell.
+        struct Proxies
+        {
+            JPH::BodyInterface& mBodies;
+            std::vector<JPH::BodyID> mIds;
+            ~Proxies()
+            {
+                for (auto id : mIds)
+                {
+                    mBodies.RemoveBody(id);
+                    mBodies.DestroyBody(id);
+                }
+            }
+        } proxies{ bodies, {} };
+        proxies.mIds.reserve(actors.size());
+        for (const auto& actor : actors)
+        {
+            const auto& bounds = actor.mActor.mBounds;
+            const float radius = bounds.mRadius * settings.mActorRadiusScale;
+            if (!(radius > 0 && bounds.mHeight >= 2 * radius && settings.mMaxPushSpeed > 0))
+                continue;
+            Resource::CollisionShape source;
+            source.mRoot = Cylinder{ radius, bounds.mHeight };
+            const auto end = position(actor.mActor.mFeet) + JPH::Vec3(0, 0, bounds.mHeight / 2);
+            const auto travel = JPH::Vec3(position(actor.mActor.mFeet) - position(actor.mPrevious));
+            const auto delta = travel.NormalizedOr(JPH::Vec3::sZero());
+            const float distance = std::min(travel.Length(), settings.mMaxPushSpeed * seconds);
+            JPH::BodyCreationSettings proxy(buildShape(source), end - delta * distance, JPH::Quat::sIdentity(),
+                JPH::EMotionType::Kinematic, pusherLayer);
+            proxy.mLinearVelocity = delta * (distance / seconds);
+            proxy.mFriction = 0;
+            const auto id = bodies.CreateAndAddBody(proxy, JPH::EActivation::Activate);
+            if (id.IsInvalid())
+                throw std::runtime_error("No room for actor proxy");
+            proxies.mIds.push_back(id);
+        }
+        JPH::TempAllocatorMalloc scratch;
+        const auto result = system.Update(seconds, 2, &scratch, mImpl->mJobs.get());
+        if (result != JPH::EPhysicsUpdateError::None)
+            throw std::runtime_error("Jolt solver capacity exceeded");
+    }
+
     void Scene::setEnabled(BodyHandle handle, bool enabled)
     {
         const auto id = mImpl->get(handle).mId;
         auto& bodies = mImpl->mSystem.GetBodyInterface();
+        if (const auto it = mImpl->mJoints.find(mImpl->get(handle).mPlacement); it != mImpl->mJoints.end())
+            for (auto& joint : it->second)
+                joint->SetEnabled(enabled);
         if (bodies.IsAdded(id) == enabled)
             return;
+        auto& entry = mImpl->mBodies[handle.mIndex];
         if (enabled)
-            bodies.AddBody(id, JPH::EActivation::DontActivate);
+            bodies.AddBody(id, entry.mResume ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
         else
+        {
+            entry.mResume = bodies.IsActive(id);
             bodies.RemoveBody(id);
+        }
     }
 
     void Scene::remove(BodyHandle handle)
     {
+        if (auto joints = mImpl->mJoints.extract(mImpl->get(handle).mPlacement))
+            for (auto& joint : joints.mapped())
+                mImpl->mSystem.RemoveConstraint(joint);
         const auto id = mImpl->get(handle).mId;
         auto& bodies = mImpl->mSystem.GetBodyInterface();
         if (bodies.IsAdded(id))

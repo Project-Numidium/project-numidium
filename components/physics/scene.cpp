@@ -156,6 +156,8 @@ namespace Physics
             bool mEnabled = true;
             BodyHandle mHandle;
             BodyHandle mQueryBody;
+            std::vector<BodyHandle> mParts;
+            std::vector<BodyHandle> mMoving;
             BodyHandle mVisualBody;
             // The content cache is weak. Keep the neutral mesh alive for the placement's lifetime.
             std::shared_ptr<const Resource::CollisionShape> mVisualSource;
@@ -167,6 +169,8 @@ namespace Physics
         };
 
         std::map<std::uint32_t, Instance> mBodies;
+        RigidPoses mPoses;
+        std::optional<DynamicsSettings> mSimulation;
         std::unique_ptr<WorldQueries> mQueries = WorldQueries::create("server");
         std::unique_ptr<WorldQueries> mVisual;
         // Slots are append-only for a scene lifetime. Removal never makes a stale handle valid again.
@@ -216,7 +220,7 @@ namespace Physics
                 const auto id = hit->mBodyId.value();
                 const BodyFilter only = [id](std::uint32_t other) { return other == id; };
                 query.mFilter = &only;
-                if (id == target || !mLoadMesh)
+                if (id == target || !mLoadMesh || mPoses.contains(id))
                     return id;
                 prepareVisual(id);
                 if (visual().cast(query))
@@ -234,7 +238,7 @@ namespace Physics
             DetourNavigator::RecastMeshBuilder builder(bounds);
             for (const auto& [id, instance] : mBodies)
             {
-                if (!instance.mEnabled)
+                if (!instance.mEnabled || !instance.mParts.empty())
                     continue;
                 const auto& current = instance.mNavigationPose ? *instance.mNavigationPose : instance.mPose;
                 osg::Matrixd pose(rotation(current));
@@ -247,7 +251,8 @@ namespace Physics
     };
 
     Scene::Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid,
-        std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours, InteractionMeshLoader loadMesh)
+        std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours, InteractionMeshLoader loadMesh,
+        std::optional<DynamicsSettings> dynamics, bool simulate)
         : mImpl(std::make_shared<Impl>())
     {
         if (!mImpl->mQueries)
@@ -255,6 +260,8 @@ namespace Physics
         if (geometry.size() > std::numeric_limits<std::uint32_t>::max())
             throw std::length_error("Too many collision bodies");
         mImpl->mPlacements.reserve(geometry.size());
+        if (simulate)
+            mImpl->mSimulation = dynamics;
         mImpl->mLoadMesh = std::move(loadMesh);
         mImpl->mGrid = std::move(grid);
         mImpl->mNeighbours = std::move(neighbours);
@@ -273,13 +280,93 @@ namespace Physics
             instance.mNavigation = navigationShape(body.mShape, body.mScale);
             instance.mPose = body.mTransform;
             instance.mScale = body.mScale;
-            instance.mQueryBody = mImpl->mQueries->add(
-                body.mId, *body.mShape, body.mTransform, body.mScale, body.mLayer);
+            const auto& shape = *body.mShape;
+            const auto eligible = [&] {
+                if (!dynamics || body.mLayer != Layer::World || shape.mUnsupportedJoint || shape.mParts.empty()
+                    || shape.mParts.size() > 256)
+                    return false;
+                bool moving = false;
+                for (const auto& part : shape.mParts)
+                {
+                    if (!part.mMovable)
+                        continue;
+                    if (!dynamics->mLayers[part.mLayer] || !(part.mMass > 0 && std::isfinite(part.mMass)))
+                        return false;
+                    moving = true;
+                }
+                return moving && std::ranges::none_of(shape.mChildren, [](const auto& child) {
+                    return std::holds_alternative<std::shared_ptr<const TriangleMesh>>(child.mShape);
+                });
+            };
+            if (eligible())
+            {
+                instance.mParts = mImpl->mQueries->addAssembly(
+                    body.mId, shape, body.mTransform, body.mScale, dynamics->mSettle && !body.mNoSettle, simulate);
+                instance.mQueryBody = instance.mParts.front();
+                auto& poses = mImpl->mPoses[body.mId];
+                for (std::size_t i = 0; i < shape.mParts.size(); ++i)
+                {
+                    if (!shape.mParts[i].mMovable)
+                        continue;
+                    instance.mMoving.push_back(instance.mParts[i]);
+                    poses.push_back({ shape.mParts[i].mNode, body.mTransform });
+                }
+                if (instance.mParts.size() == 1)
+                    instance.mLayer = Layer::Dynamic;
+            }
+            else
+                instance.mQueryBody = mImpl->mQueries->add(body.mId, shape, body.mTransform, body.mScale, body.mLayer);
             updateBounds(instance.mNavigation, mImpl->mQueries->bounds(instance.mQueryBody));
         }
     }
 
     Scene::~Scene() = default;
+
+    const Scene::RigidPoses& Scene::rigidPoses() const
+    {
+        return mImpl->mPoses;
+    }
+
+    bool Scene::articulated(std::uint32_t id) const
+    {
+        return mImpl->mBodies.at(id).mParts.size() > 1;
+    }
+
+    void Scene::setRigidPoses(std::uint32_t id, std::span<const RigidState> poses)
+    {
+        auto& current = mImpl->mPoses.at(id);
+        if (poses.size() != current.size()
+            || !std::ranges::equal(poses, current, {}, &RigidState::mNode, &RigidState::mNode))
+            throw std::invalid_argument("Rigid body topology changed");
+        auto& instance = mImpl->mBodies.at(id);
+        for (std::size_t i = 0; i < poses.size(); ++i)
+        {
+            if (mImpl->mSimulation)
+                mImpl->mQueries->writeBody(instance.mMoving[i], poses[i]);
+            else if (current[i].mPose != poses[i].mPose)
+                mImpl->mQueries->setTransform(instance.mMoving[i], poses[i].mPose);
+            current[i] = poses[i];
+        }
+    }
+
+    void Scene::simulate(float seconds, std::span<const Pusher> actors)
+    {
+        if (!mImpl->mSimulation || mImpl->mPoses.empty())
+            return;
+        mImpl->mQueries->simulate(seconds, *mImpl->mSimulation, actors);
+        for (auto& [id, poses] : mImpl->mPoses)
+        {
+            const auto& instance = mImpl->mBodies.at(id);
+            if (!instance.mEnabled)
+                continue;
+            for (std::size_t i = 0; i < poses.size(); ++i)
+            {
+                auto state = mImpl->mQueries->readBody(instance.mMoving[i]);
+                state.mNode = poses[i].mNode;
+                poses[i] = state;
+            }
+        }
+    }
 
     const WorldQueries& Scene::debugQueries() const
     {
@@ -411,7 +498,16 @@ namespace Physics
         if (!id)
             return {};
         const auto& instance = mImpl->mBodies.at(*id);
-        return mImpl->mQueries->bounds(instance.mQueryBody);
+        auto result = mImpl->mQueries->bounds(instance.mQueryBody);
+        for (auto handle : instance.mParts)
+        {
+            const auto b = mImpl->mQueries->bounds(handle);
+            result.mMin = { std::min(result.mMin.mX, b.mMin.mX), std::min(result.mMin.mY, b.mMin.mY),
+                std::min(result.mMin.mZ, b.mMin.mZ) };
+            result.mMax = { std::max(result.mMax.mX, b.mMax.mX), std::max(result.mMax.mY, b.mMax.mY),
+                std::max(result.mMax.mZ, b.mMax.mZ) };
+        }
+        return result;
     }
 
     bool Scene::overlap(Point center, const QueryShape& shape, const QueryFilter& filter) const
@@ -501,12 +597,25 @@ namespace Physics
         auto ids = mImpl->mQueries->candidates(from, to);
         if (filter)
             std::erase_if(ids, [&](std::uint32_t id) { return !filter(id); });
+        // The moving parts already have exact current hulls. Never cache a second
+        // visual proxy at their bind pose.
+        std::optional<Hit> moving;
+        if (mImpl->mLoadMesh && !mImpl->mPoses.empty())
+        {
+            const BodyFilter dynamic
+                = [&](std::uint32_t id) { return mImpl->mPoses.contains(id) && (!filter || filter(id)); };
+            query.mFilter = &dynamic;
+            moving = mImpl->mQueries->cast(query);
+            std::erase_if(ids, dynamic);
+        }
         for (const auto id : ids)
             mImpl->prepareVisual(id);
         std::ranges::sort(ids);
         const BodyFilter accepted = [&](std::uint32_t id) { return std::ranges::binary_search(ids, id); };
         query.mFilter = &accepted;
         auto hit = mImpl->visual().cast(query);
+        if (moving && (!hit || moving->mFraction < hit->mFraction))
+            hit = moving;
         if (hit)
             hit->mBody = handle(hit->mBodyId.value());
         return hit;
@@ -554,6 +663,8 @@ namespace Physics
             return;
         rotation(transform);
         auto& body = it->second;
+        if (!body.mParts.empty())
+            throw std::logic_error("Use rigid poses for a simulated placement");
         mImpl->mQueries->setTransform(body.mQueryBody, transform);
         if (body.mVisualBody)
             mImpl->mVisual->setTransform(body.mVisualBody, transform);
@@ -577,7 +688,10 @@ namespace Physics
         auto& body = it->second;
         if (body.mEnabled == enabled)
             return;
-        mImpl->mQueries->setEnabled(body.mQueryBody, enabled);
+        if (body.mParts.empty())
+            mImpl->mQueries->setEnabled(body.mQueryBody, enabled);
+        for (auto part : body.mParts)
+            mImpl->mQueries->setEnabled(part, enabled);
         if (body.mVisualBody)
             mImpl->mVisual->setEnabled(body.mVisualBody, enabled);
         body.mEnabled = enabled;
@@ -589,7 +703,11 @@ namespace Physics
         setEnabled(id, false);
         if (auto it = mImpl->mBodies.find(id); it != mImpl->mBodies.end())
         {
-            mImpl->mQueries->remove(it->second.mQueryBody);
+            if (it->second.mParts.empty())
+                mImpl->mQueries->remove(it->second.mQueryBody);
+            for (auto part : it->second.mParts)
+                mImpl->mQueries->remove(part);
+            mImpl->mPoses.erase(id);
             if (it->second.mVisualBody)
                 mImpl->mVisual->remove(it->second.mVisualBody);
         }

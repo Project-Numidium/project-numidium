@@ -182,6 +182,35 @@ namespace Nif
             local.setTrans(xyz(body->mInfo.mTranslation) * units);
             transform = local * transform;
         }
+        const auto first = result.mChildren.size();
         Builder{ result, static_cast<int>(node.mRecordIndex) }.append(body->mShape, transform);
+        if (first == result.mChildren.size())
+            return;
+
+        const auto& info = body->mInfo;
+        using Motion = HkMotionType;
+        const bool movable
+            = (info.mMotionType >= Motion::Motion_Dynamic && info.mMotionType <= Motion::Motion_BoxStabilized)
+            || info.mMotionType == Motion::Motion_ThinBox;
+        result.mParts.push_back({ body->mRecordIndex, node.mRecordIndex, body->mHavokFilter.mLayer, movable, info.mMass,
+            info.mFriction, info.mRestitution, info.mLinearDamping, info.mAngularDamping, transform });
+
+        for (const auto& link : body->mConstraints)
+        {
+            const auto* joint = dynamic_cast<const bhkRagdollConstraint*>(link.getPtr());
+            if (!joint || joint->mInfo.mEntityA.empty() || joint->mInfo.mEntityB.empty())
+            {
+                result.mUnsupportedJoint = true;
+                continue;
+            }
+            const auto& c = joint->mConstraint;
+            const auto end = [](const auto& entity, const auto& frame) {
+                return Resource::SwingJoint::End{ entity->mRecordIndex, xyz(frame.mPivot) * units, xyz(frame.mTwist),
+                    xyz(frame.mPlane) };
+            };
+            result.mJoints.push_back({ end(joint->mInfo.mEntityA, c.mDataA), end(joint->mInfo.mEntityB, c.mDataB),
+                c.mConeMaxAngle, c.mPlaneMinAngle, c.mPlaneMaxAngle, c.mTwistMinAngle, c.mTwistMaxAngle,
+                c.mMaxFriction * units * units });
+        }
     }
 }

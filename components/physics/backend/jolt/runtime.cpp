@@ -44,6 +44,33 @@ namespace Physics::Jolt
                 return handle;
             }
 
+            std::vector<BodyHandle> addAssembly(std::uint32_t placement, const Resource::CollisionShape& shape,
+                const Transform& transform, float scale, bool settle, bool simulate) override
+            {
+                std::lock_guard lock(mMutex);
+                auto parts = mScene.addAssembly(placement, shape, transform, scale, settle, simulate);
+                mBodies += parts.size();
+                return parts;
+            }
+
+            RigidState readBody(BodyHandle handle) const override
+            {
+                std::lock_guard lock(mMutex);
+                return mScene.readBody(handle);
+            }
+
+            void writeBody(BodyHandle handle, const RigidState& state) override
+            {
+                std::lock_guard lock(mMutex);
+                mScene.writeBody(handle, state);
+            }
+
+            void simulate(float seconds, const DynamicsSettings& settings, std::span<const Pusher> actors) override
+            {
+                std::lock_guard lock(mMutex);
+                mScene.simulate(seconds, settings, actors);
+            }
+
             std::array<BodyHandle, 2> addClientTerrain(
                 const Resource::Heightfield& field, const Transform& transform) override
             {

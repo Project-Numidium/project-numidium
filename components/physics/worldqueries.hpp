@@ -5,6 +5,7 @@
 
 #include <array>
 #include <functional>
+#include <span>
 
 namespace Physics
 {
@@ -24,6 +25,12 @@ namespace Physics
         virtual ~WorldQueries() = default;
         virtual BodyHandle add(std::uint32_t placement, const Resource::CollisionShape& shape,
             const Transform& transform, float scale, Layer layer) = 0;
+        virtual std::vector<BodyHandle> addAssembly(std::uint32_t placement, const Resource::CollisionShape& shape,
+            const Transform& transform, float scale, bool settle, bool simulate)
+            = 0;
+        virtual RigidState readBody(BodyHandle handle) const = 0;
+        virtual void writeBody(BodyHandle handle, const RigidState& state) = 0;
+        virtual void simulate(float seconds, const DynamicsSettings& settings, std::span<const Pusher> actors) = 0;
         virtual void remove(BodyHandle handle) = 0;
         virtual void setEnabled(BodyHandle handle, bool enabled) = 0;
         virtual void setTransform(BodyHandle handle, const Transform& transform) = 0;

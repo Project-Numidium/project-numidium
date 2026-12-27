@@ -5,7 +5,7 @@
 
 namespace Physics::Jolt
 {
-    // Single-threaded query scene. No dynamics or gameplay rules.
+    // Query scenes allocate simulation resources only on the authoritative fixed tick.
     class Scene
     {
     public:
@@ -16,9 +16,14 @@ namespace Physics::Jolt
         Scene();
         ~Scene();
 
-        BodyHandle add(std::uint32_t placement, const Resource::CollisionShape& shape,
-            const Transform& transform = {}, Layer layer = Layer::World, float scale = 1,
-            Usage usage = Usage::All);
+        BodyHandle add(std::uint32_t placement, const Resource::CollisionShape& shape, const Transform& transform = {},
+            Layer layer = Layer::World, float scale = 1, Usage usage = Usage::All,
+            const Resource::RigidPart* dynamic = nullptr);
+        std::vector<BodyHandle> addAssembly(std::uint32_t placement, const Resource::CollisionShape& shape,
+            const Transform& transform, float scale, bool settle, bool simulate);
+        RigidState readBody(BodyHandle handle) const;
+        void writeBody(BodyHandle handle, const RigidState& state);
+        void simulate(float seconds, const DynamicsSettings& settings, std::span<const Pusher> actors);
         void move(BodyHandle handle, Point position);
         void setTransform(BodyHandle handle, const Transform& transform);
         void remove(BodyHandle handle);

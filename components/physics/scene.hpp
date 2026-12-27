@@ -5,7 +5,9 @@
 #include "character.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Navigation
@@ -32,6 +34,7 @@ namespace Physics
         Transform mTransform;
         float mScale = 1;
         Layer mLayer = Layer::World;
+        bool mNoSettle = false;
     };
 
     using Geometry = std::vector<Body>;
@@ -45,7 +48,13 @@ namespace Physics
     {
     public:
         explicit Scene(const Geometry& geometry, std::shared_ptr<const ESM::Pathgrid> grid = {},
-            std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {});
+            std::vector<std::shared_ptr<const ESM::Pathgrid>> neighbours = {}, InteractionMeshLoader loadMesh = {},
+            std::optional<DynamicsSettings> dynamics = {}, bool simulate = false);
+        using RigidPoses = std::map<std::uint32_t, std::vector<RigidState>>;
+        const RigidPoses& rigidPoses() const;
+        bool articulated(std::uint32_t id) const;
+        void setRigidPoses(std::uint32_t id, std::span<const RigidState> poses);
+        void simulate(float seconds, std::span<const Pusher> actors);
         ~Scene();
         const WorldQueries& debugQueries() const;
 
