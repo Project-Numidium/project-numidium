@@ -461,6 +461,7 @@ namespace LuaV2
             state.mGrounded = true;
             ++state.mTravelSequence;
             const auto moved = world.put(std::move(state));
+            moved->mOnSlope = false;
             world.setAttribute(moved, "Transferred", true, true);
             moved->mNavigationAgent.reset();
             world.mSimulationDirty = true;
@@ -846,6 +847,7 @@ namespace LuaV2
                     placed.mInertia = {};
                     placed.mRecovery = {};
                     placed.mGrounded = true;
+                    actor->mOnSlope = false;
                 }
             }
             lua_pop(lua, 3);
@@ -880,13 +882,13 @@ namespace LuaV2
             // Resting actors still need to detect a floor moving out from under them.
             // A support sweep avoids collecting every nearby actor for each idle NPC.
             if (velocity.length2() == 0 && yaw == state.mRotation.mZ && state.mGrounded
-                && state.mInertia == Point{}
+                && !object->mOnSlope && state.mInertia == Point{}
                 && Physics::SweepWorld(cast, settings, {}).supported(pos))
                 return;
 
             Physics::CharacterMotion motion{ .mPosition = { pos.mX, pos.mY, pos.mZ },
                 .mInertia = { state.mInertia.mX, state.mInertia.mY, state.mInertia.mZ },
-                .mIsOnGround = state.mGrounded };
+                .mIsOnGround = state.mGrounded, .mIsOnSlope = state.mGrounded && object->mOnSlope };
             motion.mFlying = state.mAttributes.contains("Flying") && state.mAttributes.at("Flying") == Value(true);
             object->mFlying = motion.mFlying;
             motion.mSlowFall = descentScale(state);
@@ -915,7 +917,8 @@ namespace LuaV2
             const bool launched = state.mGrounded && velocity.z() > 0 && !motion.mFlying && startHeight >= motion.mSwimLevel;
             Physics::moveCharacter(collision, settings, motion,
                 Physics::characterVelocity(motion, velocity, state.mRotation.mZ, 0), dt);
-            const bool grounded = motion.mIsOnGround && !motion.mIsOnSlope;
+            object->mOnSlope = motion.mIsOnSlope;
+            const bool grounded = motion.mIsOnGround;
             if (launched || !state.mGrounded || !grounded)
                 world.mAirborneSteps.push_back({ object, state.mTravelSequence, motion.mPosition.z() - startHeight,
                     state.mGrounded, grounded, launched });

@@ -8,6 +8,13 @@
 
 namespace Physics
 {
+    enum class GroundContact
+    {
+        None,
+        Steep,
+        Walkable,
+    };
+
     // A server scene and a graphical client's synchronized scene use the same swept hull.
     class SweepWorld final : public CharacterWorld
     {
@@ -24,7 +31,8 @@ namespace Physics
         Point findSpawn(Point anchor, bool tryAnchor = false) const;
         // Find support under the original XY without searching for a different spawn point.
         std::optional<Point> settle(Point feet, float lift, float depth, float maxDiscrepancy) const;
-        bool supported(Point feet) const;
+        GroundContact groundContact(Point feet) const;
+        bool supported(Point feet) const { return groundContact(feet) == GroundContact::Walkable; }
 
     private:
         const Cast& mCast;

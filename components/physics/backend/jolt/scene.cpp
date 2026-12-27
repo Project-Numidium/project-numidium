@@ -641,6 +641,8 @@ namespace Physics::Jolt
             float mConvexRadius;
             float mWalkable;
             float mTolerance;
+            float mGroundTie = 0;
+            std::optional<JPH::ShapeCastResult> mSteep;
 
             void AddHit(const JPH::ShapeCastResult& result) override
             {
@@ -678,6 +680,20 @@ namespace Physics::Jolt
                 // Discard strictly separating overlaps before selecting the closest hit.
                 if (mSphere && result.mFraction == 0 && result.mContactPointOn2.Dot(mMotion) < 0)
                     return;
+
+                // A platform rim and its top can be hit at the same height. Keep the side
+                // as a fallback, leaving just enough of the sweep to collect a tied floor.
+                // Preserve Jolt's deepest-hit ordering for initial penetrations.
+                if (mGroundTie > 0 && result.mFraction > 0
+                    && -result.mPenetrationAxis.GetZ() <= mWalkable * result.mPenetrationAxis.Length())
+                {
+                    if (!mSteep || result.mFraction < mSteep->mFraction)
+                    {
+                        mSteep = result;
+                        UpdateEarlyOutFraction(std::min(GetEarlyOutFraction(), result.mFraction + mGroundTie));
+                    }
+                    return;
+                }
                 JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector>::AddHit(result);
             }
         } collector;
@@ -686,6 +702,8 @@ namespace Physics::Jolt
         collector.mConvexRadius = query.mCylinder ? cylinderConvexRadius(r, h) : 0;
         collector.mWalkable = std::cos(query.mMaxSlope * std::numbers::pi_v<float> / 180);
         collector.mTolerance = settings.mCollisionTolerance;
+        if (query.mCylinder && delta.GetZ() < 0 && delta.GetX() == 0 && delta.GetY() == 0)
+            collector.mGroundTie = settings.mCollisionTolerance / -delta.GetZ();
         // A ground-clearance or step probe can start at a rounded terrain edge.
         // Only allow extra clearance when rising straight off the supporting face.
         // The collector still tests every other face, including a low ceiling.
@@ -693,6 +711,15 @@ namespace Physics::Jolt
             collector.mTolerance = std::max(collector.mTolerance, query.mUpwardEscape);
         collector.mSphere = !box && !query.mCylinder && h <= 2 * r;
         world.CastShape(sweep, settings, start, collector, {}, {}, accept);
+        // Include the exact box-face hits collected outside Jolt in the same comparison.
+        if (const auto& steep = collector.mSteep)
+        {
+            const float limit = steep->mFraction + collector.mGroundTie;
+            if ((!collector.HadHit() || collector.mHit.mFraction > limit)
+                && (!accept.mFace || accept.mFace->mFraction > limit))
+                return hit(steep->mBodyID2, point(start + steep->mContactPointOn2),
+                    point(-steep->mPenetrationAxis.Normalized()), steep->mFraction);
+        }
         if (!collector.HadHit() || (accept.mFace && accept.mFace->mFraction < collector.mHit.mFraction))
             return accept.mFace;
         const auto& result = collector.mHit;

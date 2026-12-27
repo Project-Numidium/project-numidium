@@ -6,6 +6,7 @@ declare extern type Actor extends WorldObject with
     read CollisionRadius: number
     --- Physical half-extent along the model's forward axis, in world units.
     read CollisionHalfDepth: number
+    --- The feet have ground contact, including a steep surface the actor is sliding down.
     read IsGrounded: boolean
     --- Whether water covers the actor's feet.
     read IsUnderwater: boolean

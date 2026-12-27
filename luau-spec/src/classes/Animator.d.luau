@@ -5,6 +5,7 @@ declare extern type Animator with
     read IsLocal: boolean
     read FirstPerson: boolean
     read IsBipedal: boolean
+    --- Ground contact including steep slopes, using prediction for the local actor.
     read Grounded: boolean
     read Swimming: boolean
     read Running: boolean

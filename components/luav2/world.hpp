@@ -135,6 +135,7 @@ namespace LuaV2
         ObjectState mState;
         Attributes mPrivate;
         bool mFlying = false; // SERVER movement mode from the last physics step.
+        bool mOnSlope = false; // Steep contact retains sliding inertia for server-driven actors.
         const RecordDefinition* mDefinition = nullptr;
         std::shared_ptr<const RecordDefinition> mRuntimeDefinition;
         // Server-only groups of game state, including in-flight and active effects.

@@ -276,7 +276,11 @@ namespace LuaV2
             const Physics::SweepWorld scene(cast, settings, others);
             Physics::CharacterMotion motion;
             motion.mPosition.set(position.mX, position.mY, position.mZ);
-            motion.mIsOnGround = cast && inertia.mZ <= 0 && scene.supported(position);
+            // Prediction can replay from a corrected pose. Sample its contact instead
+            // of borrowing the last replicated actor's slope at a different position.
+            const auto contact = cast && inertia.mZ <= 0 ? scene.groundContact(position) : Physics::GroundContact::None;
+            motion.mIsOnGround = contact != Physics::GroundContact::None;
+            motion.mIsOnSlope = contact == Physics::GroundContact::Steep;
             motion.mInertia.set(inertia.mX, inertia.mY, inertia.mZ);
 
             osg::Vec3f local;
@@ -300,7 +304,8 @@ namespace LuaV2
                     }
                 }
                 lua_pushboolean(lua, motion.mIsOnGround);
-                call(lua, 5, 6);
+                lua_pushboolean(lua, motion.mIsOnSlope);
+                call(lua, 6, 6);
                 local.set(static_cast<float>(checkNumber(lua, -6)), static_cast<float>(checkNumber(lua, -5)),
                     static_cast<float>(checkNumber(lua, -4)));
                 motion.mFlying = checkBoolean(lua, -3);
@@ -330,7 +335,7 @@ namespace LuaV2
                 return {};
             return MovementDelta{ displacement.x(), displacement.y(), displacement.z(),
                 { motion.mInertia.x(), motion.mInertia.y(), motion.mInertia.z() },
-                motion.mIsOnGround && !motion.mIsOnSlope, fatigue, motion.mFlying, recovery,
+                motion.mIsOnGround, fatigue, motion.mFlying, recovery,
                 motion.mPosition.z() - startHeight, launched };
         }
         catch (const std::exception& error)

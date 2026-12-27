@@ -80,7 +80,7 @@ function Locomotion.Calculate(settings, actor, input, position, seconds, magnitu
     return math.max(0, rate), jump, flying, swimming, fatigue
 end
 
-function Locomotion.Velocity(settings, actor, input, position, seconds, grounded)
+function Locomotion.Velocity(settings, actor, input, position, seconds, grounded, onSlope)
     local length = math.sqrt(input.Right ^ 2 + input.Forward ^ 2)
     local speed, impulse, flying, swimming, fatigue = Locomotion.Calculate(
         settings, actor, input, position, seconds, math.min(1, length))
@@ -101,7 +101,7 @@ function Locomotion.Velocity(settings, actor, input, position, seconds, grounded
     local jump = 0
 
     if not swimming and not flying then
-        if grounded and input.Jump and impulse > 0 then
+        if grounded and not onSlope and input.Jump and impulse > 0 then
             jump = impulse
 
             if length > 0 and settings.fjumpmovebase then

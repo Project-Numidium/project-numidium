@@ -397,12 +397,19 @@ namespace Physics
                         && isStepTransition(world, settings, from, tracer);
                     if (transition)
                         isOnSlope = false;
-                    if (!actor.mFlying)
+                    // The extended step-down sweep snaps to walkable stairs only. A steep
+                    // surface below an edge is not contact until it reaches the feet.
+                    if (isOnSlope && tracer.mFraction * dropDistance > 2 * settings.mGroundOffset)
+                    {
+                        isOnGround = false;
+                        isOnSlope = false;
+                    }
+                    if (isOnGround && !actor.mFlying)
                         actor.mStandingOn = tracer.mObject;
 
-                    if (tracer.mWater)
+                    if (isOnGround && tracer.mWater)
                         actor.mWalkingOnWater = true;
-                    if (!actor.mFlying && !isOnSlope)
+                    if (isOnGround && !actor.mFlying && !isOnSlope)
                     {
                         if (tracer.mFraction * dropDistance > settings.mGroundOffset)
                             newPosition.z() = tracer.mEndPos.z() + settings.mGroundOffset;
