@@ -924,7 +924,7 @@ void NUMIDIUM::Engine::setWindowIcon()
     }
 }
 
-bool NUMIDIUM::Engine::prepareEngine()
+void NUMIDIUM::Engine::prepareEngine()
 {
     const bool stereoEnabled = Settings::stereo().mStereoEnabled || osg::DisplaySettings::instance().get()->getStereo();
     mStereoManager = std::make_unique<Stereo::Manager>(
@@ -982,7 +982,8 @@ bool NUMIDIUM::Engine::prepareEngine()
     mLuaManager = std::make_unique<MWLua::LuaManager>(mVFS.get(), mResDir / "lua_libs");
     mEnvironment.setLuaManager(*mLuaManager);
     mStateManager->setStateChangedCallback([this] {
-        mWindowManager->updateVisible();
+        if (!mClient->network().usesReplicaScene())
+            mWindowManager->updateVisible();
         mClient->ui().notifyStateChanged();
     });
     mStateManager->setDeathFinishedCallback([this] { mClient->ui().notifyPlayerDeathFinished(); });
@@ -1156,13 +1157,12 @@ bool NUMIDIUM::Engine::prepareEngine()
     // The worker yields the store while the main thread runs the trusted CLIENT preparation.
     waitForLoading();
     mClient->prepareContent(*mWorld);
-    // TES4 has a record store, but no playable world yet. Keep the application UI
-    // independent of TES3 globals, the player and the native gameplay windows.
+    // Replica scenes use the record store independently of the native player and gameplay windows.
     const auto& formats = mWorld->getGameFormats();
-    const bool applicationOnly = std::ranges::find(formats, ESM::GameFormat::TES4) != formats.end()
+    const bool replicaScene = std::ranges::find(formats, ESM::GameFormat::TES4) != formats.end()
         && std::ranges::find(formats, ESM::GameFormat::TES3) == formats.end();
     dataLoading = std::async(std::launch::async, [&] {
-        if (applicationOnly)
+        if (replicaScene)
             mWorld->getStore().setUp();
         else
             mWorld->finishLoading(&asyncListener);
@@ -1172,11 +1172,12 @@ bool NUMIDIUM::Engine::prepareEngine()
     mClient->contentLoaded();
     listener->loadingOff();
 
-    if (applicationOnly)
+    if (replicaScene)
     {
-        Log(Debug::Info) << "TES4 content loaded. Starting application UI without a world session.";
-        mClient->engineReady(false);
-        return false;
+        mStateManager->useReplicaScene();
+        mClient->network().useReplicaScene(*mViewer);
+        mClient->engineReady();
+        return;
     }
 
     mWorld->init(mMaxRecastLogLevel, mViewer, std::move(rootNode), mWorkQueue, *mUnrefQueue);
@@ -1185,7 +1186,7 @@ bool NUMIDIUM::Engine::prepareEngine()
     mWorld->setRandomSeed(mRandomSeed);
     mWindowManager->initUI(mClient->ui());
     mLuaManager->initPostLoad();
-    mClient->engineReady(true);
+    mClient->engineReady();
 
     // scripts
     if (mCompileAll)
@@ -1206,7 +1207,6 @@ bool NUMIDIUM::Engine::prepareEngine()
     // starts a separate lua thread if "lua num threads" > 0
     mFrameStats = std::make_unique<OsgFrameStats>(mViewer->getViewerStats());
     mLuaWorker = std::make_unique<MWLua::Worker>(*mLuaManager);
-    return true;
 }
 
 bool NUMIDIUM::Engine::applicationFrame(float dt)
@@ -1222,6 +1222,12 @@ bool NUMIDIUM::Engine::applicationFrame(float dt)
     if (mUseSound)
         mSoundManager->update(dt);
     mClient->dispatchInput();
+    mStateManager->update();
+    auto& network = mClient->network();
+    network.advanceScene(*mClient, dt);
+    mClient->updateNetwork(dt);
+    network.syncWorld(*mStateManager, *mClient);
+    mWorld->getTimeManager()->updateIsPaused(network.pauseRequested(mClient->ui()));
     mUnrefQueue->flush(*mWorkQueue);
     mViewer->eventTraversal();
     mViewer->updateTraversal();
@@ -1260,7 +1266,7 @@ void NUMIDIUM::Engine::go()
 
     mEnvironment.setFrameRateLimit(Settings::video().mFramerateLimit);
 
-    const bool worldReady = prepareEngine();
+    prepareEngine();
 
 #ifdef _WIN32
     const auto* statsFile = _wgetenv(L"NUMIDIUM_OSG_STATS_FILE");
@@ -1297,7 +1303,7 @@ void NUMIDIUM::Engine::go()
         Resource::collectStatistics(*mViewer);
 
     // Start the game
-    if (worldReady && mSkipMenu)
+    if (mSkipMenu && !mClient->network().usesReplicaScene())
     {
         mStateManager->newGame(!mNewGame);
     }
@@ -1317,10 +1323,12 @@ void NUMIDIUM::Engine::go()
 
         const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
 
-        if (!worldReady)
+        if (mClient->network().usesReplicaScene())
         {
             if (!applicationFrame(static_cast<float>(dt)))
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            else if (mClient->network().phase() == LuaV2::NetworkService::Phase::Playing && !timeManager.isPaused())
+                timeManager.setRenderingSimulationTime(timeManager.getRenderingSimulationTime() + dt);
             frameRateLimiter.limit();
             continue;
         }

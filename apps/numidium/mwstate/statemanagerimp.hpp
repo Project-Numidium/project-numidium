@@ -25,6 +25,7 @@ namespace MWState
         std::optional<NewGameRequest> mNewGameRequest;
         State mState;
         bool mHasWorldSession = false;
+        bool mReplicaScene = false;
         std::function<void()> mOnStateChanged;
         std::function<void()> mOnPlayerDeathFinished;
         const std::function<void(bool)> mStartServerWorld;
@@ -34,6 +35,8 @@ namespace MWState
     public:
         explicit StateManager(std::function<void(bool)> startServerWorld);
 
+        void useReplicaScene() { mReplicaScene = true; }
+        void prepareReplicaSession();
         void beginGameplay();
         void prepareWorldSession(std::string_view cell, const ESM::Position& position, bool thirdPerson);
         bool hasWorldSession() const { return mHasWorldSession; }

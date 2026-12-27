@@ -1,0 +1,38 @@
+#ifndef NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
+#define NUMIDIUM_MWLUAV2_SCENEVIEW_HPP
+
+#include <components/physics/query.hpp>
+#include <memory>
+#include <optional>
+
+namespace osgViewer
+{
+    class Viewer;
+}
+namespace Network
+{
+    class Session;
+}
+
+namespace LuaV2
+{
+    class Client;
+
+    // Render the assigned cell directly from the session replica without native actor adapters.
+    class SceneView
+    {
+    public:
+        SceneView(osgViewer::Viewer& viewer, Network::Session& session, Client& client, unsigned id);
+        ~SceneView();
+        void beginGameplay(Client& client);
+        void advance(Client& client, float dt);
+        void present();
+        std::optional<Physics::Hit> cast(const Physics::Query& query) const;
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+    };
+}
+
+#endif

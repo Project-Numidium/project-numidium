@@ -46,7 +46,7 @@ namespace LuaV2
         void prepareContent(MWBase::World& world);
         LoadingService& loading() { return *mLoading; }
         void contentLoaded();
-        void engineReady(bool worldReady);
+        void engineReady();
         void endWorldUi();
         void finishWorldLoading();
         void startWorldUi(std::shared_ptr<World> replica, const std::string& character,

@@ -61,7 +61,8 @@ function Startup.StartTitle()
 
     title:Mount()
 
-    if Services.NetworkService then
+    -- Bind the New action once the game supplies movement, pause and return controls.
+    if Startup.StartControls and Services.NetworkService then
         title:BindSession(Services.NetworkService)
     end
 

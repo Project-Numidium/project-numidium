@@ -14,7 +14,7 @@ namespace LuaV2
     public:
         static void registerTypes(lua_State* lua);
         static void contentLoaded(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
-        static void engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen, bool worldReady);
+        static void engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen);
         static void startClient(const Source& entry, Runtime& scope, Client& client, bool application = true);
 
     private:

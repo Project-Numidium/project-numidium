@@ -8,6 +8,10 @@
 #include <optional>
 #include <span>
 
+namespace osgViewer
+{
+    class Viewer;
+}
 namespace MWState { class StateManager; }
 namespace MWWorld { class Ptr; }
 
@@ -44,6 +48,19 @@ namespace LuaV2
         };
         std::optional<LoadProgress> worldLoadProgress() const;
         void newGame(const std::string& overrideCell, bool bypass = false);
+        enum class Phase
+        {
+            Title,
+            Preparing,
+            Prepared,
+            Playing,
+            Leaving
+        };
+        Phase phase() const;
+        void useReplicaScene(osgViewer::Viewer& viewer);
+        bool usesReplicaScene() const;
+        std::optional<Physics::Hit> sceneCast(const Physics::Query& query) const;
+        void advanceScene(Client& client, float dt);
         bool enteringWorld() const;
         bool blocksLook() const;
         bool pauseRequested(const UiRuntime& ui) const;

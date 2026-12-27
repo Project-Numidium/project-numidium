@@ -81,7 +81,12 @@ function TitleScreen:BindSession(network)
     button.Activated:Connect(function() self:PrepareGame(Localize('NewGame')) end)
     network.WorldPrepared:Connect(function() self:OnWorldPrepared() end)
     network.ConnectionFailed:Connect(function(reason) self:RestoreTitle(reason) end)
-    network.Disconnected:Connect(function() self:RestoreTitle() end)
+    network.Disconnected:Connect(function()
+        -- Once entered, WorldLeft restores input after the old scope has released its captures.
+        if self.Root.Visible then
+            self:RestoreTitle()
+        end
+    end)
     Services.RunService.WorldEntered:Connect(function() self:Hide() end)
     Services.RunService.WorldLeft:Connect(function() self:RestoreTitle() end)
 end
@@ -269,7 +274,7 @@ function TitleScreen:Update(dt)
 end
 
 function TitleScreen:OnInput(key)
-    if not self.Overlay.Visible then
+    if not self.Root.Visible or not self.Overlay.Visible then
         return
     end
 

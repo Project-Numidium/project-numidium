@@ -1,14 +1,15 @@
 #include "networkservice.hpp"
 
-#include "worldsaves.hpp"
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/statemanager.hpp"
 #include "../../../mwbase/world.hpp"
-#include "../../../mwworld/datetimemanager.hpp"
 #include "../../../mwstate/statemanagerimp.hpp"
+#include "../../../mwworld/datetimemanager.hpp"
 #include "../../bindingcontext.hpp"
 #include "../../client.hpp"
 #include "../../networkview.hpp"
+#include "../../sceneview.hpp"
+#include "worldsaves.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/position.hpp>
@@ -67,6 +68,11 @@ namespace LuaV2
         Network::Session mSession;
         WorldSaves mSaves{ mSession };
         std::unique_ptr<NetworkView> mView;
+        osgViewer::Viewer* mViewer = nullptr;
+        std::unique_ptr<SceneView> mScene;
+        bool hasView() const { return mView || mScene; }
+        bool mPlaying = false;
+        bool mPaused = false;
         std::optional<std::string> mPendingWorldName;
         std::optional<Network::Session::Event> mStartupFailure;
         bool mNotifyPrepared = false;
@@ -92,10 +98,55 @@ namespace LuaV2
         }
         mImpl = std::make_unique<Impl>(std::move(paths), userData, runtime, vfs);
         mImpl->mSession.setCast(
-            [this](const Physics::Query& query) -> std::optional<Physics::Hit> {
-                return mImpl->mView ? mImpl->mView->cast(query) : std::nullopt;
-            },
-            raycast);
+            [this](const Physics::Query& query) -> std::optional<Physics::Hit> { return sceneCast(query); }, raycast);
+    }
+
+    void NetworkService::useReplicaScene(osgViewer::Viewer& viewer)
+    {
+        mImpl->mViewer = &viewer;
+    }
+
+    bool NetworkService::usesReplicaScene() const
+    {
+        return mImpl && mImpl->mViewer;
+    }
+
+    std::optional<Physics::Hit> NetworkService::sceneCast(const Physics::Query& query) const
+    {
+        if (mImpl && mImpl->mScene)
+            return mImpl->mScene->cast(query);
+        return mImpl && mImpl->mView ? mImpl->mView->cast(query) : std::nullopt;
+    }
+
+    NetworkService::Phase NetworkService::phase() const
+    {
+        if (!mImpl)
+            return Phase::Title;
+        if (mImpl->hasView())
+        {
+            if (!enteringWorld())
+                return Phase::Leaving;
+            return mImpl->mPlaying ? Phase::Playing : Phase::Prepared;
+        }
+        if (mImpl->mPendingWorldName || mImpl->mSession.isConnecting() || enteringWorld())
+            return Phase::Preparing;
+        return Phase::Title;
+    }
+
+    void NetworkService::advanceScene(Client& client, float dt)
+    {
+        mImpl->mPaused = pauseRequested(client.ui());
+        if (phase() != Phase::Playing || mImpl->mPaused || !mImpl->mScene)
+            return;
+        try
+        {
+            mImpl->mScene->advance(client, dt);
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Error) << "Replica input: " << error.what();
+            mImpl->mSession.disconnect(error.what());
+        }
     }
 
     std::string NetworkService::objectId(const MWWorld::Ptr& object) const
@@ -108,7 +159,8 @@ namespace LuaV2
         if (!mImpl)
             throw std::logic_error("Cannot register services before session initialization");
         mImpl->mScreens.emplace_back(screen);
-        mImpl->mSaves.registerService(lua, screen);
+        if (!usesReplicaScene())
+            mImpl->mSaves.registerService(lua, screen);
         auto& context = getBindingContext(*screen);
         auto& session = mImpl->mSession;
         lua_newtable(lua);
@@ -132,7 +184,8 @@ namespace LuaV2
         setFunction<singlePlayer>(lua, "StartSinglePlayer", 1);
         lua_pushlightuserdata(lua, &session);
         lua_pushlightuserdata(lua, &mImpl->mPendingWorldName);
-        setFunction<prepareNewGame>(lua, "PrepareNewGame", 2);
+        lua_pushboolean(lua, usesReplicaScene());
+        setFunction<prepareNewGame>(lua, "PrepareNewGame", 3);
         lua_pushlightuserdata(lua, &session);
         setFunction<setStartingCell>(lua, "SetStartingCell", 1);
         lua_pushlightuserdata(lua, &session);
@@ -199,8 +252,17 @@ namespace LuaV2
             const auto name = checkString(lua, 2);
             if (!Network::validCharacterName(name))
                 throw std::invalid_argument("Invalid world name");
-            pending = name;
-            MWBase::Environment::get().getStateManager()->requestNewGame(false);
+            if (lua_toboolean(lua, lua_upvalueindex(3)))
+            {
+                // Queue the session immediately so Disconnect can cancel in the same callback.
+                // Content preparation still starts on the next poll, outside the script.
+                session(lua).newGame({}, false, std::string(name));
+            }
+            else
+            {
+                pending = name;
+                MWBase::Environment::get().getStateManager()->requestNewGame(false);
+            }
             return 0;
         }
 
@@ -514,7 +576,7 @@ namespace LuaV2
         {
             auto name = std::exchange(mImpl->mPendingWorldName, std::nullopt);
             std::string cell = overrideCell;
-            if (!cell.empty())
+            if (!cell.empty() && !usesReplicaScene())
             {
                 // Resolve named exteriors and command-line grid coordinates to a content ID.
                 ESM::Position unused{};
@@ -542,7 +604,7 @@ namespace LuaV2
             return {};
         if (mImpl->mNotifyPrepared)
             return LoadProgress{ "#{NumidiumEngine:WorldReady}", 1 };
-        if (mImpl->mView)
+        if (mImpl->hasView())
             return {};
         if (session.isConnected())
             return LoadProgress{ "#{NumidiumEngine:LoadingScene}", 0.75 };
@@ -588,7 +650,7 @@ namespace LuaV2
     {
         if (mImpl && mImpl->mSession.waitingForEntry())
             return true;
-        if (!mImpl || !mImpl->mView || !mImpl->mSession.enteringWorld() || !mImpl->mSession.isSinglePlayer())
+        if (!mImpl || !mImpl->hasView() || !mImpl->mSession.enteringWorld() || !mImpl->mSession.isSinglePlayer())
             return false;
         return ui.pauseRequested() || !mImpl->mSession.connectedClient().world()->mPause.expired();
     }
@@ -598,25 +660,41 @@ namespace LuaV2
         if (!mImpl)
             return;
         auto& session = mImpl->mSession;
-        mImpl->mSaves.update(!mImpl->mView && !state.hasWorldSession());
-        if (mImpl->mView && (!state.hasWorldSession() || !enteringWorld()))
+        if (!usesReplicaScene())
+            mImpl->mSaves.update(!mImpl->hasView() && !state.hasWorldSession());
+        if (mImpl->hasView() && (!state.hasWorldSession() || phase() == Phase::Leaving))
         {
             mImpl->mNotifyPrepared = false;
+            mImpl->mPlaying = false;
             mImpl->mView.reset();
+            mImpl->mScene.reset();
+            client.finishWorldLoading();
             client.endWorldUi();
             session.disconnect();
             if (state.hasWorldSession())
                 state.requestReturnToTitle();
             return;
         }
-        if (!enteringWorld() || (mImpl->mView && state.getState() != MWBase::StateManager::State_NoGame))
+        if (!enteringWorld())
             return;
 
         try
         {
-            if (!mImpl->mView)
+            if (phase() == Phase::Playing)
             {
-                mImpl->mView = std::make_unique<NetworkView>(session, state, client, ++mImpl->mSessionId);
+                if (mImpl->mScene)
+                    mImpl->mScene->present();
+                return;
+            }
+            if (!mImpl->hasView())
+            {
+                if (usesReplicaScene())
+                {
+                    mImpl->mScene = std::make_unique<SceneView>(*mImpl->mViewer, session, client, ++mImpl->mSessionId);
+                    state.prepareReplicaSession();
+                }
+                else
+                    mImpl->mView = std::make_unique<NetworkView>(session, state, client, ++mImpl->mSessionId);
                 if (session.waitingForEntry())
                 {
                     // Present the completed loading frame before handing control back to the title script.
@@ -641,7 +719,11 @@ namespace LuaV2
             if (session.enteringWorld())
             {
                 state.beginGameplay();
-                mImpl->mView->beginGameplay(client);
+                if (mImpl->mScene)
+                    mImpl->mScene->beginGameplay(client);
+                else
+                    mImpl->mView->beginGameplay(client);
+                mImpl->mPlaying = true;
             }
         }
         catch (const std::exception& error)
@@ -679,7 +761,9 @@ namespace LuaV2
     {
         if (!mImpl)
             return;
-        const bool paused = mImpl->mView && MWBase::Environment::get().getWorld()->getTimeManager()->isPaused();
+        const bool paused = usesReplicaScene()
+            ? mImpl->mPaused
+            : mImpl->mView && MWBase::Environment::get().getWorld()->getTimeManager()->isPaused();
         const auto event = mImpl->mStartupFailure ? std::exchange(mImpl->mStartupFailure, std::nullopt)
                                                   : mImpl->mSession.poll(dt, paused);
         // PreRender sees the new equipment revision this frame, even when the inventory pauses the world.

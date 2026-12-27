@@ -203,7 +203,7 @@ namespace NUMIDIUM
         bool frame(unsigned frameNumber, float dt);
 
         /// Prepare engine for game play
-        bool prepareEngine();
+        void prepareEngine();
         bool applicationFrame(float dt);
 
         void createWindow();

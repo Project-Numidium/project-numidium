@@ -25,6 +25,22 @@ local character = table.freeze({
     ExtraSteps = true,
 })
 
+-- The renderer uses vertical degrees and world-unit clip distances.
+local presentation = table.freeze({
+    VerticalFieldOfView = 65,
+    NearClip = 3,
+    FarClip = 8192,
+    NormalMapPattern = '_n',
+})
+
+local function FirstPersonCamera(yaw, pitch)
+    return character.EyeHeight, yaw, pitch
+end
+
+function Session.Presentation()
+    return presentation, FirstPersonCamera
+end
+
 local function Velocity(input, _seconds, _position, _actor, grounded, onSlope)
     local speed = if input.Sneak then 55 elseif input.Run then 220 else 110
     local scale = speed / math.max(1, math.sqrt(input.Right ^ 2 + input.Forward ^ 2))

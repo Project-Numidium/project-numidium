@@ -1236,7 +1236,8 @@ namespace MWSound
 
         MWBase::StateManager::State state = MWBase::Environment::get().getStateManager()->getState();
         updateSounds(duration);
-        if (state != MWBase::StateManager::State_NoGame)
+        // Replica scenes provide their listener directly and have no native player cell.
+        if (state != MWBase::StateManager::State_NoGame && MWBase::Environment::get().getWorld()->getRenderingManager())
         {
             warmCellSounds();
             updateRegionSound(duration);

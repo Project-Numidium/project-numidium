@@ -19,6 +19,13 @@ void MWState::StateManager::cleanup(bool force)
 {
     mReturnToTitle = false;
     const bool hadWorldSession = std::exchange(mHasWorldSession, false);
+    if (mReplicaScene)
+    {
+        mState = State_NoGame;
+        if (hadWorldSession && mOnStateChanged)
+            mOnStateChanged();
+        return;
+    }
     if (mState != State_NoGame || hadWorldSession || force)
     {
         MWBase::Environment::get().getSoundManager()->clear();
@@ -71,6 +78,13 @@ MWState::StateManager::State MWState::StateManager::getState() const
     return mState;
 }
 
+void MWState::StateManager::prepareReplicaSession()
+{
+    if (!mReplicaScene || mHasWorldSession || mState != State_NoGame || mNewGameRequest)
+        throw std::logic_error("Cannot attach a replica while changing worlds");
+    mHasWorldSession = true;
+}
+
 void MWState::StateManager::prepareWorldSession(std::string_view cell, const ESM::Position& position, bool thirdPerson)
 {
     if (mState != State_NoGame || mNewGameRequest)
@@ -106,7 +120,8 @@ void MWState::StateManager::beginGameplay()
     mState = State_Running;
     if (mOnStateChanged)
         mOnStateChanged();
-    MWBase::Environment::get().getWindowManager()->fadeScreenIn(0);
+    if (!mReplicaScene)
+        MWBase::Environment::get().getWindowManager()->fadeScreenIn(0);
 }
 
 void MWState::StateManager::newGame(bool bypass)

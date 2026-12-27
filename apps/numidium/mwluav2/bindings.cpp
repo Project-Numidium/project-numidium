@@ -94,15 +94,21 @@ namespace LuaV2
         {
             registerL10nService(lua);
             registerSoundService(lua);
-            registerRenderService(lua);
-            registerRenderTextureService(lua, screen);
+            if (!client.network().usesReplicaScene())
+            {
+                registerRenderService(lua);
+                registerRenderTextureService(lua, screen);
+            }
             pushPhysicsService(lua, client.cast(), scope.worldBindings(), &client.raycast());
             lua_setfield(lua, -2, "PhysicsService");
             scope.copyWorldServices(lua);
-            registerMorrowindCharacterService(lua, screen, scope);
-            registerInventoryViewService(lua, runtime);
-            registerMapService(lua);
-            registerInteractionViewService(lua, runtime);
+            if (!client.network().usesReplicaScene())
+            {
+                registerMorrowindCharacterService(lua, screen, scope);
+                registerInventoryViewService(lua, runtime);
+                registerMapService(lua);
+                registerInteractionViewService(lua, runtime);
+            }
             runtime.mWorldInput = std::make_unique<RuntimeSignal>();
             PlayerControlService::registerWorldService(lua, *scope.worldBindings(), *runtime.mWorldInput);
         }
@@ -124,25 +130,25 @@ namespace LuaV2
         lua_pop(lua, 1);
     }
 
-    void Bindings::engineReady(
-        lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen, bool worldReady)
+    void Bindings::engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen)
     {
         auto& services = screen->mContext.mServices;
         services.push(lua);
         lua_setreadonly(lua, -1, false);
         registerMenuService(lua);
-        if (worldReady)
+        if (!client.network().usesReplicaScene())
         {
             registerRenderService(lua);
             registerRenderTextureService(lua, screen);
             pushPhysicsService(lua, client.cast(), nullptr, &client.raycast());
             lua_setfield(lua, -2, "PhysicsService");
             registerSaveService(lua);
-            client.network().registerService(lua, screen);
             registerScriptSettingsService(lua);
-            client.controls().registerService(lua);
             client.camera().registerService(lua);
         }
+        // The native save adapter adds snapshot methods to the existing SaveService table.
+        client.network().registerService(lua, screen);
+        client.controls().registerService(lua);
         lua_setreadonly(lua, -1, true);
         lua_pop(lua, 1);
         services = {};

@@ -99,6 +99,18 @@ namespace LuaV2
         std::optional<ClientHit> castClientRay(
             const NetworkService& network, const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter)
         {
+            if (network.usesReplicaScene())
+            {
+                const Physics::BodyFilter accepts = [&](std::uint32_t id) {
+                    return (!query.mFilter || (*query.mFilter)(id)) && (!filter || filter(std::to_string(id)));
+                };
+                auto filtered = query;
+                filtered.mFilter = &accepts;
+                const auto hit = network.sceneCast(filtered);
+                if (!hit)
+                    return {};
+                return ClientHit{ *hit, hit->mBodyId ? std::to_string(*hit->mBodyId) : std::string{} };
+            }
             const auto& env = MWBase::Environment::get();
             auto& world = *env.getWorld();
             const osg::Vec3f from(query.mFrom.mX, query.mFrom.mY, query.mFrom.mZ);
@@ -157,7 +169,9 @@ namespace LuaV2
         , mRuntime(Role::Client, std::make_shared<Bundle>())
         , mUi(&vfs)
     {
-        mCast = [](const Physics::Query& query) {
+        mCast = [this](const Physics::Query& query) {
+            if (mNetwork.usesReplicaScene())
+                return mNetwork.sceneCast(query);
             return MWBase::Environment::get().getWorld()->getRayCasting()->castWorld(query);
         };
         mRaycast = [this](const Physics::Query& query, bool ignoreActors, const ObjectFilter& filter) {
@@ -223,11 +237,11 @@ namespace LuaV2
         });
     }
 
-    void Client::engineReady(bool worldReady)
+    void Client::engineReady()
     {
         mRuntime.withState([&](lua_State* lua) {
             for (const auto& screen : mUi.mScreens)
-                Bindings::engineReady(lua, *this, screen, worldReady);
+                Bindings::engineReady(lua, *this, screen);
             for (const auto& screen : mUi.mScreens)
                 screen->mContext.mEngineReady->emit(lua);
         });
@@ -235,6 +249,13 @@ namespace LuaV2
 
     void Client::endWorldUi()
     {
+        // Cancelling a prepared scene must preserve the title's input capture.
+        if (mNetwork.usesReplicaScene() && !mUi.mWorldScope)
+        {
+            mUi.mWorldInput.reset();
+            mUi.mMultiplayer = false;
+            return;
+        }
         const bool entered = mUi.mWorldScope != nullptr;
         mUi.endWorld();
         if (entered)
@@ -269,21 +290,24 @@ namespace LuaV2
             return;
         auto scope = std::make_unique<Runtime>(mRuntime, scripts);
         auto& view = scope->bindWorld(replica, player->mState.mId);
-        view.mPushRenderInfo = [this, resolve](lua_State* lua, const ObjectState& object) {
-            return pushRenderInfo(lua, resolve(object), mVfs);
-        };
-        view.mPushBounds = [resolve = std::move(resolve)](lua_State* lua, const ObjectState& object) {
-            const auto ptr = resolve(object);
-            if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled())
-                return 0;
-            const auto& world = static_cast<MWWorld::World&>(*MWBase::Environment::get().getWorld());
-            const auto box = world.getObjectBounds(ptr);
-            if (!box.valid())
-                return 0;
-            Math::push(lua, Math::Vector3(box.xMin(), box.yMin(), box.zMin()));
-            Math::push(lua, Math::Vector3(box.xMax(), box.yMax(), box.zMax()));
-            return 2;
-        };
+        if (resolve)
+        {
+            view.mPushRenderInfo = [this, resolve](lua_State* lua, const ObjectState& object) {
+                return pushRenderInfo(lua, resolve(object), mVfs);
+            };
+            view.mPushBounds = [resolve = std::move(resolve)](lua_State* lua, const ObjectState& object) {
+                const auto ptr = resolve(object);
+                if (ptr.isEmpty() || !ptr.isInCell() || !ptr.getRefData().isEnabled())
+                    return 0;
+                const auto& world = static_cast<MWWorld::World&>(*MWBase::Environment::get().getWorld());
+                const auto box = world.getObjectBounds(ptr);
+                if (!box.valid())
+                    return 0;
+                Math::push(lua, Math::Vector3(box.xMin(), box.yMin(), box.zMin()));
+                Math::push(lua, Math::Vector3(box.xMax(), box.yMax(), box.zMax()));
+                return 2;
+            };
+        }
         scope->registerService(Role::Client, "ActivationService", [&](lua_State* lua) {
             view.mTravelStarting.push(lua);
             lua_setfield(lua, -2, "TravelStarting");
@@ -291,10 +315,12 @@ namespace LuaV2
             lua_setfield(lua, -2, "Activated");
         });
         mPresentation = presentation;
-        presentation->attach(*scope, view);
-        view.mPushAnimator = [presentation](lua_State* lua, const ObjectPtr& actor) {
-            presentation->pushAnimator(lua, actor);
-        };
+        if (presentation)
+        {
+            presentation->attach(*scope, view);
+            view.mPushAnimator
+                = [presentation](lua_State* lua, const ObjectPtr& actor) { presentation->pushAnimator(lua, actor); };
+        }
         registerSimulation(*scope, view, Role::Client, !mUi.mMultiplayer);
         try
         {
@@ -310,6 +336,8 @@ namespace LuaV2
         {
             mUi.mInventoryEnabled = false;
             mUi.mDialoguesEnabled = false;
+            if (mNetwork.usesReplicaScene())
+                throw;
             Log(Debug::Error) << "CLIENT world UI: " << error.what();
         }
     }
