@@ -513,7 +513,7 @@ namespace Network
             }
         }
 
-        void restoreRecords(Persistence::Store& store, WorldSession& world)
+        void restoreRecords(Persistence::Store& store, WorldSession& world, bool reconcile)
         {
             std::map<std::string, Map> rows;
             std::set<std::string> roots;
@@ -559,6 +559,9 @@ namespace Network
                         draft.mCollection = source->mType->mCollection;
                     if ((draft.mCollection == "Enchantments") != dependencies)
                         continue;
+                    if (reconcile && !draft.mSource.empty()
+                        && !world.graph()->mRecords->find(draft.mSource, draft.mCollection))
+                        continue;
                     const auto revision = std::get<std::int64_t>(row.at("revision").mData);
                     if (revision < 1 || revision > UINT32_MAX)
                         throw std::runtime_error("Invalid runtime record revision");
@@ -566,6 +569,23 @@ namespace Network
                     if (row.contains("effects"))
                         for (const auto& effect : std::get<Array>(row.at("effects").mData))
                             draft.mEffects.push_back(readAttributes(effect));
+                    if (reconcile)
+                    {
+                        const auto& records = *world.graph()->mRecords;
+                        const auto missing = [&](const LuaV2::Attributes& fields, const char* field, const char* group) {
+                            const auto it = fields.find(field);
+                            if (it == fields.end())
+                                return false;
+                            const auto& id = std::get<std::string>(it->second);
+                            return !id.empty() && !records.find(id, group)
+                                && !world.graph()->mDynamicRecords.contains("record:" + id);
+                        };
+                        if (missing(draft.mFields, "EnchantmentId", "Enchantments")
+                            || std::ranges::any_of(draft.mEffects, [&](const auto& effect) {
+                                return missing(effect, "EffectId", "MagicEffects") || missing(effect, "SkillId", "Skills");
+                            }))
+                            continue;
+                    }
                     const bool generated = row.contains("generated") && std::get<bool>(row.at("generated").mData);
                     const bool editable = !row.contains("editable") || std::get<bool>(row.at("editable").mData);
                     inventory.publishRecord(inventory.restoreRecord(
@@ -574,11 +594,11 @@ namespace Network
         }
     }
 
-    void restoreInventories(Persistence::Store store, WorldSession& world)
+    void restoreInventories(Persistence::Store store, WorldSession& world, ContentMapping* mapping)
     {
         store.registerNamespace(schema);
-        restoreRecords(store, world);
-        const auto value = store.read(schema, worldKey);
+        restoreRecords(store, world, mapping != nullptr);
+        auto value = store.read(schema, worldKey);
         // Resolve placed references before applying snapshots, even for an unoccupied cell.
         if (value)
         {
@@ -587,7 +607,32 @@ namespace Network
                 for (const auto& name : std::get<Array>(cells->second.mData))
                     world.loadCellObjects(std::get<std::string>(name.mData));
         }
+        if (mapping)
+            reconcileSimulation(store, world, *mapping);
         restoreSimulation(store, world);
+        std::map<std::uint32_t, std::string> previous;
+        const Persistence::Key baseline{ Scope::World, {}, "placements" };
+        const bool hasBaseline = mapping && store.read(schema, baseline).has_value();
+        if (mapping)
+        {
+            reconcileInventory(store, world, *mapping);
+            // The number of placements can stay the same when indices move.
+            store.erase(schema, { Scope::World, {}, "placementCount" });
+            value = store.read(schema, worldKey);
+            if (hasBaseline)
+                for (const auto& key : store.keys(schema))
+                    if (key.mName.starts_with("placements."))
+                    {
+                        const auto page = store.read(schema, key);
+                        for (const auto& entry : std::get<Array>(page->mData))
+                        {
+                            const auto& row = std::get<Array>(entry.mData);
+                            if (auto ref = mapping->reference(static_cast<std::uint32_t>(
+                                    std::get<std::int64_t>(row.at(0).mData))))
+                                previous.emplace(*ref, std::get<std::string>(row.at(1).mData));
+                        }
+                    }
+        }
         if (!value)
             return;
         const auto& data = std::get<Map>(value->mData);
@@ -610,8 +655,17 @@ namespace Network
         for (auto it = graph.objects().begin(); it != graph.objects().end();)
         {
             const auto item = (it++)->second;
-            if (item->mState.mStack && savedCells.contains(item->mState.mParent))
-                graph.remove(item->mState.mId);
+            const auto& state = item->mState;
+            if (!state.mStack || !savedCells.contains(state.mParent))
+                continue;
+            if (mapping && state.mNetworkId)
+            {
+                const auto old = previous.find(state.mNetworkId);
+                if (hasBaseline ? old == previous.end() || old->second != state.mRecord
+                                : mapping->added(state.mNetworkId))
+                    continue;
+            }
+            graph.remove(state.mId);
         }
         if (const auto found = data.find("merchants"); found != data.end())
             for (const auto& [id, attributes] : std::get<Map>(found->second.mData))
@@ -759,6 +813,18 @@ namespace Network
         data["merchants"] = Value{ std::move(merchants) };
         data["resolved"] = Value{ std::move(resolved) };
 
+        // Include looted references so a plugin update can add items in previously visited cells.
+        const Persistence::Key sizeKey{ Scope::World, {}, "placementCount" };
+        const auto size = static_cast<std::int64_t>(world.initialItems().size());
+        const auto previousSize = store.read(schema, sizeKey);
+        if (!previousSize || std::get<std::int64_t>(previousSize->mData) != size)
+        {
+            Array placements;
+            for (const auto& [id, record] : world.initialItems())
+                placements.emplace_back(Value{ Array{ Value{ std::int64_t(id) }, Value{ record } } });
+            saveStacks(store, { Scope::World, {}, "placements" }, placements);
+            store.write(schema, sizeKey, Value{ size });
+        }
         writeRecords(store, world, recordsKey);
         // The checkpoint now includes all generated records and ID reservations, even for offline players.
         for (const auto& key : store.keys(schema))

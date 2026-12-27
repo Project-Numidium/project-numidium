@@ -96,6 +96,7 @@ namespace Network
         mLoaded.clear();
         mPinned.clear();
         mLiveCells.clear();
+        mInitialItems.clear();
         mDormant.clear();
         mPortals.clear();
         mChangedPositions.clear();
@@ -105,6 +106,9 @@ namespace Network
         {
             mObjects->mActorBounds = mWorldContent->mActorBounds;
             mObjects->mCollisionHalfExtents = mWorldContent->mCollisionHalfExtents;
+            for (const auto& object : mWorldContent->mInventory.mPlaced)
+                if (object.mStack && object.mNetworkId)
+                    mInitialItems.emplace(object.mNetworkId, object.mRecord);
             registerCell(mCell, *mWorldContent);
             for (const auto& [id, region] : mWorldContent->mAdditionalCells)
                 registerCell("cell:" + region.mCellName, region);
@@ -409,7 +413,11 @@ namespace Network
 
         registerCell(id, *cell);
         for (const auto& object : cell->mObjects)
+        {
+            if (object.mStack && object.mNetworkId)
+                mInitialItems.emplace(object.mNetworkId, object.mRecord);
             mInventory->place(object);
+        }
         mObjects->mSimulationDirty = true;
         mObjects->mInventoryDirty = true;
         return true;

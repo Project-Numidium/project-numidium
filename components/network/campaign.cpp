@@ -14,6 +14,15 @@ namespace Network
 {
     using Persistence::Query;
 
+    std::vector<std::string> savedContentFiles(sqlite3& db)
+    {
+        std::vector<std::string> files;
+        Sqlite3::Statement statement(db, Query{ "SELECT filename FROM content ORDER BY load_order" });
+        while (Sqlite3::executeStep(db, statement))
+            Sqlite3::getRow(db, *statement.mHandle, files.emplace_back());
+        return files;
+    }
+
     std::filesystem::path snapshotPath(const std::filesystem::path& directory, SnapshotId id)
     {
         return directory / "snapshots" / (id.toString() + ".sqlite3");
@@ -58,7 +67,7 @@ namespace Network
                 const auto characters = readCharacters(*db, account);
                 const auto it = std::ranges::find(characters, character, &CharacterSummary::mId);
                 if (it != characters.end())
-                    result.push_back({ *id, description, kind, *it });
+                    result.push_back({ *id, description, kind, *it, savedContentFiles(*db) });
             }
             catch (const std::exception& error)
             {

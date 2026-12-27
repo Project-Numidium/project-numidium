@@ -361,6 +361,8 @@ namespace Network
             Content::Config config{ mContent, mCell, mPort, mWorldId, {}, {}, mAdditionalCells };
             config.mNormaliseRaceSpeed = mNormaliseRaceSpeed;
             config.mTrainBaseSkills = mTrainBaseSkills;
+            if (mWorldId)
+                config.mFallbackCell = mStartingCell;
             mLoadStatus = std::make_shared<std::atomic<Content::LoadStatus>>();
             mPreparation = std::async(std::launch::async,
                 [config = std::move(config), status = mLoadStatus,

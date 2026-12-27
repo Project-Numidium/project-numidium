@@ -224,6 +224,103 @@ namespace
         return scripts;
     }
 
+    void verifyContentMigration()
+    {
+        const auto fixtureWorld = [](bool changed) {
+            auto cell = std::make_shared<EsmLoader::WorldContent>();
+            cell->mCellName = "Home";
+            auto& catalog = cell->mInventory;
+            catalog.mRecords["record:player"] = { .mKind = Kind::NPC, .mRecord = "record:player" };
+            catalog.mRecords["record:item"] = { .mKind = Kind::Miscellaneous, .mRecord = "record:item",
+                .mStack = ItemStack{ .mCount = 1 } };
+            const auto place = [&](std::uint32_t id) {
+                auto item = catalog.mRecords.at("record:item");
+                item.mNetworkId = id;
+                item.mId = std::to_string(id);
+                item.mParent = "cell:Home";
+                catalog.mPlaced.push_back(std::move(item));
+            };
+            place(1);
+            place(0x01000001);
+            place(0x02000001);
+            if (changed)
+                place(2); // New placement in an updated base file.
+            else
+                catalog.mRecords["record:gone"] = { .mKind = Kind::Armor, .mRecord = "record:gone",
+                    .mStack = ItemStack{ .mCount = 1 } };
+            const std::uint32_t owner = changed ? 0x02000002 : 0x01000002;
+            catalog.mPlaced.push_back({ .mId = std::to_string(owner), .mKind = Kind::Container,
+                .mParent = "cell:Home", .mRecord = "record:crate", .mNetworkId = owner });
+            return WorldSession({}, DoorState{}, {}, {}, {}, cell);
+        };
+
+        WorldSave save{ "migration-tests", { { "base.esm", "kept.esp", "gone.esp" }, "Home" } };
+        auto world = fixtureWorld(false);
+        const auto account = AccountId::generate();
+        {
+            WorldStore store(save, world);
+            world.startObjects();
+            restoreInventories(store.data(), world);
+            const auto* player = world.createCharacter(account, "Customer");
+            world.addPlayer(*player);
+            auto& graph = *world.graph();
+            graph.remove("1"); // Already looted.
+            graph.find("16777217")->mState.mStack->mCount = 7;
+            graph.find("33554433")->mState.mStack->mCount = 9;
+            graph.find("16777218")->mState.mAttributes["Opened"] = true;
+            auto& services = graph.find("inventory:actor:" + std::to_string(player->mActor.mId))->mPrivate;
+            services["Disposition:16777218"] = 45.;
+            services["Disposition:33554434"] = 61.;
+            graph.find("inventory:16777218")->mState.mResolved = true;
+            auto item = world.inventory().prototype("record:gone");
+            item.mId = "stack:gone";
+            item.mParent = "inventory:actor:" + std::to_string(player->mActor.mId);
+            item.mStack->mSlot = "Helmet";
+            world.inventory().restore(std::move(item), {});
+            store.saveChanges(world, true);
+        }
+
+        save.mConfig.mWorldId = world.identity().mId;
+        save.mConfig.mContent = { "base.esm", "new.esp", "kept.esp" };
+        const auto path = save.mUserData / "multiplayer" / "worlds" / save.mConfig.mWorldId->toString();
+        const auto originalFiles = savedContentFiles(*readSave(path / "world.sqlite3"));
+        {
+            auto next = fixtureWorld(true);
+            WorldStore abandoned(save, next);
+            next.startObjects();
+            abandoned.restoreState(next);
+            // Simulate startup failure before the server publishes its working database.
+        }
+        require(savedContentFiles(*readSave(path / "world.sqlite3")) == originalFiles,
+            "An abandoned migration changed the original database");
+
+        // Read the migrated checkpoint again to catch double remapping or stale offline gear.
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            auto next = fixtureWorld(true);
+            WorldStore store(save, next);
+            next.startObjects();
+            store.restoreState(next);
+            store.finishRestore();
+            auto& graph = *next.graph();
+            require(!graph.find("1") && graph.find("2"), "Reintroduced loot or lost an added placement");
+            require(graph.find("16777217") && graph.find("16777217")->mState.mStack->mCount == 1
+                    && graph.find("33554433") && graph.find("33554433")->mState.mStack->mCount == 7,
+                "Applied a removed plugin's stack to another plugin");
+            require(graph.find("33554434")->mState.mAttributes.contains("Opened")
+                    && graph.find("inventory:33554434")->mState.mResolved,
+                "Lost container state after load order change");
+            const auto* player = next.selectCharacter(account, next.characters(account).front().mId);
+            require(player != nullptr, "Missing migrated character");
+            next.addPlayer(*player, false);
+            require(restoreCharacterInventory(store.data(), next, *player) && !graph.find("stack:gone"),
+                "Removed equipment survived migration");
+            const auto& services = graph.find("inventory:actor:" + std::to_string(player->mActor.mId))->mPrivate;
+            require(!services.contains("Disposition:16777218") && std::get<double>(services.at("Disposition:33554434")) == 45.,
+                "Disposition did not follow the retained reference");
+        }
+    }
+
     void verifyActorStats(const Content::Config& config)
     {
         auto scripts = recordFixture();
@@ -1535,6 +1632,7 @@ namespace
 
 void verifyInventory(const Network::Content::Config& config)
 {
+    verifyContentMigration();
     verifyInventoryAccess(config);
     verifySneaking(config);
     verifyTheft(config);

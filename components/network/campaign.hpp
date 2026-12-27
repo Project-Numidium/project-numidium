@@ -36,8 +36,10 @@ namespace Network
         std::string mDescription;
         std::string mKind;
         CharacterSummary mProfile;
+        std::vector<std::string> mFiles;
     };
 
+    std::vector<std::string> savedContentFiles(sqlite3& db);
     std::filesystem::path snapshotPath(const std::filesystem::path& directory, SnapshotId id);
     std::vector<Snapshot> snapshots(
         const std::filesystem::path& directory, WorldId world, AccountId account, CharacterId character);

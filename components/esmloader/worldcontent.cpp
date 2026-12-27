@@ -36,7 +36,7 @@ namespace EsmLoader
 {
     WorldContent loadWorldContent(std::span<const std::filesystem::path> content, std::string_view cellName,
         std::span<const std::string> additional, bool normaliseRaceSpeed,
-        const std::function<void(std::size_t, float)>& progress)
+        const std::function<void(std::size_t, float)>& progress, std::string_view fallbackCell)
     {
         if (content.empty() || content.size() > 255)
             throw std::runtime_error("Select between 1 and 255 content files");
@@ -392,6 +392,31 @@ namespace EsmLoader
         for (auto& [id, entry] : result.mDialogues)
             entry.setUp();
 
+        // On resume the saved startup region may have belonged to a removed plugin.
+        // Keep explicit new-game and server configuration errors fatal.
+        if (!fallbackCell.empty())
+        {
+            for (auto it = cells.begin(); it != cells.end();)
+            {
+                if (it->first.getIf<ESM::ESM3ExteriorCellRefId>() || catalog->mCells.contains(it->first))
+                    ++it;
+                else if (it->second == &result)
+                {
+                    result.mCellName = fallbackCell;
+                    ++it;
+                }
+                else
+                {
+                    result.mAdditionalCells.erase(it->first);
+                    it = cells.erase(it);
+                }
+            }
+            if (result.mCellName != cellName)
+            {
+                cells.erase(cellKey(fallbackCell));
+                result.mAdditionalCells.erase(cellKey(fallbackCell));
+            }
+        }
         for (const auto& [id, cell] : cells)
         {
             *cell = result.readCell(cell->mCellName);

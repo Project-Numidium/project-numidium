@@ -3,6 +3,7 @@
 
 #include "content.hpp"
 #include "campaign.hpp"
+#include "savecompatibility.hpp"
 
 #include <components/persistence/store.hpp>
 #include <components/sqlite3/db.hpp>
@@ -51,6 +52,8 @@ namespace Network
         WorldStore(const WorldSave& save, WorldSession& world, bool privateGame = false);
 
         void publishPrivateSave();
+        void restoreState(WorldSession& world);
+        void finishRestore();
         sqlite3& database() { return *mDatabase; }
         const std::string& name() const { return mName; }
         Persistence::Store data() & { return Persistence::Store(*mDatabase); }
@@ -62,7 +65,7 @@ namespace Network
 
     private:
         void create(const WorldSession& world, const Content::Config& config);
-        WorldSession restore(const WorldSession& content, const Content::Config& config, std::int64_t& version) const;
+        WorldSession restore(const WorldSession& content, const Content::Config& config, std::int64_t& version);
         void migrate(const WorldSession& world, std::int64_t version);
         void insertRoster(const WorldSession& world, AccountId account);
         void replaceRoster(const WorldSession& world, AccountId account);
@@ -71,6 +74,8 @@ namespace Network
         Sqlite3::Db mDatabase;
         Sqlite3::Db mOriginal;
         std::filesystem::path mPrivatePath;
+        std::filesystem::path mBackupPath;
+        std::optional<ContentMapping> mMapping;
         bool mBackedUp = false;
         std::string mName;
     };

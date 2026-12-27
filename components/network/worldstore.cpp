@@ -140,9 +140,7 @@ namespace Network
                     throw std::runtime_error("Invalid world");
                 info.mCreated = createdTime(*db);
                 info.mName = displayName(*db, info.mCell, info.mId, &info.mHasCustomName);
-                Sqlite3::Statement items(*db, Query{ "SELECT filename FROM content ORDER BY load_order" });
-                while (Sqlite3::executeStep(*db, items))
-                    Sqlite3::getRow(*db, *items.mHandle, info.mFiles.emplace_back());
+                info.mFiles = savedContentFiles(*db);
                 if (files != info.mFiles)
                     info.mStatus = "ContentMismatch";
             }
@@ -269,8 +267,17 @@ namespace Network
                 std::filesystem::rename(staging, target);
                 mDatabase = Persistence::openDatabase(target / "world.sqlite3");
             }
-            else if (!privateGame)
+            else if (!privateGame && !mMapping)
                 Persistence::backupDatabase(*mDatabase, directory / "previous.sqlite3");
+            if (mMapping && !privateGame)
+            {
+                if (!save.mConfig.mCopyPrivate)
+                    mBackupPath = directory / "previous.sqlite3";
+                // Keep the exclusive writer lock, but do not publish a partial server migration.
+                mOriginal = std::move(mDatabase);
+                mDatabase = Sqlite3::makeDb(":memory:", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
+                Persistence::copyDatabase(*mOriginal, *mDatabase);
+            }
             if (version < formatVersion)
                 migrate(restored, version);
             world = std::move(restored);
@@ -279,6 +286,43 @@ namespace Network
             create(world, save.mConfig);
         initializeMetadata(*mDatabase, save.mConfig.mWorldId ? 0 : saveTime());
         mName = displayName(*mDatabase, save.mConfig.mCell, world.identity().mId);
+    }
+
+    void WorldStore::restoreState(WorldSession& world)
+    {
+        restoreInventories(data(), world, mMapping ? &*mMapping : nullptr);
+        if (!mMapping)
+            return;
+
+        // Rebuild all reference-bearing pages before stamping the new manifest. Private sessions
+        // publish this working database only on save. Hosted sessions wait for script startup.
+        Sqlite3::Transaction transaction(*mDatabase);
+        writeSimulation(data(), world);
+        writeInventories(data(), world);
+        for (const auto& [account, characters] : world.identity().mCharacters)
+            replaceRoster(world, account);
+        executeSql(*mDatabase, "DELETE FROM doors; DELETE FROM content;");
+        const auto door = world.door();
+        if (door.mId)
+            writeRow(*mDatabase, "INSERT INTO doors VALUES (?, ?, ?)", std::int64_t(door.mId),
+                std::int64_t(door.mRevision), int(door.mOpen));
+        int index = 0;
+        for (const auto& file : mMapping->files())
+            writeRow(*mDatabase, "INSERT INTO content VALUES (?, ?)", index++, file);
+        writeRow(*mDatabase, "UPDATE world SET fingerprint = ?", digest(world));
+        transaction.commit();
+    }
+
+    void WorldStore::finishRestore()
+    {
+        if (mMapping && mPrivatePath.empty())
+        {
+            if (!mBackupPath.empty())
+                Persistence::backupDatabase(*mOriginal, mBackupPath);
+            Persistence::copyDatabase(*mDatabase, *mOriginal);
+            mDatabase = std::move(mOriginal);
+        }
+        mMapping.reset();
     }
 
     void WorldStore::create(const WorldSession& world, const Content::Config& config)
@@ -306,7 +350,7 @@ namespace Network
     }
 
     WorldSession WorldStore::restore(
-        const WorldSession& content, const Content::Config& config, std::int64_t& version) const
+        const WorldSession& content, const Content::Config& config, std::int64_t& version)
     {
         sqlite3& db = *mDatabase;
         Sqlite3::Statement metadata(db, Query{ "SELECT version, id, fingerprint, cell FROM world" });
@@ -319,21 +363,25 @@ namespace Network
         if (Sqlite3::executeStep(db, metadata) || version < 1 || version > formatVersion
             || id != config.mWorldId->toString())
             throw std::runtime_error("Invalid multiplayer world ID or unsupported save version");
-        if (fingerprint != digest(content) || !Misc::StringUtils::ciEqual(cell, config.mCell))
-            throw std::runtime_error("Saved world does not match the selected content or cell");
+        if (!Misc::StringUtils::ciEqual(cell, config.mCell))
+            throw std::runtime_error("Saved world does not match the selected starting cell");
 
-        Sqlite3::Statement files(db, Query{ "SELECT filename FROM content ORDER BY load_order" });
+        std::vector<std::string> files;
         for (const auto& path : config.mContent)
+            files.push_back(Content::logicalName(path));
+
+        const auto saved = savedContentFiles(db);
+        if (saved.empty())
+            throw std::runtime_error("Missing saved content manifest");
+        if (files != saved || fingerprint != digest(content))
         {
-            std::string filename;
-            if (!Sqlite3::executeStep(db, files))
-                throw std::runtime_error("Incomplete saved content list");
-            Sqlite3::getRow(db, *files.mHandle, filename);
-            if (filename != Content::logicalName(path))
-                throw std::runtime_error("Saved content order differs from selected content");
+            const auto base = std::ranges::find_if(saved, [](const auto& name) {
+                return name.ends_with(".esm") || name.ends_with(".ngame");
+            });
+            if (base != saved.end() && std::ranges::find(files, *base) == files.end())
+                throw std::runtime_error("Missing required game file " + *base);
+            mMapping.emplace(saved, std::move(files));
         }
-        if (Sqlite3::executeStep(db, files))
-            throw std::runtime_error("Unexpected file in saved content list");
 
         const DoorState state = content.door().mId ? readDoor(content.door().mId) : DoorState{};
         WorldIdentity identity{ *config.mWorldId, {}, {} };
@@ -366,12 +414,15 @@ namespace Network
             list.push_back({ *character, std::move(name) });
             if (!location.empty())
             {
-                if (Misc::StringUtils::ciEqual(location, "cell:" + config.mCell))
-                    location = "cell:" + config.mCell;
+                const auto& start = content.worldContent() ? content.worldContent()->mCellName : config.mCell;
+                if (Misc::StringUtils::ciEqual(location, "cell:" + start))
+                    location = "cell:" + start;
                 else
                 {
                     const auto savedCell = content.worldContent() && location.starts_with("cell:")
                         ? content.worldContent()->resolveCell(location.substr(5)) : std::nullopt;
+                    if (!savedCell && mMapping)
+                        continue; // Keep the character but use the configured spawn if its cell disappeared.
                     if (!savedCell)
                         throw std::runtime_error("Saved character requires unavailable " + location);
                     location = "cell:" + *savedCell;
@@ -395,11 +446,21 @@ namespace Network
         sqlite3& db = *mDatabase;
         Sqlite3::Statement doors(db, Query{ "SELECT id, revision, opened FROM doors" });
         if (!Sqlite3::executeStep(db, doors))
+        {
+            if (mMapping)
+                return { expectedId };
             throw std::runtime_error("Missing saved door");
+        }
 
         std::int64_t id, revision, opened;
         auto fields = std::tie(id, revision, opened);
         Sqlite3::getColumns(db, *doors.mHandle, fields);
+        if (mMapping && std::in_range<std::uint32_t>(id))
+        {
+            if (mMapping->reference(static_cast<std::uint32_t>(id)) != expectedId)
+                return { expectedId };
+            id = expectedId;
+        }
         if (Sqlite3::executeStep(db, doors) || id != expectedId || revision < 0
             || revision > std::numeric_limits<std::uint32_t>::max() || opened != revision % 2)
             throw std::runtime_error("Invalid saved door state");

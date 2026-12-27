@@ -49,6 +49,7 @@ namespace Network::Content
         bool mCopyPrivate = false;
         bool mNormaliseRaceSpeed = false;
         bool mTrainBaseSkills = false;
+        std::string mFallbackCell;
     };
 
     struct Manifest

@@ -69,6 +69,7 @@ namespace Network
             ActorId id, std::optional<MovementIntent> input, const LuaV2::MovementService& rules, double seconds);
         void addPlayer(const ActivePlayer& player, bool initializeInventory = true);
         const auto& graph() const { return mObjects; }
+        const auto& initialItems() const { return mInitialItems; }
         const auto& worldContent() const { return mWorldContent; }
         const auto& scripts() const { return mScripts; }
         ContentFingerprint fingerprint() const { return mFingerprint; }
@@ -106,6 +107,8 @@ namespace Network
         // Inactive snapshots are excluded from Luau queries and replication but included in checkpoints.
         std::map<std::string, std::vector<LuaV2::ObjectPtr>> mDormant;
         std::set<std::string> mLiveCells;
+        // Include removed placements so installing a plugin never resurrects previously looted items.
+        std::map<std::uint32_t, std::string> mInitialItems;
         void suspendCell(const std::string& id);
         std::set<std::string> mPinned;
         int mExteriorRadius = 1;

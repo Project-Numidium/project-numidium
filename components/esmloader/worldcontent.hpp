@@ -92,7 +92,7 @@ namespace EsmLoader
 
     WorldContent loadWorldContent(std::span<const std::filesystem::path> content, std::string_view cellName,
         std::span<const std::string> additional = {}, bool normaliseRaceSpeed = false,
-        const std::function<void(std::size_t, float)>& progress = {});
+        const std::function<void(std::size_t, float)>& progress = {}, std::string_view fallbackCell = {});
 }
 
 #endif

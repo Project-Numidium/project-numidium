@@ -725,8 +725,28 @@ namespace
         invalid = resume;
         invalid.mConfig.mCell = "Wrong interior";
         expectFailure(invalid, content);
-        expectFailure(resume, Content::loadWorld(Content::readConfig("server-changed.cfg")));
-        expectFailure(resume, Content::loadWorld(Content::readConfig("server-reordered.cfg")));
+        // A host may change its load order on restart. Joining peers still have to match
+        // the running session (verified independently in verifyRejected).
+        const ContentMapping mapping({ "world.esm", "patch.esp", "extra.esp" },
+            { "world.esm", "new.esp", "other.esp", "patch.esp" });
+        if (mapping.reference(0x01000007) != 0x03000007 || mapping.reference(0x02000007)
+            || mapping.reference(0xff000007) != 0xff000007 || mapping.object("inventory:16777223") != "inventory:50331655"
+            || mapping.object("equipment:33554439") || mapping.object("stack:123") != "stack:123"
+            || !mapping.added(0x01000007) || mapping.added(0x03000007))
+            throw std::runtime_error("Incorrect saved reference mapping");
+
+        for (const auto file : { "server-changed.cfg", "server-reordered.cfg", "server-reduced.cfg", "server-content.cfg" })
+        {
+            auto changed = Content::readConfig(file);
+            changed.mWorldId = id;
+            server.emplace(transport, changed.mPort, Content::loadWorld(changed), WorldSave{ dedicated, changed });
+            std::vector<std::string> expected;
+            for (const auto& path : changed.mContent)
+                expected.push_back(Content::logicalName(path));
+            if (server->worldId() != id || savedContentFiles(server->store().database()) != expected)
+                throw std::runtime_error("Failed to migrate the world manifest");
+            server.reset();
+        }
 
         const auto beforeStart = std::chrono::steady_clock::now();
         server.emplace(transport, config.mPort, Content::loadWorld(config), resume);
@@ -2844,6 +2864,7 @@ int main(int argc, char** argv)
             constexpr std::string_view ordered = "content=world.esm\ncontent=patch.esp\ncontent=extra.esp\n";
             writeConfig("server-content.cfg", ordered);
             writeConfig("server-changed.cfg", ordered, true);
+            writeConfig("server-reduced.cfg", "content=world.esm\ncontent=patch.esp\n");
             writeConfig("server-reordered.cfg", "content=world.esm\ncontent=extra.esp\ncontent=patch.esp\n");
             const auto config = Network::Content::readConfig("server-content.cfg");
             verifyPrivateMovement();

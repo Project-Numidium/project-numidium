@@ -443,7 +443,8 @@ namespace Network::Content
         ContentFingerprint saveFingerprint;
         auto manifest = prepareSources(config.mContent, &saveFingerprint, true, progress);
         auto worldData = std::make_shared<EsmLoader::WorldContent>(EsmLoader::loadWorldContent(config.mContent, config.mCell,
-            config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells)));
+            config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells),
+            config.mFallbackCell));
         worldData->mInventory.mTrainBaseSkills = config.mTrainBaseSkills;
         if (vfs)
         {

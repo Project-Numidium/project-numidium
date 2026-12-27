@@ -37,6 +37,8 @@ add_library(numidium-network STATIC
     worldsession.cpp
     worldsession.hpp
     worldstore.cpp
+    savecompatibility.cpp
+    savecompatibility.hpp
     worldstore.hpp
 )
 target_link_libraries(numidium-network PRIVATE components OpenSSL::SSL OpenSSL::Crypto ${NUMIDIUM_NETWORK_BACKEND})

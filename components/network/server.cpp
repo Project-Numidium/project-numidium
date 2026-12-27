@@ -168,9 +168,11 @@ namespace Network
                     mWorld->startObjects();
                     mWorld->graph()->mNewGame = save && save->mInitializeCharacter;
                     if (mStore)
-                        restoreInventories(mStore->data(), *mWorld);
+                        mStore->restoreState(*mWorld);
                     mRuntime.emplace(*mWorld, singlePlayer ? SessionMode::Private : SessionMode::Multiplayer);
                     mWorld->prepareSpawn(mRuntime->movement());
+                    if (mStore)
+                        mStore->finishRestore();
                 }
                 if (save && !save->mConfig.mWorldId)
                 {
