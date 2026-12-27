@@ -82,6 +82,11 @@ namespace LuaV2
             callbacks->instruction = instructionLimit;
             callbacks->allowAllocation = allowAllocation;
 
+            // The default 200% goal can run into the hard limit before collecting
+            // transient allocations when a VM retains more than half its budget.
+            lua_gc(lua, LUA_GCSETGOAL, 150);
+            lua_gc(lua, LUA_GCSETSTEPMUL, 250);
+
             luaL_openlibs(lua);
             for (const char* name : { "os", "debug", "getfenv", "setfenv", "newproxy" })
             {
