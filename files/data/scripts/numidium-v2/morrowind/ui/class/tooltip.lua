@@ -44,6 +44,14 @@ local function CreateLabel(parent, caption, centered)
     return label
 end
 
+local function CreateProgressBar(parent, name, size, current, maximum)
+    local bar = StatBar.new(Numidium.Colors:FromHex(StatBar.Vitals[1].Color), size)
+    bar.Root.Name = name
+    bar.Caption.Name = name .. 'Text'
+    bar.Root.Parent = parent
+    bar:SetValue(current, maximum)
+end
+
 function ClassTooltip:Render(entry)
     if not entry then
         self:Hide()
@@ -74,7 +82,7 @@ function ClassTooltip:Render(entry)
     elseif entry.Profile then
         self:ShowProfile(entry)
     elseif entry.Help then
-        self:ShowText(entry.Help, 0)
+        self:ShowText(entry.Help)
     elseif entry.MagicEffect then
         self:ShowStat(Magic.DescribeMagicEffect(entry.MagicEffect, entry.Name))
     elseif entry.Skills then
@@ -102,11 +110,7 @@ function ClassTooltip:ShowLevel(entry)
     title.TextWrapped = true
     title.FitHeightToContent = true
 
-    local bar = StatBar.new(Numidium.Colors:FromHex(StatBar.Vitals[1].Color), LayoutVector.new(0, 180, 0, 20))
-    bar.Root.Name = 'LevelProgress'
-    bar.Caption.Name = 'LevelProgressText'
-    bar.Root.Parent = self.Body
-    bar:SetValue(entry.LevelProgress, entry.Threshold)
+    CreateProgressBar(self.Body, 'LevelProgress', LayoutVector.new(0, 180, 0, 20), entry.LevelProgress, entry.Threshold)
 
     if #entry.Multipliers > 0 then
         local details = CreateLabel(self.Body, table.concat(entry.Multipliers, '\n'), true)
@@ -212,10 +216,10 @@ function ClassTooltip:ShowStat(entry)
         governing.Size = LayoutVector.new(1, 0, 0, 16)
     end
 
-    self:ShowText(entry.Description, 38)
+    self:ShowText(entry.Description, entry.SkillProgress)
 end
 
-function ClassTooltip:ShowText(description, headerHeight)
+function ClassTooltip:ShowText(description, skillProgress)
     local text = UI.Morrowind.Label.new()
     text.Text = description
     text.TextWrapped = true
@@ -225,11 +229,20 @@ function ClassTooltip:ShowText(description, headerHeight)
     text.FitWidthToContent = true
     text.FitHeightToContent = true
 
-    local size = text.AbsoluteSize
-    local width = math.max(320, size.X)
-
-    self.Root.Size = LayoutVector.new(0, width + 16, 0, size.Y + 16 + headerHeight)
+    local width = math.max(320, text.AbsoluteSize.X)
+    self.Body.Size = LayoutVector.new(0, width + 12, 0, 0)
+    self.Body.FitHeightToContent = true
     text.Parent = self.Body
+
+    if skillProgress ~= nil then
+        local caption = Services.L10NService:GetGameString('sSkillProgress', 'Skill Progress')
+        local title = CreateLabel(self.Body, caption, true)
+        title.TextWrapped = true
+        title.FitHeightToContent = true
+        CreateProgressBar(self.Body, 'SkillProgress', LayoutVector.new(1, 0, 0, 20), skillProgress, 100)
+    end
+
+    self.Root.Size = LayoutVector.new(0, width + 16, 0, self.Body.AbsoluteSize.Y + 4)
 end
 
 return table.freeze(ClassTooltip)

@@ -104,7 +104,7 @@ function Stats:CreateStat(parent, entry, skill)
         local data = table.clone(entry)
 
         if skill and stat and stat.Progress and stat.Base < 100 then
-            data.Description ..= string.format('\n\n%d/100', math.floor(stat.Progress * 100))
+            data.SkillProgress = math.round(stat.Progress * 100)
         end
 
         return data
