@@ -14,6 +14,7 @@
 #include <components/esmloader/worldcontent.hpp>
 #include <components/luav2/sessionrules.hpp>
 #include <components/misc/convert.hpp>
+#include <components/network/movementtick.hpp>
 #include <components/network/prediction.hpp>
 #include <components/network/session.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -85,6 +86,8 @@ namespace LuaV2
             bool mEnabled = true;
             float mProgress = 0;
             std::optional<std::uint32_t> mRevision;
+            std::vector<Physics::RigidState> mPrevious;
+            float mBlend = 1;
         };
     }
 
@@ -181,6 +184,38 @@ namespace LuaV2
                     progress = entry.mMotion ? entry.mMotion->sample(entry.mElapsed) : (state->mOpen ? 1.f : 0.f);
                 }
                 const auto revision = state ? std::optional(state->mRevision) : std::nullopt;
+                if (const auto it = mQueries->rigidPoses().find(id); it != mQueries->rigidPoses().end())
+                {
+                    if (entry.mEnabled != enabled)
+                    {
+                        entry.mEnabled = enabled;
+                        mQueries->setEnabled(id, enabled);
+                        mScene->update(id, enabled, entry.mInitial);
+                        entry.mRevision.reset();
+                    }
+                    if (!enabled || !state || state->mRigidBodies.empty())
+                        continue;
+                    if (entry.mRevision != revision)
+                    {
+                        entry.mPrevious = it->second;
+                        entry.mBlend = entry.mRevision ? 0.f : 1.f;
+                        entry.mRevision = revision;
+                    }
+                    else if (entry.mBlend == 1)
+                        continue;
+                    entry.mBlend = std::min(1.f, entry.mBlend + dt * Network::replicationHz);
+                    auto poses = state->mRigidBodies;
+                    if (poses.size() != entry.mPrevious.size())
+                        throw std::runtime_error("Mismatched rigid snapshot");
+                    for (std::size_t i = 0; i < poses.size(); ++i)
+                        poses[i].mPose = Physics::interpolate(entry.mPrevious[i].mPose, poses[i].mPose, entry.mBlend);
+                    mQueries->setRigidPoses(id, poses);
+                    if (!mQueries->articulated(id))
+                        mScene->update(id, enabled, poses.front().mPose);
+                    else
+                        mScene->updateParts(id, poses);
+                    continue;
+                }
                 if (entry.mEnabled == enabled && entry.mRevision == revision && entry.mProgress == progress)
                     continue;
                 entry.mEnabled = enabled;
@@ -237,8 +272,8 @@ namespace LuaV2
                             : EsmLoader::cacheInteractionMeshes([vfs = resources.getVFS()](const auto& shape) {
                                   return EsmLoader::loadInteractionMesh(shape, *vfs);
                               });
-        view.mQueries = std::make_unique<Physics::Scene>(
-            content.mGeometry, nullptr, std::vector<std::shared_ptr<const ESM::Pathgrid>>{}, std::move(meshes));
+        view.mQueries = std::make_unique<Physics::Scene>(content.mGeometry, nullptr,
+            std::vector<std::shared_ptr<const ESM::Pathgrid>>{}, std::move(meshes), view.mReplica->mDynamics);
         const auto interior = EsmLoader::describeInterior(content, *view.mReplica->mRecords);
         for (const auto& item : content.mPlacements)
         {

@@ -4,6 +4,7 @@
 #include <components/physics/types.hpp>
 #include <components/render/scene.hpp>
 #include <memory>
+#include <span>
 
 namespace osgViewer
 {
@@ -35,6 +36,7 @@ namespace MWRender
         void attach();
         void drawCollision(const Physics::Scene& scene);
         void update(std::uint32_t id, bool enabled, const Physics::Transform& transform);
+        void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts);
         void setCamera(const Render::CameraView& view, Render::Perspective projection);
 
     private:

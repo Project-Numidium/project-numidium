@@ -23,6 +23,7 @@
 #include <components/shader/shadermanager.hpp>
 
 #include <osg/ClipControl>
+#include <osg/MatrixTransform>
 #include <osg/PositionAttitudeTransform>
 #include <osgViewer/Viewer>
 
@@ -36,6 +37,37 @@ namespace MWRender
         osg::ref_ptr<SceneUtil::SharedUniformStateUpdater> mShared = new SceneUtil::SharedUniformStateUpdater(0);
         osg::ref_ptr<SceneUtil::PerViewUniformStateUpdater> mView;
         std::map<std::uint32_t, osg::ref_ptr<osg::PositionAttitudeTransform>> mObjects;
+        struct Link
+        {
+            osg::MatrixTransform* mNode;
+            osg::NodePath mParents;
+            osg::Matrix mBind;
+            unsigned mIndex;
+        };
+        std::map<std::uint32_t, std::vector<Link>> mLinks;
+
+        void bind(std::vector<Link>& links, osg::NodePath& parents, osg::Node& node,
+            std::span<const Physics::RigidState> parts)
+        {
+            unsigned index = 0;
+            if (auto* transform = dynamic_cast<osg::MatrixTransform*>(&node); transform
+                && node.getUserValue("recordIndex", index)
+                && std::ranges::find(parts, index, &Physics::RigidState::mNode) != parts.end())
+            {
+                // Store the model-space rest transform. A parent link may also move this frame.
+                const osg::NodePath model(parents.begin() + 1, parents.end());
+                links.push_back(
+                    { transform, parents, transform->getMatrix() * osg::computeLocalToWorld(model), index });
+            }
+            if (auto* group = node.asGroup())
+            {
+                parents.push_back(group);
+                for (unsigned i = 0; i < group->getNumChildren(); ++i)
+                    bind(links, parents, *group->getChild(i), parts);
+                parents.pop_back();
+            }
+        }
+
         osg::Matrix mPreviousView;
         osg::Matrix mPreviousProjection;
         osg::Camera::ComputeNearFarMode mPreviousMode{};
@@ -186,6 +218,31 @@ namespace MWRender
         node.setNodeMask(enabled ? Mask_Object : 0);
         node.setPosition({ x, y, z });
         node.setAttitude({ q[0], q[1], q[2], q[3] });
+    }
+
+    void InteriorScene::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
+    {
+        auto* root = mImpl->mObjects.at(id).get();
+        auto [it, inserted] = mImpl->mLinks.try_emplace(id);
+        if (inserted)
+        {
+            osg::NodePath parents{ root };
+            for (unsigned i = 0; i < root->getNumChildren(); ++i)
+                mImpl->bind(it->second, parents, *root->getChild(i), parts);
+            if (it->second.size() != parts.size())
+                Log(Debug::Warning) << "Bound " << it->second.size() << " of " << parts.size()
+                                    << " rigid nodes for placement " << id;
+        }
+        for (const auto& link : it->second)
+        {
+            const auto& pose = std::ranges::find(parts, link.mIndex, &Physics::RigidState::mNode)->mPose;
+            const auto& q = pose.mRotation;
+            const auto& [x, y, z] = pose.mPosition;
+            auto world = osg::Matrix::rotate(osg::Quat(q[0], q[1], q[2], q[3]));
+            world.setTrans(x, y, z);
+            link.mNode->setMatrix(
+                link.mBind * osg::Matrix::scale(root->getScale()) * world * osg::computeWorldToLocal(link.mParents));
+        }
     }
 
     void InteriorScene::setCamera(const Render::CameraView& view, Render::Perspective projection)

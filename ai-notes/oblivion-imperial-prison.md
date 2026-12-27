@@ -2,7 +2,7 @@
 
 Baseline `4dae075356` on main, after [rendering phase 1](vsg-rendering-phase-1.md). This expands the first playable cell milestone in the [Oblivion inventory](oblivion-support.md). Jolt is the physics backend. Use the current OSG client for reference captures. VSG can consume the same placement and render data later.
 
-**First playable milestone, end of phase 5.** From the existing Oblivion title, choose New, enter the correct cell facing the intended direction, walk and look around in first person, collide with the floor, walls and closed gate, pause, return to title and repeat. The embedded server owns the player. A dedicated server must be able to simulate the same cell without a window. The first interactive milestone adds the secret passage and travel in phase 6. The scripted tutorial comes later.
+**First playable milestone, end of phase 5.** From the existing Oblivion title, choose New, enter the correct cell facing the intended direction, walk and look around in first person, collide with the floor, walls and closed gate, pause, return to title and repeat. The embedded server owns the player. A dedicated server must be able to simulate the same cell without a window. Phase 5.5 adds contact with loose props and articulated scenery. Phase 6 adds activation, the secret passage and travel. The scripted tutorial comes later.
 
 ## What the installed game establishes
 
@@ -17,13 +17,13 @@ Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` c
 | `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
 | Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
 
-## Integration status after phase 5
+## Integration status after phase 5.5
 
 | Boundary | Current behavior | Remaining work |
 | --- | --- | --- |
 | Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) keeps application services alive and pumps session updates and synchronization once per replica frame. | New is enabled for playable profiles. Continue, Load and Multiplayer remain gated. |
 | Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | The floor and gate have been compared with the Jolt overlay. Keep the checks when extending animated collision. |
-| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement and activation defaults. | Compare movement with original-game measurements when available. Add explicit interactions in phase 6. |
+| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement, rigid body policy and activation defaults. | Compare movement with original-game measurements when available. Add explicit interactions in phase 6. |
 | Presentation | [SceneView](../apps/numidium/mwluav2/sceneview.cpp) attaches the assigned cell directly to the replica. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) retains the native Morrowind player and equipment adapters. | The Oblivion controls, pause menu and HUD are in Luau. Validate the original heading in game. |
 
 ## Phase 1 — Load the cell headlessly
@@ -128,6 +128,25 @@ The RelWithDebInfo build and all 22 preset tests passed. The installed-data titl
 
 **Pass when** keyboard/mouse and controller both complete the first playable milestone. Update [the title smoke test](../scripts/test_oblivion_title.py) to cover both title-only and playable profiles. Exercise skip-menu startup through the same session path.
 
+## Phase 5.5 — Simulate movable objects and articulated scenery
+
+**Implemented for the prison.** [Oblivion session rules](../files/data/scripts/numidium-v2/oblivion/session.lua) select clutter, weapons and props on authored layers 4, 5 and 10. They set gravity, settling and the actor contact radius and speed cap. The latter two are initial tuning values. Morrowind opts out by default. This uses the trusted v2 session module without adding public script methods.
+
+- **A. Import** — Preserve rigid-body identity, node transforms, mass, motion, layer, material response and joint frames alongside collision shapes. The prison chains are one static record with four anchors and 28 moving links. A record category alone cannot decide mobility.
+- **B. Simulation** — Let the selected Luau session opt into supported motion, layers, gravity and initial settling. Integrate on the authoritative fixed tick with Jolt. Leave unsupported assemblies intact, keep fixed scenery solid and reserve keyframed bodies for scripted motion.
+- **C. Contact** — Drive kinematic proxies from accepted actor positions. Let scripts set contact size and speed limits. Walking into the jug, cup, skull or bones should displace them without making them permanent obstacles.
+- **D. Presentation** — Replicate stable placement and node poses, interpolate snapshots and update rendered geometry and focus queries together. No client authority over impulses.
+- **E. Articulation** — Connect authored ragdoll joints and drive the individual model nodes. Check all four anchors remain stationary and links stay attached during contact.
+- **F. Lifecycle** — Preserve motion across scene eviction and SQLite checkpoints. Verify pause, fresh entry, snapshot recovery, collision alignment and Morrowind regressions. Keep activation, pickups and travel separate.
+
+The [collision importer](../components/nif/havokcollision.cpp) reads the motion type even when the base record is STAT. Fixed and keyframed bodies stay out of free simulation. The no-settle reference flag lets a movable object sleep until contact. The [Jolt backend](../components/physics/backend/jolt/scene.cpp) computes inertia from the collision geometry and authored mass. It approximates ragdoll limits with symmetric swing cones and authored twist limits. Assemblies with unsupported joints, including the mixed hinge and ragdoll rope bucket, keep their original collision as a unit. This phase covers contact. Grabbing, inventory transfer and activation remain separate.
+
+[WorldSession](../components/network/worldsession.cpp) advances physics at 60 Hz after actor movement, with two solver substeps. It stores node poses, velocities and sleep state in SQLite. Clients receive poses on the existing 20 Hz snapshot cadence. Protocol 46 requires matching server and client builds. [SceneView](../apps/numidium/mwluav2/sceneview.cpp) shares interpolation between the visible model and query scene. Private pause suspends physics.
+
+**Checks** — Run the [interior test](../apps/components_tests/esmloader/testinteriors.cpp) with the installed master as shown in phase 1. Check the chains (`00085A45`), tan jug and cup (`0001FC18` and `0001FC19`), skull and bones (`0001FC0F` through `0001FC12`). From the starting position, turn toward the chains, run at the longest chain and back away. The cuff swings while the anchors stay in place. Inspect the reticle as the cuff moves past it. Compare forces and damping with the original game when measurements are available.
+
+**Verification** — The stock prison test drove the accepted player into the lowest chain. Its pivot moved 73.28 world units and the maximum joint gap was 1.17 units. Separate contact tests displaced the jug and skull. The private and loopback clients received the six loose props and all 28 link poses. SQLite restored the moving assembly, and eviction and re-entry retained its state. The full RelWithDebInfo build, all 22 CTest cases, two private graphical sessions, direct startup and Morrowind render checks in Balmora and Seyda Neen passed. A separate graphical run showed the cuffs swinging after the player backed away. Remote internet play and comparisons against the original Havok simulation remain untested.
+
 ## Phase 6 — Make the passage and travel interactive
 
 - Route focus and intent through the existing activation path. Distinguish the [session CLIENT request and SERVER handler](../luau-spec/src/classes/services/ActivationService.d.luau) from the world UI's presentation signals. Validate target, cell, reach, line of sight, lock and progression on the server. Show the rejection reason in Luau.
@@ -151,7 +170,7 @@ Bring up actor presentation, navigation, dialogue, character creation, escort be
 
 ## Delivery and regression checks
 
-- **Next change** — Implement server-authorized activation and same-cell transitions in phase 6. Keep the prison gate locked and preserve the phase 5 entry and exit checks.
+- **Next change** — Implement server-authorized activation and same-cell transitions in phase 6. Keep the prison gate locked and preserve the phase 5 entry and exit checks and phase 5.5 physics tests.
 - **API boundary** — Use the existing [RunService](../luau-spec/src/classes/services/RunService.d.luau) events and service methods first. Clarify which services exist at `EngineReady` for title-only profiles. If presence alone cannot indicate readiness, propose a read-only session capability before expanding the API. Keep native bindings, `luau-spec/src`, service availability tests and [packaged modules](../files/data/CMakeLists.txt) synchronized. Never put prison IDs in generic engine code.
 - **Automated gates** — Extend the [physics](../apps/numidium_server/testphysics.cpp), [scripting](../apps/numidium_server/testscripting.cpp), [connection](../apps/numidium_server/testconnection.cpp) and [persistence](../apps/numidium_server/testpersistence.cpp) suites with synthetic data. Run `cmake --build --preset relwithdebinfo` and `ctest --preset relwithdebinfo`. Preserve Morrowind new game, movement, activation, saves and [render baselines](../scripts/test_render_baseline.py).
 - **Local verification** — Keep installed game data read-only. Put profiles, traces, captures and generated fixtures under `ai-tests/`. Record authoritative feet, heading, grounded state, scene counts, rejected placements and corrections at each checkpoint. Compare live heading and lighting against an original-game capture, then repeat the gate check with player input.

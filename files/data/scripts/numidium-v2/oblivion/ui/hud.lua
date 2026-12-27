@@ -61,8 +61,10 @@ function HUD:Update()
     local direction = Vector3.new(math.sin(rotation.Z) * horizontal, math.cos(rotation.Z) * horizontal, -math.sin(rotation.X))
     local hit = Services.PhysicsService:Raycast(eyes, eyes + direction * reach)
     local target = hit and hit.Object
+    local record = target and target.Record
 
-    self.Prompt.Text = if target then target.Name else ''
+    -- Unnamed scenery uses the content key as its internal name.
+    self.Prompt.Text = if target and (not record or target.Name ~= record.RecordId) then target.Name else ''
 end
 
 function HUD:Mount()
