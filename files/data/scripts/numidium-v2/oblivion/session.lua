@@ -25,6 +25,21 @@ local character = table.freeze({
     ExtraSteps = true,
 })
 
+-- Legacy material layers that can yield to a walking actor. Fixed and
+-- keyframed parts keep their authored motion even in a movable assembly.
+local clutter, weapon, prop = 4, 5, 10
+local dynamics = table.freeze({
+    Layers = table.freeze({ clutter, weapon, prop }),
+    Gravity = character.Gravity,
+    Settle = true,
+    ActorRadiusScale = 0.92,
+    MaxPushSpeed = 240,
+})
+
+function Session.Dynamics()
+    return dynamics
+end
+
 -- The renderer uses vertical degrees and world-unit clip distances.
 local presentation = table.freeze({
     VerticalFieldOfView = 65,

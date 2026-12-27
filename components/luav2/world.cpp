@@ -255,10 +255,14 @@ namespace LuaV2
     {
         const auto& cast = castFor(cell);
         auto filter = collisionFilter(actor);
-        if (!cast || !filter)
+        const bool push = mDynamics && mDynamics->mActorRadiusScale > 0 && mDynamics->mMaxPushSpeed > 0;
+        if (!cast || (!filter && !push))
             return cast;
-        return [cast, filter = std::move(filter)](Physics::Query query) {
-            query.mFilter = &filter;
+        return [cast, push, filter = std::move(filter)](Physics::Query query) {
+            if (filter)
+                query.mFilter = &filter;
+            if (push && query.mCylinder)
+                query.mIgnoreDynamic = true;
             return cast(query);
         };
     }

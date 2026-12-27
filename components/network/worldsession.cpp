@@ -96,6 +96,7 @@ namespace Network
         const std::string cellName = mWorldContent ? mWorldContent->mCellName : "Interior";
         mCell = "cell:" + cellName;
         mScenes.clear();
+        mPreviousFeet.clear();
         mItemBounds.clear();
         mMovingBodies.clear();
         mMotionTime = 0;
@@ -543,8 +544,18 @@ namespace Network
                 }
             }
 
-            auto scene = std::make_shared<Physics::Scene>(
-                geometry, cell->mPathgrid, std::move(grids), mWorldContent->mLoadInteractionMesh);
+            auto scene = std::make_shared<Physics::Scene>(geometry, cell->mPathgrid, std::move(grids),
+                mWorldContent->mLoadInteractionMesh, mObjects->mDynamics, true);
+            for (const auto& [placement, poses] : scene->rigidPoses())
+            {
+                auto node = mObjects->find(std::to_string(placement));
+                if (!node)
+                    node = resolveScenery(id, placement);
+                if (!node)
+                    throw std::runtime_error("Missing simulated placement " + std::to_string(placement));
+                if (!node->mState.mRigidBodies.empty())
+                    scene->setRigidPoses(placement, node->mState.mRigidBodies);
+            }
             for (const auto& body : geometry)
                 if (mDisabledBodies.contains(body.mId))
                     scene->setEnabled(body.mId, false);
@@ -648,6 +659,51 @@ namespace Network
         mObjects->put(std::move(state));
         mObjects->mSimulationDirty = true;
         mObjects->activated(door, std::move(actor), open ? "Open" : "Close", door.mPosition);
+    }
+
+    void WorldSession::stepDynamics(double seconds)
+    {
+        if (!mObjects->mDynamics || seconds <= 0)
+            return;
+        decltype(mPreviousFeet) next;
+        for (const auto& [cell, scene] : mScenes)
+        {
+            if (scene->rigidPoses().empty())
+                continue;
+            std::vector<Physics::Pusher> actors;
+            for (const auto& [key, actor] : mObjects->actors())
+            {
+                const auto& state = actor->mState;
+                if (state.mParent != cell || !LuaV2::isSolidActor(state))
+                    continue;
+                const auto old = mPreviousFeet.find(state.mId);
+                const auto previous
+                    = old == mPreviousFeet.end() || old->second.first != cell ? state.mPosition : old->second.second;
+                actors.push_back({ { state.mPosition, state.mBounds }, previous });
+                next.emplace(state.mId, std::pair(cell, state.mPosition));
+            }
+            scene->simulate(static_cast<float>(seconds), actors);
+            for (const auto& [placement, poses] : scene->rigidPoses())
+            {
+                const auto node = mObjects->find(std::to_string(placement));
+                if (!node || node->mState.mRigidBodies == poses || mDisabledBodies.contains(placement))
+                    continue;
+                auto state = node->mState;
+                state.mRigidBodies = poses;
+                if (!scene->articulated(placement))
+                {
+                    const auto& pose = poses.front().mPose;
+                    state.mPosition = pose.mPosition;
+                    const auto& q = pose.mRotation;
+                    const auto angles = glm::eulerAngles(glm::conjugate(glm::quat(q[3], q[0], q[1], q[2])));
+                    state.mRotation = { angles.x, angles.y, angles.z };
+                }
+                ++state.mRevision;
+                mObjects->put(std::move(state));
+                mObjects->mSimulationDirty = true;
+            }
+        }
+        mPreviousFeet = std::move(next);
     }
 
     void WorldSession::stepKinematics(double seconds)

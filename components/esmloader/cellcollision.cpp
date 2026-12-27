@@ -140,7 +140,7 @@ namespace EsmLoader
                 continue;
 
             const auto layer = cell.mDoors.contains(ref.mId) ? Physics::Layer::Door : Physics::Layer::World;
-            geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer });
+            geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer, ref.mNoSettle });
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {
                 auto open = ref.mPosition;

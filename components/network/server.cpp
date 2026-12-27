@@ -600,7 +600,10 @@ namespace Network
                 if (paused)
                     mRuntime->stepPaused(seconds);
                 else
+                {
+                    mWorld->stepDynamics(seconds);
                     mRuntime->step(seconds);
+                }
                 // Coalesce ordinary world deltas. Ordered action replies must follow their state changes.
                 if (!paused)
                     mSnapshotStep = (mSnapshotStep + 1) % stepsPerSnapshot;
@@ -759,9 +762,10 @@ namespace Network
                 || (!mWorld->inventory().canSee(player->mState.mActor, object) && !shared()))
             {
                 const bool suppress = !removed && object.mNetworkId && object.mNetworkId < 0xff000000u
-                    && (object.mKind == Kind::Door || object.mKind == Kind::Container
-                        || object.mKind == Kind::Activator || object.mKind == Kind::Static)
-                    && peer.mReplicatedCells.contains(object.mParent) && object.mId == std::to_string(object.mNetworkId);
+                    && (object.mKind == Kind::Door || object.mKind == Kind::Container || object.mKind == Kind::Activator
+                        || object.mKind == Kind::Static || object.mKind == Kind::WorldObject)
+                    && peer.mReplicatedCells.contains(object.mParent)
+                    && object.mId == std::to_string(object.mNetworkId);
                 if (known == peer.mBaseline.end() && (!suppress || peer.mSuppressed.contains(object.mId)))
                     return true;
                 if (suppress)

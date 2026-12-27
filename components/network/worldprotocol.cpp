@@ -161,6 +161,16 @@ namespace Network
         out.integer(static_cast<std::uint8_t>(state.mOpen));
         out.integer(state.mRevision);
         out.integer(state.mNetworkId);
+        if (state.mRigidBodies.size() > 256)
+            throw std::length_error("Too many rigid parts");
+        out.integer(static_cast<std::uint16_t>(state.mRigidBodies.size()));
+        for (const auto& part : state.mRigidBodies)
+        {
+            out.integer(part.mNode);
+            out.point(part.mPose.mPosition);
+            for (const float value : part.mPose.mRotation)
+                out.integer(std::bit_cast<std::uint32_t>(value));
+        }
         out.integer(static_cast<std::uint8_t>(state.mMotion.has_value()));
         if (state.mMotion)
         {
@@ -388,14 +398,15 @@ namespace Network
         if (before == state)
             return {};
         if (state.mKind == Kind::Character || before.mId != state.mId || before.mKind != state.mKind
-            || before.mRecordData != state.mRecordData || before.mName != state.mName || before.mParent != state.mParent || before.mRecord != state.mRecord
-            || before.mModel != state.mModel || before.mCharacter != state.mCharacter || before.mActor != state.mActor
-            || before.mNetworkId != state.mNetworkId || before.mBounds != state.mBounds || before.mStack != state.mStack
-            || before.mCapacity != state.mCapacity || before.mEncumbrance != state.mEncumbrance
-            || before.mResolved != state.mResolved || before.mSlots != state.mSlots || before.mMorrowind != state.mMorrowind
+            || before.mRecordData != state.mRecordData || before.mName != state.mName || before.mParent != state.mParent
+            || before.mRecord != state.mRecord || before.mModel != state.mModel || before.mCharacter != state.mCharacter
+            || before.mActor != state.mActor || before.mNetworkId != state.mNetworkId || before.mBounds != state.mBounds
+            || before.mStack != state.mStack || before.mCapacity != state.mCapacity
+            || before.mEncumbrance != state.mEncumbrance || before.mResolved != state.mResolved
+            || before.mSlots != state.mSlots || before.mMorrowind != state.mMorrowind
             || before.mTravelSequence != state.mTravelSequence || before.mInteraction != state.mInteraction
             || before.mSpeech != state.mSpeech || before.mViewerData != state.mViewerData
-            || before.mMotion != state.mMotion)
+            || before.mMotion != state.mMotion || before.mRigidBodies != state.mRigidBodies)
             return makeObjectUpdate(state, false, viewer, false, motionTime);
 
         Writer out(MessageType::ObjectDelta);
@@ -539,6 +550,24 @@ namespace Network
                 state.mOpen = in.flag();
                 state.mRevision = in.integer<std::uint32_t>();
                 state.mNetworkId = in.integer<std::uint32_t>();
+                const auto parts = in.integer<std::uint16_t>();
+                if (parts > 256 || (parts && (!state.mNetworkId || state.mId != std::to_string(state.mNetworkId))))
+                    return {};
+                std::set<std::uint32_t> nodes;
+                for (unsigned i = 0; i < parts; ++i)
+                {
+                    auto& part = state.mRigidBodies.emplace_back();
+                    part.mNode = in.integer<std::uint32_t>();
+                    part.mPose.mPosition = in.point();
+                    float norm = 0;
+                    for (float& value : part.mPose.mRotation)
+                    {
+                        value = std::bit_cast<float>(in.integer<std::uint32_t>());
+                        norm += value * value;
+                    }
+                    if (!(std::abs(norm - 1) < 1e-5f) || !nodes.insert(part.mNode).second)
+                        return {};
+                }
                 if (in.flag())
                 {
                     const auto [from, to, seconds] = in.point();

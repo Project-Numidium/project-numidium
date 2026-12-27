@@ -40,6 +40,7 @@ namespace Network
 
         void startObjects();
         void stepKinematics(double seconds);
+        void stepDynamics(double seconds);
         double motionTime() const { return mMotionTime; }
         bool loadCellObjects(const std::string& id);
         LuaV2::ObjectPtr resolveScenery(const std::string& cell, std::uint32_t id);
@@ -114,6 +115,7 @@ namespace Network
         std::set<std::string> mPinned;
         int mExteriorRadius = 1;
         std::set<std::uint32_t> mDisabledBodies;
+        std::map<std::string, std::pair<std::string, Physics::Point>> mPreviousFeet;
         std::map<std::string, std::shared_ptr<Physics::Scene>> mScenes;
         const EsmLoader::CellContent* readRegion(const std::string& id);
         void registerCell(const std::string& id, const EsmLoader::CellContent& cell);

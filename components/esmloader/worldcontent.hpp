@@ -27,6 +27,7 @@ namespace EsmLoader
         VFS::Path::Normalized mModel;
         ESM::Position mPosition;
         float mScale;
+        bool mNoSettle = false;
     };
 
     struct CellIndex;

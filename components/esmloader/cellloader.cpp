@@ -25,8 +25,10 @@ namespace EsmLoader
         // Fixed lights use a Light record but are not inventory stacks.
         const auto& pos = it->mPosition;
         return LuaV2::ObjectState{ .mId = std::to_string(id),
-            .mKind = record->mType == &Activator || record->mType->mCollection == "ACTI"
-                ? LuaV2::Kind::Activator : LuaV2::Kind::Static,
+            .mKind = record->mType == &Activator || record->mType->mCollection == "ACTI" ? LuaV2::Kind::Activator
+                : mTes4 && record->mType->mCollection != "STAT" && record->mType->mCollection != "LIGH"
+                ? LuaV2::Kind::WorldObject
+                : LuaV2::Kind::Static,
             .mName = record->mName.empty() ? base : record->mName,
             .mParent = "cell:" + mCellName,
             .mRecord = "record:" + base,

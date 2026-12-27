@@ -211,16 +211,15 @@ namespace EsmLoader
             {
                 if (base->mType->mCollection == "DOOR")
                     reader.addDoor(cell, ref, *base);
-                else if (base->mType->mCollection == "STAT" || base->mType->mCollection == "ACTI"
-                    || base->mType->mCollection == "LIGH")
+                else
                     cell.mScenery.push_back({ id.toUint32(), ESM::RefId::stringRefId(base->mId), ref.mPos });
                 if (base->mModel.empty())
                     item.mDisposition = Tes4Disposition::NoModel;
                 else
                 {
                     item.mDisposition = Tes4Disposition::Placed;
-                    cell.mPlacements.push_back(
-                        { id.toUint32(), VFS::Path::Normalized(base->mModel), ref.mPos, ref.mScale });
+                    cell.mPlacements.push_back({ id.toUint32(), VFS::Path::Normalized(base->mModel), ref.mPos,
+                        ref.mScale, (ref.mFlags & ESM4::Rec_NoHavok) != 0 });
                 }
             }
         }

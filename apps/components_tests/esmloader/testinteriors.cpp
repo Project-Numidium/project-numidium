@@ -11,13 +11,16 @@
 #include <components/network/actorprotocol.hpp>
 #include <components/network/client.hpp>
 #include <components/network/content.hpp>
+#include <components/network/inventorysave.hpp>
 #include <components/network/movementtick.hpp>
 #include <components/network/server.hpp>
 #include <components/network/sessionscripts.hpp>
+#include <components/network/worldprotocol.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/data.hpp>
 #include <components/nif/extra.hpp>
 #include <components/nif/physics.hpp>
+#include <components/persistence/database.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <filesystem>
 #include <fstream>
@@ -251,6 +254,65 @@ namespace
         check(!loader.load(file)->hasCollision(), "Phantom blocked movement");
     }
 
+    void testDynamics()
+    {
+        using namespace Physics;
+        auto floor = std::make_shared<Resource::CollisionShape>();
+        floor->mRoot = Box{ { 300, 300, 1 } };
+        auto cube = std::make_shared<Resource::CollisionShape>();
+        cube->mChildren.push_back({ Box{ { 4, 4, 4 } }, {}, { 1, 1, 1 }, 7 });
+        cube->mParts.push_back({ 1, 7, 4, true, 2, 0.6f, 0.1f, 0.1f, 0.1f, {} });
+        Geometry geometry{ { 1, floor, { { 0, 0, -1 } } }, { 2, cube, { { 0, 0, 40 } } },
+            { 3, cube, { { 80, 0, 40 } }, 1, Layer::World, true } };
+        DynamicsSettings settings{ 784, 1, 180 };
+        settings.mSettle = true;
+        settings.mLayers[4] = true;
+        Scene legacy(geometry);
+        Scene scene(geometry, {}, {}, {}, settings, true);
+        Scene replica(geometry, {}, {}, {}, settings);
+        check(legacy.rigidPoses().empty(), "Dynamics must be opt-in");
+        constexpr float dt = 1.f / 60;
+        for (int tick = 0; tick < 150; ++tick)
+            scene.simulate(dt, {});
+        const auto& box = scene.rigidPoses().at(2).front();
+        check(std::abs(box.mPose.mPosition.mZ - 4) < 0.2f && !box.mAwake, "Gravity, support or sleeping");
+        check(scene.rigidPoses().at(3).front().mPose.mPosition.mZ == 40, "No-settle body fell");
+        Query ray{ { 0, 0, 80 }, { 0, 0, 1 } };
+        const auto hit = scene.cast(ray);
+        check(hit && hit->mBodyId == 2, "Moved ray target");
+        ray.mIgnoreDynamic = true;
+        check(!scene.cast(ray) && legacy.cast(ray), "Movement filter affected static collision");
+        for (int tick = 0; tick < 18; ++tick)
+        {
+            const float x = -30.f + tick * 3;
+            Pusher actor{ { { x, 0, 0 }, { 8, 40 } }, { x - 3, 0, 0 } };
+            scene.simulate(dt, { &actor, 1 });
+        }
+        check(box.mPose.mPosition.mX > 20 && box.mAwake, "Actor did not push sleeping body");
+        LuaV2::ObjectState snapshot{ .mId = "2", .mKind = LuaV2::Kind::WorldObject, .mNetworkId = 2 };
+        snapshot.mRigidBodies = scene.rigidPoses().at(2);
+        auto packet = Network::makeObjectUpdate(snapshot, false, {});
+        const auto update = Network::readObjectUpdate(packet);
+        check(update && update->mState.mRigidBodies.front().mPose == box.mPose, "Lost snapshot pose");
+        replica.setRigidPoses(2, update->mState.mRigidBodies);
+        packet.pop_back();
+        check(!Network::readObjectUpdate(packet), "Accepted truncated rigid snapshot");
+        snapshot.mRigidBodies.push_back(box);
+        check(!Network::readObjectUpdate(Network::makeObjectUpdate(snapshot, false, {})), "Accepted duplicate node");
+        const auto lower = scene.getBounds(scene.handle(2))->mMin;
+        const auto copy = replica.getBounds(replica.handle(2))->mMin;
+        check(std::hypot(lower.mX - copy.mX, lower.mY - copy.mY, lower.mZ - copy.mZ) < 0.01f,
+            "Replica collision did not follow motion");
+        Scene restored(geometry, {}, {}, {}, settings, true);
+        restored.setRigidPoses(2, scene.rigidPoses().at(2));
+        restored.simulate(dt, {});
+        check(restored.rigidPoses().at(2).front().mPose.mPosition.mX > box.mPose.mPosition.mX, "Restore lost momentum");
+        scene.setEnabled(2, false);
+        scene.simulate(dt, {});
+        scene.remove(2);
+        check(!scene.rigidPoses().contains(2), "Removed placement still simulated");
+    }
+
     void verifyRoster(Network::WorldSession session)
     {
         using namespace Network;
@@ -467,6 +529,16 @@ namespace
                         trace.push_back(actor->mState.mPosition);
                     }
                 }
+                const auto chains = graph->find(std::to_string(0x85a45));
+                check(chains && chains->mState.mRigidBodies.size() == 28, "Missing replicated link poses");
+                for (unsigned id : { 0x1fc18, 0x1fc19, 0x1fc0f, 0x1fc10, 0x1fc11, 0x1fc12 })
+                {
+                    const auto prop = graph->find(std::to_string(id));
+                    check(prop && prop->mState.mRigidBodies.size() == 1
+                            && prop->mState.mPosition == prop->mState.mRigidBodies.front().mPose.mPosition
+                            && prop->mState.mPosition.mZ > -135,
+                        "Loose object did not replicate or escaped the floor");
+                }
                 check(trace.back().mX > 359 && trace.back().mX < 365 && actor->mState.mGrounded,
                     "Network player failed to stop at the gate");
                 return trace;
@@ -546,6 +618,97 @@ namespace
         return Network::WorldSession(session.fingerprint(), session.door(), {}, session.scripts(), {}, content);
     }
 
+    void testPrisonDynamics(Network::WorldSession session, Network::WorldSession restored)
+    {
+        using namespace Network;
+        auto db = Persistence::openDatabase(":memory:");
+        Persistence::Store store(*db);
+        store.createSchema();
+        session.startObjects();
+        restoreInventories(store, session);
+        SessionScripts scripts(session);
+        session.prepareSpawn(scripts.movement());
+        const auto& graph = *session.graph();
+        const auto& geometry = session.worldContent()->mGeometry;
+        const auto& chains = *std::ranges::find(geometry, 0x85a45, &Physics::Body::mId);
+        const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
+        session.addPlayer(*player);
+        const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
+        for (int i = 0; i < 180; ++i)
+            session.stepDynamics(movementSeconds);
+        const auto links = graph.find(std::to_string(chains.mId));
+        check(links && links->mState.mRigidBodies.size() == 28, "Missing server chain links");
+        const auto pivot = [&](const Resource::SwingJoint::End& end) {
+            const auto& part = *std::ranges::find(chains.mShape->mParts, end.mBody, &Resource::RigidPart::mBody);
+            const auto& poses = links->mState.mRigidBodies;
+            const auto found = std::ranges::find(poses, part.mNode, &Physics::RigidState::mNode);
+            const auto& pose = found == poses.end() ? chains.mTransform : found->mPose;
+            const auto& q = pose.mRotation;
+            const auto& [x, y, z] = pose.mPosition;
+            return osg::Vec3f(x, y, z)
+                + osg::Quat(q[0], q[1], q[2], q[3]) * ((end.mPivot * part.mFrame) * chains.mScale);
+        };
+        const auto* lowest = &chains.mShape->mJoints.front().mA;
+        auto bottom = pivot(*lowest);
+        float gap = 0;
+        for (const auto& joint : chains.mShape->mJoints)
+        {
+            auto p = pivot(joint.mA);
+            if (p.z() < bottom.z())
+            {
+                lowest = &joint.mA;
+                bottom = p;
+            }
+            gap = std::max(gap, (p - pivot(joint.mB)).length());
+        }
+        check(gap < 2, "Chain separated during settling");
+        const auto feet = actor->mState.mPosition;
+        const LuaV2::Movement run{
+            .mForward = 1, .mRun = true, .mYaw = std::atan2(bottom.x() - feet.mX, bottom.y() - feet.mY)
+        };
+        float displacement = 0;
+        for (unsigned i = 1; i <= 45; ++i)
+        {
+            session.stepPlayer(player->mActor.mId, MovementIntent{ i, run }, scripts.movement(), movementSeconds);
+            session.stepDynamics(movementSeconds);
+            for (const auto& joint : chains.mShape->mJoints)
+                gap = std::max(gap, (pivot(joint.mA) - pivot(joint.mB)).length());
+            displacement = std::max(displacement, (pivot(*lowest) - bottom).length());
+        }
+        std::cout << "Chain travel " << displacement << ", maximum joint gap " << gap << '\n';
+        check(displacement > 5 && gap < 4 && actor->mState.mPosition.mY > bottom.y(), "Chain contact failed");
+
+        // Isolate actor contact with the tabletop and floor props from the approach path.
+        for (unsigned id : { 0x1fc18, 0x1fc0f })
+        {
+            const auto node = graph.find(std::to_string(id));
+            check(node && node->mState.mRigidBodies.size() == 1, "Missing movable prop");
+            const auto start = node->mState.mPosition;
+            for (int i = -20; i <= 15; ++i)
+            {
+                actor->mState.mPosition = { start.mX + i * 3, start.mY, -108 };
+                session.stepDynamics(movementSeconds);
+            }
+            const auto end = node->mState.mPosition;
+            check(std::hypot(end.mX - start.mX, end.mY - start.mY) > 8, "Loose object did not move");
+        }
+        writeSimulation(store, session);
+        restored.startObjects();
+        restoreInventories(store, restored);
+        const auto saved = restored.graph()->find(links->mState.mId);
+        check(saved && saved->mState.mRigidBodies == links->mState.mRigidBodies, "SQLite lost rigid body state");
+        SessionScripts resumed(restored);
+        restored.prepareSpawn(resumed.movement());
+        restored.stepDynamics(movementSeconds);
+        check(saved->mState.mRigidBodies.size() == 28, "Restored assembly disappeared");
+        const auto before = saved->mState.mRigidBodies;
+        restored.graph()->mUpdateRegions();
+        check(!restored.graph()->find(saved->mState.mId), "Unoccupied cell stayed active");
+        restored.prepareSpawn(resumed.movement());
+        const auto reloaded = restored.graph()->find(saved->mState.mId);
+        check(reloaded && reloaded->mState.mRigidBodies == before, "Dormant assembly lost its pose");
+    }
+
     void verifyPrison(const Network::WorldSession& dedicated, const Network::WorldSession& embedded)
     {
         using namespace Network;
@@ -561,6 +724,10 @@ namespace
             check(it != a.end(), "Missing prison collision body " + std::to_string(id));
             return *it;
         };
+        const auto& chains = *body(0x85a45).mShape;
+        check(chains.mParts.size() == 32 && chains.mJoints.size() == 28
+                && std::ranges::count(chains.mParts, true, &Resource::RigidPart::mMovable) == 28,
+            "Prison chain anchors or constraints missing");
         const auto& gate = body(0x1fc44);
         const auto& wall = body(0x1fc41);
         check(gate.mLayer == Physics::Layer::Door && gate.mShape->mChildren.size() == 2
@@ -572,6 +739,7 @@ namespace
                     [](const auto& child) { return std::holds_alternative<Physics::Box>(child.mShape); }),
             "Missing secret wall boxes");
         check(std::ranges::find(a, 0x97a3b, &Physics::Body::mId) == a.end(), "Solid trigger zone");
+        testPrisonDynamics(dedicated, embedded);
         Transport transport;
         const Content::Manifest client{ embedded.fingerprint(), embedded.scripts() };
         const auto localGate = approachGate(transport, embedded, client, true);
@@ -678,6 +846,7 @@ int main(int argc, char** argv)
             / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(dir);
         testAuthoredCollision();
+        testDynamics();
         testPlugins(dir);
         testSession(dir);
         if (argc == 2)

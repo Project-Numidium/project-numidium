@@ -122,6 +122,7 @@ namespace LuaV2
         std::optional<Interaction> mInteraction;
         std::optional<Speech> mSpeech;
         std::optional<Physics::KinematicMotion> mMotion;
+        std::vector<Physics::RigidState> mRigidBodies;
         std::shared_ptr<const RecordData> mRecordData;
         // Per-recipient data, populated only on a projected copy. Never persisted.
         std::map<std::string, Attributes> mViewerData;
@@ -294,6 +295,7 @@ namespace LuaV2
         std::function<bool(std::string_view, bool)> mPinCell;
         // Movement rules are shared by players and simulated actors. Models override only the hull dimensions.
         Physics::CharacterSettings mCharacterSettings;
+        std::optional<Physics::DynamicsSettings> mDynamics;
         std::function<Physics::ActorBounds(const ObjectState&, const RecordCatalog*)> mActorBounds;
         std::function<Physics::Point(std::string_view)> mCollisionHalfExtents;
         Physics::CharacterSettings characterSettings(const ObjectState& actor) const;

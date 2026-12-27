@@ -389,6 +389,21 @@ namespace Network
                     }
                     if (node->mState.mRecord != record)
                         throw std::runtime_error("Saved actor record changed");
+                    if (const auto parts = saved.find("rigid"); parts != saved.end())
+                    {
+                        for (const auto& item : std::get<Array>(parts->second.mData))
+                        {
+                            const auto& fields = std::get<Array>(item.mData);
+                            auto& part = node->mState.mRigidBodies.emplace_back();
+                            part.mNode = static_cast<std::uint32_t>(std::get<std::int64_t>(fields.at(0).mData));
+                            part.mPose.mPosition = readPoint(fields.at(1));
+                            part.mLinear = readPoint(fields.at(2));
+                            part.mAngular = readPoint(fields.at(3));
+                            part.mAwake = std::get<bool>(fields.at(4).mData);
+                            for (unsigned j = 0; j < 4; ++j)
+                                part.mPose.mRotation[j] = static_cast<float>(std::get<double>(fields.at(5 + j).mData));
+                        }
+                    }
                     auto& state = node->mState;
                     if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
                     {
@@ -442,19 +457,34 @@ namespace Network
         Array objects;
         world.forEachSavedObject([&](const auto& id, const auto& node) {
             const auto& state = node->mState;
-            if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell && state.mKind != Kind::NPC
-                && state.mKind != Kind::Creature && state.mKind != Kind::Container
-                && state.mKind != Kind::Door && !((state.mKind == Kind::Activator || state.mKind == Kind::Static)
-                    && state.mAttributes.contains("Disabled")))
+            const bool scenery
+                = state.mKind == Kind::Static || state.mKind == Kind::Activator || state.mKind == Kind::WorldObject;
+            if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell
+                && state.mKind != Kind::NPC && state.mKind != Kind::Creature && state.mKind != Kind::Container
+                && state.mKind != Kind::Door
+                && !(scenery && (state.mAttributes.contains("Disabled") || !state.mRigidBodies.empty())))
                 return;
             Map entry;
-            if (state.mKind == Kind::Static || state.mKind == Kind::Activator)
+            if (scenery)
                 entry["scenery"] = Value{ true };
             entry["id"] = Value{ id };
             entry["record"] = Value{ state.mRecord };
             entry["cell"] = Value{ state.mParent };
             entry["position"] = point(state.mPosition);
             entry["rotation"] = point(state.mRotation);
+            if (!state.mRigidBodies.empty())
+            {
+                Array parts;
+                for (const auto& part : state.mRigidBodies)
+                {
+                    Array fields{ Value{ std::int64_t(part.mNode) }, point(part.mPose.mPosition), point(part.mLinear),
+                        point(part.mAngular), Value{ part.mAwake } };
+                    for (float v : part.mPose.mRotation)
+                        fields.emplace_back(Value{ double(v) });
+                    parts.emplace_back(Value{ std::move(fields) });
+                }
+                entry["rigid"] = Value{ std::move(parts) };
+            }
             if (state.mKind == Kind::NPC || state.mKind == Kind::Creature)
             {
                 if (world.graph()->mPendingPlacements.contains(id))

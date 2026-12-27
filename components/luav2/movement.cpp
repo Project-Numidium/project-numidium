@@ -20,6 +20,48 @@ namespace LuaV2
 {
     using namespace LuaUtil::Binding;
 
+    namespace
+    {
+        std::optional<Physics::DynamicsSettings> loadDynamics(lua_State* lua, const SessionRules& rules)
+        {
+            StackGuard guard(lua);
+            rules.pushFunction(lua, "Dynamics");
+            call(lua, 0, 1);
+            if (lua_isnil(lua, -1))
+                return {};
+            if (!lua_istable(lua, -1))
+                throw std::invalid_argument("Expected dynamics settings");
+            Physics::DynamicsSettings dynamics;
+            const auto number = [&](const char* name, float max) {
+                lua_rawgetfield(lua, -1, name);
+                const float value = static_cast<float>(checkNumber(lua, -1));
+                lua_pop(lua, 1);
+                if (!(value >= 0 && value <= max))
+                    throw std::invalid_argument(std::string("Invalid dynamics setting ") + name);
+                return value;
+            };
+            dynamics.mGravity = number("Gravity", 1e5f);
+            dynamics.mActorRadiusScale = number("ActorRadiusScale", 1);
+            dynamics.mMaxPushSpeed = number("MaxPushSpeed", 1e4f);
+            lua_rawgetfield(lua, -1, "Settle");
+            dynamics.mSettle = checkBoolean(lua, -1);
+            lua_pop(lua, 1);
+            lua_rawgetfield(lua, -1, "Layers");
+            if (!lua_istable(lua, -1))
+                throw std::invalid_argument("Expected dynamic layers");
+            for (int i = 1; i <= lua_objlen(lua, -1); ++i)
+            {
+                lua_rawgeti(lua, -1, i);
+                const auto layer = checkNumber(lua, -1);
+                if (!(layer >= 0 && layer <= 255 && std::floor(layer) == layer))
+                    throw std::invalid_argument("Invalid dynamic layer");
+                dynamics.mLayers[static_cast<unsigned>(layer)] = true;
+                lua_pop(lua, 1);
+            }
+            return dynamics;
+        }
+    }
+
     void MovementService::registerServer(Runtime& runtime, World& world)
     {
         runtime.registerService(Role::Server, "MovementService", [&](lua_State* lua) {
@@ -34,6 +76,7 @@ namespace LuaV2
         mWorld = &world;
         if (const auto* rules = sessionRules(world.mRecords))
         {
+            world.mDynamics = loadDynamics(lua, *rules);
             rules->pushFunction(lua, "Movement");
             call(lua, 0, 2);
         }
@@ -318,7 +361,9 @@ namespace LuaV2
         {
             const auto actor = mWorld->find(actorId);
             const auto others = occupants(*mWorld, actor);
-            const auto cast = actor ? mWorld->actorCast(actor, actor->mState.mParent) : mWorld->mCast;
+            const auto cast = actor ? mWorld->actorCast(actor, actor->mState.mParent)
+                : mWorld->mDynamics ? mWorld->actorCast({}, mWorld->mPhysicsCell)
+                                    : mWorld->mCast;
             const auto settings = actor ? mWorld->characterSettings(actor->mState) : mWorld->mCharacterSettings;
             const Physics::SweepWorld scene(cast, settings, others);
             Physics::CharacterMotion motion;
