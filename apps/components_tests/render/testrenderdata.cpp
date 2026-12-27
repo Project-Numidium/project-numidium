@@ -1,0 +1,252 @@
+#include "../nif/node.hpp"
+
+#include <components/esm3/loadligh.hpp>
+#include <components/esm4/loadligh.hpp>
+#include <components/nif/niffile.hpp>
+#include <components/nif/property.hpp>
+#include <components/nif/renderdata.hpp>
+#include <components/nif/texture.hpp>
+#include <components/sceneutil/depth.hpp>
+#include <components/sceneutil/lightcommon.hpp>
+#include <components/sceneutil/material.hpp>
+#include <components/sceneutil/renderdata.hpp>
+#include <components/vfs/bsaarchive.hpp>
+#include <components/vfs/manager.hpp>
+#include <components/vfs/recursivedirectoryiterator.hpp>
+
+#include <osg/Geometry>
+#include <osg/Image>
+
+#include <iostream>
+#include <stdexcept>
+
+namespace
+{
+    void check(bool ok, const char* message)
+    {
+        if (!ok)
+            throw std::runtime_error(message);
+    }
+
+    void checkMesh()
+    {
+        Nif::NiTriShape shape;
+        Nif::Testing::init(shape);
+        check(Nif::describeMesh(shape).mPositions.size() == 0, "Missing geometry");
+        Nif::NiTriShapeData data;
+        shape.mData = &data;
+        data.mVertices = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        data.mTriangles = { 0, 1, 2 };
+        data.mNormals.assign(3, osg::Vec3f(0, 0, 1));
+        data.mColors.assign(3, osg::Vec4f(1, 0, 0, 0.5f));
+        data.mUVList = { { { 0, 0 }, { 1, 0 }, { 0, 1 } }, { { 1, 1 }, { 0, 1 }, { 1, 0 } } };
+        const auto mesh = Nif::describeMesh(shape);
+        check(mesh.mPositions.size() == 3 && mesh.mPrimitives.size() == 1, "Triangle data");
+        check(mesh.mPrimitives.front().mIndices.data() == data.mTriangles.data(), "Indices must be borrowed");
+
+        osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
+        SceneUtil::applyMesh(*geometry, mesh, std::array{ 1u, 7u });
+        data.mVertices[1].x() = 5;
+        data.mTriangles[1] = 0;
+        check(static_cast<osg::Vec3Array*>(geometry->getVertexArray())->at(1).x() == 1, "Owned vertices");
+        check(geometry->getPrimitiveSet(0)->index(1) == 1, "Owned indices");
+        check(geometry->getNormalArray()->getNumElements() == 3
+                && static_cast<osg::Vec4Array*>(geometry->getColorArray())->at(0).a() == 0.5f,
+            "Normal and color streams");
+        check(static_cast<osg::Vec2Array*>(geometry->getTexCoordArray(0))->at(0) == osg::Vec2f(1, 1)
+                && static_cast<osg::Vec2Array*>(geometry->getTexCoordArray(1))->at(0) == osg::Vec2f(0, 0),
+            "Texture stage selection and UV fallback");
+
+        Nif::NiSkinInstance skin;
+        Nif::Testing::init(skin);
+        Nif::NiSkinPartition partitions;
+        partitions.mPartitions.resize(1);
+        partitions.mPartitions.front().mTrueTriangles = { 2, 0, 1 };
+        partitions.mPartitions.front().mTrueStrips = { { 1, 2 }, { 2, 1, 0 } };
+        skin.mPartitions = &partitions;
+        shape.mSkin = &skin;
+        const auto skinned = Nif::describeMesh(shape);
+        check(skinned.mPrimitives.size() == 2 && skinned.mPrimitives[0].mIndices[0] == 2
+                && skinned.mPrimitives[1].mTopology == Render::Topology::TriangleStrip,
+            "Remapped skin partitions take priority and skip short strips");
+
+        Nif::NiTriStrips strips;
+        Nif::Testing::init(strips);
+        Nif::NiTriStripsData stripData;
+        strips.mData = &stripData;
+        stripData.mVertices = data.mVertices;
+        stripData.mStrips = { { 0, 1 } };
+        check(Nif::describeMesh(strips).mPositions.size() == 0, "Empty strip mesh");
+        stripData.mStrips.push_back({ 2, 1, 0 });
+        check(Nif::describeMesh(strips).mPrimitives.at(0).mIndices[0] == 2, "Strip winding");
+
+        Nif::NiLines lines;
+        Nif::Testing::init(lines);
+        lines.mRecordType = Nif::RC_NiLines;
+        Nif::NiLinesData lineData;
+        lineData.mVertices = data.mVertices;
+        lineData.mLines = { 2, 1 };
+        lines.mData = &lineData;
+        check(Nif::describeMesh(lines).mPrimitives.at(0).mTopology == Render::Topology::Lines, "Line topology");
+    }
+
+    void checkSurface()
+    {
+        Nif::NiMaterialProperty property;
+        property.mDiffuse = { 0.5f, 0.25f, 1 };
+        property.mAlpha = 0.125f;
+        property.mEmissiveMult = 2;
+        property.mGlossiness = 42;
+        SceneUtil::Material material;
+        SceneUtil::applyMaterial(material, Nif::describeMaterial(property));
+        check(material.getDiffuse() == osg::Vec4f(0.5f, 0.25f, 1, 0.125f) && material.getShininess() == 42
+                && material.getEmissiveMultiplier() == 2,
+            "Material conversion");
+
+        Nif::NiTexturingProperty textures;
+        Nif::Testing::init(textures);
+        textures.mTextures.resize(1);
+        auto& slot = textures.mTextures.front();
+        slot.mEnabled = true;
+        slot.mSourceTexture = nullptr;
+        check(!Nif::describeTexture(textures, 0), "Missing source");
+        Nif::NiSourceTexture source;
+        source.mExternal = 1;
+        source.mFile = "textures/test.dds";
+        slot.mSourceTexture = &source;
+        slot.mClamp = 2;
+        slot.mUVSet = 3;
+        const auto external = Nif::describeTexture(textures, 0).value();
+        check(external.mRole == Render::TextureRole::Diffuse
+                && std::get<std::string_view>(external.mSource) == source.mFile && external.mWrapS && !external.mWrapT
+                && external.mUVSet == 3,
+            "External texture");
+        source.mExternal = 0;
+        Nif::NiPixelData pixels;
+        pixels.mPixelFormat.mFormat = Nif::NiPixelFormat::Format::RGBA;
+        pixels.mMipmaps.push_back({ 1, 1, 0 });
+        pixels.mData = { 0, 1, 2, 255 };
+        source.mData = &pixels;
+        const auto embedded = Nif::describeTexture(textures, 0).value();
+        const auto& image = std::get<Render::ImageView>(embedded.mSource);
+        check(image.mFormat == Render::PixelFormat::RGBA && image.mLevels.size() == 1
+                && image.mPixels.data() == pixels.mData.data(),
+            "Embedded image");
+        auto uploaded = SceneUtil::createImage(image, "pixel");
+        check(uploaded && uploaded->s() == 1 && uploaded->data()[2] == 2, "Embedded RGBA upload");
+        pixels.mMipmaps[0].mOffset = 1;
+        const auto invalid = Nif::describeSource(source);
+        check(!SceneUtil::createImage(std::get<Render::ImageView>(invalid), "pixel"), "Reject truncated image");
+        slot.mEnabled = false;
+        Nif::NiTimeController controller;
+        textures.mController = &controller;
+        const auto flip = Nif::describeTexture(textures, 0).value();
+        check(std::holds_alternative<std::monostate>(flip.mSource) && flip.mUVSet == 0 && flip.mWrapS && flip.mWrapT,
+            "Controller-only base texture");
+    }
+
+    void checkLightsAndCamera()
+    {
+        ESM::Light oldLight{};
+        ESM4::Light newLight{};
+        oldLight.mData.mColor = newLight.mData.colour = 0xff8000;
+        oldLight.mData.mRadius = newLight.mData.radius = 240;
+        oldLight.mData.mFlags = ESM::Light::Pulse | ESM::Light::Negative;
+        newLight.mData.flags = ESM4::Light::Pulse | ESM4::Light::Negative;
+        const SceneUtil::LightCommon first(oldLight);
+        const SceneUtil::LightCommon second(newLight);
+        check(first.mColor == Render::Color{ 0, 128 / 255.f, 1, 1 } && first.mColor == second.mColor
+                && second.mRadius == 240 && first.mNegative && second.mPulse && !second.mFlicker,
+            "TES3 and TES4 point lights");
+
+        const Render::CameraView view{ { 100000.5, 2, 3 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        check(SceneUtil::viewMatrix(view)
+                == osg::Matrix::lookAt(osg::Vec3d(100000.5, 2, 3), osg::Vec3d(100000.5, 3, 3), osg::Vec3d(0, 0, 1)),
+            "Camera pose");
+        const Render::Perspective projection{ 70, 2, 5000, 1280, 720, { 10, -5 } };
+        const auto matrices = SceneUtil::projectionMatrices(projection, true);
+        const auto offset = osg::Matrix::translate((10.f / 1280) * 2.0, (-5.f / 720) * 2.0, 0);
+        const auto expected = osg::Matrix::perspective(70, 1280.0 / 720, 2, 5000) * offset;
+        check(matrices.mCulling == expected && SceneUtil::projectionMatrices(projection, false).mDrawing == expected,
+            "Conventional depth for culling");
+        check(matrices.mDrawing
+                == SceneUtil::getReversedZProjectionMatrixAsPerspective(70, 1280.0 / 720, 2, 5000) * offset,
+            "Reversed drawing depth and offset");
+    }
+
+    // Optional, read-only smoke test for an installed mesh archive. No graphics context or asset extraction.
+    void checkArchive(const char* archive, std::string_view prefix)
+    {
+        VFS::Manager vfs;
+        vfs.addArchive(VFS::makeBsaArchive(archive, nullptr));
+        vfs.buildIndex();
+        std::size_t files = 0;
+        std::size_t meshes = 0;
+        std::size_t primitives = 0;
+        std::size_t textures = 0;
+        std::size_t materials = 0;
+        for (const auto& path : vfs.getRecursiveDirectoryIterator(prefix))
+        {
+            if (!path.value().ends_with(".nif"))
+                continue;
+            Nif::NIFFile file(path);
+            Nif::Reader(file, nullptr).parse(vfs.get(path));
+            ++files;
+            for (const auto& record : file.mRecords)
+            {
+                if (const auto* surface = dynamic_cast<const Nif::NiMaterialProperty*>(record.get()))
+                {
+                    SceneUtil::Material target;
+                    SceneUtil::applyMaterial(target, Nif::describeMaterial(*surface));
+                    ++materials;
+                    continue;
+                }
+                if (const auto* property = dynamic_cast<const Nif::NiTexturingProperty*>(record.get()))
+                {
+                    for (std::size_t stage = 0; stage < property->mTextures.size(); ++stage)
+                    {
+                        const auto binding = Nif::describeTexture(*property, stage);
+                        if (!binding)
+                            continue;
+                        if (const auto* image = std::get_if<Render::ImageView>(&binding->mSource))
+                            SceneUtil::createImage(*image, path.value());
+                        ++textures;
+                    }
+                    continue;
+                }
+                const auto* shape = dynamic_cast<const Nif::NiGeometry*>(record.get());
+                if (!shape)
+                    continue;
+                const auto mesh = Nif::describeMesh(*shape);
+                if (mesh.mPrimitives.empty())
+                    continue;
+                ++meshes;
+                osg::ref_ptr<osg::Geometry> target = new osg::Geometry;
+                SceneUtil::applyMesh(*target, mesh, {});
+                check(target->getNumPrimitiveSets() == mesh.mPrimitives.size(), "Missing primitive");
+                primitives += mesh.mPrimitives.size();
+            }
+        }
+        std::cout << files << " files, " << meshes << " meshes, " << primitives << " primitive sets, " << materials
+                  << " materials, " << textures << " texture bindings\n";
+        check(meshes > 0, "No supported meshes found");
+    }
+}
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        checkMesh();
+        checkSurface();
+        checkLightsAndCamera();
+        if (argc == 3)
+            checkArchive(argv[1], argv[2]);
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

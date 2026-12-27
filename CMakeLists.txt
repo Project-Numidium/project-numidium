@@ -680,6 +680,7 @@ if (BUILD_NUMIDIUM_SERVER OR BUILD_TESTING)
 endif()
 if (BUILD_TESTING)
     add_subdirectory(apps/components_tests/luav2)
+    add_subdirectory(apps/components_tests/render)
 endif()
 
 if (BUILD_NUMIDIUM OR BUILD_NUMIDIUM_TESTS OR BUILD_NUMIDIUM_SERVER)
