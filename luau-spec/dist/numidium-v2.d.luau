@@ -284,10 +284,14 @@ export type RaycastOptions = {
 -- src/datatypes/RaycastResult.d.luau
 --- Frozen result for the nearest hit. Misses return nil.
 export type RaycastResult = {
+    --- True on contact with an optional projectile clipping plane.
+    Plane: boolean?,
     --- Distance traveled along the cast, in world units.
     Distance: number,
     --- Available when the surface belongs to a world object in this script's world.
     Object: WorldObject?,
+    --- CLIENT placement or instance identifier, even for scenery without a replicated Object.
+    ObjectId: string?,
     --- Point of contact on the surface in world coordinates.
     Position: Vector3,
     --- Surface normal in world coordinates.
@@ -495,6 +499,13 @@ declare extern type WorldObject extends Object with
     read Record: WorldObjectRecord?
     --- CLIENT world-space minimum and maximum. Both are absent for objects without loaded bounds.
     function GetBoundingBox(self): (Vector3?, Vector3?)
+    --- CLIENT. Source reference and rendered assets, including attached parts and model fallback for paged objects.
+    function GetRenderInfo(self): {
+        ContentFile: string?, ContentIndex: number?, ReferenceIndex: number, RecordId: string,
+        Cell: string, GridX: number?, GridY: number?, Scale: number, Script: string?,
+        Models: {{Part: string, Path: string, Source: string, FromTemplate: boolean,
+            Textures: {{Type: string, Path: string, Source: string}}}},
+    }?
     read Position: Vector3
     read Rotation: Quaternion
     read Transform: Transform
@@ -529,6 +540,7 @@ declare extern type Actor extends WorldObject with
     read CollisionRadius: number
     --- Physical half-extent along the model's forward axis, in world units.
     read CollisionHalfDepth: number
+    --- The feet have ground contact, including a steep surface the actor is sliding down.
     read IsGrounded: boolean
     --- Whether water covers the actor's feet.
     read IsUnderwater: boolean
@@ -648,6 +660,7 @@ declare extern type Animator with
     read IsLocal: boolean
     read FirstPerson: boolean
     read IsBipedal: boolean
+    --- Ground contact including steep slopes, using prediction for the local actor.
     read Grounded: boolean
     read Swimming: boolean
     read Running: boolean
@@ -669,6 +682,12 @@ declare extern type Animator with
     read LookTarget: Actor?
     AutoLook: boolean
     ShowEquipment: boolean
+    --- Show the equipped ammunition on a drawn ranged weapon without firing or consuming it.
+    ShowAmmunition: boolean
+    read AmmunitionPosition: Vector3?
+    read WeaponPosition: Vector3?
+    --- Rendered actor origin, including local prediction or interpolation.
+    read Position: Vector3
     --- Override the visibility of the offhand attachment. Assign nil to restore automatic visibility.
     ShowOffhand: boolean?
     --- Supply a cosmetic gaze target or nil to resume automatic tracking.
@@ -680,6 +699,7 @@ declare extern type Animator with
     function StopEffect(self, loopKey: string): ()
     --- Drive equipped model controllers from this group. Use an empty name to clear it.
     function SetEquipmentAnimation(self, name: string, relativeTime: boolean): ()
+    function SetAimPose(self, pitchWeight: number, precise: boolean): ()
     function LoadAnimation(self, name: string): AnimationTrack
 end
 
@@ -885,7 +905,7 @@ export type ControlActions = {
     UsePressed: boolean?,
     AttackType: string?,
     Stance: ("Nothing" | "Weapon" | "Spell")?,
-    Window: ("Inventory" | "QuickKeys" | "Journal" | "Close")?,
+    Window: ("Inventory" | "QuickKeys" | "Close")?,
 }
 
 -- src/classes/ControlState.d.luau
@@ -911,11 +931,10 @@ export type ControlState = {
     UiEnabled: boolean?,
     MagicEnabled: boolean?,
     FightingEnabled: boolean,
-    JournalEnabled: boolean?,
     CharacterReady: boolean?,
     Werewolf: boolean?,
     Stance: ("Nothing" | "Weapon" | "Spell")?,
-    Window: ("None" | "Inventory" | "Container" | "QuickKeys" | "Journal" | "Other")?,
+    Window: ("None" | "Inventory" | "Container" | "QuickKeys" | "Other")?,
     Enabled: boolean,
     Sneaking: boolean,
     AlwaysRun: boolean,
@@ -972,6 +991,8 @@ declare extern type DialogueInfoRecord extends Record with
     read FactionLess: boolean
     read PlayerFactionId: string
     read Cell: string
+    read JournalIndex: number
+    read QuestStatus: number
     read Disposition: number
     read Rank: number
     read Gender: number
@@ -1025,6 +1046,7 @@ export type EffectParameters = {
 
 -- src/classes/EnchantableDraft.d.luau
 export type EnchantableDraft<T> = ItemDraft<T> & {
+    EnchantCapacity: number?,
     Enchantment: EnchantmentRecord?,
 }
 
@@ -1125,6 +1147,8 @@ declare extern type ImageLabel extends Widget with
     Source: (string | ImageResource)?
     --- Multiplies the image RGB channels. Opacity controls transparency separately.
     ColorTint: Color
+    --- Add alpha-weighted image color to the background instead of covering it. Defaults to false.
+    Additive: boolean
     TileHorizontal: boolean
     TileVertical: boolean
 end
@@ -1176,12 +1200,16 @@ export type InputSet = "KeyboardMouse" | "Controller"
 export type InteractionPage = {
     Prompt: string?,
     Speaker: Actor?,
+    --- A SERVER tool handler may return Anchor = actor.Inventory in its page metadata
+    --- to keep the interaction open when the initiating stack is consumed.
     Target: WorldObject?,
     Text: string,
     Revision: number,
     Options: {string},
     CanClose: boolean,
     --- Private metadata supplied by the SERVER handler for this page.
+    --- Read-only item IDs mapped to the numeric values assigned by the current SERVER page.
+    Items: {[string]: number},
     Data: {[string]: boolean | number | string},
 }
 
@@ -1214,7 +1242,9 @@ export type InventoryTransaction = {
     Position: Vector3,
     --- True when the stacks entered the actor's inventory.
     Acquired: boolean,
-    Items: { { Record: ItemRecord?, Count: number } },
+    --- Item is the local actor's resulting stack for a take or pickup, if it still exists.
+    --- Count is the quantity moved, even when Item already contained other units.
+    Items: { { Record: ItemRecord?, Count: number, Item: Item? } },
 }
 
 -- src/classes/ItemDraft.d.luau
@@ -1345,6 +1375,13 @@ declare extern type MagicEffectRecord extends Record with
     read MagnitudeUnit: "None" | "Feet" | "Level" | "Percentage" | "Points" | "TimesInt"
     read NameSetting: string
     read CastingId: string
+    read BoltId: string
+    read BoltSoundId: string
+    read AreaId: string
+    read AreaSoundId: string
+    read Red: number
+    read Green: number
+    read Blue: number
     read ParticleTexture: string
     read CastSoundId: string
     read HitId: string
@@ -1812,6 +1849,7 @@ export type SaveRequest = { Completed: Signal<string> }
 
 -- src/classes/SavedWorld.d.luau
 export type SavedWorld = {
+    Files: { string },
     Id: string, Name: string, LastPlayed: number, LastPlayedText: string?, Created: number?,
 }
 
@@ -1929,6 +1967,7 @@ end
 -- src/classes/TextBox.d.luau
 declare extern type TextBox extends Widget with
     Text: string
+    TextAlignH: Alignment
     Masked: boolean
     --- Wrap long lines and insert newlines on Enter. Ignored when Masked is true.
     MultiLine: boolean
@@ -1979,7 +2018,8 @@ declare extern type Viewport with
     --- Both dimensions must be integers between 1 and 2048.
     function Resize(self, width: number, height: number): ()
     --- Refresh the player's equipment and redraw the next time the image is visible.
-    function Refresh(self): ()
+    --- Optionally omit equipment slots from this preview only. Omit the list to restore all slots.
+    function Refresh(self, hiddenSlots: {string}?): ()
     --- Normalized image coordinates, measured from the top left. Returns nil on a miss.
     function Pick(self, x: number, y: number): SceneHit?
     function Destroy(self): ()
@@ -2002,7 +2042,8 @@ end
 declare extern type VitalStat with
     --- SERVER may assign current values. Hidden or unavailable values return nil.
     Current: number?
-    read Maximum: number?
+    --- SERVER may override the maximum for this actor.
+    Maximum: number?
     read Changed: Signal<>
 end
 
@@ -2056,6 +2097,7 @@ export type WorldCharacter = {
 
 -- src/classes/WorldSnapshot.d.luau
 export type WorldSnapshot = {
+    Files: { string }?,
     WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
     TimestampText: string?, HasScreenshot: boolean,
     Metadata: { PlayerName: string, ClassName: string, Level: number, CellId: string, CellName: string, TimePlayed: number,
@@ -2128,11 +2170,28 @@ export type CombatService = {
     ReleaseAttack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
     CancelAttack: ((self: CombatService, actor: Actor) -> boolean)?,
     Attack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
+    --- SERVER. Apply resolved health damage, returning the amount lost. Continuous sources
+    --- such as spells and hazards do not interrupt a current damage flash.
+    ApplyDamage: ((self: CombatService, actor: Actor, amount: number, attacker: Actor?, continuous: boolean?) -> number)?,
     Cast: ((self: CombatService, actor: Actor, target: WorldObject?, spell: string) -> boolean)?,
     UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject?, item: Item) -> boolean)?,
     SetDifficulty: ((self: CombatService, value: number) -> ())?,
     UseSkill: ((self: CombatService, actor: Actor, skill: string, scale: number?) -> boolean)?,
     ServeJail: ((self: CombatService, actor: Actor, days: number) -> boolean)?,
+}
+
+-- src/classes/services/CommandService.d.luau
+--- SERVER only. Commands are reachable from the private world console only.
+export type CommandService = {
+    RegisterCommand: (self: CommandService, command: {
+        Name: string,
+        Description: string,
+        Target: string?,
+        --- Include the target in the reply for client-side asset inspection.
+        InspectTarget: boolean?,
+        Arguments: {{Name: string, Type: ("String" | "Number" | "Integer")?, Optional: boolean?}}?,
+        Execute: (context: {Player: Player, Actor: Actor, Target: Object}, ...any) -> any,
+    }) -> (),
 }
 
 -- src/classes/services/ContentService.d.luau
@@ -2181,6 +2240,9 @@ export type InputActionService = {
 
 -- src/classes/services/InteractionService.d.luau
 export type InteractionService = {
+    --- SERVER. Fires with the player and previous target ID on close, replacement by a different
+    --- target, or disconnect. Page updates do not end the interaction. Check player.IsValid before use.
+    InteractionEnded: Signal<Player, string>?,
     --- CLIENT. Current private interaction. Watch LocalPlayer's Interaction property for changes.
     GetCurrent: ((self: InteractionService) -> InteractionPage?)?,
     --- CLIENT. Nonblocking speech. Watch LocalPlayer's Speech property for changes.
@@ -2195,7 +2257,12 @@ export type InteractionService = {
         action: "Activate" | "Open" | "Pickup" | "TakeAll" | "Transfer", page: InteractionPage?,
         speech: {Revision: number, Speaker: Actor?, File: string, Text: string}?) -> boolean?) -> ())?,
     --- SERVER. A new interaction starts at -1. Return nil to end it.
-    RegisterHandler: ((self: InteractionService, recordId: string, handler: (Actor, Actor, number) -> (string?, {string}?, {[string]: boolean | number | string}?)) -> ())?,
+    --- The text and field array are untrusted client input. Validate them against the current page.
+    --- The optional Items field grants read-only stack visibility to this player for the page's lifetime.
+    --- Tool interactions may set Anchor to the acting character's own inventory to outlive the stack.
+    RegisterHandler: ((self: InteractionService, recordId: string,
+        handler: (Actor, Actor, number, string, {string}) -> (string?, {string}?,
+            {Items: {[Item]: number}?, Anchor: Inventory?, [string]: boolean | number | string | Inventory | {[Item]: number}}?)) -> ())?,
 }
 
 -- src/classes/services/InteractionViewService.d.luau
@@ -2207,7 +2274,13 @@ export type InteractionViewService = {
 }
 
 -- src/classes/services/InventoryService.d.luau
+export type ItemState = { Condition: number?, Charge: number?, Soul: string? }
+
 export type InventoryService = {
+    --- SERVER only. Create a stack with instance properties before publishing it.
+    CreateItem: ((self: InventoryService, actor: Actor, recordId: string, count: number, properties: ItemState?) -> Item?)?,
+    --- SERVER only. Change an entire inventory stack and advance both revisions.
+    SetItemState: ((self: InventoryService, item: Item, properties: ItemState) -> ())?,
     --- Maximum distance from the top centre of the actor to a world item or placement surface, including active reach bonuses.
     --- Visibility and inventory permissions are checked separately on the server.
     GetItemReach: (self: InventoryService, actor: Actor) -> number,
@@ -2476,9 +2549,23 @@ export type NetworkService = {
     Disconnected: Signal<string>,
 }
 
+-- src/classes/services/PersistenceService.d.luau
+export type PersistenceScope = "Character" | "CharacterWorld" | "World"
+export type PersistentValue = boolean | number | string | {PersistentValue} | {[string]: PersistentValue}
+
+export type PersistenceService = {
+    Encode: (self: PersistenceService, value: PersistentValue) -> string,
+    Decode: (self: PersistenceService, bytes: string) -> PersistentValue,
+    -- SERVER only. Pass nil for the actor in World scope. Setting nil deletes the page.
+    Get: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string) -> PersistentValue?,
+    Set: (self: PersistenceService, scope: PersistenceScope, actor: Actor?, namespace: string, key: string, value: PersistentValue?) -> (),
+}
+
 -- src/classes/services/PhysicsService.d.luau
 --- Read-only scene queries. Use Cell.Physics to query a specific SERVER cell.
 export type PhysicsService = {
+    --- Unscaled half extents of a model's collision box, or nil when unavailable.
+    GetCollisionHalfExtents: (self: PhysicsService, model: string) -> Vector3?,
     --- Cast a finite ray or supply two world-space endpoints. Returns nil on a miss.
     Raycast: ((self: PhysicsService, ray: Ray, options: RaycastOptions?) -> RaycastResult?)
         & ((self: PhysicsService, origin: Vector3, destination: Vector3, options: RaycastOptions?) -> RaycastResult?),
@@ -2515,6 +2602,24 @@ export type PlayerService = {
     PlayerRemoved: Signal<Player>,
 }
 
+-- src/classes/services/ProjectileService.d.luau
+export type Projectile = {
+    Position: Vector3,
+    Velocity: Vector3,
+    Acceleration: Vector3,
+    Radius: number,
+    Remaining: number,
+}
+
+--- World scripts own each flight. Advance with a physics scene for swept collision, or sample for presentation.
+export type ProjectileService = {
+    Create: (self: ProjectileService, position: Vector3, velocity: Vector3, acceleration: Vector3, radius: number, lifetime: number) -> Projectile,
+    Sample: (self: ProjectileService, flight: Projectile, seconds: number) -> (Vector3, Vector3),
+    ContactTime: (self: ProjectileService, first: Projectile, second: Projectile, seconds: number) -> number?,
+    Advance: (self: ProjectileService, flight: Projectile, seconds: number, physics: PhysicsService?, options: RaycastOptions?, plane: number?) -> (RaycastResult?, number),
+    Destroy: (self: ProjectileService, flight: Projectile) -> (),
+}
+
 -- src/classes/services/RecordService.d.luau
 export type RecordService = {
     --- Looks up effective content without loading a cell. World objects take priority.
@@ -2527,7 +2632,20 @@ export type RecordService = {
 }
 
 -- src/classes/services/RenderService.d.luau
+export type SceneModel = {
+    SetPose: (self: SceneModel, position: Vector3, direction: Vector3, age: number, roll: number?) -> (),
+    Attach: (self: SceneModel, bone: string, model: string) -> (),
+    SetGlow: (self: SceneModel, color: Vector3) -> (),
+    SetLight: (self: SceneModel, color: Vector3, radius: number) -> (),
+    LoopSound: (self: SceneModel, sound: string) -> (),
+    Destroy: (self: SceneModel) -> (),
+}
+
 export type RenderService = {
+    --- Client-only model. Color channels use the range 0 to 1. Roll is in radians.
+    CreateModel: (self: RenderService, model: string, texture: string?) -> SceneModel,
+    EmitWaterRipple: (self: RenderService, position: Vector3) -> (),
+    PlayEffectAt: (self: RenderService, model: string, position: Vector3, scale: number, texture: string?) -> (),
     --- Normalized coordinates from the top left. Positive depth is measured along camera forward.
     --- Omitting depth uses the near clip plane. Invalid coordinates or unavailable projections return nil.
     WorldPointFromViewport: (self: RenderService, x: number, y: number, depth: number?) -> Vector3?,
@@ -2574,6 +2692,8 @@ export type ReplicationService = {
 
 -- src/classes/services/RunService.d.luau
 export type RunService = {
+    --- Admitted world UI only. False for both hosts and guests.
+    IsPrivate: boolean?,
     --- Available from application startup, including before network admission.
     Role: "Server" | "Client",
     --- Application CLIENT only. Content records, localization and sounds are ready.
@@ -2635,10 +2755,12 @@ export type SettingsService = {
         TooltipDelay: number,
         Subtitles: boolean,
         Crosshair: boolean,
+        HitFader: boolean,
         MouseEmulationCursor: boolean,
     },
     Gameplay: SettingsWatch & {
         HighlightOwnedItems: boolean,
+        ShowEnchantChance: boolean,
         AllowStealingFromKnockedOutActors: boolean,
         ShowOwned: number,
         ShowEffectDuration: boolean,
@@ -2716,21 +2838,30 @@ export type SettingsService = {
 -- src/classes/services/SimulationService.d.luau
 --- Authoritative network simulation. Durations are in simulation seconds.
 export type SimulationService = {
+    --- SERVER. Resolve an active placement, creating a replicated handle for scenery on demand.
+    ResolvePlacement: (self: SimulationService, id: string) -> WorldObject?,
     --- SERVER. Lowercase marker names and absolute times in seconds from a VFS keyframe file.
     GetAnimationKeys: (self: SimulationService, path: string, group: string) -> {[string]: number},
     GetAnimationEvents: (self: SimulationService, path: string, startTime: number, endTime: number) -> {{Time: number, Text: string}},
     -- Horizontal speed of a bone in model units per second.
     GetAnimationVelocity: (self: SimulationService, path: string, bone: string, startTime: number, endTime: number) -> number,
+    --- Sample a bone or attached model socket in model space at an absolute clip time.
+    SampleAttachment: (self: SimulationService, path: string, time: number, model: string, bone: string, part: string?, socket: string?, partTime: number?) -> Vector3?,
     --- SERVER only. Keep a cell active without players until unpinned or the session ends.
     SetCellPinned: (self: SimulationService, name: string, pinned: boolean) -> boolean,
     --- SERVER. The placed marker's position and yaw in radians, even in an inactive cell.
     GetMarkerPlacement: (self: SimulationService, cell: string, recordId: string) -> (Vector3?, number?),
     --- SERVER. Load the destination and move a player to a valid standing position near the requested point.
-    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3, yaw: number) -> boolean,
+    --- Omit position to use the cell's normal entry search.
+    TeleportPlayer: (self: SimulationService, player: Player, cell: string, position: Vector3?, yaw: number?) -> boolean,
     --- Place a non-player actor near a point in its active cell, resolving ground and occupancy.
     RelocateActor: (self: SimulationService, actor: Actor, position: Vector3) -> boolean,
     --- Placed objects within a 3D radius in the specified active cells, independent of collision shapes.
     GetObjectsInRadius: (self: SimulationService, origin: Vector3, radius: number, cells: {Cell}) -> {WorldObject},
+    --- SERVER. Grounded actors supported by this placement's collision geometry.
+    GetActorsStandingOn: (self: SimulationService, object: WorldObject) -> {Actor},
+    --- SERVER. Actors whose movement cylinders touch this placement's collision geometry.
+    GetActorsTouching: (self: SimulationService, object: WorldObject) -> {Actor},
     GetActiveObjects: (self: SimulationService) -> {Object},
     --- Ground actors settle on spawn by default. Pass false to keep an airborne starting position.
     Spawn: (self: SimulationService, cell: Cell, recordId: string, position: Vector3, settleOnGround: boolean?) -> WorldObject,
@@ -2746,6 +2877,10 @@ export type SimulationService = {
     PlaySound3D: (self: SimulationService, source: WorldObject, soundId: string, volume: number?, pitch: number?) -> (),
     PlayAnimation: (self: SimulationService, actor: Actor, name: string, duration: number, marker: number?, priority: number?) -> boolean,
     AnimationMarker: Signal<string>,
+    --- SERVER. Accepted airborne motion including takeoff and landing. Actor, signed vertical displacement
+    --- (excluding placement and collision recovery), grounded before, grounded after, upward launch.
+    --- Sliding along a steep surface retains ground contact.
+    AirborneStep: Signal<Actor, number, boolean, boolean, boolean>?,
 }
 
 -- src/classes/services/SoundService.d.luau
@@ -2788,6 +2923,13 @@ export type TimeService = {
 -- src/classes/services/UIService.d.luau
 --- CLIENT window layouts, input and focus. Each input capture is scoped to a widget subtree.
 export type UIService = {
+    --- Preferred number of persistent entries. Zero disables console history on disk.
+    HistoryLimit: number,
+    --- Local to this profile. Up to 4096 lines of 512 bytes per namespaced identifier.
+    GetHistory: (self: UIService, key: string) -> {string},
+    SaveHistory: (self: UIService, key: string, lines: {string}) -> boolean,
+    --- One-time startup file supplied by the user for a private world.
+    StartupCommands: {string}?,
     --- Return x, y, width and height as viewport fractions, then whether the window is maximized.
     --- Unset coordinates are nil so Luau can supply the defaults. Layout IDs are case-sensitive,
     --- dot-separated names such as MyMod.Tools.Inspector (letters, digits, underscores and hyphens).
@@ -3003,6 +3145,8 @@ export type Tooltip = {
     --- Show immediately above a world target's projected top edge, in viewport fractions.
     PlaceAbove: (self: Tooltip, top: number) -> (),
     Bind: (self: Tooltip, widget: Widget, populate: (content: Frame) -> ()) -> (),
+    --- Populate once when the hover delay expires. Hide cancels the pending callback.
+    ShowAfterDelay: (self: Tooltip, anchor: Widget?, populate: (content: Frame) -> ()) -> (),
     Show: (self: Tooltip, anchor: Widget?, immediate: boolean?) -> (),
     Hide: (self: Tooltip) -> (),
 }
@@ -3157,7 +3301,7 @@ export type MorrowindRecords = {
     Potions: RecordDraftCollection<PotionRecord, PotionDraft>,
     Probes: RecordDraftCollection<ProbeRecord, ItemDraft<ProbeRecord>>,
     RepairTools: RecordDraftCollection<RepairRecord, ItemDraft<RepairRecord>>,
-    Weapons: RecordDraftCollection<WeaponRecord, EnchantableDraft<WeaponRecord>>,
+    Weapons: RecordDraftCollection<WeaponRecord, EnchantableDraft<WeaponRecord> & {Flags: number?}>,
     NPCs: RecordDraftCollection<NPCRecord, ActorDraft<NPCRecord>>,
     Creatures: RecordDraftCollection<CreatureRecord, ActorDraft<CreatureRecord>>,
     Activators: RecordCollection<ActivatorRecord>,
@@ -3201,11 +3345,13 @@ export type Services = {
     MultiplayerService: MultiplayerService?,
     --- Available only to world scripts.
     ActivationService: ActivationService?,
+    PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
     TimeService: TimeService?,
     WeatherService: WeatherService?,
     CombatService: CombatService?,
+    CommandService: CommandService?,
     AnimationService: AnimationService?,
     SimulationService: SimulationService?,
     InteractionService: InteractionService?,
@@ -3237,6 +3383,7 @@ export type Services = {
     MovementService: MovementService?,
     --- CLIENT and SERVER worlds with collision geometry.
     PhysicsService: PhysicsService?,
+    ProjectileService: ProjectileService?,
     ScriptSettingsService: ScriptSettingsService?,
     CursorService: CursorService,
     DisplayService: DisplayService,
@@ -3679,6 +3826,11 @@ declare Numidium: {
         Records: MorrowindRecords,
         Enum: MorrowindEnum,
         Crime: MorrowindCrime?,
+        --- SERVER only. QuestChanged sends the actor, quest ID, new stage and previous stage.
+        Journal: {
+            GetIndex: (actor: Actor, id: string) -> number,
+            QuestChanged: Signal<Actor, string, number, number?>,
+        }?,
         GetGameSetting: ((name: string) -> (string | number)?)?,
     }?,
     UI: UI,
