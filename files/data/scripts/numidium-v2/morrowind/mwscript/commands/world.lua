@@ -2,7 +2,39 @@ local function SetDisabled(context, disabled)
     context:SetDisabled(disabled)
 end
 
-return function(service, simulation, Vector3, WeatherService)
+return function(service, simulation, Vector3, WeatherService, CombatService, clock)
+    local nextSound = setmetatable({}, {__mode = 'k'})
+
+    local function Hurt(context, rate, query)
+        if not context.Target or context.DeltaTime <= 0 or rate == 0 then
+            return
+        end
+
+        local amount = rate * context.DeltaTime
+        local now = clock:GetAttribute('Seconds') or 0
+        for _, actor in query(simulation, context.Target) do
+            if actor:GetAttribute('Dead') or actor:GetAttribute('GodMode') then
+                continue
+            end
+
+            if amount < 0 then
+                local health = actor.Morrowind.Stats.Health
+                health.Current = math.min(health.Maximum, health.Current - amount)
+            elseif CombatService:ApplyDamage(actor, amount, nil, true) > 0 and now >= (nextSound[actor] or 0) then
+                simulation:PlaySound3D(actor, 'Health Damage')
+                nextSound[actor] = now + 0.5
+            end
+        end
+    end
+
+    service:RegisterCommand('HurtStandingActor', function(context, rate)
+        Hurt(context, rate, simulation.GetActorsStandingOn)
+    end)
+
+    service:RegisterCommand('HurtCollidingActor', function(context, rate)
+        Hurt(context, rate, simulation.GetActorsTouching)
+    end)
+
     service:RegisterFunction('GetCurrentWeather', function(context)
         local cell = context.Actor and context.Actor.Parent or context.Target and context.Target.Parent
         local region = cell and cell:GetAttribute('Region')

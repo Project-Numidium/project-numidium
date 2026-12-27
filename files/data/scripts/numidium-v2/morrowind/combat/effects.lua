@@ -133,7 +133,13 @@ function Effects:Wear(actor, effect, seconds)
 end
 
 function Effects:Apply(actor, effect)
-    if effect.Id:match('^Summon') then
+    if effect.Id == 'DrainHealth' then
+        -- Vitals already include the drain on reload. Remember only what can be restored.
+        if effect.Drained == nil then
+            local caster = self.Combat.ById[effect.Caster]
+            effect.Drained = self.Combat:ApplyDamage(actor, effect.Power, caster, true)
+        end
+    elseif effect.Id:match('^Summon') then
         local record = self:SummonRecord(effect.Id)
 
         if not record then
@@ -169,7 +175,11 @@ function Effects:Apply(actor, effect)
 end
 
 function Effects:Remove(actor, effect)
-    if effect.Summon then
+    if effect.Drained then
+        if effect.Drained > 0 and not actor:GetAttribute('Dead') then
+            self.Combat:Change(actor, 'Health', effect.Drained)
+        end
+    elseif effect.Summon then
         local ally = self.Combat.ById[effect.Summon]
 
         if ally and ally.IsValid and ally:GetAttribute('Summoner') == self.Native.Identity(actor) then

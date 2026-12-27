@@ -305,6 +305,22 @@ local function VitalValues(attributes, bonus)
     }
 end
 
+local function SetMovementEffect(actor, id, magnitude)
+    actor:SetAttribute(id, magnitude, true)
+    if id == 'SlowFall' then
+        local scale = 1 - math.clamp(magnitude * 0.005, 0, 1)
+        actor:SetAttribute('DescentScale', if scale < 1 then scale else nil, true)
+    elseif id == 'Levitate' and actor.ClassName ~= 'Actor' then
+        if magnitude > 0 and not actor:GetAttribute('Flying') then
+            actor:SetAttribute('Levitating', true)
+            actor:SetAttribute('Flying', true, true)
+        elseif magnitude <= 0 and actor:GetAttribute('Levitating') then
+            actor:SetAttribute('Flying', nil, true)
+            actor:SetAttribute('Levitating', nil)
+        end
+    end
+end
+
 function Magic:ApplyAbilities(actor, inherited, restored)
     local stats = actor.Morrowind.Stats
     local attributes = stats.Attributes
@@ -319,6 +335,8 @@ function Magic:ApplyAbilities(actor, inherited, restored)
 
         if stat then
             actor:SetAttribute(id, stat.Modified + amount, true)
+        elseif id == 'Jump' or id == 'SlowFall' or id == 'Levitate' then
+            SetMovementEffect(actor, id, (actor:GetAttribute(id) or 0) + amount)
         elseif id:match('Shield$') or id:match('^Resist') or id:match('^Weakness') or id == 'SpellAbsorption' or id == 'Reflect' then
             actor:SetAttribute(id, (actor:GetAttribute(id) or 0) + amount, true)
         end
@@ -381,7 +399,9 @@ function Magic:InitializeActor(actor)
     end
 
     for id, amount in AbilityBonuses(inherited) do
-        if id:match('Shield$') or id:match('^Resist') or id:match('^Weakness') or id == 'Reflect' or id == 'SpellAbsorption'
+        if id == 'Jump' or id == 'SlowFall' or id == 'Levitate' then
+            SetMovementEffect(actor, id, amount)
+        elseif id:match('Shield$') or id:match('^Resist') or id:match('^Weakness') or id == 'Reflect' or id == 'SpellAbsorption'
             or id == 'Chameleon' or id == 'Sanctuary' or id == 'Invisibility' then
             actor:SetAttribute(id, amount, true)
         end
@@ -516,7 +536,14 @@ function Magic:ApplyVital(caster, target, effect, seconds)
     local magnitude = effect.Power * seconds
     local delta = if effect.Id:match('^Restore') then magnitude else -magnitude
 
-    local change = self.Combat:Change(target, stat, delta, caster, effect.Remaining == nil and not effect.Record)
+    local immediate = effect.Remaining == nil and not effect.Record
+    local change
+
+    if stat == 'Health' and delta < 0 then
+        change = -self.Combat:ApplyDamage(target, -delta, caster, true, immediate)
+    else
+        change = self.Combat:Change(target, stat, delta, caster, immediate)
+    end
 
     if caster and effect.Id:match('^Absorb') and caster ~= target then
         self.Combat:Change(caster, stat, -change, caster, effect.Remaining == nil)
@@ -539,7 +566,11 @@ function Magic:Modify(target, effect, sign)
     local drain = effect.Id:match('^Drain') or effect.Id:match('^Absorb') or effect.Id:match('^Damage')
     local amount = if drain then -effect.Power else effect.Power
 
-    target:SetAttribute(stat, base + sign * amount, true)
+    if stat == 'SlowFall' or stat == 'Levitate' then
+        SetMovementEffect(target, stat, base + sign * amount)
+    else
+        target:SetAttribute(stat, base + sign * amount, true)
+    end
 end
 
 function Magic.ResistanceMultiplier(target, effect)

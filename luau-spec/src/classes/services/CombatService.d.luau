@@ -28,6 +28,9 @@ export type CombatService = {
     ReleaseAttack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
     CancelAttack: ((self: CombatService, actor: Actor) -> boolean)?,
     Attack: ((self: CombatService, actor: Actor, target: Actor?) -> boolean)?,
+    --- SERVER. Apply resolved health damage, returning the amount lost. Continuous sources
+    --- such as spells and hazards do not interrupt a current damage flash.
+    ApplyDamage: ((self: CombatService, actor: Actor, amount: number, attacker: Actor?, continuous: boolean?) -> number)?,
     Cast: ((self: CombatService, actor: Actor, target: WorldObject?, spell: string) -> boolean)?,
     UseEnchantment: ((self: CombatService, actor: Actor, target: WorldObject?, item: Item) -> boolean)?,
     SetDifficulty: ((self: CombatService, value: number) -> ())?,

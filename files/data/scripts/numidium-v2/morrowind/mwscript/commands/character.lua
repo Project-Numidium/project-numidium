@@ -56,6 +56,10 @@ return function(service, rest)
         rest:Open(context.Player, context.Target)
     end)
 
+    service:RegisterFunction('GetPCJumping', function(context)
+        return context.Actor:GetAttribute('Jumping') == true and not context.Actor.IsGrounded
+    end)
+
     service:RegisterFunction('GetPCSleep', function(context)
         return rest:IsSleeping(context.Player)
     end)

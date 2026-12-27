@@ -554,6 +554,179 @@ namespace
         require(feet.mZ < -119.7f && feet.mZ > -122 && inertia.mZ == 0, "Swam above the rendered waterline");
     }
 
+    unsigned damageNotices(const LuaV2::World& graph, std::uint32_t player, bool interrupt)
+    {
+        unsigned count = 0;
+        for (const auto& event : graph.mReplication.mOutgoing)
+        {
+            if (event.mName != "Numidium.Damage")
+                continue;
+            require(event.mPlayer == "player:" + std::to_string(player), "Damage feedback leaked to other players");
+            require(std::get<bool>(event.mArguments.at(0)) == interrupt, "Wrong damage interruption policy");
+            ++count;
+        }
+        return count;
+    }
+
+    void verifyEnvironmentalDamage(bool standing)
+    {
+        auto content = std::make_shared<EsmLoader::WorldContent>();
+        content->mCellName = "Arena";
+        content->mDoorPosition.pos[0] = -64; // Place the player at x=0, within the wall's contact margin.
+        content->mGeometry = { box(601, { 0, 0, -4 }, { 512, 512, 4 }) };
+        LuaV2::ObjectState floor{ .mId = "601", .mKind = LuaV2::Kind::Activator, .mParent = "cell:Arena",
+            .mRecord = "record:hotfloor", .mPosition = { 0, 0, -4 }, .mNetworkId = 601 };
+        content->mInventory.mRecords[floor.mRecord] = floor;
+        content->mInventory.mPlaced.push_back(floor);
+        auto wall = floor;
+        wall.mId = "602";
+        wall.mNetworkId = 602;
+        wall.mPosition = { 20.1f, 0, 64 };
+        wall.mRecord = "record:hotwall";
+        content->mGeometry.push_back(box(602, wall.mPosition, { 4, 256, 64 }));
+        content->mInventory.mRecords[wall.mRecord] = wall;
+        content->mInventory.mPlaced.push_back(wall);
+        content->mScripts.mRecords = { "hotfloor", "hotwall" };
+        content->mScripts.mScripts["main"] = standing ? R"(begin main
+            hotfloor->HurtStandingActor 60
+            hotwall->HurtStandingActor 120
+        end)" : R"(begin main
+            hotwall->HurtCollidingActor 60
+            hotfloor->HurtCollidingActor 120
+        end)";
+        WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
+        world.startObjects();
+        SessionScripts runtime(world, SessionMode::Private);
+        world.prepareSpawn(runtime.movement());
+        const auto* player = world.createCharacter(AccountId::generate(), "Walker");
+        world.addPlayer(*player);
+        runtime.initializePlayer(player->mCharacter);
+        auto& graph = *world.graph();
+        const auto& state = player->mActor;
+        const auto actor = graph.find("actor:" + std::to_string(state.mId));
+        graph.mActiveCells.insert(actor->mState.mParent);
+        const auto step = [&] {
+            const MovementIntent input{ state.mMovementSequence + 1, {} };
+            world.stepPlayer(state.mId, input, runtime.movement(), movementSeconds);
+            runtime.step(movementSeconds);
+        };
+        const auto health = [&] { return std::get<double>(actor->mState.mAttributes.at("Health")); };
+        step();
+        const auto before = health();
+        step();
+        require(std::abs(before - health() - 60 * movementSeconds) < 0.001,
+            standing ? "Standing hazard did not apply its rate" : "Contact hazard did not apply its rate");
+        require(damageNotices(graph, state.mId, false) == 1, "Continuous damage should coalesce nearby notifications");
+        graph.setAttribute(actor, "GodMode", true, false);
+        const auto protectedHealth = health();
+        for (int i = 0; i < 10; ++i)
+            step();
+        require(health() == protectedHealth && damageNotices(graph, state.mId, false) == 1,
+            "Protected actor received damage or feedback");
+        graph.setAttribute(actor, "GodMode", false, false);
+        for (int i = 0; i < 8; ++i)
+            step();
+        require(damageNotices(graph, state.mId, false) == 2, "Continuing hazard failed to renew damage feedback");
+    }
+
+    void verifyJumpAndLanding()
+    {
+        auto content = std::make_shared<EsmLoader::WorldContent>();
+        content->mCellName = "Arena";
+        content->mGeometry = { box(1, { 0, 0, -4 }, { 512, 512, 4 }) };
+        auto& inventory = content->mInventory;
+        inventory.mActors["record:player"].mSkills["Acrobatics"] = 10;
+        inventory.mSkillUse["Acrobatics"] = 0.2;
+        inventory.mRecords["record:guard"] = { .mKind = LuaV2::Kind::NPC, .mRecord = "record:guard" };
+        inventory.mActors["record:guard"].mSkills["Acrobatics"] = 5;
+        auto& guard = inventory.mPlaced.emplace_back(inventory.mRecords.at("record:guard"));
+        guard.mId = "10";
+        guard.mNetworkId = 10;
+        guard.mPosition = { 0, -300, 1 };
+        guard.mParent = "cell:Arena";
+
+        WorldSession world({}, DoorState{}, {}, std::make_shared<LuaV2::Bundle>(), {}, content);
+        world.startObjects();
+        auto& graph = *world.graph();
+        graph.mGameSettings = { { "fminwalkspeed", 100. }, { "fmaxwalkspeed", 100. }, { "fbaserunmultiplier", 1.5 },
+            { "fjumpacrobaticsbase", 128. }, { "fjumpacromultiplier", 4. }, { "fjumpencumbrancebase", 0.5 },
+            { "fjumpencumbrancemultiplier", 1. }, { "ffatiguebase", 1.25 }, { "ffatiguemult", 0.5 },
+            { "ffatiguejumpbase", 5. }, { "ffatiguejumpmult", 4. } };
+        SessionScripts runtime(world, SessionMode::Private);
+        world.prepareSpawn(runtime.movement());
+        const auto* player = world.createCharacter(AccountId::generate(), "Jumper");
+        world.addPlayer(*player);
+        const auto& state = player->mActor;
+        const auto actor = graph.find("actor:" + std::to_string(state.mId));
+        const auto guardNode = graph.find("10");
+        graph.mActiveCells.insert(actor->mState.mParent);
+        runtime.step(movementSeconds);
+        graph.setAttribute(actor, "Acrobatics", 10., true);
+        graph.setAttribute(actor, "Encumbrance", 0.5, true);
+        const auto step = [&](bool jump) {
+            const MovementIntent input{ state.mMovementSequence + 1, { .mJump = jump } };
+            world.stepPlayer(state.mId, input, runtime.movement(), movementSeconds);
+            runtime.step(movementSeconds);
+        };
+        const auto fatigue = [&] { return std::get<double>(actor->mPrivate.at("Fatigue")); };
+        const auto progress = [&] { return std::get<double>(actor->mMechanics.at("Progress").at("Acrobatics")); };
+        const auto health = [](const auto& node) { return std::get<double>(node->mState.mAttributes.at("Health")); };
+        const auto land = [&] {
+            for (int i = 0; i < 300 && !state.mGrounded; ++i)
+                step(false);
+            require(state.mGrounded && !actor->mPrivate.contains("Jumping"), "Landing did not clear jumping state");
+        };
+        const auto before = health(actor);
+        const auto initial = fatigue();
+        step(true);
+        require(!state.mGrounded && fatigue() == initial - 7, "Takeoff did not charge load-adjusted jump fatigue");
+        const auto jumpUse = progress();
+        require(jumpUse > 0, "Jump earned no Acrobatics");
+        const double expectedSpeed = (128 + std::pow(10. / 15, 4)) * 1.25 / 3 + 9.8 * 64 * (1. / 3 - movementSeconds);
+        require(std::abs(state.mInertia.mZ - expectedSpeed) < 0.01, "Jump height did not use pre-takeoff stats");
+        step(true);
+        require(fatigue() == initial - 7 && progress() == jumpUse, "Jump input in midair counted as a second launch");
+        land();
+        require(health(actor) == before, "Normal jump caused fall damage");
+        require(damageNotices(graph, state.mId, true) == 0, "Safe landing flashed the HUD");
+        graph.setAttribute(actor, "Jump", 20., true);
+        step(true);
+        const auto rising = progress();
+        land();
+        require(health(actor) < before && progress() > rising && !actor->mState.mAttributes.contains("KnockedDown"),
+            "Manageable impact did not grant landing experience");
+        const auto injured = health(actor);
+        require(damageNotices(graph, state.mId, true) == 1, "Landing failed to notify the injured player");
+        graph.setAttribute(actor, "Jump", 30., true);
+        step(true);
+        land();
+        require(health(actor) < injured && actor->mState.mAttributes.contains("KnockedDown"),
+            "High jump did not damage and knock down the player");
+        const auto after = health(actor);
+        step(true);
+        require(state.mGrounded && health(actor) == after, "Knockdown allowed a jump or repeated impact damage");
+
+        const auto drop = [&] {
+            auto falling = guardNode->mState;
+            falling.mGrounded = false;
+            falling.mPosition.mZ += 800;
+            graph.put(std::move(falling));
+            for (int i = 0; i < 200 && !guardNode->mState.mGrounded; ++i)
+                runtime.step(movementSeconds);
+            require(guardNode->mState.mGrounded, "Idle NPC did not land");
+        };
+        const auto start = health(guardNode);
+        graph.setAttribute(guardNode, "SlowFall", 1., true);
+        drop();
+        require(health(guardNode) == start, "Slow Fall failed to protect NPC");
+        graph.setAttribute(guardNode, "SlowFall", 0., true);
+        drop();
+        const double expected = (800 - 400 - 1.5 * 5) * 0.07 * 1.2 * (1 - 0.25 * 1.25);
+        require(std::abs(start - health(guardNode) - expected) < 0.1 && guardNode->mState.mAttributes.contains("KnockedDown"),
+            "NPC landing failed to use Acrobatics, fatigue and actual distance");
+        require(damageNotices(graph, state.mId, true) == 2, "NPC damage or repeated contact flashed the player HUD");
+    }
+
     void verifyInputBuffer(const LuaV2::MovementService& rules)
     {
         Prediction prediction(999, { -200, 32, 33 });
@@ -1514,6 +1687,9 @@ void verifyPhysics()
     verifyRecovery(server.movement());
     verifySwimLevel();
     verifyWaterEntry();
+    verifyJumpAndLanding();
+    verifyEnvironmentalDamage(true);
+    verifyEnvironmentalDamage(false);
     verifyInputBuffer(server.movement());
     verifyStepSettings(world.graph()->mCast);
 

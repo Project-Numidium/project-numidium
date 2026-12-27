@@ -23,6 +23,8 @@ function Combat.new()
     self.Detection = Detection.new(self, settings)
     self.Notifications = Native.ReplicationService:GetEvent('Numidium.Notification')
     self.Outcomes = Native.ReplicationService:CreateEvent('Numidium.CombatOutcome')
+    self.DamageEvent = Native.ReplicationService:CreateEvent('Numidium.Damage')
+    self.LastDamageNotice = setmetatable({}, {__mode = 'k'})
     self.RecentTargets = {}
     self.Attacks = Attacks.new(self, SimulationService)
     self.Targeting = Targeting.new(self)
@@ -35,6 +37,7 @@ function Combat.new()
     self.ById = {}
     self.Engaged = setmetatable({}, {__mode = 'k'})
     self.Ready = setmetatable({}, {__mode = 'k'})
+    self.Descent = setmetatable({}, {__mode = 'k'})
     self.NextDecision = 0
 
     return self
@@ -216,6 +219,34 @@ function Combat:Change(actor, stat, delta, attacker, immediate)
 
     self:SaveVitals(actor, immediate ~= false or nextValue == 0)
     return nextValue - current
+end
+
+-- Setters and healing also go through Change, but only actual damage should flash the screen.
+function Combat:ApplyDamage(actor, amount, attacker, continuous, immediate)
+    if amount <= 0 or actor:GetAttribute('Dead') or actor:GetAttribute('GodMode') then
+        return 0
+    end
+
+    local lost = -self:Change(actor, 'Health', -amount, attacker, immediate)
+    if lost <= 0 or actor.ClassName ~= 'Actor' then
+        return lost
+    end
+
+    -- Send at most one continuous notice per published clock tick. Impacts always interrupt.
+    local now = Native.Clock:GetAttribute('Seconds') or 0
+    if continuous and now == self.LastDamageNotice[actor] then
+        return lost
+    end
+
+    local player = Native.PlayerForActor(actor)
+    if player then
+        -- Presentation queue saturation must never abort the rest of the damage resolution.
+        if pcall(self.DamageEvent.FireClient, self.DamageEvent, player, not continuous) then
+            self.LastDamageNotice[actor] = now
+        end
+    end
+
+    return lost
 end
 
 function Combat:OnAttack(actor, target)
@@ -430,6 +461,100 @@ function Combat:KnockDown(target)
     SimulationService:PlayAnimation(target, 'knockdown', 2, nil, 4)
 end
 
+function Combat:Land(actor, distance)
+    local minimum = settings.ffalldamagedistancemin or 400
+    if distance < minimum then
+        return
+    end
+
+    local acrobatics = math.max(0, self:Skill(actor, 'Acrobatics', 0))
+    local excess = math.max(0, distance - minimum - 1.5 * acrobatics - (actor:GetAttribute('Jump') or 0))
+    local damage = ((settings.ffalldistancebase or 0) + (settings.ffalldistancemult or 0.07) * excess)
+        * ((settings.ffallacrobase or 0.25) + (settings.ffallacromult or 0.01) * (100 - acrobatics))
+
+    if damage <= 0 then
+        return
+    end
+
+    local fatigue = Combat.FatigueTerm(actor)
+    local immune = actor:GetAttribute('GodMode')
+    if not immune then
+        self:ApplyDamage(actor, damage * (1 - 0.25 * fatigue))
+        SimulationService:PlaySound3D(actor, 'Health Damage')
+        if actor:GetAttribute('Dead') then
+            return
+        end
+        self:Notify(actor, 'Hit')
+    end
+
+    -- Knockdown uses the impact before the fatigue reduction to health loss.
+    if damage > acrobatics * fatigue then
+        if not immune then
+            self.Attacks:Cancel(actor)
+            self:KnockDown(actor)
+        end
+    elseif actor.ClassName == 'Actor' then
+        local skill = self.Magic.Records.Skills:Get('Acrobatics')
+        self.Progression:Use(actor, 'Acrobatics', 1, false, if skill then skill.UseValues[2] else nil)
+    end
+end
+
+function Combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
+    local airborne = self.Descent[actor] ~= nil
+    local distance = self.Descent[actor] or 0
+    self.Descent[actor] = nil
+    if actor:GetAttribute('Dead') or actor:GetAttribute('Disabled') then
+        return
+    end
+
+    if launched then
+        self.Progression:Use(actor, 'Acrobatics', 1)
+        if not actor:GetAttribute('GodMode') then
+            local load = math.clamp(actor:GetAttribute('Encumbrance') or 0, 0, 1)
+            self:Change(actor, 'Fatigue', -((settings.ffatiguejumpbase or 5) + load * (settings.ffatiguejumpmult or 0)))
+        end
+    end
+
+    local swimming = actor.IsSwimming
+    local flying = actor.IsFlying
+    if actor.ClassName == 'Actor' then
+        if grounded or swimming or flying then
+            if actor:GetAttribute('Jumping') then
+                actor:SetAttribute('Jumping', nil)
+            end
+        elseif launched then
+            actor:SetAttribute('Jumping', true)
+        end
+    end
+
+    if flying or actor:GetAttribute('CollisionDisabled') then
+        return
+    end
+
+    if wasGrounded or launched then
+        distance = 0
+    end
+    if (actor:GetAttribute('SlowFall') or 0) > 0 then
+        distance = 0
+    else
+        distance += math.max(0, -dz)
+    end
+
+    if not grounded and not swimming then
+        self.Descent[actor] = distance
+    elseif airborne and not wasGrounded then
+        if not swimming then
+            self:Land(actor, distance)
+        end
+        if not actor:IsA('Creature') then
+            local water = actor.Parent:GetAttribute('WaterLevel')
+            local wet = actor.IsUnderwater or (water and (actor:GetAttribute('WaterWalking') or 0) > 0
+                and math.abs(actor.Position.Z - water) < 1)
+            SimulationService:PlaySound3D(actor, if wet then 'DefaultLandWater' else 'DefaultLand')
+        end
+    end
+end
+
 function Combat:TryVoice(speaker, opponent, topic, odds)
     if speaker.ClassName == 'Actor' or speaker:GetAttribute('KnockedDown') or speaker:GetAttribute('Dead')
         or math.random(0, 99) >= odds then
@@ -612,7 +737,7 @@ function Combat:ElementalShields(actor, target)
             - (actor:GetAttribute('WeaknessTo' .. element) or 0)
         local reduction = math.min(100, math.max(0, save - math.random(0, 99)) + resistance)
         local damage = (settings.felementalshieldmult or 0.1) * power * (1 - reduction / 100)
-        self:Change(actor, 'Health', -self:ScaleDamage(target, actor, damage), target)
+        self:ApplyDamage(actor, self:ScaleDamage(target, actor, damage), target, true)
         SimulationService:PlaySound3D(actor, 'Health Damage')
     end
 end
@@ -732,7 +857,7 @@ function Combat:ResolveHit(actor, target, hit)
         SimulationService:PlaySound3D(target, 'Health Damage')
     end
 
-    self:Change(target, 'Health', -reduced, actor)
+    self:ApplyDamage(target, reduced, actor)
 
     if reduced >= 0.001 and target:IsA('NPC') then
         self:TryVoice(target, actor, 'hit', settings.ivoicehitodds or 30)
@@ -1085,6 +1210,10 @@ local respawn = if not Native.IsPrivate then Respawn.new(combat, SimulationServi
 
 Crime:Initialize(combat, SimulationService, settings)
 
+SimulationService.AirborneStep:Connect(function(actor, dz, wasGrounded, grounded, launched)
+    combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
+end)
+
 -- Restore vitals before admission scripts run and the first client snapshot is sent.
 Native.PlayerAdded:Connect(function(player)
     if player.Actor then
@@ -1097,6 +1226,12 @@ Native.PlayerAdded:Connect(function(player)
         end
     end
 end)
+
+function CombatService:ApplyDamage(actor, amount, attacker, continuous)
+    assert(actor:IsA('Actor') and (not attacker or attacker:IsA('Actor')), 'Expected actors')
+    assert(amount >= 0 and amount < math.huge, 'Expected finite nonnegative damage')
+    return combat:ApplyDamage(actor, amount, attacker, continuous, not continuous)
+end
 
 function CombatService:BeginAttack(actor, attackType)
     return combat:Request(actor, nil, 'Begin', attackType)

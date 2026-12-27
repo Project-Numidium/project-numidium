@@ -16,7 +16,7 @@ Locomotion.Character = table.freeze({
 local gravity = Locomotion.Character.Gravity
 
 function Locomotion.Jump(settings, actor, running, load, fatigue)
-    local skill = actor.Acrobatics or 0
+    local skill = math.max(0, actor.Acrobatics or 0)
     local multiplier = settings.fjumpacromultiplier or 1
     local impulse = (settings.fjumpacrobaticsbase or 0) + (math.min(skill, 50) / 15) ^ multiplier
 
@@ -45,7 +45,7 @@ function Locomotion.Calculate(settings, actor, input, position, seconds, magnitu
     local rate = walk * weight
     local expense = nil
 
-    if actor.Dead or actor.Stagger or load > 1 or (actor.Paralyze or 0) > 0 then
+    if actor.Dead or actor.Stagger or actor.KnockedDown or load > 1 or (actor.Paralyze or 0) > 0 then
         return 0, 0, flying, swimming, fatigue
     end
 
@@ -67,14 +67,15 @@ function Locomotion.Calculate(settings, actor, input, position, seconds, magnitu
 
     local cost = 0
 
-    if expense then
+    if expense and not actor.GodMode then
         cost = ((settings[expense .. 'base'] or 0) + load * (settings[expense .. 'mult'] or 0)) * magnitude
     end
 
     local recovery = (settings.ffatiguereturnbase or 0) + (settings.ffatiguereturnmult or 0) * (actor.Endurance or 40)
     fatigue = math.clamp(fatigue + (recovery - cost) * seconds, 0, capacity)
 
-    local jump = if input.Sneak then 0 else Locomotion.Jump(settings, actor, running, load, fatigue / capacity)
+    local jump = if input.Sneak or actor.PlayerJumpingDisabled then 0
+        else Locomotion.Jump(settings, actor, running, load, fatigue / capacity)
 
     return math.max(0, rate), jump, flying, swimming, fatigue
 end

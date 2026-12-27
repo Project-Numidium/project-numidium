@@ -517,6 +517,10 @@ function ActorController:UpdateIdle(delta)
 end
 
 function ActorController:CreateAction(name)
+    if name == 'knockdown' then
+        return self:CreateTrack(name, deathPriority - 1, BlendMask.All)
+    end
+
     if name == 'shield' then
         if self.HeldLight then
             return nil

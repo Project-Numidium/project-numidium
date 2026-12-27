@@ -1435,6 +1435,10 @@ namespace
             scripts.step(0.05);
         require(number(actor, "Health") == 91 && number(graph.find("500"), "Magicka") == 100,
             "Silenced actor failed to use a scroll");
+        require(std::ranges::count_if(graph.mReplication.mOutgoing, [&](const auto& event) {
+            return event.mName == "Numidium.Damage" && event.mPlayer == "player:" + std::to_string(id)
+                && !std::get<bool>(event.mArguments.at(0));
+        }) == 1, "Magic damage did not notify its victim with non-interrupting feedback");
         const auto& attrs = graph.find("500")->mState.mAttributes;
         for (int i = 0; i < 20 && attrs.at("Stance") == Value(std::string("Spell")); ++i)
             scripts.step(0.05);
