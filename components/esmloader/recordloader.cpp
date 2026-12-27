@@ -606,7 +606,7 @@ namespace EsmLoader
                 continue;
             auto stream = Files::openBinaryInputFileStream(path);
             if (ESM::readFormat(*stream) != ESM::Format::Tes3)
-                continue;
+                throw std::runtime_error("Expected TES3 content in " + Files::pathToUnicodeString(path));
             stream->seekg(0);
             auto item = readers.get(index);
             auto& reader = *item;

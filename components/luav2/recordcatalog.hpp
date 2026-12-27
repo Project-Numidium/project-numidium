@@ -10,6 +10,8 @@
 
 namespace LuaV2
 {
+    struct SessionRules;
+
     struct RecordType
     {
         std::string_view mCollection;
@@ -39,7 +41,11 @@ namespace LuaV2
     class RecordCatalog
     {
     public:
-        RecordCatalog() = default;
+        explicit RecordCatalog(const SessionRules* rules = nullptr)
+            : mSessionRules(rules)
+        {
+        }
+        const SessionRules* sessionRules() const { return mSessionRules; }
         RecordCatalog(const RecordCatalog&) = delete;
         RecordCatalog& operator=(const RecordCatalog&) = delete;
         bool contains(std::string_view id) const { return mIndex.contains(key(id)); }
@@ -52,6 +58,7 @@ namespace LuaV2
         static std::string key(std::string_view id);
 
     private:
+        const SessionRules* const mSessionRules;
         std::map<std::string_view, Collection> mCollections;
         // Morrowind shares IDs between some unrelated record types.
         std::map<std::string, std::vector<const RecordDefinition*>, std::less<>> mIndex;

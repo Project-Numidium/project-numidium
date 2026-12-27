@@ -369,7 +369,7 @@ namespace Network
             if (const auto input = readCombatRequest(bytes); mWorld && input)
             {
                 auto& player = peer->second;
-                if (input->mSequence > player.mLastCombat)
+                if (mWorld->graph()->mCombatEnabled && input->mSequence > player.mLastCombat)
                 {
                     player.mLastCombat = input->mSequence;
                     // A quick tap can arrive in one tick. Always leave room to end a held attack.
@@ -384,7 +384,8 @@ namespace Network
             if (const auto input = readInventoryRequest(bytes); mWorld && input)
             {
                 auto& player = peer->second;
-                if (input->mSequence <= player.mLastInventory || player.mInventory.size() >= 16)
+                if (!mWorld->graph()->mExecuteInventory || input->mSequence <= player.mLastInventory
+                    || player.mInventory.size() >= 16)
                 {
                     player.mLastInventory = std::max(input->mSequence, player.mLastInventory);
                     if (!send(connection, makeInventoryResult({ input->mSequence, false })))
@@ -500,8 +501,8 @@ namespace Network
             mWorld->addPlayer(player, !mStore);
             if (peer.mLocalHost)
                 mWorld->graph()->setAttribute(mWorld->graph()->find("player:" + std::to_string(actor)), "SessionHost", true, true);
-            if (mStore && !restoreCharacterInventory(mStore->data(), *mWorld, player))
-                mWorld->inventory().addActor("actor:" + std::to_string(actor), "record:player", true);
+            if (mStore && !restoreCharacterInventory(mStore->data(), *mWorld, player) && mWorld->graph()->mExecuteInventory)
+                mWorld->addPlayerInventory(actor, true);
             mRuntime->initializePlayer(player.mCharacter);
             mWorld->graph()->mUpdateRegions();
             // Admission scripts can move the player. Publish the resulting region in the first

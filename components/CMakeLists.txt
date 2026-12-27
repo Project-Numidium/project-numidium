@@ -84,10 +84,15 @@ add_component_dir (resource foreachcollisionobject)
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
 add_component_dir (luav2
+    sessionrules
     activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation weatherservice combat crime interaction morrowindactor dynamicrecords morrowindrecords object persistenceservice physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
     )
 
 # The client and the standalone server use the same trusted preparation code.
+set(session_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/oblivion/session.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${session_file}")
+file(READ "${session_file}" oblivion_session)
+configure_file(luav2/sessiondata.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/sessiondata.hpp" @ONLY)
 set(TES3_DEFAULTS "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/morrowind/content_defaults.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TES3_DEFAULTS}")
 file(READ "${TES3_DEFAULTS}" TES3_DEFAULTS_SOURCE)

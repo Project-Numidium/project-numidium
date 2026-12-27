@@ -1,0 +1,6 @@
+#pragma once
+
+namespace LuaV2
+{
+    constexpr SessionRules sOblivionSession{ "oblivion/session.lua", R"luau(@oblivion_session@)luau" };
+}

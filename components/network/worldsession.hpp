@@ -68,6 +68,7 @@ namespace Network
         std::optional<ActorState> stepPlayer(
             ActorId id, std::optional<MovementIntent> input, const LuaV2::MovementService& rules, double seconds);
         void addPlayer(const ActivePlayer& player, bool initializeInventory = true);
+        void addPlayerInventory(ActorId actor, bool initialize);
         const auto& graph() const { return mObjects; }
         const auto& initialItems() const { return mInitialItems; }
         const auto& worldContent() const { return mWorldContent; }

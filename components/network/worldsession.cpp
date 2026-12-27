@@ -1,5 +1,6 @@
 #include "worldsession.hpp"
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/sessionrules.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -74,12 +75,16 @@ namespace Network
 
     void WorldSession::startObjects()
     {
-        if (mWorldContent && mWorldContent->mTes4)
-            throw std::runtime_error("TES4 interior loaded, but TES4 simulation rules are not available yet");
+        const auto* rules = mScripts ? LuaV2::sessionRules(mScripts->mRecords) : nullptr;
+        if (mWorldContent && (LuaV2::sessionRules(mWorldContent->mRecords) != rules
+                || (mWorldContent->mTes4 && !rules)))
+            throw std::runtime_error("World and scripts use different game rules");
+        if (rules && (!mWorldContent || !mWorldContent->mEntry || mWorldContent->mGeometry.empty()))
+            throw std::runtime_error("Missing prepared player start or collision geometry");
         using LuaV2::Kind;
         // WorldSession can be copied before hosting. Each live server needs its own graph.
         mObjects = std::make_shared<LuaV2::World>();
-        if (mWorldContent)
+        if (mWorldContent && !rules)
         {
             const auto setting = mWorldContent->mSettings.find(ESM::RefId::stringRefId("iMaxActivateDist"));
             if (setting != mWorldContent->mSettings.end() && setting->second.mValue.getType() == ESM::VT_Int)
@@ -285,18 +290,21 @@ namespace Network
             }
             return {};
         };
-        mObjects->mActorAttributeChanged = [this](const std::string& id, std::string_view name) {
-            if (mObjects->mActorBounds && (name == "Race" || name == "Scale"))
-            {
-                auto state = mObjects->find(id)->mState;
-                state.mBounds = mObjects->mActorBounds(state, mObjects->mRecords.get());
-                mObjects->put(std::move(state));
-            }
-            if (name == "Strength" || name == "Feather" || name == "Burden")
-                mInventory->updateLoad(id);
-        };
-        mObjects->mExecuteInventory = [this](std::string_view actor, const LuaV2::InventoryRequest& input,
-                                          bool privileged) { return mInventory->execute(actor, input, privileged); };
+        if (!rules)
+        {
+            mObjects->mActorAttributeChanged = [this](const std::string& id, std::string_view name) {
+                if (mObjects->mActorBounds && (name == "Race" || name == "Scale"))
+                {
+                    auto state = mObjects->find(id)->mState;
+                    state.mBounds = mObjects->mActorBounds(state, mObjects->mRecords.get());
+                    mObjects->put(std::move(state));
+                }
+                if (name == "Strength" || name == "Feather" || name == "Burden")
+                    mInventory->updateLoad(id);
+            };
+            mObjects->mExecuteInventory = [this](std::string_view actor, const LuaV2::InventoryRequest& input,
+                                              bool privileged) { return mInventory->execute(actor, input, privileged); };
+        }
         // Worlds without a content index can supply a stand-alone door.
         if (mDoor.mId && !mObjects->find(std::to_string(mDoor.mId)))
         {
@@ -607,6 +615,12 @@ namespace Network
             return static_cast<std::int32_t>(value);
         };
         mSpawn = { coordinate(spawn.mX), coordinate(spawn.mY), coordinate(spawn.mZ), mCell };
+        if (LuaV2::sessionRules(mObjects->mRecords))
+        {
+            const auto& entry = *mWorldContent->mEntry;
+            mSpawn.mYaw = std::remainder(entry.rot[2], 2 * std::numbers::pi_v<float>);
+            mSpawn.mPitch = entry.rot[0];
+        }
     }
 
     void WorldSession::setDoorOpen(const LuaV2::ObjectState& door, bool open, std::string actor)
@@ -721,6 +735,12 @@ namespace Network
         });
     }
 
+    void WorldSession::addPlayerInventory(ActorId actor, bool initialize)
+    {
+        mInventory->addActor("actor:" + std::to_string(actor), mWorldContent ? mWorldContent->mPlayerRecord : "record:player",
+            initialize && !LuaV2::sessionRules(mObjects->mRecords));
+    }
+
     void WorldSession::addPlayer(const ActivePlayer& player, bool initializeInventory)
     {
         const auto& roster = characters(player.mAccount);
@@ -738,7 +758,7 @@ namespace Network
             for (const auto& [key, value] : mWorldContent->mPlayerAttributes)
                 mObjects->setAttribute(actor, key, value, true);
         }
-        mInventory->addActor("actor:" + id, "record:player", initializeInventory);
+        addPlayerInventory(player.mActor.mId, initializeInventory);
         mObjects->addPlayer("player:" + id, player.mCharacter.toString(), "actor:" + id, name);
         if (mIdentity.mPositions.at(player.mCharacter).mThirdPerson)
         {
@@ -816,13 +836,15 @@ namespace Network
                                      : Physics::Point{ static_cast<float>(actor.mX), static_cast<float>(actor.mY),
                                            static_cast<float>(actor.mZ) };
         const auto* records = mWorldContent ? &mWorldContent->mInventory.mRecords : nullptr;
-        const auto* player = records && records->contains("record:player") ? &records->at("record:player") : nullptr;
+        const auto* player = records && records->contains(mWorldContent->mPlayerRecord)
+            ? &records->at(mWorldContent->mPlayerRecord) : nullptr;
         const auto previous = mObjects->find("actor:" + std::to_string(actor.mId));
         mObjects->put({ .mId = "actor:" + std::to_string(actor.mId),
             .mKind = LuaV2::Kind::Actor,
             .mName = std::move(name),
             .mParent = mIdentity.mPositions.at(mPlayers.at(actor.mId).mCharacter).mCell,
-            .mRecord = player ? player->mRecord : std::string{},
+            .mRecord = player ? player->mRecord
+                              : LuaV2::sessionRules(mObjects->mRecords) ? mWorldContent->mPlayerRecord : std::string{},
             .mPosition = position,
             .mRotation = { actor.mPitch, 0, actor.mYaw },
             .mRevision = actor.mMovementSequence,

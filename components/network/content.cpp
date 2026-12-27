@@ -1,6 +1,11 @@
 #include "content.hpp"
 
+#include <components/esm/format.hpp>
+#include <components/lua/binding.hpp>
 #include <components/luav2/bundle.hpp>
+#include <components/luav2/recordcatalog.hpp>
+#include <components/luav2/runtime.hpp>
+#include <components/luav2/sessionrules.hpp>
 #include <components/esmloader/recordloader.hpp>
 
 #include <algorithm>
@@ -370,6 +375,16 @@ namespace Network::Content
             const auto digest = hashFile(path);
             manifest.add(digest.data(), digest.size());
         }
+        // Keep the original TES3 manifest byte-for-byte. A policy change must invalidate
+        // prediction compatibility even if all plugin and user script bytes are identical.
+        if (const auto* rules = LuaV2::sessionRules(records))
+        {
+            Sha256 policy;
+            policy.add(rules->mPath, std::string_view(rules->mPath).size());
+            policy.add(rules->mSource.data(), rules->mSource.size());
+            const auto digest = policy.finish();
+            manifest.add(digest.data(), digest.size());
+        }
         // Saves retain the original digest of every source in declaration order. Peers agree on the
         // manifest and client-visible sources without needing a copy of private server code.
         Sha256 savedContent(manifest);
@@ -396,7 +411,41 @@ namespace Network::Content
 
     ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content)
     {
+        // Digest-only TES3 callers also fingerprint deliberately reordered plugins.
+        for (const auto& path : content)
+            if (!logicalName(path).ends_with(".nscripts")
+                && ESM::readFormat(*Files::openBinaryInputFileStream(path)) == ESM::Format::Tes4)
+                return prepare(content).mFingerprint;
         return prepareSources(content, nullptr).mFingerprint;
+    }
+
+    void preparePlayerStart(EsmLoader::WorldContent& world, const Manifest& manifest)
+    {
+        const auto* rules = LuaV2::sessionRules(world.mRecords);
+        if (!rules)
+            return;
+        if (!manifest.mScripts || LuaV2::sessionRules(manifest.mScripts->mRecords) != rules)
+            throw std::runtime_error("Player start and scripts use different game rules");
+
+        // Run only the trusted policy. SERVER entries start later, once the graph exists.
+        LuaV2::Runtime runtime(LuaV2::Role::Server, manifest.mScripts);
+        runtime.withState([&](lua_State* lua) {
+            using namespace LuaUtil::Binding;
+            rules->pushFunction(lua, "Start");
+            pushString(lua, world.mCellName);
+            call(lua, 1, 2);
+            const std::string player(checkString(lua, -2));
+            const std::string marker(checkString(lua, -1));
+            const auto* base = world.mRecords->find(player);
+            if (!base || !base->mType->isA("ActorRecord"))
+                throw std::runtime_error("Invalid player base " + player);
+            const auto entry = world.markerTransform(marker);
+            if (!entry || !std::ranges::all_of(entry->pos, [](float v) { return std::isfinite(v); })
+                || !std::isfinite(entry->rot[2]) || !LuaV2::Movement{ .mPitch = entry->rot[0] }.valid())
+                throw std::runtime_error("Missing or invalid start marker " + marker + " in " + world.mCellName);
+            world.mPlayerRecord = "record:" + base->mId;
+            world.mEntry = entry;
+        });
     }
 
     static void loadServerCollision(const Config& config, EsmLoader::WorldContent& worldData)
@@ -444,7 +493,9 @@ namespace Network::Content
             config.mAdditionalCells, config.mNormaliseRaceSpeed, fileProgress(progress, LoadStage::Cells),
             config.mFallbackCell, fileProgress(progress, LoadStage::Records)));
         auto manifest = prepareSources(config.mContent, &saveFingerprint, worldData->mRecords);
-        worldData->mInventory.mTrainBaseSkills = config.mTrainBaseSkills;
+        preparePlayerStart(*worldData, manifest);
+        if (!LuaV2::sessionRules(worldData->mRecords))
+            worldData->mInventory.mTrainBaseSkills = config.mTrainBaseSkills;
         if (vfs)
         {
             EsmLoader::loadActorBounds(*worldData, *vfs);

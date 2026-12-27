@@ -1,4 +1,5 @@
 #include "worldbindings.hpp"
+#include "sessionrules.hpp"
 #include "persistenceservice.hpp"
 
 #include "bundle.hpp"
@@ -84,8 +85,11 @@ namespace LuaV2
         });
         registerPersistence(mRuntime, *this, role);
         registerReplication(mRuntime, *this);
-        registerInventoryService(mRuntime, *this);
-        registerInteractionService(mRuntime, *this);
+        if (!sessionRules(mWorld->mRecords))
+        {
+            registerInventoryService(mRuntime, *this);
+            registerInteractionService(mRuntime, *this);
+        }
         mRuntime.registerService(role, "RecordService", [&](lua_State* lua) {
             RecordService::registerService(lua, *this);
         });
@@ -148,7 +152,7 @@ namespace LuaV2
 
     void WorldBindings::registerGameRecords(lua_State* lua, const Bundle& scripts)
     {
-        if (!std::ranges::any_of(scripts.mContentNames,
+        if (sessionRules(scripts.mRecords) || !std::ranges::any_of(scripts.mContentNames,
                 [](const auto& file) { return Misc::StringUtils::ciEqual(file, "Morrowind.esm"); }))
             return;
 

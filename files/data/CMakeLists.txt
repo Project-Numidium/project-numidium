@@ -184,6 +184,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/class/tooltip.lua
     scripts/numidium-v2/morrowind/ui/message_stack.lua
     scripts/numidium-v2/game.lua
+    scripts/numidium-v2/oblivion/session.lua
     scripts/numidium-v2/oblivion/startup.lua
     scripts/numidium-v2/oblivion/ui/components/artwork.lua
     scripts/numidium-v2/oblivion/ui/components/button.lua

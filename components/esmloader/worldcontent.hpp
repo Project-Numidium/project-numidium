@@ -52,6 +52,7 @@ namespace EsmLoader
         ESM::FormId mDoor{};
         ESM::Position mDoorPosition{};
         std::optional<ESM::Position> mEntry;
+        std::optional<ESM::Position> markerTransform(std::string_view marker) const;
         std::vector<Placement> mPlacements;
         std::vector<Scenery> mScenery;
         std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
@@ -73,6 +74,7 @@ namespace EsmLoader
     struct WorldContent : CellContent
     {
         std::shared_ptr<const LuaV2::RecordCatalog> mRecords;
+        std::string mPlayerRecord = "record:player";
         std::map<ESM::RefId, CellContent> mAdditionalCells;
         std::shared_ptr<const CellIndex> mIndex;
         std::function<LuaV2::World::AnimationKeys(std::string_view)> mLoadAnimationKeys;

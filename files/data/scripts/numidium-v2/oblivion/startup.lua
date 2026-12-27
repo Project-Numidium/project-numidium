@@ -50,7 +50,8 @@ function Startup.Initialize()
     Theme.Initialize()
 
     if Services.NetworkService then
-        Services.NetworkService:SetStartingCell('ImperialDungeon01')
+        local Session = require('scripts.numidium-v2.oblivion.session')
+        Services.NetworkService:SetStartingCell(Session.StartingCell)
     end
 end
 

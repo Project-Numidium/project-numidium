@@ -1,4 +1,5 @@
 #include "movement.hpp"
+#include "sessionrules.hpp"
 
 #include "call.hpp"
 #include "datatypes/math.hpp"
@@ -31,19 +32,27 @@ namespace LuaV2
     void MovementService::loadRules(lua_State* lua, World& world)
     {
         mWorld = &world;
-        loadText(lua, sMovementRules, "movement.lua");
-        lua_newtable(lua);
-        for (const auto& [name, value] : world.mGameSettings)
+        if (const auto* rules = sessionRules(world.mRecords))
         {
-            if (const auto* number = std::get_if<double>(&value))
-            {
-                lua_pushnumber(lua, *number);
-                lua_setfield(lua, -2, name.c_str());
-            }
+            rules->pushFunction(lua, "Movement");
+            call(lua, 0, 2);
         }
-        loadText(lua, sMorrowindMovement, "morrowind/locomotion.lua");
-        call(lua, 0, 1);
-        call(lua, 2, 2);
+        else
+        {
+            loadText(lua, sMovementRules, "movement.lua");
+            lua_newtable(lua);
+            for (const auto& [name, value] : world.mGameSettings)
+            {
+                if (const auto* number = std::get_if<double>(&value))
+                {
+                    lua_pushnumber(lua, *number);
+                    lua_setfield(lua, -2, name.c_str());
+                }
+            }
+            loadText(lua, sMorrowindMovement, "morrowind/locomotion.lua");
+            call(lua, 0, 1);
+            call(lua, 2, 2);
+        }
         Physics::CharacterSettings settings;
         if (!lua_isnil(lua, -2))
         {
@@ -215,6 +224,8 @@ namespace LuaV2
 
     std::optional<float> swimLevel(const World& world, const ObjectState& actor, float height)
     {
+        if (sessionRules(world.mRecords))
+            return {};
         const auto cell = world.find(actor.mParent);
         if (!cell)
             return {};

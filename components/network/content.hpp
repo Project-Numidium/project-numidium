@@ -58,6 +58,7 @@ namespace Network::Content
         std::shared_ptr<const LuaV2::Bundle> mScripts;
     };
 
+    void preparePlayerStart(EsmLoader::WorldContent& world, const Manifest& manifest);
     Manifest prepare(const std::vector<std::filesystem::path>& content);
     std::string logicalName(const std::filesystem::path& path);
     Config readConfig(const std::filesystem::path& path);

@@ -1,4 +1,5 @@
 #include "simulation.hpp"
+#include "sessionrules.hpp"
 
 #include "call.hpp"
 #include "combat.hpp"
@@ -72,6 +73,7 @@ namespace LuaV2
     void registerSimulation(Runtime& runtime, WorldBindings& view, Role role, bool privateWorld)
     {
         auto& world = view.world();
+        const auto* rules = sessionRules(world.mRecords);
         const auto simulationState = world.find("simulation");
         if (!simulationState)
             throw std::logic_error("A world session requires the SERVER simulation state");
@@ -88,6 +90,8 @@ namespace LuaV2
                 passed = &runtime.createSignal();
                 passed->push(lua);
                 lua_setfield(lua, -2, "TimePassed");
+                if (rules)
+                    return;
                 auto& passage = runtime.createSignal();
                 auto& rest = runtime.createSignal();
                 passage.push(lua);
@@ -118,6 +122,8 @@ namespace LuaV2
                 lua_pushlightuserdata(lua, privateWorld ? &world : nullptr);
                 setFunction<requestPause>(lua, "Pause", 1);
             }
+            if (rules)
+                return;
             loadText(lua, sCalendar, "morrowind/calendar.lua");
             lua_pushvalue(lua, -2);
             view.push(lua, simulationState);
@@ -139,7 +145,7 @@ namespace LuaV2
             }
             lua_pop(lua, 2);
         });
-        const auto weatherStep = registerWeatherService(runtime, view, role);
+        const auto weatherStep = rules ? RegistryRef{} : registerWeatherService(runtime, view, role);
         RegistryRef simulation;
         RegistryRef native;
         runtime.registerService(Role::Server, "SimulationService", [&](lua_State* lua) {
@@ -177,83 +183,92 @@ namespace LuaV2
             setFunction<turnTowards>(lua, "TurnTowards", 1);
             lua_pushlightuserdata(lua, &view);
             setFunction<moveRelative>(lua, "MoveRelative", 1);
-            simulation = RegistryRef(lua, -1);
-            loadText(lua, sSimulation, "morrowind/simulation.lua");
-            lua_pushvalue(lua, -2);
-            advance.push(lua);
-            view.push(lua, simulationState);
-            lua_newtable(lua);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<getActive>(lua, "Active", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<occupied>(lua, "Occupied", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<allowRest>(lua, "AllowRest", 1);
-            beginTimePassage.push(lua);
-            lua_setfield(lua, -2, "BeginTimePassage");
-            lua_pushlightuserdata(lua, &view);
-            setFunction<setAdvancingTime>(lua, "SetAdvancingTime", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<requestAutosave>(lua, "RequestAutosave", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<canInteract>(lua, "CanInteract", 1);
-            view.mActivationRejected.push(lua);
-            lua_setfield(lua, -2, "ActivationRejected");
-            view.mReplicationService.push(lua);
-            lua_setfield(lua, -2, "ReplicationService");
-            lua_pushlightuserdata(lua, &view);
-            setFunction<crossings>(lua, "Crossings", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<follow>(lua, "Follow", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<identity>(lua, "Identity", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<playerForActor>(lua, "PlayerForActor", 1);
-            lua_pushboolean(lua, privateWorld);
-            lua_setfield(lua, -2, "IsPrivate");
-            view.mCharacterDied.push(lua);
-            lua_setfield(lua, -2, "CharacterDied");
-            lua_pushlightuserdata(lua, &view);
-            setFunction<characterDied>(lua, "NotifyDeath", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<readGlobal>(lua, "ReadGlobal", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<mark>(lua, "Mark", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<leveled>(lua, "Leveled", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<move>(lua, "Move", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<voice>(lua, "Voice", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<spawn>(lua, "Spawn", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<destroy>(lua, "Destroy", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<reset>(lua, "Reset", 1);
-            lua_pushlightuserdata(lua, &view);
-            setFunction<wanderPoint>(lua, "WanderPoint", 1);
-            lua_newtable(lua);
-            for (const auto& [key, value] : view.world().mGameSettings)
+            if (rules)
             {
-                if (const auto* number = std::get_if<double>(&value))
-                {
-                    lua_pushnumber(lua, *number);
-                    lua_setfield(lua, -2, key.c_str());
-                }
+                rules->pushFunction(lua, "Simulation");
+                view.push(lua, simulationState);
+                call(lua, 1, 1);
             }
-            lua_setfield(lua, -2, "Settings");
-            native = RegistryRef(lua, -1);
-            Math::pushVector3Library(lua);
-            weatherStep.push(lua);
-            view.mDialogueEngine.push(lua);
-            call(lua, 7, 2);
-            view.mPlacementRule = RegistryRef(lua, -1);
-            lua_pop(lua, 1);
-            world.mPlaceActors = [&view] { placePendingActors(view); };
+            else
+            {
+                simulation = RegistryRef(lua, -1);
+                loadText(lua, sSimulation, "morrowind/simulation.lua");
+                lua_pushvalue(lua, -2);
+                advance.push(lua);
+                view.push(lua, simulationState);
+                lua_newtable(lua);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<getActive>(lua, "Active", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<occupied>(lua, "Occupied", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<allowRest>(lua, "AllowRest", 1);
+                beginTimePassage.push(lua);
+                lua_setfield(lua, -2, "BeginTimePassage");
+                lua_pushlightuserdata(lua, &view);
+                setFunction<setAdvancingTime>(lua, "SetAdvancingTime", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<requestAutosave>(lua, "RequestAutosave", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<canInteract>(lua, "CanInteract", 1);
+                view.mActivationRejected.push(lua);
+                lua_setfield(lua, -2, "ActivationRejected");
+                view.mReplicationService.push(lua);
+                lua_setfield(lua, -2, "ReplicationService");
+                lua_pushlightuserdata(lua, &view);
+                setFunction<crossings>(lua, "Crossings", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<follow>(lua, "Follow", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<identity>(lua, "Identity", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<playerForActor>(lua, "PlayerForActor", 1);
+                lua_pushboolean(lua, privateWorld);
+                lua_setfield(lua, -2, "IsPrivate");
+                view.mCharacterDied.push(lua);
+                lua_setfield(lua, -2, "CharacterDied");
+                lua_pushlightuserdata(lua, &view);
+                setFunction<characterDied>(lua, "NotifyDeath", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<readGlobal>(lua, "ReadGlobal", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<mark>(lua, "Mark", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<leveled>(lua, "Leveled", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<move>(lua, "Move", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<voice>(lua, "Voice", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<spawn>(lua, "Spawn", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<destroy>(lua, "Destroy", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<reset>(lua, "Reset", 1);
+                lua_pushlightuserdata(lua, &view);
+                setFunction<wanderPoint>(lua, "WanderPoint", 1);
+                lua_newtable(lua);
+                for (const auto& [key, value] : view.world().mGameSettings)
+                {
+                    if (const auto* number = std::get_if<double>(&value))
+                    {
+                        lua_pushnumber(lua, *number);
+                        lua_setfield(lua, -2, key.c_str());
+                    }
+                }
+                lua_setfield(lua, -2, "Settings");
+                native = RegistryRef(lua, -1);
+                Math::pushVector3Library(lua);
+                weatherStep.push(lua);
+                view.mDialogueEngine.push(lua);
+                call(lua, 7, 2);
+                view.mPlacementRule = RegistryRef(lua, -1);
+                lua_pop(lua, 1);
+                world.mPlaceActors = [&view] { placePendingActors(view); };
+            }
             view.mStepSimulation = RegistryRef(lua, -1);
             lua_pop(lua, 1);
-            world.mSimulate = [&view, &marker, &airborne, &world](double seconds) {
+            world.mSimulate = [&view, &marker, &airborne, &world, rules](double seconds) {
                 view.mMovedActors.clear();
                 view.mCellActors.clear();
                 if (view.mNavigationTiles)
@@ -270,8 +285,11 @@ namespace LuaV2
                 {
                     Log(Debug::Error) << "World simulation step failed: " << e.what();
                 }
-                stepCombat(view, seconds);
-                stepIdleActors(view, static_cast<float>(seconds));
+                if (!rules)
+                {
+                    stepCombat(view, seconds);
+                    stepIdleActors(view, static_cast<float>(seconds));
+                }
                 auto steps = std::exchange(world.mAirborneSteps, {});
                 for (const auto& step : steps)
                 {
@@ -291,6 +309,8 @@ namespace LuaV2
                     marker.emit(std::string_view(id));
             };
         });
+        if (rules)
+            return;
         const auto combat = registerCombat(runtime, view, role, simulation, native);
         runtime.registerService(Role::Server, "CommandService", [&](lua_State* lua) {
             loadText(lua, sCommands, "commands.lua");

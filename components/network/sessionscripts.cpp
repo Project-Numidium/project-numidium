@@ -1,4 +1,5 @@
 #include "sessionscripts.hpp"
+#include <components/luav2/sessionrules.hpp>
 
 #include "worldsession.hpp"
 #include <components/mwscript/runtime.hpp>
@@ -73,7 +74,7 @@ namespace Network
         if (!mObjects)
             throw std::logic_error("Cannot start a SERVER runtime without a world graph");
         mRuntime.emplace(LuaV2::Role::Server, world.scripts() ? world.scripts() : std::make_shared<LuaV2::Bundle>());
-        if (const auto& worldData = world.worldContent())
+        if (const auto& worldData = world.worldContent(); worldData && !LuaV2::sessionRules(mObjects->mRecords))
         {
             mObjects->mLoadAnimationKeys = worldData->mLoadAnimationKeys;
             // Only the server's own ordered plugins contribute to this snapshot.
@@ -99,7 +100,7 @@ namespace Network
         LuaV2::Runtime* application, SessionMode mode, std::shared_ptr<LuaV2::World> objects)
         : mObjects(std::move(objects))
     {
-        if (!scripts || !scripts->hasEntry(LuaV2::Role::Client))
+        if (!scripts || (!scripts->hasEntry(LuaV2::Role::Client) && !LuaV2::sessionRules(scripts->mRecords)))
             return;
 
         if (application)
@@ -126,7 +127,7 @@ namespace Network
         }
         else
         {
-            if (catalog && !catalog->mScripts.empty())
+            if (catalog && !LuaV2::sessionRules(mObjects->mRecords) && !catalog->mScripts.empty())
                 mScripts = std::make_shared<MWScriptServer::Runtime>(*catalog, view, *mRuntime, mode == SessionMode::Private);
             mActivation.registerServer(*mRuntime, view);
             mMovement.registerServer(*mRuntime, *mObjects);

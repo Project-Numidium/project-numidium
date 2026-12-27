@@ -21,6 +21,7 @@
 #include <components/esm4/readerutils.hpp>
 #include <components/files/conversion.hpp>
 #include <components/files/openfile.hpp>
+#include <components/luav2/sessionrules.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/toutf8/toutf8.hpp>
@@ -212,7 +213,7 @@ namespace EsmLoader
         const std::function<void(std::size_t, float)>& progress, bool interiors)
     {
         std::shared_ptr<Tes4Index> index;
-        auto records = std::make_shared<LuaV2::RecordCatalog>();
+        std::shared_ptr<LuaV2::RecordCatalog> records;
         ToUTF8::Utf8Encoder encoder(ToUTF8::WINDOWS_1252);
         for (std::size_t file = 0; file < files.size(); ++file)
         {
@@ -233,7 +234,6 @@ namespace EsmLoader
                 index = std::make_shared<Tes4Index>();
                 index->mFiles.assign(files.begin(), files.end());
                 index->mNames.resize(files.size());
-                index->mRecords = records;
             }
             stream->seekg(0);
             const auto name = Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
@@ -244,6 +244,11 @@ namespace EsmLoader
                 = ESM::getGameFormat(reader.esmVersion(), reader.headerFormVersion(), reader.getGameFiles(), {});
             if (format != ESM::GameFormat::TES4)
                 throw std::runtime_error("Unsupported ESM4 game format for " + name);
+            if (!records)
+            {
+                records = std::make_shared<LuaV2::RecordCatalog>(LuaV2::sessionRulesFor(format));
+                index->mRecords = records;
+            }
             reader.setGameFormat(format);
             index->mNames[file] = name;
             if (!index->mIndices.emplace(name, static_cast<int>(file)).second)

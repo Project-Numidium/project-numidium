@@ -1,4 +1,5 @@
 #include "actorbounds.hpp"
+#include <components/luav2/sessionrules.hpp>
 
 #include "cellindex.hpp"
 #include "worldcontent.hpp"
@@ -68,6 +69,8 @@ namespace EsmLoader
             const auto half = boxes.read(path, false);
             return Physics::Point{ half.x(), half.y(), half.z() };
         };
+        if (LuaV2::sessionRules(content.mRecords))
+            return;
         const auto humanoid = models.read("base_anim.nif");
         const auto beast = models.read("base_animkna.nif");
         if (humanoid.z() > 0)

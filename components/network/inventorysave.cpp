@@ -744,8 +744,11 @@ namespace Network
         inventory.mResolved = true;
         world.graph()->put(std::move(inventory));
         world.graph()->put(std::move(gear));
-        world.inventory().applyTraining(world.graph()->find(actor));
-        world.inventory().updateLoad(actor);
+        if (world.graph()->mExecuteInventory)
+        {
+            world.inventory().applyTraining(world.graph()->find(actor));
+            world.inventory().updateLoad(actor);
+        }
         return true;
     }
 

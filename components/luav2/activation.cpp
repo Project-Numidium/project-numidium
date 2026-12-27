@@ -1,4 +1,5 @@
 #include "activation.hpp"
+#include "sessionrules.hpp"
 
 #include "call.hpp"
 #include "runtime.hpp"
@@ -21,7 +22,10 @@ namespace LuaV2
             lua_setfield(lua, -2, "Activated");
             loadText(lua, sActivationService, "activation.lua");
             call(lua, 0, 1);
-            loadText(lua, sTes3Activation, "morrowind/activation.lua");
+            if (const auto* rules = sessionRules(view.world().mRecords))
+                rules->pushFunction(lua, "Activation");
+            else
+                loadText(lua, sTes3Activation, "morrowind/activation.lua");
             call(lua, 0, 2);
             view.world().mDoorSwingSeconds = static_cast<float>(luaL_checknumber(lua, -1));
             lua_pop(lua, 1);

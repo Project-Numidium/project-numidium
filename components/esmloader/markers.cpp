@@ -12,6 +12,20 @@
 
 namespace EsmLoader
 {
+    std::optional<ESM::Position> CellContent::markerTransform(std::string_view marker) const
+    {
+        if (!mTes4 || marker.empty())
+            return {};
+        for (const auto& item : mTes4->mReferences)
+        {
+            const auto& ref = item.mReference;
+            if (item.mDisposition == Tes4Disposition::Marker
+                && (Misc::StringUtils::ciEqual(marker, ref.mEditorId) || Misc::StringUtils::ciEqual(marker, item.mKey)))
+                return ref.mPos;
+        }
+        return {};
+    }
+
     std::optional<LuaV2::Destination> WorldContent::markerPlacement(std::string_view cell, std::string_view marker) const
     {
         if (mIndex && mIndex->mTes4)
@@ -20,15 +34,8 @@ namespace EsmLoader
             if (!resolved || marker.empty())
                 return {};
             const auto find = [&](const CellContent& content) -> std::optional<LuaV2::Destination> {
-                for (const auto& item : content.mTes4->mReferences)
-                {
-                    const auto& ref = item.mReference;
-                    if (item.mDisposition == Tes4Disposition::Marker
-                        && (Misc::StringUtils::ciEqual(marker, ref.mEditorId)
-                            || Misc::StringUtils::ciEqual(marker, item.mKey)))
-                        return LuaV2::Destination{ content.mCellName,
-                            { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] }, ref.mPos.rot[2] };
-                }
+                if (const auto pose = content.markerTransform(marker))
+                    return LuaV2::Destination{ content.mCellName, { pose->pos[0], pose->pos[1], pose->pos[2] }, pose->rot[2] };
                 return {};
             };
             if (*resolved == mCellName)
