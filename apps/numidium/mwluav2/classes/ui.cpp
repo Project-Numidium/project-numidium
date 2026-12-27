@@ -4,6 +4,7 @@
 #include "services/uiservice.hpp"
 #include "services/userinput.hpp"
 #include "widget.hpp"
+#include "widgetclicks.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -347,6 +348,8 @@ namespace LuaV2
             };
             cancel(mPointerCaptures);
             cancel(mTouchCaptures);
+            if (all)
+                mClicks = {};
         }
 
         static bool pointerLocked()
@@ -356,17 +359,25 @@ namespace LuaV2
                 && env.getInputManager()->getCursorMode() == MWBase::CursorMode::Locked;
         }
 
-        void pointer(const InputEvent& event)
+        void pointer(const InputEvent& input)
         {
-            if (pointerLocked())
+            // Native touch events already carry the contact. Do not deliver SDL's duplicate mouse events.
+            if (pointerLocked() || input.mDeviceId == SDL_TOUCH_MOUSEID)
                 return;
-            const auto& raw = event.mRaw;
+            // Only widget events use target-relative counts. UserInputService keeps SDL's raw counts.
+            mLastPointer = input;
+            auto& event = *mLastPointer;
+            auto& raw = event.mRaw;
             const auto point = pointerPosition(event);
             auto* target = hit(point);
-            // Native touch events already carry the contact. Do not deliver SDL's duplicate mouse events.
-            if (event.mDeviceId == SDL_TOUCH_MOUSEID)
-                return;
-            mLastPointer = event;
+            auto release = mPointerCaptures.end();
+            if (event.mSignal == InputSignal::PointerDown)
+                raw.button.clicks = mClicks.press(raw.button, target);
+            else if (event.mSignal == InputSignal::PointerUp)
+            {
+                release = mPointerCaptures.find({ event.mDeviceId, raw.button.button });
+                raw.button.clicks = release == mPointerCaptures.end() ? 0 : release->second.mPress.mRaw.button.clicks;
+            }
             hover(event, point, target);
             cancelCaptures(event.mRaw.common.timestamp, false);
             switch (event.mSignal)
@@ -381,13 +392,19 @@ namespace LuaV2
                     break;
                 case InputSignal::PointerUp:
                 {
-                    auto capture = mPointerCaptures.extract({ event.mDeviceId, raw.button.button });
-                    const auto pressed
-                        = capture.empty() ? std::shared_ptr<WidgetNode>{} : capture.mapped().mTarget.lock();
-                    if (eligible(pressed.get()))
+                    if (release == mPointerCaptures.end())
+                    {
+                        if (target)
+                            queue(*target, WidgetSignal::PointerUp, event, point);
+                        break;
+                    }
+                    if (const auto pressed = release->second.mTarget.lock(); eligible(pressed.get()))
+                    {
+                        if (pressed.get() == target)
+                            mClicks.complete(release->second.mPress.mRaw.button, pressed);
                         queue(*pressed, WidgetSignal::PointerUp, event, point);
-                    else if (capture.empty() && target)
-                        queue(*target, WidgetSignal::PointerUp, event, point);
+                    }
+                    mPointerCaptures.erase(release);
                     break;
                 }
                 case InputSignal::PointerMove:
@@ -475,6 +492,7 @@ namespace LuaV2
         const UiService& mService;
         SDL_Window* mWindow = nullptr;
         std::optional<InputEvent> mLastPointer;
+        WidgetClicks<WidgetNode> mClicks;
         std::vector<std::weak_ptr<WidgetNode>> mHovered;
         std::map<std::pair<std::int64_t, Uint8>, Capture> mPointerCaptures;
         std::map<std::pair<SDL_TouchID, SDL_FingerID>, Capture> mTouchCaptures;

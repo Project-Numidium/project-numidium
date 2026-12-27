@@ -1,4 +1,5 @@
 #include "../../numidium/mwluav2/classes/services/userinput.hpp"
+#include "../../numidium/mwluav2/classes/widgetclicks.hpp"
 #include "../../../components/sdlutil/display.hpp"
 
 #include <SDL3/SDL.h>
@@ -56,6 +57,37 @@ namespace
         check(moved.x == 475 && moved.y == 163, "Window was lost after a display change");
         const auto centered = SDLUtil::fitWindow(area, { 0, 0, 800, 600 }, 0, 0, 0, 0, true);
         check(centered.x == -1360 && centered.y == 216, "New borderless window was not centered");
+    }
+
+    void testWidgetClicks()
+    {
+        struct Row {};
+        WidgetClicks<Row> clicks;
+        const auto first = std::make_shared<Row>();
+        const auto second = std::make_shared<Row>();
+        SDL_MouseButtonEvent button{};
+        button.button = SDL_BUTTON_LEFT;
+        const auto click = [&](const std::shared_ptr<Row>& row, Uint8 rawCount) {
+            button.clicks = rawCount;
+            button.clicks = clicks.press(button, row.get());
+            clicks.complete(button, row);
+            return button.clicks;
+        };
+
+        check(click(first, 1) == 1, "First click counted as a double-click");
+        check(click(second, 2) == 1, "Click on another save accepted the new row");
+        check(click(second, 3) == 2, "Second click on the same save did not accept it");
+        check(click(first, 4) == 1, "Returning to an earlier row resumed its old sequence");
+        check(click(first, 1) == 1, "SDL double-click timeout ignored");
+        button.which = 2;
+        check(click(first, 2) == 1, "Clicks crossed pointer devices");
+        button.button = SDL_BUTTON_RIGHT;
+        check(click(first, 3) == 1, "Clicks crossed pointer buttons");
+        button.clicks = 4;
+        clicks.press(button, first.get());
+        check(click(first, 5) == 1, "Cancelled press counted toward a double-click");
+        clicks.press(button, nullptr);
+        check(click(first, 6) == 1, "Click outside the UI did not interrupt the sequence");
     }
 
     void testInput()
@@ -142,6 +174,7 @@ int main(int, char**)
     try
     {
         testWindowPlacement();
+        testWidgetClicks();
         testInput();
         SDL_Quit();
         return 0;
