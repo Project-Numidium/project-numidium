@@ -227,6 +227,34 @@ namespace Network
     namespace
     {
         const Persistence::Schema simulation{ { Persistence::Domain::Game, "simulation" }, 1 };
+        const Persistence::Schema scriptPages{ { Persistence::Domain::Script, "pages" }, 1 };
+
+        void loadPages(Persistence::Store& store, Scope scope, const std::string& subject, Map& target)
+        {
+            if (!store.version(scriptPages.mNamespace))
+                return;
+            for (const auto& key : store.keys(scriptPages))
+                if (key.mScope == scope && key.mSubject == subject)
+                    target[key.mName] = *store.read(scriptPages, key);
+        }
+
+        void savePages(Persistence::Store& store, Scope scope, const std::string& subject, const Map& source)
+        {
+            if (source.empty() && !store.version(scriptPages.mNamespace))
+                return;
+            store.registerNamespace(scriptPages);
+            for (const auto& key : store.keys(scriptPages))
+                if (key.mScope == scope && key.mSubject == subject && !source.contains(key.mName))
+                    store.erase(scriptPages, key);
+            // The destination may be a different snapshot. Compare against that database.
+            for (const auto& [name, data] : source)
+            {
+                const Persistence::Key key{ scope, subject, name };
+                if (store.read(scriptPages, key) != data)
+                    store.write(scriptPages, key, data);
+            }
+        }
+
         const Persistence::Key simulationKey{ Scope::World, {}, "objects" };
 
         // Some script state belongs to this world's simulation even though its owner is
@@ -238,6 +266,11 @@ namespace Network
 
         void writeMechanics(Persistence::Store& store, const std::string& subject, const LuaV2::Node& node)
         {
+            if (node.mPages)
+            {
+                savePages(store, Scope::Character, subject, node.mPages->mPortable);
+                savePages(store, Scope::CharacterWorld, subject, node.mPages->mLocal);
+            }
             Map character, local;
             for (const auto& [key, values] : node.mMechanics)
             {
@@ -324,6 +357,7 @@ namespace Network
         void restoreSimulation(Persistence::Store& store, WorldSession& world)
         {
             store.registerNamespace(simulation);
+            loadPages(store, Scope::World, {}, world.graph()->mWorldPages);
             restoreReplication(store, world.graph()->mReplication);
             const auto count = store.read(simulation, simulationKey);
             if (!count)
@@ -450,11 +484,12 @@ namespace Network
             objects.push_back(Value{ std::move(entry) });
         });
         saveStacks(store, simulationKey, objects, simulation);
+        savePages(store, Scope::World, {}, world.graph()->mWorldPages);
         saveReplication(store, world.graph()->mReplication);
         for (const auto& [id, player] : world.players())
         {
             const auto node = world.graph()->find("actor:" + std::to_string(id));
-            if (node && !node->mMechanics.empty())
+            if (node)
                 writeMechanics(store, player.mCharacter.toString(), *node);
         }
     }
@@ -692,6 +727,9 @@ namespace Network
     bool restoreCharacterInventory(Persistence::Store store, WorldSession& world, const ActivePlayer& player)
     {
         const auto actor = "actor:" + std::to_string(player.mActor.mId);
+        const auto node = world.graph()->find(actor);
+        loadPages(store, Scope::Character, player.mCharacter.toString(), node->pages().mPortable);
+        loadPages(store, Scope::CharacterWorld, player.mCharacter.toString(), node->pages().mLocal);
         if (auto data = store.read(simulation, { Scope::Character, player.mCharacter.toString(), "mechanics" }))
             readMechanics(*world.graph()->find(actor), *data);
         if (auto data = store.read(simulation, localMechanics(player.mCharacter.toString())))

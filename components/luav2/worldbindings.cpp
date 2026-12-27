@@ -1,4 +1,5 @@
 #include "worldbindings.hpp"
+#include "persistenceservice.hpp"
 
 #include "bundle.hpp"
 #include "call.hpp"
@@ -81,6 +82,7 @@ namespace LuaV2
             mRemoved.push(lua);
             lua_setfield(lua, -2, "ObjectRemoved");
         });
+        registerPersistence(mRuntime, *this, role);
         registerReplication(mRuntime, *this);
         registerInventoryService(mRuntime, *this);
         registerInteractionService(mRuntime, *this);

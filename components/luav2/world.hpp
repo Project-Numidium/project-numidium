@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
 #define NUMIDIUM_COMPONENTS_LUAV2_WORLD_H
 
+#include <components/persistence/serialization.hpp>
 #include <components/physics/character.hpp>
 #include <components/physics/kinematic.hpp>
 #include <components/physics/query.hpp>
@@ -140,6 +141,21 @@ namespace LuaV2
         std::shared_ptr<const RecordDefinition> mRuntimeDefinition;
         // Server-only groups of game state, including in-flight and active effects.
         std::map<std::string, Attributes> mMechanics;
+        // Only player actors allocate these maps. Never copy them into replicated ObjectState.
+        struct CharacterData
+        {
+            Persistence::Value::Map mPortable;
+            Persistence::Value::Map mLocal;
+        };
+
+        std::unique_ptr<CharacterData> mPages;
+
+        CharacterData& pages()
+        {
+            if (!mPages)
+                mPages = std::make_unique<CharacterData>();
+            return *mPages;
+        }
         std::shared_ptr<const StatSheet> mStatCache;
         bool mValid = true;
         bool mDirty = false;
@@ -340,6 +356,7 @@ namespace LuaV2
         void refresh(std::string_view id);
 
         std::shared_ptr<const RecordCatalog> mRecords;
+        Persistence::Value::Map mWorldPages;
         std::map<std::string, ObjectPtr> mDynamicRecords;
         ObjectPtr record(std::string_view key, std::string_view collection = {}) const;
         ObjectPtr record(const RecordDefinition& definition) const;

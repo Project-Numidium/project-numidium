@@ -327,6 +327,18 @@ namespace
         scripts->mSources.push_back({ ScriptKind::Server, "scripts/stats.v2.lua", R"(
             local services = Numidium.Services
             local actor = services.PlayerService:GetPlayers()[1].Actor
+            local pages = assert(services.PersistenceService)
+            local row = {Name = "Journal", Flags = {true, false}, Values = {1, 2.5}}
+            pages:Set("World", nil, "test", "shared", row)
+            pages:Set("Character", actor, "test", "page/0", row)
+            pages:Set("CharacterWorld", actor, "test", "page/0", "local")
+            pages:Set("Character", actor, "test", "discard", true)
+            pages:Set("Character", actor, "test", "discard", nil)
+            assert(not pages:Get("Character", actor, "test", "discard"))
+            row.Values[2] = 0
+            local copy = pages:Get("Character", actor, "test", "page/0")
+            assert(pages:Decode(pages:Encode(copy)).Values[2] == 2.5)
+            assert(not pcall(function() pages:Set("World", nil, "test", "bad", {1, key = 2}) end))
             local stats = actor.Morrowind.Stats
             local agility = stats.Attributes.Agility
 
@@ -382,6 +394,11 @@ namespace
         require(restoreCharacterInventory(reopened.data(), restored, *returning), "Missing player stats");
         auto& loaded = *restored.graph();
         const auto owner = loaded.playerFor(player->mCharacter.toString());
+        const auto saved = loaded.find(owner->mState.mActor);
+        require(saved->pages().mPortable.at("test/page/0") == loaded.mWorldPages.at("test/shared")
+                && std::get<std::string>(saved->pages().mLocal.at("test/page/0").mData) == "local"
+                && !saved->pages().mPortable.contains("test/discard"),
+            "Structured pages lost their scope on restore");
         const auto npc = loaded.mReplication.project(loaded.find("988")->mState, owner);
         const auto character = loaded.mReplication.project(loaded.find(owner->mState.mActor)->mState, owner);
         require(npc.mMorrowind->mStats && npc.mMorrowind->mStats->at("Block").mBase == 37

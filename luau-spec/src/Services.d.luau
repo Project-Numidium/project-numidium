@@ -7,6 +7,7 @@ export type Services = {
     MultiplayerService: MultiplayerService?,
     --- Available only to world scripts.
     ActivationService: ActivationService?,
+    PersistenceService: PersistenceService?,
     ReplicationService: ReplicationService?,
     MWScriptService: MWScriptService?,
     TimeService: TimeService?,
