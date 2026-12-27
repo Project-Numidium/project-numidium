@@ -9,7 +9,7 @@ local StatBar = require('scripts.numidium-v2.morrowind.ui.components.stat_bar')
 local TimeProgress = {}
 TimeProgress.__index = TimeProgress
 
-function TimeProgress.CreatePanel(root, hours)
+function TimeProgress.CreatePanel(root, total)
     local center = Layout.Cell(root)
     center.ZIndex = 3
 
@@ -26,41 +26,65 @@ function TimeProgress.CreatePanel(root, hours)
     progress.Root.GridJustifySelf = Alignment.Center
     progress.Root.Parent = track
 
-    progress:SetValue(0, hours)
+    progress:SetValue(0, total)
 
     return progressPanel, progress
 end
 
-function TimeProgress.new(hours)
+function TimeProgress.new(total, options)
     local self = setmetatable({}, TimeProgress)
-    self.Hours = hours
+    self.Total = total
+    self.Options = options
     self.Elapsed = 0
     self.Modal = MorrowindUI.MessageModal.new(UI.Root, {DimBackground = false, ZIndex = 61})
-    self.Modal.Root.Name = 'TrainingProgress'
+    self.Modal.Root.Name = if options then options.Name else 'TrainingProgress'
     self.Modal.Panel.Visible = false
 
     self.Shade = Image.new(self.Modal.Root, 'black', LayoutVector.new(1, 0, 1, 0))
     self.Shade.Opacity = 0
     self.Shade.ZIndex = 2
 
-    self.Panel, self.Bar = TimeProgress.CreatePanel(self.Modal.Root, hours)
+    self.Panel, self.Bar = TimeProgress.CreatePanel(self.Modal.Root, total)
+    self.Panel.Visible = options == nil
     self.Modal.Open()
     self.Connection = Numidium.Services.RunService.PreRender:Connect(function(delta) self:Update(delta) end)
     return self
 end
 
 function TimeProgress:Update(delta)
-    self.Elapsed += delta
-    local tick = math.floor(self.Elapsed * 60)
+    local options = self.Options
+    local fade = if options then options.Fade else 0.2
+    -- Hold the completed counter on black briefly before revealing the world.
+    local finish = if options then fade + options.Steps / 60 + 0.1 else fade
 
-    self.Bar:SetValue(math.min(tick, self.Hours), self.Hours)
-    self.Panel.Visible = tick <= self.Hours
-    self.Shade.Opacity = math.clamp(1 - math.abs(self.Elapsed - 0.2) / 0.2, 0, 1)
+    self.Elapsed += if options then math.min(delta, 0.1) else delta
+    self.Shade.Opacity = math.clamp(math.min(self.Elapsed, finish + fade - self.Elapsed) / fade, 0, 1)
 
-    if self.Elapsed >= 0.4 then
+    if options then
+        local tick = math.clamp(math.floor((self.Elapsed - fade) * 60), 0, options.Steps)
+
+        self.Panel.Visible = self.Elapsed >= fade and self.Elapsed <= finish
+
+        if tick ~= self.LastTick then
+            self.LastTick = tick
+            self.Bar:SetValue(tick, options.Steps)
+            self.Bar.Caption.Text = math.floor(tick * self.Total / options.Steps) .. '/' .. self.Total
+        end
+    else
+        local tick = math.floor(self.Elapsed * 60)
+
+        self.Bar:SetValue(math.min(tick, self.Total), self.Total)
+        self.Panel.Visible = tick <= self.Total
+    end
+
+    if self.Elapsed >= finish + fade then
         self.Connection:Disconnect()
         self.Modal.Close()
         self.Modal.Root:Destroy()
+
+        if options and options.OnFinished then
+            options.OnFinished()
+        end
     end
 end
 

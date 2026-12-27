@@ -878,6 +878,31 @@ namespace
         return content;
     }
 
+    void verifyJailReport(const std::string& skill, int base, const std::string& expected)
+    {
+        auto content = arena();
+        content->mInventory.mActors["record:player"].mSkills = { { skill, base } };
+        auto bundle = std::make_shared<Bundle>();
+        bundle->mSources.push_back({ ScriptKind::Server, "jail.v2.lua", R"(
+            local services = Numidium.Services
+            services.TimeService:Delay(0.05, function()
+                assert(services.CombatService:ServeJail(services.PlayerService:GetPlayers()[1].Actor, 3))
+            end)
+        )", "test" });
+        WorldSession world({}, DoorState{ 502 }, {}, bundle, {}, content);
+        world.startObjects();
+        SessionScripts scripts(world, SessionMode::Private);
+        const auto id = world.createCharacter(AccountId::generate(), "Prisoner")->mActor.mId;
+        world.addPlayer(world.players().at(id));
+        scripts.step(0.1);
+        const auto& events = world.graph()->mReplication.mOutgoing;
+        const auto report = std::ranges::find(events, "Numidium.JailServed", &RemoteMessage::mName);
+        require(report != events.end() && report->mPlayer == "player:" + std::to_string(id)
+                && std::get<double>(report->mArguments.at(0)) == 3
+                && std::get<std::string>(report->mArguments.at(1)) == expected,
+            "Jail did not summarize actual skill changes across repeated rolls");
+    }
+
     void verifyCivilianArrest(SessionMode mode, ArrestOutcome outcome)
     {
         auto content = arrestScene();
@@ -970,6 +995,9 @@ namespace
                     && actor->mMechanics.contains("JailSentence") && trips == 0 && number(clock, "Elapsed") == elapsed,
                 "Jail skipped Goodbye or failed to settle the crime immediately");
             auto prisoner = actor;
+            const auto& events = graph.mReplication.mOutgoing;
+            require(std::ranges::none_of(events, [](const auto& event) { return event.mName == "Numidium.JailServed"; }),
+                "Jail progress appeared before Goodbye");
             if (outcome == ArrestOutcome::ReconnectedJail)
             {
                 auto db = Persistence::openDatabase(":memory:");
@@ -1009,6 +1037,12 @@ namespace
                 if (key.starts_with("Skill:"))
                     changes += std::get<double>(value);
             require(changes == -1, "Jail did not apply one day's skill change");
+            const auto report = std::ranges::find(events, "Numidium.JailServed", &RemoteMessage::mName);
+            require(std::ranges::count(events, "Numidium.JailServed", &RemoteMessage::mName) == 1
+                    && report->mPlayer == "player:" + std::to_string(prisoner->mState.mNetworkId)
+                    && std::get<double>(report->mArguments.at(0)) == 1
+                    && !std::get<std::string>(report->mArguments.at(1)).empty(),
+                "Expected one private release report when the arrest ended");
             return;
         }
         if (outcome == ArrestOutcome::ScriptedResist)
@@ -2894,6 +2928,9 @@ void verifyCombatRules()
     verifyAmbientGreetings(Network::SessionMode::Private);
     verifyAmbientGreetings(Network::SessionMode::Multiplayer);
     verifyMeleeReach();
+    verifyJailReport("Alchemy", 16, "Alchemy:16:13");
+    verifyJailReport("Sneak", 98, "Sneak:98:100");
+    verifyJailReport("Security", 100, "");
     verifyInterception();
     verifyLockedSounds(Network::SessionMode::Private);
     verifyLockedSounds(Network::SessionMode::Multiplayer);

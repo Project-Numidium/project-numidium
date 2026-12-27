@@ -118,6 +118,9 @@ function Startup.StartWorldUI()
 
     rest:Mount()
 
+    local JailDialog = require('scripts.numidium-v2.morrowind.ui.jail_dialog')
+    JailDialog.Mount()
+
     local Dialogue = require('scripts.numidium-v2.morrowind.ui.dialogue')
     local dialogue = Dialogue.new()
 

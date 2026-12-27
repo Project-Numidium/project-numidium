@@ -7,6 +7,7 @@ function Progression.new(native, settings)
     self.Native = native
     self.Settings = settings
     self.SkillIncreased = native.ReplicationService:CreateEvent('Numidium.SkillIncreased')
+    self.JailServed = native.ReplicationService:CreateEvent('Numidium.JailServed')
 
     return self
 end
@@ -213,9 +214,29 @@ function Progression:ServeJail(actor, days)
         return false
     end
 
+    local before = self.Native.Stats(actor)
+
     for _ = 1, days do
         local skill = skills[math.random(#skills)]
         self:ChangeSkill(actor, skill, if skill == 'Security' or skill == 'Sneak' then 1 else -1)
+    end
+
+    local player = self.Native.PlayerForActor(actor)
+
+    if player then
+        -- One private report per sentence, even if several days rolled the same
+        -- skill. Send base levels so temporary modifiers and replication timing
+        -- cannot change the result displayed by the client.
+        local after = self.Native.Stats(actor)
+        local changes = {}
+
+        for _, skill in skills do
+            if before[skill] ~= after[skill] then
+                table.insert(changes, string.format('%s:%d:%d', skill, before[skill], after[skill]))
+            end
+        end
+
+        self.JailServed:FireClient(player, days, table.concat(changes, ','))
     end
 
     return true
