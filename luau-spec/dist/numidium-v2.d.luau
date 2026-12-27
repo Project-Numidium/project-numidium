@@ -3087,7 +3087,7 @@ export type MessageModal = {
 
 -- src/interfaces/morrowind/MorrowindUI.d.luau
 export type MorrowindUI = {
-    Constants: { TextColor: Color, ProgressBarColor: Color },
+    Constants: { TextColor: Color, HeaderColor: Color, ProgressBarColor: Color },
     Button: { new: (options: { FitWidthToContent: boolean? }?) -> Button },
     ListItem: { new: (leadingText: string?) -> Button, GetHeight: () -> number },
     DropdownButton: Constructor<Button>,

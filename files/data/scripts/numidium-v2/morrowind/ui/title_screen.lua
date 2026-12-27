@@ -18,7 +18,9 @@ local TitleScreen = {}
 
 function TitleScreen.new(startingCell)
     local actions = TitleActions.new(VFSService.FileExists(media.Credits))
-    return TitleMenu.new(actions, Dialogs, media, startingCell)
+    local title = TitleMenu.new(actions, Dialogs, media, startingCell)
+    title.Version.TextColor = Numidium.UI.Morrowind.Constants.HeaderColor
+    return title
 end
 
 return table.freeze(TitleScreen)

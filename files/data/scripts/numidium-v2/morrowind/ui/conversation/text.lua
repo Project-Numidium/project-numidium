@@ -10,9 +10,9 @@ local Keywords = require('scripts.numidium-v2.morrowind.keywords')
 local FontColor = require('scripts.numidium-v2.morrowind.ui.components.font_color')
 
 local Text = {
-    Normal = FontColor('normal', '#caa560'),
+    Normal = UI.Morrowind.Constants.TextColor,
     Disabled = FontColor('disabled', '#b3a887'),
-    Heading = FontColor('header', '#dfc99f'),
+    Heading = UI.Morrowind.Constants.HeaderColor,
     Notification = FontColor('notify', '#dfc99f'),
     Link = FontColor('link', '#707ecf'),
     Specific = FontColor('active', '#6070ca'),

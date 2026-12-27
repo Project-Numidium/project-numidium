@@ -15,7 +15,7 @@ local Magic = require('scripts.numidium-v2.morrowind.ui.tooltips.magic')
 
 local normal = Numidium.Colors:FromHex('#000000')
 local owned = Numidium.Colors:FromHex('#260000')
-local titleColor = Numidium.Colors:FromHex('#dfc99f')
+local titleColor = UI.Morrowind.Constants.HeaderColor
 local chargeColor = Numidium.Colors:FromHex('#c83c1e')
 local chargeLabel = Services.L10NService:GetGameString('sCharges', 'Charge:')
 

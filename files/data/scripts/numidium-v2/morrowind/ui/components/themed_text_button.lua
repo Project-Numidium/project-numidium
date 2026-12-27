@@ -1,4 +1,5 @@
 local Colors = Numidium.Colors
+local Constants = require('scripts.numidium-v2.morrowind.ui.constants')
 local TextButton = require('scripts.numidium-v2.ui.components.text_button')
 
 local buttonTextColors = {
@@ -8,7 +9,7 @@ local buttonTextColors = {
     Selected = Colors:FromHex('#6070ca'),
     Pressed = Colors:FromHex('#f3eddd'),
     Highlighted = Colors:FromHex('#dfc99f'),
-    Normal = Colors:FromHex('#caa560'),
+    Normal = Constants.TextColor,
 }
 
 local ThemedTextButton = {}

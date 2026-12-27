@@ -73,7 +73,7 @@ end
 
 function Picker.CreateLabel(parent, caption, centered)
     local label = MorrowindUI.Label.new(parent, caption, LayoutVector.new(1, 0, 0, 18))
-    label.TextColor = Numidium.Colors:FromHex('#dfc99f')
+    label.TextColor = UI.Morrowind.Constants.HeaderColor
     label.TextAlignH = if centered then Alignment.Center else Alignment.Start
     label.TextAlignV = Alignment.Center
 

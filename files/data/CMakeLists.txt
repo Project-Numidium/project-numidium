@@ -264,6 +264,7 @@ set(BUILTIN_DATA_FILES
     scripts/numidium-v2/morrowind/ui/save_games/controls.lua
     scripts/numidium-v2/morrowind/ui/save_games/list.lua
     scripts/numidium-v2/morrowind/ui/save_games/preview.lua
+    scripts/numidium-v2/morrowind/ui/constants.lua
     scripts/numidium-v2/morrowind/ui/theme.lua
     scripts/numidium-v2/morrowind/ui/window_layouts.lua
     scripts/numidium-v2/ui/multiplayer.lua

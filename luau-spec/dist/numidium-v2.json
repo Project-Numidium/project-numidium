@@ -33628,6 +33628,13 @@
                 }
               },
               {
+                "name": "HeaderColor",
+                "type": {
+                  "kind": "Reference",
+                  "name": "Color"
+                }
+              },
+              {
                 "name": "ProgressBarColor",
                 "type": {
                   "kind": "Reference",

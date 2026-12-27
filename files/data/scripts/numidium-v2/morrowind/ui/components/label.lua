@@ -1,10 +1,12 @@
 local UI = Numidium.UI
 local LayoutVector = UI.LayoutVector
+local Constants = require('scripts.numidium-v2.morrowind.ui.constants')
 
 local Label = {}
 
 function Label.new(parent, text, size, position, name)
     local label = UI.TextLabel.new()
+    label.TextColor = Constants.HeaderColor
     label.Size = size or LayoutVector.new(0, 160, 0, 22)
 
     if text then

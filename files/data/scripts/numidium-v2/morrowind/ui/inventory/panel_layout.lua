@@ -52,7 +52,7 @@ function PanelLayout.Group(parent, title, divider, detail)
 
     local row = PanelLayout.Row(parent)
     local heading = PanelLayout.Label(row, title)
-    heading.TextColor = Numidium.Colors:FromHex('#dfc99f')
+    heading.TextColor = Theme.Constants.HeaderColor
 
     if detail then
         PanelLayout.Label(row, detail, true).TextColor = heading.TextColor

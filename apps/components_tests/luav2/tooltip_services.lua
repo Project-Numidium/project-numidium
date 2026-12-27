@@ -43,14 +43,17 @@ local ui = {
     GridTrack = {Fraction = Widget},
     ImageLabel = {new = Widget},
     TextLabel = {new = Widget},
-    Morrowind = {Constants = {}},
+    Morrowind = {},
 }
 
 return {
     UI = ui,
     Vector3 = {new = function(x, y, z) return {X = x, Y = y, Z = z} end},
     Watch = Watch,
-    Colors = {FromHex = function(_, hex) return hex end},
+    Colors = {
+        FromHex = function(_, hex) return hex end,
+        FromRGB = function(_, r, g, b) return string.format('#%02x%02x%02x', r, g, b) end,
+    },
     Enum = {Alignment = {}, Justification = {}, FlexDirection = {}},
     Morrowind = {
         Enum = Numidium.Morrowind.Enum,
@@ -66,6 +69,7 @@ return {
         },
         UserInputService = {FocusLost = Signal()},
         L10NService = {
+            GetFallbackString = function() return '' end,
             GetContext = function() return function(name) return name end end,
             GetGameString = function(_, key, fallback) return fallback end,
         },

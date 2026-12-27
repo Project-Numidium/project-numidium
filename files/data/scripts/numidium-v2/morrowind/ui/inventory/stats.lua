@@ -93,7 +93,7 @@ function Stats:CreateField(parent, name, tooltip, indent)
     local label = PanelLayout.Label(row, name)
     local value = PanelLayout.Label(row, '', true)
 
-    label.TextColor = Numidium.Colors:FromHex('#dfc99f')
+    label.TextColor = UI.Morrowind.Constants.HeaderColor
     self.Tooltip.Tooltip:Bind(row, function() self.Tooltip:Render(tooltip()) end)
     return value
 end

@@ -1,10 +1,5 @@
-local constants = table.freeze({
-    TextColor = Numidium.Colors:FromRGB(202, 165, 96),
-    ProgressBarColor = Numidium.Colors:FromRGB(0, 160, 163),
-})
-
 return table.freeze({
-    Constants = constants,
+    Constants = require('scripts.numidium-v2.morrowind.ui.constants'),
     Cursors = require('scripts.numidium-v2.morrowind.ui.components.cursors'),
     TitledWindow = require('scripts.numidium-v2.morrowind.ui.components.titled_window'),
     Tooltip = require('scripts.numidium-v2.morrowind.ui.components.tooltip'),

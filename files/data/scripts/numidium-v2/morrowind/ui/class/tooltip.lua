@@ -106,7 +106,7 @@ function ClassTooltip:ShowLevel(entry)
     self.Body.FlexGap = 2
 
     local title = CreateLabel(self.Body, entry.Name, true)
-    title.TextColor = Numidium.Colors:FromHex('#dfc99f')
+    title.TextColor = UI.Morrowind.Constants.HeaderColor
     title.TextWrapped = true
     title.FitHeightToContent = true
 
@@ -131,7 +131,7 @@ function ClassTooltip:ShowProfile(entry)
 
     if entry.Specialization then
         self.Body.FlexGap = 8
-        heading.TextColor = Numidium.Colors:FromHex('#dfc99f')
+        heading.TextColor = UI.Morrowind.Constants.HeaderColor
     end
 
     if entry.Texture then
@@ -205,7 +205,7 @@ function ClassTooltip:ShowStat(entry)
     labels.FlexJustifyContent = Numidium.Enum.Justification.Center
 
     local name = CreateLabel(labels, entry.Name)
-    name.TextColor = Numidium.Colors:FromHex('#dfc99f')
+    name.TextColor = UI.Morrowind.Constants.HeaderColor
     name.Size = LayoutVector.new(1, 0, 0, 16)
 
     if entry.AttributeName or entry.SchoolName then

@@ -21,8 +21,13 @@ test.FocusChanged:Connect(function(target)
 end)
 
 local fixture = require('tooltip_services')
+fixture.UI.Morrowind.Constants = require('scripts.numidium-v2.morrowind.ui.constants')
 fixture.UI.Morrowind.Tooltip = require('scripts.numidium-v2.morrowind.ui.components.tooltip')
 fixture.UI.Morrowind.Label = require('scripts.numidium-v2.morrowind.ui.components.label')
+-- A plain label must carry its own color even when the shared renderer uses a white skin.
+assert(fixture.UI.Morrowind.Label.new().TextColor == '#dfc99f')
+assert(fixture.UI.Morrowind.Constants.TextColor == '#caa560')
+
 local services = fixture.Services
 local records = fixture.Morrowind.Records
 local enum = fixture.Morrowind.Enum
