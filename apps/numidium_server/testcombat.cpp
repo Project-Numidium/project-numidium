@@ -225,8 +225,8 @@ namespace
     void verifyMeleeReach()
     {
         // Same depth as base_anim.nif. A reach of 1 extends 128 units past both bodies.
-        const auto swing = [](Point position, bool blocked = false, float pitch = 0.f, bool second = false,
-                               double reach = 1.) {
+        const auto swing = [](Point position, bool blocked = false, Point rotation = {}, bool second = false,
+                               double reach = 1., Physics::ActorBounds bounds = { 29.28f, 133, 28.48f }) {
             auto content = arena();
             auto& catalog = content->mInventory;
             catalog.mRecords["record:blade"] = { .mKind = Kind::Weapon, .mRecord = "record:blade",
@@ -234,7 +234,9 @@ namespace
             catalog.mCombatStats["record:blade"] = { { "Type", 1. }, { "Reach", reach }, { "Condition", 100. },
                 { "Min", 1. }, { "Max", 5. } };
             catalog.mContents["record:player"].mEntries = { { "record:blade", 1 } };
-            content->mActorBounds = [](const auto&, const auto*) { return Physics::ActorBounds{ 29.28f, 133, 28.48f }; };
+            content->mActorBounds = [bounds](const auto& state, const auto*) {
+                return state.mKind == Kind::Actor ? Physics::ActorBounds{ 29.28f, 133, 28.48f } : bounds;
+            };
             auto& placed = content->mInventory.mPlaced;
             placed.front().mPosition = position;
             if (second)
@@ -256,7 +258,7 @@ namespace
             world.addPlayer(*player);
             const auto actor = graph.find("actor:" + std::to_string(player->mActor.mId));
             graph.mActiveCells.insert(actor->mState.mParent);
-            actor->mState.mRotation = { pitch, 0, 0 };
+            actor->mState.mRotation = rotation;
             const auto blade = graph.find("stack:1");
             require(blade && world.inventory().execute(actor->mState.mId, { .mAction = InventoryAction::Equip,
                 .mTarget = blade->mState.mId, .mSlot = "CarriedRight", .mRevision = blade->mState.mRevision }, true),
@@ -272,14 +274,27 @@ namespace
         };
 
         require(swing({ 0, 184, 0 }) == "500" && swing({ 0, 185, 0 }).empty(), "Incorrect melee depth");
-        require(swing({ 0, 248, 0 }, false, 0, false, 1.5) == "500"
-                && swing({ 0, 249, 0 }, false, 0, false, 1.5).empty(), "Incorrect longer weapon reach");
+        require(swing({ 0, 248, 0 }, false, {}, false, 1.5) == "500"
+                && swing({ 0, 249, 0 }, false, {}, false, 1.5).empty(), "Incorrect longer weapon reach");
         require(swing({ 35, 153, -4 }) == "500", "Missed the angled SidestepTrigger approach");
         require(swing({ 89, 100, 0 }) == "500" && swing({ 90, 100, 0 }).empty(), "Wrong horizontal tolerance");
         require(swing({ 0, -100, 0 }).empty() && swing({ 0, 80, 128 }).empty(), "Hit behind or above reach");
-        require(swing({ 0, 130, 0 }, false, -1.4f).empty(), "Looking up ignored vertical tolerance");
+        require(swing({ 0, 130, 0 }, false, { -1.4f, 0, 0 }).empty(), "Looking up ignored vertical tolerance");
         require(swing({ 0, 100, 0 }, true).empty(), "Melee reached through a wall");
-        require(swing({ 0, 165, 0 }, false, 0, true) == "503", "Did not choose the nearest valid opponent");
+        require(swing({ 0, 165, 0 }, false, {}, true) == "503", "Did not choose the nearest valid opponent");
+
+        // HitProblem: the player looks down at a mudcrab while facing southeast.
+        require(swing({ 68.22f, -86.87f, -7.34f }, false, { 0.5625f, 0, 2.3592f }, false, 1.,
+                    { 40, 81.22f, 81.4f }) == "500",
+            "A downward swing missed the mudcrab in front of the player");
+        for (float yaw : { 0.f, east, -east, 2 * east })
+        {
+            const Point feet{ 65 * std::sin(yaw), 65 * std::cos(yaw), 0 };
+            const Physics::ActorBounds low{ 16, 24, 16 };
+            require(swing(feet, false, { 1.f, 0, yaw }, false, 1., low) == "500"
+                    && swing(feet, false, { -1.f, 0, yaw }, false, 1., low).empty(),
+                "Vertical melee tolerance depended on compass direction");
+        }
     }
 
     void verifyInterception()
@@ -2314,11 +2329,12 @@ namespace
         request({ 3, CombatAction::Cast, "touch" });
         advance(3);
         const auto target = graph.find("500");
-        target->mState.mPosition = { 73, 21, 5 };
-        actor->mState.mRotation = {};
-        actor->mState.mRotation.mZ = east;
+        target->mState.mPosition = { 73, 21, -65 };
+        actor->mState.mRotation = { 1.f, 0, east };
         advance(1);
-        require(number(target, "Health") == 98, "Touch did not acquire its target at release");
+        require(number(target, "Health") == 98, "Touch missed a target below the player when facing east at release");
+        target->mState.mPosition.mZ = 5;
+        actor->mState.mRotation.mX = 0;
         advance(13);
         request({ 4, CombatAction::Cast, "veil" });
         advance(10);

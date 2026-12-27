@@ -65,11 +65,24 @@ function Targeting.IsFacing(actor, target, tolerance)
     return dot > 0 and math.abs(math.atan2(cross, dot)) <= tolerance
 end
 
+function Targeting:AttackDirection(actor, melee)
+    if actor.ClassName ~= 'Actor' then
+        return actor.Transform.ForwardVector
+    end
+
+    -- Player pitch is local to the view. The generic ESM transform pitches about
+    -- world X instead. Melee tests yaw separately even when looking straight down.
+    local angles = actor.Rotation:ToEulerAngles()
+    local horizontal = if melee then 1 else math.cos(angles.X)
+
+    return self.Vector3.new(horizontal * math.sin(angles.Z), horizontal * math.cos(angles.Z), -math.sin(angles.X))
+end
+
 -- Player input supplies no target. AI and trusted SERVER calls may aim at a world object.
 -- Aiming at an object never bypasses collision with something in front of it.
 function Targeting:Aim(actor, intended)
     local origin = actor.Position + self.Vector3.new(0, 0, Targeting.SightHeight(actor, 70))
-    local direction = actor.Transform.ForwardVector
+    local direction = self:AttackDirection(actor)
 
     if intended and intended ~= actor and intended.IsValid and self.Native.CanInteract(actor, intended) then
         local height = if intended:IsA('Actor') then intended.CollisionHeight * 0.6 else 0
@@ -167,7 +180,7 @@ function Targeting:CanReach(actor, target, reach)
 end
 
 function Targeting:Melee(actor, intended, reach)
-    local forward = actor.Transform.ForwardVector
+    local forward = self:AttackDirection(actor, true)
 
     if actor.ClassName ~= 'Actor' then
         if self:CanReach(actor, intended, reach) and self:InArc(actor, intended, intended.Position - actor.Position, forward) then
@@ -366,16 +379,7 @@ function Targeting:ProjectileAim(actor, intended, speed, magic, attachment)
     local origin = attachment or actor.Position + self.Vector3.new(0, 0,
         height * (if magic or actor.ClassName ~= 'Actor' then 0.75 else 0.95))
 
-    if actor.ClassName == 'Actor' and not intended then
-        -- Camera pitch rotates about the player's right axis. ESM object transforms
-        -- pitch about world X, which would leave east/west shots horizontal.
-        local angles = actor.Rotation:ToEulerAngles()
-        local horizontal = math.cos(angles.X)
-
-        return origin, self.Vector3.new(horizontal * math.sin(angles.Z), horizontal * math.cos(angles.Z), -math.sin(angles.X))
-    end
-
-    local direction = actor.Transform.ForwardVector
+    local direction = self:AttackDirection(actor)
 
     if intended and intended ~= actor and intended.IsValid and self.Native.CanInteract(actor, intended) then
         local offset = intended.Position - origin
