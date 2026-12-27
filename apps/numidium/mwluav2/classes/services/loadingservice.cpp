@@ -78,7 +78,7 @@ namespace LuaV2
     {
         const auto video = mStartupVideo.lock();
         return video && !video->mDestroyed && video->mParent && !video->mLooped
-            && (video->mPlaybackState == "Pending" || video->mPlaybackState == "Playing");
+            && (mAwaitingPlaybackResult || video->mPlaybackState == "Pending" || video->mPlaybackState == "Playing");
     }
 
     int LoadingService::index(lua_State* lua)
@@ -148,6 +148,10 @@ namespace LuaV2
                 context.mLoadingFrame->emit(lua, elapsed);
                 if (screen->mLoadingLayer)
                 {
+                    // Committing may finish a movie. Let the next LoadingFrame callback
+                    // see Ended/Failed and select another source on the same VideoFrame.
+                    if (const auto video = mStartupVideo.lock(); video && video->mScreen.lock() == screen)
+                        mAwaitingPlaybackResult = video->mPlaybackState == "Pending" || video->mPlaybackState == "Playing";
                     screen->commit(true);
                     if (starting)
                         Log(Debug::Verbose) << "Showing Luau loading screen with "

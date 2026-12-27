@@ -30,6 +30,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/debug/gldebug.hpp>
+#include <components/esm/gameformat.hpp>
 
 #include <components/misc/framestats.hpp>
 #include <components/misc/rng.hpp>
@@ -923,7 +924,7 @@ void NUMIDIUM::Engine::setWindowIcon()
     }
 }
 
-void NUMIDIUM::Engine::prepareEngine()
+bool NUMIDIUM::Engine::prepareEngine()
 {
     const bool stereoEnabled = Settings::stereo().mStereoEnabled || osg::DisplaySettings::instance().get()->getStereo();
     mStereoManager = std::make_unique<Stereo::Manager>(
@@ -1155,11 +1156,28 @@ void NUMIDIUM::Engine::prepareEngine()
     // The worker yields the store while the main thread runs the trusted CLIENT preparation.
     waitForLoading();
     mClient->prepareContent(*mWorld);
-    dataLoading = std::async(std::launch::async, [&] { mWorld->finishLoading(&asyncListener); });
+    // TES4 has a record store, but no playable world yet. Keep the application UI
+    // independent of TES3 globals, the player and the native gameplay windows.
+    const auto& formats = mWorld->getGameFormats();
+    const bool applicationOnly = std::ranges::find(formats, ESM::GameFormat::TES4) != formats.end()
+        && std::ranges::find(formats, ESM::GameFormat::TES3) == formats.end();
+    dataLoading = std::async(std::launch::async, [&] {
+        if (applicationOnly)
+            mWorld->getStore().setUp();
+        else
+            mWorld->finishLoading(&asyncListener);
+    });
     waitForLoading();
     mSoundManager->warmStoreSounds();
     mClient->contentLoaded();
     listener->loadingOff();
+
+    if (applicationOnly)
+    {
+        Log(Debug::Info) << "TES4 content loaded. Starting application UI without a world session.";
+        mClient->engineReady(false);
+        return false;
+    }
 
     mWorld->init(mMaxRecastLogLevel, mViewer, std::move(rootNode), mWorkQueue, *mUnrefQueue);
     mEnvironment.setWorldScene(mWorld->getWorldScene());
@@ -1167,7 +1185,7 @@ void NUMIDIUM::Engine::prepareEngine()
     mWorld->setRandomSeed(mRandomSeed);
     mWindowManager->initUI(mClient->ui());
     mLuaManager->initPostLoad();
-    mClient->engineReady();
+    mClient->engineReady(true);
 
     // scripts
     if (mCompileAll)
@@ -1188,6 +1206,28 @@ void NUMIDIUM::Engine::prepareEngine()
     // starts a separate lua thread if "lua num threads" > 0
     mFrameStats = std::make_unique<OsgFrameStats>(mViewer->getViewerStats());
     mLuaWorker = std::make_unique<MWLua::Worker>(*mLuaManager);
+    return true;
+}
+
+bool NUMIDIUM::Engine::applicationFrame(float dt)
+{
+    mEnvironment.setFrameDuration(dt);
+    mInputManager->update(dt, true, false);
+    if (!mWindowManager->isWindowVisible())
+    {
+        mSoundManager->pausePlayback();
+        return false;
+    }
+    mSoundManager->resumePlayback();
+    if (mUseSound)
+        mSoundManager->update(dt);
+    mClient->dispatchInput();
+    mUnrefQueue->flush(*mWorkQueue);
+    mViewer->eventTraversal();
+    mViewer->updateTraversal();
+    mClient->preRender(dt, {});
+    mViewer->renderingTraversals();
+    return true;
 }
 
 // Initialise and enter main loop.
@@ -1220,7 +1260,7 @@ void NUMIDIUM::Engine::go()
 
     mEnvironment.setFrameRateLimit(Settings::video().mFramerateLimit);
 
-    prepareEngine();
+    const bool worldReady = prepareEngine();
 
 #ifdef _WIN32
     const auto* statsFile = _wgetenv(L"NUMIDIUM_OSG_STATS_FILE");
@@ -1257,7 +1297,7 @@ void NUMIDIUM::Engine::go()
         Resource::collectStatistics(*mViewer);
 
     // Start the game
-    if (mSkipMenu)
+    if (worldReady && mSkipMenu)
     {
         mStateManager->newGame(!mNewGame);
     }
@@ -1276,6 +1316,14 @@ void NUMIDIUM::Engine::go()
         mViewer->advance(timeManager.getRenderingSimulationTime());
 
         const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
+
+        if (!worldReady)
+        {
+            if (!applicationFrame(static_cast<float>(dt)))
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            frameRateLimiter.limit();
+            continue;
+        }
 
         if (!frame(frameNumber, static_cast<float>(dt)))
         {
@@ -1308,7 +1356,8 @@ void NUMIDIUM::Engine::go()
         frameRateLimiter.limit();
     }
 
-    mLuaWorker->join();
+    if (mLuaWorker)
+        mLuaWorker->join();
 
     // Save user settings
     SDLUtil::rememberWindow(mWindow);

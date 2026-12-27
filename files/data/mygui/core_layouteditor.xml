@@ -2,6 +2,7 @@
 <MyGUI>
     <MyGUI type="List">
         <List file="NumidiumResourcePlugin.xml"/> <!-- Must be first -->
+        <List file="core.skin"/>
         <List file="skins.xml"/>
         <List file="numidium_settings.xml"/>
     </MyGUI>

@@ -3,6 +3,7 @@ export type LoadingService = {
     --- Whether the application was started with skip-menu enabled.
     SkipMenu: boolean,
     --- Keep startup rendering until this non-looping video ends, fails or is destroyed.
+    --- LoadingFrame can set a new Source on the same video when playback ends or fails to play a sequence.
     --- Call once before the first loading frame with a direct child of the loading UI.Root.
     WaitForStartupVideo: (self: LoadingService, video: VideoFrame) -> (),
     IsLoading: boolean,

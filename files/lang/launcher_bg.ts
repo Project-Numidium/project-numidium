@@ -159,6 +159,14 @@
         <source>Ctrl+R</source>
         <translation>Ctrl+R</translation>
     </message>
+    <message>
+        <source>Add Oblivion…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select Oblivion.esm to create a separate content list for the title screen.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>GraphicsPage</name>
@@ -400,6 +408,31 @@ to default Morrowind fonts. Check this box if you still prefer original fonts ov
         <source>&amp;Open Path in File Explorer</source>
         <translation>&amp;Отвори местоположението във файловия мениджър</translation>
     </message>
+    <message>
+        <source>Select Oblivion.esm in the Oblivion Data directory</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Oblivion master (Oblivion.esm);;Master files (*.esm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Oblivion</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select the original Oblivion.esm master file.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Incomplete Oblivion installation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The following archives are missing from %1:
+%2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Launcher::GraphicsPage</name>
@@ -487,11 +520,11 @@ to default Morrowind fonts. Check this box if you still prefer original fonts ov
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Welcome to Project Numidium!&lt;/b&gt;&lt;/p&gt;&lt;p&gt;It is recommended to run the Installation Wizard.&lt;/p&gt;&lt;p&gt;The Wizard will let you select an existing Morrowind installation, or install Morrowind for Project Numidium to use.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Добре дошли в Project Numidium!&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Препоръчително е да стартирате инсталационния съветник.&lt;/p&gt;&lt;p&gt;Съветникът ще ви позволи да изберете съществуваща инсталация на Morrowind или да инсталирате Morrowind, който да се използва от Numidium.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Добре дошли в Project Numidium!&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Препоръчително е да стартирате инсталационния съветник.&lt;/p&gt;&lt;p&gt;Съветникът ще ви позволи да изберете съществуваща инсталация на Morrowind или да инсталирате Morrowind, който да се използва от Numidium.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <source>Run &amp;Installation Wizard</source>
-        <translation>Стартирай &amp;съветника за инсталация</translation>
+        <translation type="vanished">Стартирай &amp;съветника за инсталация</translation>
     </message>
     <message>
         <source>Skip</source>
@@ -523,11 +556,11 @@ to default Morrowind fonts. Check this box if you still prefer original fonts ov
     </message>
     <message>
         <source>Error detecting Morrowind installation</source>
-        <translation>Грешка при откриване на инсталацията на Morrowind</translation>
+        <translation type="vanished">Грешка при откриване на инсталацията на Morrowind</translation>
     </message>
     <message>
         <source>&lt;br&gt;&lt;b&gt;Could not find the Data Files location&lt;/b&gt;&lt;br&gt;&lt;br&gt;The directory containing the data files was not found.</source>
-        <translation>&lt;br&gt;&lt;b&gt;Не може да се открие местоположението на файловете с данни&lt;/b&gt;&lt;br&gt;&lt;br&gt;Директорията, съдържаща файловете с данни, не беше намерена.</translation>
+        <translation type="vanished">&lt;br&gt;&lt;b&gt;Не може да се открие местоположението на файловете с данни&lt;/b&gt;&lt;br&gt;&lt;br&gt;Директорията, съдържаща файловете с данни, не беше намерена.</translation>
     </message>
     <message>
         <source>Run &amp;Installation Wizard...</source>
@@ -576,6 +609,26 @@ to default Morrowind fonts. Check this box if you still prefer original fonts ov
     <message>
         <source>Error opening Launcher configuration backup file</source>
         <translation>Грешка при отваряне на резервното копие на конфигурационния файл на стартиращата програма</translation>
+    </message>
+    <message>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Welcome to Project Numidium!&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Use the wizard to install or select Morrowind, or select an existing Oblivion installation to preview its title screen. You can also add Oblivion later under Data Files.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Morrowind Wizard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add &amp;Oblivion…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Game data not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;br&gt;&lt;b&gt;Could not find the Data Files location&lt;/b&gt;&lt;br&gt;&lt;br&gt;Run the wizard for Morrowind or choose Skip to add Oblivion under Data Files.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

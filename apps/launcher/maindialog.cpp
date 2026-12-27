@@ -166,6 +166,7 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
     if (!setupGameSettings())
         return FirstRunDialogResultFailure;
 
+    bool addOblivion = false;
     if (mLauncherSettings.isFirstRun())
     {
         QMessageBox msgBox;
@@ -174,25 +175,29 @@ Launcher::FirstRunDialogResult Launcher::MainDialog::showFirstRunDialog()
         msgBox.setStandardButtons(QMessageBox::NoButton);
         msgBox.setText(
             tr("<html><head/><body><p><b>Welcome to Project Numidium!</b></p>"
-               "<p>It is recommended to run the Installation Wizard.</p>"
-               "<p>The Wizard will let you select an existing Morrowind installation, "
-               "or install Morrowind for Project Numidium to use.</p></body></html>"));
+               "<p>Use the wizard to install or select Morrowind, or select an existing Oblivion installation "
+               "to preview its title screen. You can also add Oblivion later under Data Files.</p></body></html>"));
 
-        QAbstractButton* wizardButton
-            = msgBox.addButton(tr("Run &Installation Wizard"), QMessageBox::AcceptRole); // ActionRole doesn't work?!
+        QAbstractButton* wizardButton = msgBox.addButton(tr("&Morrowind Wizard"), QMessageBox::AcceptRole);
+        auto* oblivionButton = msgBox.addButton(tr("Add &Oblivion…"), QMessageBox::ActionRole);
         QAbstractButton* skipButton = msgBox.addButton(tr("Skip"), QMessageBox::RejectRole);
 
         msgBox.exec();
 
         if (msgBox.clickedButton() == wizardButton)
             return startWizard();
-        if (msgBox.clickedButton() != skipButton)
+        addOblivion = msgBox.clickedButton() == oblivionButton;
+        if (!addOblivion && msgBox.clickedButton() != skipButton)
             return FirstRunDialogResultFailure;
     }
     else if (promptForMissingGameData())
         return startWizard();
 
-    return setup() ? FirstRunDialogResultContinue : FirstRunDialogResultFailure;
+    if (!setup())
+        return FirstRunDialogResultFailure;
+    if (addOblivion)
+        mDataFilesPage->addOblivion();
+    return FirstRunDialogResultContinue;
 }
 
 void Launcher::MainDialog::setVersionLabel()
@@ -429,10 +434,10 @@ bool Launcher::MainDialog::promptForMissingGameData()
     }
 
     QMessageBox msgBox;
-    msgBox.setWindowTitle(tr("Error detecting Morrowind installation"));
+    msgBox.setWindowTitle(tr("Game data not found"));
     msgBox.setIcon(QMessageBox::Warning);
     msgBox.setText(tr("<br><b>Could not find the Data Files location</b><br><br>"
-                      "The directory containing the data files was not found."));
+                      "Run the wizard for Morrowind or choose Skip to add Oblivion under Data Files."));
     QAbstractButton* wizardButton = msgBox.addButton(tr("Run &Installation Wizard..."), QMessageBox::ActionRole);
     msgBox.addButton(tr("Skip"), QMessageBox::RejectRole);
     msgBox.exec();

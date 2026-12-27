@@ -1,5 +1,25 @@
 # Oblivion support in Project Numidium
 
+## Title preview status
+
+The desktop client now reaches the interactive title with the original Oblivion data. The earlier inventory and proposed phases below describe the state before this implementation.
+
+1. Choose **Add Oblivion…** on first run or under **Data Files**. Select `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm`.
+2. Check that **Oblivion** is the current content list. The launcher selects the master and six stock archives. It leaves optional plugins unchecked.
+3. Choose **Launch Project Numidium**. After the engine splash, Escape or gamepad Start advances one movie at a time. The four startup videos lead into the animated IV logo, title music and looping map.
+
+[Game selection](../files/data/scripts/numidium-v2/game.lua) dispatches to [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). The [theme](../files/data/scripts/numidium-v2/oblivion/ui/theme.lua) registers the arrow cursor and five fonts from the VFS. The [title](../files/data/scripts/numidium-v2/oblivion/ui/title_screen.lua) supports Credits, Exit and a session-only title music toggle in Options. Continue, New, Load and Multiplayer remain disabled. TES4 content is indexed without starting a playable world or server.
+
+The [title test](../scripts/test_oblivion_title.py) uses an isolated copy of the built resources. Run from the repository root after building.
+
+```powershell
+python -B scripts/test_oblivion_title.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --data 'C:\Steam\steamapps\common\Oblivion\Data'
+```
+
+The full playback test passed at 960 × 720. Mouse and keyboard controls were exercised in the client. Gamepad Start was checked with a simulated event. Physical controller testing is still open. Morrowind startup passed, though the save-resume test hit animation assertions on two runs.
+
+## Original investigation
+
 Read-only investigation of the working tree based on `d47e478b62` on `main`, including local changes present during the audit. The phases below are proposals. No engine, game, configuration, or build changes were made for this investigation. Numidium was not launched. Recheck these findings as the client and server evolve.
 
 **First milestone** — Boot an Oblivion-only profile to an interactive title without creating a TES3 player. Then prove that a local authoritative server can load the Imperial Prison, place a player and keep collision and movement synchronized. The scripted escape is a later milestone.

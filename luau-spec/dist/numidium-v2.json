@@ -22092,13 +22092,64 @@
       "name": "FontService",
       "kind": "Service",
       "exported": true,
-      "properties": [],
+      "properties": [
+        {
+          "name": "DefaultFont",
+          "source": {
+            "file": "src/classes/services/FontService.d.luau",
+            "line": 3
+          },
+          "description": "Default font name for widgets and measurements that omit Font.",
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        }
+      ],
       "methods": [
+        {
+          "name": "RegisterFont",
+          "source": {
+            "file": "src/classes/services/FontService.d.luau",
+            "line": 5
+          },
+          "description": "Register a VFS .fnt or .nfont under fonts/ and return its name.",
+          "parameters": [
+            {
+              "name": "options",
+              "type": {
+                "kind": "Table",
+                "fields": [
+                  {
+                    "name": "Name",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  },
+                  {
+                    "name": "Source",
+                    "type": {
+                      "kind": "Primitive",
+                      "name": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          ]
+        },
         {
           "name": "GetFonts",
           "source": {
             "file": "src/classes/services/FontService.d.luau",
-            "line": 2
+            "line": 6
           },
           "parameters": [],
           "returns": [
@@ -22115,7 +22166,7 @@
           "name": "WrapText",
           "source": {
             "file": "src/classes/services/FontService.d.luau",
-            "line": 4
+            "line": 8
           },
           "description": "Insert line breaks using the same glyph measurements as a wrapped TextLabel.",
           "parameters": [
@@ -22176,7 +22227,7 @@
           "name": "MeasureText",
           "source": {
             "file": "src/classes/services/FontService.d.luau",
-            "line": 5
+            "line": 9
           },
           "parameters": [
             {
@@ -24338,7 +24389,7 @@
           "name": "IsLoading",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 8
+            "line": 9
           },
           "type": {
             "kind": "Primitive",
@@ -24349,7 +24400,7 @@
           "name": "Stage",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 9
+            "line": 10
           },
           "type": {
             "kind": "Reference",
@@ -24360,7 +24411,7 @@
           "name": "Progress",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 11
+            "line": 12
           },
           "description": "Fraction of work completed in the current loading operation.",
           "type": {
@@ -24372,7 +24423,7 @@
           "name": "Label",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 12
+            "line": 13
           },
           "type": {
             "kind": "Primitive",
@@ -24383,7 +24434,7 @@
           "name": "FileName",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 13
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -24397,7 +24448,7 @@
           "name": "Elapsed",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 15
+            "line": 16
           },
           "description": "Seconds since loading began.",
           "type": {
@@ -24409,7 +24460,7 @@
           "name": "Background",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 17
+            "line": 18
           },
           "description": "Captured scene during in-game loads. Absent when the script should draw splash artwork.",
           "type": {
@@ -24424,7 +24475,7 @@
           "name": "CenterPanel",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 18
+            "line": 19
           },
           "type": {
             "kind": "Primitive",
@@ -24435,7 +24486,7 @@
           "name": "StretchBackground",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 19
+            "line": 20
           },
           "type": {
             "kind": "Primitive",
@@ -24448,9 +24499,9 @@
           "name": "WaitForStartupVideo",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 7
+            "line": 8
           },
-          "description": "Keep startup rendering until this non-looping video ends, fails or is destroyed.\nCall once before the first loading frame with a direct child of the loading UI.Root.",
+          "description": "Keep startup rendering until this non-looping video ends, fails or is destroyed.\nLoadingFrame can set a new Source on the same video when playback ends or fails to play a sequence.\nCall once before the first loading frame with a direct child of the loading UI.Root.",
           "parameters": [
             {
               "name": "video",
@@ -24466,7 +24517,7 @@
           "name": "UseLoadingLayer",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 27
+            "line": 28
           },
           "description": "Call before attaching widgets. This script's UI.Root will only render during loading.",
           "parameters": [],
@@ -24479,7 +24530,7 @@
           "name": "LoadingStarted",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 20
+            "line": 21
           },
           "type": {
             "kind": "Reference",
@@ -24491,7 +24542,7 @@
           "name": "ProgressChanged",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 22
+            "line": 23
           },
           "description": "Fires on the first loading frame and when the displayed status changes.",
           "type": {
@@ -24504,7 +24555,7 @@
           "name": "LoadingFrame",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 24
+            "line": 25
           },
           "description": "Runs even during blocking loads. Receives elapsed seconds.",
           "type": {
@@ -24522,7 +24573,7 @@
           "name": "LoadingFinished",
           "source": {
             "file": "src/classes/services/LoadingService.d.luau",
-            "line": 25
+            "line": 26
           },
           "type": {
             "kind": "Reference",

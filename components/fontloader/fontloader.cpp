@@ -1,6 +1,8 @@
 #include "fontloader.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string_view>
@@ -268,6 +270,31 @@ namespace Gui
             loadFont(scrollFontId, "DemonicLetters");
     }
 
+    void FontLoader::registerFont(std::string_view name, std::string_view source)
+    {
+        const VFS::Path::Normalized path(source);
+        const auto file = path.value();
+        if (name.empty() || name == "Default" || name.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string_view::npos)
+            throw std::invalid_argument("Expected a font name containing letters, digits, dots, underscores or dashes");
+        if (auto it = mRegisteredFonts.find(name); it != mRegisteredFonts.end() && it->second == file)
+            return;
+        auto& resources = MyGUI::ResourceManager::getInstance();
+        if (resources.isExist(name) || resources.isExist(std::format("Journalbook {}", name)))
+            throw std::invalid_argument(std::format("Font name already in use: {}", name));
+        if (!file.starts_with("fonts/") || file.find("..") != std::string_view::npos
+            || (!file.ends_with(".fnt") && !file.ends_with(".nfont")))
+            throw std::invalid_argument("Expected a .fnt or .nfont resource under fonts/");
+        const auto stream = mVFS->get(path);
+        if (file.ends_with(".fnt"))
+            loadBitmapFont({ name }, path, *stream);
+        else
+            loadTrueTypeFont({ name }, path, *stream);
+        if (!resources.isExist(name))
+            throw std::runtime_error(std::format("Could not register font {}", name));
+        mRegisteredFonts.emplace(name, file);
+    }
+
     void FontLoader::loadFont(FontId fontId, std::string_view fileName)
     {
         constexpr VFS::Path::NormalizedView fonts("fonts");
@@ -414,6 +441,9 @@ namespace Gui
         if (!stream.good())
             fail(stream, path, "File too small to be a valid font");
 
+        if (!std::isfinite(fontSize) || fontSize < 1 || fontSize > 16384)
+            fail(stream, path, "Invalid font size");
+
         int one;
         stream.read(reinterpret_cast<char*>(&one), sizeof(one));
         if (!stream.good())
@@ -440,7 +470,9 @@ namespace Gui
             fail(stream, path, "File too small to be a valid font");
 
         // Create the font texture
-        const std::string name(nameBuffer);
+        const std::string name(nameBuffer, std::ranges::find(nameBuffer, '\0'));
+        if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name == "." || name == "..")
+            fail(stream, path, "Invalid font bitmap name");
 
         constexpr VFS::Path::NormalizedView fonts("fonts");
         constexpr VFS::Path::ExtensionView tex("tex");
@@ -457,8 +489,8 @@ namespace Gui
         if (!bitmapFile->good())
             fail(*bitmapFile, bitmapPath, "File too small to be a valid bitmap");
 
-        if (width <= 0 || height <= 0)
-            fail(*bitmapFile, bitmapPath, "Width and height must be positive");
+        if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+            fail(*bitmapFile, bitmapPath, "Invalid bitmap dimensions");
 
         std::vector<char> textureData;
         textureData.resize(width * height * 4);

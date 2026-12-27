@@ -124,21 +124,25 @@ namespace LuaV2
         lua_pop(lua, 1);
     }
 
-    void Bindings::engineReady(lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen)
+    void Bindings::engineReady(
+        lua_State* lua, Client& client, const std::shared_ptr<UiRuntime::Screen>& screen, bool worldReady)
     {
         auto& services = screen->mContext.mServices;
         services.push(lua);
         lua_setreadonly(lua, -1, false);
-        registerRenderService(lua);
-        registerRenderTextureService(lua, screen);
-        pushPhysicsService(lua, client.cast(), nullptr, &client.raycast());
-        lua_setfield(lua, -2, "PhysicsService");
         registerMenuService(lua);
-        registerSaveService(lua);
-        client.network().registerService(lua, screen);
-        registerScriptSettingsService(lua);
-        client.controls().registerService(lua);
-        client.camera().registerService(lua);
+        if (worldReady)
+        {
+            registerRenderService(lua);
+            registerRenderTextureService(lua, screen);
+            pushPhysicsService(lua, client.cast(), nullptr, &client.raycast());
+            lua_setfield(lua, -2, "PhysicsService");
+            registerSaveService(lua);
+            client.network().registerService(lua, screen);
+            registerScriptSettingsService(lua);
+            client.controls().registerService(lua);
+            client.camera().registerService(lua);
+        }
         lua_setreadonly(lua, -1, true);
         lua_pop(lua, 1);
         services = {};

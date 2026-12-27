@@ -258,9 +258,6 @@ namespace MWGui
         MyGUI::InputManager::getInstance().eventChangeKeyFocus
             += MyGUI::newDelegate(this, &WindowManager::onKeyFocusChanged);
 
-        // Create all cursors in advance
-        createCursors();
-        onCursorChange(MyGUI::PointerManager::getInstance().getDefaultPointer());
         mCursorManager->setEnabled(true);
 
         // hide mygui's pointer
@@ -359,6 +356,15 @@ namespace MWGui
     void WindowManager::initUI(LuaV2::UiRuntime& clientUi)
     {
         mClientUi = &clientUi;
+
+        // Native window skins and pointers depend on TES3 textures.
+        auto& resources = MyGUI::ResourceManager::getInstance();
+        resources.load("skins.xml");
+        resources.load("numidium_pointer.xml");
+        resources.load("numidium_settings.xml");
+        createCursors();
+        onCursorChange(MyGUI::PointerManager::getInstance().getDefaultPointer());
+
         // Get size info from the Gui object
         int w = MyGUI::RenderManager::getInstance().getViewSize().width;
         int h = MyGUI::RenderManager::getInstance().getViewSize().height;

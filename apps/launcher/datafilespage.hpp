@@ -61,6 +61,7 @@ namespace Launcher
         QAbstractItemModel* profilesModel() const;
 
         int profilesIndex() const;
+        void addOblivion();
 
         // void writeConfig(QString profile = QString());
         void saveSettings(const QString& profile = "");

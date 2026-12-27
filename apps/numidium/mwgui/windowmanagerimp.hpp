@@ -142,6 +142,7 @@ namespace MWGui
         /// Set the ESMStore to use for retrieving of GUI-related strings.
         void setStore(const MWWorld::ESMStore& store);
 
+        Gui::FontLoader& getFontLoader() { return *mFontLoader; }
         void initUI(LuaV2::UiRuntime& clientUi);
         bool showsScriptInventory() const;
         std::uint64_t scriptDialogRevision() const;

@@ -2216,6 +2216,10 @@ export type DisplayService = {
 
 -- src/classes/services/FontService.d.luau
 export type FontService = {
+    --- Default font name for widgets and measurements that omit Font.
+    DefaultFont: string,
+    --- Register a VFS .fnt or .nfont under fonts/ and return its name.
+    RegisterFont: (self: FontService, options: { Name: string, Source: string }) -> string,
     GetFonts: (self: FontService) -> { string },
     --- Insert line breaks using the same glyph measurements as a wrapped TextLabel.
     WrapText: (self: FontService, text: string, width: number, options: { Font: string?, TextSize: number? }?) -> string,
@@ -2354,6 +2358,7 @@ export type LoadingService = {
     --- Whether the application was started with skip-menu enabled.
     SkipMenu: boolean,
     --- Keep startup rendering until this non-looping video ends, fails or is destroyed.
+    --- LoadingFrame can set a new Source on the same video when playback ends or fails to play a sequence.
     --- Call once before the first loading frame with a direct child of the loading UI.Root.
     WaitForStartupVideo: (self: LoadingService, video: VideoFrame) -> (),
     IsLoading: boolean,

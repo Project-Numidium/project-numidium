@@ -409,6 +409,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QPushButton" name="addOblivionButton">
+        <property name="text">
+         <string>Add Oblivion…</string>
+        </property>
+        <property name="toolTip">
+         <string>Select Oblivion.esm to create a separate content list for the title screen.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QToolButton" name="newProfileButton">
         <property name="toolTip">
          <string>New Content List</string>

@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <MyGUI>
     <MyGUI type="List">
-        <List file="skins.xml" />
+        <List file="core.skin" />
         <List file="numidium_layers.xml" />
-        <List file="numidium_pointer.xml" />
-        <List file="numidium_settings.xml" />
         <List file="numidium_lua.xml" />
+    </MyGUI>
+    <MyGUI type="Font">
+        <Property key="Default" value="DefaultFont"/>
     </MyGUI>
 </MyGUI>
 

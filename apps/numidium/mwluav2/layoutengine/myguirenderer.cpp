@@ -221,7 +221,7 @@ namespace LuaV2
     void MyGuiRenderer::createWidget(WidgetNode& node, MyGUI::Widget& widget, const MyGUI::IntCoord& coord)
     {
         if (node.mKind == WidgetKind::TextLabel)
-            node.mWidget = widget.createWidget<MyGUI::TextBox>("NormalText", coord, MyGUI::Align::Default);
+            node.mWidget = widget.createWidget<MyGUI::TextBox>("LuaText", coord, MyGUI::Align::Default);
         else if (node.mKind == WidgetKind::TextBox)
         {
             auto* editor = widget.createWidget<MyGUI::EditBox>("MW_TextEdit", coord, MyGUI::Align::Default);

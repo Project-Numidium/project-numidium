@@ -10,7 +10,11 @@
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_TextView.h>
 
+#include <components/fontloader/fontloader.hpp>
 #include <components/lua/binding.hpp>
+
+#include "../../../mwbase/environment.hpp"
+#include "../../../mwgui/windowmanagerimp.hpp"
 
 namespace LuaV2
 {
@@ -18,6 +22,40 @@ namespace LuaV2
 
     namespace
     {
+        int registerFont(lua_State* state)
+        {
+            luaL_checktype(state, 2, LUA_TTABLE);
+            lua_rawgetfield(state, 2, "Name");
+            const auto name = checkString(state, -1);
+            lua_rawgetfield(state, 2, "Source");
+            const auto source = checkString(state, -1);
+            auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
+            windows.getFontLoader().registerFont(name, source);
+            pushString(state, name);
+            return 1;
+        }
+
+        int indexService(lua_State* state)
+        {
+            if (checkString(state, 2) == "DefaultFont")
+                pushString(state, MyGUI::FontManager::getInstance().getDefaultFont());
+            else
+            {
+                lua_pushvalue(state, 2);
+                lua_rawget(state, lua_upvalueindex(1));
+            }
+            return 1;
+        }
+
+        int assignService(lua_State* state)
+        {
+            if (checkString(state, 2) != "DefaultFont")
+                throw std::invalid_argument("Only FontService.DefaultFont is writable");
+            auto& font = getUiFont(checkString(state, 3));
+            MyGUI::FontManager::getInstance().setDefaultFont(font.getResourceName());
+            return 0;
+        }
+
         int getFonts(lua_State* state);
         int measureText(lua_State* state);
         int wrapText(lua_State* state);
@@ -26,10 +64,18 @@ namespace LuaV2
     void registerFontService(lua_State* lua)
     {
         lua_newtable(lua);
+        lua_newtable(lua);
+        lua_newtable(lua);
+        setFunction<registerFont>(lua, "RegisterFont");
         setFunction<getFonts>(lua, "GetFonts");
         setFunction<measureText>(lua, "MeasureText");
         setFunction<wrapText>(lua, "WrapText");
         lua_setreadonly(lua, -1, true);
+        setFunction<indexService>(lua, "__index", 1);
+        setFunction<assignService>(lua, "__newindex");
+        lua_pushboolean(lua, false);
+        lua_setfield(lua, -2, "__metatable");
+        lua_setmetatable(lua, -2);
         lua_setfield(lua, -2, "FontService");
     }
 

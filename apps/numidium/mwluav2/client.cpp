@@ -223,11 +223,11 @@ namespace LuaV2
         });
     }
 
-    void Client::engineReady()
+    void Client::engineReady(bool worldReady)
     {
         mRuntime.withState([&](lua_State* lua) {
             for (const auto& screen : mUi.mScreens)
-                Bindings::engineReady(lua, *this, screen);
+                Bindings::engineReady(lua, *this, screen, worldReady);
             for (const auto& screen : mUi.mScreens)
                 screen->mContext.mEngineReady->emit(lua);
         });

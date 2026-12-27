@@ -51,6 +51,7 @@ namespace LuaV2
         UiRuntime& mUi;
         const bool mSkipMenu;
         bool mStartupOpen = true;
+        bool mAwaitingPlaybackResult = false;
         std::weak_ptr<WidgetNode> mStartupVideo;
         LoadingStatus mStatus;
         LuaUtil::Binding::RegistryRef mBackground;

@@ -1,6 +1,9 @@
 #ifndef NUMIDIUM_COMPONENTS_FONTLOADER_H
 #define NUMIDIUM_COMPONENTS_FONTLOADER_H
 
+#include <map>
+#include <string>
+
 #include <MyGUI_Version.h>
 #include <MyGUI_XmlDocument.h>
 
@@ -20,7 +23,7 @@ namespace MyGUI
 
 namespace Gui
 {
-    /// @brief loads Morrowind's .fnt/.tex fonts for use with MyGUI and OSG
+    /// @brief loads .fnt/.tex bitmap fonts and .nfont definitions for use with MyGUI and OSG
     /// @note The FontLoader needs to remain in scope as long as you want to use the loaded fonts.
     class FontLoader
     {
@@ -28,6 +31,7 @@ namespace Gui
         /// @param exportFonts export the converted fonts (Images and XML with glyph metrics) to files?
         FontLoader(ToUTF8::FromType encoding, const VFS::Manager* vfs, float scalingFactor, bool exportFonts);
 
+        void registerFont(std::string_view name, std::string_view source);
         void overrideLineHeight(MyGUI::xml::ElementPtr node, std::string_view file, MyGUI::Version version);
 
         static std::string_view getFontForFace(std::string_view face);
@@ -42,6 +46,7 @@ namespace Gui
         const VFS::Manager* mVFS;
         float mScalingFactor;
         bool mExportFonts;
+        std::map<std::string, std::string, std::less<>> mRegisteredFonts;
 
         void loadFonts();
         void loadFont(FontId fontId, std::string_view fontName);

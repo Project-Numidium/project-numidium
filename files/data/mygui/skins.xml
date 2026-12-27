@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <MyGUI>
     <MyGUI type="List">
-        <List file="core.skin"/>
         <List file="numidium_resources.xml"/>
         <List file="numidium_text.skin.xml"/>
         <List file="numidium_windows.skin.xml"/>

@@ -5,6 +5,7 @@
 #include <QDebug>
 #include <QDesktopServices>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QList>
 #include <QMessageBox>
 #include <QPair>
@@ -185,6 +186,7 @@ Launcher::DataFilesPage::DataFilesPage(const Files::ConfigurationManager& cfg, C
 
     connect(mNewProfileDialog->lineEdit(), &LineEdit::textChanged, this, &DataFilesPage::updateNewProfileOkButton);
     connect(mCloneProfileDialog->lineEdit(), &LineEdit::textChanged, this, &DataFilesPage::updateCloneProfileOkButton);
+    connect(ui.addOblivionButton, &QPushButton::clicked, this, &DataFilesPage::addOblivion);
     connect(ui.directoryAddSubdirsButton, &QPushButton::released, this, [this]() { this->addSubdirectories(true); });
     connect(ui.directoryInsertButton, &QPushButton::released, this, [this]() { this->addSubdirectories(false); });
     connect(ui.directoryUpButton, &QPushButton::released, this,
@@ -705,6 +707,59 @@ void Launcher::DataFilesPage::slotProfileChanged(int index)
         ui.profilesComboBox->setCurrentIndex(index);
 
     setProfile(index, true);
+}
+
+void Launcher::DataFilesPage::addOblivion()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Select Oblivion.esm in the Oblivion Data directory"),
+        {}, tr("Oblivion master (Oblivion.esm);;Master files (*.esm)"));
+    if (path.isEmpty())
+        return;
+
+    const QFileInfo master(path);
+    if (master.fileName().compare("Oblivion.esm", Qt::CaseInsensitive) != 0)
+    {
+        QMessageBox::warning(this, tr("Add Oblivion"), tr("Select the original Oblivion.esm master file."));
+        return;
+    }
+
+    const QDir dataDir = master.absoluteDir();
+    const QStringList files = dataDir.entryList(QDir::Files | QDir::Readable);
+    QStringList archives;
+    QStringList missing;
+    for (const QString& name : QStringList{ "Oblivion - Meshes.bsa", "Oblivion - Textures - Compressed.bsa",
+             "Oblivion - Sounds.bsa", "Oblivion - Voices1.bsa", "Oblivion - Voices2.bsa", "Oblivion - Misc.bsa" })
+    {
+        const auto found = std::find_if(files.begin(), files.end(),
+            [&](const QString& file) { return file.compare(name, Qt::CaseInsensitive) == 0; });
+        if (found == files.end())
+            missing.append(name);
+        else
+            archives.append(*found);
+    }
+    if (!missing.isEmpty())
+    {
+        QMessageBox::warning(this, tr("Incomplete Oblivion installation"),
+            tr("The following archives are missing from %1:\n%2").arg(dataDir.path(), missing.join('\n')));
+        return;
+    }
+
+    saveSettings();
+    const QStringList dirs{ dataDir.absolutePath() };
+    const QStringList content{ master.fileName() };
+    QString name = "Oblivion";
+    for (int i = 2; ui.profilesComboBox->findText(name) >= 0; ++i)
+    {
+        if (mLauncherSettings.getDataDirectoryList(name) == dirs
+            && mLauncherSettings.getArchiveList(name) == archives
+            && mLauncherSettings.getContentListFiles(name) == content)
+            break;
+        name = QString("Oblivion %1").arg(i);
+    }
+    if (ui.profilesComboBox->findText(name) < 0)
+        mLauncherSettings.setContentList(name, dirs, archives, content, {});
+    mLauncherSettings.setCurrentContentListName(name);
+    addProfile(name, true);
 }
 
 void Launcher::DataFilesPage::on_newProfileAction_triggered()
