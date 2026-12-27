@@ -499,9 +499,11 @@ function Combat:Land(actor, distance)
     end
 end
 
+-- Losing support inside the one-unit foot clearance isn't an audible landing.
+local landingClearance = 1
+
 function Combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
-    local airborne = self.Descent[actor] ~= nil
-    local distance = self.Descent[actor] or 0
+    local descent = self.Descent[actor]
     self.Descent[actor] = nil
     if actor:GetAttribute('Dead') or actor:GetAttribute('Disabled') then
         return
@@ -531,27 +533,34 @@ function Combat:AirborneStep(actor, dz, wasGrounded, grounded, launched)
         return
     end
 
-    if wasGrounded or launched then
-        distance = 0
-    end
-    if (actor:GetAttribute('SlowFall') or 0) > 0 then
-        distance = 0
-    else
-        distance += math.max(0, -dz)
+    -- Swimming actors still receive steps. Only a tracked fall can end in a landing.
+    if (grounded or swimming) and (wasGrounded or not descent) then
+        return
     end
 
+    if wasGrounded or launched or not descent then
+        descent = {Launched = launched, Drop = 0, DamageDistance = 0}
+    end
+
+    local drop = math.max(0, -dz)
+    descent.Drop += drop
+    descent.DamageDistance = if (actor:GetAttribute('SlowFall') or 0) > 0 then 0 else descent.DamageDistance + drop
+
     if not grounded and not swimming then
-        self.Descent[actor] = distance
-    elseif airborne and not wasGrounded then
-        if not swimming then
-            self:Land(actor, distance)
-        end
-        if not actor:IsA('Creature') then
-            local water = actor.Parent:GetAttribute('WaterLevel')
-            local wet = actor.IsUnderwater or (water and (actor:GetAttribute('WaterWalking') or 0) > 0
-                and math.abs(actor.Position.Z - water) < 1)
-            SimulationService:PlaySound3D(actor, if wet then 'DefaultLandWater' else 'DefaultLand')
-        end
+        self.Descent[actor] = descent
+        return
+    end
+
+    if not swimming then
+        self:Land(actor, descent.DamageDistance)
+    end
+
+    if not actor:IsA('Creature') and (descent.Launched or descent.Drop > landingClearance) then
+        local water = actor.Parent:GetAttribute('WaterLevel')
+        local wet = actor.IsUnderwater or (water and (actor:GetAttribute('WaterWalking') or 0) > 0
+            and math.abs(actor.Position.Z - water) < 1)
+
+        SimulationService:PlaySound3D(actor, if wet then 'DefaultLandWater' else 'DefaultLand')
     end
 end
 

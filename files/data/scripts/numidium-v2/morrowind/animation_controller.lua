@@ -54,7 +54,7 @@ function ActorController.new(animator, previous)
     self.Equipment = if previous then previous.Equipment else ''
     self.RawGroup = if previous then previous.RawGroup else ''
     self.TurnTime = 0
-    self.AirTime = 0
+    self.GroundHeight = animator.Position.Z
     self.IdleTime = 0
     self.Available = {}
 
@@ -361,14 +361,12 @@ end
 function ActorController:GetMotion(delta)
     local animator = self.Animator
 
-    -- A newly streamed actor may arrive one physics step before the floor contact.
+    -- Losing a contact without leaving the foot clearance is not a jump. Measure
+    -- travel instead of counting rendered frames, and keep the clip through its apex.
+    local height = animator.Position.Z
     if animator.Grounded or animator.Swimming or self.Actor:GetAttribute('Flying') then
-        self.AirTime = 0
-    else
-        self.AirTime += delta
-    end
-
-    if self.AirTime > 0.045 then
+        self.GroundHeight = height
+    elseif self.State == 'Air' or math.abs(height - self.GroundHeight) > 1 then
         local name, mask = self:GetMotionGroup('jump')
 
         return name, 'Air', mask
