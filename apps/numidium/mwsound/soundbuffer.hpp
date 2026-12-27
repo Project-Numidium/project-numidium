@@ -86,6 +86,7 @@ namespace MWSound
 
         // Lookup for a sound by file name, and ensure it's ready for use.
         SoundBuffer* load(VFS::Path::NormalizedView fileName);
+        SoundBuffer* load3D(VFS::Path::NormalizedView fileName);
 
         void use(SoundBuffer& sfx)
         {

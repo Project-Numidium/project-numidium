@@ -31028,10 +31028,33 @@
       "properties": [],
       "methods": [
         {
-          "name": "PlaySoundAt",
+          "name": "PlaySoundFile",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
             "line": 4
+          },
+          "description": "Play a non-spatial effect from a full VFS path. Returns false if playback could not start.",
+          "parameters": [
+            {
+              "name": "path",
+              "type": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          ],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "PlaySoundAt",
+          "source": {
+            "file": "src/classes/services/SoundService.d.luau",
+            "line": 6
           },
           "description": "Play a sound record at a fixed world position relative to the camera listener.",
           "parameters": [
@@ -31081,7 +31104,7 @@
           "name": "PlaySoundOn",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 6
+            "line": 8
           },
           "description": "Play locally for the player or follow another actor in 3D. Returns false if playback could not start.",
           "parameters": [
@@ -31155,7 +31178,7 @@
           "name": "PlayVoice",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 8
+            "line": 10
           },
           "description": "Actor speech follows the speaker's head. Omit the speaker for non-spatial narration.",
           "parameters": [
@@ -31183,7 +31206,7 @@
           "name": "StopVoice",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 10
+            "line": 12
           },
           "description": "Stop a speaker's voice, or the local narration when the speaker is omitted.",
           "parameters": [
@@ -31204,7 +31227,7 @@
           "name": "IsVoiceDone",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 11
+            "line": 13
           },
           "parameters": [
             {
@@ -31229,7 +31252,7 @@
           "name": "PlayMusic",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 12
+            "line": 14
           },
           "parameters": [
             {
@@ -31246,7 +31269,7 @@
           "name": "IsMusicPlaying",
           "source": {
             "file": "src/classes/services/SoundService.d.luau",
-            "line": 13
+            "line": 15
           },
           "parameters": [],
           "returns": [

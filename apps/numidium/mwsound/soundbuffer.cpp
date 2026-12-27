@@ -141,6 +141,20 @@ namespace MWSound
         return loadSfx(sfx);
     }
 
+    SoundBuffer* SoundBufferPool::load3D(VFS::Path::NormalizedView fileName)
+    {
+        SoundBuffer* sfx = load(fileName);
+        if (!sfx || sfx->mMinDist > 0.f)
+            return sfx;
+
+        // The same file may already be cached from 2D playback.
+        static const AudioParams params
+            = makeAudioParams(MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>());
+        sfx->mMinDist = std::max(params.mAudioDefaultMinDistance * params.mAudioMinDistanceMult, 1.f);
+        sfx->mMaxDist = std::max(sfx->mMinDist, params.mAudioDefaultMaxDistance * params.mAudioMaxDistanceMult);
+        return sfx;
+    }
+
     void SoundBufferPool::clear()
     {
         for (auto& sfx : mSoundBuffers)
@@ -157,18 +171,8 @@ namespace MWSound
 
     SoundBuffer* SoundBufferPool::insertSound(VFS::Path::NormalizedView fileName)
     {
-        static const AudioParams audioParams
-            = makeAudioParams(MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>());
-
-        float volume = 1.f;
-        float min = std::max(audioParams.mAudioDefaultMinDistance * audioParams.mAudioMinDistanceMult, 1.f);
-        float max = std::max(min, audioParams.mAudioDefaultMaxDistance * audioParams.mAudioMaxDistanceMult);
-
-        min = std::max(min, 1.0f);
-        max = std::max(min, max);
-
-        SoundBuffer& sfx = mSoundBuffers.emplace_back(fileName, volume, min, max);
-
+        // Non-spatial files can play before a world supplies distance settings.
+        SoundBuffer& sfx = mSoundBuffers.emplace_back(fileName, 1.f, 0.f, 0.f);
         mBufferFileNameMap.emplace(fileName, &sfx);
         return &sfx;
     }

@@ -84,6 +84,8 @@ local function _interview(services: Services)
     assert(services.L10NService and services.SoundService)
     local question: string = services.L10NService:GetFallbackString("Question_1_Question")
     print(question)
+    local started: boolean = services.SoundService:PlaySoundFile("sound/fx/ui/menu/ui_menu_ok.wav")
+    print(started)
     services.SoundService.PlayVoice("vo/misc/chargen qa1.wav")
     services.SoundService.StopVoice()
 end

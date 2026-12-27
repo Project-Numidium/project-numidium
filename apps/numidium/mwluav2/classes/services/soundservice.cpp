@@ -20,6 +20,7 @@ namespace LuaV2
     namespace
     {
         int playSound(lua_State* state);
+        int playSoundFile(lua_State* state);
         int playSoundAt(lua_State* state);
         int playSoundOn(lua_State* state);
         int playMusic(lua_State* state);
@@ -40,6 +41,7 @@ namespace LuaV2
         lua_newtable(lua);
         registerSpatialSound(lua);
         setFunction<playSound>(lua, "playSound");
+        setFunction<playSoundFile>(lua, "PlaySoundFile");
         setFunction<playVoice>(lua, "PlayVoice");
         setFunction<stopVoice>(lua, "StopVoice");
         setFunction<isVoiceDone>(lua, "IsVoiceDone");
@@ -125,6 +127,16 @@ namespace LuaV2
             const osg::Vec3f position(point.mX, point.mY, point.mZ);
             lua_pushboolean(state, !id.empty()
                 && MWBase::Environment::get().getSoundManager()->playSound3D(position, id, volume, pitch));
+            return 1;
+        }
+
+        int playSoundFile(lua_State* state)
+        {
+            const VFS::Path::Normalized path(checkString(state, 2));
+            const bool started = !path.empty()
+                && MWBase::Environment::get().getSoundManager()->playSound(
+                    path, 1.f, 1.f, MWSound::Type::Sfx, MWSound::PlayMode::NoEnvNoScaling);
+            lua_pushboolean(state, started);
             return 1;
         }
 

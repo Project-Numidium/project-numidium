@@ -99,6 +99,9 @@ test('methods omit self, dot functions keep their arguments and comments survive
     assert.match(rgb.description, /255/);
     const sound = member('SoundService', 'functions', 'playSound');
     assert.equal(sound.parameters[0].name, 'id');
+    const file = member('SoundService', 'methods', 'PlaySoundFile');
+    assert.deepEqual(file.parameters.map(p => p.name), ['path']);
+    assert.deepEqual(file.returns, [{ kind: 'Primitive', name: 'boolean' }]);
     const fonts = member('FontService', 'methods', 'GetFonts');
     assert.deepEqual(fonts.returns, [{ kind: 'Array', element: { kind: 'Primitive', name: 'string' } }]);
 });

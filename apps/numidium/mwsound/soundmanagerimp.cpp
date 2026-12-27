@@ -637,7 +637,7 @@ namespace MWSound
         if (!mVFS->exists(fileName))
             return nullptr;
 
-        SoundBuffer* const sfx = mSoundBuffers.load(fileName);
+        SoundBuffer* const sfx = mSoundBuffers.load3D(fileName);
         if (!sfx)
             return nullptr;
 
