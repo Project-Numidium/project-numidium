@@ -16,6 +16,7 @@
 #include <MyGUI_InputManager.h>
 #include <MyGUI_RenderManager.h>
 #include <MyGUI_ScrollView.h>
+#include <MyGUI_SkinManager.h>
 #include <MyGUI_TextBox.h>
 #include <MyGUI_TextIterator.h>
 
@@ -224,7 +225,12 @@ namespace LuaV2
             node.mWidget = widget.createWidget<MyGUI::TextBox>("LuaText", coord, MyGUI::Align::Default);
         else if (node.mKind == WidgetKind::TextBox)
         {
-            auto* editor = widget.createWidget<MyGUI::EditBox>("MW_TextEdit", coord, MyGUI::Align::Default);
+            // Application-only profiles load the core Luau skins without native window assets.
+            const bool native = MyGUI::SkinManager::getInstance().isExist("MW_TextEdit");
+            auto* editor = widget.createWidget<MyGUI::EditBox>(
+                native ? "MW_TextEdit" : "LuaTextEdit", coord, MyGUI::Align::Default);
+            if (!native)
+                editor->setFontName(getUiFont(node.mFont).getResourceName());
             editor->eventEditTextChange += MyGUI::newDelegate(&node, &WidgetNode::textChanged);
             editor->eventEditSelectAccept += MyGUI::newDelegate(&node, &WidgetNode::textSubmitted);
             node.mWidget = editor;

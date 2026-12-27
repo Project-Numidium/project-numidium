@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <osg/Vec2f>
 #include <span>
 
 namespace osgViewer
@@ -60,7 +61,7 @@ namespace LuaV2
         void useReplicaScene(osgViewer::Viewer& viewer);
         bool usesReplicaScene() const;
         std::optional<Physics::Hit> sceneCast(const Physics::Query& query) const;
-        void advanceScene(Client& client, float dt);
+        void advanceScene(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);
         bool enteringWorld() const;
         bool blocksLook() const;
         bool pauseRequested(const UiRuntime& ui) const;

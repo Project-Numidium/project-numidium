@@ -60,6 +60,7 @@ namespace MWInput
     void InputManager::update(float dt, bool disableControls, bool disableEvents)
     {
         mControlsDisabled = disableControls;
+        mFrameLook = {};
 
         mInputWrapper->setMouseVisible(MWBase::Environment::get().getWindowManager()->getCursorVisible());
         mInputWrapper->capture(disableEvents);
@@ -102,8 +103,13 @@ namespace MWInput
         const auto& env = MWBase::Environment::get();
         if (env.getWindowManager()->isGuiMode())
             return;
-        auto& world = *env.getWorld();
         const auto angles = mLookHandler(delta, gyro);
+        if (mScriptedControls)
+        {
+            mFrameLook = angles;
+            return;
+        }
+        auto& world = *env.getWorld();
         const float rotation[] = { -angles.y(), 0, -angles.x() };
         const bool looking = getControlSwitch("playerlooking");
         if (!world.vanityRotateCamera(rotation) && looking)
@@ -356,7 +362,7 @@ namespace MWInput
         const auto windows = MWBase::Environment::get().getWindowManager();
         if (!windows->isUiInputCaptured() && !MyGUI::InputManager::getInstance().isModalAny())
             mActions.push_back(action);
-        if (mHasWorldSession && action != A_GameMenu && action != A_Screenshot)
+        if ((mScriptedControls || (mHasWorldSession && action != A_GameMenu)) && action != A_Screenshot)
         {
             resetIdleTime();
             return;

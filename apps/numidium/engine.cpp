@@ -1212,7 +1212,8 @@ void NUMIDIUM::Engine::prepareEngine()
 bool NUMIDIUM::Engine::applicationFrame(float dt)
 {
     mEnvironment.setFrameDuration(dt);
-    mInputManager->update(dt, true, false);
+    auto& network = mClient->network();
+    mInputManager->update(dt, network.phase() != LuaV2::NetworkService::Phase::Playing, false);
     if (!mWindowManager->isWindowVisible())
     {
         mSoundManager->pausePlayback();
@@ -1223,8 +1224,7 @@ bool NUMIDIUM::Engine::applicationFrame(float dt)
         mSoundManager->update(dt);
     mClient->dispatchInput();
     mStateManager->update();
-    auto& network = mClient->network();
-    network.advanceScene(*mClient, dt);
+    network.advanceScene(*mClient, dt, mInputManager->takeActions(), mInputManager->frameLook());
     mClient->updateNetwork(dt);
     network.syncWorld(*mStateManager, *mClient);
     mWorld->getTimeManager()->updateIsPaused(network.pauseRequested(mClient->ui()));
@@ -1302,8 +1302,10 @@ void NUMIDIUM::Engine::go()
     if (stats.is_open())
         Resource::collectStatistics(*mViewer);
 
-    // Start the game
-    if (mSkipMenu && !mClient->network().usesReplicaScene())
+    // Replica sessions start through the application scripts, including skip-menu startup.
+    if (mClient->network().usesReplicaScene())
+        mInputManager->useScriptedControls();
+    else if (mSkipMenu)
     {
         mStateManager->newGame(!mNewGame);
     }

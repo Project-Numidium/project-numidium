@@ -11,7 +11,7 @@ namespace LuaV2
     class CameraService
     {
     public:
-        void registerService(lua_State* lua);
+        void registerService(lua_State* lua, bool nativeCamera);
         osg::Vec2f look(osg::Vec2f delta, osg::Vec2f gyro);
 
     private:

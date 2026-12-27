@@ -116,6 +116,8 @@ namespace MWInput
 
         std::vector<int> takeActions();
         void setWorldSessionActive(bool active) { mHasWorldSession = active; }
+        void useScriptedControls() { mScriptedControls = true; }
+        osg::Vec2f frameLook() const { return mFrameLook; }
         using LookHandler = std::function<osg::Vec2f(osg::Vec2f, osg::Vec2f)>;
         void setLookHandler(LookHandler handler) { mLookHandler = std::move(handler); }
 
@@ -124,6 +126,8 @@ namespace MWInput
     private:
         void applyLook(osg::Vec2f delta, osg::Vec2f gyro);
         bool mHasWorldSession = false;
+        bool mScriptedControls = false;
+        osg::Vec2f mFrameLook;
         std::vector<int> mActions;
         LookHandler mLookHandler;
         bool mControlsDisabled;

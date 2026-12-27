@@ -144,8 +144,8 @@ namespace LuaV2
             lua_setfield(lua, -2, "PhysicsService");
             registerSaveService(lua);
             registerScriptSettingsService(lua);
-            client.camera().registerService(lua);
         }
+        client.camera().registerService(lua, !client.network().usesReplicaScene());
         // The native save adapter adds snapshot methods to the existing SaveService table.
         client.network().registerService(lua, screen);
         client.controls().registerService(lua);

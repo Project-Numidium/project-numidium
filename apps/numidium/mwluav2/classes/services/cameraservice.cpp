@@ -9,11 +9,14 @@ namespace LuaV2
 {
     using namespace LuaUtil::Binding;
 
-    void CameraService::registerService(lua_State* lua)
+    void CameraService::registerService(lua_State* lua, bool nativeCamera)
     {
         lua_newtable(lua);
-        pushCurrentCamera(lua);
-        lua_setfield(lua, -2, "CurrentCamera");
+        if (nativeCamera)
+        {
+            pushCurrentCamera(lua);
+            lua_setfield(lua, -2, "CurrentCamera");
+        }
         mLookInput.push(lua);
         lua_setfield(lua, -2, "LookInput");
         lua_pushlightuserdata(lua, this);

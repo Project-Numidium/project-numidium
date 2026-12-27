@@ -1,7 +1,9 @@
 #include "sceneview.hpp"
 
 #include "../mwbase/environment.hpp"
+#include "../mwbase/inputmanager.hpp"
 #include "../mwbase/soundmanager.hpp"
+#include "../mwbase/windowmanager.hpp"
 #include "../mwrender/interiorscene.hpp"
 #include "../mwworld/ptr.hpp"
 #include "client.hpp"
@@ -16,7 +18,9 @@
 #include <components/network/session.hpp>
 #include <components/resource/resourcesystem.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace LuaV2
 {
@@ -259,11 +263,15 @@ namespace LuaV2
         present();
         client.ui().mMultiplayer = !view.mSession.isSinglePlayer();
         client.startWorldUi(view.mReplica, view.mSession.assignment()->mCharacter.toString(), {}, {});
+        // Direct entry can bypass the transition out of a title input capture.
+        const auto& environment = MWBase::Environment::get();
+        if (!environment.getWindowManager()->isGuiMode())
+            environment.getInputManager()->changeInputMode(false);
         Log(Debug::Verbose) << "Attached camera at " << view.mFeet.mX << ", " << view.mFeet.mY << ", "
                             << view.mFeet.mZ + view.mEyes << " yaw " << view.mInput.mYaw;
     }
 
-    void SceneView::advance(Client& client, float dt)
+    void SceneView::advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look)
     {
         auto& view = *mImpl;
         auto& session = view.mSession;
@@ -271,16 +279,25 @@ namespace LuaV2
         state.mDeltaTime = dt;
         state.mSession = view.mId;
         state.mPrivate = session.isSinglePlayer();
-        state.mCameraEnabled = state.mEnabled = state.mCharacterReady = true;
-        auto input = client.controls().sample(state, {}, client.ui().mWorldInput.get()).value_or(Movement{});
+        state.mCharacterReady = true;
+        state.mCameraEnabled = state.mEnabled = !MWBase::Environment::get().getWindowManager()->isGuiMode();
+        auto input = client.controls().sample(state, presses, client.ui().mWorldInput.get()).value_or(Movement{});
         if (const auto scripted = session.takeMovementRequest())
             view.mScripted = scripted;
-        if (view.mScripted)
+        if (!state.mEnabled)
+        {
+            input = {};
+            look = {};
+            view.mScripted.reset();
+        }
+        else if (view.mScripted)
             input = *view.mScripted;
         if (!input.mHasFacing)
         {
-            input.mYaw = state.mYaw;
-            input.mPitch = state.mPitch;
+            // Keep relative look within the same bounds as explicit movement requests.
+            constexpr float pi = std::numbers::pi_v<float>;
+            input.mYaw = std::remainder(state.mYaw + look.x(), 2 * pi);
+            input.mPitch = std::clamp(state.mPitch + look.y(), -pi / 2, pi / 2);
         }
         view.mElapsed = dt;
         if (session.isSinglePlayer())

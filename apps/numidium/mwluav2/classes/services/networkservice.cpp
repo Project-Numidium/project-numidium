@@ -133,14 +133,14 @@ namespace LuaV2
         return Phase::Title;
     }
 
-    void NetworkService::advanceScene(Client& client, float dt)
+    void NetworkService::advanceScene(Client& client, float dt, std::span<const int> presses, osg::Vec2f look)
     {
         mImpl->mPaused = pauseRequested(client.ui());
         if (phase() != Phase::Playing || mImpl->mPaused || !mImpl->mScene)
             return;
         try
         {
-            mImpl->mScene->advance(client, dt);
+            mImpl->mScene->advance(client, dt, presses, look);
         }
         catch (const std::exception& error)
         {

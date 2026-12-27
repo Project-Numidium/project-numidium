@@ -378,9 +378,10 @@ namespace LuaV2
         const bool overNative = !mStack.empty() && mStack.front()->mOverNative;
         const bool nativeWindow = mode != MWGui::GM_None && !manager.scriptDialogRevision()
             && !(mode == MWGui::GM_Inventory && manager.showsScriptInventory());
-        mSuspended = manager.isInteractiveMessageBoxActive()
-            || manager.isPostProcessorHudVisible() || MyGUI::InputManager::getInstance().isModalAny()
-            || mode == MWGui::GM_Loading || mode == MWGui::GM_LoadingWallpaper || (nativeWindow && !overNative);
+        // A title capture can opt into input over the loading wallpaper to cancel preparation.
+        const bool loading = mode == MWGui::GM_Loading || (mode == MWGui::GM_LoadingWallpaper && !overNative);
+        mSuspended = manager.isInteractiveMessageBoxActive() || manager.isPostProcessorHudVisible()
+            || MyGUI::InputManager::getInstance().isModalAny() || loading || (nativeWindow && !overNative);
 
         auto previous = std::move(mActive);
         if (!mSuspended && !mStack.empty())
