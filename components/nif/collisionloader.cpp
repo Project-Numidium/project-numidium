@@ -1,4 +1,5 @@
 #include "collisionloader.hpp"
+#include "havokcollision.hpp"
 #include <memory>
 
 #include <cassert>
@@ -150,8 +151,11 @@ namespace Nif
             if (bsxFlags->mData & 32)
                 args.mHasMarkers = true;
 
-            // FIXME: hack, using rendered geometry instead of Bethesda Havok data
-            args.mGenerateCollision = true;
+            // Later streams use different units, layers and compressed mesh encodings.
+            args.mAuthoredCollision = !args.mVisibleOnly && nif.getVersion() <= NIFFile::VER_OB;
+            args.mGenerateCollision = !args.mAuthoredCollision;
+            if (!args.mVisibleOnly && !args.mAuthoredCollision)
+                Log(Debug::Info) << "Using visual collision for unsupported NIF version: " << nif.getFilename();
         }
         // Pre-Gamebryo meshes
         else
@@ -259,7 +263,13 @@ namespace Nif
         if (node.mRecordType == Nif::RC_AvoidNode)
             args.mAvoid = true;
 
-        if (args.mGenerateCollision)
+        if (args.mAuthoredCollision)
+        {
+            if (!args.mAvoid && !node.mCollision.empty()
+                && !(args.mHasMarkers && Misc::StringUtils::ciStartsWith(node.mName, "EditorMarker")))
+                appendHavokCollision(node, parent, *mShape);
+        }
+        else if (args.mGenerateCollision)
             handleGeometry(node, parent, args);
 
         // For NiNodes, loop through children

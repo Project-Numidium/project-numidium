@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "triangles.hpp"
 
 #include <cstdint>
 
@@ -40,32 +41,6 @@ namespace
         for (std::size_t i = 0; i < triangles.size(); i += 3)
             mesh.mTriangles.push_back({ triangles[i], triangles[i + 1], triangles[i + 2] });
     }
-
-    void stripsToTriangleMesh(Physics::TriangleMesh& mesh, const std::vector<std::vector<unsigned short>>& strips)
-    {
-        for (const auto& strip : strips)
-        {
-            if (strip.size() < 3)
-                continue;
-
-            unsigned short a;
-            unsigned short b = strip[0];
-            unsigned short c = strip[1];
-            for (size_t i = 2; i < strip.size(); i++)
-            {
-                a = b;
-                b = c;
-                c = strip[i];
-                if (a == b || b == c || a == c)
-                    continue;
-                if (i % 2 == 0)
-                    mesh.mTriangles.push_back({ a, b, c });
-                else
-                    mesh.mTriangles.push_back({ a, c, b });
-            }
-        }
-    }
-
 }
 
 namespace Nif

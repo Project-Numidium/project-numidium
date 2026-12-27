@@ -285,7 +285,7 @@ add_component_dir (sceneutil
 
 add_component_dir (nif
     renderdata
-    base collisionloader controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader havokcollision controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (nifosg

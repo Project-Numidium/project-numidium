@@ -48,6 +48,7 @@ namespace Nif
             bool mAnimated{ false };
             bool mGenerateCollision{ false };
             bool mVisibleOnly{ false };
+            bool mAuthoredCollision{ false };
             bool mAvoid{ false };
             const Nif::NiNode* mCollisionNode{ nullptr };
         };
