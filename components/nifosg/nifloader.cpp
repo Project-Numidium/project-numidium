@@ -53,12 +53,14 @@
 #include <components/nif/node.hpp>
 #include <components/nif/particle.hpp>
 #include <components/nif/property.hpp>
+#include <components/nif/renderdata.hpp>
 #include <components/nif/texture.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/extradata.hpp>
 #include <components/sceneutil/fog.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/morphgeometry.hpp>
+#include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/riggeometry.hpp>
 #include <components/sceneutil/skeleton.hpp>
 #include <components/sceneutil/texmat.hpp>
@@ -590,17 +592,12 @@ namespace NifOsg
             sequenceNode->setMode(osg::Sequence::START);
         }
 
-        osg::ref_ptr<osg::Image> handleSourceTexture(const Nif::NiSourceTexture* st) const
+        osg::ref_ptr<osg::Image> handleSourceTexture(const Render::TextureSource& source) const
         {
-            if (st)
-            {
-                if (st->mExternal)
-                    return getTextureImage(VFS::Path::toNormalized(st->mFile));
-
-                if (!st->mData.empty())
-                    return handleInternalTexture(st->mData.getPtr());
-            }
-
+            if (const auto* path = std::get_if<std::string_view>(&source))
+                return getTextureImage(VFS::Path::toNormalized(*path));
+            if (const auto* image = std::get_if<Render::ImageView>(&source))
+                return SceneUtil::createImage(*image, mFilename.value());
             return nullptr;
         }
 
@@ -1162,7 +1159,8 @@ namespace NifOsg
             bool wrapS, bool wrapT, unsigned int uvSet, osg::StateSet* stateset,
             std::vector<unsigned int>& boundTextures) const
         {
-            return attachTexture(name, handleSourceTexture(st), wrapS, wrapT, uvSet, stateset, boundTextures);
+            return attachTexture(name, st ? handleSourceTexture(Nif::describeSource(*st)) : nullptr, wrapS, wrapT,
+                uvSet, stateset, boundTextures);
         }
 
         static void clearBoundTextures(osg::StateSet* stateset, std::vector<unsigned int>& boundTextures)
@@ -1551,108 +1549,17 @@ namespace NifOsg
             const std::vector<unsigned int>& boundTextures, int animflags)
         {
             const Nif::NiGeometry* niGeometry = static_cast<const Nif::NiGeometry*>(nifNode);
-            if (niGeometry->mData.empty())
+            const auto mesh = Nif::describeMesh(*niGeometry);
+            if (!mesh.mPositions.size())
                 return;
 
-            const Nif::NiGeometryData* niGeometryData = niGeometry->mData.getPtr();
-
-            const auto& vertices = niGeometryData->mVertices;
-            if (vertices.empty())
-                return;
-
-            bool hasPartitions = false;
-            if (!niGeometry->mSkin.empty())
+            for (unsigned int uvSet : boundTextures)
             {
-                const Nif::NiSkinInstance* skin = niGeometry->mSkin.getPtr();
-                const Nif::NiSkinPartition* partitions = skin->getPartitions();
-                hasPartitions = partitions != nullptr;
-                if (hasPartitions)
-                {
-                    for (const Nif::NiSkinPartition::Partition& partition : partitions->mPartitions)
-                    {
-                        const std::vector<unsigned short>& trueTriangles = partition.mTrueTriangles;
-                        if (!trueTriangles.empty())
-                        {
-                            geometry->addPrimitiveSet(new osg::DrawElementsUShort(osg::PrimitiveSet::TRIANGLES,
-                                static_cast<unsigned>(trueTriangles.size()), trueTriangles.data()));
-                        }
-                        for (const auto& strip : partition.mTrueStrips)
-                        {
-                            if (strip.size() < 3)
-                                continue;
-                            geometry->addPrimitiveSet(new osg::DrawElementsUShort(
-                                osg::PrimitiveSet::TRIANGLE_STRIP, static_cast<unsigned>(strip.size()), strip.data()));
-                        }
-                    }
-                }
-            }
-
-            if (!hasPartitions)
-            {
-                if (niGeometry->mRecordType == Nif::RC_NiTriShape || nifNode->mRecordType == Nif::RC_BSLODTriShape)
-                {
-                    auto data = static_cast<const Nif::NiTriShapeData*>(niGeometryData);
-                    const std::vector<unsigned short>& triangles = data->mTriangles;
-                    if (triangles.empty())
-                        return;
-                    geometry->addPrimitiveSet(new osg::DrawElementsUShort(
-                        osg::PrimitiveSet::TRIANGLES, static_cast<unsigned>(triangles.size()), triangles.data()));
-                }
-                else if (niGeometry->mRecordType == Nif::RC_NiTriStrips)
-                {
-                    auto data = static_cast<const Nif::NiTriStripsData*>(niGeometryData);
-                    bool hasGeometry = false;
-                    for (const std::vector<unsigned short>& strip : data->mStrips)
-                    {
-                        if (strip.size() < 3)
-                            continue;
-                        geometry->addPrimitiveSet(new osg::DrawElementsUShort(
-                            osg::PrimitiveSet::TRIANGLE_STRIP, static_cast<unsigned>(strip.size()), strip.data()));
-                        hasGeometry = true;
-                    }
-                    if (!hasGeometry)
-                        return;
-                }
-                else if (niGeometry->mRecordType == Nif::RC_NiLines)
-                {
-                    auto data = static_cast<const Nif::NiLinesData*>(niGeometryData);
-                    const auto& line = data->mLines;
-                    if (line.empty())
-                        return;
-                    geometry->addPrimitiveSet(new osg::DrawElementsUShort(
-                        osg::PrimitiveSet::LINES, static_cast<unsigned>(line.size()), line.data()));
-                }
-            }
-
-            const auto& normals = niGeometryData->mNormals;
-            const auto& colors = niGeometryData->mColors;
-
-            geometry->setVertexArray(new osg::Vec3Array(static_cast<unsigned>(vertices.size()), vertices.data()));
-            if (!normals.empty())
-                geometry->setNormalArray(new osg::Vec3Array(static_cast<unsigned>(normals.size()), normals.data()),
-                    osg::Array::BIND_PER_VERTEX);
-            if (!colors.empty())
-                geometry->setColorArray(new osg::Vec4Array(static_cast<unsigned>(colors.size()), colors.data()),
-                    osg::Array::BIND_PER_VERTEX);
-
-            const auto& uvlist = niGeometryData->mUVList;
-            int textureStage = 0;
-            for (auto it = boundTextures.begin(); it != boundTextures.end(); ++it, ++textureStage)
-            {
-                unsigned int uvSet = *it;
-                if (uvSet >= uvlist.size())
-                {
+                if (uvSet >= mesh.mTexCoords.size())
                     Log(Debug::Verbose) << "Out of bounds UV set " << uvSet << " on shape \"" << nifNode->mName
                                         << "\" in " << mFilename;
-                    if (uvlist.empty())
-                        continue;
-                    uvSet = 0;
-                }
-
-                geometry->setTexCoordArray(textureStage,
-                    new osg::Vec2Array(static_cast<unsigned>(uvlist[uvSet].size()), uvlist[uvSet].data()),
-                    osg::Array::BIND_PER_VERTEX);
             }
+            SceneUtil::applyMesh(*geometry, mesh, boundTextures);
 
             // SceneUtil::Material properties are handled here for two reasons:
             // - if there are no vertex colors, we need to disable colorMode.
@@ -1664,7 +1571,7 @@ namespace NifOsg
                 drawableProps.emplace_back(niGeometry->mShaderProperty.getPtr());
             if (!niGeometry->mAlphaProperty.empty())
                 drawableProps.emplace_back(niGeometry->mAlphaProperty.getPtr());
-            applyDrawableProperties(parentNode, drawableProps, composite, !niGeometryData->mColors.empty(), animflags);
+            applyDrawableProperties(parentNode, drawableProps, composite, mesh.mColors.size() != 0, animflags);
         }
 
         void handleNiGeometry(const Nif::NiAVObject* nifNode, const Nif::Parent* parent, osg::Group* parentNode,
@@ -2052,140 +1959,6 @@ namespace NifOsg
             }
         }
 
-        osg::ref_ptr<osg::Image> handleInternalTexture(const Nif::NiPixelData* pixelData) const
-        {
-            if (pixelData->mMipmaps.empty())
-                return nullptr;
-
-            // Not fatal, but warn the user
-            if (pixelData->mNumFaces != 1)
-                Log(Debug::Info) << "Unsupported multifaceted internal texture in " << mFilename;
-
-            using Nif::NiPixelFormat;
-            NiPixelFormat niPixelFormat = pixelData->mPixelFormat;
-            GLenum pixelformat = 0;
-            // Pixel row alignment. Defining it to be consistent with OSG DDS plugin
-            int packing = 1;
-            switch (niPixelFormat.mFormat)
-            {
-                case NiPixelFormat::Format::RGB:
-                    pixelformat = GL_RGB;
-                    break;
-                case NiPixelFormat::Format::RGBA:
-                    pixelformat = GL_RGBA;
-                    break;
-                case NiPixelFormat::Format::Palette:
-                case NiPixelFormat::Format::PaletteAlpha:
-                    pixelformat = GL_RED; // Each color is defined by a byte.
-                    break;
-                case NiPixelFormat::Format::BGR:
-                    pixelformat = GL_BGR;
-                    break;
-                case NiPixelFormat::Format::BGRA:
-                    pixelformat = GL_BGRA;
-                    break;
-                case NiPixelFormat::Format::DXT1:
-                    pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
-                    packing = 2;
-                    break;
-                case NiPixelFormat::Format::DXT3:
-                    pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-                    packing = 4;
-                    break;
-                case NiPixelFormat::Format::DXT5:
-                    pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-                    packing = 4;
-                    break;
-                default:
-                    Log(Debug::Info) << "Unhandled internal pixel format "
-                                     << static_cast<uint32_t>(niPixelFormat.mFormat) << " in " << mFilename;
-                    return nullptr;
-            }
-
-            int width = 0;
-            int height = 0;
-
-            std::vector<unsigned int> mipmapOffsets;
-            for (unsigned int i = 0; i < pixelData->mMipmaps.size(); ++i)
-            {
-                const Nif::NiPixelData::Mipmap& mip = pixelData->mMipmaps[i];
-
-                size_t mipSize = osg::Image::computeImageSizeInBytes(
-                    mip.mWidth, mip.mHeight, 1, pixelformat, GL_UNSIGNED_BYTE, packing);
-                if (mipSize + mip.mOffset > pixelData->mData.size())
-                {
-                    Log(Debug::Info) << "Internal texture's mipmap data out of bounds, ignoring texture";
-                    return nullptr;
-                }
-
-                if (i != 0)
-                    mipmapOffsets.push_back(mip.mOffset);
-                else
-                {
-                    width = mip.mWidth;
-                    height = mip.mHeight;
-                }
-            }
-
-            if (width <= 0 || height <= 0)
-            {
-                Log(Debug::Info) << "Internal Texture Width and height must be non zero, ignoring texture";
-                return nullptr;
-            }
-
-            osg::ref_ptr<osg::Image> image(new osg::Image);
-            const std::vector<unsigned char>& pixels = pixelData->mData;
-            switch (niPixelFormat.mFormat)
-            {
-                case NiPixelFormat::Format::RGB:
-                case NiPixelFormat::Format::RGBA:
-                case NiPixelFormat::Format::BGR:
-                case NiPixelFormat::Format::BGRA:
-                case NiPixelFormat::Format::DXT1:
-                case NiPixelFormat::Format::DXT3:
-                case NiPixelFormat::Format::DXT5:
-                {
-                    unsigned char* data = new unsigned char[pixels.size()];
-                    memcpy(data, pixels.data(), pixels.size());
-                    image->setImage(width, height, 1, pixelformat, pixelformat, GL_UNSIGNED_BYTE, data,
-                        osg::Image::USE_NEW_DELETE, packing);
-                    break;
-                }
-                case NiPixelFormat::Format::Palette:
-                case NiPixelFormat::Format::PaletteAlpha:
-                {
-                    if (pixelData->mPalette.empty() || niPixelFormat.mBitsPerPixel != 8)
-                    {
-                        Log(Debug::Info) << "Palettized texture in " << mFilename << " is invalid, ignoring";
-                        return nullptr;
-                    }
-                    pixelformat = niPixelFormat.mFormat == NiPixelFormat::Format::PaletteAlpha ? GL_RGBA : GL_RGB;
-                    // We're going to convert the indices that pixel data contains
-                    // into real colors using the palette.
-                    const auto& palette = pixelData->mPalette->mColors;
-                    const int numChannels = pixelformat == GL_RGBA ? 4 : 3;
-                    unsigned char* data = new unsigned char[pixels.size() * numChannels];
-                    unsigned char* pixel = data;
-                    for (unsigned char index : pixels)
-                    {
-                        memcpy(pixel, &palette[index], sizeof(unsigned char) * numChannels);
-                        pixel += numChannels;
-                    }
-                    for (unsigned int& offset : mipmapOffsets)
-                        offset *= numChannels;
-                    image->setImage(width, height, 1, pixelformat, pixelformat, GL_UNSIGNED_BYTE, data,
-                        osg::Image::USE_NEW_DELETE, packing);
-                    break;
-                }
-                default:
-                    return nullptr;
-            }
-
-            image->setMipmapLevels(mipmapOffsets);
-
-            return image;
-        }
-
         static void handleDepthFlags(osg::StateSet* stateset, bool depthTest, bool depthWrite)
         {
             if (!depthWrite && !depthTest)
@@ -2212,72 +1985,29 @@ namespace NifOsg
             // shadow casting shader will need to be updated accordingly.
             for (size_t i = 0; i < texprop->mTextures.size(); ++i)
             {
-                const Nif::NiTexturingProperty::Texture& tex = texprop->mTextures[i];
-                if (tex.mEnabled || (i == Nif::NiTexturingProperty::BaseTexture && !texprop->mController.empty()))
+                const auto binding = Nif::describeTexture(*texprop, i);
+                if (!binding)
                 {
-                    std::string textureName;
-                    switch (i)
+                    if (texprop->mTextures[i].mEnabled)
                     {
-                        // These are handled later on
-                        case Nif::NiTexturingProperty::BaseTexture:
-                            textureName = "diffuseMap";
-                            break;
-                        case Nif::NiTexturingProperty::GlowTexture:
-                            textureName = "emissiveMap";
-                            break;
-                        case Nif::NiTexturingProperty::DarkTexture:
-                            textureName = "darkMap";
-                            break;
-                        case Nif::NiTexturingProperty::BumpTexture:
-                            textureName = "bumpMap";
-                            break;
-                        case Nif::NiTexturingProperty::DetailTexture:
-                            textureName = "detailMap";
-                            break;
-                        case Nif::NiTexturingProperty::DecalTexture:
-                            textureName = "decalMap";
-                            break;
-                        case Nif::NiTexturingProperty::GlossTexture:
-                            textureName = "glossMap";
-                            break;
-                        default:
-                        {
+                        if (i == Nif::NiTexturingProperty::BaseTexture)
+                            Log(Debug::Warning) << "Base texture is in use but empty on shape \"" << nodeName
+                                                << "\" in " << mFilename;
+                        else if (i > Nif::NiTexturingProperty::DecalTexture)
                             Log(Debug::Info) << "Unhandled texture stage " << i << " on shape \"" << nodeName
                                              << "\" in " << mFilename;
-                            continue;
-                        }
                     }
+                    continue;
+                }
 
-                    if (tex.mEnabled)
-                    {
-                        if (tex.mSourceTexture.empty() && texprop->mController.empty())
-                        {
-                            if (i == 0)
-                                Log(Debug::Warning) << "Base texture is in use but empty on shape \"" << nodeName
-                                                    << "\" in " << mFilename;
-                            continue;
-                        }
-
-                        if (!tex.mSourceTexture.empty())
-                            attachNiSourceTexture(textureName, tex.mSourceTexture.getPtr(), tex.wrapS(), tex.wrapT(),
-                                tex.mUVSet, stateset, boundTextures);
-                        else
-                            attachTexture(
-                                textureName, nullptr, tex.wrapS(), tex.wrapT(), tex.mUVSet, stateset, boundTextures);
-                    }
-                    else
-                    {
-                        // Texture only comes from NiFlipController, so tex is ignored, set defaults
-                        attachTexture(textureName, nullptr, true, true, 0, stateset, boundTextures);
-                    }
-
-                    if (i == Nif::NiTexturingProperty::BumpTexture)
-                    {
-                        osg::Matrix2 bumpMapMatrix(texprop->mBumpMapMatrix.x(), texprop->mBumpMapMatrix.y(),
-                            texprop->mBumpMapMatrix.z(), texprop->mBumpMapMatrix.w());
-                        stateset->addUniform(new osg::Uniform("bumpMapMatrix", bumpMapMatrix));
-                        stateset->addUniform(new osg::Uniform("envMapLumaBias", texprop->mEnvMapLumaBias));
-                    }
+                attachTexture(SceneUtil::textureName(binding->mRole), handleSourceTexture(binding->mSource),
+                    binding->mWrapS, binding->mWrapT, binding->mUVSet, stateset, boundTextures);
+                if (binding->mRole == Render::TextureRole::Bump)
+                {
+                    osg::Matrix2 bumpMapMatrix(texprop->mBumpMapMatrix.x(), texprop->mBumpMapMatrix.y(),
+                        texprop->mBumpMapMatrix.z(), texprop->mBumpMapMatrix.w());
+                    stateset->addUniform(new osg::Uniform("bumpMapMatrix", bumpMapMatrix));
+                    stateset->addUniform(new osg::Uniform("envMapLumaBias", texprop->mEnvMapLumaBias));
                 }
             }
             handleTextureControllers(texprop, composite, stateset, animflags);
@@ -2811,13 +2541,7 @@ namespace NifOsg
                     {
                         const Nif::NiMaterialProperty* matprop = static_cast<const Nif::NiMaterialProperty*>(property);
 
-                        mat->setDiffuse(osg::Vec4f(matprop->mDiffuse, matprop->mAlpha));
-                        mat->setAmbient(osg::Vec4f(matprop->mAmbient, 1.f));
-                        mat->setEmission(osg::Vec4f(matprop->mEmissive, 1.f));
-                        mat->setEmissiveMultiplier(matprop->mEmissiveMult);
-
-                        mat->setSpecular(osg::Vec4f(matprop->mSpecular, 1.f));
-                        mat->setShininess(matprop->mGlossiness);
+                        SceneUtil::applyMaterial(*mat, Nif::describeMaterial(*matprop));
 
                         if (!matprop->mController.empty())
                         {

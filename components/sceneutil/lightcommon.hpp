@@ -1,7 +1,7 @@
 #ifndef COMPONENTS_SCENEUTIL_LIGHTCOMMON
 #define COMPONENTS_SCENEUTIL_LIGHTCOMMON
 
-#include <osg/Vec4>
+#include <components/render/scene.hpp>
 
 namespace ESM4
 {
@@ -15,20 +15,10 @@ namespace ESM
 
 namespace SceneUtil
 {
-    struct LightCommon
+    struct LightCommon : Render::Light
     {
         explicit LightCommon(const ESM::Light& light);
         explicit LightCommon(const ESM4::Light& light);
-
-        bool mFlicker;
-        bool mFlickerSlow;
-        bool mNegative;
-        bool mPulse;
-        bool mPulseSlow;
-        bool mOffDefault;
-
-        osg::Vec4 mColor;
-        float mRadius;
     };
 
 }

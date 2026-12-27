@@ -89,6 +89,11 @@ namespace Debug
     struct DebugDrawer;
 }
 
+namespace Render
+{
+    struct Perspective;
+}
+
 namespace MWRender
 {
     class IntersectionVisitorWithIgnoreList;
@@ -306,6 +311,7 @@ namespace MWRender
             mUpdateProjectionMatrix = true;
         }
         osg::Vec2f getProjectionOffset() const { return mProjectionOffset; }
+        Render::Perspective getPerspective() const;
 
     private:
         void updateTextureFiltering();

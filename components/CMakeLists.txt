@@ -266,7 +266,10 @@ add_component_dir (shader
     shadermanager shadervisitor removedalphafunc
     )
 
+add_component_dir (render scene)
+
 add_component_dir (sceneutil
+    renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil writescene serialize optimizer
     detourdebugdraw navmesh agentpath animblendrules shadow mwshadowtechnique recastmesh shadowsbin osgacontroller rtt
@@ -276,6 +279,7 @@ add_component_dir (sceneutil
     )
 
 add_component_dir (nif
+    renderdata
     base collisionloader controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
     )
 

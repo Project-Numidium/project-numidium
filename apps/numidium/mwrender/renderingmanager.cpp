@@ -39,6 +39,7 @@
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/rtt.hpp>
 #include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/stateupdater.hpp>
@@ -1259,7 +1260,7 @@ namespace MWRender
         mWater->emitRipple(pos);
     }
 
-    void RenderingManager::updateProjectionMatrix()
+    Render::Perspective RenderingManager::getPerspective() const
     {
         if (mNearClip < 0.0f)
             throw std::runtime_error("Near clip is less than zero");
@@ -1269,33 +1270,19 @@ namespace MWRender
         const int width = Settings::video().mResolutionX;
         const int height = Settings::video().mResolutionY;
 
-        const double aspect = (height == 0) ? 1.0 : static_cast<double>(width) / height;
         const float fov = mFieldOfViewOverridden ? mFieldOfViewOverride : mFieldOfView;
+        return { fov, mNearClip, mViewDistance, width, height, { mProjectionOffset.x(), mProjectionOffset.y() } };
+    }
 
-        osg::Matrix unreversedProjectionMatrix = osg::Matrix::perspective(fov, aspect, mNearClip, mViewDistance);
+    void RenderingManager::updateProjectionMatrix()
+    {
+        const auto perspective = getPerspective();
+        const auto matrices = SceneUtil::projectionMatrices(perspective, SceneUtil::AutoDepth::isReversed());
+        mViewer->getCamera()->setProjectionMatrix(matrices.mCulling);
+        mPerViewUniformStateUpdater->setProjectionMatrix(matrices.mDrawing);
 
-        osg::Matrix projectionMatrix = SceneUtil::AutoDepth::isReversed()
-            ? SceneUtil::getReversedZProjectionMatrixAsPerspective(fov, aspect, mNearClip, mViewDistance)
-            : unreversedProjectionMatrix;
-
-        if (width != 0 && height != 0)
-        {
-            double offsetX = (mProjectionOffset.x() / width) * 2.0;
-            double offsetY = (mProjectionOffset.y() / height) * 2.0;
-
-            const osg::Matrix translation = osg::Matrix::translate(offsetX, offsetY, 0.0);
-
-            projectionMatrix.postMult(translation);
-            unreversedProjectionMatrix.postMult(translation);
-        }
-
-        // We always set the cameras projection matrix to the un-reversed variant for correct frustum culling.
-        mViewer->getCamera()->setProjectionMatrix(unreversedProjectionMatrix);
-
-        mPerViewUniformStateUpdater->setProjectionMatrix(projectionMatrix);
-
-        mSharedUniformStateUpdater->setNear(mNearClip);
-        mSharedUniformStateUpdater->setFar(mViewDistance);
+        mSharedUniformStateUpdater->setNear(perspective.mNear);
+        mSharedUniformStateUpdater->setFar(perspective.mFar);
 
         if (Stereo::getStereo())
         {
@@ -1305,7 +1292,7 @@ namespace MWRender
         }
         else
         {
-            setScreenRes(width, height);
+            setScreenRes(perspective.mWidth, perspective.mHeight);
         }
 
         const float distance = terrainViewDistance();
@@ -1315,7 +1302,7 @@ namespace MWRender
         if (mPostProcessor)
         {
             mPostProcessor->getStateUpdater()->setProjectionMatrix(mPerViewUniformStateUpdater->getProjectionMatrix());
-            mPostProcessor->getStateUpdater()->setFov(fov);
+            mPostProcessor->getStateUpdater()->setFov(perspective.mVerticalFovDegrees);
         }
     }
 

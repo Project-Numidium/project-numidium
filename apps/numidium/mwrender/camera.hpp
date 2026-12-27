@@ -18,6 +18,11 @@ namespace osg
     class Node;
 }
 
+namespace Render
+{
+    struct CameraView;
+}
+
 namespace MWRender
 {
     class NpcAnimation;
@@ -66,6 +71,7 @@ namespace MWRender
 
         /// Update the view matrix of \a cam
         void updateCamera(osg::Camera* cam);
+        Render::CameraView getRenderView() const;
 
         /// Reset to defaults
         void reset() { setMode(Mode::FirstPerson); }

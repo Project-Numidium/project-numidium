@@ -2,32 +2,29 @@
 #include "lightcommon.hpp"
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
-#include <components/sceneutil/util.hpp>
 
 namespace SceneUtil
 {
-    LightCommon::LightCommon(const ESM::Light& light)
-        : mFlicker(light.mData.mFlags & ESM::Light::Flicker)
-        , mFlickerSlow(light.mData.mFlags & ESM::Light::FlickerSlow)
-        , mNegative(light.mData.mFlags & ESM::Light::Negative)
-        , mPulse(light.mData.mFlags & ESM::Light::Pulse)
-        , mPulseSlow(light.mData.mFlags & ESM::Light::PulseSlow)
-        , mOffDefault(light.mData.mFlags & ESM::Light::OffDefault)
-        , mColor(SceneUtil::colourFromRGB(light.mData.mColor))
-        , mRadius(static_cast<float>(light.mData.mRadius))
+    namespace
+    {
+        template <class Record>
+        Render::Light describeLight(unsigned int rgb, float radius, unsigned int flags)
+        {
+            return { { (rgb & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, ((rgb >> 16) & 255) / 255.f, 1.f }, radius,
+                (flags & Record::Flicker) != 0, (flags & Record::FlickerSlow) != 0, (flags & Record::Negative) != 0,
+                (flags & Record::Pulse) != 0, (flags & Record::PulseSlow) != 0, (flags & Record::OffDefault) != 0 };
+        }
+    }
 
+    LightCommon::LightCommon(const ESM::Light& light)
+        : Render::Light(describeLight<ESM::Light>(
+              light.mData.mColor, static_cast<float>(light.mData.mRadius), light.mData.mFlags))
     {
     }
-    LightCommon::LightCommon(const ESM4::Light& light)
-        : mFlicker(light.mData.flags & ESM4::Light::Flicker)
-        , mFlickerSlow(light.mData.flags & ESM4::Light::FlickerSlow)
-        , mNegative(light.mData.flags & ESM::Light::Negative)
-        , mPulse(light.mData.flags & ESM4::Light::Pulse)
-        , mPulseSlow(light.mData.flags & ESM4::Light::PulseSlow)
-        , mOffDefault(light.mData.flags & ESM4::Light::OffDefault)
-        , mColor(SceneUtil::colourFromRGB(light.mData.colour))
-        , mRadius(static_cast<float>(light.mData.radius))
 
+    LightCommon::LightCommon(const ESM4::Light& light)
+        : Render::Light(
+              describeLight<ESM4::Light>(light.mData.colour, static_cast<float>(light.mData.radius), light.mData.flags))
     {
     }
 }

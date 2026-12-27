@@ -6,7 +6,7 @@
 
 #include <components/esm3/loadligh.hpp>
 #include <components/fallback/fallback.hpp>
-#include <components/sceneutil/lightcommon.hpp>
+#include <components/sceneutil/renderdata.hpp>
 
 #include "lightcontroller.hpp"
 #include "lightmanager.hpp"
@@ -93,7 +93,7 @@ namespace SceneUtil
     }
 
     osg::ref_ptr<LightSource> addLight(
-        osg::Group* node, const SceneUtil::LightCommon& esmLight, unsigned int lightMask, bool isExterior)
+        osg::Group* node, const Render::Light& esmLight, unsigned int lightMask, bool isExterior)
     {
         SceneUtil::FindByNameVisitor visitor("AttachLight");
         node->accept(visitor);
@@ -112,7 +112,7 @@ namespace SceneUtil
     }
 
     osg::ref_ptr<LightSource> createLightSource(
-        const SceneUtil::LightCommon& esmLight, unsigned int lightMask, bool isExterior, const osg::Vec4f& ambient)
+        const Render::Light& esmLight, unsigned int lightMask, bool isExterior, const osg::Vec4f& ambient)
     {
         osg::ref_ptr<SceneUtil::LightSource> lightSource(new SceneUtil::LightSource);
         SceneUtil::Light light;
@@ -124,8 +124,8 @@ namespace SceneUtil
 
         configureLight(light, radius, isExterior);
 
-        osg::Vec4f diffuse = esmLight.mColor;
-        osg::Vec4f specular = esmLight.mColor; // ESM format doesn't provide specular
+        osg::Vec4f diffuse = toOsg(esmLight.mColor);
+        osg::Vec4f specular = diffuse; // ESM format doesn't provide specular
         if (esmLight.mNegative)
         {
             diffuse *= -1;

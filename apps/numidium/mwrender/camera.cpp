@@ -5,6 +5,7 @@
 #include <components/misc/mathutil.hpp>
 #include <components/sceneutil/nodecallback.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
+#include <components/sceneutil/renderdata.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/windowmanager.hpp"
@@ -107,7 +108,7 @@ namespace MWRender
         return offset;
     }
 
-    void Camera::updateCamera(osg::Camera* cam)
+    Render::CameraView Camera::getRenderView() const
     {
         osg::Quat orient = getOrient();
         osg::Vec3d forward = orient * osg::Vec3d(0, 1, 0);
@@ -124,7 +125,12 @@ namespace MWRender
             osg::Vec3d recalculatedTrackedPosition = calculateTrackedPosition();
             pos = calculateFirstPersonPosition(recalculatedTrackedPosition);
         }
-        cam->setViewMatrixAsLookAt(pos, pos + forward, up);
+        return { { pos.x(), pos.y(), pos.z() }, { forward.x(), forward.y(), forward.z() }, { up.x(), up.y(), up.z() } };
+    }
+
+    void Camera::updateCamera(osg::Camera* cam)
+    {
+        cam->setViewMatrix(SceneUtil::viewMatrix(getRenderView()));
         mViewMatrix = cam->getViewMatrix();
         mProjectionMatrix = cam->getProjectionMatrix();
     }
