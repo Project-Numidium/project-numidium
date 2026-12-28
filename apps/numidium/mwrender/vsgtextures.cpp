@@ -112,6 +112,11 @@ namespace MWRender
         return result;
     }
 
+    void VsgTextures::prune()
+    {
+        std::erase_if(mTextures, [](const auto& item) { return item.second->referenceCount() == 1; });
+    }
+
     VsgTextures::Image VsgTextures::texture(const Render::TextureView* view, bool glow)
     {
         if (view)

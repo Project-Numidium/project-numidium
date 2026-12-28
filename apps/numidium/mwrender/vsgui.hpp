@@ -19,13 +19,13 @@ namespace MWRender
     {
     public:
         virtual ~UiPass() = default;
-        virtual void prepare(
-            osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent, const VsgScene* scene)
+        virtual void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
+            const VsgScene* scene, unsigned slot)
             = 0;
     };
 
-    std::shared_ptr<UiPass> addUiPass(
-        vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene, const VsgPreviews& previews);
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, vsg::CommandGraph& graph,
+        VsgScene* scene, const VsgPreviews& previews, std::shared_ptr<UiPass> previous);
 }
 
 #endif

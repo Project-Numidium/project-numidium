@@ -33,7 +33,7 @@ namespace MWRender
 {
 
     class Animation;
-    class WorldInterior;
+    class WorldScene;
 
     class Objects
     {
@@ -46,15 +46,15 @@ namespace MWRender
         Resource::ResourceSystem* mResourceSystem;
         SceneUtil::UnrefQueue& mUnrefQueue;
 
-        std::unique_ptr<WorldInterior> mInterior;
+        std::unique_ptr<WorldScene> mWorldScene;
         void insertBegin(const MWWorld::Ptr& ptr);
 
     public:
         Objects(Resource::ResourceSystem* resourceSystem, const osg::ref_ptr<osg::Group>& rootNode,
             SceneUtil::UnrefQueue& unrefQueue);
         ~Objects();
-        void setInterior(std::unique_ptr<WorldInterior> interior);
-        WorldInterior* interior() const { return mInterior.get(); }
+        void setWorldScene(std::unique_ptr<WorldScene> scene);
+        WorldScene* worldScene() const { return mWorldScene.get(); }
 
         /// @param allowLight If false, no lights will be created, and particles systems will be removed.
         void insertModel(const MWWorld::Ptr& ptr, const std::string& model, bool allowLight = true);

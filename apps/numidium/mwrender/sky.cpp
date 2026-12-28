@@ -1,4 +1,5 @@
 #include "sky.hpp"
+#include "interiorscene.hpp"
 
 #include <osg/Depth>
 #include <osg/PositionAttitudeTransform>
@@ -816,6 +817,26 @@ namespace MWRender
             quat.makeRotate(weather.getStormParticleRotation(), mStormParticleDirection);
             mParticleNode->setAttitude(quat);
         }
+    }
+
+    void SkyManager::describeSky(ExteriorFrame& frame) const
+    {
+        if (!mCreated || !mEnabled)
+            return;
+        frame.mClouds = mCloudNode.get();
+        frame.mCloudMap = mClouds.value();
+        frame.mNextCloudMap = mNextClouds.value();
+        frame.mCloudBlend = mCloudBlendFactor;
+        frame.mCloudOffset = mCloudAnimationTimer;
+        const auto current = mCloudMesh->getAttitude() * osg::Vec3f(1, 0, 0);
+        const auto next = mNextCloudMesh->getAttitude() * osg::Vec3f(1, 0, 0);
+        frame.mCloudRotation = { current.x(), current.y(), next.x(), next.y() };
+        frame.mSky = { mSkyColour.r(), mSkyColour.g(), mSkyColour.b(), 1.f };
+        frame.mCloudTint = { mCloudColour.r() + .13f, mCloudColour.g() + .13f, mCloudColour.b() + .13f, 1.f };
+        frame.mWind = mBaseWindSpeed;
+        frame.mRain = mRipplesEnabled ? mPrecipitationAlpha : 0.f;
+        frame.mRequiresBackground
+            = mAtmosphereNightNode->getNodeMask() != 0 || frame.mRain > 0 || !mCurrentParticleEffect.empty();
     }
 
     float SkyManager::getBaseWindSpeed() const

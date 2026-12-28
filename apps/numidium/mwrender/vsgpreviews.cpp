@@ -35,6 +35,13 @@ namespace MWRender
             vsg::SubpassDescription subpass{};
             subpass.colorAttachments.push_back({ 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL });
             subpass.depthStencilAttachments.push_back({ 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL });
+            vsg::SubpassDependency reuse{};
+            reuse.srcSubpass = VK_SUBPASS_EXTERNAL;
+            reuse.dstSubpass = 0;
+            reuse.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            reuse.dstStageMask
+                = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+            reuse.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
             vsg::SubpassDependency ready{};
             ready.srcSubpass = 0;
             ready.dstSubpass = VK_SUBPASS_EXTERNAL;
@@ -44,7 +51,7 @@ namespace MWRender
             ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
             return vsg::RenderPass::create(device,
                 vsg::RenderPass::Attachments{ color, vsg::defaultDepthAttachment(VK_FORMAT_D32_SFLOAT) },
-                vsg::RenderPass::Subpasses{ subpass }, vsg::RenderPass::Dependencies{ ready });
+                vsg::RenderPass::Subpasses{ subpass }, vsg::RenderPass::Dependencies{ reuse, ready });
         }
     }
 

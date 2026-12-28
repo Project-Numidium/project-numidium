@@ -1,0 +1,65 @@
+#ifndef NUMIDIUM_MWRENDER_VSGVISIBILITY_HPP
+#define NUMIDIUM_MWRENDER_VSGVISIBILITY_HPP
+
+#include <vsg/app/Camera.h>
+#include <vsg/nodes/VertexIndexDraw.h>
+#include <vsg/state/ComputePipeline.h>
+#include <vsg/state/DescriptorSet.h>
+
+namespace MWRender
+{
+    struct IndirectMesh final : vsg::Inherit<vsg::VertexIndexDraw, IndirectMesh>
+    {
+        struct Face
+        {
+            vsg::vec4 a, b, c;
+        };
+        std::vector<Face> mFaces;
+        vsg::dsphere mSphere;
+        vsg::ref_ptr<vsg::Buffer> mTransforms, mCommands;
+        VkDeviceSize mTransformOffset = 0, mCommandOffset = 0;
+
+        void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
+        void record(vsg::CommandBuffer& command) const override;
+    };
+
+    // Compiled before the main render pass. Only the placement records that
+    // have moved or changed visibility since the last submission are uploaded.
+    class VsgVisibility final : public vsg::Inherit<vsg::Command, VsgVisibility>
+    {
+        struct Instance
+        {
+            vsg::mat4 mMatrix;
+            vsg::vec4 mSphere;
+            vsg::uivec4 mBatch;
+        };
+        struct Params
+        {
+            vsg::mat4 mClip;
+            uint32_t mBatches, mFaces, mPass;
+        };
+        vsg::ref_ptr<vsg::Camera> mCamera;
+        vsg::mat4 mClip;
+        vsg::ref_ptr<vsg::ComputePipeline> mPipeline;
+        vsg::ref_ptr<vsg::DescriptorSet> mSet;
+        vsg::ref_ptr<vsg::Buffer> mInput, mDepth;
+        std::vector<vsg::ref_ptr<IndirectMesh>> mMeshes;
+        std::vector<Instance> mInstances;
+        mutable std::vector<IndirectMesh::Face> mFaces;
+        mutable std::vector<uint32_t> mDirty;
+        uint32_t mFaceCount = 0;
+        uint32_t mNext = 0;
+        mutable bool mInitial = true;
+        bool mOcclusion;
+
+    public:
+        VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);
+        void prepare();
+        void batch(IndirectMesh& mesh, uint32_t count);
+        uint32_t add(const IndirectMesh& mesh, const vsg::dmat4& matrix);
+        void update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled);
+        void compile(vsg::Context& context) override;
+        void record(vsg::CommandBuffer& command) const override;
+    };
+}
+#endif

@@ -5,6 +5,9 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 color;
 layout(location=3) in vec2 uv;
 layout(location=4) in vec2 glowUV;
+#ifdef INDIRECT
+layout(location=5) in mat4 model;
+#endif
 layout(location=0) out vec3 eyePosition;
 layout(location=1) out vec3 eyeNormal;
 layout(location=2) out vec4 tint;
@@ -13,10 +16,14 @@ layout(location=4) out vec2 glowCoord;
 
 void main()
 {
-    vec4 eye = matrices.modelView * vec4(position, 1.0);
+    mat4 view = matrices.modelView;
+#ifdef INDIRECT
+    view *= model;
+#endif
+    vec4 eye = view * vec4(position, 1.0);
     gl_Position = matrices.projection * eye;
     eyePosition = eye.xyz;
-    eyeNormal = mat3(matrices.modelView) * normal;
+    eyeNormal = mat3(view) * normal;
     tint = color;
     texCoord = uv;
     glowCoord = glowUV;

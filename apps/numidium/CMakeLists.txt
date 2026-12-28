@@ -18,7 +18,7 @@ set(NUMIDIUM_HEADERS
 source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${NUMIDIUM_HEADERS} ${NUMIDIUM_RESOURCES})
 
 add_numidium_dir (mwrender
-    actors objects renderingmanager worldinterior interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
+    actors objects renderingmanager worldscene interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
@@ -196,13 +196,16 @@ if(BUILD_NUMIDIUM)
     if(NUMIDIUM_ENABLE_VSG)
         target_sources(numidium PRIVATE
             mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
+            mwrender/vsgframe.cpp mwrender/vsgframe.hpp
+            mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp
             mwrender/vsgscene.cpp mwrender/vsgscene.hpp
             mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
             mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
+            mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
             mwrender/vsgactors.cpp mwrender/vsgactors.hpp
             mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
             mwrender/vsgui.cpp mwrender/vsgui.hpp)
-        foreach(shader actor.vert interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
+        foreach(shader visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
             string(REPLACE "." "_" symbol "${shader}")
             set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
             set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")
@@ -211,6 +214,12 @@ if(BUILD_NUMIDIUM)
                 DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
             target_sources(numidium PRIVATE "${output}")
         endforeach()
+        set(indirect_vertex "${CMAKE_CURRENT_BINARY_DIR}/indirect.vert.hpp")
+        set(vertex_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.vert")
+        add_custom_command(OUTPUT "${indirect_vertex}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDIRECT=1 --vn indirect_vert -o "${indirect_vertex}" "${vertex_source}"
+            DEPENDS "${vertex_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${indirect_vertex}")
         target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)
         target_link_libraries(numidium vsg::vsg)

@@ -40,6 +40,8 @@ namespace SceneUtil
 
 namespace MWRender
 {
+    struct ExteriorFrame;
+
     ///@brief The SkyManager handles rendering of the sky domes, celestial bodies as well as other objects that need to
     /// be rendered
     /// relative to the camera (e.g. weather particle effects)
@@ -103,6 +105,7 @@ namespace MWRender
 
         SceneUtil::RTTNode* getSkyRTT() { return mSkyRTT.get(); }
 
+        void describeSky(ExteriorFrame& frame) const;
         osg::Vec4f getSkyColor() const { return mSkyColour; }
 
     private:

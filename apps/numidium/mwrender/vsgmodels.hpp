@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_VSGMODELS_HPP
 #define NUMIDIUM_MWRENDER_VSGMODELS_HPP
 
+#include "vsgvisibility.hpp"
 #include <components/esmloader/worldcontent.hpp>
 
 #include <vsg/core/Array.h>
@@ -30,16 +31,30 @@ namespace MWRender
             vsg::dmat4 mBind;
             std::vector<unsigned> mPath;
             vsg::ref_ptr<vsg::Node> mGeometry;
+            IndirectMesh* mMesh;
+            uint32_t mTriangles;
         };
         struct Instance
         {
             vsg::ref_ptr<vsg::Switch> mVisible;
             std::span<const Shape> mShapes;
-            std::vector<vsg::ref_ptr<vsg::MatrixTransform>> mDraws;
+            struct Draw
+            {
+                vsg::ref_ptr<vsg::MatrixTransform> mDirect;
+                uint32_t mIndex = 0;
+            };
+            std::vector<Draw> mDraws;
+            bool mEnabled = true;
             float mScale;
             std::vector<std::uint32_t> mNodes;
             std::vector<std::pair<size_t, size_t>> mBindings;
         };
+        struct Cache;
+        std::unique_ptr<Cache> mCache;
+        vsg::ref_ptr<vsg::Camera> mCamera;
+        vsg::ref_ptr<VsgVisibility> mVisibility;
+        vsg::ref_ptr<vsg::Group> mCompute = vsg::Group::create();
+        void transformDraw(Instance& instance, size_t i, const vsg::dmat4& matrix);
         std::map<VFS::Path::Normalized, std::vector<Shape>> mModels;
         std::map<std::uint32_t, Instance> mInstances;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
@@ -47,7 +62,15 @@ namespace MWRender
     public:
         VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
             std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
-            vsg::ref_ptr<vsg::vec4Array> lights);
+            vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera);
+        ~VsgModels();
+        void populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements);
+        void prepare()
+        {
+            if (mVisibility)
+                mVisibility->prepare();
+        }
+        vsg::ref_ptr<vsg::Group> compute() const { return mCompute; }
 
         vsg::ref_ptr<vsg::Group> root() const { return mRoot; }
         bool hasModel(std::uint32_t id) const { return mInstances.contains(id); }

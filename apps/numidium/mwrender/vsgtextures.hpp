@@ -21,9 +21,9 @@ namespace MWRender
         Image mWhite;
         Image mBlack;
 
-        Image load(const std::string& path, bool wrapS, bool wrapT);
-
     public:
+        Image load(const std::string& path, bool wrapS = true, bool wrapT = true);
+        void prune();
         explicit VsgTextures(const VFS::Manager& vfs);
         Image texture(const Render::TextureView* view, bool glow);
         Image normal(const Render::TextureView* base, std::string_view suffix);

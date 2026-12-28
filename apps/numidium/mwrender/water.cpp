@@ -468,6 +468,11 @@ namespace MWRender
         return mWaterNode->getPosition();
     }
 
+    osg::Group* Water::surfaceRoot() const
+    {
+        return mWaterNode.get();
+    }
+
     osg::Drawable* Water::getDrawable() const
     {
         return mWaterGeom;

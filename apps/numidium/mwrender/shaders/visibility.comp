@@ -1,0 +1,99 @@
+#version 450
+layout(local_size_x=64) in;
+
+// One compacted run and one VkDrawIndexedIndirectCommand per mesh/material.
+struct Instance { mat4 model; vec4 sphere; uvec4 batch; };
+struct Draw { uint count, instances, firstIndex, vertexOffset, firstInstance; };
+struct Triangle { vec4 a, b, c; };
+layout(std430,binding=0) readonly buffer Scene { Instance objects[]; };
+layout(std430,binding=1) writeonly buffer Visible { mat4 transforms[]; };
+layout(std430,binding=2) writeonly buffer Indirect { Draw draws[]; };
+// Reversed Z. Zero means unknown. Levels 128x64, 64x32, 32x16, 16x8.
+const ivec2 size = ivec2(128,64);
+const int offsets[4] = int[](0,8192,10240,10752);
+layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
+layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass; } pc;
+
+float area(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
+
+// Rasterize only fully covered cells. A triangle crossing the eye or a clip
+// plane cannot be used as evidence of occlusion. No history or CPU readback.
+void raster(uint index)
+{
+    if (index >= pc.faces) return;
+    Triangle tri = triangles[index];
+    Instance obj = objects[floatBitsToUint(tri.a.w)];
+    if (obj.sphere.w < 0) return;
+    mat4 m = pc.clip * obj.model;
+    vec4 a = m * vec4(tri.a.xyz,1), b = m * vec4(tri.b.xyz,1), c = m * vec4(tri.c.xyz,1);
+    if (min(min(a.w-a.z,b.w-b.z),c.w-c.z) <= 0 || min(min(a.z,b.z),c.z) <= 0) return;
+    vec2 p = (.5*a.xy/a.w+.5)*size;
+    vec2 q = (.5*b.xy/b.w+.5)*size;
+    vec2 r = (.5*c.xy/c.w+.5)*size;
+    // In framebuffer coordinates counter-clockwise faces have negative area.
+    float signArea = sign(area(q-p,r-p));
+    if (signArea == 0 || signArea*tri.b.w < 0) return;
+    ivec2 lo = ivec2(ceil(clamp(min(p,min(q,r)),vec2(0),vec2(size))));
+    ivec2 hi = ivec2(floor(clamp(max(p,max(q,r)),vec2(0),vec2(size))));
+    uint farDepth = floatBitsToUint(min(min(a.z/a.w,b.z/b.w),c.z/c.w));
+    vec3 dx = vec3(q.x-p.x,r.x-q.x,p.x-r.x)*signArea;
+    vec3 dy = vec3(q.y-p.y,r.y-q.y,p.y-r.y)*signArea;
+    vec3 inset = .51*(abs(dx)+abs(dy));
+    // Spread large foreground triangles over a workgroup. A single
+    // invocation walking a full-screen triangle would stall the whole wave.
+    int lane = int(gl_LocalInvocationID.x);
+    for (int y=lo.y+lane/8; y<hi.y; y+=8)
+        for (int x=lo.x+lane%8; x<hi.x; x+=8)
+        {
+            vec3 edges = dx*(y+.5-vec3(p.y,q.y,r.y))-dy*(x+.5-vec3(p.x,q.x,r.x));
+            if (all(greaterThan(edges,inset)))
+                atomicMax(z[y*size.x+x],farDepth);
+        }
+}
+
+void reduceLevel(uint index, int level)
+{
+    int stride = size.x >> level;
+    if (index >= stride*(size.y >> level)) return;
+    int i = offsets[level-1] + 2*(int(index)%stride) + 4*stride*(int(index)/stride);
+    z[offsets[level]+index] = min(min(z[i],z[i+1]),min(z[i+2*stride],z[i+2*stride+1]));
+}
+
+bool visible(vec4 bound)
+{
+    if (bound.w < 0) return false;
+    vec4 p = pc.clip * vec4(bound.xyz,1);
+    mat4 rows = transpose(pc.clip);
+    vec4 extent = bound.w * vec4(length(rows[0].xyz),length(rows[1].xyz),length(rows[2].xyz),length(rows[3].xyz));
+    vec4 lo = p-extent, hi = p+extent;
+    if (max(abs(p.x)-extent.x,abs(p.y)-extent.y) > hi.w || hi.z < 0 || lo.z > hi.w) return false;
+    if (pc.faces == 0 || lo.w <= 0 || hi.z >= lo.w) return true;
+
+    vec2 lower = min(lo.xy/lo.w,lo.xy/hi.w);
+    vec2 upper = max(hi.xy/lo.w,hi.xy/hi.w);
+    ivec2 a = ivec2(clamp((.5*lower+.5)*size-.1,vec2(0),vec2(size-1)));
+    ivec2 b = ivec2(clamp((.5*upper+.5)*size+.1,vec2(0),vec2(size-1)));
+    int level = clamp(findMSB(max(b.x-a.x,b.y-a.y)),0,3);
+    a >>= level;
+    b >>= level;
+    float nearest = hi.z/lo.w;
+    for (int y=a.y; y<=b.y; ++y)
+        for (int x=a.x; x<=b.x; ++x)
+            if (uintBitsToFloat(z[offsets[level]+y*(size.x>>level)+x]) <= nearest*1.002+.000001)
+                return true;
+    return false;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (pc.pass == 0) { raster(gl_WorkGroupID.x); return; }
+    if (pc.pass < 4) { reduceLevel(i,int(pc.pass)); return; }
+    if (i >= pc.batches) return;
+    uvec3 batch = objects[i].batch.xyz;
+    uint count = 0;
+    for (uint j=batch.x; j<batch.y; ++j)
+        if (visible(objects[j].sphere))
+            transforms[batch.x+count++] = objects[j].model;
+    draws[i] = Draw(batch.z,count,0,0,0);
+}

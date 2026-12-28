@@ -1,0 +1,71 @@
+#ifndef NUMIDIUM_MWRENDER_VSGFRAME_HPP
+#define NUMIDIUM_MWRENDER_VSGFRAME_HPP
+
+#include <vsg/app/Viewer.h>
+#include <vsg/vk/Fence.h>
+
+#include <array>
+#include <chrono>
+#include <future>
+#include <semaphore>
+#include <thread>
+
+namespace MWRender
+{
+    // The client owns one graphics submission per frame. Slots are independent
+    // of the swapchain image index (acquire may return images in any order).
+    class VsgFrames
+    {
+        using Clock = std::chrono::steady_clock;
+        struct Slot
+        {
+            vsg::ref_ptr<vsg::Fence> mFence;
+        };
+        vsg::ref_ptr<vsg::Device> mDevice;
+        std::array<Slot, 2> mSlots;
+        unsigned mIndex = 0;
+        bool mProfile;
+        VkQueryPool mQueries = VK_NULL_HANDLE;
+        uint64_t mTimestampMask = 0;
+        double mPeriod = 0;
+        Clock::time_point mLast;
+        std::array<double, 9> mTotals{};
+        unsigned mSamples = 0;
+        unsigned mGpuSamples = 0;
+
+        std::packaged_task<vsg::TransferTask::TransferResult()> mTransfer;
+        std::binary_semaphore mReady{ 0 };
+        std::jthread mWorker;
+
+        void wait(unsigned slot);
+
+    public:
+        enum Stage
+        {
+            Wait,
+            Scene,
+            Compile,
+            Ui,
+            Acquire,
+            Submit,
+            Present,
+            Gpu,
+            GpuPrepare
+        };
+        VsgFrames(vsg::Window& window, int family);
+        ~VsgFrames();
+        void drain();
+        unsigned begin();
+        void mark(Stage stage);
+        enum class TimestampPoint : unsigned
+        {
+            Start,
+            Prepared,
+            Rendered
+        };
+        void attach(vsg::CommandGraph& graph, TimestampPoint point);
+        VkResult submit(vsg::RecordAndSubmitTask& task, vsg::ref_ptr<vsg::FrameStamp> stamp);
+        void finish(bool capture);
+    };
+}
+#endif

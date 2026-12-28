@@ -1,0 +1,30 @@
+#ifndef NUMIDIUM_MWRENDER_VSGEXTERIOR_HPP
+#define NUMIDIUM_MWRENDER_VSGEXTERIOR_HPP
+
+#include "interiorscene.hpp"
+
+#include <vsg/core/Array.h>
+#include <vsg/nodes/Group.h>
+
+namespace VFS
+{
+    class Manager;
+}
+
+namespace MWRender
+{
+    class VsgExterior
+    {
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+
+    public:
+        VsgExterior(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights);
+        ~VsgExterior();
+        void setFrame(osg::Camera& camera, const ExteriorFrame& frame);
+        bool update(unsigned frame);
+        vsg::ref_ptr<vsg::Group> root() const;
+    };
+}
+
+#endif

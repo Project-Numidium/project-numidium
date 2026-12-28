@@ -19,6 +19,7 @@
 #include <functional>
 #include <set>
 
+#include "indirect.vert.hpp"
 #include "interior.frag.hpp"
 #include "interior.vert.hpp"
 
@@ -153,7 +154,9 @@ namespace MWRender
         class Builder
         {
             VsgTextures mTextures;
-            std::string_view mNormalSuffix;
+            std::string mNormalSuffix;
+            bool mIndirect;
+            vsg::ref_ptr<vsg::ShaderStage> mInstanced;
             vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
             vsg::ref_ptr<vsg::PipelineLayout> mLayout;
             vsg::ShaderStages mStages;
@@ -180,6 +183,15 @@ namespace MWRender
                     input->vertexBindingDescriptions.push_back({ i, strides[i], VK_VERTEX_INPUT_RATE_VERTEX });
                     input->vertexAttributeDescriptions.push_back({ i, i, formats[i], 0 });
                 }
+                auto stages = mStages;
+                if (mIndirect && !props.blended())
+                {
+                    stages[0] = mInstanced;
+                    input->vertexBindingDescriptions.push_back({ 5, 64, VK_VERTEX_INPUT_RATE_INSTANCE });
+                    for (uint32_t i = 0; i < 4; ++i)
+                        input->vertexAttributeDescriptions.push_back(
+                            { 5 + i, 5, VK_FORMAT_R32G32B32A32_SFLOAT, 16 * i });
+                }
                 auto raster = vsg::RasterizationState::create();
                 if (props.mFaces == Nif::NiStencilProperty::DrawMode::Both)
                     raster->cullMode = VK_CULL_MODE_NONE;
@@ -198,11 +210,18 @@ namespace MWRender
                 depth->depthWriteEnable = write;
                 auto states = vsg::GraphicsPipelineStates{ input, vsg::InputAssemblyState::create(), raster,
                     vsg::MultisampleState::create(), blend, depth };
-                result = vsg::BindGraphicsPipeline::create(vsg::GraphicsPipeline::create(mLayout, mStages, states));
+                result = vsg::BindGraphicsPipeline::create(vsg::GraphicsPipeline::create(mLayout, stages, states));
                 return result;
             }
 
-            vsg::ref_ptr<vsg::Node> geometry(const Render::MeshView& mesh, const Properties& props)
+            struct Geometry
+            {
+                vsg::ref_ptr<vsg::Node> mNode;
+                IndirectMesh* mMesh = nullptr;
+                uint32_t mTriangles = 0;
+            };
+
+            Geometry geometry(const Render::MeshView& mesh, const Properties& props)
             {
                 auto indices = triangles(mesh);
                 if (!indices)
@@ -223,13 +242,19 @@ namespace MWRender
                 };
                 auto positions = attribute<vsg::vec3Array>(mesh.mPositions, count);
                 auto coords = uv(base);
-                auto draw = vsg::VertexIndexDraw::create();
+                vsg::ref_ptr<IndirectMesh> meshDraw;
+                if (mIndirect && !props.blended())
+                    meshDraw = IndirectMesh::create();
+                vsg::ref_ptr<vsg::VertexIndexDraw> draw = meshDraw;
+                if (!draw)
+                    draw = vsg::VertexIndexDraw::create();
                 draw->assignArrays(vsg::DataList{ positions, attribute<vsg::vec3Array>(mesh.mNormals, count),
                     attribute<vsg::vec4Array>(mesh.mColors, count, vsg::vec4(1, 1, 1, 1)), coords,
                     glow ? uv(glow) : coords });
                 draw->assignIndices(indices);
                 draw->indexCount = static_cast<uint32_t>(indices->size());
                 draw->instanceCount = 1;
+                const auto trianglesCount = draw->indexCount / 3;
 
                 auto diffuse = mTextures.texture(base ? &*base : nullptr, false);
                 auto normal = mTextures.normal(base ? &*base : nullptr, mNormalSuffix);
@@ -272,24 +297,38 @@ namespace MWRender
                 state->add(
                     vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 0, descriptors));
                 state->addChild(draw);
-                mTriangles += draw->indexCount / 3;
-                if (props.blended() && !props.mAlpha->noSorter())
+                vsg::dbox box;
+                for (const auto& position : *positions)
+                    box.add(vsg::dvec3(position));
+                const auto center = (box.min + box.max) * 0.5;
+                const vsg::dsphere sphere(center, vsg::length(box.max - center));
+                if (meshDraw)
                 {
-                    vsg::dbox box;
-                    for (const auto& position : *positions)
-                        box.add(vsg::dvec3(position));
-                    const auto center = (box.min + box.max) * 0.5;
-                    return vsg::DepthSorted::create(10, vsg::dsphere(center, vsg::length(box.max - center)), state);
+                    meshDraw->mSphere = sphere;
+                    if ((!props.mAlpha || !props.mAlpha->useAlphaTesting())
+                        && (!props.mDepth || (props.mDepth->depthTest() && props.mDepth->depthWrite())))
+                    {
+                        using Faces = Nif::NiStencilProperty::DrawMode;
+                        meshDraw->occluders(*positions, *indices,
+                            props.mFaces == Faces::Both            ? 0.f
+                                : props.mFaces == Faces::Clockwise ? 1.f
+                                                                   : -1.f);
+                    }
+                    return { state, meshDraw.get(), trianglesCount };
                 }
-                return state;
+                if (props.blended() && !props.mAlpha->noSorter())
+                    return { vsg::DepthSorted::create(10, sphere, state), nullptr, trianglesCount };
+                return { vsg::CullNode::create(sphere, state), nullptr, trianglesCount };
             }
 
         public:
-            size_t mTriangles = 0;
-
-            Builder(const VFS::Manager& vfs, std::string_view normalSuffix, vsg::ref_ptr<vsg::vec4Array> lights)
+            Builder(const VFS::Manager& vfs, std::string_view normalSuffix, vsg::ref_ptr<vsg::vec4Array> lights,
+                bool indirect)
                 : mTextures(vfs)
                 , mNormalSuffix(normalSuffix)
+                , mIndirect(indirect)
+                , mInstanced(vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
+                      vsg::ShaderModule::SPIRV(std::begin(indirect_vert), std::end(indirect_vert))))
                 , mLights(vsg::DescriptorBuffer::create(lights, 0))
             {
                 vsg::DescriptorSetLayoutBindings bindings;
@@ -306,6 +345,7 @@ namespace MWRender
                         vsg::ShaderModule::SPIRV(std::begin(interior_frag), std::end(interior_frag))) };
             }
 
+            void prune() { mTextures.prune(); }
             size_t textures() const { return mTextures.size(); }
 
             template <class Emit>
@@ -320,7 +360,7 @@ namespace MWRender
                 if (const auto* shape = dynamic_cast<const Nif::NiGeometry*>(&node);
                     shape && !props.skipGeometry(shape->mName))
                 {
-                    if (auto draw = geometry(Nif::describeMesh(*shape), props))
+                    if (auto draw = geometry(Nif::describeMesh(*shape), props); draw.mNode)
                         emit(bind, path, draw);
                 }
                 if (const auto* group = dynamic_cast<const Nif::NiNode*>(&node))
@@ -347,14 +387,45 @@ namespace MWRender
         }
     }
 
+    struct VsgModels::Cache : Builder
+    {
+        using Builder::Builder;
+    };
+
+    VsgModels::~VsgModels() = default;
+
     VsgModels::VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
         std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
-        vsg::ref_ptr<vsg::vec4Array> lights)
+        vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera)
+        : mCache(std::make_unique<Cache>(vfs, normalSuffix, lights, camera.valid()))
+        , mCamera(camera)
     {
-        Builder builder(vfs, normalSuffix, lights);
+        populate(files, placements);
+    }
+
+    void VsgModels::populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements)
+    {
+        auto& builder = *mCache;
+        mInstances.clear();
+        mRoot->children.clear();
+        mCompute->children.clear();
+        if (mCamera)
+        {
+            mVisibility = VsgVisibility::create(mCamera, mVisibility.get());
+            mCompute->addChild(mVisibility);
+        }
+        struct Pending
+        {
+            Instance::Draw* mDraw;
+            vsg::dmat4 mMatrix;
+        };
+        std::map<const Shape*, std::vector<Pending>> batches;
+        std::set<VFS::Path::Normalized> used;
+        builder.prune();
         for (const auto& placement : placements)
         {
             const auto path = Misc::ResourceHelpers::correctMeshPath(placement.mModel);
+            used.insert(path);
             auto [model, inserted] = mModels.try_emplace(path);
             if (inserted)
             {
@@ -364,7 +435,8 @@ namespace MWRender
                     if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(object))
                         builder.append(*node, Properties(*file, *node), indices, vsg::dmat4{},
                             [&](const auto& bind, const auto& records, const auto& geometry) {
-                                model->second.push_back({ bind, records, geometry });
+                                model->second.push_back(
+                                    { bind, records, geometry.mNode, geometry.mMesh, geometry.mTriangles });
                             });
             }
             if (model->second.empty())
@@ -374,7 +446,7 @@ namespace MWRender
                 throw std::runtime_error("Duplicate interior placement");
             auto& instance = it->second;
             instance.mShapes = model->second;
-            instance.mVisible = vsg::Switch::create();
+            instance.mDraws.reserve(instance.mShapes.size());
             instance.mScale = placement.mScale;
             const auto scale = placement.mScale;
             const auto& pos = placement.mPosition;
@@ -382,15 +454,45 @@ namespace MWRender
                 * osg::Matrix::rotate(Misc::Convert::makeOsgQuat(pos)) * osg::Matrix::translate(pos.asVec3()));
             for (const auto& shape : instance.mShapes)
             {
-                auto draw = vsg::MatrixTransform::create(matrix * shape.mBind);
-                draw->addChild(shape.mGeometry);
-                instance.mDraws.push_back(draw);
-                instance.mVisible->addChild(true, draw);
+                auto& draw = instance.mDraws.emplace_back();
+                if (shape.mMesh)
+                {
+                    batches[&shape].push_back({ &draw, matrix * shape.mBind });
+                    continue;
+                }
+                if (!instance.mVisible)
+                    instance.mVisible = vsg::Switch::create();
+                draw.mDirect = vsg::MatrixTransform::create(matrix * shape.mBind);
+                draw.mDirect->addChild(shape.mGeometry);
+                instance.mVisible->addChild(true, draw.mDirect);
             }
-            mRoot->addChild(instance.mVisible);
         }
-        Log(Debug::Info) << "VSG scene: " << mRoot->children.size() << " instances, " << mModels.size() << " models, "
-                         << builder.mTriangles << " unique triangles, " << builder.textures() << " textures";
+        std::erase_if(mModels, [&](const auto& item) { return !used.contains(item.first); });
+        for (const auto& [shape, entries] : batches)
+        {
+            mRoot->addChild(shape->mGeometry);
+            mVisibility->batch(*shape->mMesh, static_cast<uint32_t>(entries.size()));
+            for (const auto& entry : entries)
+                entry.mDraw->mIndex = mVisibility->add(*shape->mMesh, entry.mMatrix);
+        }
+        for (const auto& [id, instance] : mInstances)
+            if (instance.mVisible)
+                mRoot->addChild(instance.mVisible);
+        size_t triangles = 0;
+        for (const auto& [path, model] : mModels)
+            for (const auto& shape : model)
+                triangles += shape.mTriangles;
+        Log(Debug::Info) << "VSG scene: " << mInstances.size() << " instances, " << mModels.size() << " models, "
+                         << triangles << " unique triangles, " << builder.textures() << " textures";
+    }
+
+    void VsgModels::transformDraw(Instance& instance, size_t i, const vsg::dmat4& matrix)
+    {
+        auto& draw = instance.mDraws[i];
+        if (draw.mDirect)
+            draw.mDirect->matrix = matrix;
+        else
+            mVisibility->update(draw.mIndex, instance.mShapes[i].mMesh->mSphere, matrix, instance.mEnabled);
     }
 
     void VsgModels::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
@@ -399,12 +501,14 @@ namespace MWRender
         if (it == mInstances.end())
             return;
         auto& instance = it->second;
-        instance.mVisible->setAllChildren(enabled);
+        instance.mEnabled = enabled;
+        if (instance.mVisible)
+            instance.mVisible->setAllChildren(enabled);
         if (scale > 0)
             instance.mScale = scale;
         const auto matrix = placementMatrix(pose, instance.mScale);
         for (size_t i = 0; i < instance.mShapes.size(); ++i)
-            instance.mDraws[i]->matrix = matrix * instance.mShapes[i].mBind;
+            transformDraw(instance, i, matrix * instance.mShapes[i].mBind);
     }
 
     void VsgModels::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
@@ -438,7 +542,7 @@ namespace MWRender
                 << "VSG placement " << id << " bound " << bound << " shapes to " << parts.size() << " rigid poses";
         }
         for (const auto& [draw, body] : instance.mBindings)
-            instance.mDraws[draw]->matrix
-                = placementMatrix(parts[body].mPose, instance.mScale) * instance.mShapes[draw].mBind;
+            transformDraw(
+                instance, draw, placementMatrix(parts[body].mPose, instance.mScale) * instance.mShapes[draw].mBind);
     }
 }

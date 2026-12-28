@@ -1,6 +1,7 @@
 #include "vsgwindow.hpp"
 
 #include "screenshotmanager.hpp"
+#include "vsgframe.hpp"
 #include "vsgpreviews.hpp"
 #include "vsgscene.hpp"
 #include "vsgui.hpp"
@@ -17,7 +18,11 @@
 #include <vsg/app/WindowAdapter.h>
 #include <vsg/commands/Command.h>
 #include <vsg/core/Exception.h>
+#include <vsg/nodes/StateGroup.h>
+#include <vsg/nodes/VertexIndexDraw.h>
+#include <vsg/state/BindDescriptorSet.h>
 #include <vsg/state/Buffer.h>
+#include <vsg/state/DescriptorImage.h>
 #include <vsg/vk/CommandBuffer.h>
 #include <vsg/vk/DeviceFeatures.h>
 #include <vsg/vk/Fence.h>
@@ -27,6 +32,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <set>
@@ -135,20 +141,25 @@ namespace MWRender
 
         // Viewer::recordAndSubmit and present discard VkResult. Check each queue operation
         // explicitly so a failed presentation cannot count as a successful frame.
-        bool presentFrame(vsg::Viewer& viewer)
+        bool presentFrame(vsg::Viewer& viewer, VsgFrames* frames = nullptr)
         {
             if (!viewer.advanceToNextFrame())
                 throw std::runtime_error("VSG could not acquire the next swapchain image");
             viewer.handleEvents();
             viewer.update();
+            if (frames)
+                frames->mark(VsgFrames::Acquire);
             for (auto& task : viewer.recordAndSubmitTasks)
             {
                 for (auto& graph : task->commandGraphs)
                     graph->reset();
-                if (const VkResult result = task->submit(vsg::ref_ptr<vsg::FrameStamp>(viewer.getFrameStamp()));
-                    result != VK_SUCCESS)
+                auto stamp = vsg::ref_ptr<vsg::FrameStamp>(viewer.getFrameStamp());
+                const auto result = frames ? frames->submit(*task, stamp) : task->submit(stamp);
+                if (result != VK_SUCCESS)
                     throw vsg::Exception{ "Vulkan queue submission failed (" + std::to_string(result) + ")", result };
             }
+            if (frames)
+                frames->mark(VsgFrames::Submit);
             for (auto& presentation : viewer.presentations)
             {
                 const VkResult result = presentation->present();
@@ -273,33 +284,101 @@ namespace MWRender
             }
         };
 
+        // The simulation can detach a cell, actor or terrain page before the next
+        // swap. Keep the compiled leaves alive until the last consumer finishes.
+        struct SceneResources : vsg::Visitor
+        {
+            std::vector<vsg::ref_ptr<vsg::Node>> mNodes;
+            std::vector<vsg::VertexIndexDraw*> mMeshes;
+            std::vector<vsg::ImageInfo*> mTextures;
+            void apply(vsg::Object& object) override { object.traverse(*this); }
+            void apply(vsg::StateGroup& node) override
+            {
+                mNodes.emplace_back(&node);
+                node.traverse(*this);
+            }
+            void apply(vsg::VertexIndexDraw& mesh) override
+            {
+                if (mesh.indices && mesh.indices->data
+                    && !std::ranges::any_of(mesh.arrays, [](const auto& a) { return a->data && a->data->dynamic(); }))
+                    mMeshes.push_back(&mesh);
+            }
+            void apply(vsg::BindDescriptorSet& bind) override { bind.traverse(*this); }
+            void apply(vsg::DescriptorImage& descriptor) override
+            {
+                for (auto& image : descriptor.imageInfoList)
+                    if (image->imageView && image->imageView->image->data)
+                        mTextures.push_back(image.get());
+            }
+            // The transfer worker has copied these immutable sources into
+            // staging. Recompiles reuse the device buffers on this client.
+            void releaseSources(uint32_t device)
+            {
+                for (auto* mesh : mMeshes)
+                {
+                    if (mesh->indices->requiresCopy(device)
+                        || std::ranges::any_of(
+                            mesh->arrays, [device](const auto& a) { return a->requiresCopy(device); }))
+                        continue;
+                    mesh->indices->data = {};
+                    for (auto& array : mesh->arrays)
+                        array->data = {};
+                }
+                mMeshes.clear();
+                for (auto* image : mTextures)
+                {
+                    auto& data = image->imageView->image->data;
+                    if (data && !data->dynamic() && !image->requiresCopy(device))
+                        data = {};
+                }
+                mTextures.clear();
+            }
+            void apply(vsg::Command& node) override { mNodes.emplace_back(&node); }
+        };
+
         class ClientPresenter final : public MyGUIPlatform::UiPresenter, public InteriorPresenter, public SceneCapture
         {
             SDL_Window* mWindow = nullptr;
             vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
             vsg::ref_ptr<vsg::Viewer> mViewer;
             vsg::ref_ptr<vsg::CommandGraph> mGraph;
+            vsg::ref_ptr<vsg::CommandGraph> mUploads;
             VsgPreviews mPreviews;
             std::shared_ptr<UiPass> mPass;
             std::weak_ptr<VsgScene> mActive;
             vsg::ref_ptr<vsg::Group> mDisplayed;
 
-            void configure(VsgScene* scene)
+            std::unique_ptr<VsgFrames> mFrames;
+            SceneResources mResources;
+
+            void configure(VsgScene* scene, bool rebuild)
             {
-                // A fresh task set drops dynamic transfers and shader state from the previous cell.
-                if (mViewer)
-                    mViewer->deviceWaitIdle();
-                mViewer = vsg::Viewer::create();
-                mViewer->addWindow(mAdapter);
-                mGraph = vsg::CommandGraph::create(mAdapter);
-                mPass = addUiPass(*mAdapter, *mGraph, scene, mPreviews);
-                mViewer->assignRecordAndSubmitTaskAndPresentation({ mGraph });
+                mFrames->drain();
+                mResources.mNodes.clear();
+                if (rebuild)
+                {
+                    mGraph->children.clear();
+                    mUploads->children.clear();
+                    mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Start);
+                    mPass = addUiPass(*mAdapter, *mUploads, *mGraph, scene, mPreviews, mPass);
+                    mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Prepared);
+                    mFrames->attach(*mGraph, VsgFrames::TimestampPoint::Rendered);
+                    // Compile contexts are specific to the set of views.
+                    mViewer->compileManager = {};
+                }
+                if (mViewer->recordAndSubmitTasks.empty())
+                    mViewer->assignRecordAndSubmitTaskAndPresentation({ mUploads, mGraph });
                 if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
                     throw std::runtime_error("VSG did not configure client presentation");
                 if (const auto result = mViewer->compile(); !result)
                     throw std::runtime_error(result.message);
+                mGraph->accept(mResources);
+                mUploads->accept(mResources);
                 if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
-                    Log(Debug::Verbose) << "VSG client scene: " << (scene ? "live interior" : "legacy background");
+                    Log(Debug::Verbose) << "VSG client scene: "
+                                        << (!scene                     ? "legacy background"
+                                                   : scene->exterior() ? "live exterior"
+                                                                       : "live interior");
                 mDisplayed = scene ? scene->root() : vsg::ref_ptr<vsg::Group>{};
             }
             std::vector<MyGUIPlatform::Batch> mBatches;
@@ -337,8 +416,11 @@ namespace MWRender
                 const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior,
                 std::string_view suffix) override
             {
-                return std::make_shared<VsgScene>(
-                    resources, cell, interior, suffix, mAdapter->extent2D(), mAdapter->surfaceFormat().format);
+                return std::make_shared<VsgScene>(resources, cell, interior, suffix, mAdapter->extent2D(),
+                    mAdapter->surfaceFormat().format,
+                    !std::getenv("NUMIDIUM_VSG_DIRECT")
+                        && (mAdapter->getPhysicalDevice()->getQueueFamilyProperties().at(mGraph->queueFamily).queueFlags
+                            & VK_QUEUE_COMPUTE_BIT));
             }
 
             void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
@@ -361,7 +443,13 @@ namespace MWRender
             {
                 mWindow = window;
                 mAdapter = createSurface(window, true, true, true);
-                configure(nullptr);
+                mViewer = vsg::Viewer::create();
+                mViewer->addWindow(mAdapter);
+                mGraph = vsg::CommandGraph::create(mAdapter);
+                mUploads = vsg::CommandGraph::create(mAdapter);
+                mUploads->submitOrder = -1;
+                mFrames = std::make_unique<VsgFrames>(*mAdapter, mGraph->queueFamily);
+                configure(nullptr, true);
                 Log(Debug::Info) << "VSG client UI ready with offscreen OpenGL scene and preview targets";
             }
             catch (const vsg::Exception& error)
@@ -385,21 +473,26 @@ namespace MWRender
                 }
                 if (mRebuild || size.width != mAdapter->extent2D().width || size.height != mAdapter->extent2D().height)
                 {
+                    mFrames->drain();
                     mAdapter->updateExtents(size.width, size.height);
                     mAdapter->resize();
                     mRebuild = false;
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
+                const auto slot = mFrames->begin();
                 const auto scene = mActive.lock();
                 const auto* stamp = gc->getState()->getFrameStamp();
-                const bool partsChanged = scene && scene->updateActors(stamp ? stamp->getFrameNumber() : mFrame);
+                const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame);
                 const bool previewsChanged
                     = mPreviews.update(*mAdapter, mBatches, stamp ? stamp->getFrameNumber() : mFrame);
-                if (partsChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr))
-                    configure(scene.get());
+                mFrames->mark(VsgFrames::Scene);
+                const bool rebuild = previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);
+                if (partsChanged || rebuild)
+                    configure(scene.get(), rebuild);
+                mFrames->mark(VsgFrames::Compile);
                 if (mSceneCapture)
                     mBatches.clear();
-                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D(), scene.get());
+                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D(), scene.get(), slot);
                 mBatches.clear();
                 vsg::ref_ptr<Capture> capture;
                 const bool test = mTestFrames.contains(++mFrame);
@@ -408,12 +501,11 @@ namespace MWRender
                     capture = Capture::create(mAdapter);
                     mGraph->addChild(capture);
                 }
-                mRebuild = !presentFrame(*mViewer);
-                // One staging arena shared by the dynamic vertex and texture uploads.
-                // Finish this submission before replacing or retiring any of its resources.
-                auto fence = mViewer->recordAndSubmitTasks.front()->fence();
-                if (!fence || fence->wait(UINT64_MAX) != VK_SUCCESS)
-                    throw std::runtime_error("Vulkan UI submission did not complete");
+                mFrames->mark(VsgFrames::Ui);
+                mRebuild = !presentFrame(*mViewer, mFrames.get());
+                mFrames->mark(VsgFrames::Present);
+                mFrames->finish(capture.valid());
+                mResources.releaseSources(mAdapter->getDevice()->deviceID);
                 if (capture)
                 {
                     mGraph->children.pop_back();

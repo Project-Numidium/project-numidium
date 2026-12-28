@@ -1,6 +1,6 @@
 #include "renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
-#include "worldinterior.hpp"
+#include "worldscene.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -61,6 +61,8 @@
 #include <components/detournavigator/navigator.hpp>
 #include <components/detournavigator/navmeshcacheitem.hpp>
 
+#include "../mwmechanics/creaturestats.hpp"
+#include "../mwmechanics/drawstate.hpp"
 #include "../mwworld/cellstore.hpp"
 #include "../mwworld/class.hpp"
 #include "../mwworld/groundcoverstore.hpp"
@@ -307,7 +309,7 @@ namespace MWRender
         auto* camera = mViewer->getCamera();
         if (auto* context = camera->getGraphicsContext())
             if (auto* presenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback()))
-                mObjects->setInterior(std::make_unique<WorldInterior>(*presenter, *camera, *mResourceSystem));
+                mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
 
         if (getenv("NUMIDIUM_DONT_PRECOMPILE") == nullptr)
         {
@@ -656,8 +658,8 @@ namespace MWRender
     void RenderingManager::addCell(const MWWorld::CellStore* store)
     {
         mPathgrid->addCell(store);
-        if (auto* interior = mObjects->interior())
-            interior->addCell(store);
+        if (auto* scene = mObjects->worldScene())
+            scene->addCell(store);
 
         mWater->changeCell(store);
 
@@ -841,14 +843,32 @@ namespace MWRender
         stateUpdater->setWindSpeed(world->getWindSpeed());
         stateUpdater->setSkyColor(mSky->getSkyColor());
         mPostProcessor->setUnderwaterFlag(isUnderwater);
-        if (auto* interior = mObjects->interior(); interior && interior->active())
+        if (auto* scene = mObjects->worldScene(); scene && scene->active())
         {
             const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
             const auto frame = mViewer->getFrameStamp()->getFrameNumber() % 2;
-            interior->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
-                color(mSunLight->getDiffuse()), mSunLight->getPosition(), color(fogColor), fogStart, fogEnd,
+            ExteriorFrame exterior;
+            exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
+            exterior.mWater = mWater->surfaceRoot();
+            exterior.mWaterHeight = mWater->getHeight();
+            exterior.mVisibleWater = mWater->isVisible();
+            exterior.mUnderwater = isUnderwater;
+            exterior.mTime = mViewer->getFrameStamp()->getSimulationTime();
+            mSky->describeSky(exterior);
+            // First-person hands still use the separate weapon projection.
+            if (mPlayerAnimation && mCamera->getMode() == Camera::Mode::FirstPerson)
+            {
+                const auto ptr = mPlayerAnimation->getPtr();
+                if (!ptr.isEmpty() && ptr.getClass().isActor()
+                    && ptr.getClass().getCreatureStats(ptr).getDrawState() != MWMechanics::DrawState::Nothing)
+                    exterior.mRequiresBackground = true;
+            }
+            scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
+                color(mSunLight->getDiffuse()), mSunLight->getPosition(),
+                color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
+                isUnderwater ? fogUnderwaterEnd : fogEnd,
                 mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get(),
-                mCamera->getMode() == Camera::Mode::FirstPerson ? nullptr : mPlayerNode.get());
+                mCamera->getMode() == Camera::Mode::FirstPerson ? nullptr : mPlayerNode.get(), exterior);
         }
     }
 

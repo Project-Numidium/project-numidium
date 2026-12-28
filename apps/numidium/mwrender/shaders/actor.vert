@@ -5,6 +5,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 color;
 layout(location=3) in vec2 uv;
 layout(location=4) in uvec2 influences;
+layout(binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
 layout(std430, binding=5) readonly buffer Palette { mat4 joints[]; };
 layout(std430, binding=6) readonly buffer Weights { vec2 weights[]; };
 layout(location=0) out vec3 eyePosition;
@@ -27,6 +28,24 @@ void main()
         }
         vertex.xyz = (skin * vertex).xyz;
         n = mat3(skin) * normal;
+    }
+    else if (influences.x == 1)
+    {
+        mat4 instance = joints[gl_InstanceIndex];
+        vertex = instance * vertex;
+        n = mat3(instance) * normal;
+        float bend = clamp(position.z/64.0,0,1);
+        float phase = dot(instance[3].xy,vec2(.014,.019)) + scene.range.w*2.0;
+        vertex.xy += bend*bend*min(abs(scene.ambient.w),12.0)*vec2(sin(phase),cos(.73*phase));
+    }
+    else if (influences.x == 2)
+    {
+        vec4 base = joints[gl_InstanceIndex][0];
+        vec3 up = joints[gl_InstanceIndex][1].xyz;
+        vec3 camera = (inverse(matrices.modelView) * vec4(0,0,0,1)).xyz;
+        vec3 right = normalize(cross(up, camera-base.xyz));
+        vertex.xyz = base.xyz + position.z*up + position.x*base.w*right;
+        n = normalize(cross(right,up));
     }
     vec4 eye = matrices.modelView * vertex;
     gl_Position = matrices.projection * eye;

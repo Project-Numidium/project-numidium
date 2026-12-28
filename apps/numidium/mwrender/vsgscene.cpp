@@ -2,6 +2,7 @@
 
 #include "../mwluav2/presentation.hpp"
 #include "vsgactors.hpp"
+#include "vsgexterior.hpp"
 #include "vsgmodels.hpp"
 #include "vsgwindow.hpp"
 
@@ -141,6 +142,8 @@ namespace MWRender
 
     struct VsgScene::Impl
     {
+        const VFS::Manager* mVfs = nullptr;
+        std::unique_ptr<VsgExterior> mExterior;
         std::unique_ptr<VsgModels> mModels;
         std::unique_ptr<VsgActors> mActors;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
@@ -148,7 +151,9 @@ namespace MWRender
         std::set<std::uint32_t> mHidden;
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
         std::vector<vsg::vec3> mLines;
+        bool mGridChanged = false;
         bool mLegacy = false;
+        bool mIndirect = false;
         osg::ref_ptr<osg::Texture> mDepth;
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
@@ -192,6 +197,18 @@ namespace MWRender
                     = { 2.0 * p.mPixelOffset[0] / p.mWidth, -2.0 * p.mPixelOffset[1] / p.mHeight, 0.0 };
         }
 
+        void setLighting(EsmLoader::Interior room)
+        {
+            mRoom = std::move(room);
+            std::erase_if(mRoom.mLights,
+                [](const auto& source) { return source.mLight.mOffDefault || source.mLight.mRadius <= 0; });
+            if (mRoom.mLights.size() > maxLights)
+            {
+                Log(Debug::Warning) << "VSG scene limited to " << maxLights << " active point lights";
+                mRoom.mLights.resize(maxLights);
+            }
+        }
+
         void init(const VFS::Manager& vfs, Resource::NifFileManager& meshes, std::string_view name,
             std::span<const EsmLoader::Placement> placements, EsmLoader::Interior room, std::string_view suffix,
             VkExtent2D extent, VkFormat format)
@@ -199,14 +216,7 @@ namespace MWRender
             mProjection->aspectRatio = double(extent.width) / extent.height;
             mCamera = vsg::Camera::create(
                 mProjection, mLook, vsg::ViewportState::create(0, 0, extent.width, extent.height));
-            mRoom = std::move(room);
-            std::erase_if(mRoom.mLights,
-                [](const auto& source) { return source.mLight.mOffDefault || source.mLight.mRadius <= 0; });
-            if (mRoom.mLights.size() > maxLights)
-            {
-                Log(Debug::Warning) << "VSG interior limited to " << maxLights << " active point lights";
-                mRoom.mLights.resize(maxLights);
-            }
+            setLighting(std::move(room));
             Log(Debug::Info) << "VSG interior: " << name << ", " << mRoom.mLights.size() << " active lights";
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
             auto& data = *mLights;
@@ -216,7 +226,8 @@ namespace MWRender
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
             data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar > mRoom.mFogNear ? mRoom.mFogFar : 1e6f,
                 srgb ? 1.f : 0.f, 0.f };
-            mModels = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights);
+            mModels
+                = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr);
             mRoot->addChild(mModels->root());
         }
 
@@ -232,15 +243,25 @@ namespace MWRender
             data[2] = vsg::vec4(
                 matrix * vsg::dvec4(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e), 0.0));
             data[2].w = 0;
+            // Reject light volumes entirely outside the camera frustum before
+            // running the per-pixel light loop for land and every material.
+            const auto projection = mProjection->transform();
+            const double xScale = projection[0][0], yScale = projection[1][1];
+            const double xRadius = std::hypot(xScale, 1.), yRadius = std::hypot(yScale, 1.);
             size_t i = 5;
             for (const auto& source : mRoom.mLights)
             {
                 if (mHidden.contains(source.mId))
                     continue;
-                data[2].w += 1.f;
                 const auto& pos = source.mPosition.pos;
-                data[i] = vsg::vec4(matrix * vsg::dvec4(pos[0], pos[1], pos[2], 1.0));
-                data[i++].w = std::max(16.f, source.mLight.mRadius);
+                const auto eye = matrix * vsg::dvec4(pos[0], pos[1], pos[2], 1.0);
+                const float radius = std::max(16.f, source.mLight.mRadius);
+                if (eye.z - radius > 0 || -eye.z - radius > mProjection->farDistance
+                    || std::abs(xScale * eye.x + projection[2][0] * eye.z) + eye.z > radius * xRadius
+                    || std::abs(yScale * eye.y + projection[2][1] * eye.z) + eye.z > radius * yRadius)
+                    continue;
+                data[2].w += 1.f;
+                data[i++] = vsg::vec4(vsg::dvec4(eye.x, eye.y, eye.z, radius));
                 data[i++] = color(source.mLight.mColor) * (source.mLight.mNegative ? -1.f : 1.f);
             }
             mLights->dirty();
@@ -253,9 +274,11 @@ namespace MWRender
     }
 
     VsgScene::VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
-        const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format)
+        const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format, bool indirect)
         : mImpl(std::make_unique<Impl>())
     {
+        mImpl->mIndirect = indirect;
+        mImpl->mVfs = resources.getVFS();
         mImpl->init(*resources.getVFS(), *resources.getNifFileManager(), cell.mCellName, cell.mPlacements, interior,
             suffix, extent, format);
     }
@@ -311,9 +334,53 @@ namespace MWRender
         mImpl->mActors->setRoots(camera, roots);
     }
 
-    bool VsgScene::updateActors(unsigned frame)
+    void VsgScene::updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
+        const EsmLoader::Interior& lighting, std::string_view)
     {
-        return mImpl->mActors && mImpl->mActors->update(frame);
+        // Keep the page cache, actor instances and camera when the active grid moves.
+        auto& impl = *mImpl;
+        impl.mModels->populate(*resources.getNifFileManager(), cell.mPlacements);
+        impl.mHidden.clear();
+        impl.setLighting(lighting);
+        impl.mGridChanged = true;
+    }
+
+    bool VsgScene::exterior() const
+    {
+        return mImpl->mExterior != nullptr;
+    }
+
+    void VsgScene::setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
+    {
+        auto& impl = *mImpl;
+        if (!impl.mExterior)
+        {
+            impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
+            impl.mRoot->addChild(impl.mExterior->root());
+        }
+        auto environment = frame;
+        environment.mRequiresBackground = impl.mLegacy;
+        impl.mExterior->setFrame(camera, environment);
+        impl.mRoom.mAzimuth = lighting.mAzimuth;
+        impl.mRoom.mElevation = lighting.mElevation;
+        auto& data = *impl.mLights;
+        data[0] = color(lighting.mAmbient);
+        data[1] = color(lighting.mDirectional);
+        data[3] = color(lighting.mFog);
+        data[4].x = lighting.mFogNear;
+        data[4].y = lighting.mFogFar;
+        // The instanced groundcover vertex path uses the otherwise unused alpha and range components.
+        data[0].w = frame.mWind;
+        data[4].w = static_cast<float>(frame.mTime);
+    }
+
+    bool VsgScene::updateScene(unsigned frame)
+    {
+        mImpl->mModels->prepare();
+        const bool actors = mImpl->mActors && mImpl->mActors->update(frame);
+        const bool pages = mImpl->mExterior && mImpl->mExterior->update(frame);
+        const bool grid = std::exchange(mImpl->mGridChanged, false);
+        return actors || pages || grid;
     }
 
     bool VsgScene::legacyVisible() const
@@ -339,6 +406,11 @@ namespace MWRender
             for (const auto& p : { a, b, b, c, c, a })
                 lines.emplace_back(p.mX, p.mY, p.mZ);
         });
+    }
+
+    vsg::ref_ptr<vsg::Group> VsgScene::compute() const
+    {
+        return mImpl->mModels->compute();
     }
 
     vsg::ref_ptr<vsg::Group> VsgScene::root() const

@@ -1,0 +1,239 @@
+#include "vsgvisibility.hpp"
+
+#include <components/debug/debuglog.hpp>
+
+#include <vsg/state/DescriptorBuffer.h>
+#include <vsg/state/ShaderStage.h>
+#include <vsg/vk/Context.h>
+
+#include <algorithm>
+#include <bit>
+#include <cstdlib>
+#include <stdexcept>
+
+#include "visibility.comp.hpp"
+
+namespace MWRender
+{
+    namespace
+    {
+        // See visibility.comp for the level offsets. Keep the triangle tail aligned to vec4.
+        constexpr VkDeviceSize hierarchyBytes = 10880 * sizeof(uint32_t);
+
+        void upload(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, const void* src, size_t bytes)
+        {
+            auto* data = static_cast<const std::byte*>(src);
+            while (bytes)
+            {
+                // Vulkan limits each inline update to 64 KiB.
+                const auto length = std::min<size_t>(bytes, 65536);
+                vkCmdUpdateBuffer(cmd, buffer, offset, length, data);
+                data += length;
+                bytes -= length;
+                offset += length;
+            }
+        }
+
+        void barrier(VkCommandBuffer cmd, VkPipelineStageFlags from, VkAccessFlags writes, VkPipelineStageFlags to,
+            VkAccessFlags reads)
+        {
+            VkMemoryBarrier memory{};
+            memory.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+            memory.srcAccessMask = writes;
+            memory.dstAccessMask = reads;
+            vkCmdPipelineBarrier(cmd, from, to, 0, 1, &memory, 0, nullptr, 0, nullptr);
+        }
+    }
+
+    void IndirectMesh::occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding)
+    {
+        // Only large solid triangles are worth rasterizing. All others can
+        // still be occluded, including cutouts, but never obscure geometry.
+        for (size_t i = 0; i < elements.size() && mFaces.size() < 32; i += 3)
+        {
+            const auto& a = vertices[elements[i]];
+            const auto& b = vertices[elements[i + 1]];
+            const auto& c = vertices[elements[i + 2]];
+            if (vsg::length(vsg::cross(b - a, c - a)) > 8192.f)
+                mFaces.push_back({ vsg::vec4(a, 0), vsg::vec4(b, winding), vsg::vec4(c, 0) });
+        }
+    }
+
+    void IndirectMesh::record(vsg::CommandBuffer& command) const
+    {
+        const auto& data = _vulkanData[command.deviceID];
+        const auto cmd = command.vk();
+        vkCmdBindVertexBuffers(
+            cmd, 0, static_cast<uint32_t>(data.vkBuffers.size()), data.vkBuffers.data(), data.offsets.data());
+        const auto instances = mTransforms->vk(command.deviceID);
+        vkCmdBindVertexBuffers(cmd, 5, 1, &instances, &mTransformOffset);
+        vkCmdBindIndexBuffer(cmd, indices->buffer->vk(command.deviceID), indices->offset, indexType);
+        vkCmdDrawIndexedIndirect(
+            cmd, mCommands->vk(command.deviceID), mCommandOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
+    }
+
+    VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous)
+        : mCamera(camera)
+        , mPipeline(previous ? previous->mPipeline : nullptr)
+        , mOcclusion(!std::getenv("NUMIDIUM_VSG_NO_OCCLUSION"))
+    {
+    }
+
+    void VsgVisibility::batch(IndirectMesh& mesh, uint32_t count)
+    {
+        // The first N placement records double as the directory for N batches.
+        const auto first = static_cast<uint32_t>(mInstances.size());
+        mInstances.resize(first + count);
+        mInstances[mMeshes.size()].mBatch = vsg::uivec4(first, first + count, mesh.indexCount, 0);
+        mesh.mCommandOffset = mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand);
+        mesh.mTransformOffset = first * sizeof(vsg::mat4);
+        mMeshes.emplace_back(&mesh);
+    }
+
+    uint32_t VsgVisibility::add(const IndirectMesh& mesh, const vsg::dmat4& matrix)
+    {
+        const auto index = mNext++;
+        update(index, mesh.mSphere, matrix, true);
+        if (mOcclusion)
+            for (auto face : mesh.mFaces)
+            {
+                if (mFaces.size() >= 32768)
+                    break;
+                face.a.w = std::bit_cast<float>(index);
+                mFaces.push_back(face);
+            }
+        return index;
+    }
+
+    void VsgVisibility::update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled)
+    {
+        auto& instance = mInstances[index];
+        const auto model = vsg::mat4(matrix);
+        if (!mInitial && model == instance.mMatrix && enabled == (instance.mSphere.w >= 0))
+            return;
+        instance.mMatrix = model;
+        // Bound even nonuniform scales and shear with the largest absolute
+        // row sum of M^T M (equal to scale squared for a rigid placement).
+        const vsg::dvec3 axes[]{ vsg::dvec3(matrix[0].xyz), vsg::dvec3(matrix[1].xyz), vsg::dvec3(matrix[2].xyz) };
+        double factor = 0;
+        for (const auto& a : axes)
+        {
+            double sum = 0;
+            for (const auto& b : axes)
+                sum += std::abs(vsg::dot(a, b));
+            factor = std::max(factor, sum);
+        }
+        instance.mSphere
+            = vsg::vec4(vsg::dvec4(matrix * sphere.center, enabled ? sphere.radius * std::sqrt(factor) + .1 : -1.));
+        if (!mInitial)
+            mDirty.push_back(index);
+    }
+
+    void VsgVisibility::compile(vsg::Context& context)
+    {
+        if (mSet || mMeshes.empty())
+            return;
+        static_assert(sizeof(Instance) == 96 && sizeof(IndirectMesh::Face) == 48);
+        mFaceCount = static_cast<uint32_t>(mFaces.size());
+        vsg::DescriptorSetLayoutBindings bindings;
+        vsg::Descriptors descriptors;
+        const auto allocate = [&](VkDeviceSize bytes, VkBufferUsageFlags usage) {
+            auto buffer
+                = vsg::createBufferAndMemory(context.device.get(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage,
+                    VK_SHARING_MODE_EXCLUSIVE, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            if (!buffer)
+                throw std::runtime_error("Cannot allocate VSG visibility storage");
+            const auto binding = static_cast<uint32_t>(bindings.size());
+            bindings.push_back({ binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr });
+            descriptors.push_back(
+                vsg::DescriptorBuffer::create(vsg::BufferInfoList{ vsg::BufferInfo::create(buffer.get(), 0, bytes) },
+                    binding, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER));
+            return buffer;
+        };
+        mInput = allocate(mInstances.size() * sizeof(Instance), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        auto transforms = allocate(mInstances.size() * sizeof(vsg::mat4), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        auto commands
+            = allocate(mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        mDepth
+            = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        for (auto& mesh : mMeshes)
+        {
+            mesh->mTransforms = transforms;
+            mesh->mCommands = commands;
+        }
+        if (!mPipeline)
+        {
+            auto setLayout = vsg::DescriptorSetLayout::create(bindings);
+            auto layout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ setLayout },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params) } });
+            auto stage = vsg::ShaderStage::create(VK_SHADER_STAGE_COMPUTE_BIT, "main",
+                vsg::ShaderModule::SPIRV(std::begin(visibility_comp), std::end(visibility_comp)));
+            mPipeline = vsg::ComputePipeline::create(layout.get(), stage.get());
+        }
+        mPipeline->compile(context);
+        mSet = vsg::DescriptorSet::create(mPipeline->layout->setLayouts.front(), descriptors);
+        mSet->compile(context);
+        Log(Debug::Verbose) << "VSG visibility: " << mInstances.size() << " placements in " << mMeshes.size()
+                            << " indirect batches, " << mFaceCount << " occluder triangles";
+    }
+
+    void VsgVisibility::prepare()
+    {
+        // Snapshot before recording the two graphs in parallel. RenderGraph
+        // can update the camera viewport while handling a resize.
+        mClip = vsg::mat4(mCamera->projectionMatrix->transform() * mCamera->viewMatrix->transform());
+    }
+
+    void VsgVisibility::record(vsg::CommandBuffer& command) const
+    {
+        if (!mSet)
+            return;
+        const auto cmd = command.vk();
+        constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto graphics = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+        constexpr auto readWrite = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        barrier(cmd, graphics | compute, VK_ACCESS_SHADER_WRITE_BIT, compute | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT | readWrite);
+        const auto input = mInput->vk(command.deviceID);
+        const auto depth = mDepth->vk(command.deviceID);
+        if (mInitial)
+        {
+            upload(cmd, input, 0, mInstances.data(), mInstances.size() * sizeof(Instance));
+            upload(cmd, depth, hierarchyBytes, mFaces.data(), mFaces.size() * sizeof(IndirectMesh::Face));
+            std::vector<IndirectMesh::Face>().swap(mFaces);
+            mInitial = false;
+        }
+        else if (!mDirty.empty())
+        {
+            std::sort(mDirty.begin(), mDirty.end());
+            for (size_t i = 0; i < mDirty.size();)
+            {
+                const uint32_t first = mDirty[i++];
+                uint32_t last = first;
+                while (i < mDirty.size() && mDirty[i] <= last + 1)
+                    last = mDirty[i++];
+                upload(cmd, input, first * sizeof(Instance), &mInstances[first], (last + 1 - first) * sizeof(Instance));
+            }
+            mDirty.clear();
+        }
+        if (mFaceCount)
+            vkCmdFillBuffer(cmd, depth, 0, hierarchyBytes, 0);
+        barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, compute, readWrite);
+
+        const auto layout = mPipeline->layout->vk(command.deviceID);
+        const auto set = mSet->vk(command.deviceID);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline->vk(command.deviceID));
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
+        Params params{ mClip, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0 };
+        const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128, params.mBatches };
+        for (params.mPass = mFaceCount ? 0 : 4; params.mPass < 5; ++params.mPass)
+        {
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+            vkCmdDispatch(cmd, (counts[params.mPass] + 63) / 64, 1, 1);
+            if (params.mPass < 4)
+                barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
+        }
+        barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
+            VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+    }
+}

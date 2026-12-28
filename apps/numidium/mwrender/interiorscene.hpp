@@ -31,8 +31,32 @@ namespace EsmLoader
     struct Interior;
 }
 
+namespace Terrain
+{
+    class QuadTreeWorld;
+}
+
 namespace MWRender
 {
+    struct ExteriorFrame
+    {
+        Terrain::QuadTreeWorld* mTerrain = nullptr;
+        osg::Group* mClouds = nullptr;
+        osg::Group* mWater = nullptr;
+        std::string_view mCloudMap, mNextCloudMap;
+        Render::Color mSky{}, mCloudTint{};
+        float mCloudBlend = 0;
+        float mCloudOffset = 0;
+        std::array<float, 4> mCloudRotation{ 1, 0, 1, 0 };
+        float mWaterHeight = 0;
+        float mWind = 0;
+        float mRain = 0;
+        bool mUnderwater = false;
+        bool mRequiresBackground = false;
+        bool mVisibleWater = false;
+        double mTime = 0;
+    };
+
     // The active world owns this layer. A presenter only observes it while it is attached.
     class InteriorLayer
     {
@@ -42,6 +66,11 @@ namespace MWRender
         virtual void update(std::uint32_t id, bool enabled, const Physics::Transform& transform, float scale = 0) = 0;
         virtual void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts) = 0;
         virtual void setCamera(const Render::CameraView& view, const Render::Perspective& projection) = 0;
+        virtual void updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
+            const EsmLoader::Interior& lighting, std::string_view normalSuffix)
+            = 0;
+        virtual void setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
+            = 0;
         virtual void drawCollision(const Physics::Scene& scene) = 0;
         virtual void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) = 0;
         // Auxiliary rendering and unconverted effects can still supply color and depth.

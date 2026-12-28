@@ -120,6 +120,7 @@ namespace MWRender
 
         osg::Vec3d getPosition() const;
 
+        osg::Group* surfaceRoot() const;
         float getHeight() const { return mTop; }
 
         osg::Drawable* getDrawable() const;

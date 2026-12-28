@@ -16,7 +16,7 @@
 #include "esm4npcanimation.hpp"
 #include "npcanimation.hpp"
 #include "vismask.hpp"
-#include "worldinterior.hpp"
+#include "worldscene.hpp"
 
 namespace MWRender
 {
@@ -29,9 +29,9 @@ namespace MWRender
     {
     }
 
-    void Objects::setInterior(std::unique_ptr<WorldInterior> interior)
+    void Objects::setWorldScene(std::unique_ptr<WorldScene> scene)
     {
-        mInterior = std::move(interior);
+        mWorldScene = std::move(scene);
     }
 
     Objects::~Objects()
@@ -93,8 +93,8 @@ namespace MWRender
 
         mObjects.emplace(
             ptr.mRef, std::make_unique<ObjectAnimation>(ptr, animationMesh, mResourceSystem, animated, allowLight));
-        if (mInterior)
-            mInterior->insert(ptr, mesh, animated, allowLight);
+        if (mWorldScene)
+            mWorldScene->insert(ptr, mesh, animated, allowLight);
     }
 
     void Objects::insertCreature(const MWWorld::Ptr& ptr, const std::string& mesh, bool weaponsShields)
@@ -119,8 +119,8 @@ namespace MWRender
         ActorAnimation* listener = anim.get();
         if (mObjects.emplace(ptr.mRef, std::move(anim)).second)
             ptr.getClass().getContainerStore(ptr).setContListener(listener);
-        if (mInterior)
-            mInterior->insertActor(ptr);
+        if (mWorldScene)
+            mWorldScene->insertActor(ptr);
     }
 
     void Objects::insertNPC(const MWWorld::Ptr& ptr)
@@ -146,8 +146,8 @@ namespace MWRender
                 ptr.getClass().getInventoryStore(ptr).setContListener(listener);
             }
         }
-        if (mInterior)
-            mInterior->insertActor(ptr);
+        if (mWorldScene)
+            mWorldScene->insertActor(ptr);
     }
 
     bool Objects::removeObject(const MWWorld::Ptr& ptr)
@@ -161,8 +161,8 @@ namespace MWRender
             iter->second->removeFromScene();
             mUnrefQueue.push(std::move(iter->second));
             mObjects.erase(iter);
-            if (mInterior)
-                mInterior->remove(ptr);
+            if (mWorldScene)
+                mWorldScene->remove(ptr);
 
             if (ptr.getClass().isActor())
             {
@@ -182,8 +182,8 @@ namespace MWRender
 
     void Objects::removeCell(const MWWorld::CellStore* store)
     {
-        if (mInterior)
-            mInterior->removeCell(store);
+        if (mWorldScene)
+            mWorldScene->removeCell(store);
         for (PtrAnimationMap::iterator iter = mObjects.begin(); iter != mObjects.end();)
         {
             MWWorld::Ptr ptr = iter->second->getPtr();
@@ -219,8 +219,8 @@ namespace MWRender
             return;
 
         MWWorld::CellStore* newCell = cur.getCell();
-        if (mInterior)
-            mInterior->move(old, cur);
+        if (mWorldScene)
+            mWorldScene->move(old, cur);
 
         osg::Group* cellnode;
         if (mCellSceneNodes.find(newCell) == mCellSceneNodes.end())

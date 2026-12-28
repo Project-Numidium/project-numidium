@@ -151,6 +151,12 @@ namespace MWRender
             std::vector<Draw> mDraws;
             std::vector<Upload> mUploads;
             std::vector<uint8_t> mBytes;
+            struct Staging
+            {
+                vsg::ref_ptr<vsg::Buffer> mBuffer;
+                std::vector<vsg::ref_ptr<vsg::DescriptorSet>> mDescriptors;
+            };
+            std::array<Staging, 2> mSlots;
             vsg::ref_ptr<vsg::Buffer> mBuffer;
             bool mLoggedUi = false;
             bool mLoggedVideo = false;
@@ -329,6 +335,7 @@ namespace MWRender
                 glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
                 if (width > 0 && height > 0)
                 {
+                    PixelPack pack(state);
                     glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, stage(target, width, height));
                     if (!std::exchange(mLoggedTarget, true))
                         Log(Debug::Verbose) << "VSG UI render target: " << width << "x" << height;
@@ -353,8 +360,9 @@ namespace MWRender
                 {
                     if (auto view = mPreviews.find(source))
                     {
-                        if (!target.mDescriptor)
+                        if (!target.mDescriptor || target.mImage != view->image)
                         {
+                            target.mImage = view->image;
                             auto sampler = vsg::Sampler::create();
                             sampler->addressModeU = sampler->addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                             auto info = vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -407,9 +415,11 @@ namespace MWRender
             }
 
             void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
-                const VsgScene* scene) override
+                const VsgScene* scene, unsigned slot) override
             {
-                PixelPack pack(state);
+                auto& staging = mSlots.at(slot);
+                staging.mDescriptors.clear();
+                mBuffer = staging.mBuffer;
                 ++mFrame;
                 mExtent = extent;
                 mUploads.clear();
@@ -428,10 +438,15 @@ namespace MWRender
                 mLayer = scene && scene->legacyVisible();
                 if (!scene || mLayer)
                 {
+                    PixelPack pack(state);
                     glReadPixels(0, 0, extent.width, extent.height, GL_RGBA, GL_UNSIGNED_BYTE,
                         stage(mWorld, extent.width, extent.height));
+                    staging.mDescriptors.push_back(mWorld.mDescriptor);
                     if (mLayer)
+                    {
                         readDepth(state, scene->depth());
+                        staging.mDescriptors.push_back(mDepth.mDescriptor);
+                    }
                     else
                         mDraws.push_back({ Blend::Opaque, mWorld.mDescriptor->vk(mContext->deviceID), 0, 6 });
                 }
@@ -462,6 +477,7 @@ namespace MWRender
                         throw std::runtime_error("UI batch exceeds its vertex array");
                     std::memcpy(mBytes.data() + first * sizeof(Vertex), batch.mArray->getDataPointer(), size);
                     const auto count = static_cast<uint32_t>(batch.mVertexCount);
+                    staging.mDescriptors.push_back(image.mDescriptor);
                     mDraws.push_back({ blendMode(batch), image.mDescriptor->vk(mContext->deviceID), first, count });
                     first += count;
                 }
@@ -470,6 +486,7 @@ namespace MWRender
                     mBuffer = vsg::createBufferAndMemory(mContext->device.get(), mBytes.size() + 65536,
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                staging.mBuffer = mBuffer;
                 mBuffer->getDeviceMemory(mContext->deviceID)->copy(0, mBytes.size(), mBytes.data());
                 if (first > 6 && !std::exchange(mLoggedUi, true))
                     Log(Debug::Info) << "VSG UI: " << mDraws.size() - 1 << " batches, " << first - 6 << " vertices";
@@ -477,8 +494,9 @@ namespace MWRender
 
             void upload(vsg::CommandBuffer& cmd) const
             {
-                // Prior use has completed at the frame fence. Discard previous
-                // contents only for images replaced in full on this frame.
+                // A previous frame may still be sampling the same video image.
+                if (mUploads.empty())
+                    return;
                 std::vector<VkImageMemoryBarrier> barriers;
                 barriers.reserve(mUploads.size());
                 for (const auto& item : mUploads)
@@ -494,8 +512,8 @@ namespace MWRender
                     barriers.push_back(barrier);
                 }
                 const auto count = static_cast<uint32_t>(barriers.size());
-                vkCmdPipelineBarrier(cmd.vk(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
-                    nullptr, 0, nullptr, count, barriers.data());
+                vkCmdPipelineBarrier(cmd.vk(), VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, count, barriers.data());
                 for (const auto& item : mUploads)
                     vkCmdCopyBufferToImage(cmd.vk(), mBuffer->vk(cmd.deviceID), item.mImage,
                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &item.mRegion);
@@ -572,12 +590,15 @@ namespace MWRender
         };
     }
 
-    std::shared_ptr<UiPass> addUiPass(
-        vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene, const VsgPreviews& previews)
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, vsg::CommandGraph& graph,
+        VsgScene* scene, const VsgPreviews& previews, std::shared_ptr<UiPass> previous)
     {
+        if (scene)
+            uploads.addChild(scene->compute());
         previews.attach(graph);
-        auto renderer = std::make_shared<Renderer>(window, previews);
-        graph.addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->upload(cmd); }));
+        auto renderer
+            = previous ? std::static_pointer_cast<Renderer>(previous) : std::make_shared<Renderer>(window, previews);
+        uploads.addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->upload(cmd); }));
         auto render = vsg::RenderGraph::create(vsg::ref_ptr<vsg::Window>(&window));
         if (scene)
         {

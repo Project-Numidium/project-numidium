@@ -1,6 +1,8 @@
 #include "vsgactors.hpp"
 
+#include "vismask.hpp"
 #include "vsgtextures.hpp"
+#include <components/misc/convert.hpp>
 
 #include <components/debug/debuglog.hpp>
 #include <components/sceneutil/material.hpp>
@@ -199,6 +201,7 @@ namespace MWRender
     struct VsgActors::Impl : osg::NodeVisitor
     {
         std::map<osg::NodePath, Part> mParts;
+        std::map<osg::Node*, vsg::ref_ptr<vsg::CullGroup>> mBounds;
         std::vector<osg::ref_ptr<osg::Group>> mRoots;
         osg::ref_ptr<ActorCull> mFilter;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
@@ -207,6 +210,8 @@ namespace MWRender
         vsg::ref_ptr<vsg::BindGraphicsPipeline> mPipelines[2];
         std::map<osg::ref_ptr<const osg::Image>, vsg::ref_ptr<vsg::ImageInfo>> mImages;
         bool mChanged = false;
+        bool mPaging = false;
+        vsg::ref_ptr<vsg::ImageInfo> mSolid[2];
 
         explicit Impl(vsg::ref_ptr<vsg::vec4Array> lights)
             : osg::NodeVisitor(TRAVERSE_ACTIVE_CHILDREN)
@@ -216,7 +221,7 @@ namespace MWRender
             for (uint32_t i = 0; i < 5; ++i)
                 bindings.push_back(
                     { i, i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-                        VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
             for (uint32_t i : { 5u, 6u })
                 bindings.push_back({ i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr });
             mLayout
@@ -261,10 +266,13 @@ namespace MWRender
         {
             if (!pixels)
             {
+                if (mSolid[black])
+                    return mSolid[black];
                 const uint8_t value = black ? 0 : 255;
                 auto data = vsg::ubvec4Array2D::create(1, 1, vsg::ubvec4(value, value, value, 255));
                 data->properties.format = VK_FORMAT_R8G8B8A8_UNORM;
-                return vsg::ImageInfo::create(vsg::Sampler::create(), data);
+                mSolid[black] = vsg::ImageInfo::create(vsg::Sampler::create(), data);
+                return mSolid[black];
             }
             auto& result = mImages[pixels];
             if (!result)
@@ -317,6 +325,40 @@ namespace MWRender
             auto data = vsg::vec2Array::create(static_cast<uint32_t>(weights.size()));
             std::copy(weights.begin(), weights.end(), data->begin());
             part.mPalette = vsg::mat4Array::create(std::max(1u, static_cast<unsigned>(part.mPose.size())));
+            unsigned instances = 1;
+            if (mPaging && geom->getNumVertexAttribArrays() > 7)
+            {
+                const auto* origins = dynamic_cast<const osg::Vec4Array*>(geom->getVertexAttribArray(6));
+                const auto* axes = dynamic_cast<const osg::Vec3Array*>(geom->getVertexAttribArray(7));
+                if (origins && axes && !origins->empty() && origins->size() == axes->size())
+                {
+                    // Both instanced paths share attributes 6/7. Groundcover stores rotation angles.
+                    const bool grass = std::ranges::any_of(
+                        getNodePath(), [](const osg::Node* node) { return node->getNodeMask() == Mask_Groundcover; });
+                    instances = static_cast<unsigned>(origins->size());
+                    part.mPalette = vsg::mat4Array::create(instances);
+                    for (auto& range : *ranges)
+                        range.x = grass ? 1 : 2;
+                    for (unsigned i = 0; i < instances; ++i)
+                    {
+                        const auto& p = (*origins)[i];
+                        const auto& axis = (*axes)[i];
+                        auto& value = (*part.mPalette)[i];
+                        if (grass)
+                        {
+                            const float angles[] = { axis.x(), axis.y(), axis.z() };
+                            value = matrix<vsg::mat4>(osg::Matrixf::scale(p.w(), p.w(), p.w())
+                                * osg::Matrixf(Misc::Convert::makeOsgQuat(angles))
+                                * osg::Matrixf::translate(p.x(), p.y(), p.z()));
+                        }
+                        else
+                        {
+                            value[0] = vsg::vec4{ p.x(), p.y(), p.z(), p.w() };
+                            value[1] = vsg::vec4{ axis.x(), axis.y(), axis.z(), 0 };
+                        }
+                    }
+                }
+            }
             if (rig)
                 part.mPalette->properties.dataVariance = vsg::DYNAMIC_DATA;
             part.mPositions = stream<vsg::vec3Array>(geom->getVertexArray(), count);
@@ -331,9 +373,11 @@ namespace MWRender
             draw->assignArrays(vsg::DataList{ part.mPositions, stream<vsg::vec3Array>(geom->getNormalArray(), count),
                 stream<vsg::vec4Array>(geom->getColorArray(), count, vsg::vec4(1, 1, 1, 1)),
                 stream<vsg::vec2Array>(geom->getTexCoordArray(0), count), ranges });
+            if (!morph)
+                part.mPositions = {};
             draw->assignIndices(indices);
             draw->indexCount = static_cast<uint32_t>(indices->size());
-            draw->instanceCount = 1;
+            draw->instanceCount = instances;
             vsg::Descriptors descriptors{ mLights,
                 vsg::DescriptorBuffer::create(material(surface, geom->getColorArray() != nullptr), 1),
                 vsg::DescriptorImage::create(image(surface.mBase), 2),
@@ -346,7 +390,14 @@ namespace MWRender
             state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 0, descriptors));
             state->addChild(draw);
             part.mRoot = vsg::MatrixTransform::create();
-            if (surface.mBlend)
+            const auto& bound = geom->getBound();
+            const auto& c = bound.center();
+            const vsg::dsphere sphere(c.x(), c.y(), c.z(), bound.radius());
+            if (mPaging && bound.valid())
+                part.mRoot->addChild(surface.mBlend
+                        ? vsg::ref_ptr<vsg::Node>(vsg::DepthSorted::create(10, sphere, state))
+                        : vsg::ref_ptr<vsg::Node>(vsg::CullNode::create(sphere, state)));
+            else if (surface.mBlend)
                 part.mRoot->addChild(vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
             else
                 part.mRoot->addChild(state);
@@ -361,7 +412,12 @@ namespace MWRender
 
         void apply(osg::Drawable& drawable) override
         {
-            auto [it, inserted] = mParts.try_emplace(getNodePath());
+            // The page transform is recreated on grid refresh. Its child is keyed by the
+            // pager's world center and LOD and remains stable until the contents change.
+            const auto& path = getNodePath();
+            auto [it, inserted] = mPaging && path.size() > 1
+                ? mParts.try_emplace(osg::NodePath(path.begin() + 1, path.end()))
+                : mParts.try_emplace(path);
             if (inserted)
             {
                 create(it->second, drawable);
@@ -381,15 +437,42 @@ namespace MWRender
             for (const auto& root : mRoots)
                 root->accept(*this);
             const auto removed = std::erase_if(mParts, [](const auto& entry) { return !entry.second.mSeen; });
+            const auto updateBounds = [&] {
+                for (const auto& [node, group] : mBounds)
+                {
+                    const auto& bound = node->getBound();
+                    const auto& p = bound.center();
+                    group->bound = bound.valid()
+                        ? vsg::dsphere(vsg::dvec3(p.x(), p.y(), p.z()), double(bound.radius()) * 1.2 + 16.)
+                        : vsg::dsphere(0., 0., 0., 1.e12);
+                }
+            };
             if (!mChanged && !removed)
+            {
+                updateBounds();
                 return false;
+            }
+            mBounds.clear();
             mRoot->children.clear();
             size_t skins = 0, morphs = 0, rigid = 0;
             for (auto& [path, part] : mParts)
             {
                 if (!part.mRoot)
                     continue;
-                mRoot->addChild(part.mRoot);
+                // Cull a live actor and its attachments together. Paged
+                // geometry already has individual bounds, previews use a separate camera.
+                if (mFilter)
+                {
+                    auto& group = mBounds[path.front()];
+                    if (!group)
+                    {
+                        group = vsg::CullGroup::create();
+                        mRoot->addChild(group);
+                    }
+                    group->addChild(part.mRoot);
+                }
+                else
+                    mRoot->addChild(part.mRoot);
                 if (!part.mPose.empty())
                     ++skins;
                 else if (!part.mVertices.empty())
@@ -397,9 +480,10 @@ namespace MWRender
                 else
                     ++rigid;
             }
+            updateBounds();
             std::erase_if(mImages, [](const auto& image) { return image.second->referenceCount() == 1; });
-            Log(Debug::Verbose) << "VSG actor parts: " << skins << " skins, " << rigid << " rigid, " << morphs
-                                << " morphs";
+            Log(Debug::Verbose) << (mPaging ? "VSG paged parts: " : "VSG actor parts: ") << skins << " skins, " << rigid
+                                << " rigid, " << morphs << " morphs";
             return true;
         }
     };
@@ -423,6 +507,13 @@ namespace MWRender
         impl.mRoots.assign(roots.begin(), roots.end());
         for (auto& root : impl.mRoots)
             root->addCullCallback(impl.mFilter);
+    }
+
+    void VsgActors::setPages(std::span<osg::Group* const> roots, unsigned mask)
+    {
+        mImpl->mPaging = true;
+        mImpl->setTraversalMask(mask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
+        mImpl->mRoots.assign(roots.begin(), roots.end());
     }
 
     void VsgActors::setPreview(osg::Group& root)
