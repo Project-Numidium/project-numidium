@@ -41,6 +41,7 @@ namespace MWRender
         void removeEffect(std::string_view effectId);
 
         void update(float dt);
+        void appendRoots(std::vector<osg::Group*>& roots) const;
 
         /// Remove all effects
         void clear();

@@ -177,8 +177,9 @@ namespace MWRender
                             << " indirect batches, " << mFaceCount << " occluder triangles";
     }
 
-    void VsgVisibility::prepare()
+    void VsgVisibility::prepare(const AuxiliaryViews& auxiliary)
     {
+        mAuxiliary = auxiliary;
         // Snapshot before recording the two graphs in parallel. RenderGraph
         // can update the camera viewport while handling a resize.
         mClip = vsg::mat4(mCamera->projectionMatrix->transform() * mCamera->viewMatrix->transform());
@@ -224,7 +225,8 @@ namespace MWRender
         const auto set = mSet->vk(command.deviceID);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline->vk(command.deviceID));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
-        Params params{ mClip, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0 };
+        static_assert(sizeof(Params) <= 128);
+        Params params{ mClip, mAuxiliary, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0 };
         const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128, params.mBatches };
         for (params.mPass = mFaceCount ? 0 : 4; params.mPass < 5; ++params.mPass)
         {

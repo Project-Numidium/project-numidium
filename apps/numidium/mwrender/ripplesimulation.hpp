@@ -1,7 +1,9 @@
 #ifndef NUMIDIUM_MWRENDER_RIPPLESIMULATION_H
 #define NUMIDIUM_MWRENDER_RIPPLESIMULATION_H
 
+#include <array>
 #include <osg/ref_ptr>
+#include <span>
 
 #include "../mwworld/ptr.hpp"
 
@@ -63,6 +65,12 @@ namespace MWRender
         /// Remove all active ripples
         void clear();
 
+        std::span<const std::array<float, 3>> impulses() const { return mImpulses; }
+        void setExternalSurface(bool enabled)
+        {
+            mExternalSurface = enabled;
+            mImpulses.clear();
+        }
         void setRipples(Ripples* ripples) { mRipples = ripples; }
 
     private:
@@ -72,7 +80,9 @@ namespace MWRender
         osg::ref_ptr<osg::PositionAttitudeTransform> mParticleNode;
 
         std::vector<Emitter> mEmitters;
+        std::vector<std::array<float, 3>> mImpulses;
 
+        bool mExternalSurface = false;
         Ripples* mRipples = nullptr;
 
         int mMaxNumberRipples;

@@ -201,11 +201,12 @@ if(BUILD_NUMIDIUM)
             mwrender/vsgscene.cpp mwrender/vsgscene.hpp
             mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
             mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
+            mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
             mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
             mwrender/vsgactors.cpp mwrender/vsgactors.hpp
             mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
             mwrender/vsgui.cpp mwrender/vsgui.hpp)
-        foreach(shader visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
+        foreach(shader particle.vert particle.frag composite.vert composite.frag visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
             string(REPLACE "." "_" symbol "${shader}")
             set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
             set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")

@@ -6,6 +6,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace osg
 {
@@ -41,6 +42,7 @@ namespace MWRender
     struct ExteriorFrame
     {
         Terrain::QuadTreeWorld* mTerrain = nullptr;
+        std::vector<osg::Group*> mWeather;
         osg::Group* mClouds = nullptr;
         osg::Group* mWater = nullptr;
         std::string_view mCloudMap, mNextCloudMap;
@@ -48,6 +50,7 @@ namespace MWRender
         float mCloudBlend = 0;
         float mCloudOffset = 0;
         std::array<float, 4> mCloudRotation{ 1, 0, 1, 0 };
+        std::span<const std::array<float, 3>> mRipples;
         float mWaterHeight = 0;
         float mWind = 0;
         float mRain = 0;
@@ -84,6 +87,7 @@ namespace MWRender
         virtual std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalSuffix)
             = 0;
+        virtual void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects) = 0;
         virtual void showInterior(const std::shared_ptr<InteriorLayer>& layer) = 0;
     };
 

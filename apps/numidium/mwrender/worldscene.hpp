@@ -39,7 +39,8 @@ namespace MWRender
         void remove(const MWWorld::Ptr& ptr);
         void move(const MWWorld::Ptr& old, const MWWorld::Ptr& current);
         bool active() const { return !mCells.empty(); }
-        void update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
+        /// True when the presenter is supplying the exterior water surface.
+        bool update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
             const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog, float fogStart,
             float fogEnd, osg::Texture* depth, osg::Group* player, const ExteriorFrame& exterior);
     };

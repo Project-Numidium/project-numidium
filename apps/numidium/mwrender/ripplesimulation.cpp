@@ -143,6 +143,9 @@ namespace MWRender
 
     void RippleSimulation::update(float dt)
     {
+        for (auto& impulse : mImpulses)
+            impulse[2] += dt;
+        std::erase_if(mImpulses, [](const auto& impulse) { return impulse[2] >= 2.f; });
         const MWBase::World* world = MWBase::Environment::get().getWorld();
         for (Emitter& emitter : mEmitters)
         {
@@ -235,6 +238,18 @@ namespace MWRender
     {
         if (std::abs(pos.z() - mParticleNode->getPosition().z()) < 20)
         {
+            // Continuous emitters can report the same contact every frame.
+            // Keep a bounded, simulation-time history for analytic wave fronts.
+            if (mExternalSurface && std::none_of(mImpulses.begin(), mImpulses.end(), [&](const auto& impulse) {
+                    return impulse[2] < .12f && std::hypot(impulse[0] - pos.x(), impulse[1] - pos.y()) < 6.f;
+                }))
+            {
+                if (mImpulses.size() == 32)
+                    mImpulses.erase(mImpulses.begin());
+                mImpulses.push_back({ pos.x(), pos.y(), 0.f });
+            }
+            if (mExternalSurface)
+                return;
             if (mRipples)
             {
                 constexpr float particleRippleSizeInUnits = 12.f;
@@ -269,6 +284,7 @@ namespace MWRender
 
     void RippleSimulation::clear()
     {
+        mImpulses.clear();
         for (int i = 0; i < mParticleSystem->numParticles(); ++i)
             mParticleSystem->destroyParticle(i);
     }

@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <deque>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -383,7 +384,7 @@ namespace MWRender
             }
             std::vector<MyGUIPlatform::Batch> mBatches;
             bool mRebuild = false;
-            Screenshot mScreenshot;
+            std::deque<Screenshot> mPendingScreenshots;
             Screenshot mSceneCapture;
             std::filesystem::path mScreenshots;
             std::set<unsigned> mTestFrames;
@@ -423,6 +424,12 @@ namespace MWRender
                             & VK_QUEUE_COMPUTE_BIT));
             }
 
+            void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects) override
+            {
+                if (auto scene = mActive.lock())
+                    scene->setEffects(camera, effects);
+            }
+
             void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
             {
                 mActive = std::dynamic_pointer_cast<VsgScene>(layer);
@@ -436,7 +443,7 @@ namespace MWRender
                 return true;
             }
 
-            void capture(Screenshot callback) override { mScreenshot = std::move(callback); }
+            void capture(Screenshot callback) override { mPendingScreenshots.push_back(std::move(callback)); }
 
             void initialize(SDL_Window* window) override
             try
@@ -482,11 +489,13 @@ namespace MWRender
                 const auto slot = mFrames->begin();
                 const auto scene = mActive.lock();
                 const auto* stamp = gc->getState()->getFrameStamp();
+                const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D());
                 const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame);
                 const bool previewsChanged
                     = mPreviews.update(*mAdapter, mBatches, stamp ? stamp->getFrameNumber() : mFrame);
                 mFrames->mark(VsgFrames::Scene);
-                const bool rebuild = previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);
+                const bool rebuild
+                    = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);
                 if (partsChanged || rebuild)
                     configure(scene.get(), rebuild);
                 mFrames->mark(VsgFrames::Compile);
@@ -496,7 +505,7 @@ namespace MWRender
                 mBatches.clear();
                 vsg::ref_ptr<Capture> capture;
                 const bool test = mTestFrames.contains(++mFrame);
-                if (test || mScreenshot || mSceneCapture)
+                if (test || !mPendingScreenshots.empty() || mSceneCapture)
                 {
                     capture = Capture::create(mAdapter);
                     mGraph->addChild(capture);
@@ -511,8 +520,15 @@ namespace MWRender
                     mGraph->children.pop_back();
                     const auto path
                         = test ? mScreenshots / ("vsg-ui-" + std::to_string(mFrame) + ".bmp") : std::filesystem::path{};
-                    auto preview = std::exchange(mSceneCapture, {});
-                    capture->save(path, preview ? preview : std::exchange(mScreenshot, {}));
+                    // A save renders an extra frame without the HUD. Keep normal
+                    // screenshot requests queued for the next presented UI frame.
+                    auto callback = std::exchange(mSceneCapture, {});
+                    if (!callback && !mPendingScreenshots.empty())
+                    {
+                        callback = std::move(mPendingScreenshots.front());
+                        mPendingScreenshots.pop_front();
+                    }
+                    capture->save(path, callback);
                     if (test)
                         Log(Debug::Verbose) << "VSG captured UI frame " << mFrame;
                 }

@@ -5,6 +5,8 @@
 
 #include <memory>
 #include <vsg/app/Camera.h>
+#include <vsg/app/CommandGraph.h>
+#include <vsg/app/RenderGraph.h>
 #include <vsg/nodes/Group.h>
 
 namespace MWRender
@@ -28,11 +30,14 @@ namespace MWRender
         void setCamera(const Render::CameraView& view, const Render::Perspective& projection) override;
         void drawCollision(const Physics::Scene& scene) override;
         void setLegacyLayer(bool visible, osg::Texture* depth) override;
+        void setEffects(osg::Camera& camera, std::span<osg::Group* const> effects);
         void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) override;
         void updateGrid(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
             const EsmLoader::Interior& lighting, std::string_view normalSuffix) override;
         void setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
+        bool prepareEffects(VkExtent2D extent);
+        void attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background);
         bool updateScene(unsigned frame);
         bool legacyVisible() const;
         osg::Texture* depth() const;

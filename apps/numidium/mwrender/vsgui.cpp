@@ -602,8 +602,8 @@ namespace MWRender
         auto render = vsg::RenderGraph::create(vsg::ref_ptr<vsg::Window>(&window));
         if (scene)
         {
-            render->addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, true); }));
-            render->addChild(vsg::View::create(scene->camera(), scene->root()));
+            scene->attach(
+                graph, *render, UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, true); }));
         }
         render->addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, false); }));
         graph.addChild(render);

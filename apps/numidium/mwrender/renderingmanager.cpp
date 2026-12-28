@@ -843,6 +843,7 @@ namespace MWRender
         stateUpdater->setWindSpeed(world->getWindSpeed());
         stateUpdater->setSkyColor(mSky->getSkyColor());
         mPostProcessor->setUnderwaterFlag(isUnderwater);
+        bool externalWater = false;
         if (auto* scene = mObjects->worldScene(); scene && scene->active())
         {
             const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
@@ -851,6 +852,7 @@ namespace MWRender
             exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
             exterior.mWater = mWater->surfaceRoot();
             exterior.mWaterHeight = mWater->getHeight();
+            exterior.mRipples = mWater->impulses();
             exterior.mVisibleWater = mWater->isVisible();
             exterior.mUnderwater = isUnderwater;
             exterior.mTime = mViewer->getFrameStamp()->getSimulationTime();
@@ -863,12 +865,31 @@ namespace MWRender
                     && ptr.getClass().getCreatureStats(ptr).getDrawState() != MWMechanics::DrawState::Nothing)
                     exterior.mRequiresBackground = true;
             }
-            scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
+            externalWater = scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
                 color(mSunLight->getDiffuse()), mSunLight->getPosition(),
                 color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
                 isUnderwater ? fogUnderwaterEnd : fogEnd,
                 mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get(),
                 mCamera->getMode() == Camera::Mode::FirstPerson ? nullptr : mPlayerNode.get(), exterior);
+        }
+        mWater->setExternalSurface(externalWater);
+        auto* camera = mViewer->getCamera();
+        if (auto* context = camera->getGraphicsContext())
+        {
+            if (auto* presenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback()))
+            {
+                // Both client scene models and projectiles are attached directly
+                // to the lighting root. Free-standing effects own a transform too.
+                std::vector<osg::Group*> effects;
+                mEffectManager->appendRoots(effects);
+                for (unsigned i = 0; i < mSceneRoot->getNumChildren(); ++i)
+                {
+                    auto* child = mSceneRoot->getChild(i);
+                    if (child->getNodeMask() == Mask_Effect && child->asGroup())
+                        effects.push_back(child->asGroup());
+                }
+                presenter->setEffects(*camera, effects);
+            }
         }
     }
 

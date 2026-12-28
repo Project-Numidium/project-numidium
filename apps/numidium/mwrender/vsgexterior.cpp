@@ -140,7 +140,7 @@ namespace MWRender
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mLand = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mClouds = vsg::Group::create();
-        vsg::ref_ptr<vsg::Group> mWater = vsg::Group::create();
+        Image mNormals;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout;
         Pipeline mBase, mAdd, mSurface;
@@ -148,7 +148,7 @@ namespace MWRender
         std::string mCurrent, mNext;
         bool mDrawWater = false;
         vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(5u);
-        vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(5u);
+        vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(38u);
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
             : mTextures(vfs)
@@ -170,7 +170,6 @@ namespace MWRender
             mRoot->addChild(mClouds);
             mRoot->addChild(mLand);
             mRoot->addChild(mObjects.root());
-            mRoot->addChild(mWater);
         }
 
         ~Impl()
@@ -275,7 +274,7 @@ namespace MWRender
                 mNext = next;
                 mDrawWater = water;
                 mClouds->children.clear();
-                mWater->children.clear();
+                mNormals = {};
                 if (clouds)
                 {
                     auto base = mTextures.load(mCurrent);
@@ -285,14 +284,18 @@ namespace MWRender
                 }
                 if (water)
                 {
-                    auto normals = mTextures.load("textures/numidium/water_nm.png");
-                    normals->sampler->maxLod = VK_LOD_CLAMP_NONE;
-                    auto state = pass(mSurface, mWaterData, normals, mWhite);
-                    state->addChild(vsg::Draw::create(3, 1, 0, 0));
-                    mWater->addChild(state);
+                    mNormals = mTextures.load("textures/numidium/water_nm.png");
+                    mNormals->sampler->maxLod = VK_LOD_CLAMP_NONE;
                 }
                 mDirty = true;
                 Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water;
+            }
+            const size_t count = std::min<size_t>(32, frame.mRipples.size());
+            (*mWaterData)[5] = vsg::vec4(static_cast<float>(count), 0, 0, 0);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const auto& ripple = frame.mRipples[i];
+                (*mWaterData)[6 + i] = vsg::vec4(ripple[0], ripple[1], ripple[2], 0);
             }
             for (auto data : { mSkyData, mWaterData })
             {
@@ -362,6 +365,23 @@ namespace MWRender
     bool VsgExterior::update(unsigned frame)
     {
         return mImpl->update(frame);
+    }
+
+    vsg::ref_ptr<vsg::Group> VsgExterior::terrain() const
+    {
+        return mImpl->mLand;
+    }
+    vsg::ref_ptr<vsg::Group> VsgExterior::objects() const
+    {
+        return mImpl->mObjects.root();
+    }
+    vsg::ref_ptr<vsg::ImageInfo> VsgExterior::normals() const
+    {
+        return mImpl->mNormals;
+    }
+    vsg::ref_ptr<vsg::vec4Array> VsgExterior::water() const
+    {
+        return mImpl->mWaterData;
     }
 
     vsg::ref_ptr<vsg::Group> VsgExterior::root() const

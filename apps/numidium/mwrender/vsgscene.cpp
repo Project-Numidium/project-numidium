@@ -2,6 +2,7 @@
 
 #include "../mwluav2/presentation.hpp"
 #include "vsgactors.hpp"
+#include "vsgeffects.hpp"
 #include "vsgexterior.hpp"
 #include "vsgmodels.hpp"
 #include "vsgwindow.hpp"
@@ -15,16 +16,19 @@
 #include <components/physics/worldqueries.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
+#include <components/sceneutil/lightmanager.hpp>
 #include <components/settings/values.hpp>
 #include <components/toutf8/toutf8.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
 #include <cstdlib>
+#include <osg/PositionAttitudeTransform>
 #include <osg/Texture>
 #include <set>
 
 #include <SDL3/SDL.h>
 #include <vsg/maths/transform.h>
+#include <vsg/nodes/MatrixTransform.h>
 
 #include <algorithm>
 #include <numbers>
@@ -143,9 +147,14 @@ namespace MWRender
     struct VsgScene::Impl
     {
         const VFS::Manager* mVfs = nullptr;
+        VsgEffects mEffects;
         std::unique_ptr<VsgExterior> mExterior;
         std::unique_ptr<VsgModels> mModels;
-        std::unique_ptr<VsgActors> mActors;
+        std::unique_ptr<VsgActors> mActors, mWeather, mTransient;
+        vsg::ref_ptr<vsg::Group> mTransientRoot = vsg::Group::create();
+        std::vector<std::pair<vsg::dvec4, vsg::vec4>> mEffectLights;
+        size_t mRoomLightCount = 0;
+        vsg::ref_ptr<vsg::MatrixTransform> mSkyTransform;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<Projection> mProjection = Projection::create();
         std::set<std::uint32_t> mHidden;
@@ -229,6 +238,7 @@ namespace MWRender
             mModels
                 = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr);
             mRoot->addChild(mModels->root());
+            mRoot->addChild(mTransientRoot);
         }
 
         void updateView(const Render::CameraView& view)
@@ -264,6 +274,7 @@ namespace MWRender
                 data[i++] = vsg::vec4(vsg::dvec4(eye.x, eye.y, eye.z, radius));
                 data[i++] = color(source.mLight.mColor) * (source.mLight.mNegative ? -1.f : 1.f);
             }
+            mRoomLightCount = (i - 5) / 2;
             mLights->dirty();
         }
     };
@@ -324,6 +335,36 @@ namespace MWRender
         mImpl->mDepth = depth;
     }
 
+    void VsgScene::setEffects(osg::Camera& camera, std::span<osg::Group* const> effects)
+    {
+        auto& impl = *mImpl;
+        if (!impl.mTransient && effects.empty())
+            return;
+        if (!impl.mTransient)
+        {
+            impl.mTransient = std::make_unique<VsgActors>(impl.mLights);
+            impl.mTransientRoot->addChild(impl.mTransient->root());
+        }
+        impl.mTransient->setRoots(camera, effects);
+        impl.mEffectLights.clear();
+        for (auto* group : effects)
+        {
+            const auto* transform = dynamic_cast<const osg::PositionAttitudeTransform*>(group);
+            if (!transform || !(camera.getCullMask() & group->getNodeMask()))
+                continue;
+            const auto& p = transform->getPosition();
+            for (unsigned i = 0; i < group->getNumChildren(); ++i)
+            {
+                auto* light = dynamic_cast<SceneUtil::LightSource*>(group->getChild(i));
+                if (!light || light->getRadius() <= 0)
+                    continue;
+                const auto& c = light->getLight(0)->getDiffuse();
+                impl.mEffectLights.emplace_back(
+                    vsg::dvec4(p.x(), p.y(), p.z(), light->getRadius()), vsg::vec4(c.r(), c.g(), c.b(), 1));
+            }
+        }
+    }
+
     void VsgScene::setActors(osg::Camera& camera, std::span<osg::Group* const> roots)
     {
         if (!mImpl->mActors)
@@ -358,6 +399,15 @@ namespace MWRender
             impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
             impl.mRoot->addChild(impl.mExterior->root());
         }
+        if (!frame.mWeather.empty() && !impl.mWeather)
+        {
+            impl.mWeather = std::make_unique<VsgActors>(impl.mLights);
+            impl.mSkyTransform = vsg::MatrixTransform::create();
+            impl.mSkyTransform->addChild(impl.mWeather->root());
+            impl.mRoot->addChild(impl.mSkyTransform);
+        }
+        if (impl.mWeather)
+            impl.mWeather->setRoots(camera, frame.mWeather);
         auto environment = frame;
         environment.mRequiresBackground = impl.mLegacy;
         impl.mExterior->setFrame(camera, environment);
@@ -374,13 +424,50 @@ namespace MWRender
         data[4].w = static_cast<float>(frame.mTime);
     }
 
+    bool VsgScene::prepareEffects(VkExtent2D extent)
+    {
+        auto& impl = *mImpl;
+        impl.mProjection->aspectRatio = double(extent.width) / extent.height;
+        impl.mCamera->viewportState->set(0, 0, extent.width, extent.height);
+        auto& lights = *impl.mLights;
+        size_t count = impl.mRoomLightCount;
+        for (const auto& [pos, color] : impl.mEffectLights)
+        {
+            if (count >= maxLights)
+                break;
+            const auto eye = impl.mLook->transform() * vsg::dvec4(pos.xyz, 1.);
+            lights[5 + 2 * count] = vsg::vec4(vsg::dvec4(eye.xyz, pos.w));
+            lights[6 + 2 * count++] = color;
+        }
+        if (count != static_cast<size_t>(lights[2].w) || !impl.mEffectLights.empty())
+        {
+            lights[2].w = static_cast<float>(count);
+            impl.mLights->dirty();
+        }
+        const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get());
+        impl.mModels->prepare(impl.mEffects.auxiliary());
+        return changed;
+    }
+
+    void VsgScene::attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background)
+    {
+        auto& impl = *mImpl;
+        impl.mEffects.attach(graph, output, background, impl.mCamera, impl.mRoot, impl.mModels->root(),
+            impl.mActors.get(), impl.mTransientRoot, impl.mExterior.get(), impl.mLights);
+    }
+
     bool VsgScene::updateScene(unsigned frame)
     {
-        mImpl->mModels->prepare();
         const bool actors = mImpl->mActors && mImpl->mActors->update(frame);
         const bool pages = mImpl->mExterior && mImpl->mExterior->update(frame);
         const bool grid = std::exchange(mImpl->mGridChanged, false);
-        return actors || pages || grid;
+        if (mImpl->mSkyTransform)
+            mImpl->mSkyTransform->matrix = vsg::translate(mImpl->mLook->eye);
+        const bool weather = mImpl->mWeather && mImpl->mWeather->update(frame);
+        const bool effects = mImpl->mTransient && mImpl->mTransient->update(frame);
+        if (effects)
+            Log(Debug::Verbose) << "VSG effect roots: " << mImpl->mTransient->root()->children.size();
+        return actors || pages || grid || weather || effects;
     }
 
     bool VsgScene::legacyVisible() const

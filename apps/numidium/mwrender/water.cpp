@@ -468,6 +468,11 @@ namespace MWRender
         return mWaterNode->getPosition();
     }
 
+    std::span<const std::array<float, 3>> Water::impulses() const
+    {
+        return mSimulation->impulses();
+    }
+
     osg::Group* Water::surfaceRoot() const
     {
         return mWaterNode.get();
@@ -716,10 +721,22 @@ namespace MWRender
         }
     }
 
+    void Water::setExternalSurface(bool enabled)
+    {
+        if (mExternalSurface == enabled)
+            return;
+        mExternalSurface = enabled;
+        mSimulation->setExternalSurface(enabled);
+        updateVisible();
+    }
+
     void Water::updateVisible()
     {
         bool visible = mEnabled && mToggled;
         mWaterNode->setNodeMask(visible ? ~0u : 0u);
+        // Auxiliary cameras can still see the surface. The client renderer
+        // owns the expensive reflection and ripple passes while it is active.
+        visible = visible && !mExternalSurface;
         if (mReflection)
             mReflection->setNodeMask(visible ? Mask_RenderToTexture : 0u);
         if (mRipples)

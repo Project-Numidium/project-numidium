@@ -65,10 +65,10 @@ namespace MWRender
             vsg::ref_ptr<vsg::vec4Array> lights, vsg::ref_ptr<vsg::Camera> camera);
         ~VsgModels();
         void populate(Resource::NifFileManager& files, std::span<const EsmLoader::Placement> placements);
-        void prepare()
+        void prepare(const AuxiliaryViews& auxiliary)
         {
             if (mVisibility)
-                mVisibility->prepare();
+                mVisibility->prepare(auxiliary);
         }
         vsg::ref_ptr<vsg::Group> compute() const { return mCompute; }
 

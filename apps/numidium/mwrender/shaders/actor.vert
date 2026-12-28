@@ -6,6 +6,7 @@ layout(location=2) in vec4 color;
 layout(location=3) in vec2 uv;
 layout(location=4) in uvec2 influences;
 layout(binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+layout(binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
 layout(std430, binding=5) readonly buffer Palette { mat4 joints[]; };
 layout(std430, binding=6) readonly buffer Weights { vec2 weights[]; };
 layout(location=0) out vec3 eyePosition;
@@ -57,6 +58,6 @@ void main()
     mat3 cofactor = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
     eyeNormal = (cofactor * n) * (matrices.projection[1][1] > 0.0 ? -1.0 : 1.0);
     tint = color;
-    texCoord = uv;
+    texCoord = vec2(dot(material.uvX,vec4(uv,0,1)),dot(material.uvY,vec4(uv,0,1)));
     glowCoord = uv;
 }

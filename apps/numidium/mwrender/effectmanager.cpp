@@ -112,6 +112,12 @@ namespace MWRender
             mEffects.end());
     }
 
+    void EffectManager::appendRoots(std::vector<osg::Group*>& roots) const
+    {
+        for (const auto& effect : mEffects)
+            roots.push_back(effect.mTransform.get());
+    }
+
     void EffectManager::clear()
     {
         for (const auto& effect : mEffects)

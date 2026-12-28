@@ -163,7 +163,7 @@ namespace MWRender
         mDirty = true;
     }
 
-    void WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
+    bool WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
         const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
         float fogStart, float fogEnd, osg::Texture* depth, osg::Group* player, const ExteriorFrame& exterior)
     {
@@ -217,7 +217,7 @@ namespace MWRender
                 mPresenter.showInterior(mLayer);
         }
         if (!mLayer)
-            return;
+            return false;
         std::vector<osg::Group*> actors;
         if (player)
             actors.push_back(player);
@@ -257,5 +257,6 @@ namespace MWRender
         if (outside && exterior.mTerrain)
             mLayer->setExterior(mCamera, exterior, room);
         mLayer->setCamera(view, projection);
+        return outside && exterior.mTerrain;
     }
 }

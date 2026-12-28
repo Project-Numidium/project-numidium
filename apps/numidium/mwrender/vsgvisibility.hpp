@@ -8,6 +8,13 @@
 
 namespace MWRender
 {
+    // Keep the combined push constants within the 128 bytes guaranteed by Vulkan.
+    struct AuxiliaryViews
+    {
+        vsg::vec4 mWater; // plane height, reflect objects, shadow texel scale
+        vsg::vec4 mShadowX, mShadowY;
+    };
+
     struct IndirectMesh final : vsg::Inherit<vsg::VertexIndexDraw, IndirectMesh>
     {
         struct Face
@@ -36,10 +43,12 @@ namespace MWRender
         struct Params
         {
             vsg::mat4 mClip;
+            AuxiliaryViews mAuxiliary;
             uint32_t mBatches, mFaces, mPass;
         };
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::mat4 mClip;
+        AuxiliaryViews mAuxiliary;
         vsg::ref_ptr<vsg::ComputePipeline> mPipeline;
         vsg::ref_ptr<vsg::DescriptorSet> mSet;
         vsg::ref_ptr<vsg::Buffer> mInput, mDepth;
@@ -54,7 +63,7 @@ namespace MWRender
 
     public:
         VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous);
-        void prepare();
+        void prepare(const AuxiliaryViews& auxiliary);
         void batch(IndirectMesh& mesh, uint32_t count);
         uint32_t add(const IndirectMesh& mesh, const vsg::dmat4& matrix);
         void update(uint32_t index, const vsg::dsphere& sphere, const vsg::dmat4& matrix, bool enabled);

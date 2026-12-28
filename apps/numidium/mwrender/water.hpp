@@ -1,7 +1,9 @@
 #ifndef NUMIDIUM_MWRENDER_WATER_H
 #define NUMIDIUM_MWRENDER_WATER_H
 
+#include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <osg/Vec3d>
@@ -69,6 +71,7 @@ namespace MWRender
 
         bool mEnabled;
         bool mToggled;
+        bool mExternalSurface = false;
         float mTop;
         bool mInterior;
         bool mShowWorld;
@@ -121,6 +124,8 @@ namespace MWRender
         osg::Vec3d getPosition() const;
 
         osg::Group* surfaceRoot() const;
+        void setExternalSurface(bool enabled);
+        std::span<const std::array<float, 3>> impulses() const;
         float getHeight() const { return mTop; }
 
         osg::Drawable* getDrawable() const;

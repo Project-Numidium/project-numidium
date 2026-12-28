@@ -835,8 +835,14 @@ namespace MWRender
         frame.mCloudTint = { mCloudColour.r() + .13f, mCloudColour.g() + .13f, mCloudColour.b() + .13f, 1.f };
         frame.mWind = mBaseWindSpeed;
         frame.mRain = mRipplesEnabled ? mPrecipitationAlpha : 0.f;
-        frame.mRequiresBackground
-            = mAtmosphereNightNode->getNodeMask() != 0 || frame.mRain > 0 || !mCurrentParticleEffect.empty();
+        if (!frame.mUnderwater)
+        {
+            if (mRainNode)
+                frame.mWeather.push_back(mRainNode.get());
+            if (mParticleNode)
+                frame.mWeather.push_back(mParticleNode.get());
+        }
+        frame.mRequiresBackground = mAtmosphereNightNode->getNodeMask() != 0;
     }
 
     float SkyManager::getBaseWindSpeed() const

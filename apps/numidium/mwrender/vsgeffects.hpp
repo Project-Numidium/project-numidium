@@ -1,0 +1,41 @@
+#ifndef NUMIDIUM_MWRENDER_VSGEFFECTS_HPP
+#define NUMIDIUM_MWRENDER_VSGEFFECTS_HPP
+
+#include "vsgvisibility.hpp"
+
+#include <vsg/app/Camera.h>
+#include <vsg/app/CommandGraph.h>
+#include <vsg/app/RenderGraph.h>
+
+namespace MWRender
+{
+    class VsgExterior;
+    class VsgActors;
+
+    // Scene passes only. The final presentation graph draws the HUD after these.
+    class VsgEffects
+    {
+        struct Configuration
+        {
+            unsigned mWidth = 0, mHeight = 0;
+            unsigned mReflection = 0, mShadow = 0;
+            int mDetail = 0;
+            bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
+            bool mPost = false;
+            bool operator==(const Configuration&) const = default;
+        } mConfig;
+
+        vsg::ref_ptr<vsg::Camera> mReflection, mShadow;
+        vsg::ref_ptr<vsg::vec4Array> mData;
+        AuxiliaryViews mAuxiliary;
+
+    public:
+        bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
+        const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
+        void attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
+            vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models,
+            const VsgActors* actors, vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior,
+            vsg::ref_ptr<vsg::vec4Array> lights);
+    };
+}
+#endif
