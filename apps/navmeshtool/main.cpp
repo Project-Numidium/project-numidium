@@ -19,6 +19,7 @@
 #include <components/files/conversion.hpp>
 #include <components/files/multidircollection.hpp>
 #include <components/platform/platform.hpp>
+#include <components/misc/convert.hpp>
 #include <components/resource/bgsmfilemanager.hpp>
 #include <components/physics/navigationloader.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -32,8 +33,6 @@
 #include <components/version/version.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
-
-#include <osg/Vec3f>
 
 #include <boost/program_options.hpp>
 
@@ -223,7 +222,7 @@ namespace NavMeshTool
 
             const DetourNavigator::AgentBounds agentBounds{
                 Settings::game().mActorCollisionShapeType,
-                Settings::game().mDefaultActorPathfindHalfExtents,
+                Misc::Convert::toOsg(Settings::game().mDefaultActorPathfindHalfExtents.get()),
             };
             const std::uint64_t maxDbFileSize = Settings::navigator().mMaxNavmeshdbFileSize;
             const auto dbPath = Files::pathToUnicodeString(config.getUserDataPath() / "navmesh.db");

@@ -492,8 +492,8 @@ namespace MWRender
         if (fog.mSkyBlending && exterior && !exterior->sky()->children.empty() && !(*exterior->water())[3].z)
         {
             const auto size = fog.mSkyRttResolution.get();
-            config.mSkyWidth = static_cast<unsigned>(std::clamp(size.x(), 1.f, 4096.f));
-            config.mSkyHeight = static_cast<unsigned>(std::clamp(size.y(), 1.f, 4096.f));
+            config.mSkyWidth = static_cast<unsigned>(std::clamp(size.x, 1.f, 4096.f));
+            config.mSkyHeight = static_cast<unsigned>(std::clamp(size.y, 1.f, 4096.f));
         }
         const auto* surface = config.mWater ? exterior->surfaceMap().get() : nullptr;
         const bool changed = config != mConfig || mBoundSurface != surface;

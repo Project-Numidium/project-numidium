@@ -1,3 +1,4 @@
+#include <components/serialization/osgyaml.hpp>
 #include <components/settings/shadermanager.hpp>
 #include <components/testing/util.hpp>
 

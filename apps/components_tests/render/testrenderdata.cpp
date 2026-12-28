@@ -16,6 +16,8 @@
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/renderdata.hpp>
 #include <components/sceneutil/visitor.hpp>
+#include <components/settings/sanitizerimpl.hpp>
+#include <components/settings/settings.hpp>
 #include <components/vfs/bsaarchive.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
@@ -100,6 +102,22 @@ namespace
         for (const std::string color : { "red", "green", "blue" })
             check(materials.mCounts.at(color + "-material") == 5 && materials.mCounts.at(color + "_alpha-material") == 2,
                 "Missing marker surfaces");
+    }
+
+    void checkVectorSettings()
+    {
+        using Settings::Manager;
+        Manager::setString("sky rtt resolution", "Fog", "512 256");
+        check(Manager::getVector2("sky rtt resolution", "Fog") == glm::vec2(512, 256), "read sky resolution");
+        Manager::setVector2("sky rtt resolution", "Fog", { 128, 64 });
+        check(Manager::getString("sky rtt resolution", "Fog") == "128 64", "write sky resolution");
+
+        constexpr auto key = "default actor pathfind half extents";
+        Manager::setVector3(key, "Game", { 0, -1, 3.5f });
+        check(Manager::getString(key, "Game") == "0 -1 3.5", "write pathfinding extents");
+        const auto minimum = Settings::makeMaxStrictSanitizerVec3f(glm::vec3(0));
+        const auto extents = minimum->apply(Manager::getVector3(key, "Game"));
+        check(extents.x > 0 && extents.y > 0 && extents.z == 3.5f, "strict pathfinding extent minimum");
     }
 
     void checkImages()
@@ -379,6 +397,7 @@ int main(int argc, char** argv)
 {
     try
     {
+        checkVectorSettings();
         checkImages();
         checkFrameHistory();
         checkMesh();

@@ -10,6 +10,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/sceneutil/depth.hpp>
+#include <components/serialization/osgyaml.hpp>
 #include <components/settings/shadermanager.hpp>
 
 namespace Fx

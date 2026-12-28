@@ -129,7 +129,7 @@ namespace MWLua
         DetourNavigator::AgentBounds readBounds(const Options& options)
         {
             DetourNavigator::AgentBounds bounds{ Settings::game().mActorCollisionShapeType,
-                Settings::game().mDefaultActorPathfindHalfExtents };
+                Misc::Convert::toOsg(Settings::game().mDefaultActorPathfindHalfExtents.get()) };
             options.withField("agentBounds", [&](lua_State* lua, int index) {
                 const Options values(lua, index);
                 bounds.mShapeType = static_cast<DetourNavigator::CollisionShapeType>(
