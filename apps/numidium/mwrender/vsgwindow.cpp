@@ -350,16 +350,15 @@ namespace MWRender
         {
             vsg::ref_ptr<vsg::Image> mImage;
             vsg::ref_ptr<vsg::Buffer> mBuffer;
-            osg::ref_ptr<osg::Image> mPixels;
+            Render::Image mTile;
             MapCapture::Receive mReceive;
 
             TileCopy(vsg::Device* device, vsg::ImageView& view, MapCapture::Receive receive)
                 : mImage(view.image)
-                , mPixels(new osg::Image)
+                , mTile(mImage->extent.width, mImage->extent.height)
                 , mReceive(std::move(receive))
             {
-                mPixels->allocateImage(mImage->extent.width, mImage->extent.height, 1, GL_RGBA, GL_UNSIGNED_BYTE);
-                mBuffer = vsg::createBufferAndMemory(device, mPixels->getTotalSizeInBytes(),
+                mBuffer = vsg::createBufferAndMemory(device, mTile.mPixels.size(),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
             }
@@ -401,9 +400,13 @@ namespace MWRender
                 void* pixels = nullptr;
                 if (memory->map(0, VK_WHOLE_SIZE, 0, &pixels) != VK_SUCCESS)
                     throw std::runtime_error("Vulkan map readback failed");
-                std::memcpy(mPixels->data(), pixels, mPixels->getTotalSizeInBytes());
+                // Orthographic tile rows run south to north. The UI and PNG atlas start at the north edge.
+                const std::size_t stride = mTile.mWidth * 4;
+                for (int y = 0; y < mTile.mHeight; ++y)
+                    std::memcpy(mTile.mPixels.data() + y * stride,
+                        static_cast<const std::uint8_t*>(pixels) + (mTile.mHeight - 1 - y) * stride, stride);
                 memory->unmap();
-                mReceive(*mPixels);
+                mReceive(mTile);
                 Log(Debug::Verbose) << "VSG atlas tile captured";
             }
         };

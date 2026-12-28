@@ -124,8 +124,17 @@ namespace
         check(tga.size() == 18 + 16 * 16 * 3 && tga[17] == 0x20 && static_cast<unsigned char>(tga[20]) == 255
                 && static_cast<unsigned char>(tga[tga.size() - 3]) == 255,
             "Incorrect TGA pixel order");
+        check(Render::decodeTrueColorTga(tga).mPixels == cropped.mPixels, "TGA row or channel order changed");
+        std::vector<char> legacy(18, 0);
+        legacy[2] = 10;
+        legacy[12] = legacy[14] = 2;
+        legacy[16] = 32;
+        legacy.insert(legacy.end(), { '\x81', 1, 2, 3, 4, '\x81', 5, 6, 7, 8 });
+        auto fog = Render::decodeTrueColorTga(legacy);
+        check(fog.mPixels[3] == 8 && fog.mPixels[15] == 4, "Legacy TGA fog alpha or origin changed");
         const auto png = Render::encodeImage(cropped, "png");
         check(png.size() > 32 && std::string_view(png.data(), 8) == "\x89PNG\r\n\x1a\n", "Invalid PNG header");
+        check(Render::decodePng(png).mPixels == cropped.mPixels, "PNG map row or channel order changed");
         bool rejected = false;
         try
         {

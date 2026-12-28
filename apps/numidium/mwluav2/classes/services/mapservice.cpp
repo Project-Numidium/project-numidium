@@ -180,8 +180,8 @@ namespace LuaV2
                 return 0;
             auto& renderer = *map().worldMap();
             renderer.ensureLoaded();
-            image(lua, renderer.makeBaseGuiTexture(), true);
-            image(lua, renderer.makeOverlayGuiTexture(), true);
+            image(lua, renderer.makeBaseGuiTexture(), false);
+            image(lua, renderer.makeOverlayGuiTexture(), false);
             LuaUtil::pushMathValue(lua, Misc::Color::fromVec(renderer.getBackgroundColor()));
             return 3;
         }

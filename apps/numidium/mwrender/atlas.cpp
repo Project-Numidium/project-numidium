@@ -6,7 +6,7 @@
 #include <components/persistence/query.hpp>
 #include <components/sqlite3/transaction.hpp>
 
-#include <osg/Image>
+#include <components/render/image.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -65,7 +65,7 @@ namespace MWRender
             mNewLocations.emplace(std::pair{ x, y }, name);
     }
 
-    void Atlas::restoreTile(const std::string& key, osg::Image& image)
+    void Atlas::restoreTile(const std::string& key, Render::Image& image)
     {
         std::vector<std::byte> saved;
         if (const auto pending = mPending.find(key); pending != mPending.end())
@@ -78,18 +78,17 @@ namespace MWRender
                 return;
             Sqlite3::getRow(*mDb, *query.mHandle, saved);
         }
-        if (saved.size() != image.getTotalSizeInBytes())
+        if (saved.size() != image.mPixels.size())
             return;
         for (std::size_t i = 3; i < saved.size(); i += 4)
-            image.data()[i] = std::min(image.data()[i], std::to_integer<unsigned char>(saved[i]));
-        image.dirty();
+            image.mPixels[i] = std::min(image.mPixels[i], std::to_integer<unsigned char>(saved[i]));
     }
 
-    void Atlas::changeTile(const std::string& key, const osg::Image& image)
+    void Atlas::changeTile(const std::string& key, const Render::Image& image)
     {
         auto& bytes = mPending[key];
-        bytes.resize(image.getTotalSizeInBytes());
-        std::memcpy(bytes.data(), image.data(), bytes.size());
+        bytes.resize(image.mPixels.size());
+        std::memcpy(bytes.data(), image.mPixels.data(), bytes.size());
     }
 
     void Atlas::flush(GlobalMap& map, bool force)

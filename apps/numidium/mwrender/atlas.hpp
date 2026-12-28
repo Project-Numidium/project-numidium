@@ -10,9 +10,9 @@
 #include <tuple>
 #include <vector>
 
-namespace osg
+namespace Render
 {
-    class Image;
+    struct Image;
 }
 
 namespace MWRender
@@ -35,8 +35,8 @@ namespace MWRender
         void visit(int x, int y, const std::string& name);
         const auto& locations() const { return mLocations; }
         void explored() { mWorldDirty = true; }
-        void restoreTile(const std::string& key, osg::Image& image);
-        void changeTile(const std::string& key, const osg::Image& image);
+        void restoreTile(const std::string& key, Render::Image& image);
+        void changeTile(const std::string& key, const Render::Image& image);
         void flush(GlobalMap& map, bool force);
         std::vector<Note> notes(std::string_view layer) const;
         void setNote(std::string_view layer, double x, double y, std::string_view text);

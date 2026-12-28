@@ -9,6 +9,11 @@ network.ConnectionFailed:Connect(function(reason)
 end)
 
 Services.RunService.PreRender:Connect(function()
+    -- Loading and resume can present many frames before the world can be saved.
+    if saveMap and frames >= 2 and not Services.SaveService:CanSnapshot() then
+        return
+    end
+
     frames += 1
 
     if frames == 2 then

@@ -10,11 +10,18 @@
 #include <string_view>
 #include <vector>
 
+#include <components/render/image.hpp>
+
 #include <MyGUI_Types.h>
 #include <osg/BoundingBox>
 #include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/ref_ptr>
+
+namespace MyGUIPlatform
+{
+    struct RgbaStream;
+}
 
 namespace MyGUI
 {
@@ -52,7 +59,7 @@ namespace MWRender
     class MapCapture
     {
     public:
-        using Receive = std::function<void(const osg::Image&)>;
+        using Receive = std::function<void(const Render::Image&)>;
         virtual ~MapCapture() = default;
         virtual void captureTile(osg::Texture2D& texture, Receive receive) = 0;
     };
@@ -151,8 +158,8 @@ namespace MWRender
             std::string mTileKey;
             bool mHasFogState = false;
             osg::ref_ptr<osg::Texture2D> mMapTexture;
-            osg::ref_ptr<osg::Texture2D> mFogOfWarTexture;
-            osg::ref_ptr<osg::Image> mFogOfWarImage;
+            std::shared_ptr<MyGUIPlatform::RgbaStream> mFogOfWarTexture;
+            std::shared_ptr<Render::Image> mFogOfWarImage;
         };
 
         typedef std::map<std::pair<int, int>, MapSegment> SegmentMap;
@@ -165,7 +172,7 @@ namespace MWRender
         int mMapResolution;
 
         // the dynamic texture is a bottleneck, so don't set this too high
-        static const int sFogOfWarResolution = 32;
+        static constexpr int sFogOfWarResolution = 32;
 
         // size of a map segment (for exteriors, 1 cell)
         int mMapWorldSize;

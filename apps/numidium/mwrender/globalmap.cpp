@@ -1,12 +1,8 @@
 #include "globalmap.hpp"
 
-#include <osg/Group>
 #include <osg/Image>
 #include <osg/Texture2D>
 
-#include <osgDB/WriteFile>
-
-#include <components/files/memorystream.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/settings/values.hpp>
 
@@ -14,11 +10,7 @@
 
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
-#include <components/resource/scenemanager.hpp>
 
-#include <components/shader/shadermanager.hpp>
-
-#include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/vfs/pathutil.hpp>
@@ -32,32 +24,23 @@
 
 #include "localmap.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <exception>
+#include <optional>
 #include <utility>
 
 namespace
 {
 
-    std::vector<char> writePng(const osg::Image& overlayImage)
+    std::shared_ptr<MyGUIPlatform::RgbaStream> makeTexture(const std::shared_ptr<Render::Image>& image)
     {
-        std::ostringstream ostream;
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension("png");
-        if (!readerwriter)
-        {
-            Log(Debug::Error) << "Error: Can't write map overlay: no png readerwriter found";
-            return std::vector<char>();
-        }
-
-        osgDB::ReaderWriter::WriteResult result = readerwriter->writeImage(overlayImage, ostream);
-        if (!result.success())
-        {
-            Log(Debug::Warning) << "Error: Can't write map overlay: " << result.message() << " code "
-                                << result.status();
-            return std::vector<char>();
-        }
-
-        std::string data = ostream.str();
-        return std::vector<char>(data.begin(), data.end());
+        auto texture = std::make_shared<MyGUIPlatform::RgbaStream>();
+        texture->mPixels = { image, &image->mPixels };
+        texture->mWidth = image->mWidth;
+        texture->mHeight = image->mHeight;
+        return texture;
     }
 }
 
@@ -68,7 +51,7 @@ namespace MWRender
     {
     public:
         CreateMapWorkItem(int width, int height, int minX, int minY, int maxX, int maxY, int cellSize,
-            const MWWorld::Store<ESM::Land>& landStore, osg::ref_ptr<osg::Image> colorLut)
+            const MWWorld::Store<ESM::Land>& landStore, const osg::Image& colorLut)
             : mWidth(width)
             , mHeight(height)
             , mMinX(minX)
@@ -77,17 +60,32 @@ namespace MWRender
             , mMaxY(maxY)
             , mCellSize(cellSize)
             , mLandStore(landStore)
-            , mColorLut(colorLut)
         {
+            for (unsigned i = 0; i < mColorLut.size(); ++i)
+            {
+                const auto color = colorLut.getColor(i, 0);
+                for (int c = 0; c < 3; ++c)
+                    mColorLut[i][c] = static_cast<std::uint8_t>(std::lround(std::clamp(color[c], 0.f, 1.f) * 255.f));
+                mColorLut[i][3] = 255;
+            }
         }
 
         void doWork() override
         {
-            osg::ref_ptr<osg::Image> image = new osg::Image;
-            image->allocateImage(mWidth, mHeight, 1, GL_RGB, GL_UNSIGNED_BYTE);
+            try
+            {
+                generate();
+            }
+            catch (...)
+            {
+                mError = std::current_exception();
+            }
+        }
 
-            osg::ref_ptr<osg::Image> alphaImage = new osg::Image;
-            alphaImage->allocateImage(mWidth, mHeight, 1, GL_ALPHA, GL_UNSIGNED_BYTE);
+        void generate()
+        {
+            auto image = std::make_shared<Render::Image>(mWidth, mHeight);
+            mAlpha.resize(size_t(mWidth) * mHeight);
 
             for (int x = mMinX; x <= mMaxX; ++x)
             {
@@ -110,73 +108,36 @@ namespace MWRender
                             if (land != nullptr && (land->mDataTypes & ESM::Land::DATA_WNAM))
                                 lutIndex = static_cast<int>(land->mWnam[vertexY * 9 + vertexX]) + 128;
 
-                            // Use getColor to handle all pixel format conversions automatically
-                            osg::Vec4 color = mColorLut->getColor(lutIndex, 0);
-
-                            // Use setColor to write to output images
-                            image->setColor(color, texelX, texelY);
-
-                            // Set alpha based on lutIndex threshold
-                            osg::Vec4 alpha(0.0f, 0.0f, 0.0f, lutIndex < 128 ? 0.0f : 1.0f);
-                            alphaImage->setColor(alpha, texelX, texelY);
+                            const auto pixel = size_t(mHeight - 1 - texelY) * mWidth + texelX;
+                            std::ranges::copy(mColorLut[lutIndex], image->mPixels.data() + pixel * 4);
+                            mAlpha[pixel] = lutIndex < 128 ? 0 : 255;
                         }
                     }
                 }
             }
-
-            mBaseTexture = new osg::Texture2D;
-            mBaseTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-            mBaseTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-            mBaseTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
-            mBaseTexture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-            mBaseTexture->setTextureSize(mWidth, mHeight);
-            mBaseTexture->setImage(image);
-            mBaseTexture->setResizeNonPowerOfTwoHint(false);
-
-            mAlphaTexture = new osg::Texture2D;
-            mAlphaTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-            mAlphaTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-            mAlphaTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
-            mAlphaTexture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-            mAlphaTexture->setImage(alphaImage);
-            mAlphaTexture->setResizeNonPowerOfTwoHint(false);
-
-            mOverlayImage = new osg::Image;
-            mOverlayImage->allocateImage(mWidth, mHeight, 1, GL_RGBA, GL_UNSIGNED_BYTE);
-            assert(mOverlayImage->isDataContiguous());
-
-            memset(mOverlayImage->data(), 0, mOverlayImage->getTotalSizeInBytes());
-
-            mOverlayTexture = new osg::Texture2D;
-            mOverlayTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-            mOverlayTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-            mOverlayTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
-            mOverlayTexture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-            mOverlayTexture->setResizeNonPowerOfTwoHint(false);
-            mOverlayTexture->setInternalFormat(GL_RGBA);
-            mOverlayTexture->setTextureSize(mWidth, mHeight);
+            mBaseTexture = makeTexture(image);
+            mOverlayImage = std::make_shared<Render::Image>(mWidth, mHeight);
         }
 
+        std::exception_ptr mError;
         int mWidth, mHeight;
         int mMinX, mMinY, mMaxX, mMaxY;
         int mCellSize;
         const MWWorld::Store<ESM::Land>& mLandStore;
-        osg::ref_ptr<osg::Image> mColorLut;
+        std::array<std::array<std::uint8_t, 4>, 256> mColorLut;
 
-        osg::ref_ptr<osg::Texture2D> mBaseTexture;
-        osg::ref_ptr<osg::Texture2D> mAlphaTexture;
-
-        osg::ref_ptr<osg::Image> mOverlayImage;
-        osg::ref_ptr<osg::Texture2D> mOverlayTexture;
+        std::shared_ptr<MyGUIPlatform::RgbaStream> mBaseTexture;
+        std::shared_ptr<Render::Image> mOverlayImage;
+        std::vector<std::uint8_t> mAlpha;
     };
 
     struct GlobalMap::WritePng final : public SceneUtil::WorkItem
     {
-        osg::ref_ptr<const osg::Image> mOverlayImage;
+        Render::ImagePtr mOverlayImage;
         std::vector<char> mImageData;
         std::exception_ptr mError;
 
-        explicit WritePng(osg::ref_ptr<const osg::Image> overlayImage)
+        explicit WritePng(Render::ImagePtr overlayImage)
             : mOverlayImage(std::move(overlayImage))
         {
         }
@@ -185,7 +146,7 @@ namespace MWRender
         {
             try
             {
-                mImageData = writePng(*mOverlayImage);
+                mImageData = Render::encodeImage(*mOverlayImage, "png");
             }
             catch (...)
             {
@@ -251,7 +212,7 @@ namespace MWRender
         // Tiles without height data use palette entry zero.
         mBackgroundColor = colorLut->getColor(0);
         mWorkItem = std::make_shared<CreateMapWorkItem>(
-            mWidth, mHeight, mMinX, mMinY, mMaxX, mMaxY, cellSize, esmStore.get<ESM::Land>(), colorLut);
+            mWidth, mHeight, mMinX, mMinY, mMaxX, mMaxY, cellSize, esmStore.get<ESM::Land>(), *colorLut);
         mWorkQueue->addWorkItem(mWorkItem);
     }
 
@@ -262,48 +223,45 @@ namespace MWRender
         imageY = (1.f - float(z / float(Constants::CellSizeInUnits) - mMinY) / (mMaxY - mMinY + 1)) * getHeight();
     }
 
-    void GlobalMap::requestOverlayTextureUpdate(int x, int y, int width, int height,
-        osg::ref_ptr<osg::Texture2D> texture, bool clear, bool cpuCopy, float srcLeft, float srcTop, float srcRight,
-        float srcBottom)
+    void GlobalMap::resetOverlay()
     {
-        // Keep one backing image for Luau, the atlas encoder and the native UI.
-        // Only newly explored tiles need a transfer back from the GPU.
-        if (clear)
-        {
-            mPendingTiles = std::make_shared<unsigned>(0);
-            mOverlayTexture->setImage(mOverlayImage);
-            mOverlayImage->dirty();
-        }
-        if (!texture || !cpuCopy || width <= 0 || height <= 0)
+        mPendingTiles = std::make_shared<unsigned>(0);
+        mWritePng.reset();
+        std::ranges::fill(mOverlayImage->mPixels, 0);
+        ++mOverlayTexture->mRevision;
+    }
+
+    void GlobalMap::paint(const Render::Image& source, int x, int y, int width, int height, int left, int top,
+        int right, int bottom)
+    {
+        if (width <= 0 || height <= 0 || right <= left || bottom <= top)
             return;
-        ++*mPendingTiles;
-        auto receive = [image = mOverlayImage, alpha = mAlphaTexture, token = std::weak_ptr(mPendingTiles), x,
-                           bottom = mHeight - y - height, width, height, srcLeft, srcRight, srcTop,
-                           srcBottom](const osg::Image& source) {
-            auto pending = token.lock();
-            if (!pending)
-                return;
-            --*pending;
-            for (int row = 0; row < height; ++row)
+        if (left < 0 || top < 0 || right > source.mWidth || bottom > source.mHeight || x < 0 || y < 0
+            || x > mWidth - width || y > mHeight - height)
+            throw std::runtime_error("Invalid atlas region");
+
+        // Existing atlas cells sample normalized coordinates against the last texel index.
+        // Round down in the original south-to-north direction before converting rows.
+        const float u0 = float(left) / source.mWidth;
+        const float v0 = float(top) / source.mHeight;
+        const float u1 = float(right) / source.mWidth;
+        const float v1 = float(bottom) / source.mHeight;
+        for (int row = 0; row < height; ++row)
+        {
+            const float v = 1.f - v1 + (height - row - 0.5f) * (v1 - v0) / height;
+            const int sy = source.mHeight - 1 - static_cast<int>(v * (source.mHeight - 1));
+            for (int column = 0; column < width; ++column)
             {
-                const float v = 1.f - srcBottom + (row + .5f) * (srcBottom - srcTop) / height;
-                for (int column = 0; column < width; ++column)
-                {
-                    const int px = x + column, py = bottom + row;
-                    if (px < 0 || py < 0 || px >= image->s() || py >= image->t())
-                        continue;
-                    const float u = srcLeft + (column + .5f) * (srcRight - srcLeft) / width;
-                    auto pixel = source.getColor(osg::Vec2(u, v));
-                    pixel.a() *= alpha->getImage()->getColor(px, py).a();
-                    image->setColor(pixel, px, py);
-                }
+                const float u = u0 + (column + 0.5f) * (u1 - u0) / width;
+                const int sx = static_cast<int>(u * (source.mWidth - 1));
+                const auto dst = size_t(y + row) * mWidth + x + column;
+                const auto src = size_t(sy) * source.mWidth + sx;
+                auto* pixel = &mOverlayImage->mPixels[dst * 4];
+                std::copy_n(&source.mPixels[src * 4], 4, pixel);
+                pixel[3] &= mAlpha[dst];
             }
-            image->dirty();
-        };
-        if (texture->getImage())
-            receive(*texture->getImage());
-        else
-            mCapture.captureTile(*texture, std::move(receive));
+        }
+        ++mOverlayTexture->mRevision;
     }
 
     void GlobalMap::exploreCell(int cellX, int cellY, LocalMap& localMap)
@@ -322,17 +280,21 @@ namespace MWRender
         if (cellX > mMaxX || cellX < mMinX || cellY > mMaxY || cellY < mMinY)
             return;
 
-        requestOverlayTextureUpdate(
-            originX, mHeight - originY, cellSize, cellSize, std::move(localMapTexture), false, true);
+        ++*mPendingTiles;
+        mCapture.captureTile(*localMapTexture, [this, token = std::weak_ptr(mPendingTiles), originX,
+                                                  y = mHeight - originY, cellSize](const Render::Image& tile) {
+            if (auto pending = token.lock())
+            {
+                --*pending;
+                paint(tile, originX, y, cellSize, cellSize, 0, 0, tile.mWidth, tile.mHeight);
+            }
+        });
     }
 
     void GlobalMap::clear()
     {
         ensureLoaded();
-
-        memset(mOverlayImage->data(), 0, mOverlayImage->getTotalSizeInBytes());
-
-        requestOverlayTextureUpdate(0, 0, mWidth, mHeight, osg::ref_ptr<osg::Texture2D>(), true, false);
+        resetOverlay();
     }
 
     void GlobalMap::write(ESM::GlobalMap& map, bool refresh)
@@ -356,7 +318,7 @@ namespace MWRender
             }
         }
 
-        map.mImageData = writePng(*mOverlayImage);
+        map.mImageData = Render::encodeImage(*mOverlayImage, "png");
     }
 
     struct Box
@@ -393,25 +355,22 @@ namespace MWRender
         if (map.mImageData.empty())
             return;
 
-        Files::IMemStream istream(map.mImageData.data(), map.mImageData.size());
-
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension("png");
-        if (!readerwriter)
-        {
-            Log(Debug::Error) << "Error: Can't read map overlay: no png readerwriter found";
+        const auto decode = [&]() -> std::optional<Render::Image> {
+            try
+            {
+                return Render::decodePng(map.mImageData);
+            }
+            catch (const std::exception& e)
+            {
+                Log(Debug::Error) << "Cannot read map overlay: " << e.what();
+                return std::nullopt;
+            }
+        };
+        auto image = decode();
+        if (!image)
             return;
-        }
-
-        osgDB::ReaderWriter::ReadResult result = readerwriter->readImage(istream);
-        if (!result.success())
-        {
-            Log(Debug::Error) << "Error: Can't read map overlay: " << result.message() << " code " << result.status();
-            return;
-        }
-
-        osg::ref_ptr<osg::Image> image = result.getImage();
-        int imageWidth = image->s();
-        int imageHeight = image->t();
+        const int imageWidth = image->mWidth;
+        const int imageHeight = image->mHeight;
 
         int xLength = (bounds.mMaxX - bounds.mMinX + 1);
         int yLength = (bounds.mMaxY - bounds.mMinY + 1);
@@ -443,28 +402,12 @@ namespace MWRender
             std::min(mWidth, mWidth + rightDiff * cellImageSizeDst),
             std::min(mHeight, mHeight + bottomDiff * cellImageSizeDst));
 
-        osg::ref_ptr<osg::Texture2D> texture(new osg::Texture2D);
-        texture->setImage(image);
-        texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        texture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
-        texture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-        texture->setResizeNonPowerOfTwoHint(false);
-
+        resetOverlay();
         if (srcBox == destBox && imageWidth == mWidth && imageHeight == mHeight)
-        {
-            mOverlayImage = image;
-
-            requestOverlayTextureUpdate(0, 0, mWidth, mHeight, std::move(texture), true, false);
-        }
+            mOverlayImage->mPixels = std::move(image->mPixels);
         else
-        {
-            // Dimensions don't match. This could mean a changed map region, or a changed map resolution.
-            requestOverlayTextureUpdate(destBox.mLeft, destBox.mTop, destBox.mRight - destBox.mLeft,
-                destBox.mBottom - destBox.mTop, std::move(texture), true, true, srcBox.mLeft / float(imageWidth),
-                srcBox.mTop / float(imageHeight), srcBox.mRight / float(imageWidth),
-                srcBox.mBottom / float(imageHeight));
-        }
+            paint(*image, destBox.mLeft, destBox.mTop, destBox.mRight - destBox.mLeft,
+                destBox.mBottom - destBox.mTop, srcBox.mLeft, srcBox.mTop, srcBox.mRight, srcBox.mBottom);
     }
 
     std::unique_ptr<MyGUI::ITexture> GlobalMap::makeBaseGuiTexture()
@@ -484,14 +427,14 @@ namespace MWRender
         if (mWorkItem)
         {
             mWorkItem->waitTillDone();
+            if (mWorkItem->mError)
+                std::rethrow_exception(mWorkItem->mError);
 
             mOverlayImage = mWorkItem->mOverlayImage;
             mBaseTexture = mWorkItem->mBaseTexture;
-            mAlphaTexture = mWorkItem->mAlphaTexture;
-            mOverlayTexture = mWorkItem->mOverlayTexture;
-
-            requestOverlayTextureUpdate(0, 0, mWidth, mHeight, osg::ref_ptr<osg::Texture2D>(), true, false);
-
+            mAlpha = std::move(mWorkItem->mAlpha);
+            mOverlayTexture = makeTexture(mOverlayImage);
+            mPendingTiles = std::make_shared<unsigned>(0);
             mWorkItem = nullptr;
         }
     }
@@ -499,7 +442,7 @@ namespace MWRender
     void GlobalMap::asyncWritePng()
     {
         ensureLoaded();
-        auto job = std::make_shared<WritePng>(new osg::Image(*mOverlayImage, osg::CopyOp::DEEP_COPY_ALL));
+        auto job = std::make_shared<WritePng>(std::make_shared<Render::Image>(*mOverlayImage));
         mWorkQueue->addWorkItem(job, /*front=*/true);
         mWritePng = std::move(job);
     }

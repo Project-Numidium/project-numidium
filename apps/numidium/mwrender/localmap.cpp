@@ -9,12 +9,9 @@
 #include <osg/PolygonMode>
 #include <osg/Texture2D>
 
-#include <osgDB/ReadFile>
-
 #include <components/debug/debuglog.hpp>
 #include <components/esm3/fogstate.hpp>
 #include <components/esm3/loadcell.hpp>
-#include <components/files/memorystream.hpp>
 #include <components/misc/constants.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/sceneutil/depth.hpp>
@@ -82,6 +79,7 @@ namespace MWRender
             return;
         segment.mTileKey = std::format("{}:{},{}", mLayer, x, y);
         mAtlas->restoreTile(segment.mTileKey, *segment.mFogOfWarImage);
+        ++segment.mFogOfWarTexture->mRevision;
     }
 
     void LocalMap::setAtlas(Atlas* atlas, std::string_view interior)
@@ -478,7 +476,7 @@ namespace MWRender
             return 1.f;
         const int u = static_cast<int>((mapX - x) * (sFogOfWarResolution - 1));
         const int v = static_cast<int>((1.f - (mapY - y)) * (sFogOfWarResolution - 1));
-        return it->second.mFogOfWarImage->data(u, v)[3] / 255.f;
+        return it->second.mFogOfWarImage->mPixels[(v * sFogOfWarResolution + u) * 4 + 3] / 255.f;
     }
 
     void LocalMap::revealArea(float mapX, float mapY, float radius)
@@ -498,7 +496,7 @@ namespace MWRender
 
                 const float u = mapX - x;
                 const float v = 1.f - (mapY - y);
-                std::uint32_t* data = reinterpret_cast<std::uint32_t*>(segment.mFogOfWarImage->data());
+                auto& pixels = segment.mFogOfWarImage->mPixels;
                 bool changed = false;
                 for (int texV = 0; texV < sFogOfWarResolution; ++texV)
                 {
@@ -507,23 +505,20 @@ namespace MWRender
                         const float sqrDist = square(texU - u * (sFogOfWarResolution - 1))
                             + square(texV - v * (sFogOfWarResolution - 1));
 
-                        const std::uint8_t alpha = std::min<std::uint8_t>(*data >> 24,
-                            static_cast<std::uint8_t>(std::clamp(sqrDist / sqrExploreRadius, 0.f, 1.f) * 255));
-                        std::uint32_t val = static_cast<std::uint32_t>(alpha << 24);
-                        if (*data != val)
+                        auto& opacity = pixels[4 * (texV * sFogOfWarResolution + texU) + 3];
+                        const auto alpha = static_cast<std::uint8_t>(std::clamp(sqrDist / sqrExploreRadius, 0.f, 1.f) * 255);
+                        if (opacity > alpha)
                         {
-                            *data = val;
+                            opacity = alpha;
                             changed = true;
                         }
-
-                        ++data;
                     }
                 }
 
                 if (changed)
                 {
                     segment.mHasFogState = true;
-                    segment.mFogOfWarImage->dirty();
+                    ++segment.mFogOfWarTexture->mRevision;
                     if (mAtlas)
                         mAtlas->changeTile(segment.mTileKey, *segment.mFogOfWarImage);
                 }
@@ -561,98 +556,47 @@ namespace MWRender
 
     void LocalMap::MapSegment::createFogOfWarTexture()
     {
-        if (mFogOfWarTexture)
-            return;
-        mFogOfWarTexture = new osg::Texture2D;
-        // TODO: synchronize access? for now, the worst that could happen is the draw thread jumping a frame ahead.
-        // mFogOfWarTexture->setDataVariance(osg::Object::DYNAMIC);
-        mFogOfWarTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
-        mFogOfWarTexture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-        mFogOfWarTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        mFogOfWarTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        mFogOfWarTexture->setUnRefImageDataAfterApply(false);
-        mFogOfWarTexture->setImage(mFogOfWarImage);
+        if (!mFogOfWarTexture)
+            mFogOfWarTexture = std::make_shared<MyGUIPlatform::RgbaStream>();
+        mFogOfWarTexture->mWidth = mFogOfWarTexture->mHeight = sFogOfWarResolution;
+        mFogOfWarTexture->mPixels = { mFogOfWarImage, &mFogOfWarImage->mPixels };
     }
 
     void LocalMap::MapSegment::initFogOfWar()
     {
-        mFogOfWarImage = new osg::Image;
-        // Assign a PixelBufferObject for asynchronous transfer of data to the GPU
-        mFogOfWarImage->setPixelBufferObject(new osg::PixelBufferObject);
-        mFogOfWarImage->allocateImage(sFogOfWarResolution, sFogOfWarResolution, 1, GL_RGBA, GL_UNSIGNED_BYTE);
-        assert(mFogOfWarImage->isDataContiguous());
-        std::vector<uint32_t> data;
-        data.resize(sFogOfWarResolution * sFogOfWarResolution, 0xff000000);
-
-        memcpy(mFogOfWarImage->data(), data.data(), data.size() * 4);
-
+        mFogOfWarImage = std::make_shared<Render::Image>(sFogOfWarResolution, sFogOfWarResolution);
+        for (size_t i = 3; i < mFogOfWarImage->mPixels.size(); i += 4)
+            mFogOfWarImage->mPixels[i] = 255;
         createFogOfWarTexture();
     }
 
     void LocalMap::MapSegment::loadFogOfWar(const ESM::FogTexture& esm)
     {
-        const std::vector<char>& data = esm.mImageData;
-        if (data.empty())
+        if (esm.mImageData.empty())
+            return initFogOfWar();
+        try
         {
+            // The original codec flipped twice. Saved row zero already corresponds to UI row zero.
+            auto image = esm.mLegacyTgaImageData ? Render::decodeTrueColorTga(esm.mImageData)
+                                                 : Render::decodePng(esm.mImageData);
+            if (image.mWidth != sFogOfWarResolution || image.mHeight != sFogOfWarResolution)
+                throw std::runtime_error("Invalid fog tile dimensions");
+            mFogOfWarImage = std::make_shared<Render::Image>(std::move(image));
+            createFogOfWarTexture();
+            mHasFogState = true;
+        }
+        catch (const std::exception& e)
+        {
+            Log(Debug::Error) << "Failed to read fog: " << e.what();
             initFogOfWar();
-            return;
         }
-
-        // Saves at or below ESM::MaxOldFogOfWarFormatVersion hold TGA here, newer ones PNG.
-        // Decoding the legacy format directly is why components/esm3 no longer has to
-        // transcode it to PNG on load, which cost a decode and a re-encode per tile.
-        const std::string extension = esm.mLegacyTgaImageData ? "tga" : "png";
-
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension(extension);
-        if (!readerwriter)
-        {
-            Log(Debug::Error) << "Error: Unable to load fog, can't find a " << extension << " ReaderWriter";
-            return;
-        }
-
-        Files::IMemStream in(data.data(), data.size());
-
-        osgDB::ReaderWriter::ReadResult result = readerwriter->readImage(in);
-        if (!result.success())
-        {
-            Log(Debug::Error) << "Error: Failed to read fog: " << result.message() << " code " << result.status();
-            return;
-        }
-
-        mFogOfWarImage = result.getImage();
-        mFogOfWarImage->flipVertical();
-        mFogOfWarImage->dirty();
-
-        createFogOfWarTexture();
-        mHasFogState = true;
     }
 
     void LocalMap::MapSegment::saveFogOfWar(ESM::FogTexture& fog) const
     {
         if (!mFogOfWarImage)
             return;
-
-        std::ostringstream ostream;
-
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension("png");
-        if (!readerwriter)
-        {
-            Log(Debug::Error) << "Error: Unable to write fog, can't find a png ReaderWriter";
-            return;
-        }
-
-        // extra flips are unfortunate, but required for compatibility with older versions
-        mFogOfWarImage->flipVertical();
-        osgDB::ReaderWriter::WriteResult result = readerwriter->writeImage(*mFogOfWarImage, ostream);
-        if (!result.success())
-        {
-            Log(Debug::Error) << "Error: Unable to write fog: " << result.message() << " code " << result.status();
-            return;
-        }
-        mFogOfWarImage->flipVertical();
-
-        std::string data = ostream.str();
-        fog.mImageData = std::vector<char>(data.begin(), data.end());
+        fog.mImageData = Render::encodeImage(*mFogOfWarImage, "png");
+        fog.mLegacyTgaImageData = false;
     }
-
 }

@@ -214,7 +214,7 @@ namespace MWRender
                 target.mSampling = batch.mSampling;
                 target.mLastFrame = mFrame;
                 const auto& pixels = stream->mPixels;
-                if (!pixels || target.mStreamPixels.lock() == pixels)
+                if (!pixels || (target.mRevision == stream->mRevision && target.mStreamPixels.lock() == pixels))
                     return target;
                 const auto w = static_cast<uint32_t>(stream->mWidth);
                 const auto h = static_cast<uint32_t>(stream->mHeight);
@@ -222,6 +222,7 @@ namespace MWRender
                     throw std::runtime_error("Invalid UI stream frame");
                 std::memcpy(stage(target, w, h), pixels->data(), pixels->size());
                 target.mStreamPixels = pixels;
+                target.mRevision = stream->mRevision;
                 if (!std::exchange(mLoggedVideo, true))
                     Log(Debug::Verbose) << "VSG UI dynamic image: " << w << "x" << h;
                 return target;

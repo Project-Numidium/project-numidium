@@ -38,12 +38,14 @@ namespace MyGUIPlatform
         unsigned index() const { return unsigned(mRepeatS) + 2 * unsigned(mRepeatT); }
     };
 
-    // Immutable RGBA8 snapshot. Keep the stream identity stable across frame changes.
+    // Keep the stream identity stable. Publish a new snapshot or increment the revision
+    // after updating an atlas on the UI thread, before staging draw calls.
     struct RgbaStream
     {
         std::shared_ptr<const std::vector<std::uint8_t>> mPixels;
         int mWidth = 0;
         int mHeight = 0;
+        unsigned mRevision = 0;
     };
 
     class OSGTexture final : public MyGUI::ITexture

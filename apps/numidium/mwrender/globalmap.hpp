@@ -1,19 +1,18 @@
 #ifndef GAME_RENDER_GLOBALMAP_H
 #define GAME_RENDER_GLOBALMAP_H
 
-#include <map>
+#include <components/render/image.hpp>
+
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <osg/Vec4>
-#include <osg/ref_ptr>
 
-namespace osg
+namespace MyGUIPlatform
 {
-    class Texture2D;
-    class Image;
+    struct RgbaStream;
 }
 
 namespace MyGUI
@@ -76,25 +75,17 @@ namespace MWRender
         osg::Vec4 mBackgroundColor;
         struct WritePng;
 
-        /**
-         * Request rendering a 2d quad onto mOverlayTexture.
-         * x, y, width and height are the destination coordinates (top-left coordinate origin)
-         * @param cpuCopy copy the resulting render onto mOverlayImage as well?
-         */
-        void requestOverlayTextureUpdate(int x, int y, int width, int height, osg::ref_ptr<osg::Texture2D> texture,
-            bool clear, bool cpuCopy, float srcLeft = 0.f, float srcTop = 0.f, float srcRight = 1.f,
-            float srcBottom = 1.f);
+        void resetOverlay();
+        void paint(const Render::Image& source, int x, int y, int width, int height, int left, int top,
+            int right, int bottom);
 
         MapCapture& mCapture;
         // A new token invalidates callbacks on clear, reload and destruction.
         std::shared_ptr<unsigned> mPendingTiles = std::make_shared<unsigned>(0);
-        osg::ref_ptr<osg::Texture2D> mBaseTexture;
-        osg::ref_ptr<osg::Texture2D> mAlphaTexture;
-
-        osg::ref_ptr<osg::Texture2D> mOverlayTexture;
-
-        // CPU copy of overlay
-        osg::ref_ptr<osg::Image> mOverlayImage;
+        std::shared_ptr<MyGUIPlatform::RgbaStream> mBaseTexture;
+        std::shared_ptr<MyGUIPlatform::RgbaStream> mOverlayTexture;
+        std::shared_ptr<Render::Image> mOverlayImage;
+        std::vector<std::uint8_t> mAlpha;
 
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
         std::shared_ptr<CreateMapWorkItem> mWorkItem;
