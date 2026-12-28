@@ -25,9 +25,11 @@ namespace MyGUIPlatform
     };
 
     // Keep the layout data immutable until the presenter has staged the vertices.
+    struct RgbaStream;
     struct Batch
     {
         osg::ref_ptr<osg::Texture2D> mTexture;
+        std::shared_ptr<const RgbaStream> mStream;
         std::shared_ptr<const std::vector<MyGUI::Vertex>> mVertices;
         Blend mBlend = Blend::Alpha;
         size_t mVertexCount = 0;

@@ -5,6 +5,11 @@
 
 #include <MyGUI_Widget.h>
 
+namespace MyGUIPlatform
+{
+    struct RgbaStream;
+}
+
 namespace Video
 {
     class VideoPlayer;
@@ -61,6 +66,7 @@ namespace MWGui
 
     private:
         const VFS::Manager* mVFS;
+        std::shared_ptr<MyGUIPlatform::RgbaStream> mStream;
         std::unique_ptr<MyGUI::ITexture> mTexture;
         std::unique_ptr<Video::VideoPlayer> mPlayer;
     };

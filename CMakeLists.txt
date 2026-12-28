@@ -610,7 +610,7 @@ function(numidium_headless_target target)
     endif()
 endfunction()
 
-add_subdirectory (extern/osg-ffmpeg-videoplayer)
+add_subdirectory (extern/ffmpeg-videoplayer)
 add_subdirectory (extern/oics)
 add_subdirectory (extern/Base64)
 if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)

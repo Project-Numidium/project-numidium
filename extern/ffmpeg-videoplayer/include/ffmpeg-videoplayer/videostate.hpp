@@ -10,13 +10,7 @@
 #include <mutex>
 #include <condition_variable>
 
-#include <osg/ref_ptr>
-
-namespace osg
-{
-    class Image;
-    class Texture2D;
-}
+#include "videoplayer.hpp"
 
 #if defined(_MSC_VER)
     #pragma warning (push)
@@ -169,8 +163,8 @@ struct VideoState {
 
     static int64_t istream_seek(void *user_data, int64_t offset, int whence);
 
-    osg::ref_ptr<osg::Texture2D> mTexture;
-    osg::ref_ptr<osg::Image> mStagingImage;
+    std::shared_ptr<Frame> mFrame;
+    std::shared_ptr<Frame> mStagingFrame;
     bool mImageIsStaged;
     std::mutex mStagingMutex;
 
@@ -197,7 +191,7 @@ struct VideoState {
     PacketQueue videoq;
     SwsContext*  sws_context;
     int sws_context_w, sws_context_h;
-    std::array<VideoPicture, VIDEO_PICTURE_QUEUE_SIZE+1> pictq;  // allocate one extra to make sure we do not overwrite the osg::Image currently set on the texture
+    std::array<VideoPicture, VIDEO_PICTURE_QUEUE_SIZE+1> pictq;
     int pictq_size;
     unsigned long pictq_rindex, pictq_windex;
     std::mutex pictq_mutex;

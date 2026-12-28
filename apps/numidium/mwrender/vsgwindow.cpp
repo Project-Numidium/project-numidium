@@ -650,7 +650,7 @@ namespace MWRender
                 const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame, stamp);
                 if (scene)
                     for (auto& request : mMapRequests)
-                        mBatches.push_back({ request.first, {}, {}, 0 });
+                        mBatches.push_back({ request.first, {}, {}, {}, 0 });
                 const bool previewsChanged
                     = mPreviews.update(*mAdapter, scene.get(), mBatches, stamp ? stamp->getFrameNumber() : mFrame);
                 const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap());

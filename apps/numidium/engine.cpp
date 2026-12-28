@@ -17,11 +17,9 @@
 #include <future>
 #include <system_error>
 
-#include <osg/Stats>
-#include <osg/Texture2D>
-#include <osg/Timer>
-#include <osgDB/ReaderWriter>
-#include <osgDB/Registry>
+#include <osg/Version>
+#include <png.h>
+#include <numbers>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -38,7 +36,7 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
 
-#include <components/sdlutil/imagetosurface.hpp>
+#include <components/myguiplatform/myguitexture.hpp>
 #include <components/sdlutil/sdlinputwrapper.hpp>
 #include <components/sdlutil/sdlvideowrapper.hpp>
 
@@ -108,58 +106,44 @@ namespace
             Log(Debug::Error) << "SDL error: " << SDL_GetError();
     }
 
-    osg::ref_ptr<osg::Texture2D> readLogoTexture(const std::filesystem::path& path)
+    // Read packaged startup images before the VFS or the UI resource manager exists.
+    std::shared_ptr<MyGUIPlatform::RgbaStream> readStartupImage(const std::filesystem::path& path)
     {
-        std::ifstream stream(path, std::ios_base::in | std::ios_base::binary);
-        if (stream.fail())
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream)
         {
-            Log(Debug::Error) << "Error: Failed to open " << path;
-            return nullptr;
+            Log(Debug::Error) << "Failed to open " << path;
+            return {};
         }
 
-        osgDB::ReaderWriter* reader = osgDB::Registry::instance()->getReaderWriterForExtension("png");
-        if (reader == nullptr)
+        const std::vector<char> bytes(std::istreambuf_iterator<char>(stream), {});
+        png_image image{};
+        image.version = PNG_IMAGE_VERSION;
+        const std::unique_ptr<png_image, decltype(&png_image_free)> cleanup(&image, png_image_free);
+        if (!png_image_begin_read_from_memory(&image, bytes.data(), bytes.size())
+            || image.width > 8192 || image.height > 8192)
         {
-            Log(Debug::Error) << "Error: Failed to read " << path << ", no png readerwriter found";
-            return nullptr;
+            Log(Debug::Error) << "Invalid startup image " << path << ": " << image.message;
+            return {};
         }
-
-        osgDB::ReaderWriter::ReadResult result = reader->readImage(stream);
-        if (!result.success())
+        image.format = PNG_FORMAT_RGBA;
+        auto pixels = std::make_shared<std::vector<std::uint8_t>>(PNG_IMAGE_SIZE(image));
+        if (!png_image_finish_read(&image, nullptr, pixels->data(), 0, nullptr))
         {
-            Log(Debug::Error) << "Error: Failed to read " << path << ": " << result.message() << " code "
-                              << result.status();
-            return nullptr;
+            Log(Debug::Error) << "Failed to decode " << path << ": " << image.message;
+            return {};
         }
-
-        osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(result.getImage());
-        texture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR_MIPMAP_LINEAR);
-        texture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
-        texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-        texture->setResizeNonPowerOfTwoHint(false);
-
-        return texture;
+        return std::make_shared<MyGUIPlatform::RgbaStream>(pixels, int(image.width), int(image.height));
     }
 
-    // Shown instead of the logo when its files fail to load, so that the window is not left blank.
-    osg::ref_ptr<osg::Texture2D> createSadFaceTexture()
+    std::shared_ptr<MyGUIPlatform::RgbaStream> createSadFaceTexture()
     {
-        // The rows go from the bottom up.
         constexpr unsigned char sadFace[]
-            = { 0xff, 0x00, 0x00, 0xff, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0xff };
-
-        osg::ref_ptr<osg::Image> image = new osg::Image;
-        image->allocateImage(4, 4, 1, GL_RED, GL_UNSIGNED_BYTE);
-        std::copy(std::begin(sadFace), std::end(sadFace), image->data());
-
-        osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(image);
-        texture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::NEAREST);
-        texture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::NEAREST);
-        texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
-
-        return texture;
+            = { 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00, 0xff, 0x00, 0x00, 0xff };
+        auto pixels = std::make_shared<std::vector<std::uint8_t>>();
+        for (const auto value : sadFace)
+            pixels->insert(pixels->end(), { value, value, value, 255 });
+        return std::make_shared<MyGUIPlatform::RgbaStream>(pixels, 4, 4);
     }
 
     // The logo quads are centered in clip space, which spans from -1 to 1, so the logo takes a quarter of the shorter
@@ -192,8 +176,8 @@ namespace
             : mViewer(viewer)
             , mWindow(window)
         {
-            osg::ref_ptr<osg::Texture2D> moon = readLogoTexture(resDir / "logo" / "moon.png");
-            osg::ref_ptr<osg::Texture2D> star = readLogoTexture(resDir / "logo" / "star.png");
+            auto moon = readStartupImage(resDir / "logo" / "moon.png");
+            auto star = readStartupImage(resDir / "logo" / "star.png");
             mPresenter = viewer.presenter();
             if (moon && star)
             {
@@ -229,9 +213,9 @@ namespace
 
     private:
         MyGUIPlatform::UiPresenter* mPresenter = nullptr;
-        osg::ref_ptr<osg::Texture2D> mMoon, mStar;
+        std::shared_ptr<MyGUIPlatform::RgbaStream> mMoon, mStar;
 
-        void drawLogo(osg::Texture2D* texture, float angle)
+        void drawLogo(const std::shared_ptr<MyGUIPlatform::RgbaStream>& texture, float angle)
         {
             const glm::vec2 center = (sStarCenter - 0.5f) * sLogoSize;
             const float c = std::cos(angle);
@@ -240,11 +224,11 @@ namespace
                 const auto p = (glm::vec2(u, v) - 0.5f) * sLogoSize - center;
                 const glm::vec2 q = center + glm::vec2(c * p.x - s * p.y, s * p.x + c * p.y);
                 return MyGUI::Vertex{ q.x * std::min(1.f, float(mHeight) / mWidth),
-                    q.y * std::min(1.f, float(mWidth) / mHeight), 0, 0xffffffff, u, v };
+                    q.y * std::min(1.f, float(mWidth) / mHeight), 0, 0xffffffff, u, 1.f - v };
             };
             const MyGUI::Vertex quad[]
                 = { vertex(0, 0), vertex(1, 0), vertex(1, 1), vertex(1, 1), vertex(0, 1), vertex(0, 0) };
-            const MyGUIPlatform::Batch batch{ texture,
+            const MyGUIPlatform::Batch batch{ {}, texture,
                 std::make_shared<std::vector<MyGUI::Vertex>>(std::begin(quad), std::end(quad)), {}, std::size(quad) };
             mPresenter->draw({ &batch, 1 });
         }
@@ -272,7 +256,7 @@ namespace
             auto* stamp = mViewer.getFrameStamp();
             drawLogo(mMoon, 0);
             if (mStar)
-                drawLogo(mStar, static_cast<float>(-2 * osg::PI * stamp->getReferenceTime() / sStarTurnDuration));
+                drawLogo(mStar, static_cast<float>(-2 * std::numbers::pi * stamp->getReferenceTime() / sStarTurnDuration));
             mPresenter->present(stamp, true);
         }
 
@@ -641,24 +625,16 @@ void NUMIDIUM::Engine::createWindow()
 void NUMIDIUM::Engine::setWindowIcon()
 {
     std::ifstream windowIconStream;
-    const auto windowIcon = mResDir / "numidium.png";
-    windowIconStream.open(windowIcon, std::ios_base::in | std::ios_base::binary);
-    if (windowIconStream.fail())
-        Log(Debug::Error) << "Error: Failed to open " << windowIcon;
-    osgDB::ReaderWriter* reader = osgDB::Registry::instance()->getReaderWriterForExtension("png");
-    if (!reader)
+    if (const auto icon = readStartupImage(mResDir / "numidium.png"))
     {
-        Log(Debug::Error) << "Error: Failed to read window icon, no png readerwriter found";
-        return;
-    }
-    osgDB::ReaderWriter::ReadResult result = reader->readImage(windowIconStream);
-    if (!result.success())
-        Log(Debug::Error) << "Error: Failed to read " << windowIcon << ": " << result.message() << " code "
-                          << result.status();
-    else
-    {
-        osg::ref_ptr<osg::Image> image = result.getImage();
-        auto surface = SDLUtil::imageToSurface(image, true);
+        const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
+            SDL_CreateSurface(icon->mWidth, icon->mHeight, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+        if (!surface)
+            return;
+        const auto stride = icon->mWidth * 4;
+        for (int row = 0; row < icon->mHeight; ++row)
+            std::copy_n(icon->mPixels->data() + row * stride, stride,
+                static_cast<std::uint8_t*>(surface->pixels) + row * surface->pitch);
         SDL_SetWindowIcon(mWindow, surface.get());
     }
 }

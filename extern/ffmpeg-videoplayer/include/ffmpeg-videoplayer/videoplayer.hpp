@@ -8,21 +8,24 @@
 
 #include <iosfwd>
 
-#include <osg/Texture2D>
-
-namespace osg
-{
-    class Texture2D;
-}
+#include <vector>
 
 namespace Video
 {
+
+    // Tightly packed RGBA8 rows, top to bottom. Readers may retain a published frame.
+    struct Frame
+    {
+        int width = 0;
+        int height = 0;
+        std::vector<uint8_t> pixels;
+    };
 
     struct VideoState;
     class MovieAudioFactory;
 
     /**
-     * @brief Plays a video on an osg texture.
+     * @brief Decodes a stream into display frames.
      */
     class VideoPlayer
     {
@@ -57,7 +60,7 @@ namespace Video
         void pause();
         bool isPaused();
 
-        /// This should be called every frame by the user to update the video texture.
+        /// This should be called every frame by the user to update playback.
         /// @return Returns true if the video is still playing, false if we have reached the end of the video stream.
         bool update();
 
@@ -66,8 +69,7 @@ namespace Video
         /// Stop the currently playing video, if a video is playing.
         void close();
 
-        /// Return the texture of the currently playing video, or a null pointer if no video is playing.
-        osg::ref_ptr<osg::Texture2D> getVideoTexture();
+        std::shared_ptr<const Frame> getFrame() const;
 
         /// Return the width of the currently playing video, or 0 if no video is playing.
         int getVideoWidth();

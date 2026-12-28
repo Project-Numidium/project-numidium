@@ -9,8 +9,8 @@
 #include <components/debug/debuglog.hpp>
 #include <components/vfs/manager.hpp>
 
-#include <osg-ffmpeg-videoplayer/libavformatdefines.hpp>
-#include <osg-ffmpeg-videoplayer/libavutildefines.hpp>
+#include <ffmpeg-videoplayer/libavformatdefines.hpp>
+#include <ffmpeg-videoplayer/libavutildefines.hpp>
 
 #if NUMIDIUM_FFMPEG_5_OR_GREATER
 #include <libavutil/channel_layout.h>

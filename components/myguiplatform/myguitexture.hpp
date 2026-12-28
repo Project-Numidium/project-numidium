@@ -3,6 +3,8 @@
 
 #include <memory>
 #include <span>
+#include <vector>
+#include <cstdint>
 
 #include <MyGUI_ITexture.h>
 
@@ -23,9 +25,18 @@ namespace Resource
 namespace MyGUIPlatform
 {
 
+    // Immutable RGBA8 snapshot. Keep the stream identity stable across frame changes.
+    struct RgbaStream
+    {
+        std::shared_ptr<const std::vector<std::uint8_t>> mPixels;
+        int mWidth = 0;
+        int mHeight = 0;
+    };
+
     class OSGTexture final : public MyGUI::ITexture
     {
         std::string mName;
+        std::shared_ptr<RgbaStream> mStream;
         Resource::ImageManager* mImageManager;
 
         osg::ref_ptr<osg::Image> mLockedImage;
@@ -41,7 +52,10 @@ namespace MyGUIPlatform
     public:
         OSGTexture(const std::string& name, Resource::ImageManager* imageManager);
         OSGTexture(osg::Texture2D* texture, osg::StateSet* injectState = nullptr);
+        explicit OSGTexture(std::shared_ptr<RgbaStream> stream);
         ~OSGTexture() override;
+
+        const std::shared_ptr<RgbaStream>& getStream() const { return mStream; }
 
         osg::StateSet* getInjectState() { return mInjectState; }
 
@@ -57,8 +71,8 @@ namespace MyGUIPlatform
         void unlock() override;
         bool isLocked() const override { return mLockedImage.valid(); }
 
-        int getWidth() const override { return mWidth; }
-        int getHeight() const override { return mHeight; }
+        int getWidth() const override { return mStream ? mStream->mWidth : mWidth; }
+        int getHeight() const override { return mStream ? mStream->mHeight : mHeight; }
 
         MyGUI::PixelFormat getFormat() const override { return mFormat; }
         MyGUI::TextureUsage getUsage() const override { return mUsage; }

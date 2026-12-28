@@ -134,6 +134,7 @@ namespace MyGUIPlatform
         if (auto* source = static_cast<OSGTexture*>(texture))
         {
             batch.mTexture = source->getTexture();
+            batch.mStream = source->getStream();
             if (!state)
                 state = source->getInjectState();
         }

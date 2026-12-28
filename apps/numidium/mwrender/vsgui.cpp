@@ -6,6 +6,7 @@
 #include "vsgviews.hpp"
 
 #include <components/debug/debuglog.hpp>
+#include <components/myguiplatform/myguitexture.hpp>
 
 #include <MyGUI_VertexData.h>
 #include <osg/BlendFunc>
@@ -37,6 +38,7 @@ namespace MWRender
             vsg::ref_ptr<vsg::DescriptorSet> mDescriptor;
             osg::ref_ptr<osg::Texture2D> mSource;
             const osg::Image* mPixels = nullptr;
+            std::weak_ptr<const std::vector<uint8_t>> mStreamPixels;
             unsigned mRevision = 0;
             size_t mLastFrame = 0;
         };
@@ -64,6 +66,7 @@ namespace MWRender
             std::map<Blend, vsg::ref_ptr<vsg::GraphicsPipeline>> mPipelines;
             std::map<std::pair<bool, bool>, vsg::ref_ptr<vsg::Sampler>> mSamplers;
             std::unordered_map<const osg::Texture2D*, Texture> mTextures;
+            std::unordered_map<std::shared_ptr<const MyGUIPlatform::RgbaStream>, Texture> mStreams;
             vsg::ref_ptr<vsg::GraphicsPipeline> mLinesPipeline;
             uint32_t mLineCount = 0;
             VkDeviceSize mLineOffset = 0;
@@ -203,6 +206,24 @@ namespace MWRender
                 return mBytes.data() + region.bufferOffset;
             }
 
+            Texture& streamTexture(const std::shared_ptr<const MyGUIPlatform::RgbaStream>& stream)
+            {
+                auto& target = mStreams[stream];
+                target.mLastFrame = mFrame;
+                const auto& pixels = stream->mPixels;
+                if (!pixels || target.mStreamPixels.lock() == pixels)
+                    return target;
+                const auto w = static_cast<uint32_t>(stream->mWidth);
+                const auto h = static_cast<uint32_t>(stream->mHeight);
+                if (!w || !h || pixels->size() != size_t(w) * h * 4)
+                    throw std::runtime_error("Invalid UI stream frame");
+                std::memcpy(stage(target, w, h), pixels->data(), pixels->size());
+                target.mStreamPixels = pixels;
+                if (!std::exchange(mLoggedVideo, true))
+                    Log(Debug::Verbose) << "VSG UI dynamic image: " << w << "x" << h;
+                return target;
+            }
+
             Texture& texture(osg::Texture2D* source)
             {
                 if (!source)
@@ -308,7 +329,7 @@ namespace MWRender
                 {
                     if (!batch.mVertexCount || !batch.mVertices)
                         continue;
-                    auto& image = texture(batch.mTexture.get());
+                    auto& image = batch.mStream ? streamTexture(batch.mStream) : texture(batch.mTexture.get());
                     if (!image.mDescriptor)
                         continue;
                     const size_t size = batch.mVertexCount * sizeof(Vertex);
@@ -327,7 +348,9 @@ namespace MWRender
                     }
                     first += count;
                 }
-                std::erase_if(mTextures, [&](const auto& pair) { return pair.second.mLastFrame + 3 < mFrame; });
+                const auto expired = [&](const auto& pair) { return pair.second.mLastFrame + 3 < mFrame; };
+                std::erase_if(mTextures, expired);
+                std::erase_if(mStreams, expired);
                 if (!mBuffer || mBuffer->size < mBytes.size())
                     mBuffer = vsg::createBufferAndMemory(mContext->device.get(), mBytes.size() + 65536,
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE,

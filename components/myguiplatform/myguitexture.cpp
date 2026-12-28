@@ -36,6 +36,15 @@ namespace MyGUIPlatform
     {
     }
 
+    OSGTexture::OSGTexture(std::shared_ptr<RgbaStream> stream)
+        : OSGTexture("", nullptr)
+    {
+        mStream = std::move(stream);
+        mFormat = MyGUI::PixelFormat::R8G8B8A8;
+        mUsage = MyGUI::TextureUsage::Dynamic;
+        mNumElemBytes = 4;
+    }
+
     OSGTexture::~OSGTexture() {}
 
     void OSGTexture::createManual(int width, int height, MyGUI::TextureUsage usage, MyGUI::PixelFormat format)
@@ -84,6 +93,7 @@ namespace MyGUIPlatform
 
     void OSGTexture::destroy()
     {
+        mStream.reset();
         mTexture = nullptr;
         mFormat = MyGUI::PixelFormat::Unknow;
         mUsage = MyGUI::TextureUsage::Default;

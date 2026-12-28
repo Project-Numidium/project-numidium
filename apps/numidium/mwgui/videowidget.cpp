@@ -1,10 +1,8 @@
 #include "videowidget.hpp"
 
-#include <osg-ffmpeg-videoplayer/videoplayer.hpp>
+#include <ffmpeg-videoplayer/videoplayer.hpp>
 
 #include <MyGUI_RenderManager.h>
-
-#include <osg/Texture2D>
 
 #include <components/debug/debuglog.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
@@ -46,11 +44,12 @@ namespace MWGui
 
         mPlayer->playVideo(std::move(videoStream), video);
 
-        osg::ref_ptr<osg::Texture2D> texture = mPlayer->getVideoTexture();
-        if (!texture)
+        if (!mPlayer->getFrame())
             return;
 
-        auto nextTexture = std::make_unique<MyGUIPlatform::OSGTexture>(texture);
+        mStream = std::make_shared<MyGUIPlatform::RgbaStream>();
+        commitFrame();
+        auto nextTexture = std::make_unique<MyGUIPlatform::OSGTexture>(mStream);
         setRenderItemTexture(nextTexture.get());
         mTexture = std::move(nextTexture);
         // Both the widget and the video frame are Y-down, so this UV is not inverted
@@ -75,10 +74,18 @@ namespace MWGui
     void VideoWidget::commitFrame()
     {
         mPlayer->commitFrame();
+        if (const auto frame = mPlayer->getFrame(); frame && mStream)
+        {
+            mStream->mWidth = frame->width;
+            mStream->mHeight = frame->height;
+            mStream->mPixels = { frame, &frame->pixels };
+        }
     }
 
     void VideoWidget::stop()
     {
+        if (mStream)
+            mStream->mPixels.reset();
         mPlayer->close();
     }
 

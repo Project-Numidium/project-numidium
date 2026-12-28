@@ -8,7 +8,6 @@
 #include <thread>
 #include <chrono>
 
-#include <osg/Texture2D>
 #include <utility>
 
 #if defined(_MSC_VER)
@@ -81,8 +80,6 @@ struct PacketListFree
 
 VideoState::VideoState()
     : mAudioFactory(nullptr)
-    , mTexture(nullptr)
-    , mStagingImage(nullptr)
     , mImageIsStaged(false)
     , mStagingMutex()
     , format_ctx(nullptr)
@@ -205,7 +202,7 @@ int VideoPicture::set_dimensions(int w, int h) {
   std::unique_ptr<AVFrame, VideoPicture::AVFrameDeleter> frame{
       av_frame_alloc()};
   if (frame == nullptr) {
-    OSG_FATAL << "av_frame_alloc failed" << std::endl;
+    std::cerr << "av_frame_alloc failed" << std::endl;
     return -1;
   }
 
@@ -215,7 +212,7 @@ int VideoPicture::set_dimensions(int w, int h) {
   frame->height = h;
   if (av_image_alloc(frame->data, frame->linesize, frame->width, frame->height,
                      kPixFmt, 1) < 0) {
-    OSG_FATAL << "av_image_alloc failed" << std::endl;
+    std::cerr << "av_image_alloc failed" << std::endl;
     return -1;
   }
 
@@ -290,41 +287,27 @@ int64_t VideoState::istream_seek(void *user_data, int64_t offset, int whence)
 
 void VideoState::video_display(VideoPicture *vp)
 {
-    if(this->video_ctx->width != 0 && this->video_ctx->height != 0)
-    {
-        std::lock_guard lock(mStagingMutex);
+    const auto& source = *vp->rgbaFrame;
+    const int size = av_image_get_buffer_size(AV_PIX_FMT_RGBA, source.width, source.height, 1);
+    if (size <= 0)
+        return;
 
-        if (!mStagingImage)
-            mStagingImage = new osg::Image;
-        if (mStagingImage->data() == nullptr || mStagingImage->s() != vp->rgbaFrame->width
-            || mStagingImage->t() != vp->rgbaFrame->height || mStagingImage->r() != 1)
-        {
-            auto size = av_image_get_buffer_size(
-                AV_PIX_FMT_RGBA, vp->rgbaFrame->width, vp->rgbaFrame->height, alignof(uint8_t));
-
-            uint8_t* buffer = new uint8_t[size];
-            mStagingImage->setImage(this->video_ctx->width, this->video_ctx->height, 1, GL_RGBA, GL_RGBA,
-                GL_UNSIGNED_BYTE, buffer, osg::Image::USE_NEW_DELETE, alignof(uint8_t));
-        }
-
-        av_image_copy_to_buffer(mStagingImage->data(), mStagingImage->getImageSizeInBytes(), vp->rgbaFrame->data,
-            vp->rgbaFrame->linesize, (AVPixelFormat)vp->rgbaFrame->format, vp->rgbaFrame->width, vp->rgbaFrame->height,
-            alignof(uint8_t));
-        mStagingImage->dirty();
-
-        if (!mTexture.get())
-        {
-            mTexture = new osg::Texture2D;
-            mTexture->setDataVariance(osg::Object::DYNAMIC);
-            mTexture->setResizeNonPowerOfTwoHint(false);
-            mTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
-            mTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
-            mTexture->setImage(mStagingImage);
-            mStagingImage = nullptr;
-        }
-        else
-            mImageIsStaged = true;
-    }
+    std::lock_guard lock(mStagingMutex);
+    // Reuse the previous buffer only after every consumer has released it.
+    if (mStagingFrame.use_count() != 1)
+        mStagingFrame = std::make_shared<Frame>();
+    auto& frame = *mStagingFrame;
+    frame.pixels.resize(size);
+    mImageIsStaged = false;
+    if (av_image_copy_to_buffer(frame.pixels.data(), size, source.data, source.linesize,
+            AV_PIX_FMT_RGBA, source.width, source.height, 1) != size)
+        return;
+    frame.width = source.width;
+    frame.height = source.height;
+    if (!mFrame)
+        mFrame.swap(mStagingFrame);
+    else
+        mImageIsStaged = true;
 }
 
 void VideoState::video_refresh()
@@ -459,7 +442,7 @@ public:
             }
             catch(std::exception& e)
             {
-                OSG_FATAL << "An error occurred playing the video: " << e.what() << std::endl;
+                std::cerr << "An error occurred playing the video: " << e.what() << std::endl;
             }
         })
     {
@@ -582,7 +565,7 @@ public:
                     // we want to seek to any keyframe *before* the given time, so we can continue decoding as normal from there on
                     if(av_seek_frame(self->format_ctx, streamIndex, timestamp, AVSEEK_FLAG_BACKWARD) < 0)
                     {
-                        OSG_FATAL << "Error seeking " << self->format_ctx->url << std::endl;
+                        std::cerr << "Error seeking " << self->format_ctx->url << std::endl;
                     }
                     else
                     {
@@ -651,7 +634,7 @@ public:
             }
         }
         catch(std::exception& e) {
-            OSG_FATAL << "An error occurred playing the video: " << e.what() << std::endl;
+            std::cerr << "An error occurred playing the video: " << e.what() << std::endl;
         }
 
         self->mQuit = true;
@@ -674,9 +657,7 @@ void VideoState::commitFrame()
     std::lock_guard lock(mStagingMutex);
     if (mImageIsStaged)
     {
-        osg::ref_ptr<osg::Image> otherImage = mTexture->getImage();
-        mTexture->setImage(mStagingImage);
-        mStagingImage = otherImage;
+        mFrame.swap(mStagingFrame);
         mImageIsStaged = false;
     }
 }
@@ -711,7 +692,7 @@ int VideoState::stream_open(int stream_index, AVFormatContext *pFormatCtx)
 
         if (!mAudioFactory)
         {
-            OSG_FATAL << "No audio factory registered, can not play audio stream" << std::endl;
+            std::cerr << "No audio factory registered, can not play audio stream" << std::endl;
             avcodec_free_context(&this->audio_ctx);
             this->audio_st = nullptr;
             return -1;
@@ -720,7 +701,7 @@ int VideoState::stream_open(int stream_index, AVFormatContext *pFormatCtx)
         mAudioDecoder = mAudioFactory->createDecoder(this);
         if (!mAudioDecoder)
         {
-            OSG_FATAL << "Failed to create audio decoder, can not play audio stream" << std::endl;
+            std::cerr << "Failed to create audio decoder, can not play audio stream" << std::endl;
             avcodec_free_context(&this->audio_ctx);
             this->audio_st = nullptr;
             return -1;
@@ -870,12 +851,8 @@ void VideoState::deinit()
         avformat_close_input(&this->format_ctx);
     }
 
-    if (mTexture)
-    {
-        // reset Image separately, it's pointing to *this and there might still be outside references to mTexture
-        mTexture->setImage(nullptr);
-        mTexture = nullptr;
-    }
+    mFrame.reset();
+    mStagingFrame.reset();
 
     // Deallocate RGBA frame queue.
     for (auto & i : this->pictq)

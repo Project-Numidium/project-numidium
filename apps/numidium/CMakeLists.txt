@@ -150,7 +150,8 @@ add_library(numidium-lib STATIC
     ${NUMIDIUM_SOURCES}
 )
 
-target_link_libraries(numidium-lib numidium-network)
+find_package(PNG REQUIRED)
+target_link_libraries(numidium-lib numidium-network PNG::PNG)
 
 if (BUILD_TESTING AND NOT ANDROID)
     numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/worker.cpp)
@@ -272,7 +273,7 @@ target_link_libraries(numidium-lib
     ${MyGUI_LIBRARIES}
     SDL3::SDL3
     ${RecastNavigation_LIBRARIES}
-    osg-ffmpeg-videoplayer
+    ffmpeg-videoplayer
     oics
     components
 )
