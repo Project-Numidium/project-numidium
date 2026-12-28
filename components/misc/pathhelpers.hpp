@@ -5,6 +5,12 @@
 
 namespace Misc
 {
+    // VFS paths have already been normalized to lowercase.
+    inline constexpr bool isLegacySceneExtension(std::string_view ext) noexcept
+    {
+        return ext == "osg" || ext == "osgt" || ext == "osgb" || ext == "osgx" || ext == "osg2";
+    }
+
     inline constexpr std::size_t findExtension(std::string_view file) noexcept
     {
         return file.find_last_of('.');

@@ -20,23 +20,23 @@ namespace
     class FindMaterialVisitor : public osg::NodeVisitor
     {
     public:
-        FindMaterialVisitor(CSVRender::NodeMap& map)
+        FindMaterialVisitor(CSVRender::MarkerMaterials& map)
             : osg::NodeVisitor(osg::NodeVisitor::TRAVERSE_ALL_CHILDREN)
             , mMap(map)
         {
         }
 
-        void apply(osg::Geometry& node) override
+        void apply(osg::MatrixTransform& node) override
         {
             osg::StateSet* state = node.getStateSet();
-            if (state->getAttribute(osg::StateAttribute::MATERIAL))
+            if (state && state->getAttribute(osg::StateAttribute::MATERIAL))
                 mMap.emplace(node.getName(), &node);
 
             traverse(node);
         }
 
     private:
-        CSVRender::NodeMap& mMap;
+        CSVRender::MarkerMaterials& mMap;
     };
 
     class ToCamera : public SceneUtil::NodeCallback<ToCamera, osg::Node*, osgUtil::CullVisitor*>
@@ -103,7 +103,7 @@ namespace CSVRender
         baseNodeState->setMode(GL_DEPTH_TEST, osg::StateAttribute::OFF | osg::StateAttribute::OVERRIDE);
         baseNodeState->setRenderBinDetails(1000, "RenderBin");
 
-        FindMaterialVisitor matMapper(mMarkerNodes);
+        FindMaterialVisitor matMapper(mMaterials);
 
         mBaseNode->accept(matMapper);
 
@@ -116,7 +116,7 @@ namespace CSVRender
         osg::ref_ptr<osg::Node> rotateMarkers = mMarkerNodes["rotateMarkers"];
         osg::ClipPlane* clip = new osg::ClipPlane(0);
         rotateMarkers->setCullCallback(new ToCamera(clip));
-        rotateMarkers->getStateSet()->setAttributeAndModes(clip, osg::StateAttribute::ON);
+        rotateMarkers->getOrCreateStateSet()->setAttributeAndModes(clip, osg::StateAttribute::ON);
     }
 
     void ObjectMarker::toggleVisibility()
@@ -246,10 +246,10 @@ namespace CSVRender
         if (mLastHighlightedNodes.empty())
             return;
 
-        for (const auto& [nodeName, mat] : mLastHighlightedNodes)
+        for (const auto& [state, mat] : mLastHighlightedNodes)
         {
             mat->setEmissiveMultiplier(1.f);
-            mat->updateStateSet(mMarkerNodes.at(nodeName)->getStateSet());
+            mat->updateStateSet(state);
         }
 
         mLastHighlightedNodes.clear();
@@ -287,15 +287,15 @@ namespace CSVRender
 
         for (const auto& materialNodeName : targetMaterials)
         {
-            osg::ref_ptr<osg::Node> matNode = mMarkerNodes[materialNodeName];
-            osg::StateSet* state = matNode->getStateSet();
-            osg::StateAttribute* matAttr = state->getAttribute(osg::StateAttribute::MATERIAL);
-
-            SceneUtil::Material* mat = static_cast<SceneUtil::Material*>(matAttr);
-            mat->setEmissiveMultiplier(1.75f);
-            mat->updateStateSet(state);
-
-            mLastHighlightedNodes.emplace(std::make_pair(matNode->getName(), mat));
+            const auto [first, last] = mMaterials.equal_range(materialNodeName);
+            for (auto it = first; it != last; ++it)
+            {
+                auto* state = it->second->getStateSet();
+                auto* mat = static_cast<SceneUtil::Material*>(state->getAttribute(osg::StateAttribute::MATERIAL));
+                mat->setEmissiveMultiplier(1.75f);
+                mat->updateStateSet(state);
+                mLastHighlightedNodes.emplace(state, mat);
+            }
         }
 
         mLastHitNode = hitNode;

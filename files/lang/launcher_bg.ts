@@ -1025,7 +1025,7 @@ Logs and settings changed through the launcher and in-game will be saved here.</
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, normal maps are automatically recognized and used if they are named appropriately
                   (see &apos;normal map pattern&apos;, e.g. for a base texture foo.dds, the normal map texture would have to be named foo_n.dds).
                   If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file (.nif or .osg file). Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, картите на нормалите се разпознават автоматично, ако са именувани правилно
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, картите на нормалите се разпознават автоматично, ако са именувани правилно
                   (вижте &apos;normal map pattern&apos;, например за текстура foo.dds, картата на нормалите трябва да е foo_n.dds).
                   Когато е изключено, се използват само ако са изрично описани в мрежовия файл (.nif или .osg). Засяга обектите.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
@@ -1047,7 +1047,7 @@ Logs and settings changed through the launcher and in-game will be saved here.</
                   the specular map texture would have to be named foo_spec.dds).
                   If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file
                   (.osg file, not supported in .nif files). Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, картите на отблясъците се разпознават автоматично, ако са именувани правилно
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато е включено, картите на отблясъците се разпознават автоматично, ако са именувани правилно
                   (виж &apos;specular map pattern&apos;, например за текстура foo.dds,
                   картата на отблясъците трябва да е foo_spec.dds).
                   Когато е изключено, се използват само ако са изрично описани в мрежовия файл
@@ -1450,6 +1450,19 @@ Logs and settings changed through the launcher and in-game will be saved here.</
     <message>
         <source>Active Config Directories</source>
         <translation>Активни конфигурационни директории</translation>
+    </message>
+    <message>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, normal maps are automatically recognized and used if they are named appropriately
+                  (see &apos;normal map pattern&apos;, e.g. for a base texture foo.dds, the normal map texture would have to be named foo_n.dds).
+                  If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file. Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, specular maps are automatically recognized and used if they are named appropriately
+                  (see &apos;specular map pattern&apos;, e.g. for a base texture foo.dds,
+                  the specular map texture would have to be named foo_spec.dds).
+                  If this option is disabled, specular maps must be explicitly listed within the mesh file. Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>

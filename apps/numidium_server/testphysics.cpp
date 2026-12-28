@@ -52,7 +52,7 @@ namespace
 
     void verifySceneCollision()
     {
-        const VFS::Path::NormalizedView name("meshes/scene.osg");
+        const VFS::Path::NormalizedView name("meshes/scene.dae");
         osg::ref_ptr<osg::Group> root = new osg::Group;
         require(!Resource::loadSceneCollision(*root, name), "Empty scene produced a body");
         osg::ref_ptr<osg::Geometry> triangle = new osg::Geometry;

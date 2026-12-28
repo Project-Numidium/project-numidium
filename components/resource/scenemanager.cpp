@@ -840,6 +840,8 @@ namespace Resource
         Resource::BgsmFileManager* materialMgr, Resource::SptFileManager* sptFileManager, unsigned int& nifVersion)
     {
         const std::string_view ext = Misc::getFileExtension(normalizedFilename.value());
+        if (Misc::isLegacySceneExtension(ext))
+            throw std::runtime_error("Unsupported OpenSceneGraph model. Convert the mesh to NIF or Collada");
         if (ext == "nif")
         {
             const Nif::NIFFilePtr file = nifFileManager->get(normalizedFilename);
@@ -963,11 +965,6 @@ namespace Resource
     {
         constexpr VFS::Path::ExtensionView meshTypes[] = {
             VFS::Path::ExtensionView("nif"),
-            VFS::Path::ExtensionView("osg"),
-            VFS::Path::ExtensionView("osgt"),
-            VFS::Path::ExtensionView("osgb"),
-            VFS::Path::ExtensionView("osgx"),
-            VFS::Path::ExtensionView("osg2"),
             VFS::Path::ExtensionView("dae"),
         };
 
@@ -990,17 +987,16 @@ namespace Resource
             Log(Debug::Warning) << "Failed to load error marker:" << e.what()
                                 << ", using embedded marker_error instead";
         }
-        Files::IMemStream file(ErrorMarker::sValue.data(), ErrorMarker::sValue.size());
-        constexpr VFS::Path::NormalizedView errorMarker("error_marker.osgt");
-        return loadNonNif(errorMarker, file, mImageManager);
+        return NifOsg::Loader::load(*readEmbeddedErrorMarker(), mImageManager, mBgsmFileManager);
     }
 
     void SceneManager::loadSelectionMarker(
         osg::ref_ptr<osg::Group> parentNode, const char* markerData, long long markerSize) const
     {
-        Files::IMemStream file(markerData, markerSize);
-        constexpr VFS::Path::NormalizedView selectionMarker("selectionmarker.osgt");
-        parentNode->addChild(loadNonNif(selectionMarker, file, mImageManager));
+        Nif::NIFFile marker(VFS::Path::NormalizedView("selectionmarker.nif"));
+        Nif::Reader reader(marker, nullptr);
+        reader.parse(std::make_unique<Files::IMemStream>(markerData, static_cast<std::size_t>(markerSize)));
+        parentNode->addChild(NifOsg::Loader::load(marker, mImageManager, mBgsmFileManager));
     }
 
     osg::ref_ptr<osg::Node> SceneManager::cloneErrorMarker()

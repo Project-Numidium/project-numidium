@@ -21,7 +21,7 @@ namespace Resource
         if (auto cached = mCache->getRefFromObjectCache(name))
             return cached;
         const auto ext = Misc::getFileExtension(name.value());
-        if (mSceneLoader && ext == "spt")
+        if (Misc::isLegacySceneExtension(ext) || (mSceneLoader && ext == "spt"))
             return {};
         auto source = mSceneLoader && ext != "nif" ? mSceneLoader(name) : Nif::CollisionLoader().load(*mFiles.get(name));
         if (!source)

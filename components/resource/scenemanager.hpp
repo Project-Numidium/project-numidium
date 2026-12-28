@@ -52,7 +52,7 @@ namespace Shader
 
 namespace Resource
 {
-    /// @brief Handles loading and caching of scenes, e.g. .nif files or .osg files
+    /// @brief Handles loading and caching of scenes, e.g. NIF and Collada models
     /// @note Some methods of the scene manager can be used from any thread, see the methods documentation for more
     /// details.
     class SceneManager : public NodeResourceManager<std::string>

@@ -1,0 +1,5 @@
+// Generated from the bundled NIF by CMake.
+namespace
+{
+    constexpr unsigned char sErrorMarker[] = { @error_marker_bytes@ };
+}

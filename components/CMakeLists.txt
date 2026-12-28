@@ -274,12 +274,19 @@ add_component_dir (vfs
 
 add_component_dir (resource
     scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager osgcollision niffilemanager objectcache resourcesystem
-    resourcemanager animation errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
+    resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
     )
 
 add_component_dir (shader
     shadermanager shadervisitor removedalphafunc
     )
+
+# Keep the fallback available before any VFS mounts, including server/tool builds.
+set(error_marker "${CMAKE_CURRENT_SOURCE_DIR}/resource/errormarker.nif")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${error_marker}")
+file(READ "${error_marker}" error_marker_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," error_marker_bytes "${error_marker_hex}")
+configure_file(resource/markerbytes.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/resource/markerbytes.hpp" @ONLY)
 
 add_component_dir (render scene actor image)
 

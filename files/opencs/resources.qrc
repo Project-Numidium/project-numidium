@@ -161,6 +161,6 @@
         <file alias="brush-custom">brush-custom.svg</file>
     </qresource>
     <qresource prefix="/render">
-        <file alias="selection-marker">selectionmarker.osgt</file>
+        <file alias="selection-marker">selectionmarker.nif</file>
     </qresource>
 </RCC>

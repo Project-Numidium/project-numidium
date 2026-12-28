@@ -3,15 +3,19 @@
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/misc/framehistory.hpp>
+#include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
 #include <components/nif/texture.hpp>
+#include <components/nifosg/nifloader.hpp>
 #include <components/render/image.hpp>
+#include <components/resource/errormarker.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/visitor.hpp>
 #include <components/vfs/bsaarchive.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
@@ -19,7 +23,9 @@
 #include <osg/Geometry>
 #include <osg/Image>
 
+#include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 
@@ -29,6 +35,48 @@ namespace
     {
         if (!ok)
             throw std::runtime_error(message);
+    }
+
+    void checkMarkers(const std::filesystem::path& selection)
+    {
+        for (const auto* ext : { "osg", "osgt", "osgb", "osgx", "osg2" })
+            check(Misc::isLegacySceneExtension(ext), "Legacy scene accepted");
+        check(!Misc::isLegacySceneExtension("nif") && !Misc::isLegacySceneExtension("dae"), "Invalid format filter");
+        auto error = NifOsg::Loader::load(*Resource::readEmbeddedErrorMarker(), nullptr, nullptr);
+        check(error && error->getBound().valid(), "Missing fallback geometry");
+
+        Nif::NIFFile file(VFS::Path::NormalizedView("selectionmarker.nif"));
+        Nif::Reader(file, nullptr).parse(std::make_unique<std::ifstream>(selection, std::ios::binary));
+        auto marker = NifOsg::Loader::load(file, nullptr, nullptr);
+        check(marker && marker->getBound().valid(), "Missing editor geometry");
+        SceneUtil::NodeMap nodes;
+        SceneUtil::NodeMapVisitor collect(nodes);
+        marker->accept(collect);
+        for (const auto* group : { "unitArrows", "moveMarkers", "scaleMarkers", "rotateMarkers" })
+            check(nodes.contains(group), "Missing marker group");
+        for (const auto* suffix : { "_Axis", "_Wall", "_Axis_Scale", "_Wall_Scale", "_Axis_Rot" })
+            for (const auto* prefix : { "X", "Y", "Z" })
+                check(nodes.contains(std::string(prefix) + suffix), "Missing marker handle");
+
+        struct Materials final : osg::NodeVisitor
+        {
+            Materials()
+                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+            {
+            }
+            std::map<std::string, int> mCounts;
+            void apply(osg::MatrixTransform& node) override
+            {
+                const auto* state = node.getStateSet();
+                if (state && state->getAttribute(osg::StateAttribute::MATERIAL))
+                    ++mCounts[node.getName()];
+                traverse(node);
+            }
+        } materials;
+        marker->accept(materials);
+        for (const std::string color : { "red", "green", "blue" })
+            check(materials.mCounts.at(color + "-material") == 5 && materials.mCounts.at(color + "_alpha-material") == 2,
+                "Missing marker surfaces");
     }
 
     void checkImages()
@@ -304,6 +352,8 @@ int main(int argc, char** argv)
         checkMesh();
         checkSurface();
         checkLightsAndCamera();
+        if (argc == 2)
+            checkMarkers(argv[1]);
         if (argc == 3)
             checkArchive(argv[1], argv[2]);
         return 0;

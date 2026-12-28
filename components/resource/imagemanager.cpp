@@ -113,7 +113,9 @@ namespace Resource
             if (ext == "targa")
                 ext = "tga";
 
-            osgDB::ReaderWriter* reader = osgDB::Registry::instance()->getReaderWriterForExtension(ext);
+            osgDB::ReaderWriter* reader = Misc::isLegacySceneExtension(ext)
+                ? nullptr
+                : osgDB::Registry::instance()->getReaderWriterForExtension(ext);
             if (!reader)
             {
                 Log(Debug::Error) << "Error loading " << path << ": no readerwriter for '" << ext << "' found";

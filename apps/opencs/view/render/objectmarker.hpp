@@ -16,6 +16,7 @@ namespace SceneUtil
 namespace CSVRender
 {
     using NodeMap = std::unordered_map<std::string, osg::ref_ptr<osg::Node>>;
+    using MarkerMaterials = std::unordered_multimap<std::string, osg::ref_ptr<osg::Node>>;
     class WorldspaceWidget;
 
     class ObjectMarkerTag : public ObjectTag
@@ -33,11 +34,12 @@ namespace CSVRender
         WorldspaceWidget* mWorldspaceWidget;
         Resource::ResourceSystem* mResourceSystem;
         NodeMap mMarkerNodes;
+        MarkerMaterials mMaterials;
         osg::ref_ptr<osg::PositionAttitudeTransform> mBaseNode;
         osg::ref_ptr<osg::PositionAttitudeTransform> mRootNode;
         std::vector<std::string> mSelectionHistory;
         std::string mLastHitNode;
-        std::unordered_map<std::string, SceneUtil::Material*> mLastHighlightedNodes;
+        std::unordered_map<osg::StateSet*, SceneUtil::Material*> mLastHighlightedNodes;
         float mMarkerScale;
         int mSubMode;
 

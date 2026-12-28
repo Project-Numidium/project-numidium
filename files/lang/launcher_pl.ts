@@ -1031,7 +1031,7 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, normal maps are automatically recognized and used if they are named appropriately
                   (see &apos;normal map pattern&apos;, e.g. for a base texture foo.dds, the normal map texture would have to be named foo_n.dds).
                   If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file (.nif or .osg file). Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli ta opcja jest włączona, mapy normalne są automatycznie rozpoznawane i używane, jeśli mają odpowiednią nazwę
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli ta opcja jest włączona, mapy normalne są automatycznie rozpoznawane i używane, jeśli mają odpowiednią nazwę
                   (zobacz ustawienie &apos;normal map pattern&apos; w settings.cfg, np. dla tekstury bazowej foo.dds, tekstura mapy normalnej musi mieć nazwę foo_n.dds).
                   Jeśli ta opcja jest wyłączona, mapy normalne są używane tylko wtedy, gdy są wyraźnie wymienione w pliku siatki (.nif lub .osg).
                   Dotyczy obiektów.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
@@ -1054,7 +1054,7 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
                   the specular map texture would have to be named foo_spec.dds).
                   If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file
                   (.osg file, not supported in .nif files). Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli ta opcja jest włączona, mapy spekularne są automatycznie rozpoznawane i używane, jeśli mają odpowiednią nazwę
+        <translation type="vanished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Jeśli ta opcja jest włączona, mapy spekularne są automatycznie rozpoznawane i używane, jeśli mają odpowiednią nazwę
                   (zobacz &apos;specular map pattern&apos;, np. dla tekstury bazowej foo.dds,
                   tekstura mapy spekularnej musi mieć nazwę foo_spec.dds).
                   Jeśli ta opcja jest wyłączona, mapy normalne są używane tylko wtedy, gdy są wyraźnie wymienione w pliku siatki
@@ -1457,6 +1457,19 @@ Logi i ustawienia zmienione za pomocą programu uruchamiającego i w grze zostan
     <message>
         <source>Active Config Directories</source>
         <translation>Aktywne katalogi konfiguracyjne</translation>
+    </message>
+    <message>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, normal maps are automatically recognized and used if they are named appropriately
+                  (see &apos;normal map pattern&apos;, e.g. for a base texture foo.dds, the normal map texture would have to be named foo_n.dds).
+                  If this option is disabled, normal maps are only used if they are explicitly listed within the mesh file. Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this option is enabled, specular maps are automatically recognized and used if they are named appropriately
+                  (see &apos;specular map pattern&apos;, e.g. for a base texture foo.dds,
+                  the specular map texture would have to be named foo_spec.dds).
+                  If this option is disabled, specular maps must be explicitly listed within the mesh file. Affects objects.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>
