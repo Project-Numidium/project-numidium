@@ -597,6 +597,19 @@ endif()
 
 # Extern
 
+# Shared static libraries also contain presentation code. Keep dead sections out
+# of headless builds and check the full deployed dependency chain on Windows.
+function(numidium_headless_target target)
+    if(MSVC)
+        target_link_options(${target} PRIVATE /OPT:REF /INCREMENTAL:NO)
+        if(BUILD_TESTING AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+            add_test(NAME ${target}-headless-imports
+                COMMAND "${CMAKE_COMMAND}" "-DLINKER=${CMAKE_LINKER}" "-DBINARY=$<TARGET_FILE:${target}>"
+                    -P "${CMAKE_SOURCE_DIR}/apps/numidium_tests/checkheadlessimports.cmake")
+        endif()
+    endif()
+endfunction()
+
 add_subdirectory (extern/osg-ffmpeg-videoplayer)
 add_subdirectory (extern/oics)
 add_subdirectory (extern/Base64)

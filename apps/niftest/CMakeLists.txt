@@ -12,6 +12,8 @@ target_link_libraries(niftest
     components
 )
 
+numidium_headless_target(niftest)
+
 if (WIN32)
     target_sources(niftest PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)
 endif()

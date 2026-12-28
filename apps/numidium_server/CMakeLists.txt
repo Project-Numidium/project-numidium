@@ -1,5 +1,6 @@
 numidium_add_executable(numidium-server main.cpp)
 target_link_libraries(numidium-server PRIVATE numidium-network)
+numidium_headless_target(numidium-server)
 
 if (NOT APPLE AND NOT ANDROID)
     install(TARGETS numidium-server RUNTIME_DEPENDENCY_SET numidium-dependencies)

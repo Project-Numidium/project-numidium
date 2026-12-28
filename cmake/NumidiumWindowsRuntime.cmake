@@ -15,7 +15,11 @@ add_custom_target(numidium-windows-runtime
 add_dependencies(components numidium-windows-runtime)
 
 if(TARGET Qt6::Widgets)
-    foreach(module IN ITEMS Core Gui Network OpenGL OpenGLWidgets Widgets Svg)
+    set(qt_modules Core Gui Network Widgets Svg)
+    if(BUILD_OPENCS OR BUILD_OPENCS_TESTS)
+        list(APPEND qt_modules OpenGL OpenGLWidgets)
+    endif()
+    foreach(module IN LISTS qt_modules)
         add_custom_command(TARGET numidium-windows-runtime POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:Qt6::${module}>" "${output}"
             VERBATIM)

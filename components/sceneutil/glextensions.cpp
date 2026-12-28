@@ -6,16 +6,18 @@ namespace SceneUtil
 {
     namespace
     {
-        std::set<osg::observer_ptr<osg::GLExtensions>> sGLExtensions;
+        auto& extensions()
+        {
+            static std::set<osg::observer_ptr<osg::GLExtensions>> instances;
+            return instances;
+        }
 
         class GLExtensionsObserver : public osg::Observer
         {
         public:
-            static GLExtensionsObserver sInstance;
-
             ~GLExtensionsObserver() override
             {
-                for (auto& ptr : sGLExtensions)
+                for (auto& ptr : extensions())
                 {
                     osg::ref_ptr<osg::GLExtensions> ref;
                     if (ptr.lock(ref))
@@ -25,26 +27,23 @@ namespace SceneUtil
 
             void objectDeleted(void* referenced) override
             {
-                sGLExtensions.erase(static_cast<osg::GLExtensions*>(referenced));
+                extensions().erase(static_cast<osg::GLExtensions*>(referenced));
             }
         };
-
-        // construct after sGLExtensions so this gets destroyed first.
-        GLExtensionsObserver GLExtensionsObserver::sInstance{};
     }
 
     bool glExtensionsReady()
     {
-        return !sGLExtensions.empty();
+        return !extensions().empty();
     }
 
     osg::GLExtensions& getGLExtensions()
     {
-        if (sGLExtensions.empty())
+        if (extensions().empty())
             throw std::runtime_error(
                 "GetGLExtensionsOperation was not used when the current context was created or there is no current "
                 "context");
-        return **sGLExtensions.begin();
+        return **extensions().begin();
     }
 
     GetGLExtensionsOperation::GetGLExtensionsOperation()
@@ -54,7 +53,9 @@ namespace SceneUtil
 
     void GetGLExtensionsOperation::operator()(osg::GraphicsContext* graphicsContext)
     {
-        auto [itr, _] = sGLExtensions.emplace(graphicsContext->getState()->get<osg::GLExtensions>());
-        (*itr)->addObserver(&GLExtensionsObserver::sInstance);
+        // Only the editor realizes a graphics context. Destroy the observer before the set.
+        auto [itr, _] = extensions().emplace(graphicsContext->getState()->get<osg::GLExtensions>());
+        static GLExtensionsObserver observer;
+        (*itr)->addObserver(&observer);
     }
 }

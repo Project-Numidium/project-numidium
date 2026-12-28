@@ -6,15 +6,15 @@
 
 namespace Shader
 {
-    std::array<osg::ref_ptr<RemovedAlphaFunc>, GL_ALWAYS - GL_NEVER + 1> RemovedAlphaFunc::sInstances{ nullptr, nullptr,
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
-
     osg::ref_ptr<RemovedAlphaFunc> RemovedAlphaFunc::getInstance(GLenum func)
     {
         assert(func >= GL_NEVER && func <= GL_ALWAYS);
-        if (!sInstances[func - GL_NEVER])
-            sInstances[func - GL_NEVER]
-                = new RemovedAlphaFunc(static_cast<osg::AlphaFunc::ComparisonFunction>(func), 1.0);
-        return sInstances[func - GL_NEVER];
+        static const auto instances = [] {
+            std::array<osg::ref_ptr<RemovedAlphaFunc>, GL_ALWAYS - GL_NEVER + 1> values;
+            for (GLenum op = GL_NEVER; op <= GL_ALWAYS; ++op)
+                values[op - GL_NEVER] = new RemovedAlphaFunc(static_cast<osg::AlphaFunc::ComparisonFunction>(op), 1.f);
+            return values;
+        }();
+        return instances[func - GL_NEVER];
     }
 }
