@@ -1,14 +1,16 @@
 #include "cellcollision.hpp"
 #include "worldcontent.hpp"
 
+#include <components/debug/debuglog.hpp>
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
-#include <components/resource/collisionshapemanager.hpp>
 #include <components/nif/collisionloader.hpp>
+#include <components/nif/node.hpp>
+#include <components/nifosg/controller.hpp>
+#include <components/resource/collisionshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/toutf8/toutf8.hpp>
 #include <components/vfs/manager.hpp>
-#include <components/debug/debuglog.hpp>
 
 #include <components/esm3/loadland.hpp>
 #include <map>
@@ -20,6 +22,92 @@ namespace EsmLoader
 {
     namespace
     {
+        // Bake only the rigid channels. Jolt and the renderer consume the same model-space
+        // delta, including the pivot inherited from any non-animated parent nodes.
+        Physics::PartTrack makeTrack(const Nif::NIFFile& file, const Physics::Body& body, const LuaV2::Mechanism& rule)
+        {
+            std::map<std::string, const Nif::NiKeyframeData*> channels;
+            for (const auto& record : file.mRecords)
+            {
+                const auto* sequence = dynamic_cast<const Nif::NiControllerSequence*>(record.get());
+                if (!sequence || sequence->mName != rule.mSequence)
+                    continue;
+                for (const auto& block : sequence->mControlledBlocks)
+                {
+                    if (block.mInterpolator.empty())
+                        continue;
+                    const auto* channel
+                        = dynamic_cast<const Nif::NiTransformInterpolator*>(block.mInterpolator.getPtr());
+                    if (!channel || channel->mData.empty())
+                        continue;
+                    auto name = block.mNodeName;
+                    if (!block.mStringPalette.empty())
+                    {
+                        const auto& names = block.mStringPalette->mPalette;
+                        const auto offset = block.mNodeNameOffset;
+                        if (offset >= names.size())
+                            continue;
+                        name = names.substr(offset, names.find('\0', offset) - offset);
+                    }
+                    channels[name] = channel->mData.getPtr();
+                }
+            }
+
+            const auto& [x, y, z] = body.mTransform.mPosition;
+            const auto& q = body.mTransform.mRotation;
+            auto placement = osg::Matrixf::rotate(osg::Quat(q[0], q[1], q[2], q[3]));
+            placement.setTrans(x, y, z);
+            const auto count = static_cast<unsigned>(std::ceil(rule.mSeconds * 60));
+            using Frame = std::vector<Physics::RigidState>;
+            auto frames = std::make_shared<std::vector<Frame>>(count + 1);
+            for (const auto& part : body.mShape->mParts)
+            {
+                const auto& node = dynamic_cast<const Nif::NiAVObject&>(*file.mRecords.at(part.mNode));
+                const auto channel = channels.find(node.mName);
+                if (channel == channels.end())
+                    throw std::runtime_error("Missing " + rule.mSequence + " channel for " + node.mName);
+                const NifOsg::KeyframeController controller(*channel->second);
+                osg::Matrixf ancestors;
+                std::size_t depth = 0;
+                for (auto* current = &node; !current->mParents.empty();)
+                {
+                    if (++depth > file.mRecords.size())
+                        throw std::runtime_error("Cyclic kinematic node hierarchy");
+                    current = current->mParents.front();
+                    ancestors *= current->mTransform.toMatrix();
+                }
+                const auto rest = node.mTransform.toMatrix();
+                const auto inverse = osg::Matrixf::inverse(rest * ancestors);
+                for (unsigned i = 0; i <= count; ++i)
+                {
+                    const auto sample = controller.sample(rule.mSeconds * i / count);
+                    auto local = rest;
+                    if (sample.mRotation)
+                        local.setRotate(*sample.mRotation);
+                    if (sample.mTranslation)
+                        local.setTrans(*sample.mTranslation);
+                    auto delta = inverse * local * ancestors;
+                    delta.setTrans(delta.getTrans() * body.mScale);
+                    const auto world = delta * placement;
+                    const auto p = world.getTrans();
+                    const auto r = world.getRotate();
+                    (*frames)[i].push_back({ part.mNode,
+                        { { float(p.x()), float(p.y()), float(p.z()) },
+                            { float(r.x()), float(r.y()), float(r.z()), float(r.w()) } } });
+                }
+            }
+            return [frames, count](float progress) {
+                const float sample = std::clamp(progress, 0.f, 1.f) * count;
+                const auto index = static_cast<unsigned>(sample);
+                auto poses = frames->at(index);
+                if (index < count)
+                    for (std::size_t i = 0; i < poses.size(); ++i)
+                        poses[i].mPose
+                            = Physics::interpolate(poses[i].mPose, (*frames)[index + 1][i].mPose, sample - index);
+                return poses;
+            };
+        }
+
         Physics::Body terrain(const CellContent& cell)
         {
             constexpr int side = ESM::Land::LAND_SIZE;
@@ -141,6 +229,8 @@ namespace EsmLoader
 
             const auto layer = cell.mDoors.contains(ref.mId) ? Physics::Layer::Door : Physics::Layer::World;
             geometry.push_back({ ref.mId, std::move(shape), pose(ref.mPosition), ref.mScale, layer, ref.mNoSettle });
+            if (const auto rule = cell.mMechanisms.find(ref.mId); rule != cell.mMechanisms.end())
+                geometry.back().mTrack = makeTrack(*files.get(path), geometry.back(), rule->second);
             if (cell.mDoors.contains(ref.mId) && !cell.mDoors.at(ref.mId).mAttributes.contains("Teleport"))
             {
                 auto open = ref.mPosition;

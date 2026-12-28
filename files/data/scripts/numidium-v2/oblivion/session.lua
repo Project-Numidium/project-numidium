@@ -1,5 +1,6 @@
 -- Shared by world preparation, authoritative simulation and client prediction.
 local Session = {
+    ActivationReach = 192,
     StartingCell = 'ImperialDungeon01',
 }
 
@@ -68,12 +69,59 @@ function Session.Movement()
     return character, Velocity
 end
 
-local function Reject()
-    return 'Reject'
+local prisonSwitch = 'oblivion.esm:0x4e90d'
+local prisonWall = 'oblivion.esm:0x1fc41'
+local tunnelDoor = 'oblivion.esm:0x248b2'
+
+function Session.Mechanisms()
+    return {
+        [prisonSwitch] = { Sequence = 'Forward', Seconds = 10, Linked = prisonWall },
+        [prisonWall] = { Sequence = 'Forward', Seconds = 10 },
+    }
+end
+
+local function DecideActivation(request)
+    local target = request.Target
+
+    if not target or not request.ActorId or request.ActorId == '' then
+        return 'Reject'
+    end
+
+    local reference = target:GetAttribute('ReferenceId')
+
+    if request.TargetType == 'Activator' then
+        -- Only the escort operates this switch during character generation.
+        -- No player or client script can grant the server's authorization.
+        if reference == prisonSwitch and target:GetAttribute('EscortActorId') == request.ActorId then
+            return 'Standard', 'Open'
+        end
+
+        return 'Reject', 'Progression'
+    end
+
+    if request.TargetType ~= 'Door' then
+        return 'Reject'
+    end
+
+    if target:GetAttribute('Locked') then
+        return 'Reject', 'Locked'
+    end
+
+    if target:GetAttribute('Scripted') then
+        if reference ~= tunnelDoor or target:GetAttribute('TravelActorId') ~= request.ActorId then
+            return 'Reject', 'Progression'
+        end
+    end
+
+    if target:GetAttribute('Teleport') then
+        return 'Standard', 'Travel'
+    end
+
+    return 'Standard', if target.IsOpen then 'Close' else 'Open'
 end
 
 function Session.Activation()
-    return Reject, 1
+    return DecideActivation, 1, Session.ActivationReach
 end
 
 function Session.Simulation(clock)

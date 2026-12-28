@@ -9,15 +9,15 @@
 
 #include <components/esm/formid.hpp>
 #include <components/esm/position.hpp>
-#include <components/esm3/loaddial.hpp>
-#include <components/esm3/loadpgrd.hpp>
 #include <components/esm3/landrecorddata.hpp>
+#include <components/esm3/loaddial.hpp>
 #include <components/esm3/loadgmst.hpp>
+#include <components/esm3/loadpgrd.hpp>
 #include <components/luav2/inventory.hpp>
-#include <components/physics/scene.hpp>
+#include <components/luav2/sessionrules.hpp>
 #include <components/mwscript/catalog.hpp>
+#include <components/physics/scene.hpp>
 #include <components/vfs/pathutil.hpp>
-
 
 namespace EsmLoader
 {
@@ -57,6 +57,8 @@ namespace EsmLoader
         std::vector<Placement> mPlacements;
         std::vector<Scenery> mScenery;
         std::optional<LuaV2::ObjectState> scenery(std::uint32_t id, const LuaV2::RecordCatalog& records) const;
+        std::map<std::uint32_t, LuaV2::Mechanism> mMechanisms;
+        std::map<std::uint32_t, LuaV2::ObjectState> mActivators;
         Physics::Geometry mGeometry;
         std::map<std::uint32_t, Physics::Transform> mOpenDoors;
         std::optional<float> mWaterLevel;

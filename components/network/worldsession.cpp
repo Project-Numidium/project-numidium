@@ -348,6 +348,8 @@ namespace Network
             mObjects->setAttribute(node, "WaterLevel", static_cast<double>(*cell.mWaterLevel), true);
         }
         mPortals.insert(cell.mPortals.begin(), cell.mPortals.end());
+        for (const auto& [key, activator] : cell.mActivators)
+            mObjects->put(activator);
         for (const auto& [key, record] : cell.mDoorRecords)
             if (!mObjects->find(key))
                 mObjects->put(record);
@@ -455,7 +457,16 @@ namespace Network
         for (const auto& node : snapshot)
         {
             auto& state = node->mState;
-            // Dormant and saved doors retain their destination, not a running clock.
+            // Dormant parts retain the destination of the server-owned transition.
+            if (state.mKind == LuaV2::Kind::Activator && state.mMotion)
+            {
+                state.mMotion.reset();
+                mMovingBodies.erase(state.mId);
+                for (const auto& [cell, scene] : mScenes)
+                    if (scene->hasTrack(state.mNetworkId))
+                        scene->setProgress(state.mNetworkId, float(state.mOpen));
+                continue;
+            }
             if (const auto it = mMovingBodies.find(state.mId); it != mMovingBodies.end())
             {
                 for (const auto& [cell, scene] : mScenes)
@@ -546,6 +557,17 @@ namespace Network
 
             auto scene = std::make_shared<Physics::Scene>(geometry, cell->mPathgrid, std::move(grids),
                 mWorldContent->mLoadInteractionMesh, mObjects->mDynamics, true);
+            for (const auto& body : geometry)
+                if (body.mTrack)
+                {
+                    const auto node = mObjects->find(std::to_string(body.mId));
+                    if (node)
+                    {
+                        const auto& state = node->mState;
+                        scene->setProgress(
+                            body.mId, state.mMotion ? state.mMotion->sample(mMotionTime) : float(state.mOpen));
+                    }
+                }
             for (const auto& [placement, poses] : scene->rigidPoses())
             {
                 auto node = mObjects->find(std::to_string(placement));
@@ -632,6 +654,52 @@ namespace Network
             mSpawn.mYaw = std::remainder(entry.rot[2], 2 * std::numbers::pi_v<float>);
             mSpawn.mPitch = entry.rot[0];
         }
+    }
+
+    bool WorldSession::startMechanism(const LuaV2::ObjectState& target, bool open, const std::string& actor)
+    {
+        const auto* cell = readRegion(target.mParent);
+        const auto scene = mScenes.find(target.mParent);
+        if (!cell || scene == mScenes.end() || !cell->mMechanisms.contains(target.mNetworkId))
+            return false;
+        const auto& rule = cell->mMechanisms.at(target.mNetworkId);
+        const auto ready = [&](const LuaV2::ObjectState& state) {
+            return state.mParent == target.mParent && state.mKind == LuaV2::Kind::Activator
+                && scene->second->hasTrack(state.mNetworkId) && !state.mMotion && state.mOpen != open
+                && state.mRevision != std::numeric_limits<std::uint32_t>::max()
+                && !mDisabledBodies.contains(state.mNetworkId);
+        };
+        if (!ready(target))
+            return false;
+        LuaV2::ObjectPtr linked;
+        if (!rule.mLinked.empty())
+        {
+            for (const auto& [id, definition] : cell->mActivators)
+                if (definition.mAttributes.at("ReferenceId") == LuaV2::Value(rule.mLinked))
+                    linked = mObjects->find(definition.mId);
+            if (!linked || linked->mState.mId == target.mId || !ready(linked->mState))
+                return false;
+        }
+
+        // Validate the complete pair before publishing either change. One clock
+        // drives both references, including obstruction pauses and snapshot rebasing.
+        const Physics::KinematicMotion motion{ float(!open), float(open), rule.mSeconds, mMotionTime };
+        const auto start = [&](LuaV2::ObjectState state) {
+            state.mOpen = open;
+            state.mMotion = motion;
+            ++state.mRevision;
+            mObjects->put(std::move(state));
+        };
+        auto& moving = mMovingBodies[target.mId];
+        if (linked)
+        {
+            moving.mLinked = linked->mState.mId;
+            start(linked->mState);
+        }
+        start(target);
+        mObjects->mSimulationDirty = true;
+        mObjects->activated(target, actor, open ? "Open" : "Close", target.mPosition);
+        return true;
     }
 
     void WorldSession::setDoorOpen(const LuaV2::ObjectState& door, bool open, std::string actor)
@@ -727,15 +795,25 @@ namespace Network
             auto& motion = *state.mMotion;
             const auto& body = entry.second;
             const auto scene = mScenes.find(state.mParent);
-            const auto blocked = [&](const Physics::Transform& pose) {
+            const auto linked = body.mLinked.empty() ? nullptr : mObjects->find(body.mLinked);
+            const auto blocked = [&](float progress) {
                 if (scene == mScenes.end())
                     return false;
                 for (const auto& actor : actors)
                 {
                     const auto& other = actor->mState;
-                    if (LuaV2::sharesSpace(state.mParent, other.mParent)
-                        && scene->second->overlaps(state.mNetworkId, pose, { other.mPosition, other.mBounds })
-                        && mObjects->mReplication.interacts(actor, object))
+                    if (!LuaV2::sharesSpace(state.mParent, other.mParent))
+                        continue;
+                    const Physics::Occupant occupant{ other.mPosition, other.mBounds };
+                    const auto hits = [&](const LuaV2::ObjectPtr& node) {
+                        const auto id = node->mState.mNetworkId;
+                        return scene->second->hasTrack(id)
+                            ? scene->second->overlapsAt(id, progress, occupant)
+                            : scene->second->overlaps(
+                                id, Physics::interpolate(body.mClosed, body.mOpen, progress), occupant);
+                    };
+                    if ((hits(object) && mObjects->mReplication.interacts(actor, object))
+                        || (linked && hits(linked) && mObjects->mReplication.interacts(actor, linked)))
                         return true;
                 }
                 return false;
@@ -755,7 +833,7 @@ namespace Network
             for (int i = 1; i <= steps; ++i)
             {
                 const float next = std::lerp(from, to, static_cast<float>(i) / steps);
-                if (blocked(Physics::interpolate(body.mClosed, body.mOpen, next)))
+                if (blocked(next))
                     break;
                 progress = next;
             }
@@ -765,7 +843,14 @@ namespace Network
             {
                 const auto pose = Physics::interpolate(body.mClosed, body.mOpen, progress);
                 for (const auto& [cell, physics] : mScenes)
-                    physics->setTransform(state.mNetworkId, pose, settled);
+                {
+                    if (physics->hasTrack(state.mNetworkId))
+                        physics->setProgress(state.mNetworkId, progress);
+                    else
+                        physics->setTransform(state.mNetworkId, pose, settled);
+                    if (linked && physics->hasTrack(linked->mState.mNetworkId))
+                        physics->setProgress(linked->mState.mNetworkId, progress);
+                }
             }
 
             // Replicate transitions only. Normal ticks only change the physics scene.
@@ -786,6 +871,11 @@ namespace Network
             {
                 motion = trial;
                 mObjects->refresh(state.mId);
+            }
+            if (linked && linked->mState.mMotion != state.mMotion)
+            {
+                linked->mState.mMotion = state.mMotion;
+                mObjects->refresh(linked->mState.mId);
             }
             return settled;
         });
@@ -862,6 +952,7 @@ namespace Network
         state.mY = static_cast<int>(std::round(spawn.mY));
         state.mZ = static_cast<int>(std::round(spawn.mZ));
         ++state.mTravelSequence;
+        mPreviousFeet.erase(actor->mState.mId);
         // Content can use a full turn. The client echoes this heading in its first
         // movement packet after travel, where yaw must be in [-pi, pi].
         state.mYaw = std::remainder(destination.mYaw, 2 * std::numbers::pi_v<float>);
@@ -963,11 +1054,19 @@ namespace Network
         const auto decision = rules.decide({ actorId, player->second.mCharacter.toString(), state.mId,
             std::string(LuaV2::className(state.mKind)), "Player" }, &action);
         if (decision == LuaV2::ActivationDecision::Reject)
+        {
+            if (action == "Locked")
+                return reject(Failure::Locked);
+            if (action == "Progression")
+                return reject(Failure::Progression);
             return reject(Failure::Rules);
+        }
         if (decision == LuaV2::ActivationDecision::Handled)
             action = "Handled";
         else if (action == "Open" || action == "Close")
         {
+            if (state.mKind == LuaV2::Kind::Activator)
+                return startMechanism(state, action == "Open", actorId) ? decision : reject(Failure::InvalidAction);
             if (state.mKind != LuaV2::Kind::Door || state.mAttributes.contains("Teleport")
                 || state.mRevision == std::numeric_limits<std::uint32_t>::max() || state.mOpen == (action == "Open"))
                 return reject(Failure::InvalidAction);

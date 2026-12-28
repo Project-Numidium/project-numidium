@@ -117,6 +117,7 @@ namespace EsmLoader
                     .mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
                     .mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] },
                     .mNetworkId = id };
+                door.mAttributes["ReferenceId"] = mIndex.key(ref.mId);
                 if (ref.mIsLocked)
                 {
                     door.mAttributes["Locked"] = true;
@@ -148,7 +149,7 @@ namespace EsmLoader
                 const auto& name = dest->second.mEditorId;
                 door.mAttributes["DestinationCellId"] = name;
                 const auto& pose = ref.mDoor.destPos;
-                cell.mPortals[id] = { name, { pose.pos[0], pose.pos[1], pose.pos[2] }, pose.rot[2], false };
+                cell.mPortals[id] = { name, { pose.pos[0], pose.pos[1], pose.pos[2] }, pose.rot[2], true };
             }
         };
     }
@@ -213,6 +214,17 @@ namespace EsmLoader
                     reader.addDoor(cell, ref, *base);
                 else
                     cell.mScenery.push_back({ id.toUint32(), ESM::RefId::stringRefId(base->mId), ref.mPos });
+                if (item.mBaseType == "ACTI")
+                {
+                    const auto placement = id.toUint32();
+                    auto& activator = cell.mActivators[placement];
+                    activator = cell.scenery(placement, *mRecords).value();
+                    activator.mAttributes["ReferenceId"] = item.mKey;
+                    if (base->mFields.contains("ScriptId"))
+                        activator.mAttributes["Scripted"] = true;
+                    if (const auto track = mMechanisms.find(item.mKey); track != mMechanisms.end())
+                        cell.mMechanisms.emplace(placement, track->second);
+                }
                 if (base->mModel.empty())
                     item.mDisposition = Tes4Disposition::NoModel;
                 else

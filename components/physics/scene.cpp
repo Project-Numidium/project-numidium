@@ -158,6 +158,7 @@ namespace Physics
             BodyHandle mQueryBody;
             std::vector<BodyHandle> mParts;
             std::vector<BodyHandle> mMoving;
+            PartTrack mTrack;
             BodyHandle mVisualBody;
             // The content cache is weak. Keep the neutral mesh alive for the placement's lifetime.
             std::shared_ptr<const Resource::CollisionShape> mVisualSource;
@@ -220,7 +221,7 @@ namespace Physics
                 const auto id = hit->mBodyId.value();
                 const BodyFilter only = [id](std::uint32_t other) { return other == id; };
                 query.mFilter = &only;
-                if (id == target || !mLoadMesh || mPoses.contains(id))
+                if (id == target || !mLoadMesh || !mBodies.at(id).mParts.empty())
                     return id;
                 prepareVisual(id);
                 if (visual().cast(query))
@@ -298,7 +299,16 @@ namespace Physics
                     return std::holds_alternative<std::shared_ptr<const TriangleMesh>>(child.mShape);
                 });
             };
-            if (eligible())
+            if (body.mTrack)
+            {
+                instance.mTrack = body.mTrack;
+                instance.mParts
+                    = mImpl->mQueries->addAssembly(body.mId, shape, body.mTransform, body.mScale, false, false);
+                if (instance.mParts.empty() || instance.mParts.size() != instance.mTrack(0).size())
+                    throw std::invalid_argument("Invalid kinematic topology");
+                instance.mQueryBody = instance.mParts.front();
+            }
+            else if (eligible())
             {
                 instance.mParts = mImpl->mQueries->addAssembly(
                     body.mId, shape, body.mTransform, body.mScale, dynamics->mSettle && !body.mNoSettle, simulate);
@@ -330,6 +340,33 @@ namespace Physics
     bool Scene::articulated(std::uint32_t id) const
     {
         return mImpl->mBodies.at(id).mParts.size() > 1;
+    }
+
+    bool Scene::hasTrack(std::uint32_t id) const
+    {
+        const auto it = mImpl->mBodies.find(id);
+        return it != mImpl->mBodies.end() && it->second.mTrack;
+    }
+
+    std::vector<RigidState> Scene::setProgress(std::uint32_t id, float progress)
+    {
+        const auto& instance = mImpl->mBodies.at(id);
+        auto poses = instance.mTrack(progress);
+        for (std::size_t i = 0; i < poses.size(); ++i)
+            mImpl->mQueries->setTransform(instance.mParts.at(i), poses[i].mPose);
+        return poses;
+    }
+
+    bool Scene::overlapsAt(std::uint32_t id, float progress, const Occupant& actor) const
+    {
+        const auto& instance = mImpl->mBodies.at(id);
+        if (!instance.mEnabled)
+            return false;
+        const auto poses = instance.mTrack(progress);
+        for (std::size_t i = 0; i < poses.size(); ++i)
+            if (mImpl->mQueries->overlaps(instance.mParts.at(i), poses[i].mPose, actor))
+                return true;
+        return false;
     }
 
     void Scene::setRigidPoses(std::uint32_t id, std::span<const RigidState> poses)
@@ -600,10 +637,10 @@ namespace Physics
         // The moving parts already have exact current hulls. Never cache a second
         // visual proxy at their bind pose.
         std::optional<Hit> moving;
-        if (mImpl->mLoadMesh && !mImpl->mPoses.empty())
+        if (mImpl->mLoadMesh && !ids.empty())
         {
             const BodyFilter dynamic
-                = [&](std::uint32_t id) { return mImpl->mPoses.contains(id) && (!filter || filter(id)); };
+                = [&](std::uint32_t id) { return !mImpl->mBodies.at(id).mParts.empty() && (!filter || filter(id)); };
             query.mFilter = &dynamic;
             moving = mImpl->mQueries->cast(query);
             std::erase_if(ids, dynamic);

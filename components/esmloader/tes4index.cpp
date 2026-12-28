@@ -66,6 +66,8 @@ namespace EsmLoader
                 record.mFields["Radius"] = double(value.mData.radius);
                 record.mFields["Flags"] = double(value.mData.flags);
             }
+            if constexpr (std::is_same_v<T, Sound>)
+                record.mFields["File"] = value.mSoundFile;
             if constexpr (std::is_same_v<T, Door>)
             {
                 if (value.mOpenSound.mIndex)
@@ -248,6 +250,7 @@ namespace EsmLoader
             {
                 records = std::make_shared<LuaV2::RecordCatalog>(LuaV2::sessionRulesFor(format));
                 index->mRecords = records;
+                index->mMechanisms = records->sessionRules()->mechanisms();
             }
             reader.setGameFormat(format);
             index->mNames[file] = name;

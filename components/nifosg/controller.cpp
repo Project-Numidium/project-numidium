@@ -120,17 +120,24 @@ namespace NifOsg
             }
         }
         else if (!keyctrl->mData.empty())
-        {
-            const Nif::NiKeyframeData* keydata = keyctrl->mData.getPtr();
-            mRotations = QuaternionInterpolator(keydata->mRotations);
-            mXRotations = FloatInterpolator(keydata->mXRotations);
-            mYRotations = FloatInterpolator(keydata->mYRotations);
-            mZRotations = FloatInterpolator(keydata->mZRotations);
-            mTranslations = Vec3Interpolator(keydata->mTranslations);
-            mScales = FloatInterpolator(keydata->mScales, 1.f);
+            setKeys(keyctrl->mData.getPtr());
+    }
 
-            mAxisOrder = keydata->mAxisOrder;
-        }
+    KeyframeController::KeyframeController(const Nif::NiKeyframeData& data)
+    {
+        setKeys(&data);
+    }
+
+    void KeyframeController::setKeys(const Nif::NiKeyframeData* keydata)
+    {
+        mRotations = QuaternionInterpolator(keydata->mRotations);
+        mXRotations = FloatInterpolator(keydata->mXRotations);
+        mYRotations = FloatInterpolator(keydata->mYRotations);
+        mZRotations = FloatInterpolator(keydata->mZRotations);
+        mTranslations = Vec3Interpolator(keydata->mTranslations);
+        mScales = FloatInterpolator(keydata->mScales, 1.f);
+
+        mAxisOrder = keydata->mAxisOrder;
     }
 
     osg::Quat KeyframeController::getXYZRotation(float time) const

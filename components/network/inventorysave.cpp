@@ -413,7 +413,7 @@ namespace Network
                         if (const auto inertia = saved.find("inertia"); inertia != saved.end())
                             state.mInertia = readPoint(inertia->second);
                     }
-                    if (state.mKind == Kind::Door)
+                    if (state.mKind == Kind::Door || (state.mKind == Kind::Activator && saved.contains("opened")))
                     {
                         if (saved.contains("opened") && state.mNetworkId != world.door().mId)
                         {
@@ -462,7 +462,7 @@ namespace Network
             if (id != "simulation" && !state.mAttributes.contains("SpawnList") && state.mKind != Kind::Cell
                 && state.mKind != Kind::NPC && state.mKind != Kind::Creature && state.mKind != Kind::Container
                 && state.mKind != Kind::Door
-                && !(scenery && (state.mAttributes.contains("Disabled") || !state.mRigidBodies.empty())))
+                && !(scenery && (state.mOpen || state.mAttributes.contains("Disabled") || !state.mRigidBodies.empty())))
                 return;
             Map entry;
             if (scenery)
@@ -504,7 +504,8 @@ namespace Network
             }
             else
                 entry["public"] = attributes(state.mAttributes);
-            if (state.mKind == Kind::Door && state.mNetworkId != world.door().mId)
+            if ((state.mKind == Kind::Door || (state.mKind == Kind::Activator && state.mOpen))
+                && state.mNetworkId != world.door().mId)
             {
                 entry["opened"] = Value{ state.mOpen };
                 entry["revision"] = Value{ std::int64_t(state.mRevision) };

@@ -290,6 +290,8 @@ namespace LuaV2
                     stepCombat(view, seconds);
                     stepIdleActors(view, static_cast<float>(seconds));
                 }
+                else
+                    world.mCrossings.clear(); // Session policies without followers need no retained source cells.
                 auto steps = std::exchange(world.mAirborneSteps, {});
                 for (const auto& step : steps)
                 {

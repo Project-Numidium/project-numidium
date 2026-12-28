@@ -27,6 +27,8 @@ namespace Resource
 
 namespace Physics
 {
+    using PartTrack = std::function<std::vector<RigidState>(float progress)>;
+
     struct Body
     {
         std::uint32_t mId;
@@ -35,6 +37,7 @@ namespace Physics
         float mScale = 1;
         Layer mLayer = Layer::World;
         bool mNoSettle = false;
+        PartTrack mTrack;
     };
 
     using Geometry = std::vector<Body>;
@@ -53,6 +56,9 @@ namespace Physics
         using RigidPoses = std::map<std::uint32_t, std::vector<RigidState>>;
         const RigidPoses& rigidPoses() const;
         bool articulated(std::uint32_t id) const;
+        bool hasTrack(std::uint32_t id) const;
+        std::vector<RigidState> setProgress(std::uint32_t id, float progress);
+        bool overlapsAt(std::uint32_t id, float progress, const Occupant& actor) const;
         void setRigidPoses(std::uint32_t id, std::span<const RigidState> poses);
         void simulate(float seconds, std::span<const Pusher> actors);
         ~Scene();

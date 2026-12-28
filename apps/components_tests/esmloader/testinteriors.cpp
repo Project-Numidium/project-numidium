@@ -351,14 +351,14 @@ namespace
     template <class Test>
     auto withConnection(Network::Transport& transport, Network::WorldSession session,
         const Network::Content::Manifest& clientContent, bool singlePlayer, std::optional<Network::WorldSave> save,
-        Test test)
+        Test test, Network::AccountId account = Network::AccountId::generate())
     {
         using namespace Network;
         using Clock = std::chrono::steady_clock;
         const auto port
             = static_cast<std::uint16_t>(singlePlayer ? 0 : 32000 + Clock::now().time_since_epoch().count() % 10000);
         Server server(transport, port, std::move(session), save, singlePlayer);
-        Client client(transport, port, makeHello(clientContent.mFingerprint, AccountId::generate()), false,
+        Client client(transport, port, makeHello(clientContent.mFingerprint, account), false,
             singlePlayer ? server.connectLocal() : 0);
         const auto graph = client.world();
         graph->mRecords = clientContent.mScripts->mRecords;
@@ -709,6 +709,60 @@ namespace
         check(reloaded && reloaded->mState.mRigidBodies == before, "Dormant assembly lost its pose");
     }
 
+    void testConnectedTravel(Network::Transport& transport, const Network::WorldSession& session,
+        const Network::Content::Manifest& clientContent)
+    {
+        using namespace Network;
+        const auto account = AccountId::generate();
+        const auto character = CharacterId::generate();
+        auto content = std::make_shared<WorldContent>(*session.worldContent());
+        content->mDoors.at(0x26c11).mAttributes["Locked"] = false;
+        WorldIdentity identity;
+        identity.mCharacters[account].push_back({ character, "Traveler" });
+        identity.mPositions[character] = { 3, 3741, -826, "cell:ImperialDungeon01" };
+        WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(), {}, content);
+        withConnection(
+            transport, std::move(world), clientContent, false, {},
+            [&](Server& server, Client& traveler, const auto& wait) {
+                Client observer(transport, server.port(), makeHello(clientContent.mFingerprint, AccountId::generate()));
+                observer.world()->mRecords = clientContent.mScripts->mRecords;
+                wait([&] {
+                    observer.poll();
+                    return observer.connected() && traveler.actors().size() == 2;
+                });
+                const auto local = traveler.assignment()->mActor;
+                const auto watching = observer.assignment()->mActor;
+                const auto origin = observer.actors().at(watching);
+                const auto move = [&](unsigned door, unsigned nextDoor, std::string cell, unsigned sequence) {
+                    check(traveler.requestActivation(std::to_string(door)) && traveler.travelPending(),
+                        "No travel intent");
+                    wait([&] {
+                        observer.poll();
+                        return !traveler.travelPending();
+                    });
+                    const auto result = traveler.takeActivationResult();
+                    const auto& replica = *traveler.world();
+                    check(result && result->mDecision == LuaV2::ActivationDecision::Standard
+                            && replica.mActiveCells == std::set<std::string>{ cell }
+                            && replica.find("actor:" + std::to_string(local))->mState.mParent == cell
+                            && traveler.actors().at(local).mTravelSequence == sequence
+                            && replica.find(std::to_string(nextDoor)) && !replica.find(std::to_string(door)),
+                        "Travel finished before destination snapshot or retained the source door");
+                    const auto& other = observer.actors().at(watching);
+                    check(other.mX == origin.mX && other.mY == origin.mY && other.mTravelSequence == 0
+                            && observer.world()->mActiveCells.contains("cell:ImperialDungeon01"),
+                        "Observer followed the traveler");
+                };
+                move(0x26c11, 0x225f4, "cell:ImperialDungeon02", 1);
+                move(0x225f4, 0x26c11, "cell:ImperialDungeon01", 2);
+                wait([&] {
+                    observer.poll();
+                    return traveler.actors().size() == 2 && observer.actors().size() == 2;
+                });
+            },
+            account);
+    }
+
     void verifyPrison(const Network::WorldSession& dedicated, const Network::WorldSession& embedded)
     {
         using namespace Network;
@@ -742,6 +796,7 @@ namespace
         testPrisonDynamics(dedicated, embedded);
         Transport transport;
         const Content::Manifest client{ embedded.fingerprint(), embedded.scripts() };
+        testConnectedTravel(transport, dedicated, client);
         const auto localGate = approachGate(transport, embedded, client, true);
         const auto remoteGate = approachGate(transport, dedicated, client, false);
         for (std::size_t i = 0; i < localGate.size(); ++i)
@@ -758,6 +813,119 @@ namespace
                 check(std::hypot(local[i].mX - remote[i].mX, local[i].mY - remote[i].mY, local[i].mZ - remote[i].mZ)
                         < 0.001f,
                     "Prison trace drift at tick " + std::to_string(i + 1));
+        }
+    }
+
+    void testPassage(Network::WorldSession session)
+    {
+        using namespace Network;
+        using Failure = LuaV2::ActivationFailure;
+        session.startObjects();
+        SessionScripts scripts(session);
+        session.prepareSpawn(scripts.movement());
+        const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
+        session.addPlayer(*player);
+        const auto id = player->mActor.mId;
+        const auto& graph = session.graph();
+        const auto actor = graph->find("actor:" + std::to_string(id));
+        const auto node = [&](unsigned ref) {
+            const auto result = graph->find(std::to_string(ref));
+            check(bool(result), "Missing activation target " + std::to_string(ref));
+            return result;
+        };
+        const auto request = [&](unsigned ref, Failure expected, std::optional<Physics::Point> hit = {}) {
+            Failure failure{};
+            const auto result = session.activate(
+                id, { ref, node(ref)->mState.mRevision, 1, { 0, hit } }, scripts.activation(), {}, &failure);
+            check(failure == expected && (result == LuaV2::ActivationDecision::Standard) == (expected == Failure::None),
+                "Activation " + std::to_string(ref) + " returned " + std::string(LuaV2::failureName(failure))
+                    + " expected " + std::string(LuaV2::failureName(expected)));
+        };
+        auto& state = actor->mState;
+        request(0x4e90d, Failure::Reach);
+        state.mPosition = { 400, -54, -102 };
+        request(0x1fc44, Failure::Locked);
+        const auto trigger = node(0x4e90d);
+        const auto wall = node(0x1fc41);
+        const auto& cast = graph->mCast;
+        const Physics::Query across{ { 690, 60, 0 }, { 690, 305, 0 } };
+        check(cast(across) && cast(across)->mBodyId == 0x1fc41, "Missing closed wall");
+        state.mPosition = { 690, 80, -102 };
+        request(0x1fc41, Failure::Progression);
+        // The switch faces away from the starting room. Even a valid focus point
+        // must not allow reaching through the intervening masonry.
+        const Physics::Point button{ 814, 130, -14 };
+        request(0x4e90d, Failure::Reach, button);
+        state.mPosition = { 894, 130, -126 };
+        request(0x4e90d, Failure::Progression, button);
+        graph->setAttribute(trigger, "EscortActorId", state.mId, false);
+        const auto events = graph->mOutgoingActivations.size();
+        request(0x4e90d, Failure::None, button);
+        request(0x4e90d, Failure::InvalidAction, button);
+        check(graph->mOutgoingActivations.size() == events + 1, "Replayed opening event");
+        state.mPosition = { 680, 280, -102 };
+        session.stepKinematics(5);
+        check(trigger->mState.mMotion && trigger->mState.mMotion == wall->mState.mMotion, "Unsynchronized switch");
+        const auto snapshot = readObjectUpdate(makeObjectUpdate(wall->mState, false, {}, false, 5));
+        check(
+            snapshot && snapshot->mState.mMotion && snapshot->mState.mMotion->mFrom == 0.5f, "Late join lost progress");
+        session.stepKinematics(6);
+        check(wall->mState.mMotion && wall->mState.mMotion->mPaused && trigger->mState.mMotion == wall->mState.mMotion,
+            "Mechanism passed through an actor");
+        state.mPosition = { 568, -54, -102 };
+        session.stepKinematics(6);
+        check(wall->mState.mOpen && !wall->mState.mMotion && trigger->mState.mOpen && !trigger->mState.mMotion,
+            "Passage failed to settle");
+        check(!cast(across), "Open passage retained collision");
+        check(graph->mTravel(actor, { "ImperialDungeon01", { 690, 65, -102 }, 0, true }), "Approach blocked");
+        for (unsigned i = 1; i <= 120; ++i)
+            session.stepPlayer(
+                id, MovementIntent{ i, { .mForward = 1, .mRun = true } }, scripts.movement(), movementSeconds);
+        check(state.mPosition.mY > 270, "Could not walk through passage");
+
+        const auto travel = [&](unsigned ref, const LuaV2::Destination& destination) {
+            const auto sequence = state.mTravelSequence;
+            request(ref, Failure::None);
+            check(state.mParent == "cell:" + destination.mCell && state.mTravelSequence == sequence + 1
+                    && state.mPosition.mX == std::round(destination.mPosition.mX)
+                    && state.mPosition.mY == std::round(destination.mPosition.mY)
+                    && std::abs(state.mRotation.mZ - destination.mYaw) < 0.001f,
+                "Wrong XTEL arrival " + std::to_string(ref));
+        };
+        const auto& world = *session.worldContent();
+        state.mPosition = world.mPortals.at(0x4f795).mPosition;
+        const auto* other = session.createCharacter(AccountId::generate(), "Observer");
+        session.addPlayer(*other);
+        const auto observer = graph->find("actor:" + std::to_string(other->mActor.mId));
+        const auto initial = observer->mState.mPosition;
+        observer->mState.mPosition = world.mPortals.at(0x4f7a2).mPosition;
+        const auto safe = state;
+        request(0x4f7a2, Failure::Travel);
+        check(state.mPosition == safe.mPosition && state.mParent == safe.mParent && state.mRotation == safe.mRotation
+                && state.mTravelSequence == safe.mTravelSequence,
+            "Failed travel lost source pose");
+        observer->mState.mPosition = initial;
+        travel(0x4f7a2, world.mPortals.at(0x4f7a2));
+        request(0x4f795, Failure::Locked);
+        graph->setAttribute(node(0x4f795), "Locked", false, true);
+        travel(0x4f795, world.mPortals.at(0x4f795));
+        for (const auto& [source, exit] : { std::pair(0x26c11, 0x225f4), std::pair(0x248b2, 0x25041) })
+        {
+            const auto& destination = world.mPortals.at(source);
+            const auto back = world.readCell(destination.mCell).mPortals.at(exit);
+            state.mPosition = back.mPosition;
+            request(source, Failure::Locked);
+            graph->setAttribute(node(source), "Locked", false, true);
+            if (source == 0x248b2)
+            {
+                request(source, Failure::Progression);
+                graph->setAttribute(node(source), "TravelActorId", state.mId, false);
+            }
+            travel(source, destination);
+            request(source, Failure::Reach);
+            travel(exit, back);
+            check(observer->mState.mPosition == initial && observer->mState.mTravelSequence == 0,
+                "Travel changed a second player");
         }
     }
 
@@ -831,6 +999,7 @@ namespace
         compare(world, client);
         check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
             "Incorrect stock player start");
+        testPassage(session);
         verifyPrison(session, Network::Content::loadWorld(config, &vfs));
         std::cout << data.mDisplayName << ": " << data.mReferences.size() << " references, " << world.mPlacements.size()
                   << " models, " << world.mGeometry.size() << " collision entries, " << world.mPortals.size()

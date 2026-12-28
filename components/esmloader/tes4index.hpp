@@ -15,6 +15,7 @@
 #include <components/esm4/lighting.hpp>
 #include <components/esm4/loadrefr.hpp>
 #include <components/luav2/recordcatalog.hpp>
+#include <components/luav2/sessionrules.hpp>
 
 namespace EsmLoader
 {
@@ -78,6 +79,7 @@ namespace EsmLoader
         std::vector<std::string> mNames;
         std::map<std::string, int> mIndices;
         std::shared_ptr<const LuaV2::RecordCatalog> mRecords;
+        std::map<std::string, LuaV2::Mechanism> mMechanisms;
         std::map<ESM::FormId, Tes4Interior> mInteriors;
         std::map<std::string, ESM::FormId> mCells;
         std::unordered_map<ESM::FormId, Tes4Location> mLocations;

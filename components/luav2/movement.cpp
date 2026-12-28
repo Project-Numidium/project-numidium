@@ -320,7 +320,7 @@ namespace LuaV2
         const auto cast = mWorld->actorCast(actor, cell);
         const auto settings = actor ? mWorld->characterSettings(actor->mState) : mWorld->mCharacterSettings;
         const Physics::SweepWorld scene(cast, settings, others);
-        if (!actorId.empty() || settings.mSpawnDrop == 0)
+        if ((!actorId.empty() && !tryAnchor) || settings.mSpawnDrop == 0)
             return scene.findSpawn(anchor, tryAnchor);
 
         // A fixed start must be safe at the authored point and again at the exact
@@ -343,6 +343,10 @@ namespace LuaV2
             const Point center{ feet.mX, feet.mY, feet.mZ + halfHeight };
             if (cast({ center, center, settings.mRadius, settings.mHeight, true, true }))
                 reject("standing volume obstructed");
+            for (const auto& [base, bounds] : others)
+                if (!actorId.empty() && base.mZ < feet.mZ + settings.mHeight && feet.mZ < base.mZ + bounds.mHeight
+                    && std::hypot(base.mX - feet.mX, base.mY - feet.mY) < settings.mRadius + bounds.mRadius)
+                    reject("occupied standing volume");
             if (!scene.supported(feet))
                 reject("unwalkable ground");
             return feet;

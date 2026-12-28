@@ -92,11 +92,13 @@ namespace Network
         std::uint32_t mNextPage = 0;
 
         void updateActor(const ActorState& actor, std::string name);
+        bool startMechanism(const LuaV2::ObjectState& target, bool open, const std::string& actor);
         void setDoorOpen(const LuaV2::ObjectState& door, bool open, std::string actor = {});
         struct MovingBody
         {
             Physics::Transform mClosed;
             Physics::Transform mOpen;
+            std::string mLinked;
         };
         double mMotionTime = 0;
         std::map<std::string, MovingBody> mMovingBodies;

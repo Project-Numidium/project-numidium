@@ -241,6 +241,7 @@ namespace NifOsg
         KeyframeController();
         KeyframeController(const KeyframeController& copy, const osg::CopyOp& copyop);
         KeyframeController(const Nif::NiKeyframeController* keyctrl);
+        explicit KeyframeController(const Nif::NiKeyframeData& data);
 
         META_Object(NifOsg, KeyframeController)
 
@@ -264,6 +265,7 @@ namespace NifOsg
 
         Nif::NiKeyframeData::AxisOrder mAxisOrder{ Nif::NiKeyframeData::AxisOrder::Order_XYZ };
 
+        void setKeys(const Nif::NiKeyframeData* keydata);
         osg::Quat getXYZRotation(float time) const;
     };
 #ifdef _MSC_VER
