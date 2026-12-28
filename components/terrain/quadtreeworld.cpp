@@ -491,11 +491,22 @@ namespace Terrain
         }
 
         const float cellWorldSize = static_cast<float>(ESM::getCellSize(mWorldspace));
+        auto pages = mPageView.lock();
+        if (!viewer || (pages && pages->mCamera != viewer))
+            pages.reset();
+        if (pages)
+            pages->mPages.clear();
 
         for (unsigned int i = 0; i < vd->getNumEntries(); ++i)
         {
             ViewDataEntry& entry = vd->getEntry(i);
             loadRenderingNode(entry, vd, cellWorldSize, mActiveGrid, false);
+            if (pages)
+            {
+                pages->mPages.push_back(
+                    { entry.mRenderingNode->asGroup(), entry.mNode->getCenter(), entry.mNode->getSize() });
+                continue;
+            }
             entry.mRenderingNode->accept(nv);
         }
 

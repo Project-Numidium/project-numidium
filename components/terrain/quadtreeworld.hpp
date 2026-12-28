@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <osg/Group>
 
 #include <components/esm/refid.hpp>
 
@@ -24,6 +25,20 @@ namespace Terrain
     struct ViewDataEntry;
 
     class DebugChunkManager;
+
+    // A second renderer can consume the exact stitched geometry selected during
+    // main-view culling. Auxiliary views still traverse their own page selection.
+    struct PageView
+    {
+        struct Page
+        {
+            osg::ref_ptr<osg::Group> mRoot;
+            osg::Vec2f mCenter;
+            float mSize;
+        };
+        const osg::Object* mCamera = nullptr;
+        std::vector<Page> mPages;
+    };
 
     /// @brief Terrain implementation that loads cells into a Quad Tree, with geometry LOD and texture LOD.
     class QuadTreeWorld
@@ -87,8 +102,10 @@ namespace Terrain
             unsigned int mMaxLodLevel = ~0u;
         };
         void addChunkManager(ChunkManager*);
+        void setPageView(const std::shared_ptr<PageView>& view) { mPageView = view; }
 
     private:
+        std::weak_ptr<PageView> mPageView;
         void ensureQuadTreeBuilt();
         void loadRenderingNode(
             ViewDataEntry& entry, ViewData* vd, float cellWorldSize, const osg::Vec4i& gridbounds, bool compile);
