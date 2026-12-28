@@ -216,7 +216,7 @@ end
 """
 
 
-def run_title(binary, data, profile, *, renderer="opengl"):
+def run_title(binary, data, profile, *, renderer="vulkan"):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"

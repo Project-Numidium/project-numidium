@@ -131,7 +131,7 @@ end)
 '''
 
 
-def run(binary, data, renderer="opengl"):
+def run(binary, data, renderer="vulkan"):
     root = Path(__file__).resolve().parents[1]
     profile = Path(tempfile.mkdtemp(prefix="opening-", dir=root / "ai-tests"))
     print(profile, flush=True)
@@ -165,6 +165,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="vulkan")
     args = parser.parse_args()
     run(args.numidium.resolve(), args.data.resolve(), args.renderer)

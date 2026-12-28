@@ -48,24 +48,23 @@ def run(binary, local_install=False):
         print(name, "passed", flush=True)
 
     check("unknown", ["--renderer=unknown"], 1, "Expected --renderer")
-    check("default", ["--vsg-smoke-test"], 1, "requires the Vulkan renderer")
-    smoke = ["--renderer=vulkan", "--vsg-smoke-test"]
+    smoke = ["--vsg-smoke-test"]
     check("camera-without-scene", [*smoke, "--vsg-camera=0,0,0,0,0,60"], 1, "--vsg-camera requires --start")
     check("missing-content", [*smoke, "--start=Interior"], 1, "requires game content")
     # A game start cell with --skip-menu must follow the normal content checks.
     check("skip-start", ["--renderer=vulkan", "--skip-menu", "--start=Interior"], 0, "No content file given")
-    check("unavailable", smoke, 1, "Creating the SDL Vulkan window", "--renderer=opengl", SDL_VIDEO_DRIVER="dummy")
+    check("unavailable", smoke, 1, "Creating the SDL Vulkan window", SDL_VIDEO_DRIVER="dummy")
     markers = ("VSG device:", "VSG resize:", "VSG smoke test passed", "Quitting peacefully")
-    check("command", smoke, 0, *markers, config="renderer=opengl\n")
-    check("config", ["--vsg-smoke-test"], 0, *markers, config="renderer=vulkan\n")
-    check("recovery", ["--renderer=opengl", "--vsg-smoke-test"], 1, "requires the Vulkan renderer",
-          config="renderer=vulkan\n")
+    check("default", smoke, 0, *markers)
+    check("command", [*smoke, "--renderer=vulkan"], 0, *markers, config="renderer=opengl\n")
+    check("legacy-vsg", smoke, 0, *markers, config="renderer=vsg\n")
+    check("legacy-opengl", smoke, 0, "OpenGL renderer has been retired", *markers, config="renderer=opengl\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--local-install", action="store_true",
-                        help="Check a staged local desktop install including the launcher and dedicated server")
+                      help="Check a staged local desktop install including the launcher and dedicated server")
     args = parser.parse_args()
     run(args.numidium.resolve(), args.local_install)

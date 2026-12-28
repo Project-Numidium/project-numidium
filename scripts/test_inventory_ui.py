@@ -126,7 +126,7 @@ def check_exploration_save(profile):
 
 
 def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=None, check_run=None,
-             renderer="opengl", scale=1.0, resume_renderer=None):
+             renderer="vulkan", scale=1.0, resume_renderer=None, second_binary=None):
     # Never install a test script in the player's trusted resource directory.
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
@@ -368,7 +368,7 @@ end)
     if scenario == "map":
         check_exploration_save(profile)
     if chargen or scenario in ("singleplayer", "map"):
-        command = [binary, "--replace=config", "--config", profile]
+        command = [second_binary or binary, "--replace=config", "--config", profile]
         if resume_renderer:
             command.append(f"--renderer={resume_renderer}")
         replay = subprocess.run(

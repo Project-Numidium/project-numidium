@@ -125,9 +125,12 @@ EFFECTS = '''
 '''
 
 
-def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False, effects=False,
-            capture_frame=True, monitor=None):
+def capture(binary, data, profile, name, cell, renderer="vulkan", visibility=None, shader_water=False, effects=False,
+            capture_frame=True, monitor=None, reconstruction=False, atmosphere=False, cascades=3):
     entry = prepare(binary, data, profile, name, cell, renderer)
+    if reconstruction:
+        with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
+            settings.write("[Video]\nrender scale = 0.75\ntemporal antialiasing = true\n")
     if shader_water:
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
             settings.write("[Water]\nshader = true\n")
@@ -139,17 +142,24 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
             settings.write("[Water]\nshader = true\nrefraction = true\nreflection detail = 4\nrtt size = 512\n"
                            "[Shadows]\nenable shadows = true\nenable indoor shadows = true\nobject shadows = true\nactor shadows = true\n"
+                           f"number of shadow maps = {cascades}\n"
                            "terrain shadows = true\nshadow map resolution = 1024\nmaximum shadow map distance = 4096\n"
                            "[Post Processing]\nenabled = true\nchain = bloomlinear,adjustments\n")
+            if atmosphere:
+                settings.write("[Fog]\nexponential fog = true\nsky blending = true\nsky blending start = 0.45\n"
+                               "sky rtt resolution = 320 180\n"
+                               "[Shadows]\nsplit point uniform logarithmic ratio = 0.7\nsplit point bias = 8\n"
+                               "use front face culling = true\nnormal offset distance = 1.5\n"
+                               "polygon offset factor = 1.25\npolygon offset units = 3\n")
     env = os.environ.copy()
     if not capture_frame:
         env.pop("NUMIDIUM_VSG_CAPTURE_FRAMES", None)
-    elif effects and renderer == "vulkan":
+    elif (effects or reconstruction) and renderer == "vulkan":
         env["NUMIDIUM_VSG_CAPTURE_WORLD_ONLY"] = "1"
         frames = env.get("NUMIDIUM_VSG_CAPTURE_FRAMES", "").split(",")
         env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(filter(None, [*frames, "480"]))
     if visibility:
-        for key in ("NUMIDIUM_VSG_DIRECT", "NUMIDIUM_VSG_NO_OCCLUSION", "NUMIDIUM_VSG_LEGACY_LAYER"):
+        for key in ("NUMIDIUM_VSG_DIRECT", "NUMIDIUM_VSG_NO_OCCLUSION"):
             env.pop(key, None)
         if visibility == "direct":
             env["NUMIDIUM_VSG_DIRECT"] = "1"
@@ -166,7 +176,7 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
                                 encoding="utf-8", errors="replace", timeout=150)
     (profile / "client.log").write_text(result.stdout, encoding="utf-8")
     result.check_returncode()
-    scene = "interior" if name == "guild" else "exterior"
+    scene = "exterior" if name == "seyda" else "interior"
     if renderer == "vulkan" and f"VSG client scene: live {scene}" not in result.stdout:
         raise SystemExit(f"Unexpected renderer for {name} in {profile}")
     if renderer == "vulkan" and name == "seyda" and (
@@ -174,15 +184,27 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
         raise SystemExit(f"Missing landscape or atmosphere in {profile}")
     if renderer == "vulkan" and name == "guild" and "VSG actor parts:" not in result.stdout:
         raise SystemExit(f"Missing guild actors in {profile}")
+    if name in ("seyda", "cave") and renderer == "vulkan" and not (effects or shader_water):
+        if "VSG animated surface:" not in result.stdout:
+            raise SystemExit(f"Missing animated water textures in {profile}")
     if effects and renderer == "vulkan":
-        passes = "water=1 reflection=512 shadow=1024" if name == "seyda" else "water=0 reflection=0 shadow=1024"
-        if f"VSG effects: {passes} post=1" not in result.stdout or "VSG skipped unsupported" in result.stdout:
+        passes = "water=1 reflection=512 shadow=1024" if name in ("seyda", "cave") else "water=0 reflection=0 shadow=1024"
+        sky = "320x180" if atmosphere and name == "seyda" else "0x0"
+        expected = f"VSG effects: {passes} post=1 cascades={cascades} sky={sky}"
+        if expected not in result.stdout or "VSG skipped unsupported" in result.stdout:
             raise SystemExit(f"Expected effects passes missing in {profile}")
         if name == "guild":
             roots = re.findall(r"VSG effect roots: (\d+)", result.stdout)
             if "2" not in roots or roots[-1] != "0":
                 raise SystemExit(f"Unexpected projectile and impact lifecycle {roots} in {profile}")
-    if effects and renderer == "vulkan" and capture_frame:
+    if renderer == "vulkan":
+        if "VSG client UI ready with native Vulkan targets" not in result.stdout:
+            raise SystemExit(f"Missing native Vulkan presentation in {profile}")
+        if "Unregistered VSG UI target" in result.stdout or "VSG local map tile:" not in result.stdout:
+            raise SystemExit(f"Missing Vulkan UI targets in {profile}")
+    if reconstruction and "world=960x540 temporal=1" not in result.stdout:
+        raise SystemExit(f"Missing temporal reconstruction in {profile}")
+    if (effects or reconstruction) and renderer == "vulkan" and capture_frame:
         from test_vsg_interiors import read_frame
         w, h, rgb = read_frame(profile / "userdata/screenshots/vsg-ui-480.bmp")
         colors = {rgb(x, y) for x in range(0, w, 13) for y in range(0, h, 13)}
@@ -237,21 +259,32 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
-    parser.add_argument("--scene", choices=SCENES)
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="vulkan")
+    # Additional targeted scenes stay out of the paired performance baseline.
+    scenes = {**SCENES, "cave": "Addamasartus"}
+    parser.add_argument("--scene", choices=scenes)
     parser.add_argument("--visibility", choices=("direct", "frustum", "hierarchical"),
                         help="Check the selected VSG visibility path and collect presentation timings")
     parser.add_argument("--shader-water", action="store_true",
                         help="Use the OpenGL water shader instead of the default animated water textures")
+    parser.add_argument("--reconstruction", action="store_true", help="Test temporal AA and 75% world scale")
     parser.add_argument("--effects", action="store_true",
                         help="Enable matching water, shadow and post settings on either renderer")
+    parser.add_argument("--atmosphere", action="store_true",
+                        help="Exercise exponential fog, sky blending and non-default shadow settings with --effects")
+    parser.add_argument("--cascades", type=int, choices=range(1, 9), default=3,
+                        help="Number of shadow map layers for --effects")
     parser.add_argument("--no-frame-capture", action="store_true",
                         help="Skip Vulkan frame readback during timing runs. Save previews are still checked.")
     args = parser.parse_args()
+    if (args.atmosphere or args.cascades != 3) and not args.effects:
+        parser.error("--atmosphere and --cascades require --effects")
     if args.effects and args.shader_water:
         parser.error("--effects already enables shader water")
     if args.shader_water and args.renderer != "opengl":
         parser.error("--shader-water selects the OpenGL reference material")
+    if args.reconstruction and args.renderer != "vulkan":
+        parser.error("--reconstruction requires --renderer vulkan")
     if args.visibility and args.renderer != "vulkan":
         parser.error("--visibility requires --renderer vulkan")
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
@@ -259,9 +292,9 @@ if __name__ == "__main__":
     output = Path(tempfile.mkdtemp(prefix="render-baseline-", dir=scratch))
     print(output, flush=True)
     results = {}
-    for name, cell in SCENES.items():
-        if args.scene and name != args.scene:
-            continue
+    selected = {args.scene: scenes[args.scene]} if args.scene else SCENES
+    for name, cell in selected.items():
         results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell,
-                                args.renderer, args.visibility, args.shader_water, args.effects, not args.no_frame_capture)
+                                args.renderer, args.visibility, args.shader_water, args.effects, not args.no_frame_capture,
+                                reconstruction=args.reconstruction, atmosphere=args.atmosphere, cascades=args.cascades)
     (output / "timings.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

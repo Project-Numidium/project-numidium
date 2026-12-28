@@ -40,6 +40,12 @@ Services.RunService.Heartbeat:Connect(function(dt)
 
     elapsed = 0
     step += 1
+    if step == 1 and NIGHT then
+        local clock = Services.TimeService
+        assert(clock:PassTime('Travel', 24 - clock:GetTime().Hour))
+        print('PAGE_MIDNIGHT', clock:GetTime().Hour)
+    end
+
     local cell
 
     if step == #route * CYCLES + 1 then
@@ -144,7 +150,7 @@ def resident_mb(process):
     return None
 
 
-def check(binary, data, profile, cycles, renderer):
+def check(binary, data, profile, cycles, renderer, night=False, effects=False):
     entry = prepare(binary, data, profile, "seyda", SCENES["seyda"], renderer)
     entry.write_text(CLIENT.replace("CYCLES", str(cycles)), encoding="utf-8")
     weather = entry.parent / "morrowind/weather_controller.lua"
@@ -152,12 +158,19 @@ def check(binary, data, profile, cycles, renderer):
     hook = "function WeatherController:Mount()"
     weather.write_text(source.replace(hook, hook + WEATHER), encoding="utf-8")
     (profile / "data/travel.nscripts").write_text("SERVER: travel.v2.lua\n", encoding="utf-8")
-    (profile / "data/travel.v2.lua").write_text(SERVER.replace("CYCLES", str(cycles)), encoding="utf-8")
+    route = SERVER.replace("CYCLES", str(cycles)).replace("and NIGHT", "and " + str(night).lower())
+    (profile / "data/travel.v2.lua").write_text(route, encoding="utf-8")
     with (profile / "numidium.cfg").open("a", encoding="utf-8") as cfg:
         cfg.write("content=travel.nscripts\n")
     with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
         settings.write("[Camera]\nviewing distance = 20000\n[Terrain]\ndistant terrain = true\n"
                        "object paging = true\nobject paging active grid = true\n")
+
+        if effects:
+            settings.write("[Water]\nshader = true\nrefraction = true\nreflection detail = 4\nrtt size = 512\n"
+                           "[Shadows]\nenable shadows = true\nobject shadows = true\nactor shadows = true\n"
+                           "terrain shadows = true\nnumber of shadow maps = 3\nshadow map resolution = 1024\n"
+                           "[Fog]\nradial fog = true\nsky blending = true\nsky rtt resolution = 512 256\n")
 
     log = profile / "client.log"
     samples = []
@@ -189,6 +202,10 @@ def check(binary, data, profile, cycles, renderer):
     if not {(-2, -9), (-2, -8), (-1, -9), (-1, -8)} <= visited:
         raise SystemExit(f"Missing client cell visits {visited}. See {log}")
     if renderer == "vulkan":
+        if effects and not re.search(r"VSG effects: water=1 reflection=512 shadow=1024 .*cascades=3 sky=512x256", text):
+            raise SystemExit(f"Missing water, sky or shadow passes in {log}")
+        if night and ("PAGE_MIDNIGHT" not in text or not re.search(r"VSG star field parts: [1-9]\d*", text)):
+            raise SystemExit(f"Missing authored night sky in {log}")
         pages = re.findall(r"VSG terrain: (\d+) chunks, (\d+) reused, (\d+) object pages", text)
         if not any(int(n) and int(m) for n, _, m in pages) or "VSG paged parts:" not in text:
             raise SystemExit(f"Missing terrain or paged objects in {log}")
@@ -225,6 +242,8 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="vulkan")
+    parser.add_argument("--night", action="store_true", help="Advance the server clock to midnight during travel")
+    parser.add_argument("--effects", action="store_true", help="Enable sky blending, cascades and shader water during travel")
     args = parser.parse_args()
     if args.cycles < 1:
         parser.error("--cycles must be positive")
@@ -232,4 +251,4 @@ if __name__ == "__main__":
     scratch.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="vsg-exterior-", dir=scratch))
     print(folder, flush=True)
-    check(args.numidium.resolve(), args.data.resolve(), folder, args.cycles, args.renderer)
+    check(args.numidium.resolve(), args.data.resolve(), folder, args.cycles, args.renderer, args.night, args.effects)

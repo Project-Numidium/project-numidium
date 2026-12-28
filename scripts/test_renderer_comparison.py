@@ -115,8 +115,8 @@ def compare_images(folder, name):
             "mean_luma": [ImageStat.Stat(image.convert("L")).mean[0] for image in images]}
 
 
-def compare(binary, data, output, names, repeats):
-    result = {"platform": platform.platform(), "client": str(binary), "runs": []}
+def compare(binary, data, output, names, repeats, reference):
+    result = {"platform": platform.platform(), "client": str(binary), "reference": str(reference), "runs": []}
     for repeat in range(repeats):
         for effects in (False, True):
             folder = output / f"{repeat + 1}-{'effects' if effects else 'default'}"
@@ -125,7 +125,8 @@ def compare(binary, data, output, names, repeats):
                 order = ["opengl", "vulkan"]
                 if (repeat + index + effects) % 2:
                     order.reverse()
-                runs = {api: measure(binary, data, folder, name, api, effects) for api in order}
+                runs = {api: measure(reference if api == "opengl" else binary, data, folder, name, api, effects)
+                        for api in order}
                 gl, vk = runs["opengl"], runs["vulkan"]
                 if not all(math.isclose(a, b, abs_tol=0.001, rel_tol=0)
                            for a, b in zip(gl["camera"], vk["camera"])):
@@ -143,6 +144,7 @@ def compare(binary, data, output, names, repeats):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
+    parser.add_argument("--reference", type=Path, required=True, help="Preserved OpenGL client executable")
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--scene", choices=SCENES)
     parser.add_argument("--repeats", type=int, default=1)
@@ -154,4 +156,4 @@ if __name__ == "__main__":
     output = Path(tempfile.mkdtemp(prefix="renderer-comparison-", dir=scratch))
     print(output, flush=True)
     compare(args.numidium.resolve(), args.data.resolve(), output,
-            [args.scene] if args.scene else list(SCENES), args.repeats)
+            [args.scene] if args.scene else list(SCENES), args.repeats, args.reference.resolve())

@@ -205,7 +205,7 @@ end)
 '''
 
 
-def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="opengl", scale=1.0):
+def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="vulkan", scale=1.0):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"

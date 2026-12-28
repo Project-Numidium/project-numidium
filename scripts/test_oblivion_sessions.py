@@ -168,7 +168,7 @@ end)
 '''
 
 
-def run(binary, data, profile, renderer="opengl"):
+def run(binary, data, profile, renderer="vulkan"):
     prepare(binary, data, profile, renderer=renderer)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
@@ -331,7 +331,7 @@ end)
 """
 
 
-def shared(binary, data, profile, renderer="opengl", guest_renderer=None):
+def shared(binary, data, profile, renderer="vulkan", guest_renderer=None, second_binary=None):
     import time
 
     with socket.socket() as listener:
@@ -349,7 +349,8 @@ def shared(binary, data, profile, renderer="opengl", guest_renderer=None):
 
     def launch(folder):
         with (folder / "client.log").open("w", encoding="utf-8") as output:
-            return subprocess.Popen([binary, "--replace=config", "--config", folder], cwd=folder,
+            client = second_binary if folder == guest and second_binary else binary
+            return subprocess.Popen([client, "--replace=config", "--config", folder], cwd=folder,
                                     env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
                                     stdout=output, stderr=subprocess.STDOUT)
 
@@ -405,7 +406,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
-    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="vulkan")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
