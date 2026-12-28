@@ -1,8 +1,153 @@
 # VulkanSceneGraph renderer migration
 
-This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
+The current target is a VulkanSceneGraph client and editor with no OSG or OpenGL dependency. [Phase 1](vsg-rendering-phase-1.md) and the [Imperial Prison opening](oblivion-imperial-prison.md) give the original reference points. Earlier reviews below document historical builds. Their recommendations to keep two selectable renderers are superseded. Verification here covers the local Windows machine.
 
-## Phase 9 cutover review
+## Vulkan lighting and atmosphere, phases 22.1 through 22.7
+
+Use the preserved OpenGL executable for comparisons. Judge changes by visibility, motion stability, frame time and the intended lighting of each scene. An exact pixel match is optional. Keep material and camera math in the renderer and keep game weather, colours and sky assets upstream.
+
+- **22.1 Fog.** The shared environment shader handles view depth, radial and exponential distance, zero-width transitions, additive materials and submerged portions of rays. The existing fog manager supplies the active colour and range. Groundcover retains the wind and time channels.
+- **22.2 Cascades.** Each light camera writes one layer of a reverse-depth array. The renderer supports one to eight layers and 64 to 4096 texels per side. The configured uniform/logarithmic ratio and bias determine the splits. Texel snapping and an off-centre guard band stabilize the projection. Each layer has its own indirect draw range. Three workers record the passes before reflection and main view submission.
+- **22.3 Lighting.** Materials evaluate direct diffuse and specular sunlight with the shadow factor before fog and display conversion. Local lights, ambient, emission and glow stay independent. Reflections transform their samples into the main camera's lighting space.
+- **22.4 Shadow quality.** Reverse-depth slope and constant bias, normal offset, optional front-face culling, alpha cutouts, percentage-closer filtering, overlapping cascade transitions and distance fading use the existing settings. Indoor shadow maps include eligible characters and the player. Exterior maps can also include terrain and objects. First-person geometry, particles, distant billboards and groundcover stay out of the caster list. The orthographic fit differs from legacy perspective shadow warping.
+- **22.5 Sky and water fog.** The renderer reads the atmosphere and cloud meshes with their vertex alpha, UVs, weather colours and rotations. The visible disc follows the sky orbit and weather separately from the directional light. A sky render target supplies the optional quadratic distance blend. The sky and reflection passes turn off underwater and resume above the surface.
+- **22.6 Water.** Shader water has dielectric Fresnel, depth-checked refraction, shore suppression, planar reflections with sky, rain rings, contact ripples, sunlight scattering and separate solar and point highlights. The animated texture path remains available. The build embeds the shaders, including the shared Fresnel function.
+- **22.7 Verification.** The shared preset built and all 23 CTest cases passed. The isolated eight-layer run combined exponential fog, a 320 by 180 sky, non-default offsets, culling, hierarchical visibility and temporal reconstruction. The single-layer run used Addamasartus. Reproduce with `scripts/test_render_baseline.py --scene seyda --effects --atmosphere --cascades 8 --visibility hierarchical --reconstruction` or `--scene cave --effects --cascades 1` plus the normal executable and data arguments.
+
+Local verification artifacts under `ai-tests/` include `render-baseline-w1u9es7r` and `render-baseline-m4xrhkne` from the layer checks. The final `test_vsg_exteriors.py --night --effects --cycles 1` run in `vsg-exterior-wuk6w8wd` passed rain, night, 110 peak chunks and six travel moves. In `water-camera-vxfjviae` the camera moved below the water to Z -113 and returned to Z 215. The reflection and sky targets switched off and back on. The Imperial Prison actor test in `vsg-actors-0kn7u94v` found 18,696 changed pixels when the escort was hidden and restored.
+
+### Matched camera measurements
+
+One local 1280 by 720 run on the RTX 3080 with 300 steady frame intervals per case. See `ai-tests/renderer-comparison-0uv4tchg/comparison.json`. Each pair shows OpenGL followed by Vulkan. The Vulkan run uses hierarchical visibility. GPU intervals use each renderer's own timestamps. Small timing differences can vary between runs. The image metric is the mean absolute per-channel error of save previews, from 0 to 255. Actor movement and water animation can change between captures.
+
+| Scene | Effects | Median ms | p95 ms | GPU ms | Process CPU ms/frame | Peak resident MiB | RGB error |
+|---|---|---|---|---|---|---|---|
+| Guild | Off | 2.82 / 2.87 | 4.49 / 3.70 | 0.72 / 0.42 | 4.79 / 3.75 | 883 / 965 | 2.54 |
+| Guild | On | 2.60 / 2.60 | 3.96 / 3.51 | 1.06 / 0.54 | 5.10 / 3.59 | 887 / 977 | 2.43 |
+| Seyda Neen | Off | 3.92 / 4.92 | 8.03 / 8.27 | 1.77 / 1.27 | 12.34 / 12.60 | 1133 / 1366 | 1.89 |
+| Seyda Neen | On | 5.27 / 6.02 | 8.52 / 9.59 | 3.47 / 1.69 | 17.45 / 18.85 | 1134 / 1382 | 5.39 |
+
+The exterior error was 9.27 with default settings and 14.79 with effects in the earlier cutover comparison. Tree and fence shadows still differ in coverage. The final effects run showed one Vulkan exterior interval above 16.67 ms. Median outdoor frame time and peak memory remain higher under Vulkan despite the shorter GPU interval. The next performance investigation should isolate CPU work for scene preparation and submission with different caster counts. Keep these timings separate from runs with screenshot readback enabled.
+
+### Foliage shadow follow-up
+
+The matched Seyda Neen view exposed a gap in the shadow pass. The `flora_bc_tree_02.nif` leaf cards in Morrowind.bsa use blending without an explicit alpha test. The previous depth pass dropped those cards entirely. The shared depth shader now averages four smaller texture footprints per shadow texel and applies a 50% cutoff to the resulting opacity for ordinary blended materials. Explicit material tests retain their own comparison and threshold. Additive effects and stars are excluded.
+
+The new capture is in `ai-tests/render-baseline-5x07ug80`. Compare its `seyda.jpg` to the two `1-effects` previews in `ai-tests/renderer-comparison-0uv4tchg`. All used the same camera. The mean absolute RGB difference from the preserved OpenGL preview dropped from 10.53 to 1.33 in the ground region (110,145) to (345,207) and from 5.39 to 3.68 across the full preview. The capture verifies dappled canopy shadows. It does not measure stability during camera motion.
+
+## Retirement work, phases 15–23
+
+### 15–17. Client startup, presentation and frame ownership
+
+Vulkan is required for the desktop client. CMake builds the VSG dependency through the repository recipe. The launcher no longer offers a renderer selector. An old `renderer=opengl` profile warns and runs Vulkan. A missing Vulkan device is an error. Use `--vsg-smoke-test` for the standalone device check. The normal start-cell path runs the game.
+
+SDL supplies input and window events directly. The engine clock drives the update visitor, UI collection and presentation. The client no longer creates an OSG viewer, GL context or GL swapchain. VSG owns first-person rendering, scene capture, reflection, shadow and post passes. The old GL framebuffer pipeline, stereo renderer and viewer statistics overlay have been removed. Vulkan stereo and a replacement for the viewer overlay are outstanding features. The VSG post chain supports the effects listed below. Arbitrary legacy GLSL effects still need ports.
+
+Preserve the pre-cutover executable separately. The local reference is `ai-tests/vsg/stage14/numidium.exe`. Pass it with `--reference` to `scripts/test_renderer_comparison.py` or `scripts/test_renderer_sessions.py`. Do not use the current executable as an OpenGL reference.
+
+### 18–20. Resources, animation and world UI
+
+- The client uses SPIR-V embedded by CMake. It no longer sets an OSG shader directory. Material discovery still resolves texture bindings and alpha cutoffs without attaching an OSG program. Only editor and asset-test builds copy the compatibility shader directory. The removed precipitation depth camera has no equivalent for fine-grained shelter occlusion yet.
+- The water surface samples authored texture frames on the simulation clock. Actor contacts feed a bounded ripple history. Terrain paging provides stitched vertices and UVs to VSG and skips the GL composite texture queue. The editor grid still builds drawable material passes.
+- MyGUI submits vertex batches to Vulkan. Loading backgrounds, saves and screenshots use native capture. Local maps use orthographic VSG views. Newly explored tiles update the CPU atlas. Preview textures identify isolated scenes. A CPU camera supplies projection and view for picking.
+- **Still open.** The NIF loader creates OSG geometry, state sets and images. Scene updates still visit OSG nodes for animation, skeletons, morphs, particles and transforms. Materials, terrain bounds, picking, preview links and some UI textures still consume these types. A source inventory covering C++ includes and namespace uses found 250 files under apps/numidium, 323 under components and 56 under apps/opencs. These counts include math and forward declarations. They do not count active rendering paths.
+
+### 21–23. Dependencies, validation and editor
+
+- Keep the editor build working during the migration. Direct GL, Qt OpenGL, osgGA and osgViewer build dependencies belong to the editor. Verify client imports separately from packaged DLLs. A library loaded for CPU scene data can still pull in OpenGL indirectly.
+- For full removal, replace the OSG output of `components/nifosg` and `components/resource` with owned mesh, material, image and animation data. Compare extracted transforms, bone palettes, morphs, particles, bounds and hits on both games. Move shared consumers and tools to those data types before removing OSG libraries and readers.
+- The Construction Set still uses osgQt and OSG views. It needs a Vulkan Qt viewport, offscreen previews, picking, selection and editing overlays. Verify object placement, terrain editing, selection and playtesting before removing osgQt, Qt OpenGL and the remaining OSG discovery and deployment rules.
+
+### Local retirement verification
+
+- Linker inspection of the Windows client found Vulkan and five OSG DLLs (osg, osgUtil, osgDB, osgAnimation and osgParticle). There was no direct OpenGL, osgViewer, osgGA or osgShadow import. The osg library still imports OPENGL32. The editor still imports osgViewer, osgGA and Qt6OpenGLWidgets. The MSVC CTest checks direct client imports only. The preserved reference binary fails this check as intended.
+- The Windows desktop package passed the window, configuration migration and server startup tests. Both title and scene checks, preview, equipment and pause passed. During a concurrent build one Morrowind run showed an additional loading panel. An isolated rerun passed new game and resume. The extra panel under load remains a timing risk.
+- A separate client directory at `ai-tests/vsg/native23` omits resources/shaders. In that directory the Imperial Prison reached stage 20, saved and restored. See `ai-tests/opening-4yp3qmh6`. The actor visibility test found 18,618 changed actor pixels. Preview and equipment passed. The Morrowind exterior test logged 13 terrain updates, 110 peak chunks, 17 distinct views and six travel moves including midnight. See `ai-tests/vsg-exterior-mg9_l9_n`.
+- The editor was built. Interactive editing and playtesting have not been verified. No other OS or GPU was in scope.
+
+The final shared preset build succeeded. All 23 CTest cases passed. The five small MSVC tools now build their own precompiled headers to avoid stale debug data when components changes. The shader-free session checks in `ai-tests/renderer-sessions-6ow04pqh` passed Morrowind exploration and resume plus Oblivion shared play with one submission in flight.
+
+### Comparison after the client cutover
+
+One run on the local RTX 3080, at matching camera transforms. Each pair gives OpenGL first and Vulkan second. The reference is the preserved stage 14 executable. See `ai-tests/renderer-comparison-eebls0ag/comparison.json` and its sibling capture folders. This is a spot check. Actor positions and weather can differ between captures.
+
+| Scene | Effects | Median ms | p95 ms | GPU ms | Peak resident MiB | RGB mean absolute error |
+|---|---|---|---|---|---|---|
+| Balmora guild | Off | 3.23 / 3.05 | 4.50 / 4.76 | 1.04 / 0.36 | 871 / 961 | 3.12 |
+| Balmora guild | On | 2.50 / 2.61 | 3.11 / 3.27 | 1.02 / 0.37 | 886 / 966 | 3.05 |
+| Seyda Neen | Off | 3.81 / 5.53 | 7.25 / 9.50 | 1.76 / 1.23 | 1125 / 1369 | 9.27 |
+| Seyda Neen | On | 5.48 / 5.51 | 9.35 / 8.73 | 3.36 / 1.87 | 1138 / 1373 | 14.79 |
+
+The exterior comparison still shows different distant fog, shadow strength and water reflections. Default outdoor frame time and memory remain higher under Vulkan. Measured GPU intervals were lower in all four pairs. Profile CPU scene extraction and draw preparation before attributing the remaining difference to a specific subsystem.
+
+## Historical phases 10–14 review
+
+These results refer to the previous dual-renderer desktop package.
+
+### 10. Client presentation
+
+- The Vulkan SDL window uses an event-only viewer adapter. Check for an unexpected current GL context during startup. Skip GL extension probing, incremental GL compilation and the OSG draw traversal. Collect MyGUI batches directly, including the loading phase.
+- Render the world, first-person layer with its own projection and depth clear, previews and HUD with VSG. Use orthographic tile views for the local map. Copy explored tiles into the CPU atlas for persistence. Read back scene previews on demand for saves. These transfers do not require a second renderer.
+- The GL backend remains available in the same executable. Test the build with NUMIDIUM_ENABLE_VSG disabled too. Tools and server do not need a Vulkan window.
+
+### 11. Scene and simulation boundaries
+
+- The shared frame extractor advances authored particle processors once on the simulation clock, tracks skeleton visibility and emits particle records. Mesh instances sample bone palettes, morph positions and transforms. The presentation side uploads changes and performs skinning on the GPU. Precise intersection queries can deform the current pose lazily.
+- Terrain selection owns a page view independent of the GL cull traversal. Keep world state, controllers and animation on the update thread. No renderer change to Luau v2, server authority, network protocols or the save format.
+- Still open before removing OSG from the client runtime are scene ownership, state sets, animation controllers, skeletons, particle processors, terrain drawable sources and intersection traversal. The shared adapter still uses OSG nodes and math. Replace these producers and consumers together with motion and picking comparisons before dropping their libraries.
+
+### 12. GPU work
+
+Reuse exact material bindings keyed by all shader values and texture identities. Group opaque indirect draws by pipeline and binding. Reuse the previous visibility output when the view and inputs permit. Keep transparent ordering intact. Merge adjacent UI runs with compatible state. Preserve independent visibility for the main, reflection, shadow and map views. The hierarchical occlusion path remains opt-in. Compare it against the normal path per GPU.
+
+### 13. Concurrency and latency
+
+Prepare unique NIF resources in separate slots with at most three background workers plus the caller. Synchronize shared caches and join before publishing the grid. Overlap VSG compilation with UI preparation and finish it before recording. Large first loads can still block at these joins. This does not move live scene traversal or game logic to worker threads.
+
+The default permits two frames in flight. Set NUMIDIUM_VSG_LOW_LATENCY=1 to wait before processing input and limit this to one. NUMIDIUM_VSG_PROFILE=1 reports elapsed time from the start of input processing through presentation submission. This excludes time waiting for the next input poll, compositor delay and physical scanout.
+
+### 14. Graphics options
+
+The default uses native resolution without temporal filtering. In [Video], render scale accepts 0.5 through 1.0 and temporal antialiasing is an independent boolean. The scene uses the scaled target and the UI stays at output resolution. Temporal filtering reprojects the previous jittered scene color with depth rejection and neighborhood clamping. A graph rebuild or large camera jump discards history. Moving objects do not yet supply velocity vectors. Inspect disocclusion, thin geometry and fast actors in motion.
+
+The water shader toggle now selects between animated source textures and the reflection and refraction path. Inspect fog, night sky, cloud cover, interior water, underwater transitions, first-person weapons, fractional shadow filtering and arbitrary post chains before declaring visual parity.
+
+### Windows measurements
+
+Windows RelWithDebInfo, RTX 3080, 1280 × 720. Two rounds with reversed launch order, seed 42 and 300 measured intervals per scene and renderer per round. Each entry averages the two per-run statistics. These measurements use the final local desktop install with full-resolution rendering and temporal filtering off. Each pair lists OpenGL first and Vulkan second. Process CPU sums work across threads. GPU query scopes differ between renderers. Use the interval columns for perceived performance.
+
+| Scene | Effects | Median ms | p95 ms | GPU ms | CPU ms | Peak MiB | Mean absolute RGB error / 255 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Guild | Off | 2.38 / 2.78 | 3.63 / 4.05 | 0.69 / 0.28 | 4.24 / 3.23 | 884 / 964 | 2.45 |
+| Guild | On | 2.55 / 2.13 | 3.55 / 2.80 | 1.05 / 0.41 | 4.22 / 2.42 | 887 / 972 | 2.94 |
+| Seyda Neen | Off | 3.96 / 4.89 | 7.85 / 9.10 | 1.71 / 1.18 | 13.39 / 12.24 | 1134 / 1490 | 9.32 |
+| Seyda Neen | On | 5.94 / 5.39 | 9.70 / 8.86 | 3.71 / 1.56 | 18.91 / 14.30 | 1135 / 1496 | 15.98 |
+
+Vulkan won both guild effects runs. The outdoor effects results changed order between rounds (6.42 / 5.04 ms and 5.46 / 5.75 ms), as did the default guild results. Both default scenes favor GL on average. Vulkan used 356–361 MiB more process memory outdoors. One of 4,800 measured intervals exceeded 16.67 ms. The largest color differences are outdoors. The sky, fog, lighting and actor positions differ in the paired previews.
+
+The last OpenGL outdoor effects trial reported 300 intervals in 77 ms and failed to create a preview with SaveGameDenied. The cause is undetermined. Discarded that pair and reran both renderers in the same order with fresh profiles. The incomplete attempt remains in `ai-tests/renderer-comparison-_wln8w_f/2-effects`. The replacement lives in `2-effects-final`. Use `comparison-with-retry.json` in the same run directory for all eight valid pairs.
+
+### Verification and follow-up
+
+- The Windows build passed all 22 CTest cases. The disposable desktop package passed window selection, resize, unsupported-driver recovery, command-line overrides and dedicated server startup. The Vulkan client completed the Imperial Prison opening through stage 20, saved and restored. The packaged title sequence, scene, pause, character preview, equipment and single-player resume checks passed with the shared animation adapter.
+- In the hierarchical visibility check, 855 guild placements used 321 indirect batches. Seyda Neen used 513 batches for 3,045 placements. The scenes reported 130 and 187 distinct material sets respectively. Both rendered with effects, 960 × 540 world targets and 1280 × 720 output. In the prison, removing and restoring the test actor changed the skin count from 38 to 33 and back to 38.
+- The midnight travel check advanced the server clock, loaded seven parts from the night mesh, produced rain and crossed six cells including an indoor visit and a return outside. It reached 110 terrain chunks. The captured view contains clouds and tree cover. Use an unobstructed camera for visual sign-off. The separate Addamasartus check selected 128 × 128 animated textures with shader water off, and a 512-pixel reflection and 1024-pixel shadow pass with effects enabled. This verifies pass selection. Check the waterline in person.
+- Both orders of OpenGL and Vulkan passed Morrowind map saves and resume. The test now decodes the PNG in the persisted atlas and rejects a blank or unmasked result. Both orders produced an 18 × 18 explored region at the same coordinates within the 756 × 846 atlas. The Oblivion session test passed both host and guest combinations and two join and leave cycles. Short runs now report the actual number of input samples at shutdown. These runs overlapped compilation. Use an idle machine for latency comparisons.
+- A separate Windows build with VSG disabled compiled the client and dedicated server. It rejected unsupported selections with a recovery message and accepted the OpenGL override. MSBuild warned about incremental build paths inside the temporary directory used by this test. Use `scripts/test_vsg_window.py --opengl-only --numidium <client>` with a separately configured `NUMIDIUM_ENABLE_VSG=OFF` build to test recovery from either saved Vulkan name. Keep the earlier descriptions of imports and the hidden context as historical records only. A search of the VSG sources still finds OSG types in 14 implementation or header files. Start with the source data held by the frame extractor, terrain page adapter and MyGUI texture handles before removing the viewer update and event adapters.
+
+### Additional checks
+
+Use the variables from the phase 9 commands. Keep fixture output in ai-tests.
+
+```powershell
+python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan --visibility hierarchical --effects --reconstruction
+python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan --scene cave
+python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan --scene cave --effects
+python -B scripts/test_renderer_sessions.py --numidium $client --morrowind $tes3 --oblivion $tes4 --low-latency
+python -B scripts/test_vsg_exteriors.py --numidium $client --data $tes3 --renderer vulkan --cycles 1 --night
+```
+
+## Phase 9 cutover review (historical)
 
 **Decision — keep OpenGL as the default.** The packaged Windows client plays both games with Vulkan. Frame intervals, outdoor appearance and memory use still differ materially. Linux, macOS and additional GPU families have no results from this run. Do not retire the GL compatibility context while VSG still consumes its output.
 
@@ -44,7 +189,7 @@ The JPEG comparison places OpenGL, Vulkan and the absolute per-channel differenc
 
 ### Reproducing the checks
 
-Run from the repository root with `$tes3` and `$tes4` set to the two games' data directories. The comparison script uses Python with Pillow and psutil. Neither is a runtime dependency. It produces `comparison.json`, process samples summarized in `process.json`, raw client logs, save previews and comparison strips under `ai-tests/`. Run benchmarks separately from other workloads.
+Run from the repository root with `$tes3` and `$tes4` set to the two games' data directories. The session and comparison scripts use Pillow. The comparison also uses psutil. Neither is a runtime dependency. It produces `comparison.json`, process samples summarized in `process.json`, raw client logs, save previews and comparison strips under `ai-tests/`. Run benchmarks separately from other workloads.
 
 ```powershell
 cmake --preset msvc2026-x64
@@ -133,7 +278,7 @@ The one-cycle travel check made six moves, reached 110 terrain chunks and peaked
 
 The full preset built the client, server, editor and utilities. All 22 configured CTest cases passed. Desktop checks covered the Oblivion intro and title, prison and travel, Morrowind save and resume, pause, scaled preview and equipment. The window and static inspection tests passed for both games. The rebuilt niftest read the frost projectile and impact from Morrowind.bsa and an Imperial head part from the Oblivion meshes archive. These checks run independently of the editor's own viewport.
 
-### Remaining dependencies and parity checks
+### Phase 8 dependencies and parity checks (historical)
 
 | Area | Current dependency or difference | Check before cutover |
 | --- | --- | --- |
@@ -313,10 +458,10 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 8. **Effects and remaining features, implemented with parity checks outstanding.** See the render pass inventory and cutover gates above.
 8.5. **Frame ownership and performance, implemented.** Skip redundant legacy work, select terrain directly, split visibility by view, specialize shadow drawing, record auxiliary passes concurrently and compare both backends.
 9. **Cutover review, Windows checks complete and default switch deferred.** See the phase 9 evidence and requirements above. Preserve explicit renderer selection. Change the default only after platform, performance and visual parity.
-10. **OpenGL retirement.** Replace the remaining client framebuffer imports, native UI targets and compatibility views before removing the hidden context. Preserve independently buildable tools and the headless server.
-11. **OSG runtime retirement.** Move scene extraction, controllers, animation, particle simulation, picking and terrain ownership behind shared engine interfaces. Retain VSG for presentation and Luau v2 for game rules.
-12. **GPU-driven rendering.** Profile more indirect batching, material and descriptor reuse, GPU animation and occlusion on the supported device set.
-13. **Rendering concurrency.** Stream and compile resources asynchronously, snapshot simulation state and bound presentation latency. Test multiplayer and single-player input timing.
-14. **Advanced graphics.** Compare improved lighting, shadows, water, temporal antialiasing and upscaling against the established baselines.
+10. **OpenGL retirement in the Vulkan client, implemented.** Native presentation replaces the hidden context and framebuffer imports. Keep the GL reference and independent tools through the cutover checks.
+11. **OSG runtime retirement, partial.** The shared adapters separate simulation snapshots and presentation. Live OSG producers, picking and CPU scene ownership still need replacement. See the remaining work above.
+12. **GPU-driven rendering, Windows implementation tested.** Compare the indirect, skinning and occlusion paths on additional devices.
+13. **Rendering concurrency, implemented with join points.** Worker preparation and compilation overlap other work. Keep profiling transitions and compare one versus two outstanding submissions.
+14. **Advanced graphics, initial implementation tested.** Compare fog, lighting, water, shadows, temporal filtering and scaling in motion before changing defaults.
 
 Gameplay work independent of rendering can continue alongside these phases. Do not introduce renderer-specific save, mod or network requirements.
