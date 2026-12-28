@@ -10,11 +10,16 @@
 #include <components/luav2/runtime.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
+#include <components/physics/worldqueries.hpp>
 #include <components/resource/niffilemanager.hpp>
+#include <components/resource/resourcesystem.hpp>
 #include <components/settings/values.hpp>
 #include <components/toutf8/toutf8.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
+#include <cstdlib>
+#include <osg/Texture>
+#include <set>
 
 #include <SDL3/SDL.h>
 #include <vsg/maths/transform.h>
@@ -28,6 +33,12 @@ namespace MWRender
     namespace
     {
         constexpr size_t maxLights = 128;
+
+        struct Projection final : vsg::Inherit<vsg::Perspective, Projection>
+        {
+            vsg::dvec3 mOffset;
+            vsg::dmat4 transform() const override { return vsg::translate(mOffset) * vsg::Perspective::transform(); }
+        };
 
         struct Preview
         {
@@ -129,13 +140,20 @@ namespace MWRender
 
     struct VsgScene::Impl
     {
-        vsg::ref_ptr<vsg::Group> mRoot;
+        std::unique_ptr<VsgModels> mModels;
+        vsg::ref_ptr<Projection> mProjection = Projection::create();
+        std::set<std::uint32_t> mHidden;
+        bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
+        std::vector<vsg::vec3> mLines;
+        bool mLegacy = false;
+        osg::ref_ptr<osg::Texture> mDepth;
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
         vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(static_cast<uint32_t>(5 + 2 * maxLights));
         Preview mPreview;
         EsmLoader::Interior mRoom;
 
+        Impl() = default;
         Impl(const VsgOptions& options, VkExtent2D extent, VkFormat format)
         {
             if (options.mContent.empty())
@@ -151,19 +169,42 @@ namespace MWRender
             const auto world = EsmLoader::loadWorldContent(paths, options.mCell);
             auto scene = EsmLoader::describeStaticInterior(world, Settings::camera().mViewingDistance);
             mPreview = previewCamera(world, options, extent);
-            const auto& p = mPreview.mProjection;
-            mCamera = vsg::Camera::create(vsg::Perspective::create(p.mVerticalFovDegrees, p.aspect(), p.mNear, p.mFar),
-                mLook, vsg::ViewportState::create(0, 0, extent.width, extent.height));
+            Resource::NifFileManager meshes(&vfs, &encoder);
+            init(vfs, meshes, world.mCellName, scene.mModels, std::move(scene.mLighting), mPreview.mNormalSuffix,
+                extent, format);
+            if (mModels->root()->children.empty())
+                throw std::runtime_error("No visible interior geometry");
+            setProjection(mPreview.mProjection);
+            updateView(mPreview.view());
+        }
 
-            mRoom = std::move(scene.mLighting);
+        void setProjection(const Render::Perspective& p)
+        {
+            mProjection->fieldOfViewY = p.mVerticalFovDegrees;
+            mProjection->nearDistance = p.mNear;
+            mProjection->farDistance = p.mFar;
+            // The window resize handler owns the aspect after the view is compiled.
+            if (p.mWidth > 0 && p.mHeight > 0)
+                mProjection->mOffset
+                    = { 2.0 * p.mPixelOffset[0] / p.mWidth, -2.0 * p.mPixelOffset[1] / p.mHeight, 0.0 };
+        }
+
+        void init(const VFS::Manager& vfs, Resource::NifFileManager& meshes, std::string_view name,
+            std::span<const EsmLoader::Placement> placements, EsmLoader::Interior room, std::string_view suffix,
+            VkExtent2D extent, VkFormat format)
+        {
+            mProjection->aspectRatio = double(extent.width) / extent.height;
+            mCamera = vsg::Camera::create(
+                mProjection, mLook, vsg::ViewportState::create(0, 0, extent.width, extent.height));
+            mRoom = std::move(room);
             std::erase_if(mRoom.mLights,
                 [](const auto& source) { return source.mLight.mOffDefault || source.mLight.mRadius <= 0; });
             if (mRoom.mLights.size() > maxLights)
             {
-                Log(Debug::Warning) << "VSG preview limited to " << maxLights << " active point lights";
+                Log(Debug::Warning) << "VSG interior limited to " << maxLights << " active point lights";
                 mRoom.mLights.resize(maxLights);
             }
-            Log(Debug::Info) << "VSG interior: " << world.mCellName << ", " << mRoom.mLights.size() << " active lights";
+            Log(Debug::Info) << "VSG interior: " << name << ", " << mRoom.mLights.size() << " active lights";
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
             auto& data = *mLights;
             data[0] = color(mRoom.mAmbient);
@@ -172,15 +213,11 @@ namespace MWRender
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
             data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar > mRoom.mFogNear ? mRoom.mFogFar : 1e6f,
                 srgb ? 1.f : 0.f, 0.f };
-            updateView();
-
-            Resource::NifFileManager meshes(&vfs, &encoder);
-            mRoot = buildVsgModels(vfs, meshes, scene.mModels, mPreview.mNormalSuffix, mLights);
+            mModels = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights);
         }
 
-        void updateView()
+        void updateView(const Render::CameraView& view)
         {
-            const auto view = mPreview.view();
             mLook->eye = vector(view.mEye);
             mLook->center = mLook->eye + vector(view.mForward);
             mLook->up = vector(view.mUp);
@@ -190,10 +227,13 @@ namespace MWRender
             auto& data = *mLights;
             data[2] = vsg::vec4(
                 matrix * vsg::dvec4(std::sin(a) * std::cos(e), std::cos(a) * std::cos(e), std::sin(e), 0.0));
-            data[2].w = static_cast<float>(mRoom.mLights.size());
+            data[2].w = 0;
             size_t i = 5;
             for (const auto& source : mRoom.mLights)
             {
+                if (mHidden.contains(source.mId))
+                    continue;
+                data[2].w += 1.f;
                 const auto& pos = source.mPosition.pos;
                 data[i] = vsg::vec4(matrix * vsg::dvec4(pos[0], pos[1], pos[2], 1.0));
                 data[i++].w = std::max(16.f, source.mLight.mRadius);
@@ -208,11 +248,83 @@ namespace MWRender
     {
     }
 
+    VsgScene::VsgScene(Resource::ResourceSystem& resources, const EsmLoader::CellContent& cell,
+        const EsmLoader::Interior& interior, std::string_view suffix, VkExtent2D extent, VkFormat format)
+        : mImpl(std::make_unique<Impl>())
+    {
+        mImpl->init(*resources.getVFS(), *resources.getNifFileManager(), cell.mCellName, cell.mPlacements, interior,
+            suffix, extent, format);
+    }
+
     VsgScene::~VsgScene() = default;
+
+    bool VsgScene::hasModel(std::uint32_t id) const
+    {
+        return mImpl->mModels->hasModel(id);
+    }
+
+    void VsgScene::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
+    {
+        mImpl->mModels->update(id, enabled, pose, scale);
+        if (enabled)
+            mImpl->mHidden.erase(id);
+        else
+            mImpl->mHidden.insert(id);
+        for (auto& source : mImpl->mRoom.mLights)
+            if (source.mId == id)
+            {
+                auto& p = source.mPosition.pos;
+                p[0] = pose.mPosition.mX;
+                p[1] = pose.mPosition.mY;
+                p[2] = pose.mPosition.mZ;
+            }
+    }
+
+    void VsgScene::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
+    {
+        mImpl->mModels->updateParts(id, parts);
+    }
+
+    void VsgScene::setCamera(const Render::CameraView& view, const Render::Perspective& projection)
+    {
+        mImpl->setProjection(projection);
+        mImpl->updateView(view);
+    }
+
+    void VsgScene::setLegacyLayer(bool visible, osg::Texture* depth)
+    {
+        mImpl->mLegacy = visible;
+        mImpl->mDepth = depth;
+    }
+
+    bool VsgScene::legacyVisible() const
+    {
+        return mImpl->mLegacy;
+    }
+    osg::Texture* VsgScene::depth() const
+    {
+        return mImpl->mDepth.get();
+    }
+    std::span<const vsg::vec3> VsgScene::lines() const
+    {
+        return mImpl->mLines;
+    }
+
+    void VsgScene::drawCollision(const Physics::Scene& scene)
+    {
+        if (!mImpl->mDebug)
+            return;
+        auto& lines = mImpl->mLines;
+        lines.clear();
+        scene.debugQueries().debugTriangles([&](Physics::Point a, Physics::Point b, Physics::Point c) {
+            for (const auto& p : { a, b, b, c, c, a })
+                lines.emplace_back(p.mX, p.mY, p.mZ);
+        });
+    }
 
     vsg::ref_ptr<vsg::Group> VsgScene::root() const
     {
-        return mImpl->mRoot;
+        return mImpl->mModels->root();
     }
 
     vsg::ref_ptr<vsg::Camera> VsgScene::camera() const
@@ -238,6 +350,6 @@ namespace MWRender
         camera.mEye += (vector(view.mForward) * static_cast<double>(forward)
                            + vsg::dvec3(std::cos(camera.mYaw) * right, -std::sin(camera.mYaw) * right, up))
             * (seconds * 220.0);
-        mImpl->updateView();
+        mImpl->updateView(camera.view());
     }
 }

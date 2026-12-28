@@ -5,6 +5,11 @@
 
 #include <vsg/core/Array.h>
 #include <vsg/nodes/Group.h>
+#include <vsg/nodes/MatrixTransform.h>
+#include <vsg/nodes/Switch.h>
+
+#include <map>
+#include <utility>
 
 namespace Resource
 {
@@ -18,9 +23,37 @@ namespace VFS
 
 namespace MWRender
 {
-    vsg::ref_ptr<vsg::Group> buildVsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
-        std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
-        vsg::ref_ptr<vsg::vec4Array> lights);
+    class VsgModels
+    {
+        struct Shape
+        {
+            vsg::dmat4 mBind;
+            std::vector<unsigned> mPath;
+            vsg::ref_ptr<vsg::Node> mGeometry;
+        };
+        struct Instance
+        {
+            vsg::ref_ptr<vsg::Switch> mVisible;
+            std::span<const Shape> mShapes;
+            std::vector<vsg::ref_ptr<vsg::MatrixTransform>> mDraws;
+            float mScale;
+            std::vector<std::uint32_t> mNodes;
+            std::vector<std::pair<size_t, size_t>> mBindings;
+        };
+        std::map<VFS::Path::Normalized, std::vector<Shape>> mModels;
+        std::map<std::uint32_t, Instance> mInstances;
+        vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
+
+    public:
+        VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
+            std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
+            vsg::ref_ptr<vsg::vec4Array> lights);
+
+        vsg::ref_ptr<vsg::Group> root() const { return mRoot; }
+        bool hasModel(std::uint32_t id) const { return mInstances.contains(id); }
+        void update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale);
+        void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts);
+    };
 }
 
 #endif

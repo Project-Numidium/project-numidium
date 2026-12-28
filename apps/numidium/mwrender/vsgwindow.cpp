@@ -1,5 +1,6 @@
 #include "vsgwindow.hpp"
 
+#include "screenshotmanager.hpp"
 #include "vsgscene.hpp"
 #include "vsgui.hpp"
 
@@ -271,16 +272,37 @@ namespace MWRender
             }
         };
 
-        class ClientPresenter final : public MyGUIPlatform::UiPresenter
+        class ClientPresenter final : public MyGUIPlatform::UiPresenter, public InteriorPresenter, public SceneCapture
         {
             SDL_Window* mWindow = nullptr;
             vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
             vsg::ref_ptr<vsg::Viewer> mViewer;
             vsg::ref_ptr<vsg::CommandGraph> mGraph;
             std::shared_ptr<UiPass> mPass;
+            std::weak_ptr<VsgScene> mActive;
+            vsg::ref_ptr<vsg::Group> mDisplayed;
+
+            void configure(VsgScene* scene)
+            {
+                // A fresh task set drops dynamic transfers and shader state from the previous cell.
+                if (mViewer)
+                    mViewer->deviceWaitIdle();
+                mViewer = vsg::Viewer::create();
+                mViewer->addWindow(mAdapter);
+                mGraph = vsg::CommandGraph::create(mAdapter);
+                mPass = addUiPass(*mAdapter, *mGraph, scene);
+                mViewer->assignRecordAndSubmitTaskAndPresentation({ mGraph });
+                if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
+                    throw std::runtime_error("VSG did not configure client presentation");
+                if (const auto result = mViewer->compile(); !result)
+                    throw std::runtime_error(result.message);
+                mDisplayed = scene ? scene->root() : vsg::ref_ptr<vsg::Group>{};
+                Log(Debug::Verbose) << "VSG client scene: " << (scene ? "live interior" : "legacy background");
+            }
             std::vector<MyGUIPlatform::Batch> mBatches;
             bool mRebuild = false;
             Screenshot mScreenshot;
+            Screenshot mSceneCapture;
             std::filesystem::path mScreenshots;
             std::set<unsigned> mTestFrames;
             unsigned mFrame = 0;
@@ -308,6 +330,27 @@ namespace MWRender
                     mViewer->deviceWaitIdle();
             }
 
+            std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
+                const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior,
+                std::string_view suffix) override
+            {
+                return std::make_shared<VsgScene>(
+                    resources, cell, interior, suffix, mAdapter->extent2D(), mAdapter->surfaceFormat().format);
+            }
+
+            void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
+            {
+                mActive = std::dynamic_pointer_cast<VsgScene>(layer);
+            }
+
+            bool captureScene(Screenshot callback) override
+            {
+                if (mActive.expired() || (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_MINIMIZED))
+                    return false;
+                mSceneCapture = std::move(callback);
+                return true;
+            }
+
             void capture(Screenshot callback) override { mScreenshot = std::move(callback); }
 
             void initialize(SDL_Window* window) override
@@ -315,15 +358,7 @@ namespace MWRender
             {
                 mWindow = window;
                 mAdapter = createSurface(window, true, true, true);
-                mViewer = vsg::Viewer::create();
-                mViewer->addWindow(mAdapter);
-                mGraph = vsg::CommandGraph::create(mAdapter);
-                mPass = addUiPass(*mAdapter, *mGraph);
-                mViewer->assignRecordAndSubmitTaskAndPresentation({ mGraph });
-                if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
-                    throw std::runtime_error("VSG did not configure client presentation");
-                if (const auto result = mViewer->compile(); !result)
-                    throw std::runtime_error(result.message);
+                configure(nullptr);
                 Log(Debug::Info) << "VSG client UI ready with offscreen OpenGL scene and preview targets";
             }
             catch (const vsg::Exception& error)
@@ -352,11 +387,16 @@ namespace MWRender
                     mRebuild = false;
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
-                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D());
+                const auto scene = mActive.lock();
+                if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
+                    configure(scene.get());
+                if (mSceneCapture)
+                    mBatches.clear();
+                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D(), scene.get());
                 mBatches.clear();
                 vsg::ref_ptr<Capture> capture;
                 const bool test = mTestFrames.contains(++mFrame);
-                if (test || mScreenshot)
+                if (test || mScreenshot || mSceneCapture)
                 {
                     capture = Capture::create(mAdapter);
                     mGraph->addChild(capture);
@@ -372,7 +412,8 @@ namespace MWRender
                     mGraph->children.pop_back();
                     const auto path
                         = test ? mScreenshots / ("vsg-ui-" + std::to_string(mFrame) + ".bmp") : std::filesystem::path{};
-                    capture->save(path, std::exchange(mScreenshot, {}));
+                    auto preview = std::exchange(mSceneCapture, {});
+                    capture->save(path, preview ? preview : std::exchange(mScreenshot, {}));
                     if (test)
                         Log(Debug::Verbose) << "VSG captured UI frame " << mFrame;
                 }

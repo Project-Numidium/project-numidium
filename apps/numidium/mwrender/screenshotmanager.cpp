@@ -1,6 +1,7 @@
 #include "screenshotmanager.hpp"
 
 #include <condition_variable>
+#include <cstring>
 #include <mutex>
 
 #include <components/stereo/multiview.hpp>
@@ -79,6 +80,24 @@ namespace MWRender
             int width = screenW - leftPadding * 2;
             int height = screenH - topPadding * 2;
 
+            // The legacy framebuffer only has actors when the interior is drawn by Vulkan.
+            // Request the world pass of this traversal, with the HUD excluded.
+            auto* context = renderInfo.getState()->getGraphicsContext();
+            if (auto* presenter = dynamic_cast<SceneCapture*>(context->getSwapCallback()))
+            {
+                if (presenter->captureScene([image = mImage, w = mWidth, h = mHeight](const osg::Image& frame) {
+                        const double aspect = double(w) / h;
+                        const int left = std::max(0, static_cast<int>(frame.s() - frame.t() * aspect) / 2);
+                        const int top = std::max(0, static_cast<int>(frame.t() - frame.s() / aspect) / 2);
+                        const int columns = frame.s() - 2 * left;
+                        const int rows = frame.t() - 2 * top;
+                        image->allocateImage(columns, rows, 1, GL_RGB, GL_UNSIGNED_BYTE, 1);
+                        for (int y = 0; y < rows; ++y)
+                            std::memcpy(image->data(0, rows - 1 - y), frame.data(left, top + y), 3 * columns);
+                        image->scaleImage(w, h, 1);
+                    }))
+                    return;
+            }
             mImage->readPixels(leftPadding, topPadding, width, height, GL_RGB, GL_UNSIGNED_BYTE);
             mImage->scaleImage(mWidth, mHeight, 1);
         }

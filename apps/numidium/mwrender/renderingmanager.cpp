@@ -1,5 +1,6 @@
 #include "renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
+#include "worldinterior.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -303,6 +304,10 @@ namespace MWRender
         mPathgrid = std::make_unique<Pathgrid>(mRootNode);
 
         mObjects = std::make_unique<Objects>(mResourceSystem, sceneRoot, unrefQueue);
+        auto* camera = mViewer->getCamera();
+        if (auto* context = camera->getGraphicsContext())
+            if (auto* presenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback()))
+                mObjects->setInterior(std::make_unique<WorldInterior>(*presenter, *camera, *mResourceSystem));
 
         if (getenv("NUMIDIUM_DONT_PRECOMPILE") == nullptr)
         {
@@ -651,6 +656,8 @@ namespace MWRender
     void RenderingManager::addCell(const MWWorld::CellStore* store)
     {
         mPathgrid->addCell(store);
+        if (auto* interior = mObjects->interior())
+            interior->addCell(store);
 
         mWater->changeCell(store);
 
@@ -834,6 +841,14 @@ namespace MWRender
         stateUpdater->setWindSpeed(world->getWindSpeed());
         stateUpdater->setSkyColor(mSky->getSkyColor());
         mPostProcessor->setUnderwaterFlag(isUnderwater);
+        if (auto* interior = mObjects->interior(); interior && interior->active())
+        {
+            const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
+            const auto frame = mViewer->getFrameStamp()->getFrameNumber() % 2;
+            interior->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
+                color(mSunLight->getDiffuse()), mSunLight->getPosition(), color(fogColor), fogStart, fogEnd,
+                mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get());
+        }
     }
 
     void RenderingManager::updatePlayerPtr(const MWWorld::Ptr& ptr)

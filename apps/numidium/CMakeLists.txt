@@ -18,7 +18,7 @@ set(NUMIDIUM_HEADERS
 source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${NUMIDIUM_HEADERS} ${NUMIDIUM_RESOURCES})
 
 add_numidium_dir (mwrender
-    actors objects renderingmanager interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
+    actors objects renderingmanager worldinterior interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
@@ -200,15 +200,14 @@ if(BUILD_NUMIDIUM)
             mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
             mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
             mwrender/vsgui.cpp mwrender/vsgui.hpp)
-        foreach(shader interior ui)
-            foreach(stage vert frag)
-                set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}.${stage}")
-                set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.${stage}.hpp")
-                add_custom_command(OUTPUT "${output}"
-                    COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "${shader}_${stage}" -o "${output}" "${source}"
-                    DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-                target_sources(numidium PRIVATE "${output}")
-            endforeach()
+        foreach(shader interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
+            string(REPLACE "." "_" symbol "${shader}")
+            set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
+            set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")
+            add_custom_command(OUTPUT "${output}"
+                COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "${symbol}" -o "${output}" "${source}"
+                DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+            target_sources(numidium PRIVATE "${output}")
         endforeach()
         target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)

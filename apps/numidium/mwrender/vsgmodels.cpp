@@ -14,7 +14,9 @@
 
 #include <vsg/all.h>
 
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #include <set>
 
 #include "interior.frag.hpp"
@@ -306,17 +308,20 @@ namespace MWRender
 
             size_t textures() const { return mTextures.size(); }
 
-            void append(vsg::Group& parent, const Nif::NiAVObject& node, Properties props)
+            template <class Emit>
+            void append(const Nif::NiAVObject& node, Properties props, std::vector<unsigned>& path,
+                const vsg::dmat4& parent, const Emit& emit)
             {
                 if (node.isHidden() || node.mRecordType == Nif::RC_RootCollisionNode || !mParents.insert(&node).second)
                     return;
                 props.inherit(node);
-                auto local = vsg::MatrixTransform::create(transform(node.mTransform.toMatrix()));
+                path.push_back(node.mRecordIndex);
+                const auto bind = parent * transform(node.mTransform.toMatrix());
                 if (const auto* shape = dynamic_cast<const Nif::NiGeometry*>(&node);
                     shape && !props.skipGeometry(shape->mName))
                 {
                     if (auto draw = geometry(Nif::describeMesh(*shape), props))
-                        local->addChild(draw);
+                        emit(bind, path, draw);
                 }
                 if (const auto* group = dynamic_cast<const Nif::NiNode*>(&node))
                 {
@@ -325,48 +330,115 @@ namespace MWRender
                     {
                         const auto& child = group->mChildren[i];
                         if (!child.empty() && (!selection || i == selection->mInitialIndex))
-                            append(*local, *child.getPtr(), props);
+                            append(*child.getPtr(), props, path, bind, emit);
                     }
                 }
-                if (!local->children.empty())
-                    parent.addChild(local);
+                path.pop_back();
                 mParents.erase(&node);
             }
         };
+
+        vsg::dmat4 placementMatrix(const Physics::Transform& pose, float scale)
+        {
+            const auto& [x, y, z] = pose.mPosition;
+            const auto& q = pose.mRotation;
+            return vsg::translate(double(x), double(y), double(z)) * vsg::rotate(vsg::dquat(q[0], q[1], q[2], q[3]))
+                * vsg::scale(double(scale));
+        }
     }
 
-    vsg::ref_ptr<vsg::Group> buildVsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
+    VsgModels::VsgModels(const VFS::Manager& vfs, Resource::NifFileManager& files,
         std::span<const EsmLoader::Placement> placements, std::string_view normalSuffix,
         vsg::ref_ptr<vsg::vec4Array> lights)
     {
         Builder builder(vfs, normalSuffix, lights);
-        auto root = vsg::Group::create();
-        std::map<VFS::Path::Normalized, vsg::ref_ptr<vsg::Group>> models;
         for (const auto& placement : placements)
         {
             const auto path = Misc::ResourceHelpers::correctMeshPath(placement.mModel);
-            auto& model = models[path];
-            if (!model)
+            auto [model, inserted] = mModels.try_emplace(path);
+            if (inserted)
             {
-                model = vsg::Group::create();
                 auto file = files.get(path);
+                std::vector<unsigned> indices;
                 for (const auto* object : file->mRoots)
                     if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(object))
-                        builder.append(*model, *node, Properties(*file, *node));
+                        builder.append(*node, Properties(*file, *node), indices, vsg::dmat4{},
+                            [&](const auto& bind, const auto& records, const auto& geometry) {
+                                model->second.push_back({ bind, records, geometry });
+                            });
             }
-            if (model->children.empty())
+            if (model->second.empty())
                 continue;
+            auto [it, unique] = mInstances.try_emplace(placement.mId);
+            if (!unique)
+                throw std::runtime_error("Duplicate interior placement");
+            auto& instance = it->second;
+            instance.mShapes = model->second;
+            instance.mVisible = vsg::Switch::create();
+            instance.mScale = placement.mScale;
             const auto scale = placement.mScale;
             const auto& pos = placement.mPosition;
-            auto instance = vsg::MatrixTransform::create(transform(osg::Matrix::scale(scale, scale, scale)
-                * osg::Matrix::rotate(Misc::Convert::makeOsgQuat(pos)) * osg::Matrix::translate(pos.asVec3())));
-            instance->addChild(model);
-            root->addChild(instance);
+            const auto matrix = transform(osg::Matrix::scale(scale, scale, scale)
+                * osg::Matrix::rotate(Misc::Convert::makeOsgQuat(pos)) * osg::Matrix::translate(pos.asVec3()));
+            for (const auto& shape : instance.mShapes)
+            {
+                auto draw = vsg::MatrixTransform::create(matrix * shape.mBind);
+                draw->addChild(shape.mGeometry);
+                instance.mDraws.push_back(draw);
+                instance.mVisible->addChild(true, draw);
+            }
+            mRoot->addChild(instance.mVisible);
         }
-        Log(Debug::Info) << "VSG scene: " << root->children.size() << " instances, " << models.size() << " models, "
+        Log(Debug::Info) << "VSG scene: " << mRoot->children.size() << " instances, " << mModels.size() << " models, "
                          << builder.mTriangles << " unique triangles, " << builder.textures() << " textures";
-        if (root->children.empty())
-            throw std::runtime_error("No visible interior geometry");
-        return root;
+    }
+
+    void VsgModels::update(std::uint32_t id, bool enabled, const Physics::Transform& pose, float scale)
+    {
+        const auto it = mInstances.find(id);
+        if (it == mInstances.end())
+            return;
+        auto& instance = it->second;
+        instance.mVisible->setAllChildren(enabled);
+        if (scale > 0)
+            instance.mScale = scale;
+        const auto matrix = placementMatrix(pose, instance.mScale);
+        for (size_t i = 0; i < instance.mShapes.size(); ++i)
+            instance.mDraws[i]->matrix = matrix * instance.mShapes[i].mBind;
+    }
+
+    void VsgModels::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
+    {
+        const auto it = mInstances.find(id);
+        if (it == mInstances.end())
+            return;
+        auto& instance = it->second;
+        // Jolt returns absolute model-to-world poses, even for nested links.
+        // Use the closest animated ancestor exactly once, preserving the full rest transform.
+        if (!std::ranges::equal(instance.mNodes, parts, {}, std::identity{}, &Physics::RigidState::mNode))
+        {
+            instance.mNodes.clear();
+            instance.mBindings.clear();
+            for (const auto& part : parts)
+                instance.mNodes.push_back(part.mNode);
+            for (size_t i = 0; i < instance.mShapes.size(); ++i)
+            {
+                const auto& path = instance.mShapes[i].mPath;
+                for (auto node = path.rbegin(); node != path.rend(); ++node)
+                {
+                    const auto part = std::ranges::find(instance.mNodes, *node);
+                    if (part == instance.mNodes.end())
+                        continue;
+                    instance.mBindings.emplace_back(i, static_cast<size_t>(part - instance.mNodes.begin()));
+                    break;
+                }
+            }
+            const auto bound = instance.mBindings.size();
+            Log(bound ? Debug::Verbose : Debug::Warning)
+                << "VSG placement " << id << " bound " << bound << " shapes to " << parts.size() << " rigid poses";
+        }
+        for (const auto& [draw, body] : instance.mBindings)
+            instance.mDraws[draw]->matrix
+                = placementMatrix(parts[body].mPose, instance.mScale) * instance.mShapes[draw].mBind;
     }
 }

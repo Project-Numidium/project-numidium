@@ -34,6 +34,9 @@ namespace MWRender
         osgViewer::Viewer& mViewer;
         osg::ref_ptr<osg::Group> mRoot = new osg::Group;
         osg::ref_ptr<SceneUtil::LightManager> mLights;
+        osg::ref_ptr<osg::Group> mActors = new osg::Group;
+        InteriorPresenter* mPresenter = nullptr;
+        std::shared_ptr<InteriorLayer> mLayer;
         osg::ref_ptr<SceneUtil::SharedUniformStateUpdater> mShared = new SceneUtil::SharedUniformStateUpdater(0);
         osg::ref_ptr<SceneUtil::PerViewUniformStateUpdater> mView;
         std::map<std::uint32_t, osg::ref_ptr<osg::PositionAttitudeTransform>> mObjects;
@@ -135,6 +138,11 @@ namespace MWRender
         const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern)
         : mImpl(std::make_unique<Impl>(viewer, resources, normalMapPattern))
     {
+        if (auto* context = viewer.getCamera()->getGraphicsContext())
+            mImpl->mPresenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback());
+        if (mImpl->mPresenter)
+            mImpl->mLayer = mImpl->mPresenter->prepareInterior(resources, cell, interior, normalMapPattern);
+        mImpl->mLights->addChild(mImpl->mActors);
         auto sun = std::make_shared<SceneUtil::Light>();
         sun->setAmbient(SceneUtil::toOsg(interior.mAmbient));
         sun->setDiffuse(SceneUtil::toOsg(interior.mDirectional));
@@ -150,11 +158,14 @@ namespace MWRender
         state->setFogEnd(interior.mFogFar > interior.mFogNear ? interior.mFogFar : 1e6f);
         mImpl->mLights->addUpdateCallback(state);
 
-        for (const auto& placement : cell.mPlacements)
+        if (!mImpl->mLayer)
         {
-            const auto path = Misc::ResourceHelpers::correctMeshPath(placement.mModel);
-            auto* node = mImpl->place(placement.mId, placement.mPosition, placement.mScale);
-            resources.getSceneManager()->getInstance(path, node);
+            for (const auto& placement : cell.mPlacements)
+            {
+                const auto path = Misc::ResourceHelpers::correctMeshPath(placement.mModel);
+                auto* node = mImpl->place(placement.mId, placement.mPosition, placement.mScale);
+                resources.getSceneManager()->getInstance(path, node);
+            }
         }
         std::size_t lights = 0;
         for (const auto& source : interior.mLights)
@@ -164,7 +175,7 @@ namespace MWRender
             SceneUtil::addLight(mImpl->place(source.mId, source.mPosition, 1), source.mLight, Mask_Lighting, false);
             ++lights;
         }
-        if (std::getenv("NUMIDIUM_DEBUG_COLLISION"))
+        if (!mImpl->mLayer && std::getenv("NUMIDIUM_DEBUG_COLLISION"))
         {
             mImpl->mDebug = std::make_unique<DebugDrawer>(mImpl->mRoot);
             mImpl->mDebug->setDebugMode(true);
@@ -175,13 +186,15 @@ namespace MWRender
 
     void InteriorScene::drawCollision(const Physics::Scene& scene)
     {
+        if (mImpl->mLayer)
+            mImpl->mLayer->drawCollision(scene);
         if (mImpl->mDebug)
             mImpl->mDebug->draw(scene.debugQueries(), {});
     }
 
     osg::Group& InteriorScene::actorRoot()
     {
-        return *mImpl->mLights;
+        return *mImpl->mActors;
     }
 
     void InteriorScene::attach()
@@ -194,6 +207,8 @@ namespace MWRender
         mImpl->mPreviousProjection = camera.getProjectionMatrix();
         mImpl->mPreviousMode = camera.getComputeNearFarMode();
         mImpl->mPreviousDepth = camera.getClearDepth();
+        if (mImpl->mLayer)
+            mImpl->mPresenter->showInterior(mImpl->mLayer);
         viewer.getSceneData()->asGroup()->addChild(mImpl->mRoot);
         camera.setComputeNearFarMode(osg::CullSettings::DO_NOT_COMPUTE_NEAR_FAR);
         SceneUtil::setCameraClearDepth(&camera);
@@ -214,6 +229,8 @@ namespace MWRender
 
     void InteriorScene::update(std::uint32_t id, bool enabled, const Physics::Transform& transform)
     {
+        if (mImpl->mLayer)
+            mImpl->mLayer->update(id, enabled, transform);
         const auto it = mImpl->mObjects.find(id);
         if (it == mImpl->mObjects.end())
             return;
@@ -227,6 +244,8 @@ namespace MWRender
 
     void InteriorScene::updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts)
     {
+        if (mImpl->mLayer)
+            return mImpl->mLayer->updateParts(id, parts);
         auto* root = mImpl->mObjects.at(id).get();
         auto [it, inserted] = mImpl->mLinks.try_emplace(id);
         if (inserted)
@@ -258,6 +277,11 @@ namespace MWRender
         projection.mHeight = static_cast<int>(viewport.height());
         if (projection.mWidth <= 0 || projection.mHeight <= 0)
             return;
+        if (mImpl->mLayer)
+        {
+            mImpl->mLayer->setLegacyLayer(mImpl->mActors->getNumChildren() != 0, nullptr);
+            mImpl->mLayer->setCamera(view, projection);
+        }
         const auto matrices = SceneUtil::projectionMatrices(projection, SceneUtil::AutoDepth::isReversed());
         camera.setViewMatrix(SceneUtil::viewMatrix(view));
         camera.setProjectionMatrix(matrices.mCulling);

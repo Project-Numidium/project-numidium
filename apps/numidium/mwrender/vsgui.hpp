@@ -13,14 +13,17 @@ namespace MWRender
 {
     osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
 
+    class VsgScene;
     class UiPass
     {
     public:
         virtual ~UiPass() = default;
-        virtual void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent) = 0;
+        virtual void prepare(
+            osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent, const VsgScene* scene)
+            = 0;
     };
 
-    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& graph);
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene);
 }
 
 #endif

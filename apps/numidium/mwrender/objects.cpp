@@ -16,6 +16,7 @@
 #include "esm4npcanimation.hpp"
 #include "npcanimation.hpp"
 #include "vismask.hpp"
+#include "worldinterior.hpp"
 
 namespace MWRender
 {
@@ -26,6 +27,11 @@ namespace MWRender
         , mResourceSystem(resourceSystem)
         , mUnrefQueue(unrefQueue)
     {
+    }
+
+    void Objects::setInterior(std::unique_ptr<WorldInterior> interior)
+    {
+        mInterior = std::move(interior);
     }
 
     Objects::~Objects()
@@ -87,6 +93,8 @@ namespace MWRender
 
         mObjects.emplace(
             ptr.mRef, std::make_unique<ObjectAnimation>(ptr, animationMesh, mResourceSystem, animated, allowLight));
+        if (mInterior)
+            mInterior->insert(ptr, mesh, animated, allowLight);
     }
 
     void Objects::insertCreature(const MWWorld::Ptr& ptr, const std::string& mesh, bool weaponsShields)
@@ -149,6 +157,8 @@ namespace MWRender
             iter->second->removeFromScene();
             mUnrefQueue.push(std::move(iter->second));
             mObjects.erase(iter);
+            if (mInterior)
+                mInterior->remove(ptr);
 
             if (ptr.getClass().isActor())
             {
@@ -168,6 +178,8 @@ namespace MWRender
 
     void Objects::removeCell(const MWWorld::CellStore* store)
     {
+        if (mInterior)
+            mInterior->removeCell(store);
         for (PtrAnimationMap::iterator iter = mObjects.begin(); iter != mObjects.end();)
         {
             MWWorld::Ptr ptr = iter->second->getPtr();
@@ -203,6 +215,8 @@ namespace MWRender
             return;
 
         MWWorld::CellStore* newCell = cur.getCell();
+        if (mInterior)
+            mInterior->move(old, cur);
 
         osg::Group* cellnode;
         if (mCellSceneNodes.find(newCell) == mCellSceneNodes.end())

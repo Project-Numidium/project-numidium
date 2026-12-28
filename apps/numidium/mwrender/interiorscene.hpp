@@ -5,10 +5,12 @@
 #include <components/render/scene.hpp>
 #include <memory>
 #include <span>
+#include <string_view>
 
 namespace osg
 {
     class Group;
+    class Texture;
 }
 namespace osgViewer
 {
@@ -30,6 +32,30 @@ namespace EsmLoader
 
 namespace MWRender
 {
+    // The active world owns this layer. A presenter only observes it while it is attached.
+    class InteriorLayer
+    {
+    public:
+        virtual ~InteriorLayer() = default;
+        virtual bool hasModel(std::uint32_t id) const = 0;
+        virtual void update(std::uint32_t id, bool enabled, const Physics::Transform& transform, float scale = 0) = 0;
+        virtual void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts) = 0;
+        virtual void setCamera(const Render::CameraView& view, const Render::Perspective& projection) = 0;
+        virtual void drawCollision(const Physics::Scene& scene) = 0;
+        // Until actors migrate, their color and depth come from the existing camera.
+        virtual void setLegacyLayer(bool visible, osg::Texture* depth) = 0;
+    };
+
+    class InteriorPresenter
+    {
+    public:
+        virtual ~InteriorPresenter() = default;
+        virtual std::shared_ptr<InteriorLayer> prepareInterior(Resource::ResourceSystem& resources,
+            const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalSuffix)
+            = 0;
+        virtual void showInterior(const std::shared_ptr<InteriorLayer>& layer) = 0;
+    };
+
     // Owns one camera attachment. Preparation never exposes a partial scene to traversal.
     class InteriorScene
     {
