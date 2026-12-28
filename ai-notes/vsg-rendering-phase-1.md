@@ -1,5 +1,7 @@
 # Rendering phase 1 for VulkanSceneGraph
 
+See the [renderer migration roadmap](vsg-rendering-roadmap.md) for subsequent phases, build options and current status.
+
 VulkanSceneGraph (VSG) is the chosen future client renderer. Phase 1 keeps the existing OpenSceneGraph (OSG) and OpenGL client as the reference while Oblivion world support is built. No Vulkan SDK, VSG library, runtime switch, or new Luau API is required for this phase.
 
 ## Where the code now separates

@@ -20,6 +20,9 @@ namespace Numidium
         auto addOption = desc.add_options();
         addOption("help", "print help message");
         addOption("version", "print version information and quit");
+        addOption("renderer", bpo::value<std::string>()->default_value("opengl"),
+            "client renderer: opengl (game) or vulkan (experimental VSG window only)");
+        addOption("vsg-smoke-test", "with --renderer=vulkan, present frames, resize and exit");
 
         addOption("data",
             bpo::value<Files::MaybeQuotedPathContainer>()

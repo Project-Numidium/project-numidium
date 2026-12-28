@@ -12,6 +12,10 @@
 #include "engine.hpp"
 #include "options.hpp"
 
+#ifdef NUMIDIUM_ENABLE_VSG
+#include "mwrender/vsgwindow.hpp"
+#endif
+
 #include <boost/program_options/variables_map.hpp>
 
 #if defined(_WIN32)
@@ -28,16 +32,17 @@ extern "C" __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x
 #include <unistd.h>
 #endif
 
-/**
- * \brief Parses application command line and calls \ref Cfg::ConfigurationManager
- * to parse configuration files.
- *
- * Results are directly written to \ref Engine class.
- *
- * \retval true - Everything goes OK
- * \retval false - Error
- */
-bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::ConfigurationManager& cfgMgr)
+// Resolve the renderer before checking game content or starting the OpenGL client.
+enum class Startup
+{
+    Exit,
+    Error,
+    OpenGL,
+    Vulkan,
+    VulkanTest
+};
+
+Startup parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::ConfigurationManager& cfgMgr)
 {
     // Create a local alias for brevity
     namespace bpo = boost::program_options;
@@ -52,13 +57,13 @@ bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Config
     if (variables.count("help"))
     {
         Debug::getRawStdout() << desc << std::endl;
-        return false;
+        return Startup::Exit;
     }
 
     if (variables.count("version"))
     {
         Debug::getRawStdout() << Version::getNumidiumVersionDescription() << std::endl;
-        return false;
+        return Startup::Exit;
     }
 
     cfgMgr.processPaths(variables, std::filesystem::current_path());
@@ -69,6 +74,17 @@ bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Config
     Log(Debug::Info) << Version::getNumidiumVersionDescription();
 
     Settings::Manager::load(cfgMgr);
+
+    const auto& renderer = variables["renderer"].as<std::string>();
+    const bool smokeTest = variables.count("vsg-smoke-test") != 0;
+    if (renderer == "vulkan" || renderer == "vsg")
+        return smokeTest ? Startup::VulkanTest : Startup::Vulkan;
+    if (renderer != "opengl" || smokeTest)
+    {
+        Log(Debug::Error) << "Expected --renderer=opengl or --renderer=vulkan. "
+                          << "--vsg-smoke-test requires the Vulkan renderer.";
+        return Startup::Error;
+    }
 
     MWGui::DebugWindow::startLogRecording();
 
@@ -107,7 +123,7 @@ bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Config
     if (content.empty())
     {
         Log(Debug::Error) << "No content file given (esm/esp, nor ngame/naddon). Aborting...";
-        return false;
+        return Startup::Exit;
     }
     engine.addContentFile("builtin.nscripts");
     std::set<std::string> contentDedupe{ "builtin.nscripts" };
@@ -116,7 +132,7 @@ bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Config
         if (!contentDedupe.insert(contentFile).second)
         {
             Log(Debug::Error) << "Content file specified more than once: " << contentFile << ". Aborting...";
-            return false;
+            return Startup::Exit;
         }
     }
 
@@ -156,7 +172,7 @@ bool parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Config
     engine.enableFontExport(variables["export-fonts"].as<bool>());
     engine.setRandomSeed(variables["random-seed"].as<unsigned int>());
 
-    return true;
+    return Startup::OpenGL;
 }
 
 namespace
@@ -221,15 +237,29 @@ int runApplication(int argc, char* argv[])
 
     engine->setRecastMaxLogLevel(Debug::getRecastMaxLogLevel());
 
-    if (parseOptions(argc, argv, *engine, cfgMgr))
+    const Startup startup = parseOptions(argc, argv, *engine, cfgMgr);
+    switch (startup)
     {
-        if (!Misc::checkRequiredOSGPluginsArePresent())
+        case Startup::Exit:
+            return 0;
+        case Startup::Error:
             return 1;
-
-        engine->go();
+        case Startup::Vulkan:
+        case Startup::VulkanTest:
+#ifdef NUMIDIUM_ENABLE_VSG
+            return MWRender::runVsgWindow(startup == Startup::VulkanTest);
+#else
+            Log(Debug::Error) << "Vulkan support is disabled. Configure with -DNUMIDIUM_ENABLE_VSG=ON "
+                              << "or use --renderer=opengl.";
+            return 1;
+#endif
+        case Startup::OpenGL:
+            if (!Misc::checkRequiredOSGPluginsArePresent())
+                return 1;
+            engine->go();
+            return 0;
     }
-
-    return 0;
+    return 1;
 }
 
 #ifdef ANDROID

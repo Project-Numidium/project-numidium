@@ -193,6 +193,16 @@ if(BUILD_NUMIDIUM)
     endif()
 
     target_link_libraries(numidium numidium-lib)
+    if(NUMIDIUM_ENABLE_VSG)
+        target_sources(numidium PRIVATE mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp)
+        target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)
+        target_link_libraries(numidium vsg::vsg)
+        if(MSVC)
+            # SDL checks for a working system loader before the first Vulkan call.
+            target_link_options(numidium PRIVATE /DELAYLOAD:vulkan-1.dll)
+            target_link_libraries(numidium delayimp)
+        endif()
+    endif()
     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
     # NOTE: it's unclear whether the broken behavior is spec-compliant
     if (CMAKE_CXX_COMPILER_ID STREQUAL Clang)
