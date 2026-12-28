@@ -130,11 +130,11 @@ end)
 '''
 
 
-def run(binary, data):
+def run(binary, data, renderer="opengl"):
     root = Path(__file__).resolve().parents[1]
     profile = Path(tempfile.mkdtemp(prefix="opening-", dir=root / "ai-tests"))
     print(profile, flush=True)
-    prepare(binary, data, profile)
+    prepare(binary, data, profile, renderer=renderer)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
     (scripts / "world_ui.v2.lua").write_bytes(
@@ -150,6 +150,9 @@ def run(binary, data):
                                     cwd=profile, env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
                                     stdout=output, stderr=subprocess.STDOUT, timeout=185)
         text = log.read_text(encoding="utf-8", errors="replace")
+        if renderer == "vulkan":
+            markers += ("VSG client scene: live interior", "VSG placement 130113 bound 2 shapes to 2 rigid poses",
+                        "VSG legacy depth from actor camera")
         if result.returncode or any(marker not in text for marker in markers) or " E] " in text:
             raise SystemExit(f"Opening failed ({result.returncode}). See {log}")
     print("Opening passed")
@@ -159,5 +162,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
     args = parser.parse_args()
-    run(args.numidium.resolve(), args.data.resolve())
+    run(args.numidium.resolve(), args.data.resolve(), args.renderer)

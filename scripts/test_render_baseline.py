@@ -65,7 +65,7 @@ end)
 '''
 
 
-def capture(binary, data, profile, name, cell):
+def capture(binary, data, profile, name, cell, renderer="opengl"):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     entry = resources / "vfs/scripts/numidium-v2/startup.v2.lua"
@@ -91,7 +91,7 @@ def capture(binary, data, profile, name, cell):
     archives = "".join(f"fallback-archive={name}.bsa\n" for name in ("Morrowind", "Tribunal", "Bloodmoon")
                        if (data / f"{name}.bsa").exists())
     (profile / "numidium.cfg").write_text(
-        f'random-seed=42\nno-grab=1\nuser-data="{profile.as_posix()}/userdata"\ndata-local="{profile.as_posix()}/data"\n'
+        f'renderer={renderer}\nrandom-seed=42\nno-grab=1\nuser-data="{profile.as_posix()}/userdata"\ndata-local="{profile.as_posix()}/data"\n'
         f'data="{data.as_posix()}"\nresources="{resources.as_posix()}"\n'
         'content=Morrowind.esm\n' + archives, encoding="utf-8")
     (profile / "settings.cfg").write_text(
@@ -105,6 +105,8 @@ def capture(binary, data, profile, name, cell):
                             encoding="utf-8", errors="replace", timeout=150)
     (profile / "client.log").write_text(result.stdout, encoding="utf-8")
     result.check_returncode()
+    if renderer == "vulkan" and (("VSG client scene: live interior" in result.stdout) != (name == "guild")):
+        raise SystemExit(f"Unexpected renderer for {name} in {profile}")
     samples = [line.split("FRAME_INTERVALS ")[1] for line in result.stdout.splitlines() if "FRAME_INTERVALS " in line]
     snapshots = list(profile.glob("userdata/**/snapshots/*.sqlite3"))
     if len(samples) != 10 or len(snapshots) != 1 or " E] " in result.stdout:
@@ -129,6 +131,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
@@ -136,5 +139,5 @@ if __name__ == "__main__":
     print(output, flush=True)
     results = {}
     for name, cell in SCENES.items():
-        results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell)
+        results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell, args.renderer)
     (output / "timings.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

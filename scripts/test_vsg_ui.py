@@ -25,6 +25,13 @@ FRAMES = {
 def check_frames(profile, case):
     log = (profile / "numidium.log").read_text(encoding="utf-8", errors="replace")
     expected = ["VSG client UI ready", "VSG UI:", "Quitting peacefully"]
+    if case != "title":
+        expected.append("VSG client scene: live interior")
+    if case == "scene":
+        expected.append("VSG placement 547397 bound 28 shapes to 28 rigid poses")
+        travel = (profile / "travel/client.log").read_text(encoding="utf-8", errors="replace")
+        if travel.count("VSG client scene: live interior") != 3 or "VSG interior: ImperialDungeon02," not in travel:
+            raise SystemExit(f"Vulkan did not follow both cell changes in {profile}")
     if case in ("title", "scene", "singleplayer"):
         expected.append("VSG UI dynamic image:")
     if case in ("preview", "equipment"):

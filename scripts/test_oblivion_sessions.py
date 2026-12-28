@@ -167,8 +167,8 @@ end)
 '''
 
 
-def run(binary, data, profile):
-    prepare(binary, data, profile)
+def run(binary, data, profile, renderer="opengl"):
+    prepare(binary, data, profile, renderer=renderer)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
     with socket.socket() as listener:
@@ -182,6 +182,8 @@ def run(binary, data, profile):
                                     env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
                                     stdout=log, stderr=subprocess.STDOUT, timeout=135)
         text = path.read_text(encoding="utf-8", errors="replace")
+        if renderer == "vulkan" and "VSG client scene: live interior" not in text:
+            raise SystemExit(f"Vulkan scene missing from {path}")
         if result.returncode or marker not in text or " E] " in text or "SESSION_FAILED" in text:
             raise SystemExit(f"Session test failed ({result.returncode}). See {path}")
         if marker == "SESSION_SAVED":
@@ -328,7 +330,7 @@ end)
 """
 
 
-def shared(binary, data, profile):
+def shared(binary, data, profile, renderer="opengl"):
     import time
 
     with socket.socket() as listener:
@@ -337,7 +339,7 @@ def shared(binary, data, profile):
     host, guest = profile / "host", profile / "guest"
     for folder in (host, guest):
         folder.mkdir()
-        prepare(binary, data, folder)
+        prepare(binary, data, folder, renderer=renderer)
         scripts = folder / "resources/vfs/scripts/numidium-v2"
         (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
         startup = SHARED.replace("PORT_NUMBER", str(port)).replace("IS_GUEST", str(folder == guest).lower())
@@ -364,6 +366,8 @@ def shared(binary, data, profile):
                         (process.poll() is not None and (process.returncode or "SHARED_PASSED" not in output))):
                     raise SystemExit(f"Multiplayer test failed. See {folder / 'client.log'}")
             if len(processes) == 2 and all(process.poll() == 0 for process in processes.values()):
+                if renderer == "vulkan" and any("VSG client scene: live interior" not in log(p) for p in processes):
+                    raise SystemExit(f"Missing live Vulkan scene in {profile}")
                 print("SHARED_PASSED", flush=True)
                 return
             time.sleep(0.25)
@@ -379,10 +383,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
     args = parser.parse_args()
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="oblivion-sessions-", dir=scratch))
     print(folder, flush=True)
-    run(args.numidium.resolve(), args.data.resolve(), folder)
-    shared(args.numidium.resolve(), args.data.resolve(), folder)
+    run(args.numidium.resolve(), args.data.resolve(), folder, args.renderer)
+    shared(args.numidium.resolve(), args.data.resolve(), folder, args.renderer)
