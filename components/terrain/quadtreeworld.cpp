@@ -479,8 +479,23 @@ namespace Terrain
             return;
 
         osg::Object* viewer = isCullVisitor ? static_cast<osgUtil::CullVisitor*>(&nv)->getCurrentCamera() : nullptr;
+        auto pages = mPageView.lock();
+        if (!viewer || (pages && pages->mCamera != viewer))
+            pages.reset();
+        visitPages(viewer, viewer ? nv.getViewPoint() : nv.getEyePoint(),
+            nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0., &nv, pages.get());
+    }
+
+    void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime)
+    {
+        ensureQuadTreeBuilt();
+        visitPages(pages.mCamera, eye, referenceTime, nullptr, &pages);
+    }
+
+    void QuadTreeWorld::visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
+        osg::NodeVisitor* visitor, PageView* pages)
+    {
         bool needsUpdate = true;
-        osg::Vec3f viewPoint = viewer ? nv.getViewPoint() : nv.getEyePoint();
         ViewData* vd = mViewDataMap->getViewData(viewer, viewPoint, mActiveGrid, needsUpdate);
         if (needsUpdate)
         {
@@ -491,9 +506,6 @@ namespace Terrain
         }
 
         const float cellWorldSize = static_cast<float>(ESM::getCellSize(mWorldspace));
-        auto pages = mPageView.lock();
-        if (!viewer || (pages && pages->mCamera != viewer))
-            pages.reset();
         if (pages)
             pages->mPages.clear();
 
@@ -507,16 +519,15 @@ namespace Terrain
                     { entry.mRenderingNode->asGroup(), entry.mNode->getCenter(), entry.mNode->getSize() });
                 continue;
             }
-            entry.mRenderingNode->accept(nv);
+            entry.mRenderingNode->accept(*visitor);
         }
 
-        if (mHeightCullCallback && isCullVisitor)
-            updateWaterCullingView(mHeightCullCallback, vd, static_cast<osgUtil::CullVisitor*>(&nv),
+        if (mHeightCullCallback && viewer && visitor)
+            updateWaterCullingView(mHeightCullCallback, vd, static_cast<osgUtil::CullVisitor*>(visitor),
                 mStorage->getCellWorldSize(mWorldspace), !isGridEmpty());
 
         vd->resetChanged();
 
-        double referenceTime = nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0.0;
         if (referenceTime != 0.0)
         {
             vd->setLastUsageTimeStamp(referenceTime);

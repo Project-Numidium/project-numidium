@@ -36,7 +36,7 @@ namespace Terrain
             osg::Vec2f mCenter;
             float mSize;
         };
-        const osg::Object* mCamera = nullptr;
+        osg::Object* mCamera = nullptr;
         std::vector<Page> mPages;
     };
 
@@ -102,9 +102,12 @@ namespace Terrain
             unsigned int mMaxLodLevel = ~0u;
         };
         void addChunkManager(ChunkManager*);
+        void selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime);
         void setPageView(const std::shared_ptr<PageView>& view) { mPageView = view; }
 
     private:
+        void visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
+            osg::NodeVisitor* visitor, PageView* pages);
         std::weak_ptr<PageView> mPageView;
         void ensureQuadTreeBuilt();
         void loadRenderingNode(
