@@ -257,6 +257,8 @@ end)
     elif scenario == "network":
         company_movie = "missing-test-movie.bik"
     movie_setting = f"fallback=Movies_Company_Logo,{company_movie}\n" if company_movie else ""
+    # Weather preloading requests the snow and blizzard particle models even for an interior start.
+    weather_archive = "fallback-archive=Bloodmoon.bsa\n" if (data / "Bloodmoon.bsa").is_file() else ""
 
     (profile / "numidium.cfg").write_text(
         f'skip-menu={int(console_start or scenario == "skipmenu")}\nno-grab=1\n'
@@ -266,7 +268,7 @@ end)
         f'data="{data.as_posix()}"\n'
         f'resources="{resources.as_posix()}"\n'
         'content=Morrowind.esm\nfallback-archive=Morrowind.bsa\n'
-        f'{plugin}{questions}{movie_setting}'
+        f'{weather_archive}{plugin}{questions}{movie_setting}'
         f'script-run={commands.as_posix()}\n',
         encoding="utf-8",
     )

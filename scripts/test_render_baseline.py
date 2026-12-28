@@ -101,12 +101,45 @@ def prepare(binary, data, profile, name, cell, renderer):
     return entry
 
 
-def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False):
-    prepare(binary, data, profile, name, cell, renderer)
+EFFECTS = '''
+        if frame == 30 then
+            local renderer = Services.RenderService
+            local Vector3 = Numidium.Vector3
+            local point = assert(renderer:WorldPointFromViewport(0.5, 0.5, 150))
+            shot = renderer:CreateModel('w/magic_target_frost.nif')
+            shot:SetPose(point, Vector3.new(0, 1, 0), 0)
+            shot:SetLight(Vector3.new(0.4, 0.7, 1), 300)
+            renderer:PlayEffectAt('vfx_defaulthit.nif', point, 1)
+        elseif frame == 100 then
+            shot:Destroy()
+            shot = nil
+        elseif frame == 101 and settle < 2.5 then
+            -- The hit animation expires in simulation time. Keep its teardown out of the timing window.
+            settle += dt
+            frame = 100
+        end
+'''
+
+
+def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False, effects=False):
+    entry = prepare(binary, data, profile, name, cell, renderer)
     if shader_water:
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
             settings.write("[Water]\nshader = true\n")
+    if effects:
+        if name == "guild":
+            source = entry.read_text(encoding="utf-8").replace(
+                "local samples = {}", "local samples = {}\n    local shot\n    local settle = 0")
+            entry.write_text(source.replace("        frame += 1", "        frame += 1" + EFFECTS), encoding="utf-8")
+        with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
+            settings.write("[Water]\nshader = true\nrefraction = true\nreflection detail = 4\nrtt size = 512\n"
+                           "[Shadows]\nenable shadows = true\nenable indoor shadows = true\nobject shadows = true\nactor shadows = true\n"
+                           "terrain shadows = true\nshadow map resolution = 1024\nmaximum shadow map distance = 4096\n"
+                           "[Post Processing]\nenabled = true\nchain = bloomlinear,adjustments\n")
     env = os.environ.copy()
+    if effects:
+        frames = env.get("NUMIDIUM_VSG_CAPTURE_FRAMES", "").split(",")
+        env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(filter(None, [*frames, "480"]))
     if visibility:
         for key in ("NUMIDIUM_VSG_DIRECT", "NUMIDIUM_VSG_NO_OCCLUSION", "NUMIDIUM_VSG_LEGACY_LAYER"):
             env.pop(key, None)
@@ -131,6 +164,19 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
         raise SystemExit(f"Missing landscape or atmosphere in {profile}")
     if renderer == "vulkan" and name == "guild" and "VSG actor parts:" not in result.stdout:
         raise SystemExit(f"Missing guild actors in {profile}")
+    if effects:
+        passes = "water=1 reflection=512 shadow=1024" if name == "seyda" else "water=0 reflection=0 shadow=1024"
+        if f"VSG effects: {passes} post=1" not in result.stdout or "VSG skipped unsupported" in result.stdout:
+            raise SystemExit(f"Expected effects passes missing in {profile}")
+        if name == "guild":
+            roots = re.findall(r"VSG effect roots: (\d+)", result.stdout)
+            if "2" not in roots or roots[-1] != "0":
+                raise SystemExit(f"Unexpected projectile and impact lifecycle {roots} in {profile}")
+        from test_vsg_interiors import read_frame
+        w, h, rgb = read_frame(profile / "userdata/screenshots/vsg-ui-480.bmp")
+        colors = {rgb(x, y) for x in range(0, w, 13) for y in range(0, h, 13)}
+        if len(colors) < 100 or (w, h) != (1280, 720):
+            raise SystemExit(f"Unexpected effects output in {profile}")
     samples = [line.split("FRAME_INTERVALS ")[1] for line in result.stdout.splitlines() if "FRAME_INTERVALS " in line]
     snapshots = list(profile.glob("userdata/**/snapshots/*.sqlite3"))
     if len(samples) != 10 or len(snapshots) != 1 or " E] " in result.stdout:
@@ -180,7 +226,10 @@ if __name__ == "__main__":
                         help="Check the selected VSG visibility path and collect presentation timings")
     parser.add_argument("--shader-water", action="store_true",
                         help="Use the OpenGL water shader instead of the default animated water textures")
+    parser.add_argument("--effects", action="store_true", help="Exercise VSG reflection, shadow and post passes")
     args = parser.parse_args()
+    if args.effects and args.renderer != "vulkan":
+        parser.error("--effects requires --renderer vulkan")
     if args.shader_water and args.renderer != "opengl":
         parser.error("--shader-water selects the OpenGL reference material")
     if args.visibility and args.renderer != "vulkan":
@@ -194,5 +243,5 @@ if __name__ == "__main__":
         if args.scene and name != args.scene:
             continue
         results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell,
-                                args.renderer, args.visibility, args.shader_water)
+                                args.renderer, args.visibility, args.shader_water, args.effects)
     (output / "timings.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

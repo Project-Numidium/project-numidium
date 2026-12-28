@@ -193,6 +193,9 @@ def check(binary, data, profile, cycles, renderer):
             raise SystemExit(f"Missing terrain or paged objects in {log}")
         if not re.search(r"VSG atmosphere: .*next=\S+ water=1", text) or "VSG client scene: live interior" not in text:
             raise SystemExit(f"Missing weather or cell transition in {log}")
+        rain = text.split("next=textures/tx_sky_rainy.dds", 1)
+        if len(rain) != 2 or not re.search(r"VSG live particles: [1-9]\d*", rain[1]):
+            raise SystemExit(f"Rain did not produce any live VSG particles in {log}")
         after_guild = text.rsplit("VSG client scene: live interior", 1)[-1]
         if "VSG client scene: live exterior" not in after_guild or not re.search(r"VSG terrain: [1-9]\d* chunks", after_guild):
             raise SystemExit(f"Landscape did not resume after interior in {log}")

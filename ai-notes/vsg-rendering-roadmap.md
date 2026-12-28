@@ -2,9 +2,55 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
-## Current status after phase 7.5
+## Phase 8 implementation and cutover gates
 
-OpenGL remains the default. Next is **phase 8, effects and remaining features**. Begin with the auxiliary passes still visible in outdoor scenes.
+OpenGL remains the default. Phase 8 adds the VSG effects path and playtest controls. The next milestone is the phase 9 comparison. Keep the default unchanged until the visual, performance and platform checks below pass. Earlier measurements in this file describe the corresponding phase.
+
+### Render passes
+
+[VsgEffects](../apps/numidium/mwrender/vsgeffects.cpp) builds auxiliary views on the existing graphics queue. The ordinary direct path stays available when no effect needs scene color or depth. The other path draws optional reflection and shadow views, renders the world into a color and reversed-depth target, then [composites](../apps/numidium/mwrender/shaders/composite.frag) into the swapchain before debug overlays and the HUD. Size and pass changes rebuild the targets. Camera and effect parameters update in place.
+
+- Exterior water reuses the six moving wave bands, contact positions from the simulation, rain intensity and the actual water level. Enabling the water shader allows a clipped mirror view and depth-aware refraction. Water and terrain use the same projection. The OpenGL reflection and ripple targets are disabled while the exterior presenter owns the surface.
+- Shadows use one texel-aligned directional depth map with filtered sampling and a distance fade. Objects, terrain, actors and the third-person player have separate caster switches. The indirect draw list admits objects in the main view, reflected view or shadow footprint. The shadow comparison uses the visible receiver depth after opaque drawing.
+- [VsgActors](../apps/numidium/mwrender/vsgactors.cpp) consumes existing CPU particle state, fixed axes or billboard orientation, color, size, rotation and texture tiles. Sprites use instanced draws, alpha or additive blending and depth testing. Weather follows the camera. Actor attachments, temporary world effects and Luau scene models share the material and animation path. Projectiles can contribute point lights. The server and the Luau v2 API are unchanged.
+- The stock adjustments, bloomlinear and debug depth settings feed the composite shader. Unknown technique names produce a warning. World-save previews omit HUD batches. Normal screenshots wait in order for a frame with the UI. The capture paths read the presented RGB surface.
+
+### Playtesting and verification
+
+With VSG enabled at configure time, **Rendering → Playtest Renderer** in the editor can select Client default, OpenGL or Vulkan. The editor passes the explicit choice to its child process alongside the existing content and startup script. The default leaves the renderer argument unset. The editor viewport still uses Qt and OSG. No tool gains a Vulkan link requirement. The static inspection viewer below still targets mesh inspection, independent of the live world passes.
+
+Run these checks from the repository root with the existing client and data paths. The effects fixture uses a 512-pixel reflection target, 1024-pixel shadow map, refraction, bloom and adjustments. It checks creation and removal of a lit Luau projectile and a separate impact, the opaque frame readback, saved JPEGs and 300 intervals per scene. The travel fixture checks live particles during the rain transition.
+
+```powershell
+python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan --effects
+python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan
+python -B scripts/test_vsg_exteriors.py --numidium $client --data $tes3 --renderer vulkan --cycles 1
+python -B scripts/test_vsg_ui.py --numidium $client --morrowind $tes3 --oblivion $tes4
+python -B scripts/test_vsg_window.py --numidium $client
+python -B scripts/test_vsg_interiors.py --numidium $client --morrowind $tes3 --oblivion $tes4
+```
+
+### Phase 8 measurements
+
+Windows, RTX 3080, RelWithDebInfo at 1280 × 720. Each cell below reports median and 95th percentile frame intervals in milliseconds over 300 frames. These are client intervals and include work outside the GPU. The control uses default VSG settings, including the water surface in Seyda Neen. The additional settings are enabled together, so this comparison does not isolate any one pass.
+
+| Scene | Default OpenGL | Default VSG | VSG effects fixture |
+| --- | ---: | ---: | ---: |
+| Balmora, Guild of Mages | 2.13 / 3.35 | 3.69 / 4.70 | 6.51 / 8.18 |
+| Seyda Neen | 3.86 / 7.22 | 5.95 / 9.34 | 12.57 / 13.97 |
+
+The one-cycle travel check made six moves, reached 110 terrain chunks and peaked at 3345 MiB resident. The rain view exceeded 1000 active particles. Profile the auxiliary views, full-resolution bloom taps, legacy rendering and recompilation during emitter growth separately before drawing conclusions about performance. Keep the long-session and hardware comparison gates for phase 9.
+
+The full preset built the client, server, editor and utilities. All 22 configured CTest cases passed. Desktop checks covered the Oblivion intro and title, prison and travel, Morrowind save and resume, pause, scaled preview and equipment. The window and static inspection tests passed for both games. The rebuilt niftest read the frost projectile and impact from Morrowind.bsa and an Imperial head part from the Oblivion meshes archive. These checks run independently of the editor's own viewport.
+
+### Remaining dependencies and parity checks
+
+| Area | Current dependency or difference | Check before cutover |
+| --- | --- | --- |
+| World and resources | OSG still owns NIF update and cull traversal, controllers, particle simulation, picking, some bounds, terrain paging and image decoding. | Verify simulation timing and animation after extracting each dependency. Test particle occlusion under roofs, trails, sorted transparency, glow and distortion spells. |
+| Auxiliary rendering | Legacy color and depth can still supply the night sky, underwater scenes, first-person weapon projection and unsupported cells. Some legacy shadow and post work can overlap VSG. | Profile cold loads, travel and topology changes. Compare reflected lighting, transparent surfaces, grazing angles and shadow bias against OpenGL. Split shadow maps, all reflection detail masks and arbitrary modded .nfx programs remain open. |
+| UI and tools | The client still requires a working OpenGL context for the compatibility layer and some map, video and preview resources. Screenshot encoders use osgDB. The editor embeds osgQt. | Check F12 encoders and simultaneous save requests, exercise a real editor launch and inspect both editor viewports. Keep command-line tools and the server buildable without VSG. |
+| Accessibility and platforms | Windows desktop captures cover the existing scaled and clipped UI fixture. High contrast, screen magnification, controller-only navigation, screen readers, HDR, mixed-DPI moves and device loss need manual checks. | Recheck focus and text contrast with post effects enabled. Verify Linux, macOS portability, other GPUs, depth format support, packaging and validation layers before changing defaults. |
 
 ### Phase 7.5 performance work
 
@@ -174,7 +220,7 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 6. **Actors, complete.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. Begin FaceGen geometry on the shared actor and preview interfaces. Keep morph data and evaluation reusable across renderers.
 7. **Exteriors, complete.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
 7.5. **VSG performance, implemented.** Profile CPU and GPU work, overlap transfers and recording, reuse scene resources, reduce background readbacks, batch opaque draws, test frustum and hierarchical occlusion, and compare frame intervals and memory. Keep parity as a cutover gate.
-8. **Effects and remaining features.** Match shadows, particles, magic effects, post-processing, screenshots, editor and tool workflows. Inventory remaining OSG and OpenGL dependencies and accessibility or platform regressions.
+8. **Effects and remaining features, implemented with parity checks outstanding.** See the render pass inventory and cutover gates above.
 9. **Cutover.** Measure CPU and GPU frame time, stutter, startup and memory alongside image and gameplay parity. Validate supported platforms, packaging, multiplayer and Morrowind saves. Change the default only after parity. Retire OpenGL and remaining OSG dependencies when all consumers have successors.
 
 Gameplay work independent of rendering can continue alongside these phases. Do not introduce renderer-specific save, mod or network requirements.
