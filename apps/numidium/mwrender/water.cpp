@@ -6,6 +6,7 @@
 
 #include <osg/Image>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/fallback/fallback.hpp>
 #include <components/misc/constants.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -24,7 +25,7 @@ namespace MWRender
         std::vector<VFS::Path::Normalized> paths;
         listAssetsToPreload(paths);
         for (const auto& path : paths)
-            mFrames.push_back(resources.getImageManager()->getImage(path));
+            mFrames.push_back(SceneUtil::textureImage(resources.getImageManager()->getImage(path)));
     }
 
     Water::~Water() = default;

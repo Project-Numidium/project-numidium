@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_GROUNDCOVER_H
 #define NUMIDIUM_MWRENDER_GROUNDCOVER_H
 
+#include <components/resource/sceneresource.hpp>
 #include <components/esm3/loadcell.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/terrain/quadtreeworld.hpp>

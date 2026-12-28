@@ -10,6 +10,7 @@
 #include <osgParticle/Operator>
 #include <osgParticle/ParticleSystemUpdater>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/settings/values.hpp>
 
 #include <components/sceneutil/controller.hpp>
@@ -331,7 +332,7 @@ namespace MWRender
 
         constexpr VFS::Path::NormalizedView raindropImage("textures/tx_raindrop_01.dds");
         osg::ref_ptr<osg::Texture2D> raindropTex
-            = new osg::Texture2D(mSceneManager->getImageManager()->getImage(raindropImage));
+            = new osg::Texture2D(SceneUtil::textureImage(mSceneManager->getImageManager()->getImage(raindropImage)));
         raindropTex->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
         raindropTex->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
 
@@ -664,7 +665,7 @@ namespace MWRender
             mClouds = weather.mCloudTexture;
 
             osg::ref_ptr<osg::Texture2D> cloudTex
-                = new osg::Texture2D(mSceneManager->getImageManager()->getImage(mClouds));
+                = new osg::Texture2D(SceneUtil::textureImage(mSceneManager->getImageManager()->getImage(mClouds)));
             cloudTex->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
             cloudTex->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
 
@@ -684,7 +685,7 @@ namespace MWRender
             if (!mNextClouds.empty())
             {
                 osg::ref_ptr<osg::Texture2D> cloudTex
-                    = new osg::Texture2D(mSceneManager->getImageManager()->getImage(mNextClouds));
+                    = new osg::Texture2D(SceneUtil::textureImage(mSceneManager->getImageManager()->getImage(mNextClouds)));
                 cloudTex->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
                 cloudTex->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
 

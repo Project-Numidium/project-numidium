@@ -1,18 +1,18 @@
 #include "collisionshapemanager.hpp"
 
-#include "niffilemanager.hpp"
 #include "cachestats.hpp"
+#include "colladacollision.hpp"
+#include "niffilemanager.hpp"
 
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/collisionloader.hpp>
+#include <components/vfs/manager.hpp>
 
 namespace Resource
 {
-    CollisionShapeManager::CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay,
-        SceneLoader sceneLoader)
+    CollisionShapeManager::CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay)
         : ResourceManager(vfs, expiryDelay)
         , mFiles(files)
-        , mSceneLoader(std::move(sceneLoader))
     {
     }
 
@@ -21,9 +21,10 @@ namespace Resource
         if (auto cached = mCache->getRefFromObjectCache(name))
             return cached;
         const auto ext = Misc::getFileExtension(name.value());
-        if (Misc::isLegacySceneExtension(ext) || (mSceneLoader && ext == "spt"))
+        if (ext != "nif" && ext != "dae")
             return {};
-        auto source = mSceneLoader && ext != "nif" ? mSceneLoader(name) : Nif::CollisionLoader().load(*mFiles.get(name));
+        auto source = ext == "dae" ? loadColladaCollision(name, *mVFS->get(name))
+                                   : Nif::CollisionLoader().load(*mFiles.get(name));
         if (!source)
             return {};
         mCache->addEntryToObjectCache(name.value(), source);

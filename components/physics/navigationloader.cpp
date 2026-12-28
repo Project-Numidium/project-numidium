@@ -3,16 +3,13 @@
 #include <components/misc/convert.hpp>
 #include <components/resource/collisionshapeinstance.hpp>
 #include <components/resource/collisionshapemanager.hpp>
-#include <components/resource/osgcollision.hpp>
-#include <components/resource/scenemanager.hpp>
 
 namespace Physics
 {
-    NavigationLoader makeNavigationLoader(const VFS::Manager& vfs, Resource::SceneManager& sceneManager,
-        Resource::NifFileManager& nifFileManager, double expiryDelay)
+    NavigationLoader makeNavigationLoader(const VFS::Manager& vfs, Resource::NifFileManager& nifFileManager, double expiryDelay)
     {
         auto cache = std::make_shared<Resource::CollisionShapeManager>(
-            &vfs, nifFileManager, expiryDelay, Resource::makeOsgCollisionLoader(sceneManager));
+            &vfs, nifFileManager, expiryDelay);
         return [cache](VFS::Path::NormalizedView path, const ESM::Position& position, float scale) -> NavigationObject {
             auto shape = cache->getShape(path);
             if (!shape || !shape->hasCollision() || shape->mVisualCollisionType != Resource::VisualCollisionType::None)

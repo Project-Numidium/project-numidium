@@ -17,6 +17,7 @@
 
 #include <osgParticle/Particle>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/misc/rng.hpp>
 
 #include <components/resource/imagemanager.hpp>
@@ -435,11 +436,11 @@ namespace MWRender
 
         void setTextures(VFS::Path::NormalizedView phaseTex, VFS::Path::NormalizedView circleTex)
         {
-            mPhaseTex = new osg::Texture2D(mImageManager.getImage(phaseTex));
+            mPhaseTex = new osg::Texture2D(SceneUtil::textureImage(mImageManager.getImage(phaseTex)));
             mPhaseTex->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             mPhaseTex->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             mPhaseTex->setLODBias(-0.75f); // Vanilla doesn't appear to use mipmaps at all
-            mCircleTex = new osg::Texture2D(mImageManager.getImage(circleTex));
+            mCircleTex = new osg::Texture2D(SceneUtil::textureImage(mImageManager.getImage(circleTex)));
             mCircleTex->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             mCircleTex->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             mCircleTex->setLODBias(-0.75f);
@@ -512,7 +513,7 @@ namespace MWRender
 
     AtmosphereNightUpdater::AtmosphereNightUpdater(Resource::ImageManager* imageManager)
         : mColor(osg::Vec4f(0, 0, 0, 0))
-        , mTexture(new osg::Texture2D(imageManager->getWarningImage()))
+        , mTexture(new osg::Texture2D(SceneUtil::textureImage(imageManager->getWarningImage())))
     {
         mTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
         mTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
@@ -685,7 +686,7 @@ namespace MWRender
 
         constexpr VFS::Path::NormalizedView image("textures/tx_sun_05.dds");
 
-        osg::ref_ptr<osg::Texture2D> sunTex = new osg::Texture2D(imageManager.getImage(image));
+        osg::ref_ptr<osg::Texture2D> sunTex = new osg::Texture2D(SceneUtil::textureImage(imageManager.getImage(image)));
         sunTex->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
         sunTex->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
 
@@ -817,7 +818,7 @@ namespace MWRender
     void Sun::createSunFlash(Resource::ImageManager& imageManager)
     {
         constexpr VFS::Path::NormalizedView image("textures/tx_sun_flash_grey_05.dds");
-        osg::ref_ptr<osg::Texture2D> tex = new osg::Texture2D(imageManager.getImage(image));
+        osg::ref_ptr<osg::Texture2D> tex = new osg::Texture2D(SceneUtil::textureImage(imageManager.getImage(image)));
         tex->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
         tex->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
 

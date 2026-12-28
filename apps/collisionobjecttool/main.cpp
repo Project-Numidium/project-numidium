@@ -12,15 +12,10 @@
 #include <components/files/multidircollection.hpp>
 #include <components/misc/strings/conversion.hpp>
 #include <components/platform/platform.hpp>
-#include <components/resource/bgsmfilemanager.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <components/resource/collisionshapemanager.hpp>
-#include <components/resource/osgcollision.hpp>
 #include <components/resource/foreachcollisionobject.hpp>
-#include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
-#include <components/resource/scenemanager.hpp>
-#include <components/resource/sptfilemanager.hpp>
 #include <components/settings/settings.hpp>
 #include <components/settings/values.hpp>
 #include <components/toutf8/toutf8.hpp>
@@ -176,14 +171,8 @@ namespace
             = EsmLoader::loadEsmData(query, contentFiles, fileCollections, readers, &encoder);
 
         constexpr double expiryDelay = 0;
-        Resource::ImageManager imageManager(&vfs, expiryDelay);
         Resource::NifFileManager nifFileManager(&vfs, &encoder.getStatelessEncoder());
-        Resource::BgsmFileManager bgsmFileManager(&vfs, expiryDelay);
-        Resource::SptFileManager sptFileManager(&vfs, expiryDelay);
-        Resource::SceneManager sceneManager(
-            &vfs, &imageManager, &nifFileManager, &bgsmFileManager, &sptFileManager, expiryDelay);
-        Resource::CollisionShapeManager collisionShapeManager(&vfs, nifFileManager, expiryDelay,
-            Resource::makeOsgCollisionLoader(sceneManager));
+        Resource::CollisionShapeManager collisionShapeManager(&vfs, nifFileManager, expiryDelay);
 
         Resource::forEachCollisionObject(
             readers, vfs, collisionShapeManager, esmData, [](const ESM::Cell& cell, const Resource::CollisionObject& object) {

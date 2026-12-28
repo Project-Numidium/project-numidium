@@ -17,6 +17,7 @@
 
 #include <osgUtil/TangentSpaceGenerator>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/misc/osguservalues.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -341,7 +342,7 @@ namespace Shader
                 const VFS::Path::Normalized normalHeightMapPath(normalHeightMap);
                 if (!mNormalHeightMapPattern.empty() && mImageManager.getVFS()->exists(normalHeightMapPath))
                 {
-                    image = mImageManager.getImage(normalHeightMapPath);
+                    image = SceneUtil::textureImage(mImageManager.getImage(normalHeightMapPath));
                     normalHeight = true;
                 }
                 else
@@ -350,7 +351,7 @@ namespace Shader
                     const VFS::Path::Normalized normalMapPath(normalMapFileName);
                     if (mImageManager.getVFS()->exists(normalMapPath))
                     {
-                        image = mImageManager.getImage(normalMapPath);
+                        image = SceneUtil::textureImage(mImageManager.getImage(normalMapPath));
                     }
                 }
                 // Avoid using the auto-detected normal map if it's already being used as a bump map.
@@ -403,7 +404,7 @@ namespace Shader
                 const VFS::Path::Normalized specularMapPath(specularMapFileName);
                 if (mImageManager.getVFS()->exists(specularMapPath))
                 {
-                    osg::ref_ptr<osg::Image> image(mImageManager.getImage(specularMapPath));
+                    osg::ref_ptr<osg::Image> image(SceneUtil::textureImage(mImageManager.getImage(specularMapPath)));
                     osg::ref_ptr<osg::Texture2D> specularMapTex(new osg::Texture2D(image));
                     specularMapTex->setTextureSize(image->s(), image->t());
                     specularMapTex->setWrap(osg::Texture::WRAP_S, diffuseMap->getWrap(osg::Texture::WRAP_S));

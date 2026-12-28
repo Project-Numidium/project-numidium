@@ -7,9 +7,9 @@
 #include <stdexcept>
 #include <string_view>
 
-#include <osg/Image>
+#include <components/render/image.hpp>
 
-#include <osgDB/WriteFile>
+#include <fstream>
 
 #include <MyGUI_FactoryManager.h>
 #include <MyGUI_RenderManager.h>
@@ -502,15 +502,12 @@ namespace Gui
 
         if (mExportFonts)
         {
-            osg::ref_ptr<osg::Image> image = new osg::Image;
-            image->allocateImage(width, height, 1, GL_RGBA, GL_UNSIGNED_BYTE);
-            assert(image->isDataContiguous());
-            memcpy(image->data(), textureData.data(), textureData.size());
-            // Convert to OpenGL origin for sensible output
-            image->flipVertical();
-
+            Render::Image image(width, height);
+            std::memcpy(image.mPixels.data(), textureData.data(), textureData.size());
+            const auto bytes = Render::encodeImage(image, "png");
             Log(Debug::Info) << "Writing " << name + ".png";
-            osgDB::writeImageFile(*image, name + ".png");
+            if (!std::ofstream(name + ".png", std::ios::binary).write(bytes.data(), bytes.size()))
+                throw std::runtime_error("Failed to export font bitmap");
         }
 
         MyGUI::ITexture* texture = MyGUI::RenderManager::getInstance().createTexture(bitmapPath);

@@ -10,7 +10,6 @@
 
 namespace Resource
 {
-    class SceneManager;
     class NifFileManager;
 }
 namespace VFS
@@ -28,7 +27,6 @@ namespace Physics
 
     using NavigationLoader = std::function<NavigationObject(VFS::Path::NormalizedView, const ESM::Position&, float)>;
 
-    NavigationLoader makeNavigationLoader(const VFS::Manager& vfs, Resource::SceneManager& sceneManager,
-        Resource::NifFileManager& nifFileManager, double expiryDelay);
+    NavigationLoader makeNavigationLoader(const VFS::Manager& vfs, Resource::NifFileManager& nifFileManager, double expiryDelay);
 }
 #endif

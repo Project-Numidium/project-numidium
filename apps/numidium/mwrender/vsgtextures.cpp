@@ -2,6 +2,7 @@
 
 #include <components/misc/resourcehelpers.hpp>
 #include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/textureimage.hpp>
 #include <components/vfs/manager.hpp>
 
 #include <vsg/core/Array.h>
@@ -36,10 +37,49 @@ namespace MWRender
 
     }
 
-    // ImageManager is used solely as a CPU decoder. Copy the entire block chain
-    // into VSG storage before the source cache and its VFS are released.
+    vsg::ref_ptr<vsg::Data> copyVsgPixels(const Render::Texture& source)
+    {
+        using Format = Render::TextureFormat;
+        if (source.mDepth != 1 || !source.mWidth || !source.mHeight)
+            throw std::runtime_error("Expected a 2D texture");
+        vsg::Data::Properties properties;
+        properties.mipLevels = static_cast<uint8_t>(source.mMipOffsets.size() + 1);
+        switch (source.mFormat)
+        {
+            case Format::RGBA8: properties.format = VK_FORMAT_R8G8B8A8_UNORM; break;
+            case Format::BC1: properties.format = VK_FORMAT_BC1_RGB_UNORM_BLOCK; break;
+            case Format::BC1Alpha: properties.format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; break;
+            case Format::BC2: properties.format = VK_FORMAT_BC2_UNORM_BLOCK; break;
+            case Format::BC3: properties.format = VK_FORMAT_BC3_UNORM_BLOCK; break;
+            case Format::BC4: properties.format = VK_FORMAT_BC4_UNORM_BLOCK; break;
+            case Format::BC5: properties.format = VK_FORMAT_BC5_UNORM_BLOCK; break;
+            case Format::BC7: properties.format = VK_FORMAT_BC7_UNORM_BLOCK; break;
+        }
+        auto storage = vsg::ubyteArray::create(source.mPixels.size());
+        vsg::ref_ptr<vsg::Data> data;
+        if (source.mFormat == Format::RGBA8)
+            data = vsg::ubvec4Array2D::create(storage, 0, 4, source.mWidth, source.mHeight, properties);
+        else
+        {
+            properties.blockWidth = properties.blockHeight = 4;
+            const auto w = (source.mWidth + 3) / 4;
+            const auto h = (source.mHeight + 3) / 4;
+            if (source.mFormat == Format::BC1 || source.mFormat == Format::BC1Alpha || source.mFormat == Format::BC4)
+                data = vsg::block64Array2D::create(storage, 0, 8, w, h, properties);
+            else
+                data = vsg::block128Array2D::create(storage, 0, 16, w, h, properties);
+        }
+        if (data->dataSize() > storage->dataSize())
+            throw std::runtime_error("Truncated texture mip chain");
+        std::memcpy(data->dataPointer(), source.mPixels.data(), source.mPixels.size());
+        return data;
+    }
+
+    // Procedural scene images and old material bindings can still arrive through the graph.
     vsg::ref_ptr<vsg::Data> copyVsgPixels(const osg::Image& source)
     {
+        if (const auto* pixels = SceneUtil::textureSource(source))
+            return copyVsgPixels(*pixels);
         const auto width = static_cast<uint32_t>(source.s());
         const auto height = static_cast<uint32_t>(source.t());
         if (!source.data() || !width || !height || source.r() != 1)
@@ -131,7 +171,7 @@ namespace MWRender
                 return load(std::string(fixed.value()), view->mWrapS, view->mWrapT);
             }
             if (const auto* pixels = std::get_if<Render::ImageView>(&view->mSource))
-                if (auto image = SceneUtil::createImage(*pixels, "embedded"))
+                if (auto image = Render::embeddedTexture(*pixels))
                     return sample(copyVsgPixels(*image), view->mWrapS, view->mWrapT);
         }
         return glow ? mBlack : mWhite;

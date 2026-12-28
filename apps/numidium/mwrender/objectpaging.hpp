@@ -2,7 +2,7 @@
 #define NUMIDIUM_MWRENDER_OBJECTPAGING_H
 
 #include <components/esm3/refnum.hpp>
-#include <components/resource/resourcemanager.hpp>
+#include <components/resource/sceneresource.hpp>
 #include <components/terrain/quadtreeworld.hpp>
 
 #include <mutex>

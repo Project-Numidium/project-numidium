@@ -12,11 +12,6 @@
 #include "cachestats.hpp"
 #include "objectcache.hpp"
 
-namespace osg
-{
-    class State;
-}
-
 namespace Resource
 {
 
@@ -85,14 +80,6 @@ namespace Resource
             }
 
             return ValueType();
-        }
-
-        /** call releaseGLObjects on all objects attached to the object cache. */
-        void releaseGLObjects(osg::State* state) requires ReleasesGLObjects<ValueType>
-        {
-            std::lock_guard<std::mutex> lock(mObjectCacheMutex);
-            for (const auto& [key, value] : mObjectCache)
-                value->releaseGLObjects(state);
         }
 
         CacheStats getStats() const

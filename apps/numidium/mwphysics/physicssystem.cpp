@@ -16,7 +16,6 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/conversion.hpp>
 #include <components/resource/collisionshapemanager.hpp>
-#include <components/resource/osgcollision.hpp>
 #include <components/resource/collisionshapeinstance.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/resource/resourcesystem.hpp>
@@ -84,8 +83,7 @@ namespace MWPhysics
         GetNodeTransformRelativeToBase getNodeTransformRelativeToBase)
         : mPhysicsDt(1.f / 60.f)
         , mShapeManager(std::make_unique<Resource::CollisionShapeManager>(resourceSystem->getVFS(),
-              *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay,
-              Resource::makeOsgCollisionLoader(*resourceSystem->getSceneManager())))
+              *resourceSystem->getNifFileManager(), Settings::cells().mCacheExpiryDelay))
         , mResourceSystem(resourceSystem)
         , mDebugDrawEnabled(false)
         , mTimeAccum(0.0f)

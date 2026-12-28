@@ -28,7 +28,7 @@
 #include <osg/io_utils>
 #include <osg/Depth>
 
-#include <osgDB/SharedStateManager>
+#include "sharedstate.hpp"
 
 #include <osgUtil/TransformAttributeFunctor>
 #include <osgUtil/Statistics>
@@ -88,9 +88,8 @@ void Optimizer::optimize(osg::Node* node, unsigned int options)
 
     if (options & SHARE_DUPLICATE_STATE && _sharedStateManager)
     {
-        if (_sharedStateMutex) _sharedStateMutex->lock();
-        _sharedStateManager->share(node);
-        if (_sharedStateMutex) _sharedStateMutex->unlock();
+        std::lock_guard lock(*_sharedStateMutex);
+        node->accept(*_sharedStateManager);
     }
 
     if (options & REMOVE_REDUNDANT_NODES)

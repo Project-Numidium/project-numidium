@@ -93,50 +93,6 @@ namespace Render
         throw std::invalid_argument("Unsupported screenshot format");
     }
 
-    Image decodeTrueColorTga(std::span<const char> data)
-    {
-        // Older saves used 32-bit TGA for fog. Support both raw and RLE truecolor rows.
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());
-        if (data.size() < 18 || bytes[1] != 0 || (bytes[2] != 2 && bytes[2] != 10)
-            || (bytes[16] != 24 && bytes[16] != 32) || (bytes[17] & 0xc0))
-            throw std::runtime_error("Unsupported TGA header");
-        const int width = bytes[12] | (bytes[13] << 8);
-        const int height = bytes[14] | (bytes[15] << 8);
-        const int channels = bytes[16] / 8;
-        const bool rle = bytes[2] == 10;
-        const bool right = (bytes[17] & 0x10) != 0;
-        const bool top = (bytes[17] & 0x20) != 0;
-        std::size_t offset = 18 + bytes[0];
-        const auto count = byteCount(width, height) / 4;
-        if (offset > data.size() || count > (data.size() - offset) / channels * (rle ? 128 : 1))
-            throw std::runtime_error("Truncated TGA payload");
-        Image result(width, height);
-        for (std::size_t i = 0; i < count;)
-        {
-            if (offset >= data.size())
-                throw std::runtime_error("Truncated TGA packet");
-            const unsigned header = rle ? bytes[offset++] : 0;
-            const unsigned run = (header & 127) + 1;
-            const bool repeated = (header & 128) != 0;
-            const unsigned length = (repeated ? 1 : run) * channels;
-            if (run > count - i || length > data.size() - offset)
-                throw std::runtime_error("Invalid TGA run");
-            for (unsigned j = 0; j < run; ++j, ++i)
-            {
-                const auto* pixel = bytes + offset + (repeated ? 0 : j * channels);
-                const auto x = right ? width - 1 - i % width : i % width;
-                const auto y = top ? i / width : height - 1 - i / width;
-                auto* dest = result.mPixels.data() + 4 * (y * width + x);
-                dest[0] = pixel[2];
-                dest[1] = pixel[1];
-                dest[2] = pixel[0];
-                dest[3] = channels == 4 ? pixel[3] : 255;
-            }
-            offset += length;
-        }
-        return result;
-    }
-
     Image decodePng(std::span<const char> data)
     {
         png_image image{};

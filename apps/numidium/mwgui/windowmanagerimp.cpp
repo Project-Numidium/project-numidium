@@ -1,4 +1,5 @@
 #include "windowmanagerimp.hpp"
+#include <components/sceneutil/textureimage.hpp>
 #include <components/sceneutil/frameloop.hpp>
 
 #include <algorithm>
@@ -1769,7 +1770,7 @@ namespace MWGui
     void WindowManager::createLuaCursor(const std::string& name, const std::string& path, int width, int height,
         int hotspotX, int hotspotY, double rotation)
     {
-        osg::ref_ptr<osg::Image> image = mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path));
+        osg::ref_ptr<osg::Image> image = SceneUtil::textureImage(mResourceSystem->getImageManager()->getImage(VFS::Path::Normalized(path)));
         if (!image.valid())
         {
             Log(Debug::Warning) << "Failed to load Lua cursor texture: " << path;
@@ -2340,7 +2341,7 @@ namespace MWGui
 
             const VFS::Path::Normalized path(imgSetPointer->getImageSet()->getIndexInfo(0, 0).texture);
 
-            osg::ref_ptr<osg::Image> image = mResourceSystem->getImageManager()->getImage(path);
+            osg::ref_ptr<osg::Image> image = SceneUtil::textureImage(mResourceSystem->getImageManager()->getImage(path));
 
             if (image.valid())
             {

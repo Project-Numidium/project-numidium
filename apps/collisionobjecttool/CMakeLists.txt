@@ -4,6 +4,7 @@ set(COLLISIONMESHTOOL
 source_group(apps\\collisionobjecttool FILES ${COLLISIONMESHTOOL})
 
 numidium_add_executable(numidium-collisionobjecttool ${COLLISIONMESHTOOL})
+numidium_headless_target(numidium-collisionobjecttool)
 
 target_link_libraries(numidium-collisionobjecttool
     Boost::program_options

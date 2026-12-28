@@ -11,7 +11,7 @@
 #include <osg/Texture>
 #include <osg/ref_ptr>
 
-#include "resourcemanager.hpp"
+#include "sceneresource.hpp"
 
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/vfs/pathutil.hpp>
@@ -36,7 +36,11 @@ namespace Resource
     class NifFileManager;
     class BgsmFileManager;
     class SptFileManager;
-    class SharedStateManager;
+}
+
+namespace SceneUtil
+{
+    class SharedState;
 }
 
 namespace osgUtil
@@ -210,7 +214,7 @@ namespace Resource
         std::array<osg::ref_ptr<osg::Texture>, 2> mOpaqueDepthTex;
         std::array<osg::ref_ptr<osg::Texture>, 2> mOpaqueColorTex;
 
-        osg::ref_ptr<Resource::SharedStateManager> mSharedStateManager;
+        osg::ref_ptr<SceneUtil::SharedState> mSharedStateManager;
 
         Resource::ImageManager* mImageManager;
         Resource::NifFileManager* mNifFileManager;

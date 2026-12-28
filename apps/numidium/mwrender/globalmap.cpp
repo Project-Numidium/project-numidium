@@ -3,6 +3,7 @@
 #include <osg/Image>
 #include <osg/Texture2D>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
 #include <components/settings/values.hpp>
 
@@ -200,7 +201,7 @@ namespace MWRender
         // Load color LUT texture
         const VFS::Path::Normalized colorLutPath(palette);
         auto resourceSystem = MWBase::Environment::get().getResourceSystem();
-        osg::ref_ptr<osg::Image> colorLut = resourceSystem->getImageManager()->getImage(colorLutPath);
+        osg::ref_ptr<osg::Image> colorLut = SceneUtil::textureImage(resourceSystem->getImageManager()->getImage(colorLutPath));
 
         // Validate LUT dimensions
         if (!colorLut || colorLut->s() != 256 || colorLut->t() != 1)

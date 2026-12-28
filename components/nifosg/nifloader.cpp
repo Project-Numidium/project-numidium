@@ -17,6 +17,7 @@
 #include <yaml-cpp/yaml.h>
 
 // resource
+#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
 #include <components/misc/convert.hpp>
@@ -1047,7 +1048,7 @@ namespace NifOsg
             if (!mImageManager)
                 return nullptr;
 
-            return mImageManager->getImage(Misc::ResourceHelpers::correctTexturePath(path, *mImageManager->getVFS()));
+            return SceneUtil::textureImage(mImageManager->getImage(Misc::ResourceHelpers::correctTexturePath(path, *mImageManager->getVFS())));
         }
 
         static osg::ref_ptr<osg::Texture2D> attachTexture(const std::string& name, osg::ref_ptr<osg::Image> image,

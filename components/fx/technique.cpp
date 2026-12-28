@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL_opengl_glext.h>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/files/conversion.hpp>
 #include <components/misc/strings/algorithm.hpp>
@@ -438,7 +439,7 @@ namespace Fx
             {
                 expect<Lexer::String>();
                 const osg::ref_ptr<osg::Image> image
-                    = mImageManager.getImage(VFS::Path::Normalized(std::get<Lexer::String>(mToken).mValue), is3D);
+                    = SceneUtil::textureImage(mImageManager.getImage(VFS::Path::Normalized(std::get<Lexer::String>(mToken).mValue), is3D));
                 if constexpr (is1D)
                 {
                     type = Types::SamplerType::Texture_1D;

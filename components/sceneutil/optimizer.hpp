@@ -30,16 +30,13 @@
 
 // NOLINTBEGIN(readability-identifier-naming)
 
-namespace osgDB
-{
-    class SharedStateManager;
-}
 
 //namespace osgUtil {
 namespace SceneUtil {
 
 // forward declare
 class Optimizer;
+class SharedState;
 
 /** Helper base class for implementing Optimizer techniques.*/
 class BaseOptimizerVisitor : public osg::NodeVisitor
@@ -130,7 +127,11 @@ class Optimizer
         void setMergeAlphaBlending(bool merge) { _mergeAlphaBlending = merge; }
         void setViewPoint(const osg::Vec3f& viewPoint) { _viewPoint = viewPoint; }
 
-        void setSharedStateManager(osgDB::SharedStateManager* sharedStateManager, std::mutex* sharedStateMutex) { _sharedStateMutex = sharedStateMutex; _sharedStateManager = sharedStateManager; }
+        void setSharedStateManager(SharedState& state, std::mutex& mutex)
+        {
+            _sharedStateManager = &state;
+            _sharedStateMutex = &mutex;
+        }
 
         /** Reset internal data to initial state - the getPermissibleOptionsMap is cleared.*/
         void reset();
@@ -269,7 +270,7 @@ class Optimizer
         osg::Vec3f _viewPoint;
         bool _mergeAlphaBlending;
 
-        osgDB::SharedStateManager* _sharedStateManager;
+        SharedState* _sharedStateManager;
         mutable std::mutex* _sharedStateMutex;
 
     public:

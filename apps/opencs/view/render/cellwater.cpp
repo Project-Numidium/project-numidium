@@ -18,6 +18,7 @@
 #include <apps/opencs/model/world/record.hpp>
 #include <apps/opencs/model/world/universalid.hpp>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/esm3/loadland.hpp>
 #include <components/fallback/fallback.hpp>
 #include <components/misc/strings/lower.hpp>
@@ -184,7 +185,7 @@ namespace CSVRender
         Resource::ImageManager* imageManager = mData.getResourceSystem()->getImageManager();
 
         osg::ref_ptr<osg::Texture2D> waterTexture = new osg::Texture2D();
-        waterTexture->setImage(imageManager->getImage(texturePath));
+        waterTexture->setImage(SceneUtil::textureImage(imageManager->getImage(texturePath)));
         waterTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
         waterTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
 

@@ -3,9 +3,6 @@
 
 #include <memory>
 
-#include <osg/Node>
-#include <osg/ref_ptr>
-
 #include <components/vfs/pathutil.hpp>
 
 #include "objectcache.hpp"
@@ -13,11 +10,6 @@
 namespace VFS
 {
     class Manager;
-}
-
-namespace osg
-{
-    class State;
 }
 
 namespace Resource
@@ -31,7 +23,6 @@ namespace Resource
         virtual void clearCache() = 0;
         virtual void setExpiryDelay(double expiryDelay) = 0;
         virtual void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const = 0;
-        virtual void releaseGLObjects(osg::State* state) = 0;
     };
 
     /// @brief Base class for managers that require a virtual file system and object cache.
@@ -66,23 +57,11 @@ namespace Resource
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override {}
 
-        void releaseGLObjects(osg::State* state) override
-        {
-            // Only meaningful for caches whose values are GL-backed; see objectcache.hpp.
-            if constexpr (requires { mCache->releaseGLObjects(state); })
-                mCache->releaseGLObjects(state);
-        }
-
     protected:
         const VFS::Manager* mVFS;
         std::unique_ptr<CacheType> mCache;
         double mExpiryDelay;
     };
-
-    /// Caching a scene graph is the common case, so it gets a name rather than the
-    /// same template arguments at every use.
-    template <class KeyType>
-    using NodeResourceManager = GenericResourceManager<KeyType, osg::ref_ptr<osg::Node>>;
 
     template <class ValueType>
     class ResourceManager : public GenericResourceManager<std::string, ValueType>

@@ -3,7 +3,7 @@
 
 #include <tuple>
 
-#include <components/resource/resourcemanager.hpp>
+#include <components/resource/sceneresource.hpp>
 
 #include "buffercache.hpp"
 #include "quadtreeworld.hpp"

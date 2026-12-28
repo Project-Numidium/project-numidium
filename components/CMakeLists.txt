@@ -45,17 +45,6 @@ endif (GIT_CHECKOUT)
 
 list (APPEND COMPONENT_FILES "${Numidium_BINARY_DIR}/${VERSION_CPP_FILE}")
 
-# OSG plugin checker
-# Helpfully, OSG doesn't export this to its CMake config as it doesn't have one
-list(TRANSFORM USED_OSG_PLUGINS REPLACE "^osgdb_" "" OUTPUT_VARIABLE USED_OSG_PLUGIN_NAMES)
-list(TRANSFORM USED_OSG_PLUGIN_NAMES PREPEND "\"" OUTPUT_VARIABLE USED_OSG_PLUGIN_NAMES_FORMATTED)
-list(TRANSFORM USED_OSG_PLUGIN_NAMES_FORMATTED APPEND "\"")
-list(JOIN USED_OSG_PLUGIN_NAMES_FORMATTED ", " USED_OSG_PLUGIN_NAMES_FORMATTED)
-
-set(OSG_PLUGIN_CHECKER_CPP_FILE "components/misc/osgpluginchecker.cpp")
-configure_file("${Numidium_SOURCE_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}.in" "${Numidium_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
-list(APPEND COMPONENT_FILES "${Numidium_BINARY_DIR}/${OSG_PLUGIN_CHECKER_CPP_FILE}")
-
 # source files
 
 add_component_dir (lua
@@ -273,7 +262,7 @@ add_component_dir (vfs
     )
 
 add_component_dir (resource
-    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager osgcollision niffilemanager objectcache resourcesystem
+    scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager colladacollision model niffilemanager objectcache resourcesystem
     resourcemanager animation errormarker cachestats bgsmfilemanager sptfilemanager
     )
 
@@ -288,9 +277,19 @@ file(READ "${error_marker}" error_marker_hex HEX)
 string(REGEX REPLACE "(..)" "0x\\1," error_marker_bytes "${error_marker_hex}")
 configure_file(resource/markerbytes.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/resource/markerbytes.hpp" @ONLY)
 
-add_component_dir (render scene actor image)
+add_component_dir (asset collada)
+# Keep importer headers private to the Collada reader and its two consumers.
+set_source_files_properties(asset/collada.cpp resource/colladacollision.cpp sceneutil/colladascene.cpp
+    PROPERTIES INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:assimp,INTERFACE_INCLUDE_DIRECTORIES>")
+if(NOT TARGET pugixml::pugixml)
+    FetchContent_GetProperties(numidium_assimp SOURCE_DIR assimp_source)
+    set_property(SOURCE asset/collada.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${assimp_source}/contrib/pugixml/src")
+endif()
+
+add_component_dir (render scene actor image texture)
 
 add_component_dir (sceneutil
+    textureimage colladascene
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
@@ -460,7 +459,7 @@ add_component_dir (esm4
 
 add_component_dir (misc
     barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory
-    guarded math mathutil messageformatparser notnullptr objectpool osgpluginchecker osguservalues progressreporter resourcehelpers
+    guarded math mathutil messageformatparser notnullptr objectpool osguservalues progressreporter resourcehelpers
     rng strongtypedef thread timeconvert timer tuplehelpers tuplemeta utf8stream weakcache windows
     )
 
@@ -779,6 +778,7 @@ if (APPLE)
 endif()
 
 target_link_libraries(components
+    "$<LINK_ONLY:assimp::assimp>"
     # ensure flags like -pthreads are set if necessary
     Threads::Threads
     PNG::PNG
@@ -791,7 +791,6 @@ target_link_libraries(components
     ${OSGPARTICLE_LIBRARIES}
     ${OSGANIMATION_LIBRARIES}
     ${OSGTEXT_LIBRARIES}
-    ${OSGDB_LIBRARIES}
     ${OSGUTIL_LIBRARIES}
     ${OSGSIM_LIBRARIES}
     ${OSG_LIBRARIES}
@@ -864,19 +863,13 @@ target_compile_definitions(components PUBLIC
     $<$<NOT:$<BOOL:${NUMIDIUM_USE_SYSTEM_MYGUI}>>:MYGUI_DONT_USE_OBSOLETE=ON>
 )
 
-if(OSG_STATIC)
-    target_link_libraries(components "$<LINK_LIBRARY:WHOLE_ARCHIVE,${USED_OSG_PLUGINS}>")
-    target_link_libraries(components ${COLLADA_DOM_LIBRARIES})
+if(BUILD_COMPONENTS_TESTS)
+    target_link_libraries(components ${OSGDB_LIBRARIES})
+endif()
 
-    if(NUMIDIUM_USE_SYSTEM_OSG)
-        # OSG plugin pkgconfig files are missing these dependencies.
-        # https://github.com/openscenegraph/OpenSceneGraph/issues/1052
-        find_package(Freetype REQUIRED)
-        find_package(JPEG REQUIRED)
-        find_package(PNG REQUIRED)
-        target_link_libraries(components Freetype::Freetype JPEG::JPEG PNG::PNG)
-    endif()
-endif(OSG_STATIC)
+if(OSG_STATIC AND BUILD_COMPONENTS_TESTS)
+    target_link_libraries(components "$<LINK_LIBRARY:WHOLE_ARCHIVE,${USED_OSG_PLUGINS}>")
+endif()
 
 if(USE_QT)
     set_property(TARGET components_qt PROPERTY AUTOMOC ON)

@@ -4,6 +4,7 @@
 #include <osg/Group>
 #include <osg/Texture2D>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/sceneutil/billboardgeometry.hpp>
 
@@ -25,7 +26,7 @@ namespace SptOsg
     {
         VFS::Path::Normalized imagePath("textures/trees/billboards");
         imagePath /= std::string(path.stem()) + ".dds";
-        osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(imageManager->getImage(imagePath));
+        osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(SceneUtil::textureImage(imageManager->getImage(imagePath)));
         texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
         texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
 

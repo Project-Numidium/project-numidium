@@ -3,7 +3,6 @@
 
 #include "collisionshape.hpp"
 #include "resourcemanager.hpp"
-#include <functional>
 
 namespace Resource
 {
@@ -13,16 +12,13 @@ namespace Resource
     class CollisionShapeManager final : public ResourceManager<std::shared_ptr<const CollisionShape>>
     {
     public:
-        using SceneLoader = std::function<std::shared_ptr<const CollisionShape>(VFS::Path::NormalizedView)>;
-        CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay,
-            SceneLoader sceneLoader = {});
+        CollisionShapeManager(const VFS::Manager* vfs, NifFileManager& files, double expiryDelay);
 
         std::shared_ptr<const CollisionShape> getShape(VFS::Path::NormalizedView name);
         void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         NifFileManager& mFiles;
-        SceneLoader mSceneLoader;
     };
 }
 #endif

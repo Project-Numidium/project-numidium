@@ -23,7 +23,6 @@ void CSMWorld::ResourcesManager::addResources(const Resources& resources)
 
 const char* const* CSMWorld::ResourcesManager::getMeshExtensions()
 {
-    // maybe we could go over the osgDB::Registry to list all supported node formats
     static const char* const sMeshTypes[] = { "nif", "dae", 0 };
     return sMeshTypes;
 }

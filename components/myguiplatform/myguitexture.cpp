@@ -4,6 +4,7 @@
 
 #include <osg/Texture2D>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/render/image.hpp>
 #include <components/resource/imagemanager.hpp>
@@ -102,7 +103,7 @@ namespace MyGUIPlatform
         if (!mImageManager)
             throw std::runtime_error("No imagemanager set");
 
-        osg::ref_ptr<osg::Image> image(mImageManager->getImage(VFS::Path::Normalized(fname)));
+        osg::ref_ptr<osg::Image> image(SceneUtil::textureImage(mImageManager->getImage(VFS::Path::Normalized(fname))));
         destroy();
         mTexture = new osg::Texture2D(image);
         mTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);

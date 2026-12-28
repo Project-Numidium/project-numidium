@@ -22,9 +22,6 @@
 
 #include "cachestats.hpp"
 
-#include <osg/Node>
-#include <osg/ref_ptr>
-
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -34,49 +31,17 @@
 #include <type_traits>
 #include <vector>
 
-namespace osg
-{
-    class Object;
-    class State;
-    class NodeVisitor;
-}
-
 namespace Resource
 {
-    // How the cache asks "is anything outside the cache still holding this?".
-    //
-    // Free overloads rather than a member, so the cache never has to name a base
-    // class its values are expected to derive from. This is the extension point: a
-    // value type the cache has not seen before is supported by adding an overload
-    // here, not by changing the cache or the type. A second rendering backend would
-    // add one for its own pointer, since scene-graph objects must be owned by the
-    // pointer their library refs them with — a graph holds references to its own
-    // children, so a second refcount over the same object would be a bug, not a
-    // design choice.
-    template <class T>
-    long useCount(const std::shared_ptr<T>& value)
+    // Shared and intrusive pointers retain their own lifetime semantics.
+    template <class Pointer>
+    long useCount(const Pointer& value)
     {
-        return value.use_count();
+        if constexpr (requires { value.use_count(); })
+            return value.use_count();
+        else
+            return value ? value->referenceCount() : 0;
     }
-
-    template <class T>
-    long useCount(const osg::ref_ptr<T>& value)
-    {
-        // nullptr is a storable value, so this has to answer for it; shared_ptr's
-        // use_count() already returns 0 for an empty pointer.
-        return value == nullptr ? 0 : value->referenceCount();
-    }
-
-    // The two things a value type may or may not be able to do. Named, because an
-    // inline requires-expression on the member declaration formats unreadably.
-    template <class T>
-    concept ReleasesGLObjects = requires(T value, osg::State* state)
-    {
-        value->releaseGLObjects(state);
-    };
-
-    template <class T>
-    concept HoldsOsgObject = std::is_convertible_v<decltype(std::declval<T>().get()), osg::Object*>;
 
     template <class ValueType>
     struct GenericObjectCacheItem
@@ -192,28 +157,6 @@ namespace Resource
             return false;
         }
 
-        /** call releaseGLObjects on all objects attached to the object cache.
-            Constrained, so instantiating the cache with a value type that has no such
-            method is not an error — it simply does not offer this. */
-        void releaseGLObjects(osg::State* state) requires ReleasesGLObjects<ValueType>
-        {
-            std::lock_guard<std::mutex> lock(mMutex);
-            for (const auto& [k, v] : mItems)
-                v.mValue->releaseGLObjects(state);
-        }
-
-        /** call node->accept(nv); for all nodes in the objectCache. Constrained for
-            the same reason as releaseGLObjects. */
-        void accept(osg::NodeVisitor& nv) requires HoldsOsgObject<ValueType>
-        {
-            std::lock_guard<std::mutex> lock(mMutex);
-            for (const auto& [k, v] : mItems)
-                if (osg::Object* const object = v.mValue.get())
-                    if (osg::Node* const node = dynamic_cast<osg::Node*>(object))
-                        node->accept(nv);
-        }
-
-        /** call operator()(KeyType, osg::Object*) for each object in the cache. */
         template <class Functor>
         void call(Functor&& f)
         {

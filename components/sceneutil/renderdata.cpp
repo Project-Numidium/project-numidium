@@ -2,6 +2,7 @@
 
 #include "depth.hpp"
 #include "material.hpp"
+#include "textureimage.hpp"
 
 #include <components/debug/debuglog.hpp>
 
@@ -81,134 +82,10 @@ namespace SceneUtil
 
     osg::ref_ptr<osg::Image> createImage(const Render::ImageView& source, std::string_view filename)
     {
-        if (source.mLevels.empty())
-            return nullptr;
-
-        // Not fatal, but warn the user
-        if (source.mFaces != 1)
-            Log(Debug::Info) << "Unsupported multifaceted internal texture in " << filename;
-
-        GLenum pixelformat = 0;
-        // Pixel row alignment. Defining it to be consistent with OSG DDS plugin
-        int packing = 1;
-        switch (source.mFormat)
-        {
-            case Render::PixelFormat::RGB:
-                pixelformat = GL_RGB;
-                break;
-            case Render::PixelFormat::RGBA:
-                pixelformat = GL_RGBA;
-                break;
-            case Render::PixelFormat::Palette:
-            case Render::PixelFormat::PaletteAlpha:
-                pixelformat = GL_RED; // Each color is defined by a byte.
-                break;
-            case Render::PixelFormat::BGR:
-                pixelformat = GL_BGR;
-                break;
-            case Render::PixelFormat::BGRA:
-                pixelformat = GL_BGRA;
-                break;
-            case Render::PixelFormat::DXT1:
-                pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
-                packing = 2;
-                break;
-            case Render::PixelFormat::DXT3:
-                pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-                packing = 4;
-                break;
-            case Render::PixelFormat::DXT5:
-                pixelformat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-                packing = 4;
-                break;
-            default:
-                Log(Debug::Info) << "Unhandled internal pixel format " << static_cast<uint32_t>(source.mFormat)
-                                 << " in " << filename;
-                return nullptr;
-        }
-
-        int width = 0;
-        int height = 0;
-
-        std::vector<unsigned int> mipmapOffsets;
-        for (unsigned int i = 0; i < source.mLevels.size(); ++i)
-        {
-            const auto& mip = source.mLevels[i];
-
-            size_t mipSize = osg::Image::computeImageSizeInBytes(
-                mip.mWidth, mip.mHeight, 1, pixelformat, GL_UNSIGNED_BYTE, packing);
-            if (mip.mOffset > source.mPixels.size() || mipSize > source.mPixels.size() - mip.mOffset)
-            {
-                Log(Debug::Info) << "Internal texture's mipmap data out of bounds, ignoring texture";
-                return nullptr;
-            }
-
-            if (i != 0)
-                mipmapOffsets.push_back(mip.mOffset);
-            else
-            {
-                width = mip.mWidth;
-                height = mip.mHeight;
-            }
-        }
-
-        if (width <= 0 || height <= 0)
-        {
-            Log(Debug::Info) << "Internal Texture Width and height must be non zero, ignoring texture";
-            return nullptr;
-        }
-
-        osg::ref_ptr<osg::Image> image(new osg::Image);
-        const auto pixels = source.mPixels;
-        switch (source.mFormat)
-        {
-            case Render::PixelFormat::RGB:
-            case Render::PixelFormat::RGBA:
-            case Render::PixelFormat::BGR:
-            case Render::PixelFormat::BGRA:
-            case Render::PixelFormat::DXT1:
-            case Render::PixelFormat::DXT3:
-            case Render::PixelFormat::DXT5:
-            {
-                unsigned char* data = new unsigned char[pixels.size()];
-                std::memcpy(data, pixels.data(), pixels.size());
-                image->setImage(width, height, 1, pixelformat, pixelformat, GL_UNSIGNED_BYTE, data,
-                    osg::Image::USE_NEW_DELETE, packing);
-                break;
-            }
-            case Render::PixelFormat::Palette:
-            case Render::PixelFormat::PaletteAlpha:
-            {
-                if (source.mPalette.size() != 256)
-                {
-                    Log(Debug::Info) << "Palettized texture in " << filename << " is invalid, ignoring";
-                    return nullptr;
-                }
-                pixelformat = source.mFormat == Render::PixelFormat::PaletteAlpha ? GL_RGBA : GL_RGB;
-                // We're going to convert the indices that pixel data contains
-                // into real colors using the palette.
-                const auto& palette = source.mPalette;
-                const int numChannels = pixelformat == GL_RGBA ? 4 : 3;
-                unsigned char* data = new unsigned char[pixels.size() * numChannels];
-                unsigned char* pixel = data;
-                for (unsigned char index : pixels)
-                {
-                    std::memcpy(pixel, &palette[index], sizeof(unsigned char) * numChannels);
-                    pixel += numChannels;
-                }
-                for (unsigned int& offset : mipmapOffsets)
-                    offset *= numChannels;
-                image->setImage(width, height, 1, pixelformat, pixelformat, GL_UNSIGNED_BYTE, data,
-                    osg::Image::USE_NEW_DELETE, packing);
-                break;
-            }
-            default:
-                return nullptr;
-        }
-
-        image->setMipmapLevels(mipmapOffsets);
-
-        return image;
+        if (auto data = Render::embeddedTexture(source))
+            return textureImage(std::move(data));
+        Log(Debug::Info) << "Invalid embedded texture in " << filename;
+        return nullptr;
     }
 
     const char* textureName(Render::TextureRole role)

@@ -271,7 +271,6 @@ endif()
 
 set(USED_OSG_COMPONENTS
     osgAnimation
-    osgDB
     osgFX
     osgParticle
     osgText
@@ -281,16 +280,9 @@ set(USED_OSG_COMPONENTS
 if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)
     list(APPEND USED_OSG_COMPONENTS osgGA osgViewer)
 endif()
-set(USED_OSG_PLUGINS
-    osgdb_bmp
-    osgdb_dae
-    osgdb_dds
-    osgdb_freetype
-    osgdb_jpeg
-    osgdb_png
-    osgdb_tga)
-set(NUMIDIUM_RUNTIME_OSG_PLUGINS ${USED_OSG_PLUGINS})
+set(USED_OSG_PLUGINS)
 if(BUILD_COMPONENTS_TESTS)
+    list(APPEND USED_OSG_COMPONENTS osgDB)
     list(APPEND USED_OSG_PLUGINS osgdb_osg osgdb_serializers_osg)
 endif()
 
@@ -407,21 +399,12 @@ endif()
 if(NUMIDIUM_USE_SYSTEM_OSG)
     find_package(OpenSceneGraph 3.6.5 REQUIRED ${USED_OSG_COMPONENTS})  # Bump to 3.6.6 when released
 
-    if(OSG_STATIC OR NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES)
-        if(WIN32 OR APPLE)
-            set(OSGPlugins_DONT_FIND_DEPENDENCIES 1)
-        endif()
+    if(BUILD_COMPONENTS_TESTS AND OSG_STATIC)
         find_package(OSGPlugins REQUIRED COMPONENTS ${USED_OSG_PLUGINS})
-
-        if(OSG_STATIC)
-            set(module_or_static STATIC)
-        else()
-            set(module_or_static MODULE)
-        endif()
 
         foreach(osgplugin ${USED_OSG_PLUGINS})
             if(NOT TARGET ${osgplugin})
-                add_library(${osgplugin} ${module_or_static} IMPORTED)
+                add_library(${osgplugin} STATIC IMPORTED)
                 string(TOUPPER ${osgplugin} pluginnameupper)
                 if (${pluginnameupper}_LIBRARY_RELEASE)
                     set_property(TARGET ${osgplugin} APPEND PROPERTY
@@ -441,33 +424,12 @@ if(NUMIDIUM_USE_SYSTEM_OSG)
                 endif()
             endif()
         endforeach()
-        
-        if(NOT OSG_STATIC AND NOT APPLE)
-            if(WIN32)
-                set(osg_plugin_destination "${CMAKE_INSTALL_BINDIR}")
-            else()
-                set(osg_plugin_destination "${CMAKE_INSTALL_LIBDIR}")
-            endif()
-            install(IMPORTED_RUNTIME_ARTIFACTS ${NUMIDIUM_RUNTIME_OSG_PLUGINS} DESTINATION "${osg_plugin_destination}/osgPlugins-${OPENSCENEGRAPH_VERSION}" RUNTIME_DEPENDENCY_SET numidium-dependencies)
-        endif()
     endif()
 endif()
 
 include_directories(BEFORE SYSTEM ${OPENSCENEGRAPH_INCLUDE_DIRS})
 
 if(OSG_STATIC)
-    if(NOT COLLADA_DOM_VERSION_MAJOR)
-        set(COLLADA_DOM_VERSION_MAJOR 2)
-    endif()
-
-    if(NOT COLLADA_DOM_VERSION_MINOR)
-        set(COLLADA_DOM_VERSION_MINOR 5)
-    endif()
-
-    find_package(collada_dom 2.5)
-
-    link_directories(${COLLADA_DOM_LIBRARY_DIRS})
-
     add_compile_definitions(OSG_LIBRARY_STATIC)
 endif()
 
@@ -524,6 +486,10 @@ else (APPLE)
 
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
+    if(WIN32)
+        set_target_properties(assimp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${RUNTIME_OUTPUT_DIRECTORY}")
+        install(TARGETS assimp RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
 endif (APPLE)
 
 if(WIN32 AND TARGET SDL3::SDL3-shared)
@@ -932,55 +898,12 @@ if (APPLE)
         include(BundleUtilities)
     " COMPONENT Runtime)
 
-    set(ABSOLUTE_PLUGINS "")
-
-    foreach (PLUGIN_NAME ${NUMIDIUM_RUNTIME_OSG_PLUGINS})
-        string(TOUPPER ${PLUGIN_NAME} PLUGIN_NAME_UC)
-        if(${PLUGIN_NAME_UC}_LIBRARY_RELEASE)
-            set(PLUGIN_ABS ${${PLUGIN_NAME_UC}_LIBRARY_RELEASE})
-        elseif(${PLUGIN_NAME_UC}_LIBRARY)
-            set(PLUGIN_ABS ${${PLUGIN_NAME_UC}_LIBRARY})
-        else()
-            message(FATAL_ERROR "Can't find library file for ${PLUGIN_NAME}")
-            # We used to construct the path manually from OSGPlugins_LIB_DIR and the plugin name.
-            # Maybe that could be restored as a fallback?
-        endif()
-        set(ABSOLUTE_PLUGINS ${PLUGIN_ABS} ${ABSOLUTE_PLUGINS})
-    endforeach ()
-
-    set(OSG_PLUGIN_PREFIX_DIR "osgPlugins-${OPENSCENEGRAPH_VERSION}")
-
-    # installs used plugins in bundle at given path (bundle_path must be relative to ${CMAKE_INSTALL_PREFIX})
-    # and returns list of install paths for all installed plugins
-    function (install_plugins_for_bundle bundle_path plugins_var)
-        set(RELATIVE_PLUGIN_INSTALL_BASE "${bundle_path}/Contents/PlugIns/${OSG_PLUGIN_PREFIX_DIR}")
-
-        set(PLUGINS "")
-        set(PLUGIN_INSTALL_BASE "\${CMAKE_INSTALL_PREFIX}/${RELATIVE_PLUGIN_INSTALL_BASE}")
-
-        foreach (PLUGIN ${ABSOLUTE_PLUGINS})
-            get_filename_component(PLUGIN_RELATIVE ${PLUGIN} NAME)
-            get_filename_component(PLUGIN_RELATIVE_WE ${PLUGIN} NAME_WE)
-
-            set(PLUGIN_DYLIB_IN_BUNDLE "${PLUGIN_INSTALL_BASE}/${PLUGIN_RELATIVE}")
-            set(PLUGINS ${PLUGINS} "${PLUGIN_DYLIB_IN_BUNDLE}")
-
-            install(CODE "
-                copy_resolved_item_into_bundle(\"${PLUGIN}\" \"${PLUGIN_DYLIB_IN_BUNDLE}\")
-            " COMPONENT Runtime)
-        endforeach ()
-
-        set(${plugins_var} ${PLUGINS} PARENT_SCOPE)
-    endfunction (install_plugins_for_bundle)
-
-    install_plugins_for_bundle("${APP_BUNDLE_NAME}" PLUGINS)
-    install_plugins_for_bundle("${OPENCS_BUNDLE_NAME}" OPENCS_PLUGINS)
-
     INSTALL(FILES "${Numidium_SOURCE_DIR}/CHANGELOG.md" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     INSTALL(FILES "${Numidium_SOURCE_DIR}/README.md" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     INSTALL(FILES "${Numidium_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Lua.txt")
+    install(FILES "${NUMIDIUM_ASSIMP_NOTICE}" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     if(NUMIDIUM_VSG_NOTICES)
         install(FILES "${NUMIDIUM_VSG_NOTICES}" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     endif()
@@ -995,13 +918,6 @@ if (APPLE)
     set(OPENCS_PLUGINS ${OPENCS_PLUGINS} "${INSTALLED_OPENCS_APP}/Contents/PlugIns/${QT_QMACSTYLE_PLUGIN_GROUP}/${QT_QMACSTYLE_PLUGIN_NAME}")
 
     install(CODE "
-        function(gp_item_default_embedded_path_override item  default_embedded_path_var)
-            if (\${item} MATCHES ${OSG_PLUGIN_PREFIX_DIR})
-              set(path \"@executable_path/../PlugIns/${OSG_PLUGIN_PREFIX_DIR}\")
-              set(\${default_embedded_path_var} \"\${path}\" PARENT_SCOPE)
-            endif()
-        endfunction()
-
         fixup_bundle(\"${INSTALLED_NUMIDIUM_APP}\" \"${PLUGINS}\" \"\")
         fixup_bundle(\"${INSTALLED_OPENCS_APP}\" \"${OPENCS_PLUGINS}\" \"\")
         " COMPONENT Runtime)
@@ -1098,6 +1014,7 @@ elseif(NOT APPLE)
     install(FILES "${Numidium_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" TYPE DOC RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" TYPE DOC RENAME "LICENSE.Lua.txt")
+    install(FILES "${NUMIDIUM_ASSIMP_NOTICE}" TYPE DOC)
     if(NUMIDIUM_VSG_NOTICES)
         install(FILES "${NUMIDIUM_VSG_NOTICES}" TYPE DOC)
     endif()

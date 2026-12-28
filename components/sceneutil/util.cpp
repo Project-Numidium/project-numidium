@@ -11,6 +11,7 @@
 #include <osgUtil/CullVisitor>
 #include <osgUtil/RenderStage>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/texturetype.hpp>
@@ -203,7 +204,7 @@ namespace SceneUtil
         std::vector<osg::ref_ptr<osg::Texture2D>> textures;
         for (const VFS::Path::Normalized& name : glowTextureNames)
         {
-            osg::ref_ptr<osg::Image> image = resourceSystem->getImageManager()->getImage(name);
+            osg::ref_ptr<osg::Image> image = SceneUtil::textureImage(resourceSystem->getImageManager()->getImage(name));
             osg::ref_ptr<osg::Texture2D> tex(new osg::Texture2D(image));
             tex->setWrap(osg::Texture::WRAP_S, osg::Texture2D::REPEAT);
             tex->setWrap(osg::Texture::WRAP_T, osg::Texture2D::REPEAT);

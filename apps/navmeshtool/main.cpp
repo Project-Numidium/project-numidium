@@ -20,12 +20,8 @@
 #include <components/files/multidircollection.hpp>
 #include <components/platform/platform.hpp>
 #include <components/misc/convert.hpp>
-#include <components/resource/bgsmfilemanager.hpp>
 #include <components/physics/navigationloader.hpp>
-#include <components/resource/imagemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
-#include <components/resource/scenemanager.hpp>
-#include <components/resource/sptfilemanager.hpp>
 #include <components/sceneutil/workqueue.hpp>
 #include <components/settings/values.hpp>
 #include <components/sqlite3/error.hpp>
@@ -245,13 +241,8 @@ namespace NavMeshTool
 
             constexpr double expiryDelay = 0;
 
-            Resource::ImageManager imageManager(&vfs, expiryDelay);
             Resource::NifFileManager nifFileManager(&vfs, &encoder.getStatelessEncoder());
-            Resource::BgsmFileManager bgsmFileManager(&vfs, expiryDelay);
-            Resource::SptFileManager sptFileManager(&vfs, expiryDelay);
-            Resource::SceneManager sceneManager(
-                &vfs, &imageManager, &nifFileManager, &bgsmFileManager, &sptFileManager, expiryDelay);
-            auto loadObject = Physics::makeNavigationLoader(vfs, sceneManager, nifFileManager, expiryDelay);
+            auto loadObject = Physics::makeNavigationLoader(vfs, nifFileManager, expiryDelay);
             DetourNavigator::RecastGlobalAllocator::init();
             DetourNavigator::Settings navigatorSettings
                 = DetourNavigator::makeSettingsFromSettingsManager(Debug::getRecastMaxLogLevel());

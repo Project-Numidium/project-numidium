@@ -2,6 +2,7 @@
 
 #include <osg/Texture2D>
 
+#include <components/sceneutil/textureimage.hpp>
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/objectcache.hpp>
 #include <components/resource/scenemanager.hpp>
@@ -10,7 +11,7 @@ namespace Terrain
 {
 
     TextureManager::TextureManager(Resource::SceneManager* sceneMgr, double expiryDelay)
-        : ResourceManager<osg::ref_ptr<osg::Texture2D>>(sceneMgr->getVFS(), expiryDelay)
+        : SceneResourceManager<std::string, osg::Texture2D>(sceneMgr->getVFS(), expiryDelay)
         , mSceneManager(sceneMgr)
     {
     }
@@ -44,7 +45,7 @@ namespace Terrain
         if (obj != nullptr)
             return static_cast<osg::Texture2D*>(obj.get());
 
-        osg::ref_ptr<osg::Texture2D> texture(new osg::Texture2D(mSceneManager->getImageManager()->getImage(name)));
+        osg::ref_ptr<osg::Texture2D> texture(new osg::Texture2D(SceneUtil::textureImage(mSceneManager->getImageManager()->getImage(name))));
         texture->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
         texture->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
         mSceneManager->applyFilterSettings(texture);

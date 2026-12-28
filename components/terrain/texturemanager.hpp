@@ -3,7 +3,7 @@
 
 #include <osg/Texture2D>
 
-#include <components/resource/resourcemanager.hpp>
+#include <components/resource/sceneresource.hpp>
 #include <components/vfs/pathutil.hpp>
 
 namespace Resource
@@ -14,7 +14,7 @@ namespace Resource
 namespace Terrain
 {
 
-    class TextureManager : public Resource::ResourceManager<osg::ref_ptr<osg::Texture2D>>
+    class TextureManager : public Resource::SceneResourceManager<std::string, osg::Texture2D>
     {
     public:
         explicit TextureManager(Resource::SceneManager* sceneMgr, double expiryDelay);
