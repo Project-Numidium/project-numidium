@@ -3,6 +3,11 @@
 #include <osgDB/ObjectWrapper>
 #include <osgDB/Registry>
 
+#ifdef OSG_LIBRARY_STATIC
+USE_OSGPLUGIN(osg)
+USE_SERIALIZER_WRAPPER_LIBRARY(osg)
+#endif
+
 #include <components/nifosg/autotransform.hpp>
 #include <components/nifosg/matrixtransform.hpp>
 

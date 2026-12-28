@@ -3,6 +3,7 @@
 
 #include <components/sceneutil/frameloop.hpp>
 #include <osg/ref_ptr>
+#include <filesystem>
 #include <vector>
 
 namespace MWRender
@@ -12,6 +13,7 @@ namespace MWRender
     {
     public:
         virtual ~SceneCapture() = default;
+        virtual void writeHierarchy(const osg::Node& root, const std::filesystem::path& file) = 0;
         virtual bool captureScene(MyGUIPlatform::UiPresenter::Screenshot callback) = 0;
     };
 

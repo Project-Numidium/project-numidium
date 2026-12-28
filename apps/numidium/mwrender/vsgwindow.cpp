@@ -3,6 +3,7 @@
 
 #include "localmap.hpp"
 #include "screenshotmanager.hpp"
+#include "vsgdiagnostics.hpp"
 #include "vsgframe.hpp"
 #include "vsgpreviews.hpp"
 #include "vsgscene.hpp"
@@ -571,6 +572,11 @@ namespace MWRender
             void showInterior(const std::shared_ptr<InteriorLayer>& layer) override
             {
                 mActive = std::dynamic_pointer_cast<VsgScene>(layer);
+            }
+
+            void writeHierarchy(const osg::Node& root, const std::filesystem::path& file) override
+            {
+                writeVsgHierarchy(root, file);
             }
 
             bool captureScene(Screenshot callback) override

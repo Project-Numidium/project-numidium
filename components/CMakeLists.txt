@@ -293,12 +293,16 @@ add_component_dir (render scene actor image)
 add_component_dir (sceneutil
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
-    lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil writescene serialize optimizer
+    lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil optimizer
     detourdebugdraw navmesh agentpath animblendrules recastmesh osgacontroller
     screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon
     cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material
     billboardgeometry viewportprojection
     )
+
+if(BUILD_COMPONENTS_TESTS)
+    add_component_dir(sceneutil serialize)
+endif()
 
 add_component_dir (nif
     renderdata

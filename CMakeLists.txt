@@ -287,10 +287,12 @@ set(USED_OSG_PLUGINS
     osgdb_dds
     osgdb_freetype
     osgdb_jpeg
-    osgdb_osg
     osgdb_png
-    osgdb_serializers_osg
     osgdb_tga)
+set(NUMIDIUM_RUNTIME_OSG_PLUGINS ${USED_OSG_PLUGINS})
+if(BUILD_COMPONENTS_TESTS)
+    list(APPEND USED_OSG_PLUGINS osgdb_osg osgdb_serializers_osg)
+endif()
 
 option(NUMIDIUM_USE_SYSTEM_ICU "Use system ICU library instead of internal. If disabled, requires autotools" ON)
 if(NUMIDIUM_USE_SYSTEM_ICU)
@@ -446,7 +448,7 @@ if(NUMIDIUM_USE_SYSTEM_OSG)
             else()
                 set(osg_plugin_destination "${CMAKE_INSTALL_LIBDIR}")
             endif()
-            install(IMPORTED_RUNTIME_ARTIFACTS ${USED_OSG_PLUGINS} DESTINATION "${osg_plugin_destination}/osgPlugins-${OPENSCENEGRAPH_VERSION}" RUNTIME_DEPENDENCY_SET numidium-dependencies)
+            install(IMPORTED_RUNTIME_ARTIFACTS ${NUMIDIUM_RUNTIME_OSG_PLUGINS} DESTINATION "${osg_plugin_destination}/osgPlugins-${OPENSCENEGRAPH_VERSION}" RUNTIME_DEPENDENCY_SET numidium-dependencies)
         endif()
     endif()
 endif()
@@ -932,7 +934,7 @@ if (APPLE)
 
     set(ABSOLUTE_PLUGINS "")
 
-    foreach (PLUGIN_NAME ${USED_OSG_PLUGINS})
+    foreach (PLUGIN_NAME ${NUMIDIUM_RUNTIME_OSG_PLUGINS})
         string(TOUPPER ${PLUGIN_NAME} PLUGIN_NAME_UC)
         if(${PLUGIN_NAME_UC}_LIBRARY_RELEASE)
             set(PLUGIN_ABS ${${PLUGIN_NAME_UC}_LIBRARY_RELEASE})

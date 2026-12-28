@@ -9,7 +9,8 @@ set(output "${RUNTIME_OUTPUT_DIRECTORY}")
 add_custom_target(numidium-windows-runtime
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${output}"
     COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}" "-DOUTPUT=${output}" -P "${CMAKE_CURRENT_LIST_DIR}/CopyWindowsLibraries.cmake"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${bin}/${plugins}" "${output}/${plugins}"
+    COMMAND "${CMAKE_COMMAND}" "-DBIN=${bin}/${plugins}" "-DOUTPUT=${output}/${plugins}"
+        "-DWITH_FIXTURES=${BUILD_COMPONENTS_TESTS}" -P "${CMAKE_CURRENT_LIST_DIR}/CopyScenePlugins.cmake"
     VERBATIM
 )
 add_dependencies(components numidium-windows-runtime)

@@ -195,6 +195,7 @@ if(BUILD_NUMIDIUM)
     target_link_libraries(numidium numidium-lib)
     target_sources(numidium PRIVATE
         mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
+        mwrender/vsgdiagnostics.cpp mwrender/vsgdiagnostics.hpp
         mwrender/vsgframe.cpp mwrender/vsgframe.hpp
         mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp mwrender/vsgviews.hpp
         mwrender/vsgscene.cpp mwrender/vsgscene.hpp

@@ -44,7 +44,6 @@
 #include <components/sceneutil/userdata.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/sceneutil/workqueue.hpp>
-#include <components/sceneutil/writescene.hpp>
 
 #include <components/misc/constants.hpp>
 
@@ -1529,14 +1528,16 @@ namespace MWRender
             updateProjectionMatrix();
         }
     }
-    void RenderingManager::exportSceneGraph(
-        const MWWorld::Ptr& ptr, const std::filesystem::path& filename, const std::string& format)
+    void RenderingManager::exportSceneGraph(const MWWorld::Ptr& ptr, const std::filesystem::path& filename)
     {
         osg::Node* node = mViewer->getSceneData();
         if (!ptr.isEmpty())
             node = ptr.getRefData().getBaseNode();
 
-        SceneUtil::writeScene(node, filename, format);
+        auto* capture = dynamic_cast<SceneCapture*>(mViewer->presenter());
+        if (!node || !capture)
+            throw std::runtime_error("No scene available for export");
+        capture->writeHierarchy(*node, filename);
     }
 
     LandManager* RenderingManager::getLandManager() const

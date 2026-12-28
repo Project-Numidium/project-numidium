@@ -3295,13 +3295,13 @@ namespace MWWorld
 
     std::filesystem::path World::exportSceneGraph(const Ptr& ptr)
     {
-        auto file = mUserDataPath / "numidium.osgt";
+        auto file = mUserDataPath / "numidium.vsgt";
         if (!ptr.isEmpty())
         {
             mRendering->pagingBlacklistObject(mStore.find(ptr.getCellRef().getRefId()), ptr);
             mWorldScene->removeFromPagedRefs(ptr);
         }
-        mRendering->exportSceneGraph(ptr, file, "Ascii");
+        mRendering->exportSceneGraph(ptr, file);
         return file;
     }
 

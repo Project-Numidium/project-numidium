@@ -267,8 +267,7 @@ namespace MWRender
         // Return local bounding box. Safe to be called in parallel with cull thread.
         osg::BoundingBox getCullSafeBoundingBox(const MWWorld::Ptr& ptr) const;
 
-        void exportSceneGraph(
-            const MWWorld::Ptr& ptr, const std::filesystem::path& filename, const std::string& format);
+        void exportSceneGraph(const MWWorld::Ptr& ptr, const std::filesystem::path& filename);
 
         LandManager* getLandManager() const;
 

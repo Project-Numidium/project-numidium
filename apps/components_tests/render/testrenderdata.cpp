@@ -20,6 +20,14 @@
 #include <components/vfs/manager.hpp>
 #include <components/vfs/recursivedirectoryiterator.hpp>
 
+#ifdef NUMIDIUM_TEST_VSG
+#include "../../numidium/mwrender/vsgdiagnostics.hpp"
+#include <vsg/core/Value.h>
+#include <vsg/io/read.h>
+#include <vsg/nodes/MatrixTransform.h>
+#include <chrono>
+#endif
+
 #include <osg/Geometry>
 #include <osg/Image>
 
@@ -49,6 +57,21 @@ namespace
         Nif::Reader(file, nullptr).parse(std::make_unique<std::ifstream>(selection, std::ios::binary));
         auto marker = NifOsg::Loader::load(file, nullptr, nullptr);
         check(marker && marker->getBound().valid(), "Missing editor geometry");
+#ifdef NUMIDIUM_TEST_VSG
+        const auto id = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto path = std::filesystem::temp_directory_path() / ("numidium-marker-" + std::to_string(id) + ".vsgt");
+        MWRender::writeVsgHierarchy(*marker, path);
+        const auto snapshot = vsg::read_cast<vsg::Group>(vsg::Path(path.native()));
+        check(snapshot && snapshot->children.size() == 1, "Invalid VSG export");
+        std::string name;
+        const auto* root = snapshot->children.front()->cast<vsg::Group>();
+        check(root && root->children.size() == 1, "Missing exported NIF root");
+        const auto* arrows = root->children.front()->cast<vsg::MatrixTransform>();
+        check(arrows && arrows->getValue("name", name) && name == "unitArrows" && arrows->children.size() == 3
+                && std::abs(arrows->matrix[0][0] - 253.52) < 1e-4,
+            "VSG export lost marker transforms");
+        std::filesystem::remove(path);
+#endif
         SceneUtil::NodeMap nodes;
         SceneUtil::NodeMapVisitor collect(nodes);
         marker->accept(collect);
