@@ -60,6 +60,7 @@ namespace Network::Content
 
     void preparePlayerStart(EsmLoader::WorldContent& world, const Manifest& manifest);
     Manifest prepare(const std::vector<std::filesystem::path>& content);
+    std::string gameId(const std::vector<std::filesystem::path>& content);
     std::string logicalName(const std::filesystem::path& path);
     Config readConfig(const std::filesystem::path& path);
     Network::ContentFingerprint fingerprint(const std::vector<std::filesystem::path>& content);

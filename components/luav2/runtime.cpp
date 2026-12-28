@@ -1,8 +1,9 @@
 #include "runtime.hpp"
 
 #include "bundle.hpp"
-#include "datatypes/math.hpp"
 #include "call.hpp"
+#include "datatypes/math.hpp"
+#include "gameidentity.hpp"
 #include "signal.hpp"
 #include "worldbindings.hpp"
 
@@ -72,6 +73,8 @@ namespace LuaV2
             lua_newtable(lua);
             lua_pushlightuserdata(lua, this);
             setFunction<hasFile>(lua, "HasFile", 1);
+            lua_pushlightuserdata(lua, this);
+            setFunction<getGameId>(lua, "GetGameId", 1);
             finishTable(lua, "ContentService");
             mServices = RegistryRef(lua, -1);
         }
@@ -228,6 +231,12 @@ namespace LuaV2
             }
             Log(Debug::Info) << line;
             return 0;
+        }
+
+        static int getGameId(lua_State* lua)
+        {
+            pushString(lua, gameId(runtime(lua).mScripts->mContentNames));
+            return 1;
         }
 
         static int hasFile(lua_State* lua)

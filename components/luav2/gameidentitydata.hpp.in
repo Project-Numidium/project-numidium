@@ -1,0 +1,8 @@
+#pragma once
+
+#include <string_view>
+
+namespace LuaV2
+{
+    constexpr std::string_view sGameIdentity = R"luau(@game_identity@)luau";
+}

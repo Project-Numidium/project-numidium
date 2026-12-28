@@ -42,6 +42,7 @@ namespace Network
             bool chooseCharacter = false, std::vector<std::string> additionalCells = {},
             std::string bindAddress = "127.0.0.1", std::string name = {}, bool copyPrivate = false);
         std::vector<WorldSummary> worlds();
+        const std::string& gameId() const { return mGameId; }
         // Immutable local assets may be shared with the renderer. Remote clients resolve their own copy.
         const auto& localContent() const { return mLocalContent; }
         const auto& content() const { return mContent; }
@@ -56,7 +57,7 @@ namespace Network
         void newGame(const std::string& overrideCell, bool bypass = false, std::optional<std::string> name = {});
         void singlePlayer(std::string cell, std::optional<WorldId> worldId, std::vector<std::string> additionalCells,
             std::string name = {});
-        std::vector<WorldId> singlePlayerWorlds() const;
+        std::vector<WorldId> singlePlayerWorlds();
         std::vector<CharacterSummary> profiles(WorldId world);
         std::filesystem::path privateDirectory(WorldId world) const;
         void play(PlayRequest request);
@@ -114,6 +115,7 @@ namespace Network
         void close();
 
         std::vector<std::filesystem::path> mContent;
+        std::string mGameId;
         std::filesystem::path mUserData;
         std::uint16_t mPort = 0;
         std::string mCell;

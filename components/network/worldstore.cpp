@@ -23,14 +23,13 @@ namespace Network
         using Persistence::Query;
         using Persistence::writeRow;
 
-        constexpr int formatVersion = 6;
-
         constexpr char schema[] = R"(
             CREATE TABLE world (
                 version INTEGER NOT NULL,
                 id TEXT PRIMARY KEY NOT NULL,
                 fingerprint TEXT NOT NULL,
-                cell TEXT NOT NULL
+                cell TEXT NOT NULL,
+                game_id TEXT NOT NULL
             );
             CREATE TABLE content (
                 load_order INTEGER PRIMARY KEY,
@@ -109,6 +108,7 @@ namespace Network
         for (const auto& path : content)
             files.push_back(Content::logicalName(path));
 
+        const auto gameId = Content::gameId(content);
         for (const auto& entry : std::filesystem::directory_iterator(root))
         {
             const auto id = WorldId::parse(entry.path().filename().string());
@@ -116,8 +116,9 @@ namespace Network
             if (!id || !std::filesystem::is_regular_file(path))
                 continue;
 
-            auto& info = result.emplace_back(WorldSummary{ *id, id->toString().substr(0, 8), {}, {}, 0,
-                std::filesystem::is_regular_file(entry.path() / "singleplayer"), {} });
+            WorldSummary info{ *id, id->toString().substr(0, 8), {}, {}, 0,
+                std::filesystem::is_regular_file(entry.path() / "singleplayer"), {} };
+            bool identified = false;
             try
             {
                 const auto modified = std::filesystem::last_write_time(path);
@@ -129,6 +130,9 @@ namespace Network
                     file = Sqlite3::makeDb(Files::pathToUnicodeString(path),
                         "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;");
                 auto* db = file ? file.get() : &active->mDatabase;
+                if (savedGameId(*db) != gameId)
+                    continue;
+                identified = true;
                 Sqlite3::Statement world(*db, Query{ "SELECT version, id, cell FROM world" });
                 if (!Sqlite3::executeStep(*db, world))
                     throw std::runtime_error("Missing world");
@@ -136,7 +140,7 @@ namespace Network
                 std::int64_t version;
                 auto fields = std::tie(version, savedId, info.mCell);
                 Sqlite3::getColumns(*db, *world.mHandle, fields);
-                if (savedId != id->toString() || version < 1 || version > formatVersion)
+                if (savedId != id->toString() || version < 1 || version > worldFormatVersion)
                     throw std::runtime_error("Invalid world");
                 info.mCreated = createdTime(*db);
                 info.mName = displayName(*db, info.mCell, info.mId, &info.mHasCustomName);
@@ -146,9 +150,13 @@ namespace Network
             }
             catch (const std::exception& error)
             {
+                // Never expose a database in a game catalogue until its identity is known.
+                if (!identified)
+                    continue;
                 info.mStatus = std::string_view(error.what()).find("locked") == std::string_view::npos
                     ? "Unreadable" : "Locked";
             }
+            result.push_back(std::move(info));
         }
         std::ranges::sort(result, std::greater{}, &WorldSummary::mLastPlayed);
         return result;
@@ -207,6 +215,7 @@ namespace Network
             if (save.mConfig.mWorldId)
             {
                 mOriginal = Persistence::openDatabase(path);
+                checkGame(*mOriginal, Content::gameId(save.mConfig.mContent));
                 if (!save.mRestore)
                     Persistence::copyDatabase(*mOriginal, *mDatabase);
             }
@@ -219,7 +228,7 @@ namespace Network
             if (!privateGame || !save.mConfig.mWorldId || !save.mOwner || request.mWorld != id || !request.mSnapshot)
                 throw std::invalid_argument("Invalid private snapshot request");
             auto source = readSave(snapshotPath(directory, *request.mSnapshot));
-            checkSnapshot(*source, id, *save.mOwner, request.mCharacter);
+            checkSnapshot(*source, id, *save.mOwner, request.mCharacter, Content::gameId(save.mConfig.mContent));
             Persistence::copyDatabase(*source, *mDatabase);
             executeSql(*mDatabase, "DROP TABLE slot");
         }
@@ -278,7 +287,7 @@ namespace Network
                 mDatabase = Sqlite3::makeDb(":memory:", "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
                 Persistence::copyDatabase(*mOriginal, *mDatabase);
             }
-            if (version < formatVersion)
+            if (version < worldFormatVersion)
                 migrate(restored, version);
             world = std::move(restored);
         }
@@ -332,8 +341,8 @@ namespace Network
         executeSql(*mDatabase, characterSchema);
         data().createSchema();
 
-        writeRow(*mDatabase, "INSERT INTO world VALUES (?, ?, ?, ?)", formatVersion, world.identity().mId.toString(),
-            digest(world), config.mCell);
+        writeRow(*mDatabase, "INSERT INTO world VALUES (?, ?, ?, ?, ?)", worldFormatVersion,
+            world.identity().mId.toString(), digest(world), config.mCell, Content::gameId(config.mContent));
         if (!config.mWorldName.empty())
             setName(*mDatabase, config.mWorldName);
         int index = 0;
@@ -353,6 +362,7 @@ namespace Network
         const WorldSession& content, const Content::Config& config, std::int64_t& version)
     {
         sqlite3& db = *mDatabase;
+        checkGame(db, Content::gameId(config.mContent));
         Sqlite3::Statement metadata(db, Query{ "SELECT version, id, fingerprint, cell FROM world" });
         if (!Sqlite3::executeStep(db, metadata))
             throw std::runtime_error("Missing multiplayer world metadata");
@@ -360,7 +370,7 @@ namespace Network
         std::string id, fingerprint, cell;
         auto fields = std::tie(version, id, fingerprint, cell);
         Sqlite3::getColumns(db, *metadata.mHandle, fields);
-        if (Sqlite3::executeStep(db, metadata) || version < 1 || version > formatVersion
+        if (Sqlite3::executeStep(db, metadata) || version < 1 || version > worldFormatVersion
             || id != config.mWorldId->toString())
             throw std::runtime_error("Invalid multiplayer world ID or unsupported save version");
         if (!Misc::StringUtils::ciEqual(cell, config.mCell))
@@ -472,14 +482,22 @@ namespace Network
     void WorldStore::migrate(const WorldSession& world, std::int64_t version)
     {
         Sqlite3::Transaction transaction(*mDatabase);
-        executeSql(*mDatabase, "DROP TABLE characters");
-        executeSql(*mDatabase, characterSchema);
-        for (const auto& entry : world.identity().mCharacters)
-            insertRoster(world, entry.first);
-
+        if (version < 6)
+        {
+            executeSql(*mDatabase, "DROP TABLE characters");
+            executeSql(*mDatabase, characterSchema);
+            for (const auto& entry : world.identity().mCharacters)
+                insertRoster(world, entry.first);
+        }
         if (version < 3)
             data().createSchema();
-        writeRow(*mDatabase, "UPDATE world SET version = ?", formatVersion);
+
+        const auto gameId = savedGameId(*mDatabase);
+        Sqlite3::Statement column(
+            *mDatabase, Query{ "SELECT 1 FROM pragma_table_info('world') WHERE name = 'game_id'" });
+        if (!Sqlite3::executeStep(*mDatabase, column))
+            executeSql(*mDatabase, "ALTER TABLE world ADD COLUMN game_id TEXT NOT NULL DEFAULT ''");
+        writeRow(*mDatabase, "UPDATE world SET version = ?, game_id = ?", worldFormatVersion, gameId);
         transaction.commit();
     }
 

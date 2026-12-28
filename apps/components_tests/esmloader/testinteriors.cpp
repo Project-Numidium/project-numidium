@@ -14,6 +14,7 @@
 #include <components/network/inventorysave.hpp>
 #include <components/network/movementtick.hpp>
 #include <components/network/server.hpp>
+#include <components/network/session.hpp>
 #include <components/network/sessionscripts.hpp>
 #include <components/network/worldprotocol.hpp>
 #include <components/nif/collisionloader.hpp>
@@ -21,10 +22,12 @@
 #include <components/nif/extra.hpp>
 #include <components/nif/physics.hpp>
 #include <components/persistence/database.hpp>
+#include <components/persistence/query.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <numbers>
 #include <stdexcept>
 #include <thread>
@@ -503,6 +506,129 @@ namespace
         WorldSession mismatch(
             initial.fingerprint(), initial.door(), {}, initial.scripts(), changed, initial.worldContent());
         expectError("content does not match", [&] { WorldStore invalid(save, mismatch); });
+    }
+
+    void testGameIsolation(const std::filesystem::path& dir)
+    {
+        using namespace Network;
+        std::filesystem::create_directories(dir);
+        const FilesList mw{ "MORROWIND.esm", "extra.esp" };
+        const FilesList tes4{ "Oblivion.esm" };
+        Session first(mw, dir);
+        Session second(tes4, dir);
+        check(first.gameId() == "morrowind" && second.gameId() == "oblivion", "Incorrect active game");
+        check(Content::gameId({ "Other.ngame", "extra.naddon" }) != first.gameId(),
+            "Standalone game inherited a save namespace");
+        expectError("multiple game identities", [] { Content::gameId({ "Morrowind.esm", "Oblivion.esm" }); });
+
+        const auto account = first.account();
+        const auto character = CharacterId::generate();
+        const auto makeSave = [&](const FilesList& files, bool solo) {
+            WorldIdentity identity;
+            identity.mCharacters[account].push_back({ character, "Prisoner" });
+            identity.mPositions[character] = { 11, 22, 33, "cell:Start", 1.25f, -0.25f, true };
+            WorldSession world({}, 0, identity);
+            WorldStore store({ dir, { files, "Start" } }, world, solo);
+            if (solo)
+            {
+                const auto directory = dir / "multiplayer" / "worlds" / identity.mId.toString();
+                std::filesystem::create_directories(directory);
+                std::ofstream(directory / "singleplayer") << "Start";
+                createSnapshot(store.database(), directory, account, character, "Test", "Manual", {}, 1);
+                store.publishPrivateSave();
+            }
+            return identity.mId;
+        };
+        const auto original = makeSave(mw, true);
+        const auto foreign = makeSave(tes4, true);
+        const auto shared = makeSave(mw, false);
+        const auto directory = first.privateDirectory(original);
+        const auto path = directory / "world.sqlite3";
+        const auto slot = snapshots(directory, original, account, character, first.gameId()).at(0).mId;
+        const auto snapshot = snapshotPath(directory, slot);
+
+        const auto verifyLists = [&] {
+            check(first.singlePlayerWorlds() == std::vector{ original }
+                    && second.singlePlayerWorlds() == std::vector{ foreign } && first.worlds().size() == 2
+                    && second.worlds().size() == 1,
+                "Another game appeared in a world list");
+            const auto modded = listWorlds(dir, { "morrowind.esm", "another.esp" });
+            check(modded.size() == 2 && modded.front().mStatus == "ContentMismatch",
+                "Changed plugins hid a same-game save");
+            check(first.profiles(original).at(0).mId == character
+                    && snapshots(directory, original, account, character, first.gameId()).size() == 1,
+                "Lost matching profile or snapshot");
+        };
+        verifyLists();
+        const auto reject = [&](auto attempt) { expectError("different game", attempt); };
+        reject([&] { first.play({ foreign, character, {} }); });
+        reject([&] { second.play({ original, character, slot }); });
+        reject([&] { second.host(25565, "Start", shared); });
+        reject([&] { second.host(25565, "Start", original, true, {}, "127.0.0.1", "Copy", true); });
+        reject([&] { second.deleteSnapshot({ original, character, slot }); });
+        reject([&] {
+            WorldSession other({}, 0);
+            WorldStore store({ dir, { tes4, "Start", 25565, shared } }, other);
+        });
+        check(!first.isConnecting() && !second.isConnecting(), "Foreign load began preparing content");
+
+        // Even an otherwise valid slot with matching world/account/character IDs must be isolated.
+        const auto swapped = SnapshotId::generate();
+        const auto wrong = snapshotPath(directory, swapped);
+        std::filesystem::copy_file(snapshot, wrong);
+        Persistence::executeSql(*Persistence::openDatabase(wrong), "UPDATE world SET game_id='oblivion'");
+        verifyLists();
+        expectError("disagrees", [&] { first.play({ original, character, swapped }); });
+        Persistence::executeSql(
+            *Persistence::openDatabase(wrong), "UPDATE content SET filename='oblivion.esm' WHERE load_order=0");
+        verifyLists();
+        reject([&] { first.play({ original, character, swapped }); });
+        reject([&] { first.screenshot({ original, character, swapped }); });
+        reject([&] { first.deleteSnapshot({ original, character, swapped }); });
+        reject(
+            [&] { createSnapshot(*readSave(path), directory, account, character, "Overwrite", "Manual", swapped, 1); });
+
+        const auto sharedPath = dir / "multiplayer" / "worlds" / shared.toString() / "world.sqlite3";
+        for (const auto& file : { path, snapshot, sharedPath })
+            Persistence::executeSql(
+                *Persistence::openDatabase(file), "ALTER TABLE world DROP COLUMN game_id; UPDATE world SET version=6");
+        const auto readBytes = [](const std::filesystem::path& file) {
+            std::ifstream stream(file, std::ios::binary);
+            check(stream.is_open(), "Could not read legacy save");
+            return std::string(std::istreambuf_iterator<char>(stream), {});
+        };
+        const auto legacyWorld = readBytes(path);
+        const auto legacySnapshot = readBytes(snapshot);
+        verifyLists();
+        reject([&] { second.singlePlayer("Start", original, {}); });
+        const auto hasId = [](sqlite3& db) {
+            Sqlite3::Statement result(db, Persistence::Query{ "SELECT game_id FROM world" });
+            std::string id;
+            if (Sqlite3::executeStep(db, result))
+                Sqlite3::getRow(db, *result.mHandle, id);
+            return id == "morrowind";
+        };
+        WorldSave resume{ dir, { mw, "Start", 25565, original } };
+        resume.mOwner = account;
+        resume.mRestore = PlayRequest{ original, character, slot };
+        for (bool publish : { false, true })
+        {
+            check(readBytes(path) == legacyWorld, "Browsing or loading modified the private save");
+            WorldSession restored({}, 0);
+            WorldStore store(resume, restored, true);
+            const auto& position = restored.identity().mPositions.at(character);
+            check(hasId(store.database()) && position.mX == 11 && position.mYaw == 1.25f && position.mThirdPerson,
+                "Migration lost saved pose or game identity");
+            if (publish)
+                store.publishPrivateSave();
+            else
+                resume.mRestore.reset();
+        }
+        check(hasId(*readSave(path)), "Private migration was not published on save");
+        WorldSession hosted({}, 0);
+        WorldStore migrated({ dir, { mw, "Start", 25565, shared } }, hosted);
+        check(hasId(migrated.database()), "Dedicated migration did not record the game");
+        check(readBytes(snapshot) == legacySnapshot, "Migration modified the legacy snapshot");
     }
 
     void testSession(const std::filesystem::path& dir)
@@ -1195,6 +1321,7 @@ int main(int argc, char** argv)
         testAuthoredCollision();
         testDynamics();
         testPlugins(dir);
+        testGameIsolation(dir / "games");
         testSession(dir);
         if (argc == 2)
             testInstalled(argv[1], dir);

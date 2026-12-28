@@ -1,6 +1,7 @@
 #include "campaign.hpp"
 
 #include <components/files/conversion.hpp>
+#include <components/luav2/gameidentity.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/query.hpp>
 #include <components/persistence/store.hpp>
@@ -23,13 +24,44 @@ namespace Network
         return files;
     }
 
+    std::string savedGameId(sqlite3& db)
+    {
+        Sqlite3::Statement metadata(db, Query{ "SELECT version FROM world" });
+        std::int64_t version = 0;
+        if (Sqlite3::executeStep(db, metadata))
+            Sqlite3::getRow(db, *metadata.mHandle, version);
+        if (version < 1 || version > worldFormatVersion || Sqlite3::executeStep(db, metadata))
+            throw std::runtime_error("Invalid saved world version");
+
+        const auto inferred = LuaV2::gameId(savedContentFiles(db));
+        if (inferred.empty())
+            throw std::runtime_error("Missing saved content manifest");
+        if (version < 7)
+            return inferred;
+
+        Sqlite3::Statement identity(db, Query{ "SELECT game_id FROM world" });
+        std::string stored;
+        if (Sqlite3::executeStep(db, identity))
+            Sqlite3::getRow(db, *identity.mHandle, stored);
+        if (stored != inferred)
+            throw std::runtime_error("Saved game identity disagrees with the content manifest");
+        return stored;
+    }
+
+    void checkGame(sqlite3& db, std::string_view gameId)
+    {
+        if (savedGameId(db) != gameId)
+            throw std::runtime_error("Saved world belongs to a different game");
+    }
+
     std::filesystem::path snapshotPath(const std::filesystem::path& directory, SnapshotId id)
     {
         return directory / "snapshots" / (id.toString() + ".sqlite3");
     }
 
-    void checkSnapshot(sqlite3& db, WorldId world, AccountId account, CharacterId character)
+    void checkSnapshot(sqlite3& db, WorldId world, AccountId account, CharacterId character, std::string_view gameId)
     {
+        checkGame(db, gameId);
         Sqlite3::Statement check(db,
             Query{ "SELECT 1 FROM world,slot,characters WHERE world.id=?"
                    " AND characters.account=? AND characters.character=? AND slot.subject=characters.character" });
@@ -41,8 +73,8 @@ namespace Network
             throw std::runtime_error("Snapshot does not belong to this world and character");
     }
 
-    std::vector<Snapshot> snapshots(
-        const std::filesystem::path& directory, WorldId world, AccountId account, CharacterId character)
+    std::vector<Snapshot> snapshots(const std::filesystem::path& directory, WorldId world, AccountId account,
+        CharacterId character, std::string_view gameId)
     {
         std::vector<Snapshot> result;
         if (!std::filesystem::is_directory(directory / "snapshots"))
@@ -63,7 +95,7 @@ namespace Network
                 Sqlite3::getColumns(*db, *slot.mHandle, fields);
                 if (subject != character.toString())
                     continue;
-                checkSnapshot(*db, world, account, character);
+                checkSnapshot(*db, world, account, character, gameId);
                 const auto characters = readCharacters(*db, account);
                 const auto it = std::ranges::find(characters, character, &CharacterSummary::mId);
                 if (it != characters.end())
@@ -85,10 +117,11 @@ namespace Network
         if (name.size() > 256 || name.find_first_not_of(" \r\n\t") == std::string_view::npos
             || (kind != "Manual" && kind != "Quick" && kind != "Auto"))
             throw std::invalid_argument("Invalid save name or category");
+        const auto gameId = savedGameId(db);
         const auto world = WorldId::parse(directory.filename().string()).value();
         if (kind != "Manual")
         {
-            auto slots = snapshots(directory, world, account, character);
+            auto slots = snapshots(directory, world, account, character, gameId);
             std::erase_if(slots, [&](const Snapshot& slot) { return slot.mKind != kind; });
             if (std::ssize(slots) >= std::max(1, limit))
                 overwrite = slots.back().mId;
@@ -97,7 +130,7 @@ namespace Network
         const auto path = snapshotPath(directory, id);
         std::filesystem::create_directories(path.parent_path());
         if (overwrite)
-            checkSnapshot(*readSave(path), world, account, character);
+            checkSnapshot(*readSave(path), world, account, character, gameId);
 
         // SQLite rolls back a failed backup. Publish the header and world as one unit.
         auto copy = Sqlite3::makeDb("", "PRAGMA trusted_schema=OFF;");
@@ -105,7 +138,7 @@ namespace Network
         Persistence::executeSql(
             *copy, "DROP TABLE IF EXISTS slot; CREATE TABLE slot(subject TEXT, description TEXT, kind TEXT)");
         Persistence::writeRow(*copy, "INSERT INTO slot VALUES(?,?,?)", character.toString(), name, kind);
-        checkSnapshot(*copy, world, account, character);
+        checkSnapshot(*copy, world, account, character, gameId);
         Persistence::backupDatabase(*copy, path);
         return id;
     }

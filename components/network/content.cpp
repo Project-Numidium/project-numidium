@@ -1,4 +1,5 @@
 #include "content.hpp"
+#include <components/luav2/gameidentity.hpp>
 
 #include <components/esm/format.hpp>
 #include <components/lua/binding.hpp>
@@ -331,6 +332,14 @@ namespace Network::Content
     std::string logicalName(const std::filesystem::path& path)
     {
         return Misc::StringUtils::lowerCase(Files::pathToUnicodeString(path.filename()));
+    }
+
+    std::string gameId(const std::vector<std::filesystem::path>& content)
+    {
+        std::vector<std::string> files;
+        for (const auto& path : content)
+            files.push_back(logicalName(path));
+        return LuaV2::gameId(files);
     }
 
     static std::function<void(std::size_t, float)> fileProgress(const LoadProgress& progress, LoadStage stage)

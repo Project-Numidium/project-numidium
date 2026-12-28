@@ -35,6 +35,7 @@ namespace Network
     Session::Session(std::vector<std::filesystem::path> content, std::filesystem::path userData,
         LuaV2::Runtime* application, const VFS::Manager* vfs)
         : mContent(std::move(content))
+        , mGameId(Content::gameId(mContent))
         , mUserData(std::move(userData))
         , mApplication(application)
         , mVfs(vfs)
@@ -57,6 +58,12 @@ namespace Network
             throw std::invalid_argument("Host a copy of the private world");
         if (cell.empty())
             throw std::invalid_argument("Hosting requires a starting cell");
+        if (worldId)
+        {
+            const auto file = mUserData / "multiplayer" / "worlds" / worldId->toString() / "world.sqlite3";
+            if (std::filesystem::is_regular_file(file))
+                checkGame(*readSave(file), mGameId);
+        }
         start(port, std::move(cell), chooseCharacter);
         mBindAddress = std::move(bindAddress);
         mWorldName = std::move(name);
@@ -81,7 +88,7 @@ namespace Network
             throw std::invalid_argument("Expected a valid name for a new world");
         if (worldId)
         {
-            std::ifstream input(mUserData / "multiplayer" / "worlds" / worldId->toString() / "singleplayer");
+            std::ifstream input(privateDirectory(*worldId) / "singleplayer");
             if (!(input >> std::quoted(cell)))
                 throw std::runtime_error("Missing single-player world configuration");
             additionalCells.clear();
@@ -104,6 +111,7 @@ namespace Network
             return directory;
         if (!std::filesystem::is_regular_file(directory / "singleplayer"))
             throw std::runtime_error("Expected a private game");
+        checkGame(*readSave(directory / "world.sqlite3"), mGameId);
         return directory;
     }
 
@@ -173,7 +181,7 @@ namespace Network
         if (request.mSnapshot)
         {
             auto source = readSave(snapshotPath(directory, *request.mSnapshot));
-            checkSnapshot(*source, request.mWorld, account(), character);
+            checkSnapshot(*source, request.mWorld, account(), character, mGameId);
             return readPreview(*source, character);
         }
         const auto roster = profiles(request.mWorld);
@@ -187,36 +195,31 @@ namespace Network
     bool Session::deleteSnapshot(const PlayRequest& request)
     {
         const auto file = snapshotPath(privateDirectory(request.mWorld), request.mSnapshot.value());
-        checkSnapshot(*readSave(file), request.mWorld, account(), request.mCharacter);
+        checkSnapshot(*readSave(file), request.mWorld, account(), request.mCharacter, mGameId);
         return std::filesystem::remove(file);
     }
 
     void Session::play(PlayRequest request)
     {
+        if (request.mSnapshot)
+        {
+            // Reject foreign games before startup. Missing slots and character mismatches
+            // still follow the server's normal asynchronous connection failure path.
+            const auto file = snapshotPath(privateDirectory(request.mWorld), *request.mSnapshot);
+            if (std::filesystem::is_regular_file(file))
+                checkGame(*readSave(file), mGameId);
+        }
         singlePlayer({}, request.mWorld, {});
         mSelection = Selection::WaitingForList;
         mPlayRequest = std::move(request);
     }
 
-    std::vector<WorldId> Session::singlePlayerWorlds() const
+    std::vector<WorldId> Session::singlePlayerWorlds()
     {
-        const auto directory = mUserData / "multiplayer" / "worlds";
-        std::vector<std::pair<std::filesystem::file_time_type, WorldId>> saves;
-        if (std::filesystem::is_directory(directory))
-        {
-            for (const auto& entry : std::filesystem::directory_iterator(directory))
-            {
-                const auto id = WorldId::parse(entry.path().filename().string());
-                const auto file = entry.path() / "world.sqlite3";
-                if (id && std::filesystem::is_regular_file(file)
-                    && std::filesystem::is_regular_file(entry.path() / "singleplayer"))
-                    saves.emplace_back(std::filesystem::last_write_time(file), *id);
-            }
-        }
-        std::ranges::sort(saves, std::greater{}, &decltype(saves)::value_type::first);
         std::vector<WorldId> ids;
-        for (const auto& save : saves)
-            ids.push_back(save.second);
+        for (const auto& world : worlds())
+            if (world.mPrivate && (world.mStatus.empty() || world.mStatus == "ContentMismatch"))
+                ids.push_back(world.mId);
         return ids;
     }
 

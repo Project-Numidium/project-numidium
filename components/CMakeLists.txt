@@ -84,11 +84,15 @@ add_component_dir (resource foreachcollisionobject)
 add_component_dir (luav2/datatypes math vectors quaternion transform ray)
 
 add_component_dir (luav2
-    sessionrules
+    sessionrules gameidentity
     activation activationtypes actorstats bundle call content movement movementtypes inventory inventorytypes inventoryservice commerce crafting simulation weatherservice combat crime interaction morrowindactor dynamicrecords morrowindrecords object persistenceservice physicsservice recordcatalog recorddraft recordservice runtime script signal replication replicationservice world worldbindings
     )
 
 # The client and the standalone server use the same trusted preparation code.
+set(game_identity_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/game_identity.lua")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${game_identity_file}")
+file(READ "${game_identity_file}" game_identity)
+configure_file(luav2/gameidentitydata.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/luav2/gameidentitydata.hpp" @ONLY)
 set(session_file "${CMAKE_SOURCE_DIR}/files/data/scripts/numidium-v2/oblivion/session.lua")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${session_file}")
 file(READ "${session_file}" oblivion_session)

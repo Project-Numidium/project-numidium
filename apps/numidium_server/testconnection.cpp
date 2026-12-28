@@ -1024,7 +1024,8 @@ namespace
         session.saveSnapshot("Quick 1", "Quick", {}, {}, 1);
         session.saveSnapshot("Quick 2", "Quick", {}, {}, 1);
         session.saveSnapshot("Automatic", "Auto", {}, {}, 1);
-        const auto entries = Network::snapshots(session.privateDirectory(worldId), worldId, session.account(), profileId);
+        const auto entries = Network::snapshots(
+            session.privateDirectory(worldId), worldId, session.account(), profileId, session.gameId());
         if (entries.size() != 3 || std::ranges::none_of(entries, [](const auto& s) { return s.mDescription == "Revised"; })
             || std::ranges::none_of(entries, [](const auto& s) { return s.mDescription == "Quick 2"; }))
             throw std::runtime_error("Snapshot rotation or overwrite failed");

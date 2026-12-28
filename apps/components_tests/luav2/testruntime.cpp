@@ -186,6 +186,7 @@ namespace
                 assert(services.MultiplayerService == nil and services.RulesService == nil)
                 assert(run.Role == 'Client' and run.Heartbeat == nil and run.PreRender == Numidium.Events.OnFrame)
                 assert(services.ContentService.HasFile('EXAMPLE.esm'))
+                assert(services.ContentService.GetGameId() == 'master:example.esm')
                 assert(state.started == nil and require('scripts.shared') == state)
                 state.started = true
 
