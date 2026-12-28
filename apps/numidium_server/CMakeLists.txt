@@ -1,6 +1,10 @@
 numidium_add_executable(numidium-server main.cpp)
 target_link_libraries(numidium-server PRIVATE numidium-network)
 
+if (NOT APPLE AND NOT ANDROID)
+    install(TARGETS numidium-server RUNTIME_DEPENDENCY_SET numidium-dependencies)
+endif()
+
 if (BUILD_TESTING)
     numidium_add_executable(numidium-physics-jolt physicsparity/replay.cpp
         physicsparity/joltcell.cpp physicsparity/joltprobes.cpp physicsparity/terrain.cpp testphysics.cpp)
