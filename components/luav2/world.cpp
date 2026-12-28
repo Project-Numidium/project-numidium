@@ -119,6 +119,13 @@ namespace LuaV2
         return node;
     }
 
+    void World::activationResolved(std::string_view target, ActivationDecision decision, ActivationFailure failure)
+    {
+        for (const auto& observer : mObservers)
+            if (auto inbox = observer.lock(); inbox && inbox->mActivationResolved)
+                inbox->mActivationResolved(target, decision, failure);
+    }
+
     void World::travelStarting(const ObjectPtr& target)
     {
         // Run while the source cell is still available, before the next frame's event dispatch.

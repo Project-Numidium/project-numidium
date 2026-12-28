@@ -487,7 +487,7 @@ namespace Network
                     if (result->mFailure != LuaV2::ActivationFailure::None)
                         Log(Debug::Verbose) << "Activation " << result->mSequence << " target " << result->mTarget
                             << " rejected: " << LuaV2::failureName(result->mFailure);
-                    mClientRuntime->activation().resolved(
+                    mClientRuntime->world().activationResolved(
                         std::to_string(result->mTarget), result->mDecision, result->mFailure);
                 }
                 mClientRuntime->step(frameDuration);
@@ -496,9 +496,11 @@ namespace Network
                     if (const auto movement = takeMovementRequest())
                         submitMovement(*movement);
                 }
-                if (const auto target = mClientRuntime->takeActivationRequest();
-                    target && !mClient->requestActivation(*target))
-                    mClientRuntime->activation().resolved(*target, LuaV2::ActivationDecision::Reject, LuaV2::ActivationFailure::Unavailable);
+                auto& world = mClientRuntime->world();
+                if (const auto intent = std::exchange(world.mRequestedActivation, std::nullopt);
+                    intent && !mClient->requestActivation(intent->mTarget, { mMovementSequence, intent->mHit }))
+                    world.activationResolved(
+                        intent->mTarget, LuaV2::ActivationDecision::Reject, LuaV2::ActivationFailure::Unavailable);
             }
         }
         catch (const std::exception& e)

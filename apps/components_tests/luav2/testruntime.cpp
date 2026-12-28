@@ -487,7 +487,15 @@ namespace
             { ScriptKind::ClientModule, "sounds.lua", readSource(scripts / "activation_sounds.lua"), "test" },
             { ScriptKind::Client, "travel.v2.lua", R"(
                 require('sounds').Mount()
-            )", "test" },
+                local activation = Numidium.Services.ActivationService
+                assert(activation:Request('42', Numidium.Vector3.new(1, 2, 3)))
+                assert(not activation:Request('43'))
+                activation.Resolved:Connect(function(result)
+                    assert(result.TargetId == '42' and result.Result == 'Rejected' and result.Reason == 'Locked')
+                    assert(activation:Request('43'))
+                end)
+            )",
+                "test" },
         };
 
         auto world = std::make_shared<World>(false);
@@ -499,11 +507,9 @@ namespace
 
         int localSounds = 0;
         int spatialSounds = 0;
-        ActivationService service;
-        std::optional<std::string> pending;
         Runtime client(Role::Client, bundle);
         auto& view = client.bindWorld(world, "player:1");
-        service.registerClient(client, view, pending);
+        ActivationService::registerClient(client, view);
         client.registerService(Role::Client, "SoundService", [&](lua_State* lua) {
             lua_pushlightuserdata(lua, &localSounds);
             LuaUtil::Binding::setFunction<Counts::increment>(lua, "playSound", 1);
@@ -511,6 +517,13 @@ namespace
             LuaUtil::Binding::setFunction<Counts::increment>(lua, "PlaySoundAt", 1);
         });
         client.start();
+        const auto intent = std::exchange(world->mRequestedActivation, std::nullopt);
+        if (!intent || intent->mTarget != "42" || intent->mHit != Physics::Point{ 1, 2, 3 })
+            throw std::runtime_error("Activation lost the initial target or focus");
+        world->activationResolved("42", ActivationDecision::Reject, ActivationFailure::Locked);
+        if (!world->mRequestedActivation || world->mRequestedActivation->mTarget != "43"
+            || world->mRequestedActivation->mHit)
+            throw std::runtime_error("Activation resolution or target-only request failed");
         world->travelStarting(hatch);
         if (localSounds != 1 || spatialSounds != 0)
             throw std::runtime_error("The traveller must hear the door immediately, without a frame step");

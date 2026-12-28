@@ -37,6 +37,8 @@ namespace LuaV2
         , mWorld(std::move(world))
     {
         mInbox = mWorld->observe();
+        mInbox->mActivationResolved = [this](std::string_view target, ActivationDecision decision,
+                                          ActivationFailure failure) { resolveActivation(target, decision, failure); };
         mInbox->mTravelStarting = [this](const ObjectPtr& target) {
             mTravelStarting.emit([&](lua_State* lua) { push(lua, target); });
         };

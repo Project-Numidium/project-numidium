@@ -1,5 +1,6 @@
 #include "client.hpp"
 #include "actorpresentation.hpp"
+#include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
 
 #include <MyGUI_RenderManager.h>
@@ -308,12 +309,15 @@ namespace LuaV2
                 return 2;
             };
         }
-        scope->registerService(Role::Client, "ActivationService", [&](lua_State* lua) {
-            view.mTravelStarting.push(lua);
-            lua_setfield(lua, -2, "TravelStarting");
-            view.mActivated.push(lua);
-            lua_setfield(lua, -2, "Activated");
-        });
+        if (mNetwork.usesReplicaScene())
+            ActivationService::registerClient(*scope, view);
+        else
+            scope->registerService(Role::Client, "ActivationService", [&](lua_State* lua) {
+                view.mTravelStarting.push(lua);
+                lua_setfield(lua, -2, "TravelStarting");
+                view.mActivated.push(lua);
+                lua_setfield(lua, -2, "Activated");
+            });
         mPresentation = presentation;
         if (presentation)
         {

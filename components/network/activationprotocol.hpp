@@ -96,7 +96,7 @@ namespace Network
     inline std::optional<ActivationResult> readActivationResult(std::span<const std::uint8_t> bytes)
     {
         if (!isPacket(bytes, MessageType::ActivationResult, headerSize + 10)
-            || bytes.back() > static_cast<std::uint8_t>(LuaV2::ActivationFailure::InvalidAction)
+            || bytes.back() > static_cast<std::uint8_t>(LuaV2::ActivationFailure::Progression)
             || bytes[headerSize + 8] > static_cast<std::uint8_t>(LuaV2::ActivationDecision::Standard))
             return {};
         return ActivationResult{ readUnsigned<std::uint32_t>(bytes.data() + headerSize),

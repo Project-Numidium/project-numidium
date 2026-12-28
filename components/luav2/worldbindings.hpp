@@ -37,6 +37,8 @@ namespace LuaV2
         RuntimeSignal mCharacterDied;
         RuntimeSignal mInteractionEnded;
         RuntimeSignal mActivated;
+        RuntimeSignal mActivationResolved;
+        void resolveActivation(std::string_view target, ActivationDecision decision, ActivationFailure failure);
         RuntimeSignal mActivationRejected;
         void reportActivationRejection(const ObjectPtr& target, std::string_view reason);
         RuntimeSignal mTravelStarting;

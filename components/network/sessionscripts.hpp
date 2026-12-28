@@ -39,7 +39,6 @@ namespace Network
         std::optional<LuaV2::Movement> takeMovementRequest() { return mMovement.takeRequest(); }
         const LuaV2::MovementService& movement() const { return mMovement; }
         LuaV2::ActivationService& activation() { return mActivation; }
-        std::optional<std::string> takeActivationRequest();
         void dispatchWorldEvents();
         void step(double seconds);
         void stepPaused(double seconds);
@@ -53,7 +52,6 @@ namespace Network
         void registerMultiplayerService(
             lua_State* lua, WorldId world, std::optional<CharacterId> local, SessionMode mode);
 
-        std::optional<std::string> mRequestedTarget;
         std::shared_ptr<LuaV2::World> mObjects;
         std::optional<LuaV2::Runtime> mRuntime;
         std::shared_ptr<MWScriptServer::Runtime> mScripts;

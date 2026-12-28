@@ -28,14 +28,12 @@ namespace LuaV2
     {
     public:
         void registerServer(Runtime& runtime, WorldBindings& view);
-        void registerClient(Runtime& runtime, WorldBindings& view, std::optional<std::string>& pending);
+        static void registerClient(Runtime& runtime, WorldBindings& view);
         ActivationDecision decide(const ActivationContext& request, std::string* action = nullptr) const;
-        void resolved(std::string_view target, ActivationDecision decision, ActivationFailure failure = ActivationFailure::None);
 
     private:
         WorldBindings* mView = nullptr;
         LuaUtil::Binding::RegistryRef mDecide;
-        RuntimeSignal* mResolved = nullptr;
     };
 }
 

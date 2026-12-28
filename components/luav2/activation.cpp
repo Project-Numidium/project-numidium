@@ -26,7 +26,15 @@ namespace LuaV2
                 rules->pushFunction(lua, "Activation");
             else
                 loadText(lua, sTes3Activation, "morrowind/activation.lua");
-            call(lua, 0, 2);
+            call(lua, 0, 3);
+            if (!lua_isnil(lua, -1))
+            {
+                const auto reach = static_cast<float>(checkNumber(lua, -1));
+                if (!(reach > 0 && reach <= 1e5f))
+                    throw std::invalid_argument("Invalid activation reach");
+                view.world().mActivationDistance = reach;
+            }
+            lua_pop(lua, 1);
             view.world().mDoorSwingSeconds = static_cast<float>(luaL_checknumber(lua, -1));
             lua_pop(lua, 1);
             call(lua, 1, 2);
@@ -40,29 +48,29 @@ namespace LuaV2
     {
         int requestActivation(lua_State* lua)
         {
-            auto& pending = *static_cast<std::optional<std::string>*>(lua_touserdata(lua, lua_upvalueindex(1)));
+            auto& pending = *static_cast<std::optional<ActivationIntent>*>(lua_touserdata(lua, lua_upvalueindex(1)));
             const auto target = checkString(lua, 2);
             if (target.empty() || target.size() > 128)
                 throw std::invalid_argument("Invalid activation target ID");
             const bool accepted = !pending;
             if (accepted)
-                pending.emplace(target);
+                pending = ActivationIntent{ std::string(target),
+                    lua_isnoneornil(lua, 3) ? std::nullopt : std::optional(Math::readPoint(lua, 3)) };
             lua_pushboolean(lua, accepted);
             return 1;
         }
     }
 
-    void ActivationService::registerClient(Runtime& runtime, WorldBindings& view, std::optional<std::string>& pending)
+    void ActivationService::registerClient(Runtime& runtime, WorldBindings& view)
     {
         runtime.registerService(Role::Client, "ActivationService", [&](lua_State* lua) {
             view.mTravelStarting.push(lua);
             lua_setfield(lua, -2, "TravelStarting");
             view.mActivated.push(lua);
             lua_setfield(lua, -2, "Activated");
-            lua_pushlightuserdata(lua, &pending);
+            lua_pushlightuserdata(lua, &view.world().mRequestedActivation);
             setFunction<requestActivation>(lua, "Request", 1);
-            mResolved = &runtime.createSignal();
-            mResolved->push(lua);
+            view.mActivationResolved.push(lua);
             lua_setfield(lua, -2, "Resolved");
         });
     }
@@ -126,7 +134,7 @@ namespace LuaV2
         }
         if (decision == ActivationDecision::Reject)
             mView->reportActivationRejection(mView->world().find(request.mTarget), detail);
-        else if (action)
+        if (action && (decision != ActivationDecision::Reject || sessionRules(mView->world().mRecords)))
             *action = std::move(detail);
         return decision;
     }
@@ -160,11 +168,10 @@ namespace LuaV2
         });
     }
 
-    void ActivationService::resolved(std::string_view target, ActivationDecision decision, ActivationFailure failure)
+    void WorldBindings::resolveActivation(
+        std::string_view target, ActivationDecision decision, ActivationFailure failure)
     {
-        if (!mResolved)
-            return;
-        mResolved->emit([&](lua_State* lua) {
+        mActivationResolved.emit([&](lua_State* lua) {
             lua_newtable(lua);
             setText(lua, "TargetId", target);
             const char* result = "Rejected";

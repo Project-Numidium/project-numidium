@@ -3,8 +3,10 @@ export type ActivationService = {
     --- Standard delegates to the game rule. Explicit actions must be valid for the target.
     --- Handled consumes the activation without a default action. Errors reject it.
     RegisterHandler: ((self: ActivationService, handler: (ActivationContext) -> ("Reject" | "Handled" | "Standard" | "Open" | "Close" | "Travel" | "Interact")?) -> ())?,
-    --- CLIENT only. Queue one target ID per frame. True means queued. Listen to Resolved for the decision.
-    Request: ((self: ActivationService, targetId: string) -> boolean)?,
+    --- Session CLIENT and replica world UI share one request slot per frame.
+    --- The server checks the optional world-space hit against the current target and reach.
+    --- True means queued. Listen to Resolved for the authoritative decision.
+    Request: ((self: ActivationService, targetId: string, hitPosition: Vector3?) -> boolean)?,
     --- Travelling CLIENT only. Fires after approval, before loading the destination.
     --- The target is still in the source cell. Listen to Activated for successful completion.
     TravelStarting: Signal<WorldObject>?,

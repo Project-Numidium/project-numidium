@@ -123,7 +123,7 @@ namespace Network
         if (local)
         {
             mMovement.registerClient(*mRuntime);
-            mActivation.registerClient(*mRuntime, view, mRequestedTarget);
+            LuaV2::ActivationService::registerClient(*mRuntime, view);
         }
         else
         {
@@ -160,11 +160,6 @@ namespace Network
         }
         mRuntime->stopping().push(lua);
         lua_setfield(lua, -2, "Stopping");
-    }
-
-    std::optional<std::string> SessionScripts::takeActivationRequest()
-    {
-        return std::exchange(mRequestedTarget, std::nullopt);
     }
 
     void SessionScripts::dispatchWorldEvents()

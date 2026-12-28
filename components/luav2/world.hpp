@@ -6,6 +6,7 @@
 #include <components/physics/kinematic.hpp>
 #include <components/physics/query.hpp>
 
+#include "activationtypes.hpp"
 #include "interaction.hpp"
 #include "inventorytypes.hpp"
 #include "morrowindactor.hpp"
@@ -411,11 +412,14 @@ namespace LuaV2
             std::vector<Event> mEvents;
             std::deque<RemoteMessage> mRemoteEvents;
             std::deque<ActivationEvent> mActivations;
+            std::function<void(std::string_view, ActivationDecision, ActivationFailure)> mActivationResolved;
             std::function<void(const ObjectPtr&)> mTravelStarting;
             std::deque<InventoryTransaction> mTransactions;
             std::deque<InventoryResult> mResults;
         };
         std::shared_ptr<Inbox> observe();
+        std::optional<ActivationIntent> mRequestedActivation;
+        void activationResolved(std::string_view target, ActivationDecision decision, ActivationFailure failure);
         void travelStarting(const ObjectPtr& target);
         void deliver(const RemoteMessage& message);
         void activated(const ObjectState& target, std::string actor, std::string action, Point position);
