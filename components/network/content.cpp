@@ -159,7 +159,7 @@ namespace Network::Content
                             local = glm::mat4_cast(glm::quat(glm::normalize(*pose.mRotation)));
                             local = glm::scale(local, glm::vec3(transform.mScale));
                         }
-                        local[3] = glm::vec4(Misc::Convert::toGlm(pose.mTranslation.value_or(transform.mTranslation)), 1.f);
+                        local[3] = glm::vec4(pose.mTranslation.value_or(Misc::Convert::toGlm(transform.mTranslation)), 1.f);
                     }
                     result = local * result;
                 }

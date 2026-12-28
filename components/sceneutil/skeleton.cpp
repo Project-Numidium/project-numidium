@@ -3,6 +3,7 @@
 #include <osg/MatrixTransform>
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/strings/lower.hpp>
 
 #include <algorithm>
@@ -158,17 +159,15 @@ namespace SceneUtil
     {
     }
 
-    void Bone::update(const osg::Matrixf* parentMatrixInSkeletonSpace)
+    void Bone::update(const glm::mat4* parentMatrixInSkeletonSpace)
     {
         if (!mNode)
         {
             Log(Debug::Error) << "Error: Bone without node";
             return;
         }
-        if (parentMatrixInSkeletonSpace)
-            mMatrixInSkeletonSpace = mNode->getMatrix() * (*parentMatrixInSkeletonSpace);
-        else
-            mMatrixInSkeletonSpace = mNode->getMatrix();
+        const auto local = Misc::Convert::toGlm(osg::Matrixf(mNode->getMatrix()));
+        mMatrixInSkeletonSpace = parentMatrixInSkeletonSpace ? *parentMatrixInSkeletonSpace * local : local;
 
         for (const auto& child : mChildren)
             child->update(&mMatrixInSkeletonSpace);

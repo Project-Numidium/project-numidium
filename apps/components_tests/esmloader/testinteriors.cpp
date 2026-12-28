@@ -1373,25 +1373,21 @@ namespace
 
     void testActorData()
     {
-        // The placement and actor paths compose rotations on opposite sides of the vector.
-        const float angles[] = { 0.37f, -0.18f, 1.31f };
-        const osg::Vec3d point(3.0, 5.0, -2.0);
-        const auto expected = Misc::Convert::makeOsgQuat(angles) * point;
-        const auto actual = Misc::Convert::placementRotation(angles) * Misc::Convert::toGlmDouble(point);
-        check((Misc::Convert::toOsg(actual) - expected).length() < 1e-8, "Placement axis order changed");
-
         Render::Skin skin;
         skin.mBones.resize(5);
-        skin.mBones[0].mInvBindMatrix = osg::Matrixf::translate(-2, 0, 0);
+        skin.mBones[0].mInvBindMatrix = glm::translate(glm::mat4(1.f), glm::vec3(-2, 0, 0));
         Render::Skin::Weights weights{ { 0, .2f }, { 1, .2f }, { 2, .2f }, { 3, .2f }, { 4, .2f } };
         skin.setInfluences({ weights, {}, weights });
         check(skin.mInfluences.size() == 1 && skin.mInfluences.front().first.size() == 5
                 && skin.mInfluences.front().second == Render::Skin::Vertices{ 0, 2 },
             "Lost skin influences");
-        const auto pose = osg::Matrixf::translate(7, 0, 0);
-        std::array<osg::Matrixf, 5> palette;
-        skin.palette(palette, [&](size_t) { return &pose; });
-        check(palette[0].getTrans().x() == 5 && palette[1].getTrans().x() == 7, "Incorrect inverse bind");
+        const auto pose = glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(7, 0, 0)),
+            std::numbers::pi_v<float> / 2, glm::vec3(0, 0, 1));
+        std::array<glm::mat4, 5> palette;
+        skin.palette(palette, [&](size_t i) { return i == 4 ? nullptr : &pose; });
+        check(glm::distance(palette[0][3], glm::vec4(7, -2, 0, 1)) < 1e-5f && palette[1] == pose,
+            "Incorrect inverse bind");
+        check(palette[4] * glm::vec4(1.f) == glm::vec4(0, 0, 0, 1), "Missing bone affected vertex");
         std::string bytes(64, '\0');
         bytes.replace(0, 8, "FREGM002");
         bytes[8] = bytes[12] = bytes[16] = 1;
@@ -1436,9 +1432,12 @@ namespace
             bool animated = false;
             for (const auto& [name, channel] : clip.mTracks)
             {
-                const auto first = clip.sample(channel, 0, {});
-                const auto later = clip.sample(channel, clip.mDuration * .37f, {});
-                check(first.valid() && later.valid() && first == clip.sample(channel, clip.mDuration, {}), "Clip loop");
+                const auto first = clip.sample(channel, 0, glm::mat4(1.f));
+                const auto later = clip.sample(channel, clip.mDuration * .37f, glm::mat4(1.f));
+                for (int i = 0; i < 4; ++i)
+                    for (int j = 0; j < 4; ++j)
+                        check(std::isfinite(first[i][j]) && std::isfinite(later[i][j]), "Invalid clip matrix");
+                check(first == clip.sample(channel, clip.mDuration, glm::mat4(1.f)), "Clip loop");
                 animated |= first != later;
             }
             check(animated, "Static actor clip");

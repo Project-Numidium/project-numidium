@@ -60,7 +60,7 @@ namespace NifOsg
         }
 
         if (translation)
-            node->setTranslation(*translation);
+            node->setTranslation(Misc::Convert::toOsg(*translation));
 
         if (scale)
             node->setScale(*scale);

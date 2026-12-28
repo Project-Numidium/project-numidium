@@ -1688,7 +1688,7 @@ namespace NifOsg
                     for (std::size_t i = 0; i < bones.size(); ++i)
                     {
                         boneInfo[i].mName = Misc::StringUtils::lowerCase(bones[i].getPtr()->mName);
-                        boneInfo[i].mInvBindMatrix = data.mBones[i].mTransform.toMatrix();
+                        boneInfo[i].mInvBindMatrix = data.mBones[i].mTransform.matrix();
                         boneInfo[i].mBoundSphere = data.mBones[i].mBoundSphere;
                     }
 

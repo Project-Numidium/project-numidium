@@ -4,6 +4,7 @@
 #include <components/lua/binding.hpp>
 #include <components/luav2/recordcatalog.hpp>
 #include <components/luav2/world.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
 #include <components/misc/strings/lower.hpp>
 #include <components/nif/animation.hpp>
@@ -142,11 +143,11 @@ namespace MWRender
         {
             Outfit result;
             for (const auto& model : parts(lua, "Body"))
-                result.push_back({ std::string(model.value()), {}, {} });
+                result.push_back({ std::string(model.value()), {}, glm::mat4(1.f) });
             const auto faces = parts(lua, "Head");
             if (faces.empty())
                 return result;
-            osg::Matrixf offset;
+            glm::mat4 offset(1.f);
             // Rigid attachments share the neutral face mesh's local coordinate system.
             const auto face = mResources.getNifFileManager()->get(faces.front());
             for (const auto& record : face->mRecords)
@@ -156,7 +157,7 @@ namespace MWRender
                     continue;
                 for (size_t i = 0; i < skin->mBones.size() && i < skin->mData->mBones.size(); ++i)
                     if (!skin->mBones[i].empty() && Misc::StringUtils::lowerCase(skin->mBones[i]->mName) == head)
-                        offset = skin->mData->mBones[i].mTransform.toMatrix();
+                        offset = skin->mData->mBones[i].mTransform.matrix();
                 break;
             }
             for (const auto& model : faces)
@@ -208,7 +209,7 @@ namespace MWRender
             std::vector<osg::MatrixTransform*> nodes;
             for (const auto& joint : mJoints)
             {
-                osg::ref_ptr<osg::MatrixTransform> node = new osg::MatrixTransform(joint.mBind);
+                osg::ref_ptr<osg::MatrixTransform> node = new osg::MatrixTransform(Misc::Convert::toOsg(joint.mBind));
                 node->setDataVariance(osg::Object::DYNAMIC);
                 node->setName(joint.mName);
                 osg::Group* parent
@@ -232,7 +233,7 @@ namespace MWRender
                     rig->addChild(part);
                 else if (auto bone = actor.mBones.find(attachment.mJoint); bone != actor.mBones.end())
                 {
-                    osg::ref_ptr<osg::MatrixTransform> socket = new osg::MatrixTransform(attachment.mOffset);
+                    osg::ref_ptr<osg::MatrixTransform> socket = new osg::MatrixTransform(Misc::Convert::toOsg(attachment.mOffset));
                     socket->addChild(part);
                     bone->second->addChild(socket);
                 }
@@ -326,7 +327,8 @@ namespace MWRender
             const auto& clip = actor.mWalking > 0 ? view.mWalk : view.mIdle;
             for (const auto& [name, channel] : clip.mTracks)
                 if (const auto bone = actor.mBones.find(name); bone != actor.mBones.end())
-                    bone->second->setMatrix(clip.sample(channel, actor.mTime, bone->second->getMatrix()));
+                    bone->second->setMatrix(Misc::Convert::toOsg(clip.sample(
+                        channel, actor.mTime, Misc::Convert::toGlm(osg::Matrixf(bone->second->getMatrix())))));
         }
         std::erase_if(view.mActors, [&](const auto& entry) {
             if (visible.contains(entry.first))

@@ -71,7 +71,10 @@ namespace MWRender
                     bool changed = false;
                     for (size_t i = 0; i < mMesh.mPose.size(); ++i)
                     {
-                        const auto pose = matrix<vsg::mat4>(mMesh.mPose[i]);
+                        vsg::mat4 pose;
+                        for (int column = 0; column < 4; ++column)
+                            for (int row = 0; row < 4; ++row)
+                                pose[column][row] = mMesh.mPose[i][column][row];
                         if (pose != (*mPalette)[i])
                         {
                             (*mPalette)[i] = pose;

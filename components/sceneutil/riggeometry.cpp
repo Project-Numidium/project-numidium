@@ -5,6 +5,7 @@
 #include <osgUtil/CullVisitor>
 
 #include <components/debug/debuglog.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/strings/algorithm.hpp>
 
 #include "skeleton.hpp"
@@ -134,10 +135,10 @@ namespace SceneUtil
         return true;
     }
 
-    osg::Matrixf RigGeometry::pose(std::span<osg::Matrixf> palette, unsigned int frame) const
+    glm::mat4 RigGeometry::pose(std::span<glm::mat4> palette, unsigned int frame) const
     {
         if (!mSkeleton || palette.size() != mData->mBones.size())
-            return {};
+            return glm::mat4(1.f);
         mPoseFrame = frame;
         mSkeleton->updateBoneMatrices(frame);
         mData->palette(palette, [&](size_t index) {
@@ -145,7 +146,7 @@ namespace SceneUtil
             return node ? &node->mMatrixInSkeletonSpace : nullptr;
         });
         if (mSkinToSkelMatrix)
-            return *mSkinToSkelMatrix * mData->mTransform;
+            return mData->mTransform * Misc::Convert::toGlm(osg::Matrixf(*mSkinToSkelMatrix));
         return mData->mTransform;
     }
 
@@ -183,38 +184,29 @@ namespace SceneUtil
         osg::Vec3Array* normalDst = static_cast<osg::Vec3Array*>(geom.getNormalArray());
         osg::Vec4Array* tangentDst = static_cast<osg::Vec4Array*>(geom.getTexCoordArray(7));
 
-        std::vector<osg::Matrixf> boneMatrices(mNodes.size());
-        const osg::Matrixf transform = pose(boneMatrices, traversalNumber);
+        std::vector<glm::mat4> boneMatrices(mNodes.size());
+        const glm::mat4 transform = pose(boneMatrices, traversalNumber);
 
         for (const auto& [influences, vertices] : mData->mInfluences)
         {
-            osg::Matrixf resultMat(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-
+            glm::mat4 weighted(0.f);
             for (const auto& [index, weight] : influences)
-            {
-                if (mNodes[index] == nullptr)
-                    continue;
-                const float* boneMatPtr = boneMatrices[index].ptr();
-                float* resultMatPtr = resultMat.ptr();
-                for (int i = 0; i < 16; ++i, ++resultMatPtr, ++boneMatPtr)
-                    if (i % 4 != 3)
-                        *resultMatPtr += *boneMatPtr * weight;
-            }
-
-            resultMat *= transform;
-
+                weighted += boneMatrices[index] * weight;
+            // Preserve the affine row even for missing bones and unnormalized weights.
+            weighted[3][3] = 1.f;
+            const auto matrix = transform * weighted;
+            const glm::mat3 linear(matrix);
             for (auto vertex : vertices)
             {
-                (*positionDst)[vertex] = resultMat.preMult((*positionSrc)[vertex]);
+                const auto position = Misc::Convert::toGlm((*positionSrc)[vertex]);
+                (*positionDst)[vertex] = Misc::Convert::toOsg(glm::vec3(matrix * glm::vec4(position, 1.f)));
                 if (normalDst)
-                    (*normalDst)[vertex] = osg::Matrixf::transform3x3((*normalSrc)[vertex], resultMat);
-
+                    (*normalDst)[vertex] = Misc::Convert::toOsg(linear * Misc::Convert::toGlm((*normalSrc)[vertex]));
                 if (tangentDst)
                 {
-                    const osg::Vec4f& srcTangent = (*tangentSrc)[vertex];
-                    osg::Vec3f transformedTangent = osg::Matrixf::transform3x3(
-                        osg::Vec3f(srcTangent.x(), srcTangent.y(), srcTangent.z()), resultMat);
-                    (*tangentDst)[vertex] = osg::Vec4f(transformedTangent, srcTangent.w());
+                    const auto& tangent = (*tangentSrc)[vertex];
+                    const auto direction = linear * glm::vec3(tangent.x(), tangent.y(), tangent.z());
+                    (*tangentDst)[vertex] = osg::Vec4f(Misc::Convert::toOsg(direction), tangent.w());
                 }
             }
         }
@@ -245,11 +237,9 @@ namespace SceneUtil
         updateSkinToSkelMatrix(nv->getNodePath());
 
         osg::BoundingBox box;
-        osg::Matrixf transform;
+        auto transform = mData->mTransform;
         if (mSkinToSkelMatrix)
-            transform = (*mSkinToSkelMatrix) * mData->mTransform;
-        else
-            transform = mData->mTransform;
+            transform *= Misc::Convert::toGlm(osg::Matrixf(*mSkinToSkelMatrix));
 
         size_t index = 0;
         for (const BoneInfo& info : mData->mBones)
@@ -260,7 +250,7 @@ namespace SceneUtil
 
             const auto& center = info.mBoundSphere.mCenter;
             osg::BoundingSpheref bs(osg::Vec3f(center.x, center.y, center.z), info.mBoundSphere.mRadius);
-            transformBoundingSphere(bone->mMatrixInSkeletonSpace * transform, bs);
+            transformBoundingSphere(Misc::Convert::toOsg(transform * bone->mMatrixInSkeletonSpace), bs);
             box.expandBy(bs);
         }
 
@@ -340,7 +330,7 @@ namespace SceneUtil
     {
         if (!mData)
             mData = std::make_shared<Render::Skin>();
-        mData->mTransform = transform;
+        mData->mTransform = Misc::Convert::toGlm(transform);
     }
 
     void RigGeometry::setRootBone(std::string_view name)

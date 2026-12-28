@@ -42,7 +42,7 @@ namespace Nif
             throw std::runtime_error("Incomplete skin binding");
         const auto& data = skin.mData.get();
         Render::Skin result;
-        result.mTransform = data.mTransform.toMatrix();
+        result.mTransform = data.mTransform.matrix();
         if (!skin.mRoot.empty())
             result.mRootBone = skin.mRoot->mName;
         std::vector<Render::Skin::Weights> weights(vertices);
@@ -52,7 +52,7 @@ namespace Nif
                 throw std::runtime_error("Missing bone in skin");
             const auto& source = data.mBones[i];
             result.mBones.push_back({ Misc::StringUtils::lowerCase(skin.mBones[i]->mName), source.mBoundSphere,
-                source.mTransform.toMatrix() });
+                source.mTransform.matrix() });
             for (const auto& [vertex, weight] : source.mWeights)
                 weights.at(vertex).emplace_back(i, weight);
         }

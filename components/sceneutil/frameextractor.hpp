@@ -4,6 +4,7 @@
 #include "morphgeometry.hpp"
 #include "riggeometry.hpp"
 #include "skeleton.hpp"
+#include <components/misc/convert.hpp>
 #include <components/render/particles.hpp>
 
 #include <osg/Geometry>
@@ -25,7 +26,7 @@ namespace SceneUtil
         MorphGeometry* mMorph = nullptr;
 
     public:
-        std::vector<osg::Matrixf> mPose;
+        std::vector<glm::mat4> mPose;
         std::vector<osg::Vec3f> mVertices;
 
         void bind(osg::Drawable& drawable)
@@ -59,7 +60,7 @@ namespace SceneUtil
         {
             auto world = osg::computeLocalToWorld(path);
             if (mRig)
-                world.preMult(mRig->pose(mPose, frame));
+                world.preMult(Misc::Convert::toOsg(mRig->pose(mPose, frame)));
             if (mMorph && !mVertices.empty())
                 mMorph->evaluate(mVertices);
             return world;

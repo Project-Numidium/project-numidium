@@ -371,14 +371,14 @@ namespace MWRender
 
             if (translation)
             {
-                osg::Vec3f lerpedTrans = vec3fLerp(mInterpFactor, mBlendStartTrans, *translation);
+                osg::Vec3f lerpedTrans = vec3fLerp(mInterpFactor, mBlendStartTrans, Misc::Convert::toOsg(*translation));
                 node->setTranslation(lerpedTrans);
             }
         }
         else
         {
             if (translation)
-                node->setTranslation(*translation);
+                node->setTranslation(Misc::Convert::toOsg(*translation));
 
             if (rotation)
                 node->setRotation(Misc::Convert::toOsg(*rotation));

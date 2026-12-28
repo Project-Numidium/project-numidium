@@ -2,6 +2,7 @@
 
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
+#include <components/misc/convert.hpp>
 #include <components/misc/framehistory.hpp>
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
@@ -190,6 +191,13 @@ namespace
 
     void checkMesh()
     {
+        // The placement and actor paths compose rotations on opposite sides of the vector.
+        const float angles[] = { 0.37f, -0.18f, 1.31f };
+        const osg::Vec3d point(3.0, 5.0, -2.0);
+        const auto expected = Misc::Convert::makeOsgQuat(angles) * point;
+        const auto actual = Misc::Convert::placementRotation(angles) * Misc::Convert::toGlmDouble(point);
+        check((Misc::Convert::toOsg(actual) - expected).length() < 1e-8, "Placement axis order changed");
+
         Nif::NiTriShape shape;
         Nif::Testing::init(shape);
         check(Nif::describeMesh(shape).mPositions.size() == 0, "Missing geometry");

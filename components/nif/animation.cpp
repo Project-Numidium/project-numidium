@@ -262,7 +262,7 @@ namespace Nif
         else if (!mXRotations.empty() || !mYRotations.empty() || !mZRotations.empty())
             out.mRotation = getXYZRotation(time);
         if (!mTranslations.empty())
-            out.mTranslation = mTranslations.interpKey(time);
+            out.mTranslation = Misc::Convert::toGlm(mTranslations.interpKey(time));
         if (!mScales.empty())
             out.mScale = mScales.interpKey(time);
 
@@ -277,7 +277,7 @@ namespace Nif
             if (!visited.insert(&node).second)
                 return;
             const size_t index = joints.size();
-            joints.push_back({ node.mName, parent, node.mTransform.toMatrix() });
+            joints.push_back({ node.mName, parent, node.mTransform.matrix() });
             for (const auto& child : node.mChildren)
                 if (!child.empty())
                     if (const auto* bone = dynamic_cast<const NiNode*>(child.getPtr()))
@@ -365,7 +365,7 @@ namespace Nif
         }
     }
 
-    osg::Matrixf ActorClip::sample(const Channel& channel, float time, osg::Matrixf matrix) const
+    glm::mat4 ActorClip::sample(const Channel& channel, float time, glm::mat4 matrix) const
     {
         const float sample = mStart + std::fmod(time, mDuration);
         auto transform = channel.mBase;
@@ -390,14 +390,18 @@ namespace Nif
             if (keys.mRotation)
                 transform.mRotation = *keys.mRotation;
             if (keys.mTranslation)
-                transform.mTranslation = *keys.mTranslation;
+                transform.mTranslation = Misc::Convert::toOsg(*keys.mTranslation);
         }
         // Missing KF components use a negative float sentinel. Retain the bind component.
 
         if (std::abs(glm::dot(transform.mRotation, transform.mRotation) - 1) < 0.01)
-            matrix.setRotate(Misc::Convert::toOsg(transform.mRotation));
+        {
+            const auto rotation = glm::mat3_cast(glm::normalize(transform.mRotation));
+            for (int i = 0; i < 3; ++i)
+                matrix[i] = glm::vec4(rotation[i], 0.f);
+        }
         if (transform.mTranslation.length2() < 1e8f)
-            matrix.setTrans(transform.mTranslation);
+            matrix[3] = glm::vec4(Misc::Convert::toGlm(transform.mTranslation), 1.f);
         return matrix;
     }
 }

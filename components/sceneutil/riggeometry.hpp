@@ -45,7 +45,7 @@ namespace SceneUtil
         using BoneWeights = Render::Skin::Weights;
         void setSkin(Render::Skin skin) { mData = std::make_shared<Render::Skin>(std::move(skin)); }
         const Render::Skin& skin() const { return *mData; }
-        osg::Matrixf pose(std::span<osg::Matrixf> palette, unsigned int frame) const;
+        glm::mat4 pose(std::span<glm::mat4> palette, unsigned int frame) const;
 
         void setBoneInfo(std::vector<BoneInfo>&& bones);
         // Convert influences in bone and weight list per vertex format

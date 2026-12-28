@@ -88,7 +88,7 @@ namespace EsmLoader
                         local[3] = rest[3];
                     }
                     if (sample.mTranslation)
-                        local[3] = glm::vec4(Misc::Convert::toGlm(*sample.mTranslation), 1.f);
+                        local[3] = glm::vec4(*sample.mTranslation, 1.f);
                     auto delta = ancestors * local * inverse;
                     delta[3] = glm::vec4(glm::vec3(delta[3]) * body.mScale, 1.f);
                     const auto world = placement * delta;

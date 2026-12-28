@@ -2,7 +2,7 @@
 #define NUMIDIUM_COMPONENTS_RENDER_ACTOR_HPP
 
 #include <components/misc/boundingsphere.hpp>
-#include <osg/Matrixf>
+#include <glm/mat4x4.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
@@ -20,7 +20,7 @@ namespace Render
     // CPU math only. No scene graph objects, renderer handles or callbacks.
     struct KeyTransform
     {
-        std::optional<osg::Vec3f> mTranslation;
+        std::optional<glm::vec3> mTranslation;
         std::optional<glm::dquat> mRotation;
         std::optional<float> mScale;
     };
@@ -31,14 +31,14 @@ namespace Render
     {
         std::string mName;
         size_t mParent;
-        osg::Matrixf mBind;
+        glm::mat4 mBind{ 1.f };
     };
 
     struct Attachment
     {
         std::string mModel;
         std::string mJoint;
-        osg::Matrixf mOffset;
+        glm::mat4 mOffset{ 1.f };
     };
 
     struct Skin
@@ -47,7 +47,7 @@ namespace Render
         {
             std::string mName;
             Misc::BoundingSphere mBoundSphere;
-            osg::Matrixf mInvBindMatrix;
+            glm::mat4 mInvBindMatrix{ 1.f };
         };
 
         using Weight = std::pair<size_t, float>;
@@ -55,7 +55,7 @@ namespace Render
         using Vertices = std::vector<std::uint32_t>;
         std::vector<Bone> mBones;
         std::vector<std::pair<Weights, Vertices>> mInfluences;
-        osg::Matrixf mTransform;
+        glm::mat4 mTransform{ 1.f };
         std::string mRootBone;
 
         void setInfluences(const std::vector<Weights>& influences)
@@ -69,24 +69,28 @@ namespace Render
             mInfluences.assign(influencesToVertices.begin(), influencesToVertices.end());
         }
 
-        // OSG row vectors. Preserve all influences, including meshes with more than four per vertex.
+        // Preserve all influences, including meshes with more than four per vertex.
         template <class Lookup>
-        void palette(std::span<osg::Matrixf> output, const Lookup& lookup) const
+        void palette(std::span<glm::mat4> output, const Lookup& lookup) const
         {
             if (output.size() != mBones.size())
                 throw std::invalid_argument("Skin palette size does not match the bone count");
             for (size_t i = 0; i < mBones.size(); ++i)
             {
-                if (const auto* pose = lookup(i))
-                    output[i] = mBones[i].mInvBindMatrix * *pose;
+                if (const auto pose = lookup(i))
+                    output[i] = *pose * mBones[i].mInvBindMatrix;
                 else
-                    output[i].set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+                {
+                    output[i] = glm::mat4(0.f);
+                    output[i][3][3] = 1.f;
+                }
             }
         }
     };
 
     // The neutral shape is absolute. Subsequent targets are relative offsets.
-    inline void applyMorph(std::span<osg::Vec3f> output, std::span<const osg::Vec3f> offsets, float weight)
+    template <class Vertices, class Offsets>
+    void applyMorph(Vertices& output, const Offsets& offsets, float weight)
     {
         if (weight == 0)
             return;

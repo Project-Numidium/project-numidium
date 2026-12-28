@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_NIFOSG_SKELETON_H
 #define NUMIDIUM_COMPONENTS_NIFOSG_SKELETON_H
 
+#include <glm/mat4x4.hpp>
 #include <osg/Group>
 
 #include <memory>
@@ -16,14 +17,14 @@ namespace SceneUtil
     public:
         Bone();
 
-        osg::Matrixf mMatrixInSkeletonSpace;
+        glm::mat4 mMatrixInSkeletonSpace{ 1.f };
 
         osg::MatrixTransform* mNode;
 
         std::vector<std::unique_ptr<Bone>> mChildren;
 
         /// Update the skeleton-space matrix of this bone and all its children.
-        void update(const osg::Matrixf* parentMatrixInSkeletonSpace);
+        void update(const glm::mat4* parentMatrixInSkeletonSpace);
     };
 
     /// @brief Handles the bone matrices for any number of child RigGeometries.

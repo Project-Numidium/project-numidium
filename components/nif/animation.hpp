@@ -231,7 +231,7 @@ namespace Nif
         Nif::NIFFilePtr mFile;
 
         void load(NIFFilePtr file);
-        osg::Matrixf sample(const Channel& channel, float time, osg::Matrixf matrix) const;
+        glm::mat4 sample(const Channel& channel, float time, glm::mat4 matrix) const;
     };
 }
 
