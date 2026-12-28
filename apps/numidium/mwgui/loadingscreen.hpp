@@ -7,11 +7,15 @@
 #include <optional>
 #include <string>
 
-#include <osg/Texture2D>
-#include <osg/Timer>
+#include <components/misc/framestats.hpp>
 #include <osg/ref_ptr>
 
 #include <components/loadinglistener/loadinglistener.hpp>
+
+namespace MyGUIPlatform
+{
+    struct RgbaStream;
+}
 
 namespace SceneUtil
 {
@@ -62,7 +66,7 @@ namespace MWGui
     private:
         bool needToDrawLoadingScreen();
 
-        osg::ref_ptr<osg::Texture2D> createBackdrop();
+        std::shared_ptr<MyGUIPlatform::RgbaStream> createBackdrop();
         void requestFrameCopy();
 
         Resource::ResourceSystem* mResourceSystem;
@@ -70,9 +74,8 @@ namespace MWGui
 
         double mTargetFrameRate;
 
-        double mLastRenderTime;
-        osg::Timer mTimer;
-        double mLoadingOnTime;
+        Misc::FrameClock::time_point mLastRenderTime = Misc::FrameClock::now();
+        Misc::FrameClock::time_point mLoadingOnTime = mLastRenderTime;
 
         bool mImportantLabel;
 

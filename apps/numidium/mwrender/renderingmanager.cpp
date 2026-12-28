@@ -13,7 +13,6 @@
 #include <osg/Matrix>
 #include <osg/UserDataContainer>
 
-#include <osgDB/Registry>
 
 #include <osgUtil/LineSegmentIntersector>
 
@@ -826,27 +825,15 @@ namespace MWRender
 
     std::vector<char> RenderingManager::screenshot(int w, int h)
     {
-        osg::ref_ptr<osg::Image> image(new osg::Image);
-        mScreenshotManager->screenshot(image.get(), w, h);
-
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension("jpg");
-        if (!readerwriter)
+        try
         {
-            Log(Debug::Error) << "Error: Unable to write screenshot, can't find a jpg ReaderWriter";
+            return mScreenshotManager->screenshot(w, h);
+        }
+        catch (const std::exception& error)
+        {
+            Log(Debug::Error) << "Unable to capture save preview: " << error.what();
             return {};
         }
-
-        std::ostringstream ostream;
-        osgDB::ReaderWriter::WriteResult result = readerwriter->writeImage(*image, ostream);
-        if (!result.success())
-        {
-            Log(Debug::Error) << "Error: Unable to write screenshot: " << result.message() << " code "
-                              << result.status();
-            return {};
-        }
-
-        const std::string data = ostream.str();
-        return std::vector<char>(data.begin(), data.end());
     }
 
     osg::BoundingBox RenderingManager::getObjectBounds(const MWWorld::Ptr& ptr, unsigned int ignoreMask) const

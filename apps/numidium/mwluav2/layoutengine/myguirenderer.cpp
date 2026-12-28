@@ -20,9 +20,6 @@
 #include <MyGUI_TextBox.h>
 #include <MyGUI_TextIterator.h>
 
-#include <osg/BlendFunc>
-#include <osg/StateSet>
-#include <osg/Texture2D>
 
 #include <components/debug/debuglog.hpp>
 #include <components/myguiplatform/myguitexture.hpp>
@@ -306,22 +303,8 @@ namespace LuaV2
             if (source && source->getWidth() > 0 && source->getHeight() > 0 && (tile || node.mAdditive))
             {
                 // Keep sampler and blend changes local to this image, even when its source is shared.
-                osg::ref_ptr<osg::Texture2D> pixels = source->getTexture();
-                if (tile)
-                {
-                    pixels = new osg::Texture2D(*pixels);
-                    if (node.mTileHorizontal)
-                        pixels->setWrap(osg::Texture::WRAP_S, osg::Texture::REPEAT);
-                    if (node.mTileVertical)
-                        pixels->setWrap(osg::Texture::WRAP_T, osg::Texture::REPEAT);
-                }
-                osg::ref_ptr<osg::StateSet> state = source->getInjectState();
-                if (node.mAdditive)
-                {
-                    state = state ? new osg::StateSet(*state) : new osg::StateSet;
-                    state->setAttributeAndModes(new osg::BlendFunc(osg::BlendFunc::SRC_ALPHA, osg::BlendFunc::ONE));
-                }
-                imageOverride = std::make_unique<MyGUIPlatform::OSGTexture>(pixels, state);
+                imageOverride = source->withSettings(
+                    { tile && node.mTileHorizontal, tile && node.mTileVertical }, node.mAdditive);
                 texture = imageOverride.get();
             }
             node.mWidget->setRenderItemTexture(texture);

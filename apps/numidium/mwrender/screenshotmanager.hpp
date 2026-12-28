@@ -2,9 +2,8 @@
 #define MWRENDER_SCREENSHOTMANAGER_H
 
 #include <components/sceneutil/frameloop.hpp>
-#include <functional>
 #include <osg/ref_ptr>
-
+#include <vector>
 
 namespace MWRender
 {
@@ -13,7 +12,7 @@ namespace MWRender
     {
     public:
         virtual ~SceneCapture() = default;
-        virtual bool captureScene(std::function<void(const osg::Image&)> callback) = 0;
+        virtual bool captureScene(MyGUIPlatform::UiPresenter::Screenshot callback) = 0;
     };
 
     class ScreenshotManager
@@ -22,7 +21,7 @@ namespace MWRender
         ScreenshotManager(SceneUtil::FrameLoop* viewer);
         ~ScreenshotManager();
 
-        void screenshot(osg::Image* image, int w, int h);
+        std::vector<char> screenshot(int w, int h);
 
     private:
         osg::ref_ptr<SceneUtil::FrameLoop> mViewer;

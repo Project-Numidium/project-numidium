@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_SCREENCAPTURE_H
 
 #include <components/misc/guarded.hpp>
+#include <components/render/image.hpp>
 
 #include <functional>
 
@@ -10,18 +11,13 @@
 #include <string>
 #include <vector>
 
-namespace osg
-{
-    class Image;
-}
-
 namespace SceneUtil
 {
     class WorkQueue;
     class WorkItem;
 
     std::filesystem::path writeScreenshotToFile(
-        const std::filesystem::path& screenshotPath, const std::string& screenshotFormat, const osg::Image& image);
+        const std::filesystem::path& screenshotPath, const std::string& screenshotFormat, const Render::Image& image);
 
     class WriteScreenshotToFileOperation
     {
@@ -29,7 +25,7 @@ namespace SceneUtil
         WriteScreenshotToFileOperation(const std::filesystem::path& screenshotPath, const std::string& screenshotFormat,
             std::function<void(std::string)> callback);
 
-        void operator()(const osg::Image& image);
+        void operator()(const Render::Image& image);
 
     private:
         const std::filesystem::path mScreenshotPath;
@@ -47,7 +43,7 @@ namespace SceneUtil
 
         void stop();
 
-        void operator()(const osg::Image& image);
+        void operator()(Render::ImagePtr image);
 
     private:
         const std::shared_ptr<SceneUtil::WorkQueue> mQueue;

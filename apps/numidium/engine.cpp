@@ -228,8 +228,11 @@ namespace
             };
             const MyGUI::Vertex quad[]
                 = { vertex(0, 0), vertex(1, 0), vertex(1, 1), vertex(1, 1), vertex(0, 1), vertex(0, 0) };
-            const MyGUIPlatform::Batch batch{ {}, texture,
-                std::make_shared<std::vector<MyGUI::Vertex>>(std::begin(quad), std::end(quad)), {}, std::size(quad) };
+            const MyGUIPlatform::Batch batch{
+                .mStream = texture,
+                .mVertices = std::make_shared<std::vector<MyGUI::Vertex>>(std::begin(quad), std::end(quad)),
+                .mVertexCount = std::size(quad),
+            };
             mPresenter->draw({ &batch, 1 });
         }
 
@@ -746,7 +749,7 @@ void NUMIDIUM::Engine::prepareEngine()
     mEnvironment.setWindowManager(*mWindowManager);
 
     auto takeScreenshot
-        = [this] { mPresenter->capture([this](const osg::Image& frame) { (*mScreenCaptureOperation)(frame); }); };
+        = [this] { mPresenter->capture([this](Render::ImagePtr frame) { (*mScreenCaptureOperation)(std::move(frame)); }); };
     auto inputWrapper = std::make_unique<SDLUtil::InputWrapper>(mWindow, mGrab);
     inputWrapper->setResizeCallback([this](int width, int height) { mViewer->resize(width, height); });
     inputWrapper->setInputObserver([this](const SDL_Event& event) { mClient->ui().observeInput(event); });

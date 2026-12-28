@@ -150,8 +150,7 @@ add_library(numidium-lib STATIC
     ${NUMIDIUM_SOURCES}
 )
 
-find_package(PNG REQUIRED)
-target_link_libraries(numidium-lib numidium-network PNG::PNG)
+target_link_libraries(numidium-lib numidium-network)
 
 if (BUILD_TESTING AND NOT ANDROID)
     numidium_add_executable(numidium-physics-worker ../numidium_server/physicsparity/worker.cpp)

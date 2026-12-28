@@ -5,7 +5,6 @@
 
 #include <MyGUI_VertexData.h>
 #include <components/resource/imagemanager.hpp>
-#include <osg/BlendFunc>
 
 #include "myguitexture.hpp"
 #include "uipresenter.hpp"
@@ -63,7 +62,6 @@ namespace MyGUIPlatform
         , mUpdate(false)
         , mIsInitialise(false)
         , mInvScalingFactor(1.f)
-        , mInjectState(nullptr)
     {
         if (scalingFactor != 0.f)
             mInvScalingFactor = 1.f / scalingFactor;
@@ -130,29 +128,16 @@ namespace MyGUIPlatform
         Batch batch;
         batch.mVertexCount = count;
         batch.mVertices = static_cast<VertexBuffer*>(buffer)->vertices();
-        const auto* state = mInjectState;
         if (auto* source = static_cast<OSGTexture*>(texture))
         {
             batch.mTexture = source->getTexture();
             batch.mStream = source->getStream();
-            if (!state)
-                state = source->getInjectState();
+            batch.mSampling = source->getSampling();
+            batch.mBlend = source->getBlend();
         }
-        if (state)
-        {
-            const auto* blend
-                = dynamic_cast<const osg::BlendFunc*>(state->getAttribute(osg::StateAttribute::BLENDFUNC));
-            if (blend && blend->getDestination() == GL_ONE)
-                batch.mBlend = Blend::Additive;
-            else if (blend && blend->getSource() == GL_ONE)
-                batch.mBlend = Blend::Premultiplied;
-        }
+        if (mAdditive)
+            batch.mBlend = Blend::Additive;
         mBatches.push_back(std::move(batch));
-    }
-
-    void RenderManager::setInjectState(osg::StateSet* stateSet)
-    {
-        mInjectState = stateSet;
     }
 
     void RenderManager::end() {}

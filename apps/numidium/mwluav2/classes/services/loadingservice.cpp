@@ -130,7 +130,7 @@ namespace LuaV2
                 mBackground = {};
             else if (!mBackground)
             {
-                pushUserdata(lua, imageResourceType, ImageResource{ background, size, true });
+                pushUserdata(lua, imageResourceType, ImageResource{ background, size, false });
                 mBackground = RegistryRef(lua, -1);
                 lua_pop(lua, 1);
             }

@@ -5,9 +5,6 @@
 #include <atomic>
 #include <limits>
 
-
-#include <osg/Texture2D>
-
 #include <MyGUI_LanguageManager.h>
 
 #include "../mwrender/screenshotmanager.hpp"
@@ -31,8 +28,6 @@ namespace MWGui
         : mResourceSystem(resourceSystem)
         , mViewer(viewer)
         , mTargetFrameRate(120.0)
-        , mLastRenderTime(0.0)
-        , mLoadingOnTime(0.0)
         , mImportantLabel(false)
         , mNestedLoadingCount(0)
         , mProgress(0)
@@ -100,7 +95,7 @@ namespace MWGui
         if (mNestedLoadingCount++ > 0)
             return;
 
-        mLoadingOnTime = mTimer.time_m();
+        mLoadingOnTime = Misc::FrameClock::now();
 
         // Assign dummy bounding sphere callback to avoid the bounding sphere of the entire scene being recomputed after
         // each frame of loading We are already using node masks to avoid the scene from being updated/rendered, but
@@ -175,47 +170,46 @@ namespace MWGui
 
     bool LoadingScreen::needToDrawLoadingScreen()
     {
-        if (mNestedLoadingCount == 0 || mTimer.time_m() <= mLastRenderTime + (1.0 / getTargetFrameRate()) * 1000.0)
+        const auto now = Misc::FrameClock::now();
+        if (mNestedLoadingCount == 0 || Misc::secondsBetween(mLastRenderTime, now) <= 1.0 / getTargetFrameRate())
             return false;
 
         // the minimal delay before a loading screen shows
         constexpr float initialDelay = 0.05f;
 
         bool alreadyShown = (mLastRenderTime >= mLoadingOnTime);
-        double diff = (mTimer.time_m() - mLoadingOnTime);
+        double diff = Misc::secondsBetween(mLoadingOnTime, now);
 
         if (!alreadyShown)
         {
             // bump the delay by the current progress - i.e. if during the initial delay the loading
             // has almost finished, no point showing the loading screen now
-            diff -= mProgress / static_cast<double>(std::max<size_t>(1, mRange)) * 100.f;
+            diff -= mProgress / static_cast<double>(std::max<size_t>(1, mRange)) * 0.1;
         }
 
-        if (!mShowWallpaper && diff < initialDelay * 1000)
+        if (!mShowWallpaper && diff < initialDelay)
             return false;
         return true;
     }
 
     namespace
     {
-        void updateBackdrop(osg::Texture2D* texture, const osg::Image& image)
+        void updateBackdrop(const std::shared_ptr<MyGUIPlatform::RgbaStream>& texture, const Render::ImagePtr& image)
         {
-            osg::ref_ptr<osg::Image> copy = new osg::Image(image, osg::CopyOp::DEEP_COPY_ALL);
-            copy->flipVertical();
-            texture->setTextureSize(image.s(), image.t());
-            texture->setImage(copy);
+            texture->mWidth = image->mWidth;
+            texture->mHeight = image->mHeight;
+            texture->mPixels = { image, &image->mPixels };
         }
     }
 
-    osg::ref_ptr<osg::Texture2D> LoadingScreen::createBackdrop()
+    std::shared_ptr<MyGUIPlatform::RgbaStream> LoadingScreen::createBackdrop()
     {
-        osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D;
-        texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
-        texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
+        auto stream = std::make_shared<MyGUIPlatform::RgbaStream>();
         const auto* viewport = mViewer->getCamera()->getViewport();
-        texture->setTextureSize(static_cast<int>(viewport->width()), static_cast<int>(viewport->height()));
-        mGuiTexture = std::make_shared<MyGUIPlatform::OSGTexture>(texture);
-        return texture;
+        stream->mWidth = static_cast<int>(viewport->width());
+        stream->mHeight = static_cast<int>(viewport->height());
+        mGuiTexture = std::make_shared<MyGUIPlatform::OSGTexture>(stream);
+        return stream;
     }
 
     void LoadingScreen::requestFrameCopy()
@@ -229,7 +223,7 @@ namespace MWGui
             return;
         }
         auto texture = createBackdrop();
-        if (!scene->captureScene([texture](const osg::Image& image) { updateBackdrop(texture, image); }))
+        if (!scene->captureScene([texture](const Render::ImagePtr& image) { updateBackdrop(texture, image); }))
             mGuiTexture.reset();
     }
 
@@ -273,15 +267,15 @@ namespace MWGui
             Log(Debug::Verbose) << "World loading " << fraction * 100 << "% " << mLabel << " " << file;
         }
         mWorldProgress = fraction;
-        updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
-        mLastRenderTime = mTimer.time_m();
+        updateView(Misc::secondsBetween(mLoadingOnTime, Misc::FrameClock::now()));
+        mLastRenderTime = Misc::FrameClock::now();
     }
 
     void LoadingScreen::copyNextFrame()
     {
         mCopiedFrame = mViewer->getFrameStamp()->getFrameNumber();
         auto texture = createBackdrop();
-        mViewer->presenter()->capture([texture](const osg::Image& image) { updateBackdrop(texture, image); });
+        mViewer->presenter()->capture([texture](const Render::ImagePtr& image) { updateBackdrop(texture, image); });
     }
 
     void LoadingScreen::draw()
@@ -294,7 +288,7 @@ namespace MWGui
 
         const bool interactive = mLoadingService && mLoadingService->startupPending();
         MWBase::Environment::get().getInputManager()->update(0, true, !interactive);
-        updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
+        updateView(Misc::secondsBetween(mLoadingOnTime, Misc::FrameClock::now()));
 
         Misc::FrameStats* const stats = mViewer->getViewerStats().get();
         const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
@@ -310,7 +304,7 @@ namespace MWGui
         mViewer->present();
         mViewer->advance(mViewer->getFrameStamp()->getSimulationTime());
 
-        mLastRenderTime = mTimer.time_m();
+        mLastRenderTime = Misc::FrameClock::now();
     }
 
 }

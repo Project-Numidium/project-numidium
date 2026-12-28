@@ -197,9 +197,6 @@ namespace MWRender
         , mSizeX(sizeX)
         , mSizeY(sizeY)
     {
-        mTextureStateSet = new osg::StateSet;
-        mTextureStateSet->setAttribute(new osg::BlendFunc(osg::BlendFunc::ONE, osg::BlendFunc::ONE_MINUS_SRC_ALPHA));
-
         mPreview = new PreviewNode(sizeX, sizeY);
         mPreview->setNodeMask(Mask_RenderToTexture);
 
@@ -400,7 +397,7 @@ namespace MWRender
             link->mNode = mPreview;
             texture->setUserData(link);
         }
-        return std::make_unique<MyGUIPlatform::OSGTexture>(texture, mTextureStateSet);
+        return std::make_unique<MyGUIPlatform::OSGTexture>(texture, MyGUIPlatform::Blend::Premultiplied);
     }
 
     void CharacterPreview::rebuild()

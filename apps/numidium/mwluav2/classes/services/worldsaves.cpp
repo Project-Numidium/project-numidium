@@ -220,7 +220,7 @@ namespace LuaV2
             if (!texture)
                 return 0;
             const MyGUI::IntSize size{ texture->getWidth(), texture->getHeight() };
-            pushUserdata(lua, imageResourceType, ImageResource{ std::move(texture), size, true });
+            pushUserdata(lua, imageResourceType, ImageResource{ std::move(texture), size, false });
             return 1;
         }
         catch (const std::exception& error)

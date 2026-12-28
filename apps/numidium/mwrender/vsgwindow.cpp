@@ -262,13 +262,9 @@ namespace MWRender
                 if (!file.empty())
                     std::filesystem::create_directories(file.parent_path());
                 const auto path = file.u8string();
-                osg::ref_ptr<osg::Image> image;
+                std::shared_ptr<Render::Image> image;
                 if (screenshot)
-                {
-                    image = new osg::Image;
-                    image->allocateImage(mSize.width, mSize.height, 1, GL_RGB, GL_UNSIGNED_BYTE, 1);
-                    image->setOrigin(osg::Image::TOP_LEFT);
-                }
+                    image = std::make_shared<Render::Image>(mSize.width, mSize.height);
                 auto* memory = mBuffer->getDeviceMemory(mWindow->getDevice()->deviceID);
                 void* pixels = nullptr;
                 if (memory->map(0, VK_WHOLE_SIZE, 0, &pixels) != VK_SUCCESS)
@@ -283,12 +279,17 @@ namespace MWRender
                 if (image)
                     saved = saved
                         && SDL_ConvertPixels(mSize.width, mSize.height, mFormat, pixels, 4 * mSize.width,
-                            SDL_PIXELFORMAT_RGB24, image->data(), 3 * mSize.width);
+                            SDL_PIXELFORMAT_RGBA32, image->mPixels.data(), 4 * mSize.width);
                 memory->unmap();
                 mBuffer = {};
                 checkSDL(saved, "Saving Vulkan frame");
                 if (image)
-                    screenshot(*image);
+                {
+                    // Swapchain alpha may be undefined for an opaque presentation surface.
+                    for (std::size_t i = 3; i < image->mPixels.size(); i += 4)
+                        image->mPixels[i] = 255;
+                    screenshot(std::move(image));
+                }
             }
         };
 
@@ -650,7 +651,7 @@ namespace MWRender
                 const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame, stamp);
                 if (scene)
                     for (auto& request : mMapRequests)
-                        mBatches.push_back({ request.first, {}, {}, {}, 0 });
+                        mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged
                     = mPreviews.update(*mAdapter, scene.get(), mBatches, stamp ? stamp->getFrameNumber() : mFrame);
                 const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap());

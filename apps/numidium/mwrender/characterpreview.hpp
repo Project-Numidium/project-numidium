@@ -92,7 +92,6 @@ namespace MWRender
     protected:
         osg::ref_ptr<osg::Group> mParent;
         Resource::ResourceSystem* mResourceSystem;
-        osg::ref_ptr<osg::StateSet> mTextureStateSet;
         osg::ref_ptr<DrawOnceCallback> mDrawOnceCallback;
         osg::ref_ptr<PreviewNode> mPreview;
         int mSizeX;

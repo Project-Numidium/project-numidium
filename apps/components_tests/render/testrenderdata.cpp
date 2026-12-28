@@ -7,6 +7,7 @@
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
 #include <components/nif/texture.hpp>
+#include <components/render/image.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
@@ -28,6 +29,42 @@ namespace
     {
         if (!ok)
             throw std::runtime_error(message);
+    }
+
+    void checkImages()
+    {
+        Render::Image image(32, 16);
+        for (int y = 0; y < image.mHeight; ++y)
+            for (int x = 0; x < image.mWidth; ++x)
+            {
+                auto* p = image.mPixels.data() + 4 * (y * image.mWidth + x);
+                p[x < 8 || x >= 24 ? 1 : (y < 8 ? 0 : 2)] = 255;
+                p[3] = 255;
+            }
+        const auto cropped = Render::cropAndScale(image, 16, 16);
+        check(cropped.mPixels[0] == 255 && cropped.mPixels[16 * 15 * 4 + 2] == 255, "Incorrect center crop");
+        const auto half = Render::cropAndScale(image, 8, 8);
+        check(half.mPixels[0] == 255 && half.mPixels[8 * 7 * 4 + 2] == 255, "Incorrect scaled crop");
+        const auto jpg = Render::decodeJpeg(Render::encodeImage(cropped, "jpg"));
+        check(jpg->mWidth == 16 && jpg->mHeight == 16 && jpg->mPixels[0] > 245
+                && jpg->mPixels[16 * 15 * 4 + 2] > 245 && jpg->mPixels[3] == 255,
+            "JPEG dimensions, orientation or channels changed");
+        const auto tga = Render::encodeImage(cropped, "tga");
+        check(tga.size() == 18 + 16 * 16 * 3 && tga[17] == 0x20 && static_cast<unsigned char>(tga[20]) == 255
+                && static_cast<unsigned char>(tga[tga.size() - 3]) == 255,
+            "Incorrect TGA pixel order");
+        const auto png = Render::encodeImage(cropped, "png");
+        check(png.size() > 32 && std::string_view(png.data(), 8) == "\x89PNG\r\n\x1a\n", "Invalid PNG header");
+        bool rejected = false;
+        try
+        {
+            Render::decodeJpeg(png);
+        }
+        catch (const std::runtime_error&)
+        {
+            rejected = true;
+        }
+        check(rejected, "Non-JPEG save preview accepted");
     }
 
     void checkFrameHistory()
@@ -262,6 +299,7 @@ int main(int argc, char** argv)
 {
     try
     {
+        checkImages();
         checkFrameHistory();
         checkMesh();
         checkSurface();

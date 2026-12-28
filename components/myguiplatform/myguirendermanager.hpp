@@ -15,14 +15,6 @@ namespace SceneUtil
     class FrameLoop;
 }
 
-namespace osg
-{
-    class Group;
-    class Camera;
-    class RenderInfo;
-    class StateSet;
-}
-
 namespace MyGUIPlatform
 {
 
@@ -46,7 +38,7 @@ namespace MyGUIPlatform
 
         float mInvScalingFactor;
 
-        osg::StateSet* mInjectState;
+        bool mAdditive = false;
 
     public:
         RenderManager(SceneUtil::FrameLoop* viewer, Resource::ImageManager* imageManager, float scalingFactor);
@@ -95,9 +87,7 @@ namespace MyGUIPlatform
         /** @see IRenderTarget::doRender */
         void doRender(MyGUI::IVertexBuffer* buffer, MyGUI::ITexture* texture, size_t count) override;
 
-        /** specify a StateSet to inject for rendering. The StateSet will be used by future doRender calls until you
-         * reset it to nullptr again. */
-        void setInjectState(osg::StateSet* stateSet);
+        void setAdditive(bool additive) { mAdditive = additive; }
 
         /** @see IRenderTarget::getInfo */
         const MyGUI::RenderTargetInfo& getInfo() const override { return mInfo; }

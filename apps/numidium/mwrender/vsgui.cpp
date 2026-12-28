@@ -9,9 +9,9 @@
 #include <components/myguiplatform/myguitexture.hpp>
 
 #include <MyGUI_VertexData.h>
-#include <osg/BlendFunc>
 #include <vsg/all.h>
 
+#include <array>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -36,6 +36,7 @@ namespace MWRender
         {
             vsg::ref_ptr<vsg::Image> mImage;
             vsg::ref_ptr<vsg::DescriptorSet> mDescriptor;
+            MyGUIPlatform::Sampling mSampling;
             osg::ref_ptr<osg::Texture2D> mSource;
             const osg::Image* mPixels = nullptr;
             std::weak_ptr<const std::vector<uint8_t>> mStreamPixels;
@@ -65,8 +66,8 @@ namespace MWRender
             vsg::ref_ptr<vsg::DescriptorSetLayout> mSetLayout;
             std::map<Blend, vsg::ref_ptr<vsg::GraphicsPipeline>> mPipelines;
             std::map<std::pair<bool, bool>, vsg::ref_ptr<vsg::Sampler>> mSamplers;
-            std::unordered_map<const osg::Texture2D*, Texture> mTextures;
-            std::unordered_map<std::shared_ptr<const MyGUIPlatform::RgbaStream>, Texture> mStreams;
+            std::array<std::unordered_map<const osg::Texture2D*, Texture>, 4> mTextures;
+            std::array<std::unordered_map<std::shared_ptr<const MyGUIPlatform::RgbaStream>, Texture>, 4> mStreams;
             vsg::ref_ptr<vsg::GraphicsPipeline> mLinesPipeline;
             uint32_t mLineCount = 0;
             VkDeviceSize mLineOffset = 0;
@@ -169,8 +170,8 @@ namespace MWRender
                 const auto repeats = [&](osg::Texture::WrapParameter axis) {
                     return target.mSource && target.mSource->getWrap(axis) == osg::Texture::REPEAT;
                 };
-                const bool wrapS = repeats(osg::Texture::WRAP_S);
-                const bool wrapT = repeats(osg::Texture::WRAP_T);
+                const bool wrapS = target.mSampling.mRepeatS || repeats(osg::Texture::WRAP_S);
+                const bool wrapT = target.mSampling.mRepeatT || repeats(osg::Texture::WRAP_T);
                 auto& sampler = mSamplers[{ wrapS, wrapT }];
                 if (!sampler)
                 {
@@ -206,9 +207,11 @@ namespace MWRender
                 return mBytes.data() + region.bufferOffset;
             }
 
-            Texture& streamTexture(const std::shared_ptr<const MyGUIPlatform::RgbaStream>& stream)
+            Texture& streamTexture(const MyGUIPlatform::Batch& batch)
             {
-                auto& target = mStreams[stream];
+                const auto& stream = batch.mStream;
+                auto& target = mStreams[batch.mSampling.index()][stream];
+                target.mSampling = batch.mSampling;
                 target.mLastFrame = mFrame;
                 const auto& pixels = stream->mPixels;
                 if (!pixels || target.mStreamPixels.lock() == pixels)
@@ -224,11 +227,13 @@ namespace MWRender
                 return target;
             }
 
-            Texture& texture(osg::Texture2D* source)
+            Texture& texture(const MyGUIPlatform::Batch& batch)
             {
+                auto* source = batch.mTexture.get();
                 if (!source)
                     return mWhite;
-                auto& target = mTextures[source];
+                auto& target = mTextures[batch.mSampling.index()][source];
+                target.mSampling = batch.mSampling;
                 if (target.mLastFrame == mFrame)
                     return target;
                 target.mLastFrame = mFrame;
@@ -329,7 +334,7 @@ namespace MWRender
                 {
                     if (!batch.mVertexCount || !batch.mVertices)
                         continue;
-                    auto& image = batch.mStream ? streamTexture(batch.mStream) : texture(batch.mTexture.get());
+                    auto& image = batch.mStream ? streamTexture(batch) : texture(batch);
                     if (!image.mDescriptor)
                         continue;
                     const size_t size = batch.mVertexCount * sizeof(Vertex);
@@ -349,8 +354,10 @@ namespace MWRender
                     first += count;
                 }
                 const auto expired = [&](const auto& pair) { return pair.second.mLastFrame + 3 < mFrame; };
-                std::erase_if(mTextures, expired);
-                std::erase_if(mStreams, expired);
+                for (auto& textures : mTextures)
+                    std::erase_if(textures, expired);
+                for (auto& streams : mStreams)
+                    std::erase_if(streams, expired);
                 if (!mBuffer || mBuffer->size < mBytes.size())
                     mBuffer = vsg::createBufferAndMemory(mContext->device.get(), mBytes.size() + 65536,
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE,

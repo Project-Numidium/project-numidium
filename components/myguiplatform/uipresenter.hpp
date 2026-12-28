@@ -1,6 +1,10 @@
 #ifndef NUMIDIUM_MYGUIPLATFORM_UIPRESENTER_HPP
 #define NUMIDIUM_MYGUIPLATFORM_UIPRESENTER_HPP
 
+#include "myguitexture.hpp"
+
+#include <components/render/image.hpp>
+
 #include <memory>
 #include <osg/FrameStamp>
 #include <osg/Texture2D>
@@ -17,20 +21,13 @@ namespace MyGUI
 
 namespace MyGUIPlatform
 {
-    enum class Blend
-    {
-        Alpha,
-        Additive,
-        Premultiplied,
-    };
-
     // Keep the layout data immutable until the presenter has staged the vertices.
-    struct RgbaStream;
     struct Batch
     {
         osg::ref_ptr<osg::Texture2D> mTexture;
         std::shared_ptr<const RgbaStream> mStream;
         std::shared_ptr<const std::vector<MyGUI::Vertex>> mVertices;
+        Sampling mSampling;
         Blend mBlend = Blend::Alpha;
         size_t mVertexCount = 0;
     };
@@ -38,7 +35,7 @@ namespace MyGUIPlatform
     class UiPresenter : public osg::Referenced
     {
     public:
-        using Screenshot = std::function<void(const osg::Image&)>;
+        using Screenshot = std::function<void(Render::ImagePtr)>;
         virtual void beforeInput() = 0;
         virtual bool ownsWorld() const = 0;
         void setCollector(std::function<void()> collector) { mCollect = std::move(collector); }

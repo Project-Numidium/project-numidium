@@ -4,11 +4,6 @@
 #include <components/files/conversion.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
-#include <osg/Image>
-#include <osg/ref_ptr>
-#include <osgDB/ReaderWriter>
-#include <osgDB/Registry>
-
 #include <atomic>
 #include <cassert>
 #include <filesystem>
@@ -23,9 +18,9 @@ namespace
     {
     public:
         ScreenCaptureWorkItem(
-            const std::shared_ptr<SceneUtil::WriteScreenshotToFileOperation>& impl, const osg::Image& image)
+            const std::shared_ptr<SceneUtil::WriteScreenshotToFileOperation>& impl, Render::ImagePtr image)
             : mImpl(impl)
-            , mImage(new osg::Image(image))
+            , mImage(std::move(image))
         {
             assert(mImpl != nullptr);
         }
@@ -49,7 +44,7 @@ namespace
 
     private:
         const std::shared_ptr<SceneUtil::WriteScreenshotToFileOperation> mImpl;
-        const osg::ref_ptr<const osg::Image> mImage;
+        const Render::ImagePtr mImage;
         std::atomic_bool mAborted{ false };
     };
 }
@@ -57,7 +52,7 @@ namespace
 namespace SceneUtil
 {
     std::filesystem::path writeScreenshotToFile(
-        const std::filesystem::path& screenshotPath, const std::string& screenshotFormat, const osg::Image& image)
+        const std::filesystem::path& screenshotPath, const std::string& screenshotFormat, const Render::Image& image)
     {
         // Count screenshots.
         int shotCount = 0;
@@ -79,23 +74,12 @@ namespace SceneUtil
 
         } while (std::filesystem::exists(lastFilePath));
 
+        const auto bytes = Render::encodeImage(image, screenshotFormat);
         std::ofstream outStream;
+        outStream.exceptions(std::ios::failbit | std::ios::badbit);
         outStream.open(lastFilePath, std::ios::binary);
-
-        osgDB::ReaderWriter* readerwriter = osgDB::Registry::instance()->getReaderWriterForExtension(screenshotFormat);
-        if (!readerwriter)
-        {
-            Log(Debug::Error) << "Error: Can't write screenshot, no '" << screenshotFormat << "' readerwriter found";
-            return std::string();
-        }
-
-        osgDB::ReaderWriter::WriteResult result = readerwriter->writeImage(image, outStream);
-        if (!result.success())
-        {
-            Log(Debug::Error) << "Error: Can't write screenshot: " << result.message() << " code " << result.status();
-            return std::string();
-        }
-
+        outStream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        outStream.close();
         return lastFileName;
     }
 
@@ -107,7 +91,7 @@ namespace SceneUtil
     {
     }
 
-    void WriteScreenshotToFileOperation::operator()(const osg::Image& image)
+    void WriteScreenshotToFileOperation::operator()(const Render::Image& image)
     {
         std::filesystem::path fileName;
         try
@@ -151,9 +135,9 @@ namespace SceneUtil
             item->waitTillDone();
     }
 
-    void AsyncScreenCaptureOperation::operator()(const osg::Image& image)
+    void AsyncScreenCaptureOperation::operator()(Render::ImagePtr image)
     {
-        std::shared_ptr<SceneUtil::WorkItem> item = std::make_shared<ScreenCaptureWorkItem>(mImpl, image);
+        std::shared_ptr<SceneUtil::WorkItem> item = std::make_shared<ScreenCaptureWorkItem>(mImpl, std::move(image));
         mQueue->addWorkItem(item);
         const auto isDone = [](const std::shared_ptr<SceneUtil::WorkItem>& v) { return v->isDone(); };
         const auto workItems = mWorkItems.lock();

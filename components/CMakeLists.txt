@@ -281,7 +281,7 @@ add_component_dir (shader
     shadermanager shadervisitor removedalphafunc
     )
 
-add_component_dir (render scene actor)
+add_component_dir (render scene actor image)
 
 add_component_dir (sceneutil
     renderdata
@@ -743,6 +743,17 @@ if (NUMIDIUM_USE_SYSTEM_SQLITE3)
     endif()
 endif()
 
+find_package(PNG REQUIRED)
+find_package(libjpeg-turbo CONFIG QUIET)
+if(NOT TARGET libjpeg-turbo::turbojpeg)
+    find_path(TURBOJPEG_INCLUDE_DIR turbojpeg.h REQUIRED)
+    find_library(TURBOJPEG_LIBRARY NAMES turbojpeg REQUIRED)
+    add_library(libjpeg-turbo::turbojpeg UNKNOWN IMPORTED)
+    set_target_properties(libjpeg-turbo::turbojpeg PROPERTIES
+        IMPORTED_LOCATION "${TURBOJPEG_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${TURBOJPEG_INCLUDE_DIR}")
+endif()
+
 add_library(components STATIC ${COMPONENT_FILES})
 if(TARGET numidium-sdl-runtime)
     add_dependencies(components numidium-sdl-runtime)
@@ -759,6 +770,8 @@ endif()
 target_link_libraries(components
     # ensure flags like -pthreads are set if necessary
     Threads::Threads
+    PNG::PNG
+    libjpeg-turbo::turbojpeg
 
     # CMake's built-in OSG finder does not use pkgconfig, so we have to
     # manually ensure the order is correct for inter-library dependencies.

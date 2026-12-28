@@ -12,9 +12,7 @@
 
 namespace osg
 {
-    class Image;
     class Texture2D;
-    class StateSet;
 }
 
 namespace Resource
@@ -24,6 +22,21 @@ namespace Resource
 
 namespace MyGUIPlatform
 {
+
+    enum class Blend
+    {
+        Alpha,
+        Additive,
+        Premultiplied,
+    };
+
+    struct Sampling
+    {
+        bool mRepeatS = false;
+        bool mRepeatT = false;
+
+        unsigned index() const { return unsigned(mRepeatS) + 2 * unsigned(mRepeatT); }
+    };
 
     // Immutable RGBA8 snapshot. Keep the stream identity stable across frame changes.
     struct RgbaStream
@@ -39,9 +52,10 @@ namespace MyGUIPlatform
         std::shared_ptr<RgbaStream> mStream;
         Resource::ImageManager* mImageManager;
 
-        osg::ref_ptr<osg::Image> mLockedImage;
+        std::shared_ptr<std::vector<std::uint8_t>> mLockedPixels;
         osg::ref_ptr<osg::Texture2D> mTexture;
-        osg::ref_ptr<osg::StateSet> mInjectState;
+        Blend mBlend = Blend::Alpha;
+        Sampling mSampling;
         MyGUI::PixelFormat mFormat;
         MyGUI::TextureUsage mUsage;
         size_t mNumElemBytes;
@@ -51,13 +65,15 @@ namespace MyGUIPlatform
 
     public:
         OSGTexture(const std::string& name, Resource::ImageManager* imageManager);
-        OSGTexture(osg::Texture2D* texture, osg::StateSet* injectState = nullptr);
+        OSGTexture(osg::Texture2D* texture, Blend blend = Blend::Alpha);
         explicit OSGTexture(std::shared_ptr<RgbaStream> stream);
         ~OSGTexture() override;
 
         const std::shared_ptr<RgbaStream>& getStream() const { return mStream; }
 
-        osg::StateSet* getInjectState() { return mInjectState; }
+        Blend getBlend() const { return mBlend; }
+        Sampling getSampling() const { return mSampling; }
+        std::unique_ptr<OSGTexture> withSettings(Sampling sampling, bool additive) const;
 
         const std::string& getName() const override { return mName; }
 
@@ -69,7 +85,7 @@ namespace MyGUIPlatform
 
         void* lock(MyGUI::TextureUsage access) override;
         void unlock() override;
-        bool isLocked() const override { return mLockedImage.valid(); }
+        bool isLocked() const override { return mLockedPixels != nullptr; }
 
         int getWidth() const override { return mStream ? mStream->mWidth : mWidth; }
         int getHeight() const override { return mStream ? mStream->mHeight : mHeight; }
@@ -86,7 +102,6 @@ namespace MyGUIPlatform
         osg::Texture2D* getTexture() const { return mTexture.get(); }
     };
 
-    // Rows stay in the decoder's bottom-up order.
     std::unique_ptr<MyGUI::ITexture> createTextureFromJpeg(std::span<const char> data);
 
 }
