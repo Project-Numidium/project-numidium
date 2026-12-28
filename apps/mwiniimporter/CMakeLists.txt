@@ -34,7 +34,3 @@ if (BUILD_WITH_CODE_COVERAGE)
     target_compile_options(numidium-iniimporter PRIVATE --coverage)
     target_link_libraries(numidium-iniimporter gcov)
 endif()
-
-if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(numidium-iniimporter REUSE_FROM components)
-endif()

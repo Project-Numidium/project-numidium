@@ -24,7 +24,3 @@ endif()
 if (NOT APPLE)
     install(TARGETS niftest RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
-
-if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(niftest REUSE_FROM components)
-endif()

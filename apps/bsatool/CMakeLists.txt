@@ -25,7 +25,3 @@ endif()
 if (NOT APPLE)
     install(TARGETS bsatool RUNTIME_DEPENDENCY_SET numidium-dependencies)
 endif()
-
-if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
-    target_precompile_headers(bsatool REUSE_FROM components)
-endif()
