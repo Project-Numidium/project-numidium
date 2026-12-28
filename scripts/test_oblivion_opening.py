@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -152,7 +153,9 @@ def run(binary, data, renderer="opengl"):
         text = log.read_text(encoding="utf-8", errors="replace")
         if renderer == "vulkan":
             markers += ("VSG client scene: live interior", "VSG placement 130113 bound 2 shapes to 2 rigid poses",
-                        "VSG legacy depth from actor camera")
+                        "VSG actor parts:")
+            if "VSG legacy depth" in text or not re.search(r"VSG actor parts: [1-9]\d* skins, [1-9]\d* rigid", text):
+                raise SystemExit(f"Missing native actor skins or attachments. See {log}")
         if result.returncode or any(marker not in text for marker in markers) or " E] " in text:
             raise SystemExit(f"Opening failed ({result.returncode}). See {log}")
     print("Opening passed")

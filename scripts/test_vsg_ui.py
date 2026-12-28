@@ -18,7 +18,7 @@ FRAMES = {
     "singleplayer": "65,290,580,700,900,1100",
     "pause": "95,135,180,245",
     "preview": "150,240,330,420",
-    "equipment": "135,200,245,330",
+    "equipment": "135,200,245,330,410",
 }
 
 
@@ -35,19 +35,23 @@ def check_frames(profile, case):
     if case in ("title", "scene", "singleplayer"):
         expected.append("VSG UI dynamic image:")
     if case in ("preview", "equipment"):
-        expected.append("VSG UI render target:")
+        expected.append("VSG actor preview:")
     for marker in expected:
         if marker not in log:
             raise SystemExit(f"Missing {marker} in {profile}")
 
     samples = set()
     clipped = False
+    actor_visible = False
     for file in (profile / "userdata/screenshots").glob("vsg-ui-*.bmp"):
         w, h, rgb = read_frame(file)
         sample = tuple(rgb(x, y) for y in range(0, h, 12) for x in range(0, w, 12))
         if len(set(sample)) > 32:
             samples.add(sample)
         if case == "preview":
+            # Check the figure inside the inventory box, away from text and borders.
+            actor_visible |= sum(max(rgb(x, y)) > 65 for x in range(55, 86)
+                                 for y in range(422, 509)) > 150
             # 24x16 logical pixels at (8, 8), clipped before the 1.25 scale.
             magenta = bytes((255, 0, 255))
             inside = ((10, 10), (39, 29), (25, 20))
@@ -55,6 +59,8 @@ def check_frames(profile, case):
             clipped |= (all(rgb(x, y) == magenta for x, y in inside)
                         and all(rgb(x, y) != magenta for x, y in outside))
 
+    if case == "preview" and not actor_visible:
+        raise SystemExit(f"Blank inventory actor in {profile}")
     if case == "preview" and not clipped:
         raise SystemExit(f"Clipping or scale mismatch in {profile}")
     if len(samples) < (2 if case in ("title", "scene", "singleplayer") else 1):

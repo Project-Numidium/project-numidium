@@ -1,6 +1,7 @@
 '''Exercise the Oblivion application menus across fresh processes using an isolated profile.'''
 import argparse
 import os
+import re
 from pathlib import Path
 import socket
 import sqlite3
@@ -366,8 +367,25 @@ def shared(binary, data, profile, renderer="opengl"):
                         (process.poll() is not None and (process.returncode or "SHARED_PASSED" not in output))):
                     raise SystemExit(f"Multiplayer test failed. See {folder / 'client.log'}")
             if len(processes) == 2 and all(process.poll() == 0 for process in processes.values()):
-                if renderer == "vulkan" and any("VSG client scene: live interior" not in log(p) for p in processes):
-                    raise SystemExit(f"Missing live Vulkan scene in {profile}")
+                if renderer == "vulkan":
+                    for folder in processes:
+                        text = log(folder)
+                        if ("VSG client scene: live interior" not in text or "VSG actor parts:" not in text
+                                or "VSG legacy depth" in text):
+                            raise SystemExit(f"Missing native Vulkan actors in {folder}")
+                    parts = [(int(s), int(r)) for s, r in re.findall(
+                        r"VSG actor parts: (\d+) skins, (\d+) rigid", log(host))]
+                    # Require two complete join/leave cycles, allowing extra updates while assembling a peer.
+                    joined = False
+                    cycles = 0
+                    for skins, rigid in parts[1:]:
+                        if skins > parts[0][0] and rigid > parts[0][1]:
+                            joined = True
+                        elif joined and (skins, rigid) == parts[0]:
+                            cycles += 1
+                            joined = False
+                    if cycles != 2 or parts[-1] != parts[0]:
+                        raise SystemExit(f"Missing join or leave transitions {parts}. See {host}")
                 print("SHARED_PASSED", flush=True)
                 return
             time.sleep(0.25)

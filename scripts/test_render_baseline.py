@@ -107,6 +107,8 @@ def capture(binary, data, profile, name, cell, renderer="opengl"):
     result.check_returncode()
     if renderer == "vulkan" and (("VSG client scene: live interior" in result.stdout) != (name == "guild")):
         raise SystemExit(f"Unexpected renderer for {name} in {profile}")
+    if renderer == "vulkan" and name == "guild" and "VSG actor parts:" not in result.stdout:
+        raise SystemExit(f"Missing guild actors in {profile}")
     samples = [line.split("FRAME_INTERVALS ")[1] for line in result.stdout.splitlines() if "FRAME_INTERVALS " in line]
     snapshots = list(profile.glob("userdata/**/snapshots/*.sqlite3"))
     if len(samples) != 10 or len(snapshots) != 1 or " E] " in result.stdout:

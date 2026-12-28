@@ -2,9 +2,33 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
-## Current status after phase 5
+## Current status after phase 6
 
-OpenGL remains the default for gameplay. The next task is **phase 6, actors**. Start with renderer-independent skeletons, skinning and attachment data. Compare the escort and equipment at matched poses before moving the previews and resuming FaceGen. Keep the standalone viewer available for comparing renderer output without running a menu, network session, simulation or save.
+OpenGL remains the default. The next task is **phase 7, exteriors**. Start at the Seyda Neen baseline and verify paging across cell boundaries. Keep the standalone viewer available for checking assets without a network session.
+
+### Actors and previews
+
+[Shared actor data](../components/render/actor.hpp) describes joints, attachments, inverse binds and influence groups using CPU math types. [NIF animation](../components/nif/animation.cpp) provides transform track evaluation and compressed cubic KF sampling. Both renderers consume the same poses. [Skin import](../components/nif/renderdata.cpp) reads the full list of bone weights. OpenGL evaluates the palette on the CPU. [The Vulkan vertex shader](../apps/numidium/mwrender/shaders/actor.vert) uses a per-vertex range into a storage buffer and the live joint matrices. It preserves more than four weights and passes rigid vertices through unchanged.
+
+[The actor adapter](../apps/numidium/mwrender/vsgactors.cpp) reads active parts from the existing animation and equipment graph after updates. Each path gets an independent pose. The main camera skips converted actors, while auxiliary cameras and intersection tests retain the original geometry. The client recompiles when parts appear or disappear. Pose-only changes update buffers. The replicated interior no longer needs the OpenGL actor color or depth readback. The Morrowind interior path handles NPCs, creatures and the third-person player. First-person arms keep the existing separate projection. [Vulkan previews](../apps/numidium/mwrender/vsgpreviews.cpp) render to sampled images before UI composition. The old preview camera is still maintained for picking. The player inventory, maps and scripting interfaces are unchanged.
+
+[Oblivion's Luau policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) chooses the skeleton, clips, outfit parts, attachment joint, texture fallbacks and EGM sidecars. The content catalog exposes the optional SymmetricShapeWeights and AsymmetricShapeWeights arrays on ActorRecord. [EGM evaluation](../components/nif/egm.cpp) applies the NPC's signed offsets to an instance-local mesh before skinning. A larger basis requires a matching TRI neutral mesh and appended vertex count. The stock human head has 1,275 neutral vertices and 461 additional expression vertices. The ears have 742 vertices. Mismatched assets leave the neutral geometry intact. The renderer does not change the simulation, protocol or saved appearance.
+
+This starts FaceGen geometry support for the current prison outfits. Race and sex specific models and coefficients, EGT complexion textures, hair color, normal regeneration, expressions, lip sync and character editing remain separate follow-up work. The stock cast still uses the body and face assets chosen by Luau. Lighting, translucent materials and hair can differ from OpenGL. OSG animation nodes, CPU math, auxiliary passes, maps and the legacy exterior still require the existing dependencies. Do not remove OpenGL yet.
+
+Run these checks from the repository root in addition to the opening, multiplayer, baseline and UI checks below.
+
+```powershell
+$client = 'build/msvc2026-x64/RelWithDebInfo/numidium.exe'
+$tes4 = 'C:/Steam/steamapps/common/Oblivion/Data'
+python -B scripts/test_vsg_actors.py --numidium $client --oblivion $tes4
+$check = (Resolve-Path 'build/msvc2026-x64/RelWithDebInfo/numidium-esmloader-test.exe').Path
+New-Item -ItemType Directory -Force ai-tests/vsg | Out-Null
+Push-Location ai-tests/vsg
+try { & $check "$tes4/Oblivion.esm" } finally { Pop-Location }
+```
+
+The actor fixture relocates the Emperor, hides him and restores him. It checks the captured pixels, the skinned and rigid part counts, and the absence of the legacy actor readback. The Windows run went from 38 skins and 19 rigid parts to 33 and 15, then back to 38 and 19. The guild produced 88 skinned, 46 rigid and seven morphing pieces. The 512×1024 inventory preview test checked the visible figure and 125% clipping. The equipment test exercised pickup, slot selection and changes to equipped parts. The stock-data executable also checks joint ordering, looped idle and walk clips, neutral head correspondence and the character record weights.
 
 ### Live interiors
 
@@ -12,7 +36,7 @@ Select `--renderer=vulkan` and use the ordinary game flow. [InteriorScene](../ap
 
 For Morrowind, [WorldInterior](../apps/numidium/mwrender/worldinterior.cpp) tracks compatible NIF objects in ordinary interior cells, including moves, scale changes, removals and dropped items. It assigns local render IDs and suppresses the original meshes only in the main camera, preserving map views and picking. Adding objects or transferring them between cells can rebuild the layer. The original renderer covers animated exceptions, light fixtures, quasi-exteriors and exteriors. Save thumbnails capture the composed scene before the HUD.
 
-Desktop OpenGL is still required. A hidden drawable renders actors and remaining legacy objects. The [presenter](../apps/numidium/mwrender/vsgui.cpp) imports color and depth for occlusion, draws the live Vulkan scene, then overlays optional Jolt edges and the Luau UI. Maps and character previews still use texture transfers. The client waits for GPU work to finish before reusing staging memory. These transfers and synchronization make this path expensive. Revisit timings after the remaining producers migrate.
+Desktop OpenGL is still required. A hidden drawable renders remaining legacy objects in Morrowind. The [presenter](../apps/numidium/mwrender/vsgui.cpp) imports color and depth for occlusion, draws the live Vulkan scene, then overlays optional Jolt edges and the Luau UI. Maps still use texture transfers. The client waits for GPU work to finish before reusing staging memory. These transfers and synchronization make this path expensive. Revisit timings after the remaining producers migrate.
 
 The following checks use isolated profiles under `ai-tests/`. The [visibility check](../scripts/test_vsg_dynamic.py) uses a temporary server script to disable and restore the bones under the prison window. It checks the actual model pixels independently of collision lines. Set `NUMIDIUM_DEBUG_COLLISION=1` to inspect the replicated collision shapes manually.
 
@@ -86,7 +110,7 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 3. **Static interiors, complete.** Consume the existing render descriptions from the VFS. Add owned upload lifetimes, transforms, indexed meshes, DDS textures, UVs, material states, depth, transparency and interior lights. Compare the Imperial Prison and Balmora Guild of Mages at matched camera poses. Keep scene loading independent of GUI startup.
 4. **Client UI, complete.** Implement the existing Luau v2 draw interface, fonts, cursors, video textures, clipping, render targets and previews. Verify the intro, title, loading screen, HUD, scaling and pause menus for both games. Retain SDL input semantics.
 5. **Dynamic scenes, complete.** Track placement identity, scene changes, enable state, animated doors, passage, chains, clutter and debug collision. Check travel, pause, save and reload against the same Jolt simulation.
-6. **Actors.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. **Resume FaceGen here** once the actor and preview interfaces are stable. Keep morph data and evaluation reusable across renderers.
+6. **Actors, complete.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. Begin FaceGen geometry on the shared actor and preview interfaces. Keep morph data and evaluation reusable across renderers.
 7. **Exteriors.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
 8. **Effects and remaining features.** Match shadows, particles, magic effects, post-processing, screenshots, editor and tool workflows. Inventory remaining OSG and OpenGL dependencies and accessibility or platform regressions.
 9. **Cutover.** Measure CPU and GPU frame time, stutter, startup and memory alongside image and gameplay parity. Validate supported platforms, packaging, multiplayer and Morrowind saves. Change the default only after parity. Retire OpenGL and remaining OSG dependencies when all consumers have successors.
