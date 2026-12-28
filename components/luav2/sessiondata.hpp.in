@@ -2,5 +2,6 @@
 
 namespace LuaV2
 {
-    constexpr SessionRules sOblivionSession{ "oblivion/session.lua", R"luau(@oblivion_session@)luau" };
+    constexpr SessionRules sOblivionSession{ "oblivion/session.lua", R"luau(@oblivion_session@)luau",
+        R"luau(@oblivion_opening@)luau", R"luau(@oblivion_actors@)luau" };
 }

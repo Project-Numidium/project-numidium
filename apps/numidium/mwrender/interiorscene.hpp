@@ -6,6 +6,10 @@
 #include <memory>
 #include <span>
 
+namespace osg
+{
+    class Group;
+}
 namespace osgViewer
 {
     class Viewer;
@@ -34,6 +38,7 @@ namespace MWRender
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern);
         ~InteriorScene();
         void attach();
+        osg::Group& actorRoot();
         void drawCollision(const Physics::Scene& scene);
         void update(std::uint32_t id, bool enabled, const Physics::Transform& transform);
         void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts);

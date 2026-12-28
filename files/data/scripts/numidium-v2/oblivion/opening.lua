@@ -1,0 +1,234 @@
+-- Charactergen, through the Blades' arrival in the first ambush room.
+-- Server actions use the authenticated sender. Never accept a stage or a target from a client.
+local Advance, clock, Simulation, Services, Vector3, Move = ...
+local Players = Services.PlayerService
+local Pages = Services.PersistenceService
+local Request = Services.ReplicationService:CreateEvent('Oblivion.Opening')
+local prison = 'ImperialDungeon01'
+local cellId = 'cell:' .. prison
+local races = {
+    Argonian = true, Breton = true, ['Dark Elf'] = true, ['High Elf'] = true, Imperial = true,
+    Khajiit = true, Nord = true, Orc = true, Redguard = true, ['Wood Elf'] = true,
+}
+local cast = {
+    Renote = 0x32a15,
+    Glenroy = 0x32a16,
+    Baurus = 0x32a17,
+    Emperor = 0x32a18,
+}
+local function Find(id)
+    return Simulation:ResolvePlacement(tostring(id))
+end
+
+local function Inside(actor)
+    return actor and actor.Parent and actor.Parent.Id == cellId
+end
+
+local function Stage()
+    return clock:GetAttribute('Charactergen') or 5
+end
+
+local function SetStage(stage)
+    clock:SetAttribute('Charactergen', stage, true)
+    clock:SetAttribute('StageStarted', clock:GetAttribute('Seconds') or 0)
+end
+
+local function Apply(actor, profile)
+    actor:SetAttribute('CharacterName', profile.Name, true)
+    actor:SetAttribute('Race', profile.Race, true)
+    actor:SetAttribute('Sex', profile.Sex, true)
+end
+
+Players.PlayerAdded:Connect(function(player)
+    local actor = player.Actor
+    local profile = Pages:Get('Character', actor, 'Profile', 'Identity')
+
+    if profile then
+        Apply(actor, profile)
+    end
+    actor:SetAttribute('Audience', Pages:Get('CharacterWorld', actor, 'Oblivion', 'Audience') or 0, true)
+end)
+
+local responses = {
+    [0] = {Events = 0x53261, Identity = 0x2ad13, Prison = 0x2ad14},
+    [0x53261] = {Identity = 0x2ad13, Prison = 0x2ad14},
+    [0x2ad13] = {Events = 0x53261, Prison = 0x2ad14},
+    [0x2ad14] = {Goodbye = 0x2ad1b},
+    [0x2ad1b] = {Finish = 1},
+}
+
+local function Answer(actor, choice)
+    local emperor = Find(cast.Emperor)
+    if Stage() ~= 17 or not emperor or (actor.Position - emperor.Position).Magnitude > 280 then
+        return
+    end
+
+    local options = responses[actor:GetAttribute('Audience') or 0]
+    local answer = options and options[choice]
+
+    if answer then
+        Pages:Set('CharacterWorld', actor, 'Oblivion', 'Audience', answer)
+        actor:SetAttribute('Audience', answer, true)
+        if answer == 1 then
+            SetStage(18)
+        end
+    end
+end
+
+Request.OnServerEvent:Connect(function(player, action, name, race, sex)
+    local actor = player.Actor
+
+    if not Inside(actor) or type(name) ~= 'string' then
+        return
+    end
+    if actor:GetAttribute('CharacterName') then
+        if action == 'Answer' then
+            Answer(actor, name)
+        end
+        return
+    end
+
+    if action ~= 'Create' or not races[race] or (sex ~= 'Male' and sex ~= 'Female') then
+        return
+    end
+    name = string.match(name, '^%s*(.-)%s*$')
+    if name == '' or #name > 64 or string.find(name, '%c') or not utf8.len(name) then
+        return
+    end
+
+    local profile = {Name = name, Race = race, Sex = sex}
+    Pages:Set('Character', actor, 'Profile', 'Identity', profile)
+    Apply(actor, profile)
+    if Stage() == 5 then
+        SetStage(6)
+    end
+end)
+
+-- Each package has its own authored destination. Recover a stalled route at its
+-- destination only after the standing-position query accepts it.
+local stalled = {}
+local function Walk(actor, marker, delta, speed)
+    local point = Simulation:GetMarkerPlacement(prison, marker)
+    if not point then
+        return false
+    end
+    local distance = (actor.Position - point).Magnitude
+    if distance < 46 then
+        stalled[actor.Id] = nil
+        return true
+    end
+    local route = stalled[actor.Id]
+    if not route or route.Marker ~= marker or (actor.Position - route.Position).Magnitude > 65 then
+        route = {Marker = marker, Position = actor.Position, Wait = 0}
+        stalled[actor.Id] = route
+    end
+    route.Wait += delta
+    if route.Wait > 5 then
+        route.Wait = 0
+        if Simulation:RelocateActor(actor, point) then
+            return true
+        end
+    end
+    Move(actor, point, delta, speed, false, speed, 3, 6, true)
+    return false
+end
+
+local function Escort(group, delta, speed)
+    local ready = true
+    for role, id in cast do
+        local actor = Find(id)
+        if actor and (group ~= 'B' or role ~= 'Baurus') then
+            local marker = 'CGMarker' .. group .. role
+            if not Walk(actor, marker, delta, speed) then
+                ready = false
+            end
+        end
+    end
+    return ready
+end
+
+local function Nearest(origin)
+    local closest, distance = nil, math.huge
+    for _, player in Players:GetPlayers() do
+        local actor = player.Actor
+        if Inside(actor) and actor:GetAttribute('CharacterName') then
+            local range = (actor.Position - origin).Magnitude
+            if range < distance then
+                closest = actor
+                distance = range
+            end
+        end
+    end
+    return closest, distance
+end
+
+local function Update(delta, stage)
+    local gate = Find(0x1fc44)
+    local switch = Find(0x4e90d)
+    local emperor = Find(cast.Emperor)
+    if not gate or not switch or not emperor or not Nearest(gate.Position) then
+        return
+    end
+
+    local elapsed = clock:GetAttribute('Seconds') - (clock:GetAttribute('StageStarted') or 0)
+    if stage == 6 then
+        local dreth = Find(0x1fc43)
+        if dreth then
+            Walk(dreth, 'CGValenDrethTauntMarker', delta, 95)
+        end
+        if elapsed >= 7 then
+            SetStage(9)
+        end
+    elseif stage == 9 and elapsed >= 3 then
+        SetStage(10)
+    elseif stage == 10 then
+        if Escort('A', delta, 150) then
+            SetStage(12)
+        end
+    elseif stage == 12 and elapsed >= 9 then
+        SetStage(13)
+    elseif stage == 13 then
+        local _, distance = Nearest(gate.Position)
+        if elapsed >= 3 and distance > 200 then
+            SetStage(14)
+        end
+    elseif stage == 14 then
+        gate:SetAttribute('Locked', false, true)
+        gate:SetAttribute('LockLevel', 0, true)
+        gate.IsOpen = true
+        if not gate.IsMoving then
+            SetStage(15)
+        end
+    elseif stage == 15 then
+        if Escort('B', delta, 112) then
+            SetStage(16)
+        end
+    elseif stage == 16 and elapsed >= 3 then
+        SetStage(17)
+    elseif stage == 17 then
+        local actor = Nearest(emperor.Position)
+        Simulation:TurnTowards(emperor, actor.Position, delta, 90)
+    elseif stage == 18 then
+        local captain = Find(cast.Renote)
+        if captain and Walk(captain, 'CGMarkerBRenote', delta, 96)
+            and (captain.Position - switch.Position).Magnitude <= 192 then
+            if not switch.IsOpen and not switch.IsMoving then
+                switch.IsOpen = true
+            elseif switch.IsOpen and not switch.IsMoving then
+                SetStage(19)
+            end
+        end
+    elseif stage == 19 then
+        if Escort('C', delta, 165) then
+            SetStage(20)
+        end
+    end
+end
+
+return function(delta)
+    Advance(delta)
+    local stage = Stage()
+    if stage > 5 and stage < 20 then
+        Update(delta, stage)
+    end
+end

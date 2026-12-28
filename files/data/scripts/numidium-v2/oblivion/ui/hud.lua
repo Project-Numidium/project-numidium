@@ -5,6 +5,7 @@ local Vector3 = Numidium.Vector3
 local Alignment = Numidium.Enum.Alignment
 local Theme = require('scripts.numidium-v2.oblivion.ui.theme')
 local Session = require('scripts.numidium-v2.oblivion.session')
+local Opening = require('scripts.numidium-v2.oblivion.ui.opening')
 local character = Session.Movement()
 local eyeOffset = Vector3.new(0, 0, character.EyeHeight)
 local Activation = Services.ActivationService
@@ -73,6 +74,10 @@ function HUD:Activate(state)
         return
     end
 
+    if self.Opening:Activate() then
+        return
+    end
+
     local hit = self:Focus()
     local target = hit and hit.Object
 
@@ -118,6 +123,8 @@ end
 
 function HUD:Mount()
     self.Root.Parent = UI.Root
+    self.Opening = Opening.new()
+    self.Opening:Mount()
     Services.PlayerControlService.InputStep:Connect(function(state) self:Activate(state) end)
     Activation.Activated:Connect(PlayActivation)
     Activation.Resolved:Connect(function(result)

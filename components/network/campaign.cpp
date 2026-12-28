@@ -1,4 +1,5 @@
 #include "campaign.hpp"
+#include "character.hpp"
 
 #include <components/files/conversion.hpp>
 #include <components/luav2/gameidentity.hpp>
@@ -198,6 +199,8 @@ namespace Network
         Persistence::Store store(db);
         const Persistence::Schema simulation{ { Persistence::Domain::Game, "simulation" }, 1 };
         const bool hasStats = store.version(simulation.mNamespace).has_value();
+        const Persistence::Schema pages{ { Persistence::Domain::Script, "pages" }, 1 };
+        const bool hasPages = store.version(pages.mNamespace).has_value();
         Sqlite3::Statement exists(db, Query{ "SELECT 1 FROM sqlite_master WHERE type='table' AND name='preview'" });
         const bool hasPreviews = Sqlite3::executeStep(db, exists);
         Sqlite3::Statement metadata(db, Query{ "SELECT version FROM world" });
@@ -230,6 +233,17 @@ namespace Network
                     readField(*data, "MWProfile", "Class", summary.mClass);
                     readField(*data, "Vitals", "Level", summary.mLevel);
                     readField(*data, "Vitals", "Health", summary.mHealth);
+                }
+            }
+            if (hasPages)
+            {
+                if (const auto profile = store.read(pages, { Persistence::Scope::Character, id, "Profile/Identity" }))
+                {
+                    if (const auto* fields = std::get_if<Persistence::Value::Map>(&profile->mData))
+                        if (const auto field = fields->find("Name"); field != fields->end())
+                            if (const auto* value = std::get_if<std::string>(&field->second.mData);
+                                value && validCharacterName(*value))
+                                summary.mName = *value;
                 }
             }
             if (!hasPreviews)

@@ -82,6 +82,12 @@ namespace Resource
 
     ImageManager::~ImageManager() {}
 
+    void ImageManager::cacheFallback(VFS::Path::NormalizedView path, VFS::Path::NormalizedView fallback)
+    {
+        if (!mVFS->exists(path) && mVFS->exists(fallback))
+            mCache->addEntryToObjectCache(path.value(), getImage(fallback));
+    }
+
     osg::ref_ptr<osg::Image> ImageManager::getImage(VFS::Path::NormalizedView path, bool disableFlip)
     {
         osg::ref_ptr<osg::Object> obj = mCache->getRefFromObjectCache(path);

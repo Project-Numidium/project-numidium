@@ -179,6 +179,11 @@ namespace MWRender
             mImpl->mDebug->draw(scene.debugQueries(), {});
     }
 
+    osg::Group& InteriorScene::actorRoot()
+    {
+        return *mImpl->mLights;
+    }
+
     void InteriorScene::attach()
     {
         auto& viewer = mImpl->mViewer;

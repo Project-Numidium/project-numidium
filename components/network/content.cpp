@@ -409,6 +409,10 @@ namespace Network::Content
         }
         if (saveFingerprint)
             *saveFingerprint = savedContent.finish();
+        // Scenario changes affect live peers. They migrate their own saved pages and
+        // do not change the installed content or character prediction contract.
+        if (const auto* rules = LuaV2::sessionRules(records); rules && !rules->mScenario.empty())
+            manifest.add(rules->mScenario.data(), rules->mScenario.size());
         scripts->mRecords = std::move(records);
         return { manifest.finish(), std::move(scripts) };
     }

@@ -1,0 +1,37 @@
+#ifndef NUMIDIUM_MWRENDER_INTERIORACTORS_HPP
+#define NUMIDIUM_MWRENDER_INTERIORACTORS_HPP
+
+#include <memory>
+#include <string_view>
+
+struct lua_State;
+namespace LuaV2
+{
+    class World;
+}
+namespace Resource
+{
+    class ResourceSystem;
+}
+namespace osg
+{
+    class Group;
+}
+
+namespace MWRender
+{
+    class InteriorActors
+    {
+    public:
+        InteriorActors(
+            lua_State* lua, std::string_view policy, Resource::ResourceSystem& resources, osg::Group& parent);
+        ~InteriorActors();
+        void update(const LuaV2::World& replica, std::string_view cell, std::string_view local, float dt);
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+    };
+}
+
+#endif

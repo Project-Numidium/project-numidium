@@ -2,7 +2,7 @@
 
 Baseline `4dae075356` on main, after [rendering phase 1](vsg-rendering-phase-1.md). This expands the first playable cell milestone in the [Oblivion inventory](oblivion-support.md). Jolt is the physics backend. Use the current OSG client for reference captures. VSG can consume the same placement and render data later.
 
-**First playable milestone, end of phase 5.** From the existing Oblivion title, choose New, enter the correct cell facing the intended direction, walk and look around in first person, collide with the floor, walls and closed gate, pause, return to title and repeat. The embedded server owns the player. A dedicated server must be able to simulate the same cell without a window. Phase 5.5 adds contact with loose props and articulated scenery. Phase 6 adds activation, the secret passage and travel. Phase 7 adds saves and multiplayer. The scripted tutorial comes later.
+**First playable milestone, end of phase 5.** From the existing Oblivion title, choose New, enter the correct cell facing the intended direction, walk and look around in first person, collide with the floor, walls and closed gate, pause, return to title and repeat. The embedded server owns the player. A dedicated server must be able to simulate the same cell without a window. Phase 5.5 adds contact with loose props and articulated scenery. Phase 6 adds activation, the secret passage and travel. Phase 7 adds saves and multiplayer. Phase 8 takes the party to the first ambush room.
 
 ## What the installed game establishes
 
@@ -17,13 +17,13 @@ Read-only inspection of `C:\Steam\steamapps\common\Oblivion\Data\Oblivion.esm` c
 | `CGPrisonWallSwitchRef` · `0004E90D` and `CGPrisonSecretWallRef` · `0001FC41` | Both are ACTI. The switch script references the wall's forward animation and quest stage 22 references its reverse. A generic hinged door alone cannot handle this passage. |
 | Teleport doors | `0004F7A2` ↔ `0004F795` stays in the cell. `00026C11` ↔ `000225F4` goes to `ImperialDungeon02` (`00022288`). `000248B2` ↔ `00025041` goes to `ImperialDungeon04` (`00022FF6`). These are XTEL links, not evidence that travel is allowed at game start. |
 
-## Integration status after phase 6
+## Integration status
 
 | Boundary | Current behavior | Remaining work |
 | --- | --- | --- |
 | Application | [game.lua](../files/data/scripts/numidium-v2/game.lua) already selects [Oblivion startup](../files/data/scripts/numidium-v2/oblivion/startup.lua). [Engine](../apps/numidium/engine.cpp) keeps application services alive and pumps session updates and synchronization once per replica frame. | New is enabled for playable profiles. Continue uses the newest compatible private profile. Load lists private saves. Multiplayer supports hosting, hosting a copy and joining. |
 | Content | [Session](../components/network/session.cpp) and the dedicated server share [Content::loadWorld](../components/network/content.cpp). Both use the TES4 index and resolve the player start before admission. | The floor and gate have been compared with the Jolt overlay. Keep the checks when extending animated collision. |
-| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement, rigid body policy and activation defaults. | Compare movement with original-game measurements when available. Add the escort and quest progression in phase 8. |
+| Rules | [SessionScripts](../components/network/sessionscripts.cpp) uses the policy selected by the content catalog. The [Oblivion module](../files/data/scripts/numidium-v2/oblivion/session.lua) supplies the start, clock, movement, rigid body policy and activation defaults. | Compare movement with original-game measurements when available. The optional scenario module advances the shared escort. Combat begins in a later milestone. |
 | Presentation | [SceneView](../apps/numidium/mwluav2/sceneview.cpp) attaches the assigned cell directly to the replica. [NetworkView](../apps/numidium/mwluav2/networkview.cpp) retains the native Morrowind player and equipment adapters. | The Oblivion controls, pause menu and HUD are in Luau. Validate the original heading in game. |
 
 ## Phase 1 — Load the cell headlessly
@@ -174,7 +174,7 @@ A live mid-motion join and persistence through restart belong to phase 7. When i
 - The [Oblivion session rules](../files/data/scripts/numidium-v2/oblivion/session.lua) require matching content and a final checkpoint on shared shutdown. Private worlds publish only through the existing save path. Character positions use the existing whole-unit roster. Doors, the passage and prop poses belong to the world. A saved moving wall restores at its committed endpoint, while a client joining a live world receives the current motion. Escort and travel permissions expire with the session. The visited cell list uses the CharacterWorld scope. No quest stage is inferred from visiting a cell.
 - [Multiplayer](../files/data/scripts/numidium-v2/oblivion/ui/multiplayer.lua) offers local hosting, configurable listen address and port, join by numeric address or localhost, masked invite entry and account-specific character selection. A private game can only be hosted as a separate copy. The shared pause menu shows session information and lets the host copy an invite. Simulation continues while a shared menu is open.
 - [Graphical session checks](../scripts/test_oblivion_sessions.py) use separate user directories and the installed assets. Run with the same `--numidium` and `--data` arguments as [the scene check](../scripts/test_oblivion_scene.py). The guest moves and reconnects while the host keeps the menu open. The [headless checks](../apps/components_tests/esmloader/testinteriors.cpp) cover two accounts, content mismatch, a late join during wall motion, conflicting revisions, isolated discovery, restored collision and a server restart with the two players in different cells. The tests stage the escort or unlock a travel door only in their own fixtures.
-- Gameplay still needs phase 8 for player and NPC models, the escort, dialogue, character creation and quest conditions. Current multiplayer coverage establishes replicated state and movement. It does not establish visual parity for other characters or remote internet connections.
+- Phase 7 established replicated state and movement. Phase 8 adds the opening cast and a shared prisoner outfit for remote characters. Appearance customization and remote internet testing remain outstanding.
 
 **Verification** — The installed-data tests restored the private camera at `(534, -54, 13)` with yaw `-1.5708` after both a process restart and an in-game load. In the two-client loopback test the host started at `(568, -54, 11)` and the guest at `(616, -54, 6)`. The guest rejoined at `(637, 31, 2)` with yaw `0.25` while the host menu stayed open. These are camera positions in individual test runs. The headless restart checks compare the saved feet against the live fractional coordinates within one world unit. Morrowind's Balmora Guild of Mages and Seyda Neen rendering checks passed.
 
@@ -198,13 +198,30 @@ A live mid-motion join and persistence through restart belong to phase 7. When i
 
 ## Phase 8 — Build the scripted opening
 
-Bring up actor presentation, navigation, dialogue, character creation, escort behavior and quest conditions incrementally. Inventory the required QUST, SCPT, PACK and dialogue records against the installed data. Decide the scope of TES4 script compatibility separately. For the first sequence, express progression in server Luau v2 and presentation in client Luau v2. Define late-join and shared escort rules before adding combat, inventory, traps, dynamic props and subsequent cells.
+The checkpoint is the first ambush chamber in ImperialDungeon01, before combat. Press Activate in the cell, enter a name, choose sex and race, and confirm. Stand clear of the door. Approach Uriel and press Activate when prompted. Ask about prison and finish the audience. Follow the party through the sliding wall and down the stairs. The wall remains open so late joiners can follow.
+
+### Installed records and Luau ownership
+
+| Stage | Evidence in Oblivion.esm | Implemented behavior |
+| --- | --- | --- |
+| 5–9 | Charactergen (QUST 0002466E), Valen Dreth (ACHR 0001FC43), CharGenTaunt2 | The first accepted character starts the taunt. Each player has a separate profile. |
+| 10–15 | ACHR 00032A15–18, PACK 00032AE8–EB and 00032B14–19, CharGenMain and CharGenVoice | Renault, Glenroy, Baurus and Uriel follow the cell PGRD to authored markers. The door opens after all created players in the cell stand back. |
+| 16–17 | CGEmperorScript, GREETING INFO 0002AD84 and CGEmperor01–04 | The server checks the sender, cell, proximity and current response. It stores each player's audience separately. The first completed conversation advances the party. |
+| 18–20 | CGPrisonSecretWallSwitchSCRIPT (SCPT 0004E90E), linked ACTI pair, CGMarkerC destinations and wait packages 0001513C–3E | The captain starts the mechanism. The party waits for motion to finish, then walks to the chamber. A blocked actor can recover to a validated destination after five seconds without progress. |
+
+[Server Luau](../files/data/scripts/numidium-v2/oblivion/opening.lua) implements this subset of the quest, packages and conditions. Joining or returning restores the player's profile and dialogue cursor without restarting the world. Scenario changes participate in live session matching while old saves can initialize the new pages lazily. The [client](../files/data/scripts/numidium-v2/oblivion/ui/opening.lua) chooses prompts, topics, subtitles and voice paths. The [actor policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) selects stock meshes, materials and KF clips. C++ loads placed actors, pathgrids and ordered INFO fragments, binds skins, samples animation and exposes mechanism state. No TES4 bytecode interpreter is involved.
+
+Character creation currently covers name, sex and the ten races. Stock outfits and shared face parts approximate the cast. FaceGen, lipsync, individual player appearance, race-specific taunts, later birthsign and class choices, and general SCPT and PACK evaluation remain open.
+
+Use [test_oblivion_opening.py](../scripts/test_oblivion_opening.py) with the same --numidium and --data arguments as the scene test. It operates the production controls in disposable resources, saves through SaveService and reopens the snapshot in a second process. The installed-data [interior test](../apps/components_tests/esmloader/testinteriors.cpp) exercises invalid requests, a guest joining during the audience, movement and SQLite restoration.
+
+**Verified with the stock master.** The graphical run saved stage 20 with the player in the cell and restored their name, audience, open wall and escort in a fresh process. Uriel reached approximately (42, 2047, -639). In the server test both characters walked through the open wall, down the stairs and into the chamber with ordinary movement inputs before restoration. The graphical host and guest session checks cover networking separately. A full two-client playthrough with both cameras following the escort remains a manual check.
 
 **Pass when** a new character can reach the next agreed tutorial checkpoint through normal play, save and resume there, and repeat with a guest without test triggers. A walkthrough of the entire escape and Tamriel exterior streaming are separate milestones.
 
 ## Delivery and regression checks
 
-- **Next change** — Begin phase 8 by inventorying the opening actors, dialogue, packages, quest stages and scripted permissions. Keep the gameplay path free of test grants.
+- **Next change** — Plan the first ambush, combat and equipment before advancing beyond stage 20. Decide how later arrivals cross the passage before implementing stage 22 closure.
 - **API boundary** — Use the existing [RunService](../luau-spec/src/classes/services/RunService.d.luau) events and service methods first. Clarify which services exist at `EngineReady` for title-only profiles. If presence alone cannot indicate readiness, propose a read-only session capability before expanding the API. Keep native bindings, `luau-spec/src`, service availability tests and [packaged modules](../files/data/CMakeLists.txt) synchronized. Never put prison IDs in generic engine code.
 - **Automated gates** — Extend the [physics](../apps/numidium_server/testphysics.cpp), [scripting](../apps/numidium_server/testscripting.cpp), [connection](../apps/numidium_server/testconnection.cpp) and [persistence](../apps/numidium_server/testpersistence.cpp) suites with synthetic data. Run `cmake --build --preset relwithdebinfo` and `ctest --preset relwithdebinfo`. Preserve Morrowind new game, movement, activation, saves and [render baselines](../scripts/test_render_baseline.py).
 - **Local verification** — Keep installed game data read-only. Put profiles, traces, captures and generated fixtures under `ai-tests/`. Record authoritative feet, heading, grounded state, scene counts, rejected placements and corrections at each checkpoint. Compare live heading and lighting against an original-game capture, then repeat the gate check with player input.

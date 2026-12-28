@@ -26,6 +26,13 @@ function Choices.new(owner)
     self.Title.TextColor = Theme.Normal
     self.Title.ZIndex = 1
     self.Title.Parent = self.Root
+    self.Description = UI.TextLabel.new()
+    self.Description.TextColor = Theme.Normal
+    self.Description.TextAlignH = Numidium.Enum.Alignment.Center
+    self.Description.TextAlignV = Numidium.Enum.Alignment.Center
+    self.Description.TextWrapped = true
+    self.Description.ZIndex = 1
+    self.Description.Parent = self.Root
     self.Buttons = {}
 
     for index = 1, pageSize + 3 do
@@ -57,7 +64,8 @@ end
 
 function Choices:Resize(width, height)
     local scale = math.min(width / 1280, height / 960)
-    local w, h = math.round(1030 * scale), math.round((160 + 64 * #self.Rows) * scale)
+    local extra = if self.Description.Visible then 165 else 0
+    local w, h = math.round(1030 * scale), math.round((160 + extra + 64 * #self.Rows) * scale)
 
     self.Root.Size = LayoutVector.new(0, w, 0, h)
     self.Root.Position = LayoutVector.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
@@ -81,6 +89,9 @@ function Choices:Resize(width, height)
     self.Title.TextSize = Size(self.Title.Text, 34)
     self.Title.Size = LayoutVector.new(1, 0, 0, math.round(70 * scale))
     self.Title.Position = LayoutVector.new(0, 0, 0, math.round(40 * scale))
+    self.Description.TextSize = math.max(1, math.round(26 * scale))
+    self.Description.Size = LayoutVector.new(0.85, 0, 0, math.round(extra * scale))
+    self.Description.Position = LayoutVector.new(0.075, 0, 0, math.round(106 * scale))
 
     for index, button in self.Buttons do
         local row = self.Rows[index]
@@ -91,15 +102,17 @@ function Choices:Resize(width, height)
             button.ClickSound = if index == #self.Rows then Theme.Sounds.Cancel else Theme.Sounds.Accept
             local size = Button.ResizeChoice(button, Size(row.Text, 28), scale)
 
-            button.Root.Position = LayoutVector.new(0.5, -math.floor(size / 2), 0, math.round((48 + index * 64) * scale))
+            button.Root.Position = LayoutVector.new(0.5, -math.floor(size / 2), 0, math.round((48 + extra + index * 64) * scale))
         end
     end
 end
 
-function Choices:Show(title, items, cancel, page)
+function Choices:Show(title, items, cancel, page, description)
     page = page or 1
     self.Owner.Modal = self
     self.Title.Text = title
+    self.Description.Visible = description ~= nil
+    self.Description.Text = description or ''
     self.Rows = {}
 
     for index = (page - 1) * pageSize + 1, math.min(page * pageSize, #items) do
@@ -107,7 +120,7 @@ function Choices:Show(title, items, cancel, page)
     end
 
     local function Page(key, number)
-        table.insert(self.Rows, {Text = Localize(key), Select = function() self:Show(title, items, cancel, number) end})
+        table.insert(self.Rows, {Text = Localize(key), Select = function() self:Show(title, items, cancel, number, description) end})
     end
 
     if page > 1 then

@@ -26,6 +26,8 @@ namespace LuaV2
     {
         const char* mPath;
         std::string_view mSource;
+        std::string_view mScenario;
+        std::string_view mActorModels;
         std::map<std::string, Mechanism> mechanisms() const;
         void pushFunction(lua_State* lua, const char* name) const;
     };

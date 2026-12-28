@@ -190,6 +190,19 @@ namespace LuaV2
                 view.mPersistenceService.push(lua);
                 view.playerAdded().push(lua);
                 call(lua, 3, 1);
+                if (!rules->mScenario.empty())
+                {
+                    loadText(lua, rules->mScenario, "server scenario");
+                    lua_insert(lua, -2);
+                    view.push(lua, simulationState);
+                    lua_pushvalue(lua, -4); // SimulationService under construction
+                    lua_newtable(lua);
+                    runtime.copyWorldServices(lua);
+                    Math::pushVector3Library(lua);
+                    lua_pushlightuserdata(lua, &view);
+                    pushFunction<move>(lua, 1);
+                    call(lua, 6, 1);
+                }
             }
             else
             {
@@ -1101,9 +1114,9 @@ namespace LuaV2
                 object->mNavigationAgent = std::make_shared<Navigation::Agent>();
             if (!view.mNavigationTiles)
                 view.mNavigationTiles = std::make_unique<Navigation::TileQueue>();
-            const Navigation::SteeringSettings policy{ current.mBounds.mRadius,
-                static_cast<float>(checkNumber(lua, 6)), static_cast<float>(checkNumber(lua, 7)),
-                static_cast<float>(checkNumber(lua, 8)) };
+            const Navigation::SteeringSettings policy{ current.mBounds.mRadius, static_cast<float>(checkNumber(lua, 6)),
+                static_cast<float>(checkNumber(lua, 7)), static_cast<float>(checkNumber(lua, 8)),
+                lua_toboolean(lua, 9) != 0 };
             const auto steering = navigator->steer(*object->mNavigationAgent, vector(current.mPosition),
                 current.mRotation.mZ, goal, speed, dt, wander, view.mNavigationTiles.get(), policy);
             if (!steering)

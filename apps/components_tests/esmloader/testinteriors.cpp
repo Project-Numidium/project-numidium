@@ -1081,6 +1081,137 @@ namespace
         }
     }
 
+    void testOpening(Network::WorldSession session)
+    {
+        using namespace Network;
+        session.startObjects();
+        SessionScripts scripts(session);
+        session.prepareSpawn(scripts.movement());
+        const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
+        session.addPlayer(*player);
+        scripts.dispatchWorldEvents();
+        const auto graph = session.graph();
+        const auto sender = "player:" + std::to_string(player->mActor.mId);
+        const auto actor = graph->find("actor:" + std::to_string(player->mActor.mId));
+        const auto clock = graph->find("simulation");
+        const auto stage = [&] {
+            const auto& fields = clock->mState.mAttributes;
+            return fields.contains("Charactergen") ? int(std::get<double>(fields.at("Charactergen"))) : 5;
+        };
+        const auto send = [&](std::vector<LuaV2::RemoteMessage::Argument> args) {
+            graph->deliver({ "Oblivion.Opening", std::move(args), sender });
+            scripts.dispatchWorldEvents();
+        };
+        const auto advance = [&](int target) {
+            int previous = stage();
+            for (int tick = 0; tick < 4500 && stage() < target; ++tick)
+            {
+                scripts.step(movementSeconds);
+                session.stepKinematics(movementSeconds);
+                if (stage() != previous)
+                {
+                    previous = stage();
+                    std::cout << "Charactergen " << previous << " at " << tick << std::endl;
+                }
+            }
+            check(stage() == target, "Opening stalled at stage " + std::to_string(stage()));
+        };
+        send({ "Create", "Prisoner", "Invalid", "Male" });
+        check(stage() == 5, "Invalid race accepted");
+        send({ "Create", "Aelia", "Imperial", "Female" });
+        check(stage() == 6, "Character creation failed");
+        send({ "Create", "Second", "Nord", "Male" });
+        send({ "Answer", "Finish" });
+        check(stage() == 6 && actor->mState.mAttributes.at("CharacterName") == LuaV2::Value(std::string("Aelia")),
+            "Repeated character generation or skipped audience");
+        advance(17);
+        const auto gate = graph->find(std::to_string(0x1fc44));
+        check(gate->mState.mOpen && !gate->mState.mMotion, "Escort did not open the gate");
+        const auto* guest = session.createCharacter(AccountId::generate(), "Guest");
+        check(guest != nullptr, "Guest could not join the audience");
+        session.addPlayer(*guest);
+        scripts.dispatchWorldEvents();
+        const auto guestSender = "player:" + std::to_string(guest->mActor.mId);
+        graph->deliver({ "Oblivion.Opening", { "Create", "Lars", "Nord", "Male" }, guestSender });
+        scripts.dispatchWorldEvents();
+        check(stage() == 17, "Late arrival reset the quest");
+        send({ "Answer", "Finish" });
+        check(stage() == 17, "Skipped the Emperor's dialogue");
+        for (const auto* answer : { "Identity", "Events", "Prison", "Goodbye", "Finish" })
+            send({ "Answer", std::string(answer) });
+        check(stage() == 18, "Failed to complete the Emperor's dialogue");
+        advance(20);
+        const auto wall = graph->find(std::to_string(0x1fc41));
+        check(wall->mState.mOpen && !wall->mState.mMotion, "Passage did not finish opening");
+        check(graph->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000, "Emperor missed the ambush room");
+        check(!graph->mCast({ { 690, 60, 0 }, { 690, 305, 0 } }), "An invisible wall blocked the opening");
+        // Follow the passage on foot with ordinary movement inputs for both players.
+        for (const auto* source : { player, guest })
+        {
+            const auto id = source->mActor.mId;
+            const auto& feet = graph->find("actor:" + std::to_string(id))->mState.mPosition;
+            unsigned sequence = 0;
+            const auto walk = [&](float x, float y) {
+                for (int tick = 0; tick < 300; ++tick)
+                {
+                    if (std::hypot(x - feet.mX, y - feet.mY) < 18)
+                        return;
+                    const float yaw = std::atan2(x - feet.mX, y - feet.mY);
+                    session.stepPlayer(id,
+                        MovementIntent{ ++sequence, { .mForward = 1, .mRun = true, .mYaw = yaw, .mHasFacing = true } },
+                        scripts.movement(), movementSeconds);
+                }
+                throw std::runtime_error("Opening blocked for " + std::to_string(id) + " at " + std::to_string(feet.mX)
+                    + "," + std::to_string(feet.mY) + "," + std::to_string(feet.mZ) + " toward " + std::to_string(x)
+                    + "," + std::to_string(y));
+            };
+            walk(670, 30);
+            walk(662, 400);
+            walk(660, 1274);
+            walk(736, 1385);
+            walk(871, 1452);
+            walk(1381, 1454);
+            walk(1386, 1630);
+            walk(1285, 1660);
+            walk(310, 1665);
+            walk(156, 1690);
+            walk(0, 1705);
+            walk(0, 1870);
+            walk(source == player ? -70.f : 70.f, 1910);
+        }
+        auto db = Persistence::openDatabase(":memory:");
+        Persistence::Store store(*db);
+        store.createSchema();
+        restoreInventories(store, session);
+        writeSimulation(store, session);
+        writeInventories(store, session);
+        WorldSession restored(session.fingerprint(), session.door(), session.identity(), session.scripts(),
+            session.saveFingerprint(), session.worldContent());
+        restored.startObjects();
+        restoreInventories(store, restored);
+        SessionScripts resumed(restored);
+        restored.prepareSpawn(resumed.movement());
+        for (const auto* source : { player, guest })
+        {
+            const auto* saved = restored.selectCharacter(source->mAccount, source->mCharacter);
+            check(saved != nullptr, "Lost player after the escort");
+            check(saved->mActor.mY > 1850, "Lost player checkpoint position");
+            restored.addPlayer(*saved, false);
+            restoreCharacterInventory(store, restored, *saved);
+            resumed.dispatchWorldEvents();
+            const auto& fields
+                = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId))->mState.mAttributes;
+            check(std::get<std::string>(fields.at("CharacterName")) == (source == player ? "Aelia" : "Lars")
+                    && std::get<double>(fields.at("Audience")) == (source == player ? 1 : 0),
+                "Restored characters shared a name or dialogue");
+        }
+        resumed.step(movementSeconds);
+        check(std::get<double>(restored.graph()->find("simulation")->mState.mAttributes.at("Charactergen")) == 20
+                && restored.graph()->find(wall->mState.mId)->mState.mOpen
+                && restored.graph()->find(std::to_string(0x32a18))->mState.mPosition.mY > 2000,
+            "Checkpoint lost quest stage, passage or escort position");
+    }
+
     void testPassage(Network::WorldSession session)
     {
         using namespace Network;
@@ -1303,6 +1434,7 @@ namespace
         compare(world, client);
         check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
             "Incorrect stock player start");
+        testOpening(session);
         testPassage(session);
         verifyPrison(session, Network::Content::loadWorld(config, &vfs), { dir / "prison", config });
         std::cout << data.mDisplayName << ": " << data.mReferences.size() << " references, " << world.mPlacements.size()

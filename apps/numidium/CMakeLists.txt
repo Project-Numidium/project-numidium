@@ -18,7 +18,7 @@ set(NUMIDIUM_HEADERS
 source_group(apps/numidium FILES main.cpp androidmain.cpp ${NUMIDIUM_SOURCES} ${NUMIDIUM_HEADERS} ${NUMIDIUM_RESOURCES})
 
 add_numidium_dir (mwrender
-    actors objects renderingmanager interiorscene animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
+    actors objects renderingmanager interiorscene interioractors animation rotatecontroller sky skyutil npcanimation esm4npcanimation vismask
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover

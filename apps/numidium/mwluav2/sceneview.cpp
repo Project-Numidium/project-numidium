@@ -4,6 +4,7 @@
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/soundmanager.hpp"
 #include "../mwbase/windowmanager.hpp"
+#include "../mwrender/interioractors.hpp"
 #include "../mwrender/interiorscene.hpp"
 #include "../mwworld/ptr.hpp"
 #include "client.hpp"
@@ -101,6 +102,7 @@ namespace LuaV2
         MovementService mRules;
         std::unique_ptr<Physics::Scene> mQueries;
         std::unique_ptr<MWRender::InteriorScene> mScene;
+        std::unique_ptr<MWRender::InteriorActors> mActors;
         std::map<std::uint32_t, Placement> mPlacements;
         Presentation mPresentation;
         Runtime& mRuntime;
@@ -186,6 +188,8 @@ namespace LuaV2
         void syncPlacements()
         {
             const auto dt = std::exchange(mElapsed, 0.f);
+            if (mActors)
+                mActors->update(*mReplica, mCell, mActor, dt);
             for (auto& [id, entry] : mPlacements)
             {
                 const auto object = mReplica->find(std::to_string(id));
@@ -310,6 +314,12 @@ namespace LuaV2
             view.mPlacements.try_emplace(light.mId).first->second.mInitial = pose(light.mPosition);
         view.mScene = std::make_unique<MWRender::InteriorScene>(
             viewer, resources, content, interior, view.mPresentation.mNormalMapPattern);
+        const auto policy = sessionRules(view.mReplica->mRecords)->mActorModels;
+        if (!policy.empty())
+            client.runtime().withState([&](lua_State* lua) {
+                view.mActors
+                    = std::make_unique<MWRender::InteriorActors>(lua, policy, resources, view.mScene->actorRoot());
+            });
         view.syncPlacements();
     }
 
