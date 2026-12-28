@@ -62,6 +62,10 @@ numidium_add_qt_executable(numidium-launcher
 
 add_dependencies(numidium-launcher qm-files)
 
+if (NUMIDIUM_ENABLE_VSG AND BUILD_NUMIDIUM)
+    set_property(SOURCE graphicspage.cpp APPEND PROPERTY COMPILE_DEFINITIONS NUMIDIUM_ENABLE_VSG)
+endif()
+
 if (NOT APPLE)
     install(TARGETS numidium-launcher RUNTIME_DEPENDENCY_SET numidium-dependencies)
 

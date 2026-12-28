@@ -5,21 +5,19 @@
 
 #include <components/settings/windowmode.hpp>
 
-namespace Files
+namespace Config
 {
-    struct ConfigurationManager;
+    class GameSettings;
 }
 
 namespace Launcher
 {
-    class GraphicsSettings;
-
     class GraphicsPage : public QWidget, private Ui::GraphicsPage
     {
         Q_OBJECT
 
     public:
-        explicit GraphicsPage(QWidget* parent = nullptr);
+        explicit GraphicsPage(Config::GameSettings& gameSettings, QWidget* parent = nullptr);
 
         void saveSettings();
         bool loadSettings();
@@ -33,6 +31,7 @@ namespace Launcher
         void slotFramerateLimitToggled(bool checked);
 
     private:
+        Config::GameSettings& mGameSettings;
         QVector<QStringList> mResolutionsPerScreen;
 
         static QStringList getAvailableResolutions(int screen);
