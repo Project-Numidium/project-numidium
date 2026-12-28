@@ -49,14 +49,37 @@ bool acceptAlpha(int mode, float a, float threshold)
     return true;
 }
 
+#ifdef DEPTH_ONLY
+// Estimate the opacity over one shadow texel. Sampling four smaller
+// footprints keeps thin leaves stable as the light moves across a card.
+float shadowCoverage()
+{
+    vec2 dx = dFdx(texCoord)*.5;
+    vec2 dy = dFdy(texCoord)*.5;
+    vec2 a = (dx+dy)*.5;
+    vec2 b = (dx-dy)*.5;
+    return .25 * (textureGrad(baseMap,texCoord+a,dx,dy).a + textureGrad(baseMap,texCoord-a,dx,dy).a
+        + textureGrad(baseMap,texCoord+b,dx,dy).a + textureGrad(baseMap,texCoord-b,dx,dy).a);
+}
+#endif
+
 void main()
 {
 #ifdef DEPTH_ONLY
-    if (material.flags.z < 0 || (material.flags.w >= 4 && material.flags.x == 0)) discard;
+    // The upper bits distinguish ordinary blending from additive effects.
+    int flags = int(material.flags.w);
+    if (material.flags.z < 0 || (flags & 8) != 0) discard;
+    float opacity = material.diffuse.a * ((flags & 3) == 2 ? tint.a : 1.0);
     if (material.flags.x != 0.0)
     {
-        float alpha = texture(baseMap, texCoord).a * material.diffuse.a * ((int(material.flags.w) & 3) == 2 ? tint.a : 1.0);
+        float alpha = texture(baseMap,texCoord).a * opacity;
         if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
+    }
+    else if ((flags & 4) != 0)
+    {
+        // A depth map cannot blend. Let opaque parts of blended surfaces
+        // block light even when the material has no explicit alpha test.
+        if (shadowCoverage() * opacity <= .5) discard;
     }
 #else
     vec4 base = texture(baseMap, texCoord);
