@@ -72,7 +72,7 @@ function TitleScreen.new()
     return self
 end
 
-local function ValidName(name)
+function TitleScreen.ValidName(name)
     if #name == 0 or #name > 64 or name:sub(1, 1) == ' ' or name:sub(-1) == ' ' or not utf8.len(name) then
         return false
     end
@@ -95,7 +95,7 @@ function TitleScreen:RequestNew()
         local Confirmation = require('scripts.numidium-v2.oblivion.ui.components.confirmation')
         local dialog = Confirmation.new(self.Root)
 
-        dialog:AddEntry(ValidName)
+        dialog:AddEntry(TitleScreen.ValidName)
         dialog.Confirmed:Connect(function() self:PrepareGame(dialog.Entry.Text) end)
         self.NameDialog = dialog
     end
@@ -111,6 +111,16 @@ function TitleScreen:BindSession(network)
     end
 
     self.Network = network
+
+    if network.CharactersReady and Services.SaveService then
+        local Choices = require('scripts.numidium-v2.oblivion.ui.components.choices')
+        local Multiplayer = require('scripts.numidium-v2.oblivion.ui.multiplayer')
+        self.Menu = Choices.new(self)
+        self.Saves = require('scripts.numidium-v2.oblivion.ui.saves')
+        self.Saves.Bind(self)
+        Multiplayer.Bind(self)
+    end
+
     local button = self.Actions.ByName.New
 
     button.SetEnabled(true)
@@ -135,15 +145,19 @@ function TitleScreen:BindSession(network)
     end)
 end
 
+function TitleScreen:BeginSession(stage)
+    self.StartingGame = stage
+    self.Overlay.Visible = false
+    self.Video.Source = ''
+    Menu.StopMusic()
+end
+
 function TitleScreen:PrepareGame(name)
     if self.StartingGame or not self.Overlay.Visible then
         return
     end
 
-    self.StartingGame = 'Preparing'
-    self.Overlay.Visible = false
-    self.Video.Source = ''
-    Menu.StopMusic()
+    self:BeginSession('Preparing')
     local ok, reason = pcall(self.Network.PrepareNewGame, self.Network, name)
 
     if not ok then
@@ -180,6 +194,7 @@ function TitleScreen:Hide()
     end
 
     self.NewGameIntro:Cancel()
+    Menu.StopMusic()
     self.Video.Source = ''
     self.Root.Visible = false
     self.Capture:Release()
@@ -194,7 +209,7 @@ function TitleScreen:CaptureTitle()
 end
 
 function TitleScreen:RestoreTitle(reason)
-    if not self.StartingGame and self.Root.Visible then
+    if not self.StartingGame and self.Root.Visible and not reason then
         return
     end
 
@@ -203,6 +218,9 @@ function TitleScreen:RestoreTitle(reason)
     end
 
     self.StartingGame = nil
+    if self.Modal and self.Modal.Root.Visible then
+        self.Modal:Close(false)
+    end
     self.SkipIntro = false
     self.NewGameIntro:Cancel()
 
@@ -274,6 +292,9 @@ function TitleScreen:PlayCredits()
 end
 
 function TitleScreen:ShowTitle()
+    if self.Saves then
+        self.Saves.Refresh(self)
+    end
     self.Fade = 0
     self.Transition.Opacity = 1
     self.Overlay.Visible = true
@@ -354,7 +375,7 @@ function TitleScreen:OnInput(key)
         return
     end
 
-    if self.StartingGame == 'Preparing' and (key == 'Escape' or key == 'start') then
+    if (self.StartingGame == 'Preparing' or self.StartingGame == 'Loading') and (key == 'Escape' or key == 'start') then
         self.StartingGame = 'Cancelling'
         self.Network:Disconnect()
         return

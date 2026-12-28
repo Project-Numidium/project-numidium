@@ -15,6 +15,8 @@ function Confirmation.new(parent)
     local self = setmetatable({}, Confirmation)
     self.Accepted = Signal.new()
     self.Confirmed = self.Accepted.Event
+    self.Dismissed = Signal.new()
+    self.Cancelled = self.Dismissed.Event
 
     self.Root = UI.Frame.new()
     self.Root.Name = 'Confirmation'
@@ -52,7 +54,8 @@ function Confirmation.new(parent)
     return self
 end
 
-function Confirmation:AddEntry(validate)
+function Confirmation:AddEntry(validate, invalid)
+    self.Invalid = invalid
     self.Validate = validate
     self.Field = UI.ImageLabel.new()
     self.Field.Source = 'white'
@@ -154,7 +157,7 @@ function Confirmation:Close(accepted)
     end
 
     if accepted and self.Entry and not self.Validate(self.Entry.Text) then
-        self.Prompt = Localize('MPInvalidName')
+        self.Prompt = Localize(self.Invalid or 'MPInvalidName')
         self.Width = nil
         self:Resize(UI.GetViewportSize())
         self.Entry:Focus()
@@ -167,6 +170,8 @@ function Confirmation:Close(accepted)
 
     if accepted then
         self.Accepted:Fire()
+    else
+        self.Dismissed:Fire()
     end
 end
 

@@ -102,7 +102,7 @@ Run.EngineReady:Connect(function()
                 print('SCENE_GATE', entered)
             elseif previous < 4 and elapsed >= 4 then
                 pause:Open()
-                pause.Buttons[2]:FireActivated()
+                pause.Buttons.ReturnToTitle:FireActivated()
                 assert(pause.Dialog.Root.Visible)
             elseif elapsed >= 4.5 then
                 leaving = true
