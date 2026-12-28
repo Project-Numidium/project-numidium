@@ -121,7 +121,8 @@ EFFECTS = '''
 '''
 
 
-def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False, effects=False):
+def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False, effects=False,
+            capture_frame=True):
     entry = prepare(binary, data, profile, name, cell, renderer)
     if shader_water:
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
@@ -137,7 +138,10 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
                            "terrain shadows = true\nshadow map resolution = 1024\nmaximum shadow map distance = 4096\n"
                            "[Post Processing]\nenabled = true\nchain = bloomlinear,adjustments\n")
     env = os.environ.copy()
-    if effects:
+    if not capture_frame:
+        env.pop("NUMIDIUM_VSG_CAPTURE_FRAMES", None)
+    elif effects and renderer == "vulkan":
+        env["NUMIDIUM_VSG_CAPTURE_WORLD_ONLY"] = "1"
         frames = env.get("NUMIDIUM_VSG_CAPTURE_FRAMES", "").split(",")
         env["NUMIDIUM_VSG_CAPTURE_FRAMES"] = ",".join(filter(None, [*frames, "480"]))
     if visibility:
@@ -164,7 +168,7 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
         raise SystemExit(f"Missing landscape or atmosphere in {profile}")
     if renderer == "vulkan" and name == "guild" and "VSG actor parts:" not in result.stdout:
         raise SystemExit(f"Missing guild actors in {profile}")
-    if effects:
+    if effects and renderer == "vulkan":
         passes = "water=1 reflection=512 shadow=1024" if name == "seyda" else "water=0 reflection=0 shadow=1024"
         if f"VSG effects: {passes} post=1" not in result.stdout or "VSG skipped unsupported" in result.stdout:
             raise SystemExit(f"Expected effects passes missing in {profile}")
@@ -172,6 +176,7 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
             roots = re.findall(r"VSG effect roots: (\d+)", result.stdout)
             if "2" not in roots or roots[-1] != "0":
                 raise SystemExit(f"Unexpected projectile and impact lifecycle {roots} in {profile}")
+    if effects and renderer == "vulkan" and capture_frame:
         from test_vsg_interiors import read_frame
         w, h, rgb = read_frame(profile / "userdata/screenshots/vsg-ui-480.bmp")
         colors = {rgb(x, y) for x in range(0, w, 13) for y in range(0, h, 13)}
@@ -226,10 +231,13 @@ if __name__ == "__main__":
                         help="Check the selected VSG visibility path and collect presentation timings")
     parser.add_argument("--shader-water", action="store_true",
                         help="Use the OpenGL water shader instead of the default animated water textures")
-    parser.add_argument("--effects", action="store_true", help="Exercise VSG reflection, shadow and post passes")
+    parser.add_argument("--effects", action="store_true",
+                        help="Enable matching water, shadow and post settings on either renderer")
+    parser.add_argument("--no-frame-capture", action="store_true",
+                        help="Skip Vulkan frame readback during timing runs. Save previews are still checked.")
     args = parser.parse_args()
-    if args.effects and args.renderer != "vulkan":
-        parser.error("--effects requires --renderer vulkan")
+    if args.effects and args.shader_water:
+        parser.error("--effects already enables shader water")
     if args.shader_water and args.renderer != "opengl":
         parser.error("--shader-water selects the OpenGL reference material")
     if args.visibility and args.renderer != "vulkan":
@@ -243,5 +251,5 @@ if __name__ == "__main__":
         if args.scene and name != args.scene:
             continue
         results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell,
-                                args.renderer, args.visibility, args.shader_water, args.effects)
+                                args.renderer, args.visibility, args.shader_water, args.effects, not args.no_frame_capture)
     (output / "timings.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

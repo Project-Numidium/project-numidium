@@ -2,9 +2,41 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
+## Phase 8.5 performance and frame ownership
+
+OpenGL remains the default. VSG now presents from the [client frame loop](../apps/numidium/engine.cpp) after the compatibility traversal. The hidden SDL OpenGL window never swaps. A native world frame omits the OpenGL scene and its shadow cameras, and skips the OpenGL post-processing canvas. The UI, offscreen cameras and save readback still run. Menus, loading screens and video can draw UI batches over black without importing a full framebuffer. The startup splash and scenes that request a legacy background keep the import path.
+
+- [Terrain selection](../components/terrain/quadtreeworld.cpp) shares one LOD and stitching implementation between explicit page requests and camera traversal. The native view supplies the eye and reference time directly. Intersection, map and legacy cameras still use their own visitors.
+- [Actor processing](../apps/numidium/mwrender/vsgactors.cpp) advances NIF particle processors and updaters during the existing pose extraction walk when the main OpenGL world is absent. The compatibility path keeps its own simulation clock. Unchanged bone palettes, morphed positions and animated materials no longer request fresh transfers. Skeleton controllers, particle simulation and scene extraction still use OSG objects.
+- [View masks](../apps/numidium/mwrender/vsgviews.hpp) select separate indirect command and transform ranges. The eye uses hierarchical depth when enabled. The mirror and light compact against their own frusta without the eye's occlusion data. The shadow target has no color attachment. Cutouts retain the material alpha test, and each terrain mesh writes depth once across all of its material layers.
+- [Frame submission](../apps/numidium/mwrender/vsgframe.cpp) records uploads and visibility, reflection and shadow commands on persistent workers while the calling thread records the world and UI. Empty auxiliary graphs do no work. Each graph owns its traversal and command pool. One graphics queue executes the buffers in dependency order. Compilation, resizing and scene replacement still drain in-flight slots.
+
+### Verification
+
+Run the [baseline](../scripts/test_render_baseline.py) with each renderer, with and without `--effects`. Use `--no-frame-capture` during measurement so a Vulkan swapchain capture cannot stall one of the sampled frames. This option retains the save preview check after the timing interval. For Vulkan, `--visibility hierarchical` checks indirect drawing and reports the final 120-frame timing window. Set `NUMIDIUM_VSG_SERIAL_VIEWS=1` to record the same extra views on the main thread for comparison. Remove it for parallel runs. `NUMIDIUM_VSG_LEGACY_LAYER=1` forces background import for diagnosis. Leave it unset for native timings.
+
+The effects, exterior, actor and moving-object fixtures set `NUMIDIUM_VSG_CAPTURE_WORLD_ONLY=1` with `NUMIDIUM_VSG_CAPTURE_FRAMES` to count presented world views. The menu fixture still counts every presentation, including intro movies. A global frame number can otherwise land on an arbitrarily fast loading screen.
+
+### Phase 8.5 measurements
+
+Windows, RTX 3080, RelWithDebInfo, 1280 × 720, 300 uncapped intervals per case. Figures are median / p95 in milliseconds. The phase 8 column uses the additional matched-settings run before this work, separate from the earlier phase 8 table below. The two right-hand columns use the same current build, preset and test content with `--no-frame-capture`. The effects setting requests refraction, detail 4 reflections at 512, 1024 shadows, bloomlinear and adjustments. The backends still differ in lighting, shadow coverage and post implementations.
+
+| Scene | Settings | Phase 8 VSG | Phase 8.5 VSG | OpenGL |
+| --- | --- | ---: | ---: | ---: |
+| Guild of Mages | Default | 3.69 / 4.70 | 2.79 / 3.50 | 2.88 / 4.17 |
+| Guild of Mages | Effects | 5.54 / 6.37 | 2.97 / 4.49 | 2.48 / 3.21 |
+| Seyda Neen | Default | 6.06 / 9.38 | 5.41 / 8.89 | 3.80 / 8.13 |
+| Seyda Neen | Effects | 12.10 / 15.10 | 6.23 / 9.58 | 5.44 / 8.82 |
+
+The final 120-frame Seyda Neen effects window averaged 1.27 ms recording and submitting commands, versus 2.54 ms with serial view recording. GPU timestamps averaged 1.88 ms in the parallel run. GPU and CPU work overlap. The interval also includes simulation, animation and compatibility work. Daylight remained slower than OpenGL, and the small default guild difference is within run-to-run variation. Repeat over longer sessions before drawing conclusions about tail latency.
+
+The full preset and all 22 CTest cases passed. Live checks covered both games' UI, save and resume, prison travel, visibility changes, actor rendering, Jolt overlay, static inspection, window selection and resizing. The outdoor check completed six moves with 18 distinct views, 110 chunks at peak, live rain particles and a peak process working set of 3056 MiB. Forcing the compatibility layer confirmed depth import at 1280 × 720 in both effects scenes. Its medians were 9.73 ms in the guild and 14.76 ms outdoors. Those figures include legacy rendering as well as readback. Neither native run imported legacy depth.
+
+See phase 8 for the game data fixtures and phase 7.5 for profiling details. Phase 9 still requires visual parity, sustained measurements, other hardware and multiplayer coverage.
+
 ## Phase 8 implementation and cutover gates
 
-OpenGL remains the default. Phase 8 adds the VSG effects path and playtest controls. The next milestone is the phase 9 comparison. Keep the default unchanged until the visual, performance and platform checks below pass. Earlier measurements in this file describe the corresponding phase.
+OpenGL remains the default. Phase 8 adds the VSG effects path and playtest controls. Phase 8.5 above revises the execution and visibility of these passes. Keep the default unchanged until the visual, performance and platform checks below pass. Earlier measurements in this file describe the corresponding phase.
 
 ### Render passes
 
@@ -47,8 +79,8 @@ The full preset built the client, server, editor and utilities. All 22 configure
 
 | Area | Current dependency or difference | Check before cutover |
 | --- | --- | --- |
-| World and resources | OSG still owns NIF update and cull traversal, controllers, particle simulation, picking, some bounds, terrain paging and image decoding. | Verify simulation timing and animation after extracting each dependency. Test particle occlusion under roofs, trails, sorted transparency, glow and distortion spells. |
-| Auxiliary rendering | Legacy color and depth can still supply the night sky, underwater scenes, first-person weapon projection and unsupported cells. Some legacy shadow and post work can overlap VSG. | Profile cold loads, travel and topology changes. Compare reflected lighting, transparent surfaces, grazing angles and shadow bias against OpenGL. Split shadow maps, all reflection detail masks and arbitrary modded .nfx programs remain open. |
+| World and resources | OSG still supplies NIF updates and controllers, particle simulation, picking, some bounds, terrain page nodes, image decoding and compatibility cameras. | Verify simulation timing and animation after extracting each dependency. Test particle occlusion under roofs, trails, sorted transparency, glow and distortion spells. |
+| Auxiliary rendering | Legacy color and depth can still supply the night sky, underwater scenes, first-person weapon projection and unsupported cells. Legacy shadow and post work can still overlap VSG on frames that import the background. | Profile cold loads, travel and topology changes. Compare reflected lighting, transparent surfaces, grazing angles and shadow bias against OpenGL. Split shadow maps, all reflection detail masks and arbitrary modded .nfx programs remain open. |
 | UI and tools | The client still requires a working OpenGL context for the compatibility layer and some map, video and preview resources. Screenshot encoders use osgDB. The editor embeds osgQt. | Check F12 encoders and simultaneous save requests, exercise a real editor launch and inspect both editor viewports. Keep command-line tools and the server buildable without VSG. |
 | Accessibility and platforms | Windows desktop captures cover the existing scaled and clipped UI fixture. High contrast, screen magnification, controller-only navigation, screen readers, HDR, mixed-DPI moves and device loss need manual checks. | Recheck focus and text contrast with post effects enabled. Verify Linux, macOS portability, other GPUs, depth format support, packaging and validation layers before changing defaults. |
 
@@ -221,6 +253,7 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 7. **Exteriors, complete.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
 7.5. **VSG performance, implemented.** Profile CPU and GPU work, overlap transfers and recording, reuse scene resources, reduce background readbacks, batch opaque draws, test frustum and hierarchical occlusion, and compare frame intervals and memory. Keep parity as a cutover gate.
 8. **Effects and remaining features, implemented with parity checks outstanding.** See the render pass inventory and cutover gates above.
+8.5. **Frame ownership and performance, implemented.** Skip redundant legacy work, select terrain directly, split visibility by view, specialize shadow drawing, record auxiliary passes concurrently and compare both backends.
 9. **Cutover.** Measure CPU and GPU frame time, stutter, startup and memory alongside image and gameplay parity. Validate supported platforms, packaging, multiplayer and Morrowind saves. Change the default only after parity. Retire OpenGL and remaining OSG dependencies when all consumers have successors.
 
 Gameplay work independent of rendering can continue alongside these phases. Do not introduce renderer-specific save, mod or network requirements.

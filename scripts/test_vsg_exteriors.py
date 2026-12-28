@@ -162,7 +162,8 @@ def check(binary, data, profile, cycles, renderer):
     log = profile / "client.log"
     samples = []
     frames = ",".join(str(i) for i in range(90, 2500, 50))
-    env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
+    env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_VSG_CAPTURE_WORLD_ONLY": "1",
+           "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
     with log.open("w", encoding="utf-8") as output, (profile / "memory.csv").open("w", encoding="utf-8") as memory:
         memory.write("seconds,resident_mib\n")
         start = time.monotonic()

@@ -44,7 +44,7 @@ def check(binary, data, profile):
         config.write("content=visibility.nscripts\n")
     frames = ",".join(str(i) for i in range(30, 840, 24))
     env = {**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE", "NUMIDIUM_DEBUG_COLLISION": "1",
-           "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
+           "NUMIDIUM_VSG_CAPTURE_WORLD_ONLY": "1", "NUMIDIUM_VSG_CAPTURE_FRAMES": frames}
     log = profile / "client.log"
     with log.open("w", encoding="utf-8") as output:
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"],
