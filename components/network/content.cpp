@@ -31,9 +31,7 @@
 #include <components/misc/pathhelpers.hpp>
 #include <components/nif/niffile.hpp>
 #include <components/nif/node.hpp>
-#include <components/nifosg/controller.hpp>
-#include <components/nifosg/nifloader.hpp>
-#include <components/sceneutil/keyframe.hpp>
+#include <components/nif/animation.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/debug/debuglog.hpp>
 #include <cmath>
@@ -47,28 +45,42 @@ namespace Network::Content
     namespace
     {
         // Retain transforms and tracks only. Servers need no geometry or render scene.
+        struct TimedTrack
+        {
+            explicit TimedTrack(const Nif::NiKeyframeController* key)
+                : mTrack(key)
+                , mTime(key)
+            {
+            }
+
+            Nif::TransformTrack mTrack;
+            Nif::ControllerTime mTime;
+        };
+
+        using Clip = std::map<std::string, TimedTrack>;
+
         struct Joint
         {
             std::string mName;
             Nif::NiTransform mBind;
             int mParent;
-            osg::ref_ptr<const NifOsg::KeyframeController> mEmbedded;
-            osg::ref_ptr<const NifOsg::KeyframeController> mExternal;
+            std::optional<TimedTrack> mEmbedded;
+            const TimedTrack* mExternal;
         };
 
         using Skeleton = std::vector<Joint>;
 
         void addJoint(Skeleton& result, const Nif::NiNode& node, int parent, unsigned depth,
-            const SceneUtil::KeyframeHolder& clip)
+            const Clip& clip)
         {
             if (depth > 256 || result.size() >= 65536)
                 throw std::runtime_error("Invalid attachment hierarchy");
             const int index = static_cast<int>(result.size());
             auto& joint = result.emplace_back(Joint{ node.mName, node.mTransform, parent, {}, {} });
-            for (const auto& [name, track] : clip.mKeyframeControllers)
+            for (const auto& [name, track] : clip)
                 if (Misc::StringUtils::ciEqual(name, node.mName))
                 {
-                    joint.mExternal = dynamic_cast<const NifOsg::KeyframeController*>(track.get());
+                    joint.mExternal = &track;
                     break;
                 }
             unsigned count = 0;
@@ -78,9 +90,7 @@ namespace Network::Content
                 if (!key || !key->isActive() || (key->mData.empty() && key->mInterpolator.empty())
                     || (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator))
                     continue;
-                auto* track = new NifOsg::KeyframeController(key);
-                joint.mEmbedded = track;
-                track->setFunction(std::make_shared<NifOsg::ControllerFunction>(key));
+                joint.mEmbedded.emplace(key);
                 break;
             }
             for (const auto& child : node.mChildren)
@@ -92,7 +102,7 @@ namespace Network::Content
         struct AttachmentSampler
         {
             const VFS::Manager& mVfs;
-            std::shared_ptr<SceneUtil::KeyframeHolder> mClip;
+            std::shared_ptr<Clip> mClip;
             std::map<std::string, Skeleton> mModels;
 
             const Skeleton& model(std::string_view name)
@@ -135,10 +145,11 @@ namespace Network::Content
                     const auto& joint = joints[i];
                     auto transform = joint.mBind;
                     osg::Matrixf local = transform.toMatrix();
-                    const auto* controller = animate && joint.mExternal ? joint.mExternal.get() : joint.mEmbedded.get();
+                    const auto* controller = animate && joint.mExternal ? joint.mExternal
+                        : joint.mEmbedded ? &*joint.mEmbedded : nullptr;
                     if (controller)
                     {
-                        const auto pose = controller->sample(controller->getFunction()->calculate(time));
+                        const auto pose = controller->mTrack.sample(controller->mTime.calculate(time));
                         transform.mScale = pose.mScale.value_or(transform.mScale);
                         local = transform.toMatrix();
                         if (pose.mRotation)
@@ -181,10 +192,13 @@ namespace Network::Content
                     return result;
                 Nif::NIFFile file(path);
                 Nif::Reader(file, nullptr).parse(std::move(stream));
-                auto clip = std::make_shared<SceneUtil::KeyframeHolder>();
-                NifOsg::Loader::loadKf(file, *clip);
+                auto clip = std::make_shared<Clip>();
+                SceneUtil::TextKeyMap textKeys;
+                Nif::readKeyframes(file, textKeys, [&](const std::string& node, const Nif::NiKeyframeController* key) {
+                    return clip->try_emplace(node, key).second;
+                });
                 result.mSampleAttachment = AttachmentSampler{ vfs, clip, {} };
-                for (const auto& [time, text] : clip->mTextKeys)
+                for (const auto& [time, text] : textKeys)
                 {
                     if (!std::isfinite(time))
                         continue;
@@ -194,11 +208,11 @@ namespace Network::Content
                         result.mGroups[text.substr(0, separator)][text.substr(separator + 2)] = time;
                 }
                 result.mVelocity = [clip](std::string_view bone, float start, float stop) {
-                    for (const auto& [name, controller] : clip->mKeyframeControllers)
+                    for (const auto& [name, controller] : *clip)
                     {
                         if (!Misc::StringUtils::ciEqual(name, bone))
                             continue;
-                        const auto delta = controller->getTranslation(stop) - controller->getTranslation(start);
+                        const auto delta = controller.mTrack.getTranslation(stop) - controller.mTrack.getTranslation(start);
                         return std::hypot(delta.x(), delta.y()) / (stop - start);
                     }
                     return 0.f;

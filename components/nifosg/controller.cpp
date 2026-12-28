@@ -18,63 +18,6 @@
 namespace NifOsg
 {
 
-    ControllerFunction::ControllerFunction(const Nif::NiTimeController* ctrl)
-        : mFrequency(ctrl->mFrequency)
-        , mPhase(ctrl->mPhase)
-        , mStartTime(ctrl->mTimeStart)
-        , mStopTime(ctrl->mTimeStop)
-        , mExtrapolationMode(ctrl->extrapolationMode())
-    {
-    }
-
-    float ControllerFunction::calculate(float value) const
-    {
-        float time = mFrequency * value + mPhase;
-        if (time >= mStartTime && time <= mStopTime)
-            return time;
-        switch (mExtrapolationMode)
-        {
-            case Nif::NiTimeController::ExtrapolationMode::Cycle:
-            {
-                float delta = mStopTime - mStartTime;
-                if (delta <= 0)
-                    return mStartTime;
-                float cycles = (time - mStartTime) / delta;
-                float remainder = (cycles - std::floor(cycles)) * delta;
-                return mStartTime + remainder;
-            }
-            case Nif::NiTimeController::ExtrapolationMode::Reverse:
-            {
-                float delta = mStopTime - mStartTime;
-                if (delta <= 0)
-                    return mStartTime;
-
-                float cycles = (time - mStartTime) / delta;
-                float remainder = (cycles - std::floor(cycles)) * delta;
-
-                // Even number of cycles?
-                if ((static_cast<int>(std::fabs(std::floor(cycles))) % 2) == 0)
-                    return mStartTime + remainder;
-
-                return mStopTime - remainder;
-            }
-            case Nif::NiTimeController::ExtrapolationMode::Constant:
-            default:
-            {
-                if (time < mStartTime)
-                    return mStartTime;
-                if (time > mStopTime)
-                    return mStopTime;
-                return time;
-            }
-        }
-    }
-
-    float ControllerFunction::getMaximum() const
-    {
-        return mStopTime;
-    }
-
     KeyframeController::KeyframeController() {}
 
     KeyframeController::KeyframeController(const KeyframeController& copy, const osg::CopyOp& copyop)

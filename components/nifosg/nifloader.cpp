@@ -191,22 +191,6 @@ namespace
         }
     }
 
-    void extractTextKeys(const Nif::NiTextKeyExtraData* tk, SceneUtil::TextKeyMap& textkeys)
-    {
-        for (const Nif::NiTextKeyExtraData::TextKey& key : tk->mList)
-        {
-            std::vector<std::string> results;
-            Misc::StringUtils::split(key.mText, results, "\r\n");
-            for (std::string& result : results)
-            {
-                Misc::StringUtils::trim(result);
-                Misc::StringUtils::lowerCaseInPlace(result);
-                if (!result.empty())
-                    textkeys.emplace(key.mTime, std::move(result));
-            }
-        }
-    }
-
     void handleExtraData(const std::string& data, osg::Group* node)
     {
         YAML::Node root = YAML::Load(data);
@@ -327,81 +311,11 @@ namespace NifOsg
 
         void loadKf(Nif::FileView nif, SceneUtil::KeyframeHolder& target) const
         {
-            const Nif::NiSequenceStreamHelper* seq = nullptr;
-            const size_t numRoots = nif.numRoots();
-            for (size_t i = 0; i < numRoots; ++i)
-            {
-                const Nif::Record* r = nif.getRoot(i);
-                if (r && r->mRecordType == Nif::RC_NiSequenceStreamHelper)
-                {
-                    seq = static_cast<const Nif::NiSequenceStreamHelper*>(r);
-                    break;
-                }
-            }
-
-            if (!seq)
-            {
-                Log(Debug::Warning) << "NIFFile Warning: Found no NiSequenceStreamHelper root record. File: "
-                                    << nif.getFilename();
-                return;
-            }
-
-            Nif::ExtraList extraList = seq->getExtraList();
-            if (extraList.empty() || extraList[0].empty())
-            {
-                Log(Debug::Warning) << "NIFFile Warning: NiSequenceStreamHelper has no text keys. File: "
-                                    << nif.getFilename();
-                return;
-            }
-
-            if (extraList[0]->mRecordType != Nif::RC_NiTextKeyExtraData)
-            {
-                Log(Debug::Warning) << "NIFFile Warning: First extra data was not a NiTextKeyExtraData, but a "
-                                    << std::string_view(extraList[0]->mRecordName) << ". File: " << nif.getFilename();
-                return;
-            }
-
-            auto textKeyExtraData = static_cast<const Nif::NiTextKeyExtraData*>(extraList[0].getPtr());
-            extractTextKeys(textKeyExtraData, target.mTextKeys);
-
-            Nif::NiTimeControllerPtr ctrl = seq->mController;
-            for (size_t i = 1; i < extraList.size() && !ctrl.empty(); i++, (ctrl = ctrl->mNext))
-            {
-                Nif::ExtraPtr extra = extraList[i];
-                if (extra.empty())
-                    continue;
-
-                if (extra->mRecordType != Nif::RC_NiStringExtraData
-                    || ctrl->mRecordType != Nif::RC_NiKeyframeController)
-                {
-                    Log(Debug::Warning) << "NIFFile Warning: Unexpected extra data " << extra->mRecordName
-                                        << " with controller " << ctrl->mRecordName << ". File: " << nif.getFilename();
-                    continue;
-                }
-
-                // Vanilla seems to ignore the "active" flag for NiKeyframeController,
-                // so we don't want to skip inactive controllers here.
-
-                const Nif::NiStringExtraData* strdata = static_cast<const Nif::NiStringExtraData*>(extra.getPtr());
-                const Nif::NiKeyframeController* key = static_cast<const Nif::NiKeyframeController*>(ctrl.getPtr());
-
-                if (key->mData.empty() && key->mInterpolator.empty())
-                    continue;
-
-                if (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator)
-                {
-                    Log(Debug::Error) << "Unsupported interpolator type for NiKeyframeController " << key->mRecordIndex
-                                      << " in " << mFilename;
-                    continue;
-                }
-
+            Nif::readKeyframes(nif, target.mTextKeys, [&](const std::string& name, const Nif::NiKeyframeController* key) {
                 osg::ref_ptr<SceneUtil::KeyframeController> callback = new NifOsg::KeyframeController(key);
-                setupController(key, callback, /*animflags*/ 0);
-
-                if (!target.mKeyframeControllers.emplace(strdata->mData, callback).second)
-                    Log(Debug::Verbose) << "Controller " << strdata->mData << " present more than once in "
-                                        << nif.getFilename() << ", ignoring later version";
-            }
+                setupController(key, callback, 0);
+                return target.mKeyframeControllers.emplace(name, callback).second;
+            });
         }
 
         struct HandleNodeArgs
@@ -722,7 +636,7 @@ namespace NifOsg
                 if (e->mRecordType == Nif::RC_NiTextKeyExtraData && args.mTextKeys)
                 {
                     const Nif::NiTextKeyExtraData* tk = static_cast<const Nif::NiTextKeyExtraData*>(e.getPtr());
-                    extractTextKeys(tk, *args.mTextKeys);
+                    Nif::extractTextKeys(tk, *args.mTextKeys);
                 }
                 else if (e->mRecordType == Nif::RC_NiStringExtraData)
                 {

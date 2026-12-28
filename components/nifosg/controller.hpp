@@ -47,19 +47,16 @@ namespace NifOsg
 
     class ControllerFunction : public SceneUtil::ControllerFunction
     {
-    private:
-        float mFrequency;
-        float mPhase;
-        float mStartTime;
-        float mStopTime;
-        Nif::NiTimeController::ExtrapolationMode mExtrapolationMode;
+        Nif::ControllerTime mTime;
 
     public:
-        ControllerFunction(const Nif::NiTimeController* ctrl);
+        explicit ControllerFunction(const Nif::NiTimeController* ctrl)
+            : mTime(ctrl)
+        {
+        }
 
-        float calculate(float value) const override;
-
-        float getMaximum() const override;
+        float calculate(float value) const override { return mTime.calculate(value); }
+        float getMaximum() const override { return mTime.getMaximum(); }
     };
 
     class GeomMorpherController : public SceneUtil::Controller,

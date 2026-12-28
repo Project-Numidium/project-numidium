@@ -7,11 +7,33 @@
 #include "nifkey.hpp"
 #include <algorithm>
 #include <components/render/actor.hpp>
+#include <functional>
 #include <map>
+#include <components/sceneutil/textkeymap.hpp>
 #include <type_traits>
 
 namespace Nif
 {
+    struct NiTextKeyExtraData;
+    void extractTextKeys(const NiTextKeyExtraData* keys, SceneUtil::TextKeyMap& target);
+    // Controllers belong to the file. Copy their tracks before releasing the file.
+    using AddTrack = std::function<bool(const std::string&, const NiKeyframeController*)>;
+    void readKeyframes(FileView nif, SceneUtil::TextKeyMap& textKeys, const AddTrack& addTrack);
+
+    class ControllerTime
+    {
+        float mFrequency;
+        float mPhase;
+        float mStartTime;
+        float mStopTime;
+        Nif::NiTimeController::ExtrapolationMode mExtrapolationMode;
+
+    public:
+        explicit ControllerTime(const NiTimeController* ctrl);
+        float calculate(float value) const;
+        float getMaximum() const;
+    };
+
     // interpolation of keyframes
     template <typename MapT>
     class ValueInterpolator

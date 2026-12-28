@@ -6,7 +6,7 @@
 #include <components/misc/resourcehelpers.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/node.hpp>
-#include <components/nifosg/controller.hpp>
+#include <components/nif/animation.hpp>
 #include <components/resource/collisionshapemanager.hpp>
 #include <components/resource/niffilemanager.hpp>
 #include <components/toutf8/toutf8.hpp>
@@ -66,7 +66,7 @@ namespace EsmLoader
                 const auto channel = channels.find(node.mName);
                 if (channel == channels.end())
                     throw std::runtime_error("Missing " + rule.mSequence + " channel for " + node.mName);
-                const NifOsg::KeyframeController controller(*channel->second);
+                const Nif::TransformTrack controller(*channel->second);
                 osg::Matrixf ancestors;
                 std::size_t depth = 0;
                 for (auto* current = &node; !current->mParents.empty();)

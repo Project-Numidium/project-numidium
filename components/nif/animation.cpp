@@ -1,6 +1,9 @@
 #include "animation.hpp"
 
+#include "extra.hpp"
 #include "node.hpp"
+#include <components/debug/debuglog.hpp>
+#include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
 
 #include <cmath>
@@ -8,6 +11,155 @@
 
 namespace Nif
 {
+    void extractTextKeys(const Nif::NiTextKeyExtraData* tk, SceneUtil::TextKeyMap& textkeys)
+    {
+        for (const Nif::NiTextKeyExtraData::TextKey& key : tk->mList)
+        {
+            std::vector<std::string> results;
+            Misc::StringUtils::split(key.mText, results, "\r\n");
+            for (std::string& result : results)
+            {
+                Misc::StringUtils::trim(result);
+                Misc::StringUtils::lowerCaseInPlace(result);
+                if (!result.empty())
+                    textkeys.emplace(key.mTime, std::move(result));
+            }
+        }
+    }
+
+    void readKeyframes(FileView nif, SceneUtil::TextKeyMap& textKeys, const AddTrack& addTrack)
+    {
+        const Nif::NiSequenceStreamHelper* seq = nullptr;
+        const size_t numRoots = nif.numRoots();
+        for (size_t i = 0; i < numRoots; ++i)
+        {
+            const Nif::Record* r = nif.getRoot(i);
+            if (r && r->mRecordType == Nif::RC_NiSequenceStreamHelper)
+            {
+                seq = static_cast<const Nif::NiSequenceStreamHelper*>(r);
+                break;
+            }
+        }
+
+        if (!seq)
+        {
+            Log(Debug::Warning) << "NIFFile Warning: Found no NiSequenceStreamHelper root record. File: "
+                                << nif.getFilename();
+            return;
+        }
+
+        Nif::ExtraList extraList = seq->getExtraList();
+        if (extraList.empty() || extraList[0].empty())
+        {
+            Log(Debug::Warning) << "NIFFile Warning: NiSequenceStreamHelper has no text keys. File: "
+                                << nif.getFilename();
+            return;
+        }
+
+        if (extraList[0]->mRecordType != Nif::RC_NiTextKeyExtraData)
+        {
+            Log(Debug::Warning) << "NIFFile Warning: First extra data was not a NiTextKeyExtraData, but a "
+                                << std::string_view(extraList[0]->mRecordName) << ". File: " << nif.getFilename();
+            return;
+        }
+
+        auto textKeyExtraData = static_cast<const Nif::NiTextKeyExtraData*>(extraList[0].getPtr());
+        extractTextKeys(textKeyExtraData, textKeys);
+
+        Nif::NiTimeControllerPtr ctrl = seq->mController;
+        for (size_t i = 1; i < extraList.size() && !ctrl.empty(); i++, (ctrl = ctrl->mNext))
+        {
+            Nif::ExtraPtr extra = extraList[i];
+            if (extra.empty())
+                continue;
+
+            if (extra->mRecordType != Nif::RC_NiStringExtraData
+                || ctrl->mRecordType != Nif::RC_NiKeyframeController)
+            {
+                Log(Debug::Warning) << "NIFFile Warning: Unexpected extra data " << extra->mRecordName
+                                    << " with controller " << ctrl->mRecordName << ". File: " << nif.getFilename();
+                continue;
+            }
+
+            // Vanilla seems to ignore the "active" flag for NiKeyframeController,
+            // so we don't want to skip inactive controllers here.
+
+            const Nif::NiStringExtraData* strdata = static_cast<const Nif::NiStringExtraData*>(extra.getPtr());
+            const Nif::NiKeyframeController* key = static_cast<const Nif::NiKeyframeController*>(ctrl.getPtr());
+
+            if (key->mData.empty() && key->mInterpolator.empty())
+                continue;
+
+            if (!key->mInterpolator.empty() && key->mInterpolator->mRecordType != Nif::RC_NiTransformInterpolator)
+            {
+                Log(Debug::Error) << "Unsupported interpolator type for NiKeyframeController " << key->mRecordIndex
+                                  << " in " << nif.getFilename();
+                continue;
+            }
+
+            if (!addTrack(strdata->mData, key))
+                Log(Debug::Verbose) << "Controller " << strdata->mData << " present more than once in "
+                                    << nif.getFilename() << ", ignoring later version";
+        }
+    }
+
+    ControllerTime::ControllerTime(const Nif::NiTimeController* ctrl)
+        : mFrequency(ctrl->mFrequency)
+        , mPhase(ctrl->mPhase)
+        , mStartTime(ctrl->mTimeStart)
+        , mStopTime(ctrl->mTimeStop)
+        , mExtrapolationMode(ctrl->extrapolationMode())
+    {
+    }
+
+    float ControllerTime::calculate(float value) const
+    {
+        float time = mFrequency * value + mPhase;
+        if (time >= mStartTime && time <= mStopTime)
+            return time;
+        switch (mExtrapolationMode)
+        {
+            case Nif::NiTimeController::ExtrapolationMode::Cycle:
+            {
+                float delta = mStopTime - mStartTime;
+                if (delta <= 0)
+                    return mStartTime;
+                float cycles = (time - mStartTime) / delta;
+                float remainder = (cycles - std::floor(cycles)) * delta;
+                return mStartTime + remainder;
+            }
+            case Nif::NiTimeController::ExtrapolationMode::Reverse:
+            {
+                float delta = mStopTime - mStartTime;
+                if (delta <= 0)
+                    return mStartTime;
+
+                float cycles = (time - mStartTime) / delta;
+                float remainder = (cycles - std::floor(cycles)) * delta;
+
+                // Even number of cycles?
+                if ((static_cast<int>(std::fabs(std::floor(cycles))) % 2) == 0)
+                    return mStartTime + remainder;
+
+                return mStopTime - remainder;
+            }
+            case Nif::NiTimeController::ExtrapolationMode::Constant:
+            default:
+            {
+                if (time < mStartTime)
+                    return mStartTime;
+                if (time > mStopTime)
+                    return mStopTime;
+                return time;
+            }
+        }
+    }
+
+    float ControllerTime::getMaximum() const
+    {
+        return mStopTime;
+    }
+
     TransformTrack::TransformTrack(const Nif::NiKeyframeController* keyctrl)
     {
         if (!keyctrl->mInterpolator.empty())
