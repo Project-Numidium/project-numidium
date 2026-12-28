@@ -375,6 +375,8 @@ namespace Network
             throw std::runtime_error("Missing saved content manifest");
         if (files != saved || fingerprint != digest(content))
         {
+            if (content.worldContent() && content.worldContent()->mRequireExactContent)
+                throw std::runtime_error("Saved world content does not match the active installation");
             const auto base = std::ranges::find_if(saved, [](const auto& name) {
                 return name.ends_with(".esm") || name.ends_with(".ngame");
             });

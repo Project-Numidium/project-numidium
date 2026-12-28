@@ -433,7 +433,26 @@ namespace Network::Content
             using namespace LuaUtil::Binding;
             rules->pushFunction(lua, "Start");
             pushString(lua, world.mCellName);
-            call(lua, 1, 2);
+            call(lua, 1, 3);
+            if (!lua_isnil(lua, -1))
+            {
+                lua_rawgetfield(lua, -1, "RequireExactContent");
+                world.mRequireExactContent = checkBoolean(lua, -1);
+                lua_pop(lua, 1);
+                lua_rawgetfield(lua, -1, "CheckpointOnShutdown");
+                world.mCheckpointOnShutdown = checkBoolean(lua, -1);
+                lua_pop(lua, 1);
+                lua_rawgetfield(lua, -1, "TransientAttributes");
+                const int count = lua_objlen(lua, -1);
+                for (int i = 1; i <= count; ++i)
+                {
+                    lua_rawgeti(lua, -1, i);
+                    world.mTransientAttributes.emplace_back(checkString(lua, -1));
+                    lua_pop(lua, 1);
+                }
+                lua_pop(lua, 1);
+            }
+            lua_pop(lua, 1);
             const std::string player(checkString(lua, -2));
             const std::string marker(checkString(lua, -1));
             const auto* base = world.mRecords->find(player);

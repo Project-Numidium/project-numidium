@@ -441,6 +441,70 @@ namespace
             });
     }
 
+    void testSharedStart(Network::Transport& transport, const Network::WorldSession& initial,
+        const Network::Content::Manifest& content, Network::WorldSave save)
+    {
+        using namespace Network;
+        const auto first = AccountId::generate();
+        const auto second = AccountId::generate();
+        std::optional<WorldId> id;
+        std::optional<PlayerAssignment> host, guest;
+        // Keep this two-account store separate from the single-account tests of the same seed.
+        save.mUserData /= "shared";
+        Physics::Point position{};
+        for (bool restart : { false, true })
+        {
+            save.mConfig.mWorldId = id;
+            withConnection(
+                transport, initial, content, false, save,
+                [&](Server& server, Client& a, const auto& wait) {
+                    Client b(transport, server.port(), makeHello(content.mFingerprint, second));
+                    b.world()->mRecords = content.mScripts->mRecords;
+                    wait([&] {
+                        b.poll();
+                        return b.connected() && a.actors().size() == 2 && b.actors().size() == 2;
+                    });
+                    const auto firstActor = a.assignment()->mActor;
+                    const auto secondActor = b.assignment()->mActor;
+                    const auto start = a.actors().at(firstActor);
+                    const auto other = b.actors().at(secondActor);
+                    check(std::hypot(start.mX - other.mX, start.mY - other.mY) >= 48, "Overlapping prison admissions");
+                    if (restart)
+                    {
+                        check(server.worldId() == id && a.assignment()->mCharacter == host->mCharacter
+                                && b.assignment()->mCharacter == guest->mCharacter
+                                && std::abs(other.mX - position.mX) < 1 && std::abs(other.mY - position.mY) < 1
+                                && other.mYaw == 0 && start.mYaw == 1.25f,
+                            "Player identity, pose or facing changed on restart");
+                        return;
+                    }
+                    id = server.worldId();
+                    host = a.assignment();
+                    guest = b.assignment();
+                    for (unsigned i = 1; i <= stepsPerSnapshot; ++i)
+                        b.send(makeMovement({ i, { .mForward = 1, .mYaw = 0 } }));
+                    wait([&] {
+                        b.poll();
+                        return a.actors().at(secondActor).mMovementSequence >= stepsPerSnapshot
+                            && b.actors().at(secondActor).mMovementSequence >= stepsPerSnapshot;
+                    });
+                    // The replica carries the fractional remainder. The roster stores whole world units.
+                    const auto actor = "actor:" + std::to_string(secondActor);
+                    position = b.world()->find(actor)->mState.mPosition;
+                    check(position.mY > other.mY && a.world()->find(actor)->mState.mPosition == position
+                            && b.actors().at(firstActor).mY == start.mY,
+                        "Peer movement did not converge");
+                },
+                first);
+        }
+
+        auto changed = initial.saveFingerprint();
+        changed[0] ^= 1;
+        WorldSession mismatch(
+            initial.fingerprint(), initial.door(), {}, initial.scripts(), changed, initial.worldContent());
+        expectError("content does not match", [&] { WorldStore invalid(save, mismatch); });
+    }
+
     void testSession(const std::filesystem::path& dir)
     {
         using namespace Network;
@@ -486,6 +550,7 @@ namespace
         verifyRoster(session);
         Transport transport;
         WorldSave save{ dir, { { file }, data->mCellName } };
+        testSharedStart(transport, session, client, save);
         const auto local = verifyConnection(transport, session, client, true, save);
         save.mConfig.mWorldId.reset();
         const auto remote = verifyConnection(transport, session, client, false, save);
@@ -709,8 +774,55 @@ namespace
         check(reloaded && reloaded->mState.mRigidBodies == before, "Dormant assembly lost its pose");
     }
 
-    void testConnectedTravel(Network::Transport& transport, const Network::WorldSession& session,
+    void testLateJoin(Network::Transport& transport, const Network::WorldSession& session,
         const Network::Content::Manifest& clientContent)
+    {
+        using namespace Network;
+        // Stage a server-authorized escort on the switch side of the masonry.
+        const auto account = AccountId::generate();
+        const auto character = CharacterId::generate();
+        auto content = std::make_shared<WorldContent>(*session.worldContent());
+        content->mActivators.at(0x4e90d).mAttributes["EscortActorId"] = std::string("actor:1");
+        WorldIdentity identity;
+        identity.mCharacters[account].push_back({ character, "Escort" });
+        identity.mPositions[character] = { 894, 130, -126, "cell:ImperialDungeon01" };
+        WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(), {}, content);
+        withConnection(
+            transport, std::move(world), clientContent, false, {},
+            [&](Server& server, Client& escort, const auto& wait) {
+                const auto trigger = std::to_string(0x4e90d);
+                const auto wall = std::to_string(0x1fc41);
+                check(escort.requestActivation(trigger, { 0, Physics::Point{ 814, 130, -14 } }),
+                    "Missing escort request");
+                std::optional<ActivationResult> result;
+                wait([&] {
+                    result = escort.takeActivationResult();
+                    return result.has_value();
+                });
+                check(result->mDecision == LuaV2::ActivationDecision::Standard,
+                    "Escort could not open passage: " + std::string(LuaV2::failureName(result->mFailure)));
+                const auto begin = std::chrono::steady_clock::now();
+                wait([&] {
+                    return std::chrono::steady_clock::now() - begin > std::chrono::milliseconds(250)
+                        && escort.world()->find(wall)->mState.mMotion.has_value();
+                });
+                Client late(transport, server.port(), makeHello(clientContent.mFingerprint, AccountId::generate()));
+                late.world()->mRecords = clientContent.mScripts->mRecords;
+                wait([&] {
+                    late.poll();
+                    return late.connected() && escort.actors().size() == 2;
+                });
+                const auto& motion = late.world()->find(wall)->mState.mMotion;
+                check(motion && motion->mFrom > 0 && motion->mFrom < 1
+                        && late.world()->find(trigger)->mState.mMotion == motion
+                        && late.world()->find(wall)->mState.mRevision == escort.world()->find(wall)->mState.mRevision,
+                    "Late join restarted or split the linked motion");
+            },
+            account);
+    }
+
+    void testConnectedTravel(Network::Transport& transport, const Network::WorldSession& session,
+        const Network::Content::Manifest& clientContent, Network::WorldSave save)
     {
         using namespace Network;
         const auto account = AccountId::generate();
@@ -720,11 +832,14 @@ namespace
         WorldIdentity identity;
         identity.mCharacters[account].push_back({ character, "Traveler" });
         identity.mPositions[character] = { 3, 3741, -826, "cell:ImperialDungeon01" };
-        WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(), {}, content);
+        const auto spectator = AccountId::generate();
+        WorldSession world(session.fingerprint(), session.door(), std::move(identity), session.scripts(),
+            session.saveFingerprint(), content);
         withConnection(
-            transport, std::move(world), clientContent, false, {},
+            transport, std::move(world), clientContent, false, save,
             [&](Server& server, Client& traveler, const auto& wait) {
-                Client observer(transport, server.port(), makeHello(clientContent.mFingerprint, AccountId::generate()));
+                save.mConfig.mWorldId = server.worldId();
+                Client observer(transport, server.port(), makeHello(clientContent.mFingerprint, spectator));
                 observer.world()->mRecords = clientContent.mScripts->mRecords;
                 wait([&] {
                     observer.poll();
@@ -759,11 +874,34 @@ namespace
                     observer.poll();
                     return traveler.actors().size() == 2 && observer.actors().size() == 2;
                 });
+                move(0x26c11, 0x225f4, "cell:ImperialDungeon02", 3);
+            },
+            account);
+
+        // A fresh server must send the saved destination as the first scene.
+        withConnection(
+            transport, session, clientContent, false, save,
+            [&](Server& server, Client& traveler, const auto& wait) {
+                check(traveler.assignment()->mCharacter == character
+                        && traveler.world()->mActiveCells == std::set<std::string>{ "cell:ImperialDungeon02" }
+                        && traveler.world()->find(std::to_string(0x225f4)),
+                    "Restart returned traveler to prison start");
+                Client observer(transport, server.port(), makeHello(clientContent.mFingerprint, spectator));
+                observer.world()->mRecords = clientContent.mScripts->mRecords;
+                wait([&] {
+                    observer.poll();
+                    return observer.connected();
+                });
+                check(observer.world()->mActiveCells == std::set<std::string>{ "cell:ImperialDungeon01" }
+                        && observer.world()->find(std::to_string(0x26c11))->mState.mAttributes.at("Locked")
+                            == LuaV2::Value(false),
+                    "Observer followed the traveler or lost the unlocked door after restart");
             },
             account);
     }
 
-    void verifyPrison(const Network::WorldSession& dedicated, const Network::WorldSession& embedded)
+    void verifyPrison(
+        const Network::WorldSession& dedicated, const Network::WorldSession& embedded, Network::WorldSave save)
     {
         using namespace Network;
         const auto& a = dedicated.worldContent()->mGeometry;
@@ -796,7 +934,8 @@ namespace
         testPrisonDynamics(dedicated, embedded);
         Transport transport;
         const Content::Manifest client{ embedded.fingerprint(), embedded.scripts() };
-        testConnectedTravel(transport, dedicated, client);
+        testLateJoin(transport, dedicated, client);
+        testConnectedTravel(transport, dedicated, client, save);
         const auto localGate = approachGate(transport, embedded, client, true);
         const auto remoteGate = approachGate(transport, dedicated, client, false);
         for (std::size_t i = 0; i < localGate.size(); ++i)
@@ -825,6 +964,7 @@ namespace
         session.prepareSpawn(scripts.movement());
         const auto* player = session.createCharacter(AccountId::generate(), "Prisoner");
         session.addPlayer(*player);
+        scripts.dispatchWorldEvents();
         const auto id = player->mActor.mId;
         const auto& graph = session.graph();
         const auto actor = graph->find("actor:" + std::to_string(id));
@@ -860,7 +1000,11 @@ namespace
         request(0x4e90d, Failure::Progression, button);
         graph->setAttribute(trigger, "EscortActorId", state.mId, false);
         const auto events = graph->mOutgoingActivations.size();
+        const auto revision = trigger->mState.mRevision;
         request(0x4e90d, Failure::None, button);
+        Failure conflict{};
+        session.activate(id, { 0x4e90d, revision, 1, { 0, button } }, scripts.activation(), {}, &conflict);
+        check(conflict == Failure::Stale, "Concurrent switch request changed an already moving wall");
         request(0x4e90d, Failure::InvalidAction, button);
         check(graph->mOutgoingActivations.size() == events + 1, "Replayed opening event");
         state.mPosition = { 680, 280, -102 };
@@ -886,6 +1030,7 @@ namespace
         const auto travel = [&](unsigned ref, const LuaV2::Destination& destination) {
             const auto sequence = state.mTravelSequence;
             request(ref, Failure::None);
+            scripts.dispatchWorldEvents();
             check(state.mParent == "cell:" + destination.mCell && state.mTravelSequence == sequence + 1
                     && state.mPosition.mX == std::round(destination.mPosition.mX)
                     && state.mPosition.mY == std::round(destination.mPosition.mY)
@@ -896,6 +1041,7 @@ namespace
         state.mPosition = world.mPortals.at(0x4f795).mPosition;
         const auto* other = session.createCharacter(AccountId::generate(), "Observer");
         session.addPlayer(*other);
+        scripts.dispatchWorldEvents();
         const auto observer = graph->find("actor:" + std::to_string(other->mActor.mId));
         const auto initial = observer->mState.mPosition;
         observer->mState.mPosition = world.mPortals.at(0x4f7a2).mPosition;
@@ -927,9 +1073,41 @@ namespace
             check(observer->mState.mPosition == initial && observer->mState.mTravelSequence == 0,
                 "Travel changed a second player");
         }
+
+        auto db = Persistence::openDatabase(":memory:");
+        Persistence::Store store(*db);
+        store.createSchema();
+        restoreInventories(store, session);
+        writeSimulation(store, session);
+        writeInventories(store, session);
+        WorldSession restored(session.fingerprint(), session.door(), session.identity(), session.scripts(),
+            session.saveFingerprint(), session.worldContent());
+        restored.startObjects();
+        restoreInventories(store, restored);
+        SessionScripts resumed(restored);
+        restored.prepareSpawn(resumed.movement());
+        for (const auto* source : { player, other })
+        {
+            const auto* saved = restored.selectCharacter(source->mAccount, source->mCharacter);
+            check(saved, "Lost roster entry");
+            restored.addPlayer(*saved, false);
+            restoreCharacterInventory(store, restored, *saved);
+            const auto savedActor = restored.graph()->find("actor:" + std::to_string(saved->mActor.mId));
+            const auto& visits = savedActor->pages().mLocal.at("Oblivion/VisitedCells");
+            const auto& cells = std::get<Persistence::Value::Map>(visits.mData);
+            check(cells.contains("cell:ImperialDungeon01") && (cells.size() > 1) == (source == player),
+                "Discoveries lost or shared between characters");
+        }
+        const auto savedSwitch = restored.graph()->find(trigger->mState.mId);
+        const auto savedWall = restored.graph()->find(wall->mState.mId);
+        check(savedSwitch && savedWall && savedSwitch->mState.mOpen && savedWall->mState.mOpen
+                && !savedSwitch->mPrivate.contains("EscortActorId")
+                && !restored.graph()->find(std::to_string(0x248b2))->mPrivate.contains("TravelActorId")
+                && !restored.graph()->mCast(across),
+            "Restored passage lost state or retained an actor grant");
     }
 
-    void testInstalled(const std::filesystem::path& path)
+    void testInstalled(const std::filesystem::path& path, const std::filesystem::path& dir)
     {
         Network::Content::Config config;
         config.mContent = { path };
@@ -1000,7 +1178,7 @@ namespace
         check(world.mEntry && world.mEntry->rot[2] == marker->mYaw && world.mPlayerRecord == "record:oblivion.esm:0x7",
             "Incorrect stock player start");
         testPassage(session);
-        verifyPrison(session, Network::Content::loadWorld(config, &vfs));
+        verifyPrison(session, Network::Content::loadWorld(config, &vfs), { dir / "prison", config });
         std::cout << data.mDisplayName << ": " << data.mReferences.size() << " references, " << world.mPlacements.size()
                   << " models, " << world.mGeometry.size() << " collision entries, " << world.mPortals.size()
                   << " portals\n";
@@ -1019,7 +1197,7 @@ int main(int argc, char** argv)
         testPlugins(dir);
         testSession(dir);
         if (argc == 2)
-            testInstalled(argv[1]);
+            testInstalled(argv[1], dir);
         std::cout << "Interior checks passed\n";
     }
     catch (const std::exception& error)

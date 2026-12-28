@@ -116,6 +116,7 @@ namespace LuaV2
             settings.mEyeHeight = read("EyeHeight", true);
             settings.mSpawnLift = read("SpawnLift", true);
             settings.mSpawnDrop = read("SpawnDrop", true);
+            settings.mOccupiedSpawnRadius = read("OccupiedSpawnRadius", true);
             if (settings.mEyeHeight > settings.mHeight || (settings.mSpawnLift > 0 && settings.mSpawnDrop == 0))
                 throw std::invalid_argument("Invalid eye height or spawn probe");
             if (const float speed = read("MaxFallSpeed", true); speed > 0)
@@ -330,11 +331,12 @@ namespace LuaV2
         };
         if (!cast)
             reject("no collision scene");
+        const Physics::SweepWorld terrain(cast, settings, {});
         const float halfHeight = settings.mHeight / 2;
         const auto check = [&](Point feet, bool integral) {
             const osg::Vec3f from(feet.mX, feet.mY, anchor.mZ + settings.mSpawnLift + halfHeight);
             const osg::Vec3f to(feet.mX, feet.mY, anchor.mZ - settings.mSpawnDrop + halfHeight);
-            const auto floor = scene.sweep(from, to);
+            const auto floor = terrain.sweep(from, to);
             if (floor.mFraction >= 1 || floor.mActor)
                 reject("no support below the marker");
             feet.mZ = floor.mEndPos.z() - halfHeight + settings.mGroundOffset;
@@ -343,16 +345,49 @@ namespace LuaV2
             const Point center{ feet.mX, feet.mY, feet.mZ + halfHeight };
             if (cast({ center, center, settings.mRadius, settings.mHeight, true, true }))
                 reject("standing volume obstructed");
-            for (const auto& [base, bounds] : others)
-                if (!actorId.empty() && base.mZ < feet.mZ + settings.mHeight && feet.mZ < base.mZ + bounds.mHeight
-                    && std::hypot(base.mX - feet.mX, base.mY - feet.mY) < settings.mRadius + bounds.mRadius)
-                    reject("occupied standing volume");
-            if (!scene.supported(feet))
+            if (!terrain.supported(feet))
                 reject("unwalkable ground");
             return feet;
         };
-        check(anchor, false);
-        return check({ std::round(anchor.mX), std::round(anchor.mY), anchor.mZ }, true);
+        const auto occupied = [&](Point feet) {
+            return std::ranges::any_of(others, [&](const auto& other) {
+                const auto& [base, bounds] = other;
+                return base.mZ < feet.mZ + settings.mHeight && feet.mZ < base.mZ + bounds.mHeight
+                    && std::hypot(base.mX - feet.mX, base.mY - feet.mY) < settings.mRadius + bounds.mRadius;
+            });
+        };
+        const auto exact = check(anchor, false);
+        const auto start = check({ std::round(anchor.mX), std::round(anchor.mY), anchor.mZ }, true);
+        if (!occupied(start) && !occupied(exact))
+            return start;
+        // Travel must land precisely at its destination. Only admission may search
+        // nearby and only if the authored start itself is structurally safe.
+        if (actorId.empty())
+        {
+            const osg::Vec3f from(start.mX, start.mY, start.mZ + halfHeight);
+            for (int ring = 1; ring <= 16 && ring * 2 * settings.mRadius <= settings.mOccupiedSpawnRadius; ++ring)
+            {
+                for (int i = 0; i < 8 * ring; ++i)
+                {
+                    const float angle = i * std::numbers::pi_v<float> / (4 * ring);
+                    const float distance = ring * 2 * settings.mRadius;
+                    try
+                    {
+                        const auto feet = check({ std::round(start.mX + distance * std::cos(angle)),
+                                                    std::round(start.mY + distance * std::sin(angle)), anchor.mZ },
+                            true);
+                        const osg::Vec3f to(feet.mX, feet.mY, feet.mZ + halfHeight);
+                        if (!occupied(feet) && terrain.sweep(from, to).mFraction >= 1)
+                            return feet;
+                    }
+                    catch (const std::runtime_error&)
+                    {
+                        // Unsupported or obstructed candidate.
+                    }
+                }
+            }
+        }
+        throw std::runtime_error("Unsafe player start in " + std::string(cell) + ": occupied standing volume");
     }
 
     std::optional<MovementDelta> MovementService::simulate(

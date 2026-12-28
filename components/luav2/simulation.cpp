@@ -187,7 +187,9 @@ namespace LuaV2
             {
                 rules->pushFunction(lua, "Simulation");
                 view.push(lua, simulationState);
-                call(lua, 1, 1);
+                view.mPersistenceService.push(lua);
+                view.playerAdded().push(lua);
+                call(lua, 3, 1);
             }
             else
             {

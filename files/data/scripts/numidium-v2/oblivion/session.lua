@@ -6,7 +6,12 @@ local Session = {
 
 function Session.Start(cell)
     assert(string.lower(cell) == string.lower(Session.StartingCell), 'No player start defined for ' .. cell)
-    return 'oblivion.esm:0x7', 'CGPlayerStartMarker'
+    return 'oblivion.esm:0x7', 'CGPlayerStartMarker', {
+        RequireExactContent = true,
+        CheckpointOnShutdown = true,
+        -- Admission grants refer to short-lived actors. Never transfer them to a new session.
+        TransientAttributes = {'EscortActorId', 'TravelActorId'},
+    }
 end
 
 -- Feet-relative dimensions in world units. Limit the floor search to the marker's
@@ -17,6 +22,7 @@ local character = table.freeze({
     EyeHeight = 112,
     SpawnLift = 16,
     SpawnDrop = 48,
+    OccupiedSpawnRadius = 144,
     StepUp = 24,
     StepDown = 32,
     MaxSlope = 45,
@@ -124,7 +130,26 @@ function Session.Activation()
     return DecideActivation, 1, Session.ActivationReach
 end
 
-function Session.Simulation(clock)
+function Session.Simulation(clock, persistence, playerAdded)
+    -- The world owns the passage and door states. Discovery belongs to each
+    -- character in this world, even when another player opened the way.
+    playerAdded:Connect(function(player)
+        local actor = player.Actor
+        local visited = persistence:Get('CharacterWorld', actor, 'Oblivion', 'VisitedCells') or {}
+
+        local function Visit()
+            local cell = actor.Parent
+
+            if cell and not visited[cell.Id] then
+                visited[cell.Id] = true
+                persistence:Set('CharacterWorld', actor, 'Oblivion', 'VisitedCells', visited)
+            end
+        end
+
+        Visit()
+        actor:GetPropertyChangedSignal('Parent'):Connect(Visit)
+    end)
+
     local seconds = clock:GetAttribute('Seconds') or 0
 
     return function(delta)

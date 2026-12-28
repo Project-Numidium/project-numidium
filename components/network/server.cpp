@@ -1,7 +1,9 @@
 #include "server.hpp"
+
 #include "endpoint.hpp"
 #include "securechannel.hpp"
 #include <components/debug/debuglog.hpp>
+#include <components/esmloader/worldcontent.hpp>
 
 #include "actorprotocol.hpp"
 #include "characterprotocol.hpp"
@@ -194,6 +196,17 @@ namespace Network
             sListeners.erase(mListen);
             if (mRuntime)
             {
+                if (!mSavedOnExit)
+                {
+                    try
+                    {
+                        checkpointOnShutdown();
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Log(Debug::Error) << "Could not save world on shutdown: " << error.what();
+                    }
+                }
                 for (const auto& [connection, peer] : mPeers)
                     saveDepartingPlayer(peer);
                 dispatchDepartures();
@@ -917,6 +930,12 @@ namespace Network
                 == k_EResultOK;
         }
 
+        void checkpointOnShutdown()
+        {
+            if (!mSinglePlayer && mStore && mWorld->worldContent() && mWorld->worldContent()->mCheckpointOnShutdown)
+                mStore->saveChanges(*mWorld, true);
+        }
+
         void saveCharacter(const Peer& peer)
         {
             if (mSinglePlayer || !mStore || peer.mDeadline || !peer.mActor)
@@ -1039,6 +1058,7 @@ namespace Network
     void Server::saveCharactersOnExit()
     {
         // The host menu can show an error and retry while the session is still running.
+        mImpl->checkpointOnShutdown();
         for (const auto& [connection, peer] : mImpl->mPeers)
             mImpl->saveCharacter(peer);
         mImpl->mSavedOnExit = true;

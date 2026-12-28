@@ -78,6 +78,9 @@ namespace EsmLoader
     {
         std::shared_ptr<const LuaV2::RecordCatalog> mRecords;
         std::string mPlayerRecord = "record:player";
+        bool mRequireExactContent = false;
+        bool mCheckpointOnShutdown = false;
+        std::vector<std::string> mTransientAttributes;
         std::map<ESM::RefId, CellContent> mAdditionalCells;
         std::shared_ptr<const CellIndex> mIndex;
         std::function<LuaV2::World::AnimationKeys(std::string_view)> mLoadAnimationKeys;

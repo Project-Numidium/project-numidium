@@ -50,11 +50,12 @@ namespace Network
             }
         }
 
-        Value attributes(const LuaV2::Attributes& source)
+        Value attributes(const LuaV2::Attributes& source, std::span<const std::string> transient = {})
         {
             Map result;
             for (const auto& [key, value] : source)
-                std::visit([&](const auto& v) { result[key] = Value{ v }; }, value);
+                if (std::ranges::find(transient, key) == transient.end())
+                    std::visit([&](const auto& v) { result[key] = Value{ v }; }, value);
             return Value{ std::move(result) };
         }
 
@@ -439,6 +440,12 @@ namespace Network
                     if (state.mAttributes.contains("Disabled"))
                         world.graph()->mDisabledChanged(state);
                     node->mPrivate = readAttributes(saved.at("private"));
+                    if (const auto& content = world.worldContent())
+                        for (const auto& key : content->mTransientAttributes)
+                        {
+                            node->mPrivate.erase(key);
+                            state.mAttributes.erase(key);
+                        }
                     if (const auto fields = saved.find("mechanics"); fields != saved.end())
                         readMechanics(*node, fields->second);
                     if (state.mKind != Kind::Cell && id != "simulation")
@@ -494,16 +501,19 @@ namespace Network
                 if (state.mInertia != Physics::Point{})
                     entry["inertia"] = point(state.mInertia);
             }
-            entry["private"] = attributes(node->mPrivate);
+            std::span<const std::string> transient;
+            if (const auto& content = world.worldContent())
+                transient = content->mTransientAttributes;
+            entry["private"] = attributes(node->mPrivate, transient);
             if (state.mKind == Kind::Cell)
             {
                 auto fields = state.mAttributes;
                 fields.erase("HumanoidHeight");
                 fields.erase("BeastHeight");
-                entry["public"] = attributes(fields);
+                entry["public"] = attributes(fields, transient);
             }
             else
-                entry["public"] = attributes(state.mAttributes);
+                entry["public"] = attributes(state.mAttributes, transient);
             if ((state.mKind == Kind::Door || (state.mKind == Kind::Activator && state.mOpen))
                 && state.mNetworkId != world.door().mId)
             {

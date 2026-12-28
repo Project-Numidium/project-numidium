@@ -26,6 +26,7 @@ namespace Physics
         float mEyeHeight = 0; // Zero uses the actor's full height.
         float mSpawnLift = 0;
         float mSpawnDrop = 0; // Positive selects a fixed entry point with a bounded floor search.
+        float mOccupiedSpawnRadius = 0; // Search only when another actor occupies a fixed start.
         float mUpwardEscape = 0; // Maximum foot contact error for a straight upward sweep, in world units.
     };
 

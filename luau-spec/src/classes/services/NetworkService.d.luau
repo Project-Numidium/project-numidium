@@ -24,7 +24,8 @@ export type NetworkService = {
     GetWorldName: (self: NetworkService) -> string,
     GetSessionInfo: (self: NetworkService) -> NetworkSession?,
     GetFailureCode: (self: NetworkService) -> string,
-    --- Saves characters before shutdown. World checkpoints stay on the five-minute schedule. A save error leaves the host active.
+    --- Saves characters before shutdown. Games can request a final world checkpoint in addition to periodic saves.
+    --- A save error leaves the host active.
     SaveAndEnd: (self: NetworkService) -> (),
     CopyInviteCode: (self: NetworkService) -> boolean,
     --- The private invite for this hosting session. Nil for local games and guests. Never log this value.
