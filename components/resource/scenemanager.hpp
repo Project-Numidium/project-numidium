@@ -28,7 +28,6 @@ namespace osg
     class Node;
     class Program;
     class State;
-    class Stats;
 }
 
 namespace Resource
@@ -186,7 +185,7 @@ namespace Resource
 
         void clearCache() override;
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
         void setSupportsNormalsRT(bool supports) { mSupportsNormalsRT = supports; }
         bool getSupportsNormalsRT() const { return mSupportsNormalsRT; }

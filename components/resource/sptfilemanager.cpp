@@ -24,7 +24,7 @@ namespace Resource
         return file;
     }
 
-    void SptFileManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void SptFileManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("SPT", frameNumber, mCache->getStats(), *stats);
     }

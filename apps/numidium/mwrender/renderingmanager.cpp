@@ -1323,7 +1323,7 @@ namespace MWRender
 
     void RenderingManager::reportStats() const
     {
-        osg::Stats* stats = mViewer->getViewerStats();
+        Misc::FrameStats* stats = mViewer->getViewerStats().get();
         unsigned int frameNumber = mViewer->getFrameStamp()->getFrameNumber();
         if (stats->collectStats("resource"))
         {

@@ -45,7 +45,7 @@ namespace MWRender
         /// @return true if view needs rebuild
         bool unlockCache();
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
         void getPagedRefnums(const osg::Vec4i& activeGrid, std::vector<ESM::RefNum>& out);
 

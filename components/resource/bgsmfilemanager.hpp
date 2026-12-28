@@ -19,7 +19,7 @@ namespace Resource
         /// Retrieve a material file from the cache or load it from the VFS if not cached yet.
         Bgsm::MaterialFilePtr get(VFS::Path::NormalizedView name);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
     };
 
 }

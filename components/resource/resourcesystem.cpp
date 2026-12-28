@@ -121,7 +121,7 @@ namespace Resource
         return mVFS;
     }
 
-    void ResourceSystem::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void ResourceSystem::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         for (std::vector<BaseResourceManager*>::const_iterator it = mResourceManagers.begin();
              it != mResourceManagers.end(); ++it)

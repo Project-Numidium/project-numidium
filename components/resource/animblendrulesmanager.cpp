@@ -4,7 +4,6 @@
 
 #include <components/vfs/manager.hpp>
 
-#include <osg/Stats>
 #include <osgAnimation/Animation>
 #include <osgAnimation/BasicAnimationManager>
 #include <osgAnimation/Channel>
@@ -69,7 +68,7 @@ namespace Resource
         return blendRules;
     }
 
-    void AnimBlendRulesManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void AnimBlendRulesManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Blending Rules", frameNumber, mCache->getStats(), *stats);
     }

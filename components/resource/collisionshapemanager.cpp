@@ -30,7 +30,7 @@ namespace Resource
         return source;
     }
 
-    void CollisionShapeManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void CollisionShapeManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Collision geometry", frameNumber, mCache->getStats(), *stats);
     }

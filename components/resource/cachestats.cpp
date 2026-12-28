@@ -1,6 +1,5 @@
 #include "cachestats.hpp"
 
-#include <osg/Stats>
 
 namespace Resource
 {
@@ -30,7 +29,7 @@ namespace Resource
             out.push_back(makeAttribute(prefix, suffix));
     }
 
-    void reportStats(std::string_view prefix, unsigned frameNumber, const CacheStats& src, osg::Stats& dst)
+    void reportStats(std::string_view prefix, unsigned frameNumber, const CacheStats& src, Misc::FrameStats& dst)
     {
         dst.setAttribute(frameNumber, makeAttribute(prefix, "Count"), static_cast<double>(src.mSize));
         dst.setAttribute(frameNumber, makeAttribute(prefix, "Get"), static_cast<double>(src.mGet));

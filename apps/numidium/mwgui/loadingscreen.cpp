@@ -296,7 +296,7 @@ namespace MWGui
         MWBase::Environment::get().getInputManager()->update(0, true, !interactive);
         updateView((mTimer.time_m() - mLoadingOnTime) / 1000.0);
 
-        osg::Stats* const stats = mViewer->getViewerStats();
+        Misc::FrameStats* const stats = mViewer->getViewerStats().get();
         const unsigned frameNumber = mViewer->getFrameStamp()->getFrameNumber();
 
         stats->setAttribute(frameNumber, "Loading", 1);

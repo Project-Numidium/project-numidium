@@ -1,15 +1,12 @@
 #ifndef NUMIDIUM_COMPONENTS_RESOURCE_CACHESATS
 #define NUMIDIUM_COMPONENTS_RESOURCE_CACHESATS
 
+#include <components/misc/framestats.hpp>
+
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace osg
-{
-    class Stats;
-}
 
 namespace Resource
 {
@@ -23,7 +20,7 @@ namespace Resource
 
     void addCacheStatsAttibutes(std::string_view prefix, std::vector<std::string>& out);
 
-    void reportStats(std::string_view prefix, unsigned frameNumber, const CacheStats& src, osg::Stats& dst);
+    void reportStats(std::string_view prefix, unsigned frameNumber, const CacheStats& src, Misc::FrameStats& dst);
 }
 
 #endif

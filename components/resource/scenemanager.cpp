@@ -1241,7 +1241,7 @@ namespace Resource
         mSharedStateManager->clearCache();
     }
 
-    void SceneManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void SceneManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         if (mIncrementalCompileOperation)
         {

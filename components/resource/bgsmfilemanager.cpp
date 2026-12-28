@@ -22,7 +22,7 @@ namespace Resource
         return file;
     }
 
-    void BgsmFileManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void BgsmFileManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("BSShader Material", frameNumber, mCache->getStats(), *stats);
     }

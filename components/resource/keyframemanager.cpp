@@ -236,7 +236,7 @@ namespace Resource
         return loaded;
     }
 
-    void KeyframeManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void KeyframeManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Keyframe", frameNumber, mCache->getStats(), *stats);
     }

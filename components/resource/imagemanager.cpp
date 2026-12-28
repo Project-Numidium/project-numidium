@@ -226,7 +226,7 @@ namespace Resource
         return mWarningImage;
     }
 
-    void ImageManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void ImageManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Image", frameNumber, mCache->getStats(), *stats);
     }

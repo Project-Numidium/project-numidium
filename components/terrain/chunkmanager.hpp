@@ -82,7 +82,7 @@ namespace Terrain
         void setNodeMask(unsigned int mask) { mNodeMask = mask; }
         unsigned int getNodeMask() override { return mNodeMask; }
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
         void clearCache() override;
 

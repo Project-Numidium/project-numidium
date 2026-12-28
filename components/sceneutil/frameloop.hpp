@@ -3,10 +3,9 @@
 
 #include <osg/Camera>
 #include <osg/FrameStamp>
-#include <osg/Stats>
-#include <osg/Timer>
 #include <osgUtil/UpdateVisitor>
 
+#include <components/misc/framehistory.hpp>
 #include <components/myguiplatform/uipresenter.hpp>
 
 namespace SceneUtil
@@ -18,8 +17,8 @@ namespace SceneUtil
         osg::ref_ptr<osg::Camera> mCamera = new osg::Camera;
         osg::ref_ptr<osg::FrameStamp> mStamp = new osg::FrameStamp;
         osg::ref_ptr<osgUtil::UpdateVisitor> mUpdate = new osgUtil::UpdateVisitor;
-        osg::ref_ptr<osg::Stats> mStats = new osg::Stats("Client");
-        osg::Timer_t mStart = osg::Timer::instance()->tick();
+        std::shared_ptr<Misc::FrameHistory> mStats = std::make_shared<Misc::FrameHistory>();
+        const Misc::FrameClock::time_point mStart = Misc::FrameClock::now();
         osg::ref_ptr<MyGUIPlatform::UiPresenter> mPresenter;
         unsigned mGuiMask, mUiOnlyMask;
 
@@ -36,8 +35,8 @@ namespace SceneUtil
         MyGUIPlatform::UiPresenter* presenter() const { return mPresenter.get(); }
         osg::Camera* getCamera() const { return mCamera.get(); }
         osg::FrameStamp* getFrameStamp() const { return mStamp.get(); }
-        osg::Stats* getViewerStats() const { return mStats.get(); }
-        osg::Timer_t getStartTick() const { return mStart; }
+        const std::shared_ptr<Misc::FrameHistory>& getViewerStats() const { return mStats; }
+        Misc::FrameClock::time_point getStartTick() const { return mStart; }
         osg::Node* getSceneData() const { return mCamera->getNumChildren() ? mCamera->getChild(0) : nullptr; }
         osgUtil::UpdateVisitor* getUpdateVisitor() const { return mUpdate.get(); }
 
@@ -50,8 +49,7 @@ namespace SceneUtil
 
         void advance(double simulationTime)
         {
-            const auto* timer = osg::Timer::instance();
-            const double now = timer->delta_s(mStart, timer->tick());
+            const double now = Misc::secondsBetween(mStart, Misc::FrameClock::now());
             const double elapsed = now - mStamp->getReferenceTime();
             const unsigned frame = mStamp->getFrameNumber() + 1;
             mStamp->setFrameNumber(frame);

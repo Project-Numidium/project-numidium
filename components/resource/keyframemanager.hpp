@@ -59,7 +59,7 @@ namespace Resource
         /// @note Throws an exception if the resource is not found.
         std::shared_ptr<const SceneUtil::KeyframeHolder> get(VFS::Path::NormalizedView name);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         SceneManager* mSceneManager;

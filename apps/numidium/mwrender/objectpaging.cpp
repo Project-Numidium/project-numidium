@@ -1222,7 +1222,7 @@ namespace MWRender
         out.erase(std::unique(out.begin(), out.end()), out.end());
     }
 
-    void ObjectPaging::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void ObjectPaging::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Object Chunk", frameNumber, mCache->getStats(), *stats);
     }

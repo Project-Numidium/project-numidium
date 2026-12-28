@@ -2,6 +2,7 @@
 
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
+#include <components/misc/framehistory.hpp>
 #include <components/nif/niffile.hpp>
 #include <components/nif/property.hpp>
 #include <components/nif/renderdata.hpp>
@@ -18,6 +19,7 @@
 #include <osg/Image>
 
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace
@@ -26,6 +28,29 @@ namespace
     {
         if (!ok)
             throw std::runtime_error(message);
+    }
+
+    void checkFrameHistory()
+    {
+        Misc::FrameHistory stats;
+        check(!stats.collectStats("engine"), "Unexpected profiling category");
+        stats.collectStats("engine", true);
+        check(stats.collectStats("engine"), "Profiling disabled");
+        stats.setAttribute(4, "Frame duration", 1);
+        stats.setAttribute(5, "Frame duration", 2);
+        stats.setAttribute(4, "GPU draw time taken", 3);
+        std::ostringstream report;
+        stats.report(report, 4);
+        check(report.str().find("GPU draw time taken 3") != std::string::npos, "Late GPU result lost");
+        stats.setAttribute(36, "Frame duration", 4);
+        stats.setAttribute(4, "Expired", 5);
+        report.str("");
+        stats.report(report, 4);
+        check(report.str().empty(), "Expired frame still readable");
+        stats.report(report, 36);
+        check(report.str().find("Frame duration 4") != std::string::npos
+                && report.str().find("GPU draw") == std::string::npos,
+            "Measurements leaked across frames");
     }
 
     void checkMesh()
@@ -237,6 +262,7 @@ int main(int argc, char** argv)
 {
     try
     {
+        checkFrameHistory();
         checkMesh();
         checkSurface();
         checkLightsAndCamera();

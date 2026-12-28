@@ -18,7 +18,7 @@ namespace Resource
             SceneLoader sceneLoader = {});
 
         std::shared_ptr<const CollisionShape> getShape(VFS::Path::NormalizedView name);
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         NifFileManager& mFiles;

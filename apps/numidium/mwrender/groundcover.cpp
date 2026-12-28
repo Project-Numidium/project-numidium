@@ -469,7 +469,7 @@ namespace MWRender
         return Mask_Groundcover;
     }
 
-    void Groundcover::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void Groundcover::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Groundcover Chunk", frameNumber, mCache->getStats(), *stats);
     }

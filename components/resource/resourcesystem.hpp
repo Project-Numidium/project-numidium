@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_COMPONENTS_RESOURCE_RESOURCESYSTEM_H
 #define NUMIDIUM_COMPONENTS_RESOURCE_RESOURCESYSTEM_H
 
+#include <components/misc/framestats.hpp>
+
 #include <memory>
 #include <vector>
 
@@ -11,7 +13,6 @@ namespace VFS
 
 namespace osg
 {
-    class Stats;
     class State;
 }
 
@@ -72,7 +73,7 @@ namespace Resource
         /// @note May be called from any thread.
         const VFS::Manager* getVFS() const;
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const;
 
         /// Call releaseGLObjects for each resource manager.
         void releaseGLObjects(osg::State* state);

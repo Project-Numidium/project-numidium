@@ -52,7 +52,7 @@ namespace Terrain
         return texture;
     }
 
-    void TextureManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void TextureManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Terrain Texture", frameNumber, mCache->getStats(), *stats);
     }

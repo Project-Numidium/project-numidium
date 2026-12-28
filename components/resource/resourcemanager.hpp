@@ -17,7 +17,6 @@ namespace VFS
 
 namespace osg
 {
-    class Stats;
     class State;
 }
 
@@ -31,7 +30,7 @@ namespace Resource
         virtual void updateCache(double referenceTime) = 0;
         virtual void clearCache() = 0;
         virtual void setExpiryDelay(double expiryDelay) = 0;
-        virtual void reportStats(unsigned int frameNumber, osg::Stats* stats) const = 0;
+        virtual void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const = 0;
         virtual void releaseGLObjects(osg::State* state) = 0;
     };
 
@@ -65,7 +64,7 @@ namespace Resource
 
         const VFS::Manager* getVFS() const { return mVFS; }
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override {}
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override {}
 
         void releaseGLObjects(osg::State* state) override
         {

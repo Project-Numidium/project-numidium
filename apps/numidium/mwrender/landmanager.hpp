@@ -24,7 +24,7 @@ namespace MWRender
         /// @note Will return nullptr if not found.
         std::shared_ptr<const ESMTerrain::LandObject> getLand(ESM::ExteriorCellLocation cellIndex);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         int mLoadFlags;

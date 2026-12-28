@@ -59,7 +59,7 @@ namespace Terrain
         return node;
     }
 
-    void ChunkManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void ChunkManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Terrain Chunk", frameNumber, mCache->getStats(), *stats);
     }

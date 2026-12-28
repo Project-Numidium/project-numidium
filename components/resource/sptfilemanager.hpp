@@ -15,7 +15,7 @@ namespace Resource
 
         Spt::SPTFilePtr get(VFS::Path::NormalizedView name);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
     };
 }
 

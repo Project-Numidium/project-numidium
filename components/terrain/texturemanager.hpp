@@ -23,7 +23,7 @@ namespace Terrain
 
         osg::ref_ptr<osg::Texture2D> getTexture(VFS::Path::NormalizedView name);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         Resource::SceneManager* mSceneManager;

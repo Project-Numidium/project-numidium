@@ -307,25 +307,6 @@ namespace
         void operator()(std::string) const {}
     };
 
-    class OsgFrameStats final : public Misc::FrameStats
-    {
-    public:
-        explicit OsgFrameStats(osg::ref_ptr<osg::Stats> stats)
-            : mStats(std::move(stats))
-        {
-        }
-
-        bool collectStats(const std::string& category) const override { return mStats->collectStats(category); }
-
-        void setAttribute(unsigned int frameNumber, const std::string& name, double value) override
-        {
-            mStats->setAttribute(frameNumber, name, value);
-        }
-
-    private:
-        osg::ref_ptr<osg::Stats> mStats;
-    };
-
     void reportStats(unsigned frameNumber, SceneUtil::FrameLoop& viewer, std::ostream& stream)
     {
         viewer.getViewerStats()->report(stream, frameNumber);
@@ -334,12 +315,8 @@ namespace
 
 bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
 {
-    const osg::Timer* const timer = osg::Timer::instance();
-    // Viewer stats times are relative to the viewer start tick, so express it on the clock the subsystems use
-    const Misc::FrameClock::time_point statsEpoch = Misc::FrameClock::now()
-        - std::chrono::duration_cast<Misc::FrameClock::duration>(
-            std::chrono::duration<double>(timer->delta_s(mViewer->getStartTick(), timer->tick())));
-    osg::Stats* const stats = mViewer->getViewerStats();
+    const auto statsEpoch = mViewer->getStartTick();
+    auto* const stats = mFrameStats.get();
     Misc::FrameStats& frameStats = *mFrameStats;
 
     mEnvironment.setFrameDuration(frametime);
@@ -940,7 +917,7 @@ void NUMIDIUM::Engine::prepareEngine()
     }
 
     // starts a separate lua thread if "lua num threads" > 0
-    mFrameStats = std::make_unique<OsgFrameStats>(mViewer->getViewerStats());
+    mFrameStats = mViewer->getViewerStats();
     mLuaWorker = std::make_unique<MWLua::Worker>(*mLuaManager);
 }
 
@@ -1000,9 +977,13 @@ void NUMIDIUM::Engine::go()
     prepareEngine();
 
 #ifdef _WIN32
-    const auto* statsFile = _wgetenv(L"NUMIDIUM_OSG_STATS_FILE");
+    auto* statsFile = _wgetenv(L"NUMIDIUM_STATS_FILE");
+    if (!statsFile)
+        statsFile = _wgetenv(L"NUMIDIUM_OSG_STATS_FILE");
 #else
-    const auto* statsFile = std::getenv("NUMIDIUM_OSG_STATS_FILE");
+    auto* statsFile = std::getenv("NUMIDIUM_STATS_FILE");
+    if (!statsFile)
+        statsFile = std::getenv("NUMIDIUM_OSG_STATS_FILE");
 #endif
 
     std::filesystem::path path;
@@ -1014,9 +995,9 @@ void NUMIDIUM::Engine::go()
     {
         stats.open(path, std::ios_base::out);
         if (stats.is_open())
-            Log(Debug::Info) << "OSG stats will be written to: " << path;
+            Log(Debug::Info) << "Frame statistics will be written to: " << path;
         else
-            Log(Debug::Warning) << "Failed to open file to write OSG stats \"" << path
+            Log(Debug::Warning) << "Failed to open file to write Frame statistics \"" << path
                                 << "\": " << std::generic_category().message(errno);
     }
 

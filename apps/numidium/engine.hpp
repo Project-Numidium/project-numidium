@@ -137,7 +137,7 @@ namespace NUMIDIUM
         std::unique_ptr<MWLua::LuaManager> mLuaManager;
         std::unique_ptr<LuaV2::Client> mClient;
         // Outlives mLuaWorker, which reports into it from its own thread
-        std::unique_ptr<Misc::FrameStats> mFrameStats;
+        std::shared_ptr<Misc::FrameStats> mFrameStats;
         std::unique_ptr<MWLua::Worker> mLuaWorker;
         std::unique_ptr<L10n::Manager> mL10nManager;
         MWBase::Environment mEnvironment;

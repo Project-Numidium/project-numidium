@@ -23,7 +23,7 @@ namespace Resource
         std::shared_ptr<const SceneUtil::AnimBlendRules> getRules(
             const VFS::Path::NormalizedView path, const VFS::Path::NormalizedView overridePath);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         std::shared_ptr<const SceneUtil::AnimBlendRules> loadRules(VFS::Path::NormalizedView path);

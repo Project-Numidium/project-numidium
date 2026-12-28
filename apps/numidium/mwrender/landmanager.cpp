@@ -50,7 +50,7 @@ namespace MWRender
         return landObj;
     }
 
-    void LandManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void LandManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Land", frameNumber, mCache->getStats(), *stats);
     }

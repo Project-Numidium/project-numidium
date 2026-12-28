@@ -34,7 +34,7 @@ namespace Resource
         /// Populate a missing texture slot without shadowing installed overrides.
         void cacheFallback(VFS::Path::NormalizedView path, VFS::Path::NormalizedView fallback);
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) const override;
+        void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const override;
 
     private:
         osg::ref_ptr<osg::Image> mWarningImage;

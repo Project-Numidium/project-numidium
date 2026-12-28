@@ -31,7 +31,7 @@ namespace Resource
         return file;
     }
 
-    void NifFileManager::reportStats(unsigned int frameNumber, osg::Stats* stats) const
+    void NifFileManager::reportStats(unsigned int frameNumber, Misc::FrameStats* stats) const
     {
         Resource::reportStats("Nif", frameNumber, mCache->getStats(), *stats);
     }

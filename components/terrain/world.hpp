@@ -1,6 +1,8 @@
 #ifndef COMPONENTS_TERRAIN_WORLD_H
 #define COMPONENTS_TERRAIN_WORLD_H
 
+#include <components/misc/framestats.hpp>
+
 #include <osg/Referenced>
 #include <osg/Vec3f>
 #include <osg/ref_ptr>
@@ -16,7 +18,6 @@
 namespace osg
 {
     class Group;
-    class Stats;
 }
 
 namespace Resource
@@ -101,7 +102,7 @@ namespace Terrain
 
         virtual void rebuildViews() {}
 
-        virtual void reportStats(unsigned int frameNumber, osg::Stats* stats) {}
+        virtual void reportStats(unsigned int frameNumber, Misc::FrameStats* stats) {}
 
         virtual void setViewDistance(float distance) {}
 

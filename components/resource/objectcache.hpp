@@ -39,7 +39,6 @@ namespace osg
     class Object;
     class State;
     class NodeVisitor;
-    class Stats;
 }
 
 namespace Resource
