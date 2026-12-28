@@ -652,7 +652,7 @@ add_component_dir(sqlite3
 )
 
 add_component_dir(esmloader
-    tes4index tes4cell
+    tes4index tes4cell staticinterior
     worldcontent cellindex cellloader markers actorrecords actorbounds cellcollision inventory recordloader
     lessbyid
     load

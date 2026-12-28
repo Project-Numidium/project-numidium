@@ -8,6 +8,7 @@
 #include "../mwrender/interiorscene.hpp"
 #include "../mwworld/ptr.hpp"
 #include "client.hpp"
+#include "presentation.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/esmloader/cellcollision.hpp>
@@ -28,48 +29,6 @@ namespace LuaV2
 {
     namespace
     {
-        struct Presentation
-        {
-            Render::Perspective mProjection{};
-            std::string mNormalMapPattern;
-            LuaUtil::Binding::RegistryRef mCamera;
-        };
-
-        Presentation loadPresentation(lua_State* lua, World& replica)
-        {
-            using namespace LuaUtil::Binding;
-            StackGuard guard(lua);
-            const auto* rules = sessionRules(replica.mRecords);
-            if (!rules)
-                throw std::runtime_error("Missing session presentation rules");
-            rules->pushFunction(lua, "Presentation");
-            call(lua, 0, 2);
-            if (!lua_isfunction(lua, -1))
-                throw std::invalid_argument("Expected camera policy");
-            Presentation result;
-            result.mCamera = RegistryRef(lua, -1);
-            lua_pop(lua, 1);
-            if (!lua_istable(lua, -1))
-                throw std::invalid_argument("Expected presentation settings");
-            const auto read = [&](const char* name) {
-                lua_rawgetfield(lua, -1, name);
-                const auto value = static_cast<float>(checkNumber(lua, -1));
-                lua_pop(lua, 1);
-                if (!std::isfinite(value) || value <= 0)
-                    throw std::invalid_argument("Invalid projection setting: " + std::string(name));
-                return value;
-            };
-            auto& projection = result.mProjection;
-            projection.mVerticalFovDegrees = read("VerticalFieldOfView");
-            projection.mNear = read("NearClip");
-            projection.mFar = read("FarClip");
-            if (projection.mVerticalFovDegrees >= 180 || projection.mFar <= projection.mNear)
-                throw std::invalid_argument("Invalid camera frustum");
-            lua_rawgetfield(lua, -1, "NormalMapPattern");
-            result.mNormalMapPattern = checkString(lua, -1);
-            return result;
-        }
-
         Physics::Transform pose(const ESM::Position& position)
         {
             const auto rotation = Misc::Convert::makeOsgQuat(position);
@@ -292,7 +251,7 @@ namespace LuaV2
         const EsmLoader::CellContent& content = loaded ? *loaded : static_cast<const EsmLoader::CellContent&>(*local);
         client.runtime().withState([&](lua_State* lua) {
             view.mRules.loadRules(lua, *view.mReplica);
-            view.mPresentation = loadPresentation(lua, *view.mReplica);
+            view.mPresentation = loadPresentation(lua, view.mReplica->mRecords);
         });
         view.resetMovement(actor);
         view.camera();
