@@ -110,7 +110,7 @@ namespace LuaV2
                 const auto& font = getUiFont(node.mFont);
                 if (text->getFontName() != font.getResourceName())
                     text->setFontName(node.mFont);
-                const int textSize = node.mTextSize.value_or(font.getDefaultHeight());
+                const int textSize = node.mTextSize.value_or(getUiFontHeight(font));
                 if (text->getFontHeight() != textSize)
                     text->setFontHeight(textSize);
                 constexpr std::array horizontal{ MyGUI::Align::Left, MyGUI::Align::HCenter, MyGUI::Align::Right };

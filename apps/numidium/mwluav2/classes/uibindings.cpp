@@ -366,7 +366,7 @@ namespace LuaV2
             else if (key == "Font" && node.mKind == WidgetKind::TextLabel)
                 pushString(lua, node.mFont);
             else if (key == "TextSize" && node.mKind == WidgetKind::TextLabel)
-                lua_pushinteger(lua, node.mTextSize ? *node.mTextSize : getUiFont(node.mFont).getDefaultHeight());
+                lua_pushinteger(lua, node.mTextSize ? *node.mTextSize : getUiFontHeight(getUiFont(node.mFont)));
             else if ((key == "TextAlignH" && node.mKind == WidgetKind::TextBox)
                 || ((key == "TextAlignH" || key == "TextAlignV" || key == "TextAlignment")
                     && node.mKind == WidgetKind::TextLabel))

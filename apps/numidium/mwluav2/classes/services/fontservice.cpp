@@ -2,11 +2,14 @@
 
 #include "../../datatypes/layoutvalues.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 
 #include <MyGUI_FontManager.h>
 #include <MyGUI_RenderManager.h>
 #include <MyGUI_ResourceManager.h>
+#include <MyGUI_ResourceTrueTypeFont.h>
 #include <MyGUI_TextIterator.h>
 #include <MyGUI_TextView.h>
 
@@ -94,6 +97,18 @@ namespace LuaV2
         throw std::runtime_error(std::format("Unknown UI font '{}'", name));
     }
 
+    int getUiFontHeight(const MyGUI::IFont& font)
+    {
+        // FontLoader supersamples TrueType atlases. Layout and Luau TextSize use
+        // logical pixels, and MyGUI scales the finished triangles for the display.
+        const int height = font.getDefaultHeight();
+        if (!dynamic_cast<const MyGUI::ResourceTrueTypeFont*>(&font))
+            return height;
+        const auto windows = MWBase::Environment::get().getWindowManager();
+        const int factor = std::max(1, static_cast<int>(std::ceil(windows->getScalingFactor())));
+        return std::max(1, (height + factor / 2) / factor);
+    }
+
     int readTextSize(lua_State* lua, int index)
     {
         const int size = LuaUtil::Binding::checkInteger<unsigned short>(lua, index);
@@ -107,7 +122,7 @@ namespace LuaV2
         auto& font = getUiFont(fontName);
         MyGUI::TextView layout;
         layout.update(MyGUI::TextIterator::toTagsString(MyGUI::UString(text)), &font,
-            textSize.value_or(font.getDefaultHeight()), MyGUI::Align::Left,
+            textSize.value_or(getUiFontHeight(font)), MyGUI::Align::Left,
             MyGUI::RenderManager::getInstance().getVertexFormat());
         return layout.getViewSize();
     }
@@ -117,7 +132,7 @@ namespace LuaV2
         // MyGUI's word wrap skips the overflowing character when a word has no break point.
         // Insert breaks in a display copy so even long names and scripts without spaces keep every glyph.
         auto& font = getUiFont(fontName);
-        const float scale = static_cast<float>(textSize.value_or(font.getDefaultHeight())) / font.getDefaultHeight();
+        const float scale = static_cast<float>(textSize.value_or(getUiFontHeight(font))) / font.getDefaultHeight();
         const MyGUI::UString source(text);
         MyGUI::UString result;
         std::size_t start = 0;

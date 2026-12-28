@@ -5,7 +5,7 @@ local HUD = require('scripts.numidium-v2.morrowind.ui.hud.controller')
 local shared = MapController.new()
 local hud = HUD.new(shared)
 -- Leave room for two rows even when the extra HUD test items require a scrollbar.
-Services.InventoryViewService:SetWindowBounds('Inventory', 0, 0, 0.6, 0.6)
+Services.UIService:SetWindowBounds('Morrowind.Inventory', 0, 0, 0.6, 0.6)
 local controller = Controller.new(shared)
 local windows = controller.Windows
 local doll = windows.Doll
@@ -14,6 +14,7 @@ local actor = Services.PlayerService.LocalPlayer.Actor
 local frame = 0
 local helmetHit
 local placeholder
+local search
 
 hud:Mount()
 controller:Mount()
@@ -102,6 +103,11 @@ local function FindHelmet()
     error('Could not pick the equipped helmet on the paper doll')
 end
 
+local function Equip(item)
+    controller:SelectItem(item, {ButtonName = 'Left'})
+    controller:OnDollActivated(nil)
+end
+
 local function CheckPortrait()
     local size = doll.Root.AbsoluteSize
     assert(size.X > 0 and math.abs(size.Y - 2 * size.X) <= 1, 'Unexpected paper doll proportions')
@@ -114,11 +120,13 @@ Services.RunService.PreRender:Connect(function()
     if frame == 5 then
         controller.Requested = true
     elseif frame == 9 then
+        local minimumWidths = {Stats = 406, Magic = 290, Map = 212}
+
         for _, panel in windows.Panels do
             assert(panel.Window.Root.Visible, panel.Name .. ' is hidden')
             assert(panel.Tooltip.Root.Parent == windows.Root, 'Tooltips must extend outside their windows')
             assert(panel.Window.Root.Overlay, panel.Name .. ' must isolate its text and backgrounds')
-            assert(panel.Window.Root.AbsoluteSize.X >= panel.MinimumWidth, panel.Name .. ' too narrow')
+            assert(panel.Window.Root.AbsoluteSize.X >= minimumWidths[panel.Name], panel.Name .. ' too narrow')
         end
 
         local window = windows.PlayerWindow
@@ -130,9 +138,10 @@ Services.RunService.PreRender:Connect(function()
         assert(math.abs(center - window.Root.AbsolutePosition.X - window.Root.AbsoluteSize.X / 2) <= 1)
         assert(list.Scroll.Content.AbsoluteSize.X >= list.Root.AbsoluteSize.X, 'Empty grid cannot receive clicks')
 
+        search = assert(window.Root:FindFirstDescendantByName('Filter'))
         placeholder = assert(window.Root:FindFirstDescendantByName('SearchPlaceholder'))
-        assert(placeholder.Visible and placeholder.Text == 'Search...' and windows.Search.Text == '')
-        windows.Search:Focus()
+        assert(placeholder.Visible and placeholder.Text == 'Search...' and search.Text == '')
+        search:Focus()
         CheckPortrait()
         assert(windows.Weight.Fill.Size.XScale > 0)
         assert(list.Items[1]:IsA('Weapon'), 'Weapons should precede other unequipped items')
@@ -140,7 +149,7 @@ Services.RunService.PreRender:Connect(function()
 
         for _, item in list.Items do
             if item.Record.RecordId == 'iron_helmet' then
-                controller:SelectItem(item, {Clicks = 2})
+                Equip(item)
                 return
             end
         end
@@ -148,13 +157,13 @@ Services.RunService.PreRender:Connect(function()
         error('No helmet in the test inventory')
     elseif frame == 20 then
         assert(not placeholder.Visible, 'Search hint visible while focused')
-        windows.Search.Text = 'helm'
+        search.Text = 'helm'
         list:FocusFirst()
     elseif frame == 28 then
         assert(not placeholder.Visible, 'Search hint covered a query')
-        windows.Search:Focus()
+        search:Focus()
     elseif frame == 34 then
-        windows.Search.Text = ''
+        search.Text = ''
         list:FocusFirst()
     elseif frame == 38 then
         local stats, magic, map = windows.Panels[1], windows.Panels[2], windows.Panels[3].Map
@@ -265,7 +274,7 @@ Services.RunService.PreRender:Connect(function()
         assert(not controller.Selection and not controller.Feedback.Icon.Visible)
         assert(carried.Item.Parent == actor.Inventory)
 
-        controller:SelectItem(carried.Item, {Clicks = 2})
+        Equip(carried.Item)
     elseif frame == 201 then
         local point = FindHelmet()
 
@@ -282,7 +291,7 @@ Services.RunService.PreRender:Connect(function()
 
         for _, item in list.Items do
             if item.Record.RecordId == 'expensive_shirt_01' then
-                controller:SelectItem(item, {Clicks = 2})
+                Equip(item)
                 return
             end
         end
