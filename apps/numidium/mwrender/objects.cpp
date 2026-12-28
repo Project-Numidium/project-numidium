@@ -119,6 +119,8 @@ namespace MWRender
         ActorAnimation* listener = anim.get();
         if (mObjects.emplace(ptr.mRef, std::move(anim)).second)
             ptr.getClass().getContainerStore(ptr).setContListener(listener);
+        if (mInterior)
+            mInterior->insertActor(ptr);
     }
 
     void Objects::insertNPC(const MWWorld::Ptr& ptr)
@@ -144,6 +146,8 @@ namespace MWRender
                 ptr.getClass().getInventoryStore(ptr).setContListener(listener);
             }
         }
+        if (mInterior)
+            mInterior->insertActor(ptr);
     }
 
     bool Objects::removeObject(const MWWorld::Ptr& ptr)

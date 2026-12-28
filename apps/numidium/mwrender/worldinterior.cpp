@@ -56,6 +56,7 @@ namespace MWRender
         Physics::Transform mPose{};
         float mScale = 0;
         bool mVisible = false;
+        bool mActor = false;
 
         ~Entry()
         {
@@ -123,6 +124,18 @@ namespace MWRender
         mDirty = true;
     }
 
+    void WorldInterior::insertActor(const MWWorld::Ptr& ptr)
+    {
+        if (ptr.getCell()->isExterior() || ptr.getCell()->getCell()->isQuasiExterior())
+            return;
+        auto entry = std::make_unique<Entry>();
+        entry->mCell = ptr.getCell();
+        entry->mNode = ptr.getRefData().getBaseNode();
+        entry->mId = ++mNextId;
+        entry->mActor = true;
+        mEntries.emplace(ptr.mRef, std::move(entry));
+    }
+
     void WorldInterior::remove(const MWWorld::Ptr& ptr)
     {
         auto it = mEntries.find(ptr.mRef);
@@ -148,7 +161,7 @@ namespace MWRender
 
     void WorldInterior::update(const Render::CameraView& view, const Render::Perspective& projection,
         const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
-        float fogStart, float fogEnd, osg::Texture* depth)
+        float fogStart, float fogEnd, osg::Texture* depth, osg::Group* player)
     {
         const bool rebuild = std::exchange(mDirty, false);
         if (rebuild)
@@ -162,6 +175,8 @@ namespace MWRender
             for (const auto& [key, entry] : mEntries)
             {
                 if (entry->mCell != mCell)
+                    continue;
+                if (entry->mActor)
                     continue;
                 if (entry->mLight)
                     room.mLights.push_back({ entry->mId, {}, *entry->mLight });
@@ -190,10 +205,18 @@ namespace MWRender
         }
         if (!mLayer)
             return;
+        std::vector<osg::Group*> actors;
+        if (player)
+            actors.push_back(player);
         for (const auto& [key, entry] : mEntries)
         {
             if (entry->mCell != mCell)
                 continue;
+            if (entry->mActor)
+            {
+                actors.push_back(entry->mNode);
+                continue;
+            }
             const auto& node = *entry->mNode;
             const auto& p = node.getPosition();
             const auto& q = node.getAttitude();
@@ -210,6 +233,7 @@ namespace MWRender
                 mLayer->update(entry->mId, enabled, pose, scale);
             }
         }
+        mLayer->setActors(mCamera, actors);
         mLayer->setLegacyLayer(true, depth);
         mLayer->setCamera(view, projection);
     }

@@ -1,6 +1,7 @@
 #include "vsgwindow.hpp"
 
 #include "screenshotmanager.hpp"
+#include "vsgpreviews.hpp"
 #include "vsgscene.hpp"
 #include "vsgui.hpp"
 
@@ -146,7 +147,7 @@ namespace MWRender
                     graph->reset();
                 if (const VkResult result = task->submit(vsg::ref_ptr<vsg::FrameStamp>(viewer.getFrameStamp()));
                     result != VK_SUCCESS)
-                    throw vsg::Exception{ "Vulkan queue submission failed", result };
+                    throw vsg::Exception{ "Vulkan queue submission failed (" + std::to_string(result) + ")", result };
             }
             for (auto& presentation : viewer.presentations)
             {
@@ -278,6 +279,7 @@ namespace MWRender
             vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
             vsg::ref_ptr<vsg::Viewer> mViewer;
             vsg::ref_ptr<vsg::CommandGraph> mGraph;
+            VsgPreviews mPreviews;
             std::shared_ptr<UiPass> mPass;
             std::weak_ptr<VsgScene> mActive;
             vsg::ref_ptr<vsg::Group> mDisplayed;
@@ -290,14 +292,15 @@ namespace MWRender
                 mViewer = vsg::Viewer::create();
                 mViewer->addWindow(mAdapter);
                 mGraph = vsg::CommandGraph::create(mAdapter);
-                mPass = addUiPass(*mAdapter, *mGraph, scene);
+                mPass = addUiPass(*mAdapter, *mGraph, scene, mPreviews);
                 mViewer->assignRecordAndSubmitTaskAndPresentation({ mGraph });
                 if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
                     throw std::runtime_error("VSG did not configure client presentation");
                 if (const auto result = mViewer->compile(); !result)
                     throw std::runtime_error(result.message);
+                if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
+                    Log(Debug::Verbose) << "VSG client scene: " << (scene ? "live interior" : "legacy background");
                 mDisplayed = scene ? scene->root() : vsg::ref_ptr<vsg::Group>{};
-                Log(Debug::Verbose) << "VSG client scene: " << (scene ? "live interior" : "legacy background");
             }
             std::vector<MyGUIPlatform::Batch> mBatches;
             bool mRebuild = false;
@@ -388,7 +391,11 @@ namespace MWRender
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
                 const auto scene = mActive.lock();
-                if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
+                const auto* stamp = gc->getState()->getFrameStamp();
+                const bool partsChanged = scene && scene->updateActors(stamp ? stamp->getFrameNumber() : mFrame);
+                const bool previewsChanged
+                    = mPreviews.update(*mAdapter, mBatches, stamp ? stamp->getFrameNumber() : mFrame);
+                if (partsChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr))
                     configure(scene.get());
                 if (mSceneCapture)
                     mBatches.clear();

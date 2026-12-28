@@ -1,4 +1,5 @@
 #include "vsgui.hpp"
+#include "vsgpreviews.hpp"
 
 #include "vsgscene.hpp"
 #include "vsgtextures.hpp"
@@ -126,6 +127,7 @@ namespace MWRender
 
         class Renderer final : public UiPass
         {
+            const VsgPreviews& mPreviews;
             vsg::ref_ptr<vsg::Context> mContext;
             vsg::ref_ptr<vsg::PipelineLayout> mLayout;
             vsg::ref_ptr<vsg::DescriptorSetLayout> mSetLayout;
@@ -349,7 +351,20 @@ namespace MWRender
                 const auto* image = source->getImage();
                 if (!image || !image->data())
                 {
-                    importTarget(state, target);
+                    if (auto view = mPreviews.find(source))
+                    {
+                        if (!target.mDescriptor)
+                        {
+                            auto sampler = vsg::Sampler::create();
+                            sampler->addressModeU = sampler->addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+                            auto info = vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                            target.mDescriptor = vsg::DescriptorSet::create(
+                                mSetLayout, vsg::Descriptors{ vsg::DescriptorImage::create(info, 0) });
+                            target.mDescriptor->compile(*mContext);
+                        }
+                    }
+                    else
+                        importTarget(state, target);
                     return target;
                 }
                 const bool dynamic = source->getDataVariance() == osg::Object::DYNAMIC;
@@ -381,8 +396,9 @@ namespace MWRender
             }
 
         public:
-            explicit Renderer(vsg::Window& window)
-                : mContext(vsg::Context::create(window.getDevice().get()))
+            Renderer(vsg::Window& window, const VsgPreviews& previews)
+                : mPreviews(previews)
+                , mContext(vsg::Context::create(window.getDevice().get()))
             {
                 mContext->renderPass = window.getOrCreateRenderPass();
                 const auto format = window.surfaceFormat().format;
@@ -556,9 +572,11 @@ namespace MWRender
         };
     }
 
-    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene)
+    std::shared_ptr<UiPass> addUiPass(
+        vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene, const VsgPreviews& previews)
     {
-        auto renderer = std::make_shared<Renderer>(window);
+        previews.attach(graph);
+        auto renderer = std::make_shared<Renderer>(window, previews);
         graph.addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->upload(cmd); }));
         auto render = vsg::RenderGraph::create(vsg::ref_ptr<vsg::Window>(&window));
         if (scene)

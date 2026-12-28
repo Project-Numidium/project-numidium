@@ -14,6 +14,7 @@ namespace MWRender
     osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
 
     class VsgScene;
+    class VsgPreviews;
     class UiPass
     {
     public:
@@ -23,7 +24,8 @@ namespace MWRender
             = 0;
     };
 
-    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene);
+    std::shared_ptr<UiPass> addUiPass(
+        vsg::Window& window, vsg::CommandGraph& graph, VsgScene* scene, const VsgPreviews& previews);
 }
 
 #endif

@@ -32,6 +32,10 @@ return {
     HeadBone = 'Bip01 Head',
     Idle = 'characters/_male/idle.kf',
     Walk = 'characters/_male/walkforward.kf',
+    Morphs = {
+        ['characters/imperial/headhuman.nif'] = 'characters/imperial/headhuman.egm',
+        ['characters/imperial/earshuman.nif'] = 'characters/imperial/earshuman.egm',
+    },
     Textures = {
         ['textures/facegen/ears/human/earshuman.dds'] = 'textures/characters/imperial/earshuman.dds',
         ['textures/grey.dds'] = 'textures/characters/hair/grey.dds',

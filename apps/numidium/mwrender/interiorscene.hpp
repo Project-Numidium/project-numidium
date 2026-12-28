@@ -9,6 +9,7 @@
 
 namespace osg
 {
+    class Camera;
     class Group;
     class Texture;
 }
@@ -42,7 +43,8 @@ namespace MWRender
         virtual void updateParts(std::uint32_t id, std::span<const Physics::RigidState> parts) = 0;
         virtual void setCamera(const Render::CameraView& view, const Render::Perspective& projection) = 0;
         virtual void drawCollision(const Physics::Scene& scene) = 0;
-        // Until actors migrate, their color and depth come from the existing camera.
+        virtual void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) = 0;
+        // Auxiliary rendering and unconverted effects can still supply color and depth.
         virtual void setLegacyLayer(bool visible, osg::Texture* depth) = 0;
     };
 

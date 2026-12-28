@@ -417,10 +417,39 @@ namespace MWRender
         setBlendMode();
     }
 
+    namespace
+    {
+        // Texture ownership stays with the UI. A resized or closed scene invalidates the link.
+        struct PreviewLink final : osg::Referenced
+        {
+            osg::observer_ptr<CharacterPreviewRTTNode> mNode;
+        };
+    }
+
+    std::optional<PreviewView> describePreview(osg::Texture2D& texture)
+    {
+        const auto* link = dynamic_cast<const PreviewLink*>(texture.getUserData());
+        if (!link || !link->mNode.valid())
+            return std::nullopt;
+        auto& node = *link->mNode;
+        const auto light = node.mLights->getSunlight();
+        const auto projection = node.mProjection.value_or(
+            osg::Matrix::perspective(node.fovYDegrees, node.mAspectRatio, node.znear, node.zfar));
+        return PreviewView{ node.mGroup.get(), node.mViewMatrix, osg::Matrixf(projection),
+            node.mProjection ? node.mClear : osg::Vec4f(), light->getAmbient(), light->getDiffuse(),
+            light->getPosition(), node.width(), node.height() };
+    }
+
     std::unique_ptr<MyGUI::ITexture> PreviewScene::makeGuiTexture()
     {
-        return std::make_unique<MyGUIPlatform::OSGTexture>(
-            static_cast<osg::Texture2D*>(mRTTNode->getColorTexture(nullptr)), mTextureStateSet);
+        auto* texture = static_cast<osg::Texture2D*>(mRTTNode->getColorTexture(nullptr));
+        if (!texture->getUserData())
+        {
+            osg::ref_ptr<PreviewLink> link = new PreviewLink;
+            link->mNode = mRTTNode;
+            texture->setUserData(link);
+        }
+        return std::make_unique<MyGUIPlatform::OSGTexture>(texture, mTextureStateSet);
     }
 
     void CharacterPreview::rebuild()

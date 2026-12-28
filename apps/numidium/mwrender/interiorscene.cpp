@@ -279,7 +279,8 @@ namespace MWRender
             return;
         if (mImpl->mLayer)
         {
-            mImpl->mLayer->setLegacyLayer(mImpl->mActors->getNumChildren() != 0, nullptr);
+            osg::Group* roots[] = { mImpl->mActors.get() };
+            mImpl->mLayer->setActors(camera, roots);
             mImpl->mLayer->setCamera(view, projection);
         }
         const auto matrices = SceneUtil::projectionMatrices(projection, SceneUtil::AutoDepth::isReversed());

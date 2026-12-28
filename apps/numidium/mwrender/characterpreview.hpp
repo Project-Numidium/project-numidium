@@ -50,6 +50,20 @@ namespace MWRender
         bool mOrthographic = false;
     };
 
+    struct PreviewView
+    {
+        osg::Group* mRoot;
+        osg::Matrixf mView;
+        osg::Matrixf mProjection;
+        osg::Vec4f mClear;
+        osg::Vec4f mAmbient;
+        osg::Vec4f mDiffuse;
+        osg::Vec4f mDirection;
+        unsigned mWidth, mHeight;
+    };
+
+    std::optional<PreviewView> describePreview(osg::Texture2D& texture);
+
     struct SceneHit
     {
         osg::NodePath mPath;

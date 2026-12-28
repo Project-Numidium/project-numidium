@@ -1,6 +1,7 @@
 #include "vsgscene.hpp"
 
 #include "../mwluav2/presentation.hpp"
+#include "vsgactors.hpp"
 #include "vsgmodels.hpp"
 #include "vsgwindow.hpp"
 
@@ -141,6 +142,8 @@ namespace MWRender
     struct VsgScene::Impl
     {
         std::unique_ptr<VsgModels> mModels;
+        std::unique_ptr<VsgActors> mActors;
+        vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<Projection> mProjection = Projection::create();
         std::set<std::uint32_t> mHidden;
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
@@ -214,6 +217,7 @@ namespace MWRender
             data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar > mRoom.mFogNear ? mRoom.mFogFar : 1e6f,
                 srgb ? 1.f : 0.f, 0.f };
             mModels = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights);
+            mRoot->addChild(mModels->root());
         }
 
         void updateView(const Render::CameraView& view)
@@ -297,6 +301,21 @@ namespace MWRender
         mImpl->mDepth = depth;
     }
 
+    void VsgScene::setActors(osg::Camera& camera, std::span<osg::Group* const> roots)
+    {
+        if (!mImpl->mActors)
+        {
+            mImpl->mActors = std::make_unique<VsgActors>(mImpl->mLights);
+            mImpl->mRoot->addChild(mImpl->mActors->root());
+        }
+        mImpl->mActors->setRoots(camera, roots);
+    }
+
+    bool VsgScene::updateActors(unsigned frame)
+    {
+        return mImpl->mActors && mImpl->mActors->update(frame);
+    }
+
     bool VsgScene::legacyVisible() const
     {
         return mImpl->mLegacy;
@@ -324,7 +343,7 @@ namespace MWRender
 
     vsg::ref_ptr<vsg::Group> VsgScene::root() const
     {
-        return mImpl->mModels->root();
+        return mImpl->mRoot;
     }
 
     vsg::ref_ptr<vsg::Camera> VsgScene::camera() const

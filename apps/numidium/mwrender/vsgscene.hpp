@@ -27,6 +27,8 @@ namespace MWRender
         void setCamera(const Render::CameraView& view, const Render::Perspective& projection) override;
         void drawCollision(const Physics::Scene& scene) override;
         void setLegacyLayer(bool visible, osg::Texture* depth) override;
+        void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) override;
+        bool updateActors(unsigned frame);
         bool legacyVisible() const;
         osg::Texture* depth() const;
         std::span<const vsg::vec3> lines() const;

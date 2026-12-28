@@ -1,0 +1,33 @@
+#ifndef NUMIDIUM_MWRENDER_VSGACTORS_HPP
+#define NUMIDIUM_MWRENDER_VSGACTORS_HPP
+
+#include <memory>
+#include <span>
+#include <vsg/core/Array.h>
+#include <vsg/nodes/Group.h>
+
+namespace osg
+{
+    class Group;
+    class Camera;
+}
+
+namespace MWRender
+{
+    class VsgActors
+    {
+        struct Impl;
+        std::unique_ptr<Impl> mImpl;
+
+    public:
+        explicit VsgActors(vsg::ref_ptr<vsg::vec4Array> lights);
+        ~VsgActors();
+        void setRoots(osg::Camera& camera, std::span<osg::Group* const> roots);
+        void setPreview(osg::Group& root);
+        vsg::ref_ptr<vsg::Group> root() const;
+        // True only when the set of drawable parts changed and needs compilation.
+        bool update(unsigned int frame);
+    };
+}
+
+#endif

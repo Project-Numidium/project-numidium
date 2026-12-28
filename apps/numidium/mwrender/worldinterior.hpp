@@ -34,12 +34,13 @@ namespace MWRender
         void addCell(const MWWorld::CellStore* cell);
         void removeCell(const MWWorld::CellStore* cell);
         void insert(const MWWorld::Ptr& ptr, const std::string& mesh, bool animated, bool allowLight);
+        void insertActor(const MWWorld::Ptr& ptr);
         void remove(const MWWorld::Ptr& ptr);
         void move(const MWWorld::Ptr& old, const MWWorld::Ptr& current);
         bool active() const { return mCell != nullptr; }
         void update(const Render::CameraView& view, const Render::Perspective& projection, const Render::Color& ambient,
             const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog, float fogStart,
-            float fogEnd, osg::Texture* depth);
+            float fogEnd, osg::Texture* depth, osg::Group* player);
     };
 }
 

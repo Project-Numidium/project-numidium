@@ -847,7 +847,8 @@ namespace MWRender
             const auto frame = mViewer->getFrameStamp()->getFrameNumber() % 2;
             interior->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
                 color(mSunLight->getDiffuse()), mSunLight->getPosition(), color(fogColor), fogStart, fogEnd,
-                mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get());
+                mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get(),
+                mCamera->getMode() == Camera::Mode::FirstPerson ? nullptr : mPlayerNode.get());
         }
     }
 
