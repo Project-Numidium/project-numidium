@@ -16,6 +16,7 @@ STARTUP = '''
 local Services = Numidium.Services
 
 Services.RunService.EngineReady:Connect(function()
+    assert(Services.ContentService.GetGameId() == 'morrowind')
     local Network = Services.NetworkService
     local frame = 0
     local samples = {}

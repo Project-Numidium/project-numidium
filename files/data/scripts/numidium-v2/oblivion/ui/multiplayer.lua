@@ -2,7 +2,6 @@ local Services = Numidium.Services
 local Network = Services.NetworkService
 local Localize = Services.L10NService.GetContext('LuaV2Title')
 local Session = require('scripts.numidium-v2.oblivion.session')
-local Saves = require('scripts.numidium-v2.oblivion.ui.saves')
 
 local Multiplayer = {}
 
@@ -100,7 +99,7 @@ local function Worlds(title)
 
     local rows = {{Text = Localize('MPNewWorld'), Select = function() Name(nil) end}}
     for _, world in Network:GetWorlds() do
-        if Saves.IsGame(world) and world.Status == '' then
+        if world.Status == '' then
             local function Choose()
                 if world.IsPrivate then
                     Name(world)

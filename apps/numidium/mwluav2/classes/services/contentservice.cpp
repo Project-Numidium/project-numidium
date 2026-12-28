@@ -12,6 +12,7 @@
 
 #include <components/esm3/loadcell.hpp>
 #include <components/esm3/loadgmst.hpp>
+#include <components/luav2/gameidentity.hpp>
 
 namespace LuaV2
 {
@@ -21,6 +22,7 @@ namespace LuaV2
     {
         int hasFile(lua_State* state);
         int getFiles(lua_State* state);
+        int getGameId(lua_State* state);
         int getCellName(lua_State* state);
     }
 
@@ -29,6 +31,7 @@ namespace LuaV2
         lua_newtable(lua);
         setFunction<hasFile>(lua, "HasFile");
         setFunction<getFiles>(lua, "GetFiles");
+        setFunction<getGameId>(lua, "GetGameId");
         setFunction<getCellName>(lua, "GetCellName");
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "ContentService");
@@ -72,6 +75,12 @@ namespace LuaV2
         int getCellName(lua_State* state)
         {
             pushString(state, cellDisplayName(checkString(state, 2)));
+            return 1;
+        }
+
+        int getGameId(lua_State* state)
+        {
+            pushString(state, gameId(MWBase::Environment::get().getWorld()->getContentFiles()));
             return 1;
         }
 

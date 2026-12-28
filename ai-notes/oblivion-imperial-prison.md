@@ -185,6 +185,17 @@ A live mid-motion join and persistence through restart belong to phase 7. When i
 
 **Pass when** both clients converge, independent character positions survive restart, and a mismatched installation fails cleanly. Enable Continue, Load and Multiplayer only as each corresponding flow passes.
 
+## Phase 7.5 — Isolate saves by game
+
+- [game_identity.lua](../files/data/scripts/numidium-v2/game_identity.lua) maps base filenames to stable IDs. The client and standalone server embed the same trusted Luau v2 table at build time. Register alternate filenames under the same ID and rebuild both binaries. An unregistered standalone uses its first master filename. Conflicting registered IDs are rejected.
+- [game.lua](../files/data/scripts/numidium-v2/game.lua) selects startup through `ContentService.GetGameId()`. SaveService and NetworkService expose `GameId` and only list the active game. Changed plugins still use Morrowind's compatibility path. Oblivion still requires a matching fingerprint.
+- [WorldStore](../components/network/worldstore.cpp) stores `world.game_id` in SQLite format 7. For versions 1–6 the [save reader](../components/network/campaign.cpp) derives the ID from the saved file list. Browsing does not migrate a database. Private migration is published on save, and shared worlds migrate on restore. Loading an old snapshot leaves it intact.
+- The engine checks direct world and snapshot IDs, including hosting a private copy, preview, overwrite and deletion. The server validates again before restoring. Catalogues omit saves whose game cannot be established, including conflicting metadata.
+
+**Verification** — Copies of Phase 7 Morrowind and Oblivion saves shared a test profile. Each game listed its own world, rejected a direct load of the other game, resumed its version 6 snapshot and saved in version 7 while preserving the old snapshot. [Isolation tests](../apps/components_tests/esmloader/testinteriors.cpp) cover swapped slots, inconsistent manifests and private and dedicated migrations. [Oblivion session tests](../scripts/test_oblivion_sessions.py) exercised restart and loopback reconnection. Morrowind passed the Balmora Guild of Mages and Seyda Neen checks.
+
+**Pass when** both games share one profile without exposing each other's saves, a direct foreign load fails cleanly, and legacy private worlds, snapshots and hosted copies still work.
+
 ## Phase 8 — Build the scripted opening
 
 Bring up actor presentation, navigation, dialogue, character creation, escort behavior and quest conditions incrementally. Inventory the required QUST, SCPT, PACK and dialogue records against the installed data. Decide the scope of TES4 script compatibility separately. For the first sequence, express progression in server Luau v2 and presentation in client Luau v2. Define late-join and shared escort rules before adding combat, inventory, traps, dynamic props and subsequent cells.

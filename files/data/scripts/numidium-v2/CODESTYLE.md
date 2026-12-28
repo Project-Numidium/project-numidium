@@ -58,7 +58,8 @@ end
 - Keep each game's startup, screens, and resources in its own directory. For Morrowind,
   use `morrowind/startup.lua`, `morrowind/ui/`, and `morrowind/ui/components/`.
   Keep game names, asset paths, and menu order out of shared UI code.
-- Select the game in `game.lua` using `ContentService.HasFile`. The title and pause
+- Define stable save identities in `game_identity.lua` and select the game in
+  `game.lua` using `ContentService.GetGameId()`. The title and pause
   entry points run in separate environments. Each requires the same selector and
   starts only its own screen. Load dialogs on demand.
 - A game's startup module provides `Initialize()`, `StartTitle()` and `Dialogs`.

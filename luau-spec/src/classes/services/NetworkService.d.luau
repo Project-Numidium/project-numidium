@@ -7,7 +7,7 @@ export type NetworkService = {
     PrepareNewGame: (self: NetworkService, name: string) -> (),
     --- Open a world locally with no listener. Resuming uses the saved position. Extra cells are optional preloads.
     StartSinglePlayer: (self: NetworkService, cell: string | {string}, worldId: string?, name: string?) -> (),
-    --- Locally created worlds, most recently saved first.
+    --- Locally created private worlds for the active GameId, most recently saved first.
     GetSinglePlayerWorlds: (self: NetworkService) -> {string},
     --- Start a local server with the game's ordered content and connect this client to it.
     --- Pass a cell name, Esm3ExteriorCell:x:y, or an ordered list of cells. The first cell is the spawn. Extra cells are optional preloads.
@@ -16,7 +16,7 @@ export type NetworkService = {
     --- Defaults to localhost. Supply a LAN IP or 0.0.0.0 to accept players with an invite.
     --- Private worlds require copyPrivate and a new name. The hosted copy has its own character roster.
     Host: (self: NetworkService, port: number, cell: string | {string}, worldId: string?, chooseCharacter: boolean?, bindAddress: string?, name: string?, copyPrivate: boolean?) -> (),
-    --- Local private and hosted worlds. LastPlayed is a Unix timestamp. An empty Status means available.
+    --- Local private and hosted worlds for the active GameId. LastPlayed is a Unix timestamp. An empty Status means available.
     GetWorlds: (self: NetworkService) -> {NetworkWorld},
     GetListenAddresses: (self: NetworkService) -> {string},
     --- Accept numeric addresses or localhost without a port. Wildcards are only allowed for listeners.

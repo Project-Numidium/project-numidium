@@ -1,10 +1,10 @@
-local ContentService = Numidium.Services.ContentService
+local gameId = Numidium.Services.ContentService.GetGameId()
 
-if ContentService.HasFile('Morrowind.esm') then
+if gameId == 'morrowind' then
     return require('scripts.numidium-v2.morrowind.startup')
 end
 
-if ContentService.HasFile('Oblivion.esm') then
+if gameId == 'oblivion' then
     return require('scripts.numidium-v2.oblivion.startup')
 end
 

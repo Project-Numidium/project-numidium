@@ -4,28 +4,6 @@ local Network = Services.NetworkService
 local Localize = Services.L10NService.GetContext('LuaV2Title')
 local Saves = {}
 
-function Saves.IsGame(world)
-    for _, file in world.Files do
-        if string.lower(file) == 'oblivion.esm' then
-            return true
-        end
-    end
-
-    return false
-end
-
-function Saves.List()
-    local worlds = {}
-
-    for _, world in Save:GetWorlds() do
-        if Saves.IsGame(world) then
-            table.insert(worlds, world)
-        end
-    end
-
-    return worlds
-end
-
 local function Profile(world)
     if world.Status ~= '' then
         return nil
@@ -76,7 +54,7 @@ end
 function Saves.Load(menu, title)
     local rows = {}
 
-    for _, world in Saves.List() do
+    for _, world in Save:GetWorlds() do
         local function Open()
             if world.Status ~= '' then
                 menu:Prompt(Localize('MPContentMismatch'))
@@ -165,7 +143,7 @@ function Saves.Bind(title)
 end
 
 function Saves.Refresh(title)
-    local worlds = Saves.List()
+    local worlds = Save:GetWorlds()
     title.Latest = Saves.Latest(worlds)
 
     for key, enabled in {Continue = title.Latest ~= nil, Load = #worlds > 0} do

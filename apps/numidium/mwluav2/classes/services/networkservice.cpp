@@ -379,8 +379,9 @@ namespace LuaV2
             int index = 0;
             for (const auto& world : session(lua).worlds())
             {
-                lua_createtable(lua, 0, 8);
+                lua_createtable(lua, 0, 9);
                 stringField(lua, "Id", world.mId.toString());
+                stringField(lua, "GameId", session(lua).gameId());
                 stringField(lua, "Name", WorldSaves::displayName(world));
                 stringField(lua, "StartingCell", world.mCell);
                 stringField(lua, "Status", world.mStatus);

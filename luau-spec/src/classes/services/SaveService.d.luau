@@ -1,6 +1,7 @@
 --- Available to application scripts after EngineReady, including replica scenes.
 --- Private snapshots can omit the native renderer's thumbnail and calendar suggestion.
 export type SaveService = {
+    --- Private saves for the active GameId only, including same-game content mismatches.
     GetWorlds: (self: SaveService) -> { SavedWorld },
     GetWorldCharacters: (self: SaveService, world: string) -> { WorldCharacter },
     GetSnapshots: (self: SaveService, world: string, character: string) -> { WorldSnapshot },

@@ -109,10 +109,11 @@ namespace LuaV2
         }
 
         void slot(lua_State* lua, Network::WorldId world, const Network::CharacterSummary& character,
-            const Network::Snapshot* snapshot)
+            const Network::Snapshot* snapshot, std::string_view gameId)
         {
             lua_newtable(lua);
             text(lua, "WorldId", world.toString());
+            text(lua, "GameId", gameId);
             text(lua, "CharacterId", character.mId.toString());
             if (snapshot)
             {
@@ -161,6 +162,7 @@ namespace LuaV2
             lua_newtable(lua);
             manifest(lua, world.mFiles);
             text(lua, "Id", world.mId.toString());
+            text(lua, "GameId", session.gameId());
             text(lua, "Name", displayName(world));
             text(lua, "Status", world.mStatus);
             number(lua, "LastPlayed", double(world.mLastPlayed));
@@ -184,7 +186,7 @@ namespace LuaV2
             lua_newtable(lua);
             text(lua, "Id", character.mId.toString());
             profile(lua, character);
-            slot(lua, id, character, nullptr);
+            slot(lua, id, character, nullptr, session.gameId());
             lua_setfield(lua, -2, "Current");
             lua_rawseti(lua, -2, ++index);
         }
@@ -199,9 +201,9 @@ namespace LuaV2
         lua_newtable(lua);
         int index = 0;
         for (const auto& entry :
-            Network::snapshots(session.privateDirectory(world), world, session.account(), character))
+            Network::snapshots(session.privateDirectory(world), world, session.account(), character, session.gameId()))
         {
-            slot(lua, world, entry.mProfile, &entry);
+            slot(lua, world, entry.mProfile, &entry, session.gameId());
             lua_rawseti(lua, -2, ++index);
         }
         return 1;
@@ -245,7 +247,7 @@ namespace LuaV2
             if (game.mSnapshot)
                 Network::checkSnapshot(
                     *Network::readSave(Network::snapshotPath(session.privateDirectory(game.mWorld), *game.mSnapshot)),
-                    game.mWorld, session.account(), game.mCharacter);
+                    game.mWorld, session.account(), game.mCharacter, session.gameId());
             if (session.isConnected())
             {
                 saves.mLoad = std::move(game);

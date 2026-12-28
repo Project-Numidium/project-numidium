@@ -1,4 +1,5 @@
 export type NetworkWorld = {
+    GameId: string,
     Id: string,
     Name: string,
     StartingCell: string,

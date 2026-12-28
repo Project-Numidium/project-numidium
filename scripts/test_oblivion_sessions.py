@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import tempfile
 
@@ -22,7 +23,15 @@ Run.EngineReady:Connect(function()
     pause:Mount()
     local network = Services.NetworkService
     local saves = Services.SaveService
+    assert(Services.ContentService.GetGameId() == 'oblivion')
     local first = #saves:GetWorlds() == 0
+    if not first then
+        local world = saves:GetWorlds()[1]
+        local profile = saves:GetWorldCharacters(world.Id)[1]
+        assert(world.GameId == 'oblivion' and network:GetWorlds()[1].GameId == world.GameId)
+        assert(profile.Current.GameId == world.GameId and saves:GetSnapshots(world.Id, profile.Id)[1].GameId == world.GameId)
+        assert(network:GetSinglePlayerWorlds()[1] == world.Id)
+    end
     local step = if first then 'New' else 'Continue'
     local elapsed = 0
     local timeout = 100
@@ -175,6 +184,21 @@ def run(binary, data, profile):
         text = path.read_text(encoding="utf-8", errors="replace")
         if result.returncode or marker not in text or " E] " in text or "SESSION_FAILED" in text:
             raise SystemExit(f"Session test failed ({result.returncode}). See {path}")
+        if marker == "SESSION_SAVED":
+            # Exercise an actual pre-identity private world and snapshot on the next startup.
+            files = list((profile / "userdata/multiplayer/worlds").glob("*/world.sqlite3"))
+            assert len(files) == 1
+            slots = list((files[0].parent / "snapshots").glob("*.sqlite3"))
+            assert len(slots) == 1
+            for database in files + slots:
+                connection = sqlite3.connect(database)
+                try:
+                    with connection:
+                        assert connection.execute("SELECT game_id FROM world").fetchone() == ("oblivion",)
+                        connection.execute("ALTER TABLE world DROP COLUMN game_id")
+                        connection.execute("UPDATE world SET version=6")
+                finally:
+                    connection.close()
         print(marker, flush=True)
 
 

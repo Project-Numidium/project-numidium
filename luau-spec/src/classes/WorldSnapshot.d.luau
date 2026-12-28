@@ -1,4 +1,5 @@
 export type WorldSnapshot = {
+    GameId: string,
     Files: { string }?,
     WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
     TimestampText: string?, HasScreenshot: boolean,
