@@ -21,7 +21,7 @@ namespace Numidium
         addOption("help", "print help message");
         addOption("version", "print version information and quit");
         addOption("renderer", bpo::value<std::string>()->default_value("opengl"),
-            "client renderer: opengl (game) or vulkan (experimental VSG interior preview with --start)");
+            "client renderer: opengl or vulkan (experimental VSG UI, static preview with --start)");
         addOption("vsg-camera", bpo::value<std::string>(),
             "interior preview x,y,z,yaw,pitch,verticalFOV (world units, radians, FOV in degrees)");
         addOption("vsg-smoke-test",

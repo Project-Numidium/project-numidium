@@ -12,6 +12,26 @@ import tempfile
 from test_oblivion_title import ARCHIVES
 
 
+def read_frame(capture):
+    bmp = capture.read_bytes()
+    offset, = struct.unpack_from("<I", bmp, 10)
+    w, h, _, bits = struct.unpack_from("<iiHH", bmp, 18)
+    if bmp[:2] != b"BM" or w <= 0 or not h or bits not in (24, 32):
+        raise SystemExit(f"Unexpected screenshot header in {capture}")
+    stride = (w * bits + 31) // 32 * 4
+    if len(bmp) < offset + stride * abs(h):
+        raise SystemExit(f"Truncated screenshot in {capture}")
+    if bits == 32 and any(a != 255 for a in bmp[offset + 3:offset + stride * abs(h):4]):
+        raise SystemExit(f"Unexpected transparency in {capture}")
+
+    def rgb(x, y):
+        row = h - 1 - y if h > 0 else y
+        i = offset + row * stride + x * (bits // 8)
+        return bmp[i:i + 3][::-1]
+
+    return w, abs(h), rgb
+
+
 def render(root, binary, data, master, archives, cell, width, camera=None):
     profile = root / (master if camera else master + "-start")
     profile.mkdir()
@@ -46,16 +66,8 @@ def render(root, binary, data, master, archives, cell, width, camera=None):
 
     # A successful present can still contain only the clear color or a black frame.
     capture = profile / "userdata/screenshots/vsg-interior.bmp"
-    bmp = capture.read_bytes()
-    offset, = struct.unpack_from("<I", bmp, 10)
-    w, h, _, bits = struct.unpack_from("<iiHH", bmp, 18)
-    if bmp[:2] != b"BM" or w <= 0 or not h or bits not in (24, 32):
-        raise SystemExit(f"Unexpected screenshot header in {capture}")
-    stride = (w * bits + 31) // 32 * 4
-    if len(bmp) < offset + stride * abs(h):
-        raise SystemExit(f"Truncated screenshot in {capture}")
-    colors = {bmp[i:i + 3] for y in range(0, abs(h), 5) for x in range(0, w, 5)
-              for i in [offset + y * stride + x * (bits // 8)]}
+    w, h, rgb = read_frame(capture)
+    colors = {rgb(x, y) for y in range(0, h, 5) for x in range(0, w, 5)}
     if len(colors) < 128:
         raise SystemExit(f"Insufficient color variation in {capture}")
     print(master, stats.group(), len(colors), "sampled colors", flush=True)

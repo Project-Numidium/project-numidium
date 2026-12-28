@@ -198,14 +198,17 @@ if(BUILD_NUMIDIUM)
             mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
             mwrender/vsgscene.cpp mwrender/vsgscene.hpp
             mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
-            mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp)
-        foreach(stage vert frag)
-            set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.${stage}")
-            set(output "${CMAKE_CURRENT_BINARY_DIR}/interior.${stage}.hpp")
-            add_custom_command(OUTPUT "${output}"
-                COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "interior_${stage}" -o "${output}" "${source}"
-                DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-            target_sources(numidium PRIVATE "${output}")
+            mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
+            mwrender/vsgui.cpp mwrender/vsgui.hpp)
+        foreach(shader interior ui)
+            foreach(stage vert frag)
+                set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}.${stage}")
+                set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.${stage}.hpp")
+                add_custom_command(OUTPUT "${output}"
+                    COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "${shader}_${stage}" -o "${output}" "${source}"
+                    DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+                target_sources(numidium PRIVATE "${output}")
+            endforeach()
         endforeach()
         target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)

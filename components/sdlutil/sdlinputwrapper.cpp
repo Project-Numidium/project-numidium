@@ -238,6 +238,8 @@ namespace SDLUtil
 
     void InputWrapper::handleWindowEvent(const SDL_Event& evt)
     {
+        if (evt.window.windowID && evt.window.windowID != SDL_GetWindowID(mSDLWindow))
+            return;
         if (mInputObserver)
             mInputObserver(evt);
 

@@ -14,6 +14,7 @@
 #include <components/shader/shadermanager.hpp>
 
 #include "myguitexture.hpp"
+#include "uipresenter.hpp"
 
 #define MYGUI_PLATFORM_LOG_SECTION "Platform"
 #define MYGUI_PLATFORM_LOG(level, text) MYGUI_LOGGING(MYGUI_PLATFORM_LOG_SECTION, level, text)
@@ -88,6 +89,13 @@ namespace MyGUIPlatform
         {
             osg::State* state = renderInfo.getState();
 
+            mReadFrom = (mReadFrom + 1) % sNumBuffers;
+            if (auto* presenter = dynamic_cast<UiPresenter*>(state->getGraphicsContext()->getSwapCallback()))
+            {
+                presenter->draw(*state, mBatchVector[mReadFrom]);
+                return;
+            }
+
             state->pushStateSet(mStateSet);
             state->apply();
 
@@ -97,7 +105,6 @@ namespace MyGUIPlatform
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             glEnableClientState(GL_COLOR_ARRAY);
 
-            mReadFrom = (mReadFrom + 1) % sNumBuffers;
             const std::vector<Batch>& vec = mBatchVector[mReadFrom];
             for (std::vector<Batch>::const_iterator it = vec.begin(); it != vec.end(); ++it)
             {
@@ -195,22 +202,6 @@ namespace MyGUIPlatform
             , mDummyTexture(copy.mDummyTexture)
         {
         }
-
-        // Defines the necessary information for a draw call
-        struct Batch
-        {
-            // May be empty
-            osg::ref_ptr<osg::Texture2D> mTexture;
-
-            osg::ref_ptr<osg::VertexBufferObject> mVertexBuffer;
-            // need to hold on to this too as the mVertexBuffer does not hold a ref to its own array
-            osg::ref_ptr<osg::Array> mArray;
-
-            // optional
-            osg::ref_ptr<osg::StateSet> mStateSet;
-
-            size_t mVertexCount;
-        };
 
         void addBatch(const Batch& batch) { mBatchVector[mWriteTo].push_back(batch); }
 
@@ -435,7 +426,7 @@ namespace MyGUIPlatform
 
     void RenderManager::doRender(MyGUI::IVertexBuffer* buffer, MyGUI::ITexture* texture, size_t count)
     {
-        Drawable::Batch batch;
+        Batch batch;
         batch.mVertexCount = count;
         batch.mVertexBuffer = static_cast<OSGVertexBuffer*>(buffer)->getVertexBuffer();
         batch.mArray = static_cast<OSGVertexBuffer*>(buffer)->getVertexArray();

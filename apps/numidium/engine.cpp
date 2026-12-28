@@ -1,5 +1,7 @@
 #include "engine.hpp"
 
+#include <components/myguiplatform/uipresenter.hpp>
+
 #include "mwluav2/client.hpp"
 #include "mwluav2/classes/services/loadingservice.hpp"
 #include "mwgui/loadingscreen.hpp"
@@ -642,6 +644,9 @@ NUMIDIUM::Engine::~Engine()
     mUnrefQueue = nullptr;
     mWorkQueue = nullptr;
 
+    if (mPresenter && mViewer && mViewer->getCamera()->getGraphicsContext())
+        mViewer->getCamera()->getGraphicsContext()->setSwapCallback(nullptr);
+    mPresenter = nullptr;
     mViewer = nullptr;
 
     mResourceSystem.reset();
@@ -705,6 +710,11 @@ void NUMIDIUM::Engine::setSkipMenu(bool skipMenu, bool newGame)
     mNewGame = newGame;
 }
 
+void NUMIDIUM::Engine::setUiPresenter(MyGUIPlatform::UiPresenter* presenter)
+{
+    mPresenter = presenter;
+}
+
 void NUMIDIUM::Engine::createWindow()
 {
     const int screen = Settings::video().mScreen;
@@ -716,7 +726,8 @@ void NUMIDIUM::Engine::createWindow()
     unsigned antialiasing = static_cast<unsigned>(Settings::video().mAntialiasing);
 
     const auto display = SDLUtil::displayId(screen);
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags = (mPresenter ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) | SDL_WINDOW_HIDDEN
+        | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
     // Allows for Windows snapping features to properly work in borderless window
     SDL_SetHint("SDL_BORDERLESS_WINDOWED_STYLE", "1");
@@ -818,6 +829,11 @@ void NUMIDIUM::Engine::createWindow()
     }
 
     osg::ref_ptr<osg::Camera> camera = mViewer->getCamera();
+    if (mPresenter)
+    {
+        mPresenter->initialize(mWindow);
+        graphicsWindow->setSwapCallback(mPresenter);
+    }
     camera->setGraphicsContext(graphicsWindow);
     camera->setViewport(0, 0, graphicsWindow->getTraits()->width, graphicsWindow->getTraits()->height);
 
@@ -1057,6 +1073,11 @@ void NUMIDIUM::Engine::prepareEngine()
     mEnvironment.setWindowManager(*mWindowManager);
 
     auto takeScreenshot = [this] {
+        if (mPresenter)
+        {
+            mPresenter->capture([this](const osg::Image& frame) { (*mScreenCaptureOperation)(frame, 0); });
+            return;
+        }
         mScreenCaptureHandler->setFramesToCapture(1);
         mScreenCaptureHandler->captureNextFrame(*mViewer);
     };
@@ -1257,6 +1278,8 @@ void NUMIDIUM::Engine::go()
 
     // Setup viewer
     mViewer = new osgViewer::Viewer;
+    if (mPresenter)
+        mViewer->setThreadingModel(osgViewer::Viewer::SingleThreaded);
     mViewer->getCamera()->getOrCreateStateSet()->removeAttribute(osg::StateAttribute::MATERIAL);
     SceneUtil::disableFFPStateForRenderer(static_cast<osgViewer::Renderer*>(mViewer->getCamera()->getRenderer()));
     mViewer->setReleaseContextAtEndOfFrameHint(false);

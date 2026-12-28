@@ -34,6 +34,8 @@ def run(binary):
     smoke = ["--renderer=vulkan", "--vsg-smoke-test"]
     check("camera-without-scene", [*smoke, "--vsg-camera=0,0,0,0,0,60"], 1, "--vsg-camera requires --start")
     check("missing-content", [*smoke, "--start=Interior"], 1, "requires game content")
+    # A game start cell with --skip-menu must follow the normal content checks.
+    check("skip-start", ["--renderer=vulkan", "--skip-menu", "--start=Interior"], 0, "No content file given")
     check("unavailable", smoke, 1, "Creating the SDL Vulkan window", "--renderer=opengl", SDL_VIDEO_DRIVER="dummy")
     markers = ("VSG device:", "VSG resize:", "VSG smoke test passed", "Quitting peacefully")
     check("command", smoke, 0, *markers, config="renderer=opengl\n")

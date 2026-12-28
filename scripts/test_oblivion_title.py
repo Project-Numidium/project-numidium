@@ -216,7 +216,7 @@ end
 """
 
 
-def run_title(binary, data, profile):
+def run_title(binary, data, profile, *, renderer="opengl"):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"
@@ -226,7 +226,7 @@ def run_title(binary, data, profile):
     theme.write_text(theme.read_text(encoding="utf-8").replace(export, TRACE_SOUND + export), encoding="utf-8")
     (profile / "data").mkdir()
     (profile / "numidium.cfg").write_text(
-        f'no-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
+        f'renderer={renderer}\nno-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
         f'data-local="{profile.as_posix()}/data"\ndata="{data.as_posix()}"\n'
         f'resources="{resources.as_posix()}"\ncontent=Oblivion.esm\n'
         + "".join(f"fallback-archive=Oblivion - {name}.bsa\n" for name in ARCHIVES),

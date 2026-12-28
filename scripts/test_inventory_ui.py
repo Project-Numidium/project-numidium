@@ -53,6 +53,7 @@ def write_chargen_prompt(profile, scenario):
                 "steel crossbow", "iron throwing knife",
             )
         ),
+        "preview": 'EnableInventoryMenu\nEnableMapMenu\nEnableStatsMenu\nEnableMagicMenu',
         "map": 'EnableInventoryMenu\nEnableMapMenu\nShowMap "Balmora"',
         "equipment": (
             'EnableInventoryMenu\nEnableStatsMenu\nEnableMagicMenu\nEnableMapMenu\n'
@@ -124,7 +125,8 @@ def check_exploration_save(profile):
         db.close()
 
 
-def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=None, check_run=None):
+def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=None, check_run=None,
+             renderer="opengl", scale=1.0):
     # Never install a test script in the player's trusted resource directory.
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
@@ -133,7 +135,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=Non
 
     chargen = scenario in ("race", "class", "presets", "interview", "birthsign", "review")
     death_session = scenario in ("private_death", "host_death", "death")
-    private = scenario in ("pause", "private_review", "equipment", "weapons", "map")
+    private = scenario in ("pause", "private_review", "equipment", "weapons", "map", "preview")
     console_start = scenario in ("inventory", "greeting", *rest_scenarios)
     plugin = ""
     if chargen or private or scenario in ("reader", "inventory", *rest_scenarios):
@@ -168,7 +170,7 @@ def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=Non
             startup = startup.replace("frames == 490", "frames == 950")
             shutil.copyfile(fixture / "weapon_controls.v2.lua", entry / "controls.v2.lua")
         (entry / "startup.v2.lua").write_text(startup, encoding="utf-8")
-        if scenario in ("pause", "equipment", "weapons", "map"):
+        if scenario in ("pause", "equipment", "weapons", "map", "preview"):
             shutil.copyfile(fixture / f"{scenario}.v2.lua", entry / "world_ui.v2.lua")
         else:
             review = (fixture / "review.v2.lua").read_text(encoding="utf-8")
@@ -258,7 +260,7 @@ end)
 
     (profile / "numidium.cfg").write_text(
         f'skip-menu={int(console_start or scenario == "skipmenu")}\nno-grab=1\n'
-        f'{start}'
+        f'renderer={renderer}\n{start}'
         f'user-data="{profile.as_posix()}/userdata"\n'
         f'data-local="{profile.as_posix()}/data"\n'
         f'data="{data.as_posix()}"\n'
@@ -274,11 +276,12 @@ end)
         + ("[Map]\nallow zooming = false\n" if scenario == "map" else "")
         + ("[Saves]\nautosave = false\n" if scenario == "wake" else "")
         + ("[GUI]\ntooltip delay = 0.1\n" if scenario == "class" else "")
+        + (f"[GUI]\nscaling factor = {scale}\n" if scenario == "preview" else "")
         + ("[GUI]\nsubtitles = true\n" if scenario in ("singleplayer", "pause") else "")
         + ("[Windows]\ninventory pin = true\n" if scenario == "singleplayer" else ""), encoding="utf-8"
     )
     game = subprocess.run(
-        [binary, "--replace=config", "--config", profile],
+        [binary, "--replace=config", "--config", profile], cwd=profile,
         env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"} if scenario in ("singleplayer", "skipmenu") else None,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -364,7 +367,7 @@ end)
         check_exploration_save(profile)
     if chargen or scenario in ("singleplayer", "map"):
         replay = subprocess.run(
-            [binary, "--replace=config", "--config", profile], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            [binary, "--replace=config", "--config", profile], cwd=profile, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace", timeout=90,
         )
         if replay.returncode or marker not in replay.stdout or "RESUMED_WORLD" not in replay.stdout or any(

@@ -1,6 +1,7 @@
 #include "vsgwindow.hpp"
 
 #include "vsgscene.hpp"
+#include "vsgui.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/sdlutil/display.hpp>
@@ -17,15 +18,20 @@
 #include <vsg/state/Buffer.h>
 #include <vsg/vk/CommandBuffer.h>
 #include <vsg/vk/DeviceFeatures.h>
+#include <vsg/vk/Fence.h>
 #include <vsg/vk/PhysicalDevice.h>
 #include <vsg/vk/Surface.h>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <cstdlib>
 #include <memory>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace MWRender
 {
@@ -76,7 +82,8 @@ namespace MWRender
             return { static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
         }
 
-        vsg::ref_ptr<vsg::WindowAdapter> createSurface(SDL_Window* window, bool hasScene, bool capture)
+        vsg::ref_ptr<vsg::WindowAdapter> createSurface(
+            SDL_Window* window, bool hasScene, bool capture, bool client = false)
         {
             Uint32 count = 0;
             const auto* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
@@ -87,6 +94,8 @@ namespace MWRender
                 traits->vulkanVersion = VK_API_VERSION_1_1;
             if (capture)
                 traits->swapchainPreferences.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            if (client)
+                traits->swapchainPreferences.surfaceFormat.format = VK_FORMAT_B8G8R8A8_UNORM;
             traits->width = extent.width;
             traits->height = extent.height;
             traits->instanceExtensionNames.assign(extensions, extensions + count);
@@ -109,7 +118,7 @@ namespace MWRender
             if (hasScene)
             {
                 if (!adapter->getOrCreatePhysicalDevice()->getFeatures().textureCompressionBC)
-                    throw std::runtime_error("Interior preview requires BC texture support");
+                    throw std::runtime_error("Vulkan rendering of game textures requires BC texture support");
                 traits->deviceFeatures = vsg::DeviceFeatures::create();
                 traits->deviceFeatures->get().textureCompressionBC = VK_TRUE;
             }
@@ -161,7 +170,7 @@ namespace MWRender
             return true;
         }
 
-        // Read back one frame for the desktop regression test. Window captures
+        // Read back the presented RGB for screenshots and regressions. Window captures
         // through the compositor can miss the Vulkan presentation surface.
         class Capture : public vsg::Inherit<vsg::Command, Capture>
         {
@@ -179,11 +188,11 @@ namespace MWRender
                 {
                     case VK_FORMAT_B8G8R8A8_UNORM:
                     case VK_FORMAT_B8G8R8A8_SRGB:
-                        mFormat = SDL_PIXELFORMAT_BGRA32;
+                        mFormat = SDL_PIXELFORMAT_BGRX32;
                         break;
                     case VK_FORMAT_R8G8B8A8_UNORM:
                     case VK_FORMAT_R8G8B8A8_SRGB:
-                        mFormat = SDL_PIXELFORMAT_RGBA32;
+                        mFormat = SDL_PIXELFORMAT_RGBX32;
                         break;
                     default:
                         throw std::runtime_error("Unsupported Vulkan capture format");
@@ -226,20 +235,151 @@ namespace MWRender
                     &host, 0, nullptr, 1, &barrier);
             }
 
-            void save(const std::filesystem::path& folder)
+            void save(const std::filesystem::path& file, const MyGUIPlatform::UiPresenter::Screenshot& screenshot = {})
             {
-                std::filesystem::create_directories(folder);
-                const auto path = (folder / "vsg-interior.bmp").u8string();
+                // The swapchain is opaque. Never export a material's blend factor as desktop transparency.
+                if (!file.empty())
+                    std::filesystem::create_directories(file.parent_path());
+                const auto path = file.u8string();
+                osg::ref_ptr<osg::Image> image;
+                if (screenshot)
+                {
+                    image = new osg::Image;
+                    image->allocateImage(mSize.width, mSize.height, 1, GL_RGB, GL_UNSIGNED_BYTE, 1);
+                    image->setOrigin(osg::Image::TOP_LEFT);
+                }
                 auto* memory = mBuffer->getDeviceMemory(mWindow->getDevice()->deviceID);
                 void* pixels = nullptr;
                 if (memory->map(0, VK_WHOLE_SIZE, 0, &pixels) != VK_SUCCESS)
                     throw std::runtime_error("Vulkan readback failed");
-                auto* surface = SDL_CreateSurfaceFrom(mSize.width, mSize.height, mFormat, pixels, 4 * mSize.width);
-                const bool saved = surface && SDL_SaveBMP(surface, reinterpret_cast<const char*>(path.c_str()));
-                SDL_DestroySurface(surface);
+                bool saved = true;
+                if (!file.empty())
+                {
+                    auto* surface = SDL_CreateSurfaceFrom(mSize.width, mSize.height, mFormat, pixels, 4 * mSize.width);
+                    saved = surface && SDL_SaveBMP(surface, reinterpret_cast<const char*>(path.c_str()));
+                    SDL_DestroySurface(surface);
+                }
+                if (image)
+                    saved = saved
+                        && SDL_ConvertPixels(mSize.width, mSize.height, mFormat, pixels, 4 * mSize.width,
+                            SDL_PIXELFORMAT_RGB24, image->data(), 3 * mSize.width);
                 memory->unmap();
                 mBuffer = {};
-                checkSDL(saved, "Saving Vulkan interior");
+                checkSDL(saved, "Saving Vulkan frame");
+                if (image)
+                    screenshot(*image);
+            }
+        };
+
+        class ClientPresenter final : public MyGUIPlatform::UiPresenter
+        {
+            SDL_Window* mWindow = nullptr;
+            vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
+            vsg::ref_ptr<vsg::Viewer> mViewer;
+            vsg::ref_ptr<vsg::CommandGraph> mGraph;
+            std::shared_ptr<UiPass> mPass;
+            std::vector<MyGUIPlatform::Batch> mBatches;
+            bool mRebuild = false;
+            Screenshot mScreenshot;
+            std::filesystem::path mScreenshots;
+            std::set<unsigned> mTestFrames;
+            unsigned mFrame = 0;
+
+        public:
+            explicit ClientPresenter(std::filesystem::path screenshots)
+                : mScreenshots(std::move(screenshots))
+            {
+                if (const char* frames = std::getenv("NUMIDIUM_VSG_CAPTURE_FRAMES"))
+                {
+                    std::istringstream stream(frames);
+                    unsigned frame;
+                    while (stream >> frame)
+                    {
+                        mTestFrames.insert(frame);
+                        if (stream.get() != ',')
+                            break;
+                    }
+                }
+            }
+
+            ~ClientPresenter() override
+            {
+                if (mViewer)
+                    mViewer->deviceWaitIdle();
+            }
+
+            void capture(Screenshot callback) override { mScreenshot = std::move(callback); }
+
+            void initialize(SDL_Window* window) override
+            try
+            {
+                mWindow = window;
+                mAdapter = createSurface(window, true, true, true);
+                mViewer = vsg::Viewer::create();
+                mViewer->addWindow(mAdapter);
+                mGraph = vsg::CommandGraph::create(mAdapter);
+                mPass = addUiPass(*mAdapter, *mGraph);
+                mViewer->assignRecordAndSubmitTaskAndPresentation({ mGraph });
+                if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
+                    throw std::runtime_error("VSG did not configure client presentation");
+                if (const auto result = mViewer->compile(); !result)
+                    throw std::runtime_error(result.message);
+                Log(Debug::Info) << "VSG client UI ready with offscreen OpenGL scene and preview targets";
+            }
+            catch (const vsg::Exception& error)
+            {
+                throw std::runtime_error("VSG UI initialization: " + error.message);
+            }
+
+            void draw(osg::State&, std::span<const MyGUIPlatform::Batch> batches) override
+            {
+                mBatches.insert(mBatches.end(), batches.begin(), batches.end());
+            }
+
+            void swapBuffersImplementation(osg::GraphicsContext* gc) override
+            try
+            {
+                const auto size = pixelSize(mWindow);
+                if (!size.width || !size.height || (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_MINIMIZED))
+                {
+                    mBatches.clear();
+                    return;
+                }
+                if (mRebuild || size.width != mAdapter->extent2D().width || size.height != mAdapter->extent2D().height)
+                {
+                    mAdapter->updateExtents(size.width, size.height);
+                    mAdapter->resize();
+                    mRebuild = false;
+                    Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
+                }
+                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D());
+                mBatches.clear();
+                vsg::ref_ptr<Capture> capture;
+                const bool test = mTestFrames.contains(++mFrame);
+                if (test || mScreenshot)
+                {
+                    capture = Capture::create(mAdapter);
+                    mGraph->addChild(capture);
+                }
+                mRebuild = !presentFrame(*mViewer);
+                // One staging arena shared by the dynamic vertex and texture uploads.
+                // Finish this submission before replacing or retiring any of its resources.
+                auto fence = mViewer->recordAndSubmitTasks.front()->fence();
+                if (!fence || fence->wait(UINT64_MAX) != VK_SUCCESS)
+                    throw std::runtime_error("Vulkan UI submission did not complete");
+                if (capture)
+                {
+                    mGraph->children.pop_back();
+                    const auto path
+                        = test ? mScreenshots / ("vsg-ui-" + std::to_string(mFrame) + ".bmp") : std::filesystem::path{};
+                    capture->save(path, std::exchange(mScreenshot, {}));
+                    if (test)
+                        Log(Debug::Verbose) << "VSG captured UI frame " << mFrame;
+                }
+            }
+            catch (const vsg::Exception& error)
+            {
+                throw std::runtime_error("VSG client presentation: " + error.message);
             }
         };
 
@@ -312,7 +452,7 @@ namespace MWRender
                 if (capture)
                 {
                     viewer->deviceWaitIdle();
-                    capture->save(options.mScreenshots);
+                    capture->save(options.mScreenshots / "vsg-interior.bmp");
                     capture = nullptr;
                 }
                 ++frames;
@@ -336,9 +476,14 @@ namespace MWRender
         }
     }
 
+    osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots)
+    {
+        return new ClientPresenter(screenshots);
+    }
+
     int runVsgWindow(const VsgOptions& options)
     {
-        Log(Debug::Info) << "Experimental VulkanSceneGraph window. Press Escape to exit. Use OpenGL for gameplay.";
+        Log(Debug::Info) << "VulkanSceneGraph inspection window. Press Escape to exit.";
         try
         {
             auto window = createWindow(options.mSmokeTest, !options.mCell.empty());

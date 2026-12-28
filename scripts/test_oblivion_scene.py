@@ -205,7 +205,7 @@ end)
 '''
 
 
-def prepare(binary, data, profile, skip_menu=False, travel=False):
+def prepare(binary, data, profile, skip_menu=False, travel=False, *, renderer="opengl", scale=1.0):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"
@@ -227,12 +227,13 @@ def prepare(binary, data, profile, skip_menu=False, travel=False):
                            encoding="utf-8")
     (profile / "data").mkdir()
     (profile / "numidium.cfg").write_text(
-        f'no-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
+        f'renderer={renderer}\nno-grab=1\nuser-data="{profile.as_posix()}/userdata"\n'
         f'data-local="{profile.as_posix()}/data"\ndata="{data.as_posix()}"\n'
         f'resources="{resources.as_posix()}"\ncontent=Oblivion.esm\n'
         + "".join(f"fallback-archive=Oblivion - {name}.bsa\n" for name in ARCHIVES), encoding="utf-8")
     (profile / "settings.cfg").write_text(
-        "[Video]\nresolution x = 960\nresolution y = 720\nwindow maximized = false\nframerate limit = 60\n",
+        "[Video]\nresolution x = 960\nresolution y = 720\nwindow maximized = false\nframerate limit = 60\n"
+        f"[GUI]\nscaling factor = {scale}\n",
         encoding="utf-8")
 
 
@@ -302,9 +303,9 @@ end)
 '''
 
 
-def run_travel(binary, data, profile):
+def run_travel(binary, data, profile, **settings):
     profile.mkdir()
-    prepare(binary, data, profile, skip_menu=True, travel=True)
+    prepare(binary, data, profile, skip_menu=True, travel=True, **settings)
     scripts = profile / "resources/vfs/scripts/numidium-v2"
     with (scripts / "world_ui.v2.lua").open("a", encoding="utf-8") as world:
         world.write("\n" + TRAVEL_WORLD)
@@ -323,8 +324,8 @@ def run_travel(binary, data, profile):
         raise SystemExit(f"Travel test failed ({result.returncode}). See {profile / 'client.log'}")
 
 
-def run(binary, data, profile):
-    prepare(binary, data, profile)
+def run(binary, data, profile, **settings):
+    prepare(binary, data, profile, **settings)
     with (profile / "client.log").open("w", encoding="utf-8") as log:
         result = subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile,
                                 env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
@@ -339,7 +340,7 @@ def run(binary, data, profile):
         raise SystemExit(f"Scene test failed ({result.returncode}). See {profile / 'client.log'}")
     profile = profile / "skip"
     profile.mkdir()
-    prepare(binary, data, profile, skip_menu=True)
+    prepare(binary, data, profile, skip_menu=True, **settings)
     with (profile / "client.log").open("w", encoding="utf-8") as log:
         result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"], cwd=profile,
                                 env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
@@ -348,7 +349,7 @@ def run(binary, data, profile):
     if (result.returncode or "SKIP_MENU_PASSED" not in text or " E] " in text
             or "video/oblivionintro.bik" in text or text.count("Attached camera at") != 1):
         raise SystemExit(f"Skip-menu test failed ({result.returncode}). See {profile / 'client.log'}")
-    run_travel(binary, data, profile.parent / "travel")
+    run_travel(binary, data, profile.parent / "travel", **settings)
     print("OBLIVION_SCENE_PASSED")
 
 

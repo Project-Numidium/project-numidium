@@ -1,0 +1,26 @@
+#ifndef NUMIDIUM_MWRENDER_VSGUI_HPP
+#define NUMIDIUM_MWRENDER_VSGUI_HPP
+
+#include <components/myguiplatform/uipresenter.hpp>
+
+#include <vsg/app/CommandGraph.h>
+#include <vsg/app/RenderGraph.h>
+
+#include <filesystem>
+#include <memory>
+
+namespace MWRender
+{
+    osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
+
+    class UiPass
+    {
+    public:
+        virtual ~UiPass() = default;
+        virtual void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent) = 0;
+    };
+
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& graph);
+}
+
+#endif

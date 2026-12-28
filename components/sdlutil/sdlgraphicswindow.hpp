@@ -14,6 +14,8 @@ namespace SDLUtil
     {
         SDL_Window* mWindow;
         SDL_GLContext mContext;
+        SDL_Window* mOffscreen = nullptr;
+        SDL_Window* drawable() const { return mOffscreen ? mOffscreen : mWindow; }
 
         bool mValid;
         bool mRealized;
@@ -53,6 +55,7 @@ namespace SDLUtil
 
         /** Swap the front and back buffers.*/
         void swapBuffersImplementation() override;
+        void resizedImplementation(int x, int y, int width, int height) override;
 
         /** Set sync-to-vblank. */
         void setSyncToVBlank(bool on) override;

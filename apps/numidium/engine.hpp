@@ -130,12 +130,18 @@ namespace L10n
 
 struct SDL_Window;
 
+namespace MyGUIPlatform
+{
+    class UiPresenter;
+}
+
 namespace NUMIDIUM
 {
     /// \brief Main engine class, that brings together all the components of Numidium
     class Engine
     {
         SDL_Window* mWindow;
+        osg::ref_ptr<MyGUIPlatform::UiPresenter> mPresenter;
         std::unique_ptr<VFS::Manager> mVFS;
         std::unique_ptr<Resource::ResourceSystem> mResourceSystem;
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
@@ -240,6 +246,8 @@ namespace NUMIDIUM
         /// \param newGame Start a new game instead off dumping the player into the game
         /// (ignored if !skipMenu).
         void setSkipMenu(bool skipMenu, bool newGame);
+
+        void setUiPresenter(MyGUIPlatform::UiPresenter* presenter);
 
         void setGrabMouse(bool grab) { mGrab = grab; }
 

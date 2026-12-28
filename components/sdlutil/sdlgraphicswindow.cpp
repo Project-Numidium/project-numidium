@@ -138,7 +138,16 @@ namespace SDLUtil
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
 #endif
 
-        mContext = SDL_GL_CreateContext(mWindow);
+        // A Vulkan presenter owns the visible window. Keep the legacy scene
+        // and render-to-texture passes on their own hidden GL drawable.
+        if (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_VULKAN)
+        {
+            mOffscreen
+                = SDL_CreateWindow("Offscreen", _traits->width, _traits->height, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+            if (!mOffscreen)
+                return;
+        }
+        mContext = SDL_GL_CreateContext(drawable());
         if (!mContext)
         {
             OSG_FATAL << "Error: Unable to create OpenGL graphics context: " << SDL_GetError() << std::endl;
@@ -194,7 +203,8 @@ namespace SDLUtil
         if (!mValid)
             return false;
 
-        SDL_ShowWindow(mWindow);
+        if (!mOffscreen)
+            SDL_ShowWindow(mWindow);
 
         getEventQueue()->syncWindowRectangleWithGraphicsContext();
 
@@ -211,7 +221,7 @@ namespace SDLUtil
             return false;
         }
 
-        return SDL_GL_MakeCurrent(mWindow, mContext);
+        return SDL_GL_MakeCurrent(drawable(), mContext);
     }
 
     bool GraphicsWindowSDL::releaseContextImplementation()
@@ -231,12 +241,22 @@ namespace SDLUtil
             SDL_GL_DestroyContext(mContext);
         mContext = nullptr;
 
+        if (mOffscreen)
+            SDL_DestroyWindow(mOffscreen);
+        mOffscreen = nullptr;
         if (mWindow && mOwnsWindow)
             SDL_DestroyWindow(mWindow);
         mWindow = nullptr;
 
         mValid = false;
         mRealized = false;
+    }
+
+    void GraphicsWindowSDL::resizedImplementation(int x, int y, int width, int height)
+    {
+        if (mOffscreen && width > 0 && height > 0)
+            SDL_SetWindowSize(mOffscreen, width, height);
+        osgViewer::GraphicsWindow::resizedImplementation(x, y, width, height);
     }
 
     void GraphicsWindowSDL::swapBuffersImplementation()
@@ -258,7 +278,7 @@ namespace SDLUtil
         SDL_Window* oldWin = SDL_GL_GetCurrentWindow();
         SDL_GLContext oldCtx = SDL_GL_GetCurrentContext();
 
-        SDL_GL_MakeCurrent(mWindow, mContext);
+        SDL_GL_MakeCurrent(drawable(), mContext);
 
         setSwapInterval(mode);
 

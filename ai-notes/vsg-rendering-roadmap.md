@@ -2,9 +2,25 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
-## Current status after phase 3
+## Current status after phase 4
 
-OpenGL remains the default for gameplay. VSG now has an opt-in static interior viewer. The next task is **phase 4, client UI**. Keep the viewer available for comparing renderer output without running a menu, network session, simulation or save.
+OpenGL remains the default for gameplay. The next task is **phase 5, dynamic scenes**. Keep the standalone viewer available for comparing renderer output without running a menu, network session, simulation or save.
+
+### Client UI
+
+With a configured game profile, run `numidium.exe --renderer=vulkan` or set `renderer=vulkan` in numidium.cfg. Use the ordinary Luau startup and in-game flows. The SDL window owns Vulkan presentation, input and native cursors. [The UI backend](../apps/numidium/mwrender/vsgui.cpp) draws the ordered, clipped triangles from the [existing layout and batch path](../components/myguiplatform/uipresenter.hpp) with Vulkan pipelines. Textures, font atlases and decoded video frames upload from CPU memory. The shared Luau text layout accounts for TrueType atlas supersampling at non-unit GUI scales. Game scripts, save formats and network messages are unchanged.
+
+This phase still requires desktop OpenGL. A hidden SDL drawable renders the world and live 3D targets, including maps and the inventory character. The presenter imports their pixels before the UI pass. This costs a readback and upload, and a fence protects the single staging buffer. The single-threaded client path prioritizes correctness during migration. In phase 5, replace the scene readback with the live VSG scene and retain the UI pass. Keep the remaining preview bridge until the actor and render-target producers migrate. Measure performance after those transfers are gone.
+
+Run the [desktop UI regression](../scripts/test_vsg_ui.py) with the installed game data. It uses disposable profiles, runs the existing Luau scenarios, and checks Vulkan captures, including a clipped overlay and a live character preview at 125% GUI scale. Use `--case preview` for just the latter, or `--case equipment` to exercise picking, equipping and removing items, tooltips and map views. The `NUMIDIUM_VSG_CAPTURE_FRAMES` diagnostic takes comma-separated frame numbers and saves opaque BMPs under the profile's screenshots directory. The static viewer also discards attachment alpha on export so translucent effects do not create holes in screenshots.
+
+```powershell
+python -B scripts/test_vsg_ui.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --oblivion 'C:/Steam/steamapps/common/Oblivion/Data' --morrowind 'C:/Steam/steamapps/common/Morrowind/Data Files'
+```
+
+Local Windows checks covered both title flows, video frames, the prison HUD, pause and travel, and the Morrowind loading panel, subtitles, save/resume and inventory. The scaled preview probe at 800×600 drew a 30×20 pixel rectangle from a 24×16 logical clipping region and used a 512×1024 character texture. The bright magenta rectangle only exists in this fixture. A separate client check minimized and restored the window, resized it during the Bethesda intro and used Escape to advance to the 2K video. Physical gamepad input remains a manual check.
+
+### Static viewer
 
 Select a profile with the matching master, data paths and fallback archives. From the build output directory run one of these commands.
 
@@ -13,7 +29,7 @@ Select a profile with the matching master, data paths and fallback archives. Fro
 .\numidium.exe --renderer=vulkan --start "Balmora, Guild of Mages" --vsg-camera=-466.951820,-337.685780,-124.004655,0,0,60
 ```
 
-The camera override accepts eye X, Y, Z in world units, yaw and pitch in radians and vertical FOV in degrees. The viewer uses the session's Luau presentation settings, camera callback and starting marker where available. Other cells use a provisional entry pose. Use the override to reproduce a specific viewpoint. Arrow keys turn, WASD moves, E rises, Q descends and Escape exits. These inspection controls have no collision. Without a start cell Vulkan still opens the phase 2 blue window. Use `--renderer=opengl` to override a Vulkan configuration.
+The camera override accepts eye X, Y, Z in world units, yaw and pitch in radians and vertical FOV in degrees. The viewer uses the session's Luau presentation settings, camera callback and starting marker where available. Other cells use a provisional entry pose. Use the override to reproduce a specific viewpoint. Arrow keys turn, WASD moves, E rises, Q descends and Escape exits. These inspection controls have no collision. Use `--vsg-smoke-test` without a cell for the phase 2 window check. With `--skip-menu`, a start cell belongs to normal gameplay unless an explicit preview camera or smoke test is requested. Use `--renderer=opengl` to override a Vulkan configuration.
 
 The [static cell description](../components/esmloader/staticinterior.cpp) keeps model placement independent of collision. The [VSG viewer](../apps/numidium/mwrender/vsgscene.cpp) consumes the shared camera, NIF mesh, material and light descriptions. [Model conversion](../apps/numidium/mwrender/vsgmodels.cpp) shares placed models, traverses inherited NIF state, filters editor and collision geometry, indexes triangle lists and strips, selects UV sets and handles depth, cutouts and alpha blending. [Texture upload](../apps/numidium/mwrender/vsgtextures.cpp) copies pixels into owned storage, including BC1/2/3 mip chains. The renderer still uses the existing CPU image decoders and some OSG math types. The interior shaders handle diffuse, normal and glow maps, ambient and directional light, fog and up to 128 active point lights.
 
@@ -48,7 +64,7 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 1. **Shared data, complete.** The phase 1 notes cover mesh and material descriptions, lights, cameras, collision separation and Morrowind baselines.
 2. **Device and window, complete.** Make VSG an optional client build dependency in repository CMake. Allow explicit runtime selection, exercise SDL window creation, surface, graphics and presentation queues, swapchain, clear pass, resize, minimized windows and teardown. Keep normal OpenGL play and server builds working. This is a presentation test with no game content.
 3. **Static interiors, complete.** Consume the existing render descriptions from the VFS. Add owned upload lifetimes, transforms, indexed meshes, DDS textures, UVs, material states, depth, transparency and interior lights. Compare the Imperial Prison and Balmora Guild of Mages at matched camera poses. Keep scene loading independent of GUI startup.
-4. **Client UI.** Implement the existing Luau v2 draw interface, fonts, cursors, video textures, clipping, render targets and previews. Verify the intro, title, loading screen, HUD, scaling and pause menus for both games. Retain SDL input semantics.
+4. **Client UI, complete.** Implement the existing Luau v2 draw interface, fonts, cursors, video textures, clipping, render targets and previews. Verify the intro, title, loading screen, HUD, scaling and pause menus for both games. Retain SDL input semantics.
 5. **Dynamic scenes.** Track placement identity, scene changes, enable state, animated doors, passage, chains, clutter and debug collision. Check travel, pause, save and reload against the same Jolt simulation.
 6. **Actors.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. **Resume FaceGen here** once the actor and preview interfaces are stable. Keep morph data and evaluation reusable across renderers.
 7. **Exteriors.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
