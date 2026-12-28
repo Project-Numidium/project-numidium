@@ -2,6 +2,11 @@ local Services = Numidium.Services
 local network = Services.NetworkService
 local frames = 0
 local saveMap = false
+local entered = false
+
+Services.RunService.WorldEntered:Connect(function()
+    entered = true
+end)
 
 network.ConnectionFailed:Connect(function(reason)
     print('Private world test failed', reason)
@@ -9,8 +14,8 @@ network.ConnectionFailed:Connect(function(reason)
 end)
 
 Services.RunService.PreRender:Connect(function()
-    -- Loading and resume can present many frames before the world can be saved.
-    if saveMap and frames >= 2 and not Services.SaveService:CanSnapshot() then
+    -- The world UI starts its frame counter after loading, which can take many render frames.
+    if frames >= 2 and (not entered or (saveMap and not Services.SaveService:CanSnapshot())) then
         return
     end
 
