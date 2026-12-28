@@ -2,6 +2,34 @@
 
 The current target is a VulkanSceneGraph client and editor with no OSG or OpenGL dependency. [Phase 1](vsg-rendering-phase-1.md) and the [Imperial Prison opening](oblivion-imperial-prison.md) give the original reference points. Earlier reviews below document historical builds. Their recommendations to keep two selectable renderers are superseded. Verification here covers the local Windows machine.
 
+## Dependency retirement after the lighting pass
+
+Status at `10722356b0` on Windows x64. The game presents through VSG and Vulkan. The client, tools and Construction Set still require OSG. The previous phase reviews below describe earlier states.
+
+### Changes verified in this pass
+
+- Both bundled OSG models were converted to NIF. The engine embeds `components/resource/errormarker.nif` and the editor packages `files/opencs/selectionmarker.nif`. Runtime content no longer supports .osg, .osgt, .osgb, .osgx or .osg2 models. Mods using those files need converted meshes and updated references. NIF and Collada remain supported.
+- The scene graph diagnostic writes `numidium.vsgt`. It preserves diagnostic hierarchy, names, node types, masks and transforms. It does not export a complete renderable model or preserve every OSG attribute. Only the optional legacy component fixtures still require OSG model serializers.
+- The server reads NIF animation tracks directly. GLM handles placement, collision transforms, sampled actor poses, inverse bind matrices, bone palettes and skin deformation. Shared render data and settings no longer name OSG types. The live skeleton still reads local transforms from OSG nodes.
+- Frame statistics, startup PNGs, FFmpeg frames, screenshot encoding, UI pixel buffers, Vulkan map tiles, fog and the saved exploration atlas use native data. Texture loading for general model materials still uses OSG image readers.
+- MSVC CTest recursively checks deployed DLL dependencies for `numidium-server`, `niftest` and `numidium-esmloader-test`. All three run without graphics DLLs. Their shared source libraries still require OSG headers at build time.
+
+### Remaining dependencies in removal order
+
+1. Replace the OSG node and state output of `components/nifosg` and `components/resource`. Preserve mesh bounds, material and texture state, animation targets, collision metadata and Collada imports. Move the navigation and collision tools off the scene manager used for non-NIF collision. A clean runtime plugin directory still contains osgDB readers for BMP, DAE, DDS, FreeType, JPEG, KTX, PNG and TGA.
+2. Replace the traversal in `components/sceneutil/frameextractor.hpp` with owned transform hierarchies, animation updates, morph streams and particle simulation. Move terrain, picking, preview scenes and remaining UI textures to those data. Port remaining OSG math in gameplay, navigation and physics. The physics worker test still uses client scene types.
+3. Replace the Construction Set's osgViewer and Qt OpenGL views with Vulkan views. Check model preview, picking, selection handles, placement and terrain editing interactively before retiring the editor dependencies.
+4. Remove OSG discovery, osgQt, OpenGL linkage, serializer fixtures and staging rules once their consumers have been replaced. Verify a fresh configure without OSG installed, clean staging, recursive imports and real game profiles. The current client still imports osg, osgDB, osgUtil, osgAnimation and osgParticle. osg itself imports OPENGL32. The editor also imports osgViewer, osgGA, osgText and Qt6OpenGLWidgets.
+
+A source inventory using `rg -l '#include <osg|\bosg(::|[A-Z]\w*::)' -g '*.cpp' -g '*.hpp'` found 242 files in apps/numidium, 266 in components and 56 in apps/opencs. This includes mathematical types and forward declarations.
+
+### Local verification
+
+- RelWithDebInfo ALL_BUILD succeeded and all 27 preset tests passed. A non-incremental relink cleared a stale COFF linker error in the two tools. See `ai-tests/retire/actor2.log` and `ai-tests/retire/finalctest.log`.
+- The installed Oblivion test loaded 467 prison references, 389 models, 336 collision entries and four portals. The escort visibility test measured 18,617 changed pixels across hide and show captures. See `ai-tests/retire/installed.log` and `ai-tests/retire/actor-check.log`.
+- An isolated runtime without OSG model serializers passed title, prison, single-player resume, pause, preview and equipment. See `ai-tests/retire/ui-settings.log`. The final actor build also passed the prison, preview and equipment reruns in `ai-tests/retire/actor-ui.log`. Private UI tests now count the world UI's frames after world entry so loading does not consume the interaction window.
+- Morrowind's saved 756 by 846 exploration atlas matched the pre-conversion pixels and fog matched byte for byte in `ai-tests/renderer-sessions-_4ta8egq` and `ai-tests/renderer-sessions-r9hk_er0`. These local profiles are disposable.
+
 ## Vulkan lighting and atmosphere, phases 22.1 through 22.7
 
 Use the preserved OpenGL executable for comparisons. Judge changes by visibility, motion stability, frame time and the intended lighting of each scene. An exact pixel match is optional. Keep material and camera math in the renderer and keep game weather, colours and sky assets upstream.
