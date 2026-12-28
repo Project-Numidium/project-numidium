@@ -25,6 +25,7 @@ option(NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries
 
 # Apps and tools
 option(BUILD_NUMIDIUM             "Build Numidium" ON)
+option(NUMIDIUM_ENABLE_VSG "Build the experimental VulkanSceneGraph client renderer" OFF)
 option(BUILD_NUMIDIUM_SERVER      "Build the standalone headless server executable" ${BUILD_NUMIDIUM})
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
@@ -842,6 +843,7 @@ if (NOT APPLE AND NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES)
     if (LINUX)
         set(pre_exclude_regexes
             ^libopenal.so.*
+            ^libvulkan\\.so.*
         )
         set(post_exclude_regexes
             ^/lib64/
@@ -856,6 +858,7 @@ if (NOT APPLE AND NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES)
             ^vcruntime.*\\.dll$
             ^api-ms-win-.*
             ^ext-ms-.*
+            ^vulkan-1\\.dll$
             ^hvsifiletrust\\.dll$
             ^pdmutilities\\.dll$
         )
@@ -980,6 +983,9 @@ if (APPLE)
     INSTALL(FILES "${Numidium_SOURCE_DIR}/LICENSE" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/.." RENAME "LICENSE.Lua.txt")
+    if(NUMIDIUM_VSG_NOTICES)
+        install(FILES "${NUMIDIUM_VSG_NOTICES}" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
+    endif()
     if(NUMIDIUM_MYGUI_NOTICES)
         install(FILES "${NUMIDIUM_MYGUI_NOTICES}" DESTINATION "/${INSTALLED_NUMIDIUM_APP}/..")
     endif()
@@ -1094,6 +1100,9 @@ elseif(NOT APPLE)
     install(FILES "${Numidium_SOURCE_DIR}/LICENSE" TYPE DOC RENAME "LICENSE.txt")
     install(FILES "${luau_SOURCE_DIR}/LICENSE.txt" TYPE DOC RENAME "LICENSE.Luau.txt")
     install(FILES "${luau_SOURCE_DIR}/lua_LICENSE.txt" TYPE DOC RENAME "LICENSE.Lua.txt")
+    if(NUMIDIUM_VSG_NOTICES)
+        install(FILES "${NUMIDIUM_VSG_NOTICES}" TYPE DOC)
+    endif()
     if(NUMIDIUM_MYGUI_NOTICES)
         install(FILES "${NUMIDIUM_MYGUI_NOTICES}" TYPE DOC)
     endif()

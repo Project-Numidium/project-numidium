@@ -17,6 +17,7 @@
                 "NUMIDIUM_USE_SYSTEM_SQLITE3": "OFF",
                 "NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES": "ON",
                 "NUMIDIUM_LOCAL_INSTALL": "ON",
+                "NUMIDIUM_ENABLE_VSG": "ON",
                 "NUMIDIUM_LTO_BUILD": "ON",
                 "BUILD_NUMIDIUM_SERVER": "ON",
                 "BUILD_TESTING": "ON",

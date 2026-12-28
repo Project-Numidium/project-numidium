@@ -81,6 +81,21 @@ function(install_network_sdk)
     set(GameNetworkingSockets_ROOT "${prefix}" PARENT_SCOPE)
 endfunction()
 
+# Reuse the pinned vcpkg checkout without mixing dynamic Vulkan packages
+# with the static network triplet or replacing the system Vulkan loader.
+function(install_vulkan_sdk)
+    set(root "${CMAKE_SOURCE_DIR}/deps/network-vcpkg")
+    set(installed "${CMAKE_SOURCE_DIR}/deps/vulkan-vcpkg/installed")
+    set(prefix "${installed}/x64-windows")
+    if(NOT EXISTS "${prefix}/include/vulkan/vulkan.h" OR NOT EXISTS "${prefix}/lib/vulkan-1.lib")
+        message(STATUS "Installing Vulkan development files")
+        execute_process(COMMAND "${root}/vcpkg.exe" install "vulkan-loader[core]:x64-windows"
+            "--x-install-root=${installed}" WORKING_DIRECTORY "${root}" COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    set(Vulkan_INCLUDE_DIR "${prefix}/include" PARENT_SCOPE)
+    set(Vulkan_LIBRARY "${prefix}/lib/vulkan-1.lib" PARENT_SCOPE)
+endfunction()
+
 install_client_toolchain()
 install_qt_sdk()
 install_network_sdk()
