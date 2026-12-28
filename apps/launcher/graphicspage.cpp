@@ -2,7 +2,6 @@
 
 #include "sdlinit.hpp"
 
-#include <components/config/gamesettings.hpp>
 #include <components/misc/display.hpp>
 #include <components/settings/values.hpp>
 
@@ -13,26 +12,11 @@
 
 #include <array>
 
-namespace
-{
-    QString configuredRenderer(Config::GameSettings& settings)
-    {
-        const QString renderer = settings.value("renderer", { "opengl" }).value;
-        return renderer == "vsg" ? QStringLiteral("vulkan") : renderer;
-    }
-}
-
-Launcher::GraphicsPage::GraphicsPage(Config::GameSettings& gameSettings, QWidget* parent)
+Launcher::GraphicsPage::GraphicsPage(QWidget* parent)
     : QWidget(parent)
-    , mGameSettings(gameSettings)
 {
     setObjectName("GraphicsPage");
     setupUi(this);
-
-    rendererComboBox->addItem(tr("OpenGL"), QStringLiteral("opengl"));
-#ifdef NUMIDIUM_ENABLE_VSG
-    rendererComboBox->addItem(tr("Vulkan (experimental)"), QStringLiteral("vulkan"));
-#endif
 
     // Set the maximum res we can set in windowed mode
     QRect res = getMaximumResolution();
@@ -91,13 +75,6 @@ bool Launcher::GraphicsPage::loadSettings()
 
     // Visuals
 
-    const int renderer = rendererComboBox->findData(configuredRenderer(mGameSettings));
-    rendererComboBox->setCurrentIndex(renderer);
-    // Keep a way back to OpenGL when opening a profile from a Vulkan-enabled build.
-    const bool showRenderer = rendererComboBox->count() > 1 || renderer < 0;
-    rendererLabel->setVisible(showRenderer);
-    rendererComboBox->setVisible(showRenderer);
-
     const int vsync = Settings::video().mVsyncMode;
 
     vSyncComboBox->setCurrentIndex(vsync);
@@ -149,10 +126,6 @@ bool Launcher::GraphicsPage::loadSettings()
 void Launcher::GraphicsPage::saveSettings()
 {
     // Visuals
-
-    const QString renderer = rendererComboBox->currentData().toString();
-    if (!renderer.isEmpty() && renderer != configuredRenderer(mGameSettings))
-        mGameSettings.setValue("renderer", { renderer });
 
     Settings::video().mVsyncMode.set(static_cast<SDLUtil::VSyncMode>(vSyncComboBox->currentIndex()));
     Settings::video().mWindowMode.set(static_cast<Settings::WindowMode>(windowModeComboBox->currentIndex()));

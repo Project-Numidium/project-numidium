@@ -90,13 +90,6 @@ void CSMDoc::Runner::start(bool delayed)
 
         QStringList arguments;
         arguments << "--skip-menu";
-#ifdef NUMIDIUM_ENABLE_VSG
-        const auto renderer = CSMPrefs::get()["Rendering"]["playtest-renderer"].toString();
-        if (renderer == "Vulkan")
-            arguments << "--renderer=vulkan";
-        else if (renderer == "OpenGL")
-            arguments << "--renderer=opengl";
-#endif
 
         if (mProfile.mFlags & ESM::DebugProfile::Flag_BypassNewGame)
             arguments << "--new-game=0";

@@ -258,14 +258,6 @@
         <source>Vertical Synchronization</source>
         <translation>Vertikal synkronisering</translation>
     </message>
-    <message>
-        <source>Renderer</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Applies the next time you start the game. Select OpenGL to restore the standard renderer.</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>ImportPage</name>
@@ -476,14 +468,6 @@ de ordinarie fonterna i Morrowind. Bocka denna ruta om du ändå föredrar ordin
     <message>
         <source>&lt;br&gt;&lt;b&gt;SDL_GetFullscreenDisplayModes failed:&lt;/b&gt;&lt;br&gt;&lt;br&gt;</source>
         <translation>&lt;br&gt;&lt;b&gt;SDL_GetFullscreenDisplayModes misslyckades:&lt;/b&gt;&lt;br&gt;&lt;br&gt;</translation>
-    </message>
-    <message>
-        <source>OpenGL</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Vulkan (experimental)</source>
-        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

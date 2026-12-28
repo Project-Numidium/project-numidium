@@ -167,9 +167,6 @@ void CSMPrefs::State::declare()
     declareDouble(mValues->mSceneInput.mRotateFactor, "Free rotation factor").setPrecision(4).setRange(0.0001, 0.1);
 
     declareCategory("Rendering");
-#ifdef NUMIDIUM_ENABLE_VSG
-    declareEnum(mValues->mRendering.mPlaytestRenderer, "Playtest Renderer");
-#endif
     declareInt(mValues->mRendering.mFramerateLimit, "FPS Limit")
         .setTooltip("Framerate limit in 3D preview windows. Zero value means \"unlimited\".")
         .setRange(0, 10000);
