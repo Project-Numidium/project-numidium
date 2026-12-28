@@ -4,11 +4,15 @@ function(numidium_add_vsg)
     # also supplies a local SDK recipe for machines with just the GPU driver.
     if(COMMAND install_vulkan_sdk)
         find_package(Vulkan 1.1.70 QUIET)
-        if(NOT Vulkan_FOUND)
+        if(NOT Vulkan_FOUND OR NOT Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
             install_vulkan_sdk()
         endif()
     endif()
     find_package(Vulkan 1.1.70 REQUIRED)
+
+    find_program(NUMIDIUM_GLSLANG NAMES glslangValidator glslang
+        HINTS "$ENV{VULKAN_SDK}/bin" "${CMAKE_SOURCE_DIR}/deps/vulkan-vcpkg/installed/x64-windows/tools/glslang"
+        REQUIRED)
 
     include(FetchContent)
     set(version 1.1.15)
@@ -22,7 +26,7 @@ function(numidium_add_vsg)
         SYSTEM EXCLUDE_FROM_ALL
     )
 
-    # SDL owns the native window. Use precompiled shaders, without glslang.
+    # SDL owns the native window. Compile shaders at build time and omit the runtime compiler.
     # Keep upstream developer targets (including git clean) out of the parent build.
     set(CMAKE_DISABLE_FIND_PACKAGE_Git ON)
     set(Git_FOUND FALSE)

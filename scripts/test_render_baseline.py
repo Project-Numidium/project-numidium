@@ -44,6 +44,11 @@ Services.RunService.EngineReady:Connect(function()
         if frame > 180 and frame <= 480 then
             table.insert(samples, string.format('%.4f', dt * 1000))
         elseif frame == 481 then
+            local camera = Services.CameraService.CurrentCamera
+            local eye = camera.Position
+
+            print(string.format('BASELINE_CAMERA %.6f,%.6f,%.6f,%.6f,%.6f,%.6f',
+                eye.X, eye.Y, eye.Z, camera.Yaw, camera.Pitch, math.deg(camera.FieldOfView)))
             for start = 1, #samples, 30 do
                 print('FRAME_INTERVALS ' .. table.concat(samples, ',', start, start + 29))
             end

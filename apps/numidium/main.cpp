@@ -12,9 +12,7 @@
 #include "engine.hpp"
 #include "options.hpp"
 
-#ifdef NUMIDIUM_ENABLE_VSG
 #include "mwrender/vsgwindow.hpp"
-#endif
 
 #include <boost/program_options/variables_map.hpp>
 
@@ -39,10 +37,10 @@ enum class Startup
     Error,
     OpenGL,
     Vulkan,
-    VulkanTest
 };
 
-Startup parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::ConfigurationManager& cfgMgr)
+Startup parseOptions(
+    int argc, char** argv, NUMIDIUM::Engine& engine, Files::ConfigurationManager& cfgMgr, MWRender::VsgOptions& preview)
 {
     // Create a local alias for brevity
     namespace bpo = boost::program_options;
@@ -77,16 +75,16 @@ Startup parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Con
 
     const auto& renderer = variables["renderer"].as<std::string>();
     const bool smokeTest = variables.count("vsg-smoke-test") != 0;
-    if (renderer == "vulkan" || renderer == "vsg")
-        return smokeTest ? Startup::VulkanTest : Startup::Vulkan;
-    if (renderer != "opengl" || smokeTest)
+    const bool vulkan = renderer == "vulkan" || renderer == "vsg";
+    if (!vulkan && (renderer != "opengl" || smokeTest || variables.count("vsg-camera")))
     {
         Log(Debug::Error) << "Expected --renderer=opengl or --renderer=vulkan. "
-                          << "--vsg-smoke-test requires the Vulkan renderer.";
+                          << "Using --vsg-smoke-test or --vsg-camera requires the Vulkan renderer.";
         return Startup::Error;
     }
 
-    MWGui::DebugWindow::startLogRecording();
+    if (!vulkan)
+        MWGui::DebugWindow::startLogRecording();
 
     engine.setGrabMouse(!variables["no-grab"].as<bool>());
 
@@ -120,6 +118,19 @@ Startup parseOptions(int argc, char** argv, NUMIDIUM::Engine& engine, Files::Con
     }
 
     StringsVector content = variables["content"].as<StringsVector>();
+    if (vulkan)
+    {
+        preview.mSmokeTest = smokeTest;
+        preview.mScreenshots = cfgMgr.getScreenshotPath();
+        preview.mData = std::move(dataDirs);
+        preview.mArchives = std::move(archives);
+        preview.mContent = std::move(content);
+        preview.mCell = variables["start"].as<std::string>();
+        preview.mEncoding = encoding;
+        if (variables.count("vsg-camera"))
+            preview.mCamera = variables["vsg-camera"].as<std::string>();
+        return Startup::Vulkan;
+    }
     if (content.empty())
     {
         Log(Debug::Error) << "No content file given (esm/esp, nor ngame/naddon). Aborting...";
@@ -237,7 +248,8 @@ int runApplication(int argc, char* argv[])
 
     engine->setRecastMaxLogLevel(Debug::getRecastMaxLogLevel());
 
-    const Startup startup = parseOptions(argc, argv, *engine, cfgMgr);
+    MWRender::VsgOptions preview;
+    const Startup startup = parseOptions(argc, argv, *engine, cfgMgr, preview);
     switch (startup)
     {
         case Startup::Exit:
@@ -245,9 +257,8 @@ int runApplication(int argc, char* argv[])
         case Startup::Error:
             return 1;
         case Startup::Vulkan:
-        case Startup::VulkanTest:
 #ifdef NUMIDIUM_ENABLE_VSG
-            return MWRender::runVsgWindow(startup == Startup::VulkanTest);
+            return MWRender::runVsgWindow(preview);
 #else
             Log(Debug::Error) << "Vulkan support is disabled. Configure with -DNUMIDIUM_ENABLE_VSG=ON "
                               << "or use --renderer=opengl.";

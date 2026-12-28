@@ -2,17 +2,42 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
-## Current status after phase 2
+## Current status after phase 3
 
-The Windows preset builds both paths. OpenGL is the default for gameplay. The Vulkan window shows a blue clear color with no game or UI. Escape or closing the window exits. Use `--renderer=vulkan` or set `renderer=vulkan` in numidium.cfg. The command line takes precedence. Return to the game with `--renderer=opengl`. An explicit Vulkan request fails with a diagnostic when support is missing. The next task is **phase 3, static interiors**.
+OpenGL remains the default for gameplay. VSG now has an opt-in static interior viewer. The next task is **phase 4, client UI**. Keep the viewer available for comparing renderer output without running a menu, network session, simulation or save.
 
-The [VSG recipe](../extern/vsg.cmake) fetches a hash-checked 1.1.15 archive, preferring `deps/sources/VulkanSceneGraph-1.1.15.tar.gz` when available. CMake builds a static client dependency. SDL3 supplies platform extensions and the surface. VSG's native window system and runtime GLSL compiler are disabled. Plan for compiled SPIR-V assets in phase 3. Keep GPU resources alive until work completes and destroy the Vulkan surface before the SDL window.
+Select a profile with the matching master, data paths and fallback archives. From the build output directory run one of these commands.
 
-Use `cmake --preset msvc2026-x64` and `cmake --build --preset relwithdebinfo`. Other CMake configurations can enable the client path with `-DNUMIDIUM_ENABLE_VSG=ON` and an SDK discoverable by FindVulkan. The [Windows preset bootstrap](../extern/windows/Dependencies.cmake) uses the pinned vcpkg checkout to provision headers and the import library in `deps/vulkan-vcpkg` if needed. Windows uses the system loader on demand. No Visual Studio project edits or copied driver DLLs are needed. Use `-DNUMIDIUM_ENABLE_VSG=OFF` for an OpenGL-only configuration. A server-only build skips VSG.
+```powershell
+.\numidium.exe --renderer=vulkan --start ImperialDungeon01
+.\numidium.exe --renderer=vulkan --start "Balmora, Guild of Mages" --vsg-camera=-466.951820,-337.685780,-124.004655,0,0,60
+```
+
+The camera override accepts eye X, Y, Z in world units, yaw and pitch in radians and vertical FOV in degrees. The viewer uses the session's Luau presentation settings, camera callback and starting marker where available. Other cells use a provisional entry pose. Use the override to reproduce a specific viewpoint. Arrow keys turn, WASD moves, E rises, Q descends and Escape exits. These inspection controls have no collision. Without a start cell Vulkan still opens the phase 2 blue window. Use `--renderer=opengl` to override a Vulkan configuration.
+
+The [static cell description](../components/esmloader/staticinterior.cpp) keeps model placement independent of collision. The [VSG viewer](../apps/numidium/mwrender/vsgscene.cpp) consumes the shared camera, NIF mesh, material and light descriptions. [Model conversion](../apps/numidium/mwrender/vsgmodels.cpp) shares placed models, traverses inherited NIF state, filters editor and collision geometry, indexes triangle lists and strips, selects UV sets and handles depth, cutouts and alpha blending. [Texture upload](../apps/numidium/mwrender/vsgtextures.cpp) copies pixels into owned storage, including BC1/2/3 mip chains. The renderer still uses the existing CPU image decoders and some OSG math types. The interior shaders handle diffuse, normal and glow maps, ambient and directional light, fog and up to 128 active point lights.
+
+## Build and checks
+
+The [VSG recipe](../extern/vsg.cmake) fetches a hash-checked 1.1.15 archive, preferring `deps/sources/VulkanSceneGraph-1.1.15.tar.gz` when available. CMake builds a static client dependency. SDL3 supplies platform extensions and the surface. VSG's native window system and runtime GLSL compiler are disabled. CMake invokes glslangValidator or glslang to embed SPIR-V in the client. Keep GPU resources alive until work completes and destroy the Vulkan surface before the SDL window.
+
+Use `cmake --preset msvc2026-x64` and `cmake --build --preset relwithdebinfo`. Other CMake configurations can enable the client path with `-DNUMIDIUM_ENABLE_VSG=ON` and an SDK discoverable by FindVulkan. The [Windows preset bootstrap](../extern/windows/Dependencies.cmake) uses the pinned vcpkg checkout to provision headers, the import library and the shader compiler in `deps/vulkan-vcpkg` if needed. Windows uses the system loader on demand. No Visual Studio project edits or copied driver DLLs are needed. Use `-DNUMIDIUM_ENABLE_VSG=OFF` for an OpenGL-only configuration. A server-only build skips VSG.
 
 Run `python -B scripts/test_vsg_window.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe` on a Vulkan desktop. It checks invalid options, missing SDL Vulkan support, CLI and config selection, presentation, resize and exit. The stand-alone smoke command is `numidium --renderer=vulkan --vsg-smoke-test`. No game data is required. Keep display-dependent checks separate from headless CTest.
 
 Local Windows verification on an RTX 3080 reported Vulkan 1.4 and three swapchain images. The smoke runs presented six frames across a 640×480 to 800×540 resize. An interactive check exercised minimize, restore, resize and Escape. A separate OpenGL-only configuration generated successfully with Vulkan discovery disabled.
+
+Run the [interior comparison](../scripts/test_vsg_interiors.py) from the repository root with a Vulkan 1.1 device supporting BC compression. The test uses isolated profiles and reads a frame back directly from the swapchain before resizing. It checks scene statistics, light counts, pixel variation, presentation and clean exit. `--vsg-smoke-test` with a start cell writes `screenshots/vsg-interior.bmp` in the active user data directory.
+
+```powershell
+python -B scripts/test_vsg_interiors.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --oblivion 'C:/Steam/steamapps/common/Oblivion/Data' --morrowind 'C:/Steam/steamapps/common/Morrowind/Data Files'
+```
+
+The prison comparison uses the OpenGL client log's eye (568, -54, 11), yaw 1.32921 and vertical FOV 65 degrees. The unmodified Luau start marker differs by less than one unit before simulation. The guild pose comes from `BASELINE_CAMERA` in [the Morrowind baseline](../scripts/test_render_baseline.py). Compare wall seams, window bars, bones and bunk in the prison, then the beams, wall hanging and candle table in the guild. Preview JPEG aspect or crop can differ from the full frame. The viewer has no actor, modal or HUD. Light flicker, particles, animated materials, simulation adjustments and final effects remain for subsequent phases. Differences in light intensity around the prison window and candle remain visible.
+
+On the Windows preset with an RTX 3080, the stock prison produced 382 visible instances, 88,170 triangles across unique meshes, 222 texture entries and 19 active lights. The guild produced 300 instances, 25,554 unique triangles, 135 texture entries and 30 active lights. These are observations for the installed assets. The tests allow different counts.
+
+For future VSG issues, the user suggested the [OpenMW clockwork-alpha branch](https://gitlab.com/OursCodeur/openmw/-/tree/clockwork-alpha?ref_type=heads) as an optional implementation reference. Phase 3 was developed and checked against the local VSG sources and Numidium's OpenGL renderer.
 
 ## Responsibility and scope
 
@@ -21,8 +46,8 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 ## Phases and exit criteria
 
 1. **Shared data, complete.** The phase 1 notes cover mesh and material descriptions, lights, cameras, collision separation and Morrowind baselines.
-2. **Device and window.** Make VSG an optional client build dependency in repository CMake. Allow explicit runtime selection, exercise SDL window creation, surface, graphics and presentation queues, swapchain, clear pass, resize, minimized windows and teardown. Keep normal OpenGL play and server builds working. This is a presentation test with no game content.
-3. **Static interiors.** Consume the existing render descriptions from the VFS. Add owned upload lifetimes, transforms, indexed meshes, DDS textures, UVs, material states, depth, transparency and interior lights. Compare the Imperial Prison and Balmora Guild of Mages at matched camera poses. Keep scene loading independent of GUI startup.
+2. **Device and window, complete.** Make VSG an optional client build dependency in repository CMake. Allow explicit runtime selection, exercise SDL window creation, surface, graphics and presentation queues, swapchain, clear pass, resize, minimized windows and teardown. Keep normal OpenGL play and server builds working. This is a presentation test with no game content.
+3. **Static interiors, complete.** Consume the existing render descriptions from the VFS. Add owned upload lifetimes, transforms, indexed meshes, DDS textures, UVs, material states, depth, transparency and interior lights. Compare the Imperial Prison and Balmora Guild of Mages at matched camera poses. Keep scene loading independent of GUI startup.
 4. **Client UI.** Implement the existing Luau v2 draw interface, fonts, cursors, video textures, clipping, render targets and previews. Verify the intro, title, loading screen, HUD, scaling and pause menus for both games. Retain SDL input semantics.
 5. **Dynamic scenes.** Track placement identity, scene changes, enable state, animated doors, passage, chains, clutter and debug collision. Check travel, pause, save and reload against the same Jolt simulation.
 6. **Actors.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. **Resume FaceGen here** once the actor and preview interfaces are stable. Keep morph data and evaluation reusable across renderers.

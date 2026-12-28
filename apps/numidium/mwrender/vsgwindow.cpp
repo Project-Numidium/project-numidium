@@ -1,5 +1,7 @@
 #include "vsgwindow.hpp"
 
+#include "vsgscene.hpp"
+
 #include <components/debug/debuglog.hpp>
 #include <components/sdlutil/display.hpp>
 #include <components/sdlutil/sdlvideowrapper.hpp>
@@ -10,7 +12,11 @@
 #include <vsg/app/View.h>
 #include <vsg/app/Viewer.h>
 #include <vsg/app/WindowAdapter.h>
+#include <vsg/commands/Command.h>
 #include <vsg/core/Exception.h>
+#include <vsg/state/Buffer.h>
+#include <vsg/vk/CommandBuffer.h>
+#include <vsg/vk/DeviceFeatures.h>
 #include <vsg/vk/PhysicalDevice.h>
 #include <vsg/vk/Surface.h>
 
@@ -33,11 +39,11 @@ namespace MWRender
                 throw std::runtime_error(std::string(operation) + ": " + SDL_GetError());
         }
 
-        NativeWindow createWindow(bool smokeTest)
+        NativeWindow createWindow(bool smokeTest, bool capture)
         {
             const auto& video = Settings::video();
-            const int width = smokeTest ? 640 : video.mResolutionX.get();
-            const int height = smokeTest ? 480 : video.mResolutionY.get();
+            const int width = smokeTest && !capture ? 640 : video.mResolutionX.get();
+            const int height = smokeTest && !capture ? 480 : video.mResolutionY.get();
             SDL_WindowFlags flags
                 = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
             if (!smokeTest && !video.mWindowBorder)
@@ -70,13 +76,17 @@ namespace MWRender
             return { static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
         }
 
-        vsg::ref_ptr<vsg::WindowAdapter> createSurface(SDL_Window* window)
+        vsg::ref_ptr<vsg::WindowAdapter> createSurface(SDL_Window* window, bool hasScene, bool capture)
         {
             Uint32 count = 0;
             const auto* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
             checkSDL(extensions != nullptr, "Querying Vulkan instance extensions");
             const auto traits = vsg::WindowTraits::create();
             const auto extent = pixelSize(window);
+            if (hasScene)
+                traits->vulkanVersion = VK_API_VERSION_1_1;
+            if (capture)
+                traits->swapchainPreferences.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             traits->width = extent.width;
             traits->height = extent.height;
             traits->instanceExtensionNames.assign(extensions, extensions + count);
@@ -96,6 +106,13 @@ namespace MWRender
             adapter->windowValid = true;
             adapter->windowVisible = true;
             adapter->clearColor() = vsg::vec4(0.035f, 0.085f, 0.14f, 1.f);
+            if (hasScene)
+            {
+                if (!adapter->getOrCreatePhysicalDevice()->getFeatures().textureCompressionBC)
+                    throw std::runtime_error("Interior preview requires BC texture support");
+                traits->deviceFeatures = vsg::DeviceFeatures::create();
+                traits->deviceFeatures->get().textureCompressionBC = VK_TRUE;
+            }
             adapter->getOrCreateSwapchain();
             const auto& device = adapter->getPhysicalDevice()->getProperties();
             Log(Debug::Info) << "VSG device: " << device.deviceName << ", Vulkan "
@@ -144,12 +161,110 @@ namespace MWRender
             return true;
         }
 
-        void render(SDL_Window* window, bool smokeTest)
+        // Read back one frame for the desktop regression test. Window captures
+        // through the compositor can miss the Vulkan presentation surface.
+        class Capture : public vsg::Inherit<vsg::Command, Capture>
         {
-            auto adapter = createSurface(window);
+            vsg::ref_ptr<vsg::Window> mWindow;
+            vsg::ref_ptr<vsg::Buffer> mBuffer;
+            VkExtent2D mSize;
+            SDL_PixelFormat mFormat;
+
+        public:
+            explicit Capture(vsg::ref_ptr<vsg::Window> window)
+                : mWindow(window)
+                , mSize(window->extent2D())
+            {
+                switch (window->surfaceFormat().format)
+                {
+                    case VK_FORMAT_B8G8R8A8_UNORM:
+                    case VK_FORMAT_B8G8R8A8_SRGB:
+                        mFormat = SDL_PIXELFORMAT_BGRA32;
+                        break;
+                    case VK_FORMAT_R8G8B8A8_UNORM:
+                    case VK_FORMAT_R8G8B8A8_SRGB:
+                        mFormat = SDL_PIXELFORMAT_RGBA32;
+                        break;
+                    default:
+                        throw std::runtime_error("Unsupported Vulkan capture format");
+                }
+                mBuffer = vsg::createBufferAndMemory(window->getDevice().get(), 4ull * mSize.width * mSize.height,
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            }
+
+            void record(vsg::CommandBuffer& command) const override
+            {
+                if (!mBuffer)
+                    return;
+                if (mWindow->extent2D().width != mSize.width || mWindow->extent2D().height != mSize.height)
+                    throw std::runtime_error("Window changed size before Vulkan readback");
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.image = mWindow->imageView(mWindow->imageIndex())->image->vk(command.deviceID);
+                barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+                barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(command.vk(), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                VkBufferImageCopy region{};
+                region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+                region.imageExtent = { mSize.width, mSize.height, 1 };
+                vkCmdCopyImageToBuffer(
+                    command.vk(), barrier.image, barrier.newLayout, mBuffer->vk(command.deviceID), 1, &region);
+                std::swap(barrier.oldLayout, barrier.newLayout);
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                barrier.dstAccessMask = 0;
+                VkMemoryBarrier host{};
+                host.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+                host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+                vkCmdPipelineBarrier(command.vk(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
+                    &host, 0, nullptr, 1, &barrier);
+            }
+
+            void save(const std::filesystem::path& folder)
+            {
+                std::filesystem::create_directories(folder);
+                const auto path = (folder / "vsg-interior.bmp").u8string();
+                auto* memory = mBuffer->getDeviceMemory(mWindow->getDevice()->deviceID);
+                void* pixels = nullptr;
+                if (memory->map(0, VK_WHOLE_SIZE, 0, &pixels) != VK_SUCCESS)
+                    throw std::runtime_error("Vulkan readback failed");
+                auto* surface = SDL_CreateSurfaceFrom(mSize.width, mSize.height, mFormat, pixels, 4 * mSize.width);
+                const bool saved = surface && SDL_SaveBMP(surface, reinterpret_cast<const char*>(path.c_str()));
+                SDL_DestroySurface(surface);
+                memory->unmap();
+                mBuffer = {};
+                checkSDL(saved, "Saving Vulkan interior");
+            }
+        };
+
+        void render(SDL_Window* window, const VsgOptions& options)
+        {
+            const bool smokeTest = options.mSmokeTest;
+            if (!options.mCamera.empty() && options.mCell.empty())
+                throw std::runtime_error("--vsg-camera requires --start with an interior cell");
+            auto adapter = createSurface(window, !options.mCell.empty(), smokeTest && !options.mCell.empty());
+            std::unique_ptr<VsgScene> scene;
+            vsg::ref_ptr<vsg::View> view;
+            if (!options.mCell.empty())
+            {
+                scene = std::make_unique<VsgScene>(options, adapter->extent2D(), adapter->surfaceFormat().format);
+                view = vsg::View::create(scene->camera(), scene->root());
+            }
             auto viewer = vsg::Viewer::create();
             viewer->addWindow(adapter);
-            auto graph = vsg::CommandGraph::create(adapter, vsg::RenderGraph::create(adapter));
+            auto graph = vsg::CommandGraph::create(adapter, vsg::RenderGraph::create(adapter, view));
+            vsg::ref_ptr<Capture> capture;
+            if (scene && smokeTest)
+            {
+                capture = Capture::create(adapter);
+                graph->addChild(capture);
+            }
             viewer->assignRecordAndSubmitTaskAndPresentation({ graph });
             if (viewer->presentations.empty() || viewer->recordAndSubmitTasks.empty())
                 throw std::runtime_error("VSG did not configure presentation");
@@ -158,6 +273,7 @@ namespace MWRender
 
             const auto initialSize = adapter->extent2D();
             const auto start = SDL_GetTicks();
+            auto previous = start;
             unsigned frames = 0;
             bool rebuild = false;
             while (pollEvents())
@@ -180,6 +296,12 @@ namespace MWRender
                     Log(Debug::Info) << "VSG resize: " << adapter->extent2D().width << 'x'
                                      << adapter->extent2D().height;
                 }
+                if (scene)
+                {
+                    const auto now = SDL_GetTicks();
+                    scene->update(std::min(0.1, static_cast<double>(now - previous) / 1000.0));
+                    previous = now;
+                }
                 if (!presentFrame(*viewer))
                 {
                     rebuild = true;
@@ -187,10 +309,18 @@ namespace MWRender
                 }
                 if (!smokeTest)
                     continue;
+                if (capture)
+                {
+                    viewer->deviceWaitIdle();
+                    capture->save(options.mScreenshots);
+                    capture = nullptr;
+                }
                 ++frames;
                 if (frames == 3)
                 {
-                    checkSDL(SDL_SetWindowSize(window, 800, 540), "Resizing test window");
+                    checkSDL(SDL_SetWindowSize(
+                                 window, initialSize.width == 800 ? 640 : 800, initialSize.height == 540 ? 480 : 540),
+                        "Resizing test window");
                     SDL_SyncWindow(window);
                 }
                 if (frames >= 6 && adapter->extent2D().width != initialSize.width
@@ -206,13 +336,13 @@ namespace MWRender
         }
     }
 
-    int runVsgWindow(bool smokeTest)
+    int runVsgWindow(const VsgOptions& options)
     {
         Log(Debug::Info) << "Experimental VulkanSceneGraph window. Press Escape to exit. Use OpenGL for gameplay.";
         try
         {
-            auto window = createWindow(smokeTest);
-            render(window.get(), smokeTest);
+            auto window = createWindow(options.mSmokeTest, !options.mCell.empty());
+            render(window.get(), options);
             return 0;
         }
         catch (const vsg::Exception& error)

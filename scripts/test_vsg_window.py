@@ -32,6 +32,8 @@ def run(binary):
     check("unknown", ["--renderer=unknown"], 1, "Expected --renderer")
     check("default", ["--vsg-smoke-test"], 1, "requires the Vulkan renderer")
     smoke = ["--renderer=vulkan", "--vsg-smoke-test"]
+    check("camera-without-scene", [*smoke, "--vsg-camera=0,0,0,0,0,60"], 1, "--vsg-camera requires --start")
+    check("missing-content", [*smoke, "--start=Interior"], 1, "requires game content")
     check("unavailable", smoke, 1, "Creating the SDL Vulkan window", "--renderer=opengl", SDL_VIDEO_DRIVER="dummy")
     markers = ("VSG device:", "VSG resize:", "VSG smoke test passed", "Quitting peacefully")
     check("command", smoke, 0, *markers, config="renderer=opengl\n")

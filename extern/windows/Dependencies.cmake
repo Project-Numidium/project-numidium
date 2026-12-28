@@ -87,10 +87,11 @@ function(install_vulkan_sdk)
     set(root "${CMAKE_SOURCE_DIR}/deps/network-vcpkg")
     set(installed "${CMAKE_SOURCE_DIR}/deps/vulkan-vcpkg/installed")
     set(prefix "${installed}/x64-windows")
-    if(NOT EXISTS "${prefix}/include/vulkan/vulkan.h" OR NOT EXISTS "${prefix}/lib/vulkan-1.lib")
+    if(NOT EXISTS "${prefix}/include/vulkan/vulkan.h" OR NOT EXISTS "${prefix}/lib/vulkan-1.lib"
+            OR NOT EXISTS "${prefix}/tools/glslang/glslangValidator.exe")
         message(STATUS "Installing Vulkan development files")
         execute_process(COMMAND "${root}/vcpkg.exe" install "vulkan-loader[core]:x64-windows"
-            "--x-install-root=${installed}" WORKING_DIRECTORY "${root}" COMMAND_ERROR_IS_FATAL ANY)
+            "glslang[tools]:x64-windows" "--x-install-root=${installed}" WORKING_DIRECTORY "${root}" COMMAND_ERROR_IS_FATAL ANY)
     endif()
     set(Vulkan_INCLUDE_DIR "${prefix}/include" PARENT_SCOPE)
     set(Vulkan_LIBRARY "${prefix}/lib/vulkan-1.lib" PARENT_SCOPE)
