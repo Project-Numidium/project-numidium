@@ -159,8 +159,7 @@ namespace LuaV2
         if (!mImpl)
             throw std::logic_error("Cannot register services before session initialization");
         mImpl->mScreens.emplace_back(screen);
-        if (!usesReplicaScene())
-            mImpl->mSaves.registerService(lua, screen);
+        mImpl->mSaves.registerService(lua, screen);
         auto& context = getBindingContext(*screen);
         auto& session = mImpl->mSession;
         lua_newtable(lua);
@@ -660,8 +659,7 @@ namespace LuaV2
         if (!mImpl)
             return;
         auto& session = mImpl->mSession;
-        if (!usesReplicaScene())
-            mImpl->mSaves.update(!mImpl->hasView() && !state.hasWorldSession());
+        mImpl->mSaves.update(!mImpl->hasView() && !state.hasWorldSession(), !usesReplicaScene());
         if (mImpl->hasView() && (!state.hasWorldSession() || phase() == Phase::Leaving))
         {
             mImpl->mNotifyPrepared = false;

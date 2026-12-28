@@ -162,6 +162,7 @@ namespace LuaV2
             manifest(lua, world.mFiles);
             text(lua, "Id", world.mId.toString());
             text(lua, "Name", displayName(world));
+            text(lua, "Status", world.mStatus);
             number(lua, "LastPlayed", double(world.mLastPlayed));
             if (world.mCreated)
                 number(lua, "Created", double(world.mCreated));
@@ -319,7 +320,7 @@ namespace LuaV2
         return failed(lua, "SaveNotFound");
     }
 
-    void WorldSaves::update(bool atTitle)
+    void WorldSaves::update(bool atTitle, bool nativeScene)
     {
         if (mLoad && atTitle && !mSession.isConnected() && !mSession.isConnecting())
         {
@@ -348,11 +349,16 @@ namespace LuaV2
                 *save->mResult = Result::Denied;
                 return;
             }
-            const auto jpeg = MWBase::Environment::get().getWorld()->screenshot(518, 266);
+            // Replica views have neither a native render camera nor a local map atlas.
+            const auto jpeg
+                = nativeScene ? MWBase::Environment::get().getWorld()->screenshot(518, 266) : std::vector<char>{};
             const int limit = save->mKind == "Quick" ? Settings::saves().mMaxQuicksaves.get() : 1;
             mSession.saveSnapshot(save->mDescription, save->mKind, save->mOverwrite, jpeg, limit);
-            auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
-            windows.mapRenderer().saveAtlas();
+            if (nativeScene)
+            {
+                auto& windows = static_cast<MWGui::WindowManager&>(*MWBase::Environment::get().getWindowManager());
+                windows.mapRenderer().saveAtlas();
+            }
             *save->mResult = Result::Saved;
         }
         catch (const std::exception& error)

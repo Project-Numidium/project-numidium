@@ -6,7 +6,7 @@ struct lua_State;
 namespace LuaV2
 {
     struct BindingContext;
-    void registerSaveService(lua_State* lua);
+    void registerSaveService(lua_State* lua, bool nativeCalendar);
     void dispatchSaveCompletion(lua_State* lua, BindingContext& context);
 }
 

@@ -15,7 +15,7 @@ namespace LuaV2
         {
         }
         void registerService(lua_State* lua, const std::shared_ptr<UiRuntime::Screen>& screen);
-        void update(bool atTitle);
+        void update(bool atTitle, bool nativeScene);
 
     private:
         using Result = MWBase::StateManager::SaveResult;

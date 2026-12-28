@@ -25,10 +25,11 @@ namespace LuaV2
         int getSuggestedName(lua_State* state);
     }
 
-    void registerSaveService(lua_State* lua)
+    void registerSaveService(lua_State* lua, bool nativeCalendar)
     {
         lua_newtable(lua);
-        setFunction<getSuggestedName>(lua, "GetSuggestedName");
+        lua_pushboolean(lua, nativeCalendar);
+        setFunction<getSuggestedName>(lua, "GetSuggestedName", 1);
         lua_setreadonly(lua, -1, true);
         lua_setfield(lua, -2, "SaveService");
     }
@@ -64,7 +65,7 @@ namespace LuaV2
     {
         int getSuggestedName(lua_State* state)
         {
-            if (!Settings::gui().mControllerMenus
+            if (!lua_toboolean(state, lua_upvalueindex(1)) || !Settings::gui().mControllerMenus
                 || MWBase::Environment::get().getStateManager()->getState() != MWBase::StateManager::State_Running)
                 lua_pushnil(state);
             else
