@@ -683,7 +683,7 @@ namespace LuaV2
             if (phase() == Phase::Playing)
             {
                 if (mImpl->mScene)
-                    mImpl->mScene->present();
+                    mImpl->mScene->present(*mImpl->mViewer, client);
                 return;
             }
             if (!mImpl->hasView())

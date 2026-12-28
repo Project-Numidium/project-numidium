@@ -28,10 +28,11 @@ namespace LuaV2
         ~SceneView();
         void beginGameplay(Client& client);
         void advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);
-        void present();
+        void present(osgViewer::Viewer& viewer, Client& client);
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 
     private:
+        void draw();
         struct Impl;
         std::unique_ptr<Impl> mImpl;
     };

@@ -141,6 +141,32 @@ namespace LuaV2
         {
         }
 
+        bool waiting() const
+        {
+            if (!mSession.enteringWorld())
+                return true;
+            const auto& connection = mSession.connectedClient();
+            const auto actor = mReplica->find(mActor);
+            return connection.travelPending() || !actor || !mReplica->mActiveCells.contains(actor->mState.mParent);
+        }
+
+        bool arrived() const
+        {
+            const auto& state = mReplica->find(mActor)->mState;
+            return mCell != state.mParent || mAccepted.mTravelSequence != state.mTravelSequence;
+        }
+
+        void resetMovement(const ObjectState& state)
+        {
+            accept(state);
+            mInput.mCurrentSpeed = 0;
+            mScripted.reset();
+            const auto localId = mSession.assignment()->mActor;
+            mAccepted = mSession.connectedClient().actors().at(localId);
+            if (!mSession.isSinglePlayer())
+                mPrediction.emplace(localId, mFeet, mAccepted.mInertia, mAccepted.mRecovery);
+        }
+
         const ObjectState& actor() const
         {
             const auto object = mReplica->find(mActor);
@@ -172,7 +198,8 @@ namespace LuaV2
                         && (disabled == state->mAttributes.end() || disabled->second != Value(true));
                 }
                 float progress = 0;
-                if (entry.mOpen && state)
+                const bool tracked = mQueries->hasTrack(id);
+                if ((entry.mOpen || tracked) && state)
                 {
                     if (entry.mMotion != state->mMotion)
                     {
@@ -232,7 +259,10 @@ namespace LuaV2
                 }
                 mScene->update(id, enabled, transform);
                 mQueries->setEnabled(id, enabled);
-                mQueries->setTransform(id, transform);
+                if (tracked)
+                    mScene->updateParts(id, mQueries->setProgress(id, progress));
+                else
+                    mQueries->setTransform(id, transform);
             }
         }
     };
@@ -260,14 +290,8 @@ namespace LuaV2
             view.mRules.loadRules(lua, *view.mReplica);
             view.mPresentation = loadPresentation(lua, *view.mReplica);
         });
-        view.accept(actor);
+        view.resetMovement(actor);
         view.camera();
-        if (!session.isSinglePlayer())
-        {
-            const auto localId = session.assignment()->mActor;
-            view.mAccepted = session.connectedClient().actors().at(localId);
-            view.mPrediction.emplace(localId, view.mFeet, view.mAccepted.mInertia, view.mAccepted.mRecovery);
-        }
         auto meshes = local ? local->mLoadInteractionMesh
                             : EsmLoader::cacheInteractionMeshes([vfs = resources.getVFS()](const auto& shape) {
                                   return EsmLoader::loadInteractionMesh(shape, *vfs);
@@ -295,7 +319,7 @@ namespace LuaV2
     {
         auto& view = *mImpl;
         view.mScene->attach();
-        present();
+        draw();
         client.ui().mMultiplayer = !view.mSession.isSinglePlayer();
         client.startWorldUi(view.mReplica, view.mSession.assignment()->mCharacter.toString(), {}, {});
         // Direct entry can bypass the transition out of a title input capture.
@@ -309,6 +333,8 @@ namespace LuaV2
     void SceneView::advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look)
     {
         auto& view = *mImpl;
+        if (view.waiting() || view.arrived())
+            return;
         auto& session = view.mSession;
         auto& state = view.mInput;
         state.mDeltaTime = dt;
@@ -339,6 +365,8 @@ namespace LuaV2
         {
             view.mScripted.reset();
             const auto pose = session.advanceLocal(dt, input);
+            if (pose.mActor.mTravelSequence != view.mAccepted.mTravelSequence)
+                return;
             view.mFeet = pose.mPosition;
             state.mYaw = pose.mActor.mYaw;
             state.mPitch = pose.mActor.mPitch;
@@ -356,7 +384,26 @@ namespace LuaV2
         }
     }
 
-    void SceneView::present()
+    void SceneView::present(osgViewer::Viewer& viewer, Client& client)
+    {
+        if (mImpl->waiting())
+            return;
+        if (mImpl->arrived())
+        {
+            if (mImpl->mReplica->find(mImpl->mActor)->mState.mParent == mImpl->mCell)
+                mImpl->resetMovement(mImpl->actor());
+            else
+            {
+                // Prepare off-screen. Detach the old camera before attaching the destination.
+                SceneView next(viewer, mImpl->mSession, client, mImpl->mId);
+                mImpl = std::move(next.mImpl);
+                mImpl->mScene->attach();
+            }
+        }
+        draw();
+    }
+
+    void SceneView::draw()
     {
         auto& view = *mImpl;
         const auto& actor = view.actor();
@@ -391,6 +438,8 @@ namespace LuaV2
 
     std::optional<Physics::Hit> SceneView::cast(const Physics::Query& query) const
     {
+        if (mImpl->waiting() || mImpl->arrived())
+            return {};
         return mImpl->mQueries->cast(query);
     }
 }

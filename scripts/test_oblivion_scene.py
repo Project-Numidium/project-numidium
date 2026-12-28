@@ -136,7 +136,12 @@ WORLD = '''
 local Services = Numidium.Services
 local Vector3 = Numidium.Vector3
 local actor = Services.PlayerService.LocalPlayer.Actor
-local checked = false
+local checked, rejected = false, false
+Services.ActivationService.Resolved:Connect(function(result)
+    assert(result.Result == 'Rejected' and result.Reason == 'Locked')
+    rejected = true
+    print('LOCKED_GATE')
+end)
 local floor = Services.PhysicsService:Raycast(Vector3.new(568, -54, -80), Vector3.new(568, -54, -140))
 
 assert(floor and floor.Normal.Z > 0.7 and math.abs(floor.Position.Z + 105.33) < 0.5)
@@ -151,11 +156,12 @@ Services.RunService.PreRender:Connect(function()
 
     assert(gate and gate.Object and gate.Object.Name ~= '')
     assert(math.abs(eyes.X - gate.Position.X - actor.CollisionRadius) < 4)
+    assert(Services.ActivationService:Request(gate.Object.Id, gate.Position))
     print('GATE_CONTACT', eyes.X, gate.Position.X)
     checked = true
 end)
 Services.RunService.Stopping:Connect(function()
-    assert(checked)
+    assert(checked and rejected)
     print('SCENE_STOPPED')
 end)
 '''
@@ -187,7 +193,7 @@ Run.PreRender:Connect(function(dt)
         assert(Services.UIService:IsInputCaptured())
         print('SKIP_MENU_PASSED')
         Services.MenuService.Quit()
-    elseif sampled and not leaving then
+    elseif sampled and not leaving and remaining <= 30 - minimumTime then
         leaving = true
         Services.NetworkService:Disconnect()
     end
@@ -199,14 +205,14 @@ end)
 '''
 
 
-def prepare(binary, data, profile, skip_menu=False):
+def prepare(binary, data, profile, skip_menu=False, travel=False):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     scripts = resources / "vfs/scripts/numidium-v2"
     if skip_menu:
         # Exercise all production entry points, including the real movement controller.
         with (scripts / "startup.v2.lua").open("a", encoding="utf-8") as startup:
-            startup.write(SKIP_CHECK)
+            startup.write(f"\nlocal minimumTime = {10 if travel else 0}\n" + SKIP_CHECK)
     else:
         (scripts / "startup.v2.lua").write_text(STARTUP, encoding="utf-8")
         # The fixed gate approach above owns the single movement request for this test.
@@ -230,6 +236,93 @@ def prepare(binary, data, profile, skip_menu=False):
         encoding="utf-8")
 
 
+TRAVEL_SERVER = '''
+local Services = Numidium.Services
+local ready = false
+
+Services.RunService.Heartbeat:Connect(function()
+    local player = Services.PlayerService:GetPlayers()[1]
+
+    if ready or not player then
+        return
+    end
+
+    ready = true
+    local door = Services.WorldService:GetObjectById(tostring(0x26c11))
+    door:SetAttribute('Locked', false, true)
+    assert(Services.SimulationService:TeleportPlayer(player, 'ImperialDungeon01', Numidium.Vector3.new(3, 3741, -826), 0))
+end)
+'''
+
+TRAVEL_WORLD = '''
+local Services = Numidium.Services
+local activation = Services.ActivationService
+local stage = 0
+local frames = 0
+
+activation.Resolved:Connect(function(result)
+    assert(result.Result == 'Applied', result.Reason)
+    stage += 1
+    frames = 0
+end)
+Services.RunService.PreRender:Connect(function()
+    local actor = Services.PlayerService.LocalPlayer.Actor
+
+    if stage % 2 == 1 or stage == 6 or actor.Position.Y < 3700 then
+        return
+    end
+
+    frames += 1
+
+    if frames < 5 then
+        return
+    end
+
+    local pos = actor.Position
+    local floor = Services.PhysicsService:Raycast(pos + Numidium.Vector3.new(0, 0, 24), pos - Numidium.Vector3.new(0, 0, 32))
+    assert(floor and floor.Normal.Z > 0.7)
+
+    if stage == 2 then
+        assert(actor.Parent.Name == 'ImperialDungeon02' and math.abs(pos.X - 277) < 1)
+        assert(activation:Request(tostring(0x225f4)))
+    else
+        assert(actor.Parent.Name == 'ImperialDungeon01' and math.abs(pos.X - 3) < 1)
+
+        if stage == 4 then
+            print('TRAVEL_RETURNED')
+            stage = 6
+            return
+        end
+
+        assert(activation:Request(tostring(0x26c11)))
+    end
+
+    stage += 1
+end)
+'''
+
+
+def run_travel(binary, data, profile):
+    profile.mkdir()
+    prepare(binary, data, profile, skip_menu=True, travel=True)
+    scripts = profile / "resources/vfs/scripts/numidium-v2"
+    with (scripts / "world_ui.v2.lua").open("a", encoding="utf-8") as world:
+        world.write("\n" + TRAVEL_WORLD)
+    (profile / "data/travel.nscripts").write_text("SERVER: travel_server.v2.lua\n", encoding="utf-8")
+    (profile / "data/travel_server.v2.lua").write_text(TRAVEL_SERVER, encoding="utf-8")
+    with (profile / "numidium.cfg").open("a", encoding="utf-8") as config:
+        config.write("content=travel.nscripts\n")
+    with (profile / "client.log").open("w", encoding="utf-8") as log:
+        result = subprocess.run([binary, "--replace=config", "--config", profile, "--skip-menu"], cwd=profile,
+                                env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE"},
+                                stdout=log, stderr=subprocess.STDOUT, timeout=90)
+    text = (profile / "client.log").read_text(encoding="utf-8", errors="replace")
+    if (result.returncode or "TRAVEL_RETURNED" not in text or " E] " in text
+            or text.count("Prepared interior ImperialDungeon01") != 2
+            or text.count("Prepared interior ImperialDungeon02") != 1):
+        raise SystemExit(f"Travel test failed ({result.returncode}). See {profile / 'client.log'}")
+
+
 def run(binary, data, profile):
     prepare(binary, data, profile)
     with (profile / "client.log").open("w", encoding="utf-8") as log:
@@ -242,7 +335,7 @@ def run(binary, data, profile):
             or result.returncode or "OBLIVION_SCENE_PASSED" not in text or " E] " in text
             or any(text.count(key) != 2 for key in ("PREPARATION_CANCELLED", "SCENE_MARKER", "SCENE_GATE",
                                                      "FLOOR_CONTACT", "Attached camera at",
-                                                     "Detached interior scene", "GATE_CONTACT", "SCENE_RESUMED", "SCENE_STOPPED"))):
+                                                     "Detached interior scene", "GATE_CONTACT", "LOCKED_GATE", "SCENE_RESUMED", "SCENE_STOPPED"))):
         raise SystemExit(f"Scene test failed ({result.returncode}). See {profile / 'client.log'}")
     profile = profile / "skip"
     profile.mkdir()
@@ -255,6 +348,7 @@ def run(binary, data, profile):
     if (result.returncode or "SKIP_MENU_PASSED" not in text or " E] " in text
             or "video/oblivionintro.bik" in text or text.count("Attached camera at") != 1):
         raise SystemExit(f"Skip-menu test failed ({result.returncode}). See {profile / 'client.log'}")
+    run_travel(binary, data, profile.parent / "travel")
     print("OBLIVION_SCENE_PASSED")
 
 
