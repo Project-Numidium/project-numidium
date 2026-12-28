@@ -4,7 +4,9 @@ layout(location=1) in vec3 eyeNormal;
 layout(location=2) in vec4 tint;
 layout(location=3) in vec2 texCoord;
 layout(location=4) in vec2 glowCoord;
+#ifndef DEPTH_ONLY
 layout(location=0) out vec4 outColor;
+#endif
 
 struct PointLight { vec4 positionRadius; vec4 color; };
 layout(binding=0) uniform Lighting
@@ -44,6 +46,13 @@ bool acceptAlpha(int mode, float a, float threshold)
 
 void main()
 {
+#ifdef DEPTH_ONLY
+    if (material.flags.x != 0.0)
+    {
+        float alpha = texture(baseMap, texCoord).a * material.diffuse.a * (int(material.flags.w) == 2 ? tint.a : 1.0);
+        if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
+    }
+#else
     vec4 base = texture(baseMap, texCoord);
     vec3 dx = dFdx(eyePosition), dy = dFdy(eyePosition);
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
@@ -97,4 +106,5 @@ void main()
     if (scene.range.z > 0.5)
         rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
     outColor = vec4(rgb,alpha);
+#endif
 }

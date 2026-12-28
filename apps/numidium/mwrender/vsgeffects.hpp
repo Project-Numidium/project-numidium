@@ -32,7 +32,7 @@ namespace MWRender
     public:
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
-        void attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
+        void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
             vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models,
             const VsgActors* actors, vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior,
             vsg::ref_ptr<vsg::vec4Array> lights);

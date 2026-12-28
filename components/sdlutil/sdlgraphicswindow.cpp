@@ -261,7 +261,8 @@ namespace SDLUtil
 
     void GraphicsWindowSDL::swapBuffersImplementation()
     {
-        if (!mRealized)
+        // Offscreen contexts have no window surface to present.
+        if (!mRealized || mOffscreen)
             return;
 
         SDL_GL_SwapWindow(mWindow);

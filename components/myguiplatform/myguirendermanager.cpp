@@ -90,7 +90,7 @@ namespace MyGUIPlatform
             osg::State* state = renderInfo.getState();
 
             mReadFrom = (mReadFrom + 1) % sNumBuffers;
-            if (auto* presenter = dynamic_cast<UiPresenter*>(state->getGraphicsContext()->getSwapCallback()))
+            if (auto* presenter = UiPresenter::get(state->getGraphicsContext()))
             {
                 presenter->draw(*state, mBatchVector[mReadFrom]);
                 return;

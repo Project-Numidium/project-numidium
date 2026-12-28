@@ -199,6 +199,36 @@ namespace
         std::atomic<bool> mProgressed{ false };
     };
 
+    // All render entries, including loading screens and save previews, end
+    // here. The offscreen GL context remains current for texture imports.
+    class ClientViewer final : public osgViewer::Viewer
+    {
+    public:
+        void renderingTraversals() override
+        {
+            auto* camera = getCamera();
+            auto* context = camera->getGraphicsContext();
+            auto* presenter = MyGUIPlatform::UiPresenter::get(context);
+            if (!presenter)
+                return osgViewer::Viewer::renderingTraversals();
+            const auto mask = camera->getCullMask();
+            if (presenter->ownsWorld())
+                camera->setCullMask(mask & ~MWRender::Mask_Scene);
+            try
+            {
+                osgViewer::Viewer::renderingTraversals();
+            }
+            catch (...)
+            {
+                camera->setCullMask(mask);
+                throw;
+            }
+            camera->setCullMask(mask);
+            if (!done())
+                presenter->present(*context, mask == MWRender::sUiOnlyMask);
+        }
+    };
+
     // The game data is not available while the VFS is being initialized, so the screen is limited to the logo
     // stored outside of the VFS.
     class StartupScreen
@@ -645,7 +675,7 @@ NUMIDIUM::Engine::~Engine()
     mWorkQueue = nullptr;
 
     if (mPresenter && mViewer && mViewer->getCamera()->getGraphicsContext())
-        mViewer->getCamera()->getGraphicsContext()->setSwapCallback(nullptr);
+        mViewer->getCamera()->getGraphicsContext()->setUserData(nullptr);
     mPresenter = nullptr;
     mViewer = nullptr;
 
@@ -832,7 +862,7 @@ void NUMIDIUM::Engine::createWindow()
     if (mPresenter)
     {
         mPresenter->initialize(mWindow);
-        graphicsWindow->setSwapCallback(mPresenter);
+        graphicsWindow->setUserData(mPresenter);
     }
     camera->setGraphicsContext(graphicsWindow);
     camera->setViewport(0, 0, graphicsWindow->getTraits()->width, graphicsWindow->getTraits()->height);
@@ -1277,7 +1307,7 @@ void NUMIDIUM::Engine::go()
     mEncoder = std::make_unique<ToUTF8::Utf8Encoder>(mEncoding);
 
     // Setup viewer
-    mViewer = new osgViewer::Viewer;
+    mViewer = new ClientViewer;
     if (mPresenter)
         mViewer->setThreadingModel(osgViewer::Viewer::SingleThreaded);
     mViewer->getCamera()->getOrCreateStateSet()->removeAttribute(osg::StateAttribute::MATERIAL);

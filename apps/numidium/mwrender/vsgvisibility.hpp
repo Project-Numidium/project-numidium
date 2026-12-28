@@ -1,6 +1,9 @@
 #ifndef NUMIDIUM_MWRENDER_VSGVISIBILITY_HPP
 #define NUMIDIUM_MWRENDER_VSGVISIBILITY_HPP
 
+#include "vsgviews.hpp"
+
+#include <optional>
 #include <vsg/app/Camera.h>
 #include <vsg/nodes/VertexIndexDraw.h>
 #include <vsg/state/ComputePipeline.h>
@@ -8,11 +11,9 @@
 
 namespace MWRender
 {
-    // Keep the combined push constants within the 128 bytes guaranteed by Vulkan.
     struct AuxiliaryViews
     {
-        vsg::vec4 mWater; // plane height, reflect objects, shadow texel scale
-        vsg::vec4 mShadowX, mShadowY;
+        std::optional<vsg::mat4> mReflection, mShadow;
     };
 
     struct IndirectMesh final : vsg::Inherit<vsg::VertexIndexDraw, IndirectMesh>
@@ -25,6 +26,7 @@ namespace MWRender
         vsg::dsphere mSphere;
         vsg::ref_ptr<vsg::Buffer> mTransforms, mCommands;
         VkDeviceSize mTransformOffset = 0, mCommandOffset = 0;
+        VkDeviceSize mTransformStride = 0, mCommandStride = 0;
 
         void occluders(const vsg::vec3Array& vertices, const vsg::ushortArray& elements, float winding);
         void record(vsg::CommandBuffer& command) const override;
@@ -43,8 +45,7 @@ namespace MWRender
         struct Params
         {
             vsg::mat4 mClip;
-            AuxiliaryViews mAuxiliary;
-            uint32_t mBatches, mFaces, mPass;
+            uint32_t mBatches, mFaces, mPass, mTransformBase, mDrawBase;
         };
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::mat4 mClip;

@@ -1,4 +1,5 @@
 #include "vsgpreviews.hpp"
+#include "vsgviews.hpp"
 
 #include "characterpreview.hpp"
 #include "vsgactors.hpp"
@@ -80,7 +81,7 @@ namespace MWRender
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
             mActors.setPreview(*view.mRoot);
             auto camera = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, w, h));
-            mRender->addChild(vsg::View::create(camera, mActors.root()));
+            mRender->addChild(sceneView(camera, mActors.root()));
             Log(Debug::Verbose) << "VSG actor preview: " << w << "x" << h;
         }
 

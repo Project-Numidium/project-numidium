@@ -33,13 +33,29 @@ namespace MWRender
         unsigned mSamples = 0;
         unsigned mGpuSamples = 0;
 
-        std::packaged_task<vsg::TransferTask::TransferResult()> mTransfer;
-        std::binary_semaphore mReady{ 0 };
-        std::jthread mWorker;
+        struct Recorder
+        {
+            std::packaged_task<void()> mJob;
+            std::binary_semaphore mReady{ 0 };
+            std::jthread mThread;
+
+            Recorder();
+            ~Recorder();
+            std::future<void> start(std::packaged_task<void()> job);
+        };
+        std::array<Recorder, 3> mRecorders;
+        bool mSerialViews;
 
         void wait(unsigned slot);
 
     public:
+        enum Order
+        {
+            Upload = -3,
+            Reflection = -2,
+            Shadow = -1,
+            Main = 0
+        };
         enum Stage
         {
             Wait,

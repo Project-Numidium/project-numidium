@@ -1,4 +1,5 @@
 #include "vsgmodels.hpp"
+#include "vsgviews.hpp"
 
 #include "vsgtextures.hpp"
 
@@ -343,6 +344,7 @@ namespace MWRender
                                 vsg::ShaderModule::SPIRV(std::begin(interior_vert), std::end(interior_vert))),
                     vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
                         vsg::ShaderModule::SPIRV(std::begin(interior_frag), std::end(interior_frag))) };
+                addShadowStage(mStages);
             }
 
             void prune() { mTextures.prune(); }

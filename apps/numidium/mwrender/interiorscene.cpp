@@ -10,6 +10,7 @@
 #include <components/esmloader/worldcontent.hpp>
 #include <components/misc/convert.hpp>
 #include <components/misc/resourcehelpers.hpp>
+#include <components/myguiplatform/uipresenter.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/depth.hpp>
@@ -139,7 +140,7 @@ namespace MWRender
         : mImpl(std::make_unique<Impl>(viewer, resources, normalMapPattern))
     {
         if (auto* context = viewer.getCamera()->getGraphicsContext())
-            mImpl->mPresenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback());
+            mImpl->mPresenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context));
         if (mImpl->mPresenter)
             mImpl->mLayer = mImpl->mPresenter->prepareInterior(resources, cell, interior, normalMapPattern);
         mImpl->mLights->addChild(mImpl->mActors);

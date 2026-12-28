@@ -1,7 +1,9 @@
 #include "vsgeffects.hpp"
 
+#include "shadow.frag.hpp"
 #include "vsgactors.hpp"
 #include "vsgexterior.hpp"
+#include "vsgviews.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/settings/shadermanager.hpp>
@@ -18,6 +20,15 @@
 
 namespace MWRender
 {
+    void addShadowStage(vsg::ShaderStages& stages)
+    {
+        stages.back()->mask = colorViews;
+        auto shadow = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
+            vsg::ShaderModule::SPIRV(std::begin(shadow_frag), std::end(shadow_frag)));
+        shadow->mask = sceneMask(ScenePass::Shadow);
+        stages.push_back(shadow);
+    }
+
     namespace
     {
         using Image = vsg::ref_ptr<vsg::ImageInfo>;
@@ -35,7 +46,7 @@ namespace MWRender
             vsg::ref_ptr<vsg::RenderGraph> mGraph = vsg::RenderGraph::create();
             Image mColor, mDepth;
 
-            Target(vsg::Window& window, unsigned w, unsigned h)
+            Target(vsg::Window& window, unsigned w, unsigned h, bool depthOnly = false)
             {
                 auto* device = window.getDevice().get();
                 const auto format = window.surfaceFormat().format;
@@ -59,15 +70,26 @@ namespace MWRender
                     }
                     return vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 };
-                mColor = create(false);
+                if (!depthOnly)
+                    mColor = create(false);
                 mDepth = create(true);
                 auto color = vsg::defaultColorAttachment(format);
                 auto depth = vsg::defaultDepthAttachment(VK_FORMAT_D32_SFLOAT);
                 depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
                 color.finalLayout = depth.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
                 vsg::SubpassDescription pass{};
-                pass.colorAttachments.push_back({ 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL });
-                pass.depthStencilAttachments.push_back({ 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL });
+                vsg::RenderPass::Attachments attachments;
+                vsg::ImageViews images;
+                if (!depthOnly)
+                {
+                    attachments.push_back(color);
+                    images.push_back(mColor->imageView);
+                    pass.colorAttachments.push_back({ 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL });
+                }
+                attachments.push_back(depth);
+                images.push_back(mDepth->imageView);
+                pass.depthStencilAttachments.push_back(
+                    { depthOnly ? 0u : 1u, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL });
                 vsg::SubpassDependency reuse{}, ready{};
                 reuse.srcSubpass = ready.dstSubpass = VK_SUBPASS_EXTERNAL;
                 reuse.dstSubpass = ready.srcSubpass = 0;
@@ -77,14 +99,13 @@ namespace MWRender
                 reuse.srcAccessMask = ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
                 reuse.dstAccessMask = ready.srcAccessMask
                     = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-                auto renderPass = vsg::RenderPass::create(device, vsg::RenderPass::Attachments{ color, depth },
-                    vsg::RenderPass::Subpasses{ pass }, vsg::RenderPass::Dependencies{ reuse, ready });
-                mGraph->framebuffer = vsg::Framebuffer::create(
-                    renderPass, vsg::ImageViews{ mColor->imageView, mDepth->imageView }, w, h, 1);
+                auto renderPass = vsg::RenderPass::create(device, attachments, vsg::RenderPass::Subpasses{ pass },
+                    vsg::RenderPass::Dependencies{ reuse, ready });
+                mGraph->framebuffer = vsg::Framebuffer::create(renderPass, images, w, h, 1);
                 mGraph->renderArea = { { 0, 0 }, { w, h } };
                 mGraph->windowResizeHandler = {};
-                mGraph->clearValues.resize(2);
-                mGraph->clearValues[1].depthStencil = { 0, 0 };
+                mGraph->clearValues.resize(images.size());
+                mGraph->clearValues.back().depthStencil = { 0, 0 };
             }
         };
 
@@ -248,7 +269,7 @@ namespace MWRender
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
-        mAuxiliary.mWater = vsg::vec4(height, float(config.mDetail >= 2), 0, 0);
+        mAuxiliary = {};
         if (!config.mWater && !config.mPost && !mShadow)
             return changed;
         auto& data = *mData;
@@ -265,13 +286,11 @@ namespace MWRender
         if (mShadow)
             shadow = shadowCamera(*mShadow, look.eye, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
                 distance, config.mShadow);
-        if (config.mObjects)
-        {
-            const auto rows = vsg::transpose(shadow);
-            mAuxiliary.mShadowX = vsg::vec4(rows[0]);
-            mAuxiliary.mShadowY = vsg::vec4(rows[1]);
-            mAuxiliary.mWater.z = 1.f / distance;
-        }
+        if (mShadow && config.mObjects)
+            mAuxiliary.mShadow = vsg::mat4(shadow);
+        if (mReflection && config.mDetail >= 2)
+            mAuxiliary.mReflection
+                = vsg::mat4(mReflection->projectionMatrix->transform() * mReflection->viewMatrix->transform());
         for (unsigned i = 0; i < 4; ++i)
         {
             data[i] = vsg::vec4(inverse[i]);
@@ -287,7 +306,7 @@ namespace MWRender
         return changed;
     }
 
-    void VsgEffects::attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
+    void VsgEffects::attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
         vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models,
         const VsgActors* actors, vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior,
         vsg::ref_ptr<vsg::vec4Array> lights)
@@ -296,10 +315,10 @@ namespace MWRender
         if (!config.mWater && !config.mPost && !mShadow)
         {
             output.addChild(background);
-            output.addChild(vsg::View::create(camera, scene));
+            output.addChild(sceneView(camera, scene));
             return;
         }
-        auto& window = *graph.window;
+        auto& window = *graphs.mMain.window;
         Target world(window, config.mWidth, config.mHeight);
         Image mirrorColor = world.mColor, mirrorDepth = world.mDepth, shadowDepth = world.mDepth;
         if (mReflection)
@@ -323,14 +342,14 @@ namespace MWRender
                 group->addChild(actors->characters());
                 group->addChild(actors->player());
             }
-            reflection.mGraph->addChild(vsg::View::create(mReflection, group));
-            graph.addChild(reflection.mGraph);
+            reflection.mGraph->addChild(sceneView(mReflection, group, ScenePass::Reflection));
+            graphs.mReflection.addChild(reflection.mGraph);
             mirrorColor = reflection.mColor;
             mirrorDepth = reflection.mDepth;
         }
         if (mShadow)
         {
-            Target caster(window, config.mShadow, config.mShadow);
+            Target caster(window, config.mShadow, config.mShadow, true);
             auto group = vsg::Group::create();
             if (config.mTerrain)
                 group->addChild(exterior->terrain());
@@ -345,13 +364,17 @@ namespace MWRender
                 group->addChild(actors->characters());
             if (config.mPlayer && actors)
                 group->addChild(actors->player());
-            caster.mGraph->addChild(vsg::View::create(mShadow, group));
-            graph.addChild(caster.mGraph);
+            auto view = sceneView(mShadow, group, ScenePass::Shadow);
+            auto blend = vsg::ColorBlendState::create();
+            blend->attachments.clear();
+            view->overridePipelineStates.push_back(blend);
+            caster.mGraph->addChild(view);
+            graphs.mShadow.addChild(caster.mGraph);
             shadowDepth = caster.mDepth;
         }
         world.mGraph->addChild(background);
-        world.mGraph->addChild(vsg::View::create(camera, scene));
-        graph.addChild(world.mGraph);
+        world.mGraph->addChild(sceneView(camera, scene));
+        graphs.mMain.addChild(world.mGraph);
         auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(38u, vsg::vec4{});
         auto normals = config.mWater ? exterior->normals() : world.mColor;
         auto pass = composite({ vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
@@ -359,7 +382,7 @@ namespace MWRender
             vsg::DescriptorImage::create(world.mDepth, 4), vsg::DescriptorImage::create(mirrorColor, 5),
             vsg::DescriptorImage::create(mirrorDepth, 6), vsg::DescriptorImage::create(shadowDepth, 7),
             vsg::DescriptorImage::create(normals, 8) });
-        output.addChild(vsg::View::create(camera, pass));
+        output.addChild(sceneView(camera, pass));
         Log(Debug::Verbose) << "VSG effects: water=" << config.mWater << " reflection=" << config.mReflection
                             << " shadow=" << config.mShadow << " post=" << config.mPost;
     }

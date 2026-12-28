@@ -9,8 +9,14 @@
 #include <vsg/app/RenderGraph.h>
 #include <vsg/nodes/Group.h>
 
+namespace osg
+{
+    class FrameStamp;
+}
+
 namespace MWRender
 {
+    struct SceneGraphs;
     struct VsgOptions;
 
     class VsgScene final : public InteriorLayer
@@ -37,8 +43,8 @@ namespace MWRender
         void setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
         bool prepareEffects(VkExtent2D extent);
-        void attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background);
-        bool updateScene(unsigned frame);
+        void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background);
+        bool updateScene(unsigned frame, osg::FrameStamp* stamp);
         bool legacyVisible() const;
         osg::Texture* depth() const;
         std::span<const vsg::vec3> lines() const;

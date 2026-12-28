@@ -3,6 +3,7 @@
 
 #include "vsgscene.hpp"
 #include "vsgtextures.hpp"
+#include "vsgviews.hpp"
 #include <components/sceneutil/depth.hpp>
 
 #include <components/debug/debuglog.hpp>
@@ -415,7 +416,7 @@ namespace MWRender
             }
 
             void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
-                const VsgScene* scene, unsigned slot) override
+                const VsgScene* scene, unsigned slot, bool uiOnly) override
             {
                 auto& staging = mSlots.at(slot);
                 staging.mDescriptors.clear();
@@ -436,7 +437,8 @@ namespace MWRender
                 if (!mWhite.mImage)
                     std::memset(stage(mWhite, 1, 1), 255, 4);
                 mLayer = scene && scene->legacyVisible();
-                if (!scene || mLayer)
+                const bool importBackground = !scene && !uiOnly;
+                if (importBackground || mLayer)
                 {
                     PixelPack pack(state);
                     glReadPixels(0, 0, extent.width, extent.height, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -489,7 +491,8 @@ namespace MWRender
                 staging.mBuffer = mBuffer;
                 mBuffer->getDeviceMemory(mContext->deviceID)->copy(0, mBytes.size(), mBytes.data());
                 if (first > 6 && !std::exchange(mLoggedUi, true))
-                    Log(Debug::Info) << "VSG UI: " << mDraws.size() - 1 << " batches, " << first - 6 << " vertices";
+                    Log(Debug::Info) << "VSG UI: " << mDraws.size() - (importBackground ? 1 : 0) << " batches, "
+                                     << first - 6 << " vertices";
             }
 
             void upload(vsg::CommandBuffer& cmd) const
@@ -590,23 +593,24 @@ namespace MWRender
         };
     }
 
-    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, vsg::CommandGraph& graph,
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, const SceneGraphs& graphs,
         VsgScene* scene, const VsgPreviews& previews, std::shared_ptr<UiPass> previous)
     {
         if (scene)
             uploads.addChild(scene->compute());
-        previews.attach(graph);
+        previews.attach(graphs.mMain);
         auto renderer
             = previous ? std::static_pointer_cast<Renderer>(previous) : std::make_shared<Renderer>(window, previews);
         uploads.addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->upload(cmd); }));
         auto render = vsg::RenderGraph::create(vsg::ref_ptr<vsg::Window>(&window));
+        render->setClearValues({ { 0.f, 0.f, 0.f, 1.f } });
         if (scene)
         {
             scene->attach(
-                graph, *render, UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, true); }));
+                graphs, *render, UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, true); }));
         }
         render->addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, false); }));
-        graph.addChild(render);
+        graphs.mMain.addChild(render);
         return renderer;
     }
 }

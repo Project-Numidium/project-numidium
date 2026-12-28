@@ -61,6 +61,8 @@ namespace MWRender
         Mask_Billboard = (1 << 21),
     };
 
+    constexpr inline unsigned int sUiOnlyMask = Mask_GUI | Mask_PreCompile;
+
     // Defines masks to remove when using ToggleWorld command
     constexpr inline unsigned int sToggleWorldMask
         = Mask_Actor | Mask_Terrain | Mask_Object | Mask_Static | Mask_Groundcover | Mask_Billboard;

@@ -197,7 +197,7 @@ if(BUILD_NUMIDIUM)
         target_sources(numidium PRIVATE
             mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
             mwrender/vsgframe.cpp mwrender/vsgframe.hpp
-            mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp
+            mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp mwrender/vsgviews.hpp
             mwrender/vsgscene.cpp mwrender/vsgscene.hpp
             mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
             mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
@@ -220,7 +220,12 @@ if(BUILD_NUMIDIUM)
         add_custom_command(OUTPUT "${indirect_vertex}"
             COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDIRECT=1 --vn indirect_vert -o "${indirect_vertex}" "${vertex_source}"
             DEPENDS "${vertex_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-        target_sources(numidium PRIVATE "${indirect_vertex}")
+        set(shadow_fragment "${CMAKE_CURRENT_BINARY_DIR}/shadow.frag.hpp")
+        set(fragment_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.frag")
+        add_custom_command(OUTPUT "${shadow_fragment}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V -DDEPTH_ONLY=1 --vn shadow_frag -o "${shadow_fragment}" "${fragment_source}"
+            DEPENDS "${fragment_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${indirect_vertex}" "${shadow_fragment}")
         target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)
         target_link_libraries(numidium vsg::vsg)

@@ -1,4 +1,5 @@
 #include "vsgwindow.hpp"
+#include "vsgviews.hpp"
 
 #include "screenshotmanager.hpp"
 #include "vsgframe.hpp"
@@ -342,7 +343,7 @@ namespace MWRender
             SDL_Window* mWindow = nullptr;
             vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
             vsg::ref_ptr<vsg::Viewer> mViewer;
-            vsg::ref_ptr<vsg::CommandGraph> mGraph;
+            vsg::ref_ptr<vsg::CommandGraph> mGraph, mReflection, mShadow;
             vsg::ref_ptr<vsg::CommandGraph> mUploads;
             VsgPreviews mPreviews;
             std::shared_ptr<UiPass> mPass;
@@ -359,20 +360,25 @@ namespace MWRender
                 if (rebuild)
                 {
                     mGraph->children.clear();
+                    mReflection->children.clear();
+                    mShadow->children.clear();
                     mUploads->children.clear();
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Start);
-                    mPass = addUiPass(*mAdapter, *mUploads, *mGraph, scene, mPreviews, mPass);
+                    mPass
+                        = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, *mShadow }, scene, mPreviews, mPass);
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Prepared);
                     mFrames->attach(*mGraph, VsgFrames::TimestampPoint::Rendered);
                     // Compile contexts are specific to the set of views.
                     mViewer->compileManager = {};
                 }
                 if (mViewer->recordAndSubmitTasks.empty())
-                    mViewer->assignRecordAndSubmitTaskAndPresentation({ mUploads, mGraph });
+                    mViewer->assignRecordAndSubmitTaskAndPresentation({ mUploads, mReflection, mShadow, mGraph });
                 if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
                     throw std::runtime_error("VSG did not configure client presentation");
                 if (const auto result = mViewer->compile(); !result)
                     throw std::runtime_error(result.message);
+                mReflection->accept(mResources);
+                mShadow->accept(mResources);
                 mGraph->accept(mResources);
                 mUploads->accept(mResources);
                 if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
@@ -389,6 +395,8 @@ namespace MWRender
             std::filesystem::path mScreenshots;
             std::set<unsigned> mTestFrames;
             unsigned mFrame = 0;
+            unsigned mWorldFrame = 0;
+            const bool mCaptureWorldOnly = std::getenv("NUMIDIUM_VSG_CAPTURE_WORLD_ONLY") != nullptr;
 
         public:
             explicit ClientPresenter(std::filesystem::path screenshots)
@@ -454,7 +462,11 @@ namespace MWRender
                 mViewer->addWindow(mAdapter);
                 mGraph = vsg::CommandGraph::create(mAdapter);
                 mUploads = vsg::CommandGraph::create(mAdapter);
-                mUploads->submitOrder = -1;
+                mReflection = vsg::CommandGraph::create(mAdapter);
+                mShadow = vsg::CommandGraph::create(mAdapter);
+                mUploads->submitOrder = VsgFrames::Upload;
+                mReflection->submitOrder = VsgFrames::Reflection;
+                mShadow->submitOrder = VsgFrames::Shadow;
                 mFrames = std::make_unique<VsgFrames>(*mAdapter, mGraph->queueFamily);
                 configure(nullptr, true);
                 Log(Debug::Info) << "VSG client UI ready with offscreen OpenGL scene and preview targets";
@@ -469,7 +481,13 @@ namespace MWRender
                 mBatches.insert(mBatches.end(), batches.begin(), batches.end());
             }
 
-            void swapBuffersImplementation(osg::GraphicsContext* gc) override
+            bool ownsWorld() const override
+            {
+                auto scene = mActive.lock();
+                return scene && !scene->legacyVisible();
+            }
+
+            void present(osg::GraphicsContext& context, bool uiOnly) override
             try
             {
                 const auto size = pixelSize(mWindow);
@@ -487,10 +505,12 @@ namespace MWRender
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
                 const auto slot = mFrames->begin();
-                const auto scene = mActive.lock();
-                const auto* stamp = gc->getState()->getFrameStamp();
+                // Startup splash and unconverted worlds still need the GL background.
+                // Loading screens, menus and video already supply complete UI batches.
+                const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
+                auto* stamp = context.getState()->getFrameStamp();
                 const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D());
-                const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame);
+                const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame, stamp);
                 const bool previewsChanged
                     = mPreviews.update(*mAdapter, mBatches, stamp ? stamp->getFrameNumber() : mFrame);
                 mFrames->mark(VsgFrames::Scene);
@@ -501,10 +521,15 @@ namespace MWRender
                 mFrames->mark(VsgFrames::Compile);
                 if (mSceneCapture)
                     mBatches.clear();
-                mPass->prepare(*gc->getState(), mBatches, mAdapter->extent2D(), scene.get(), slot);
+                mPass->prepare(*context.getState(), mBatches, mAdapter->extent2D(), scene.get(), slot, uiOnly);
                 mBatches.clear();
                 vsg::ref_ptr<Capture> capture;
-                const bool test = mTestFrames.contains(++mFrame);
+                // Loading frames depend on IO and can outnumber the entire gameplay test.
+                ++mFrame;
+                if (scene)
+                    ++mWorldFrame;
+                const auto captureFrame = mCaptureWorldOnly ? mWorldFrame : mFrame;
+                const bool test = (!mCaptureWorldOnly || scene) && mTestFrames.contains(captureFrame);
                 if (test || !mPendingScreenshots.empty() || mSceneCapture)
                 {
                     capture = Capture::create(mAdapter);
@@ -518,8 +543,8 @@ namespace MWRender
                 if (capture)
                 {
                     mGraph->children.pop_back();
-                    const auto path
-                        = test ? mScreenshots / ("vsg-ui-" + std::to_string(mFrame) + ".bmp") : std::filesystem::path{};
+                    const auto path = test ? mScreenshots / ("vsg-ui-" + std::to_string(captureFrame) + ".bmp")
+                                           : std::filesystem::path{};
                     // A save renders an extra frame without the HUD. Keep normal
                     // screenshot requests queued for the next presented UI frame.
                     auto callback = std::exchange(mSceneCapture, {});
@@ -530,7 +555,7 @@ namespace MWRender
                     }
                     capture->save(path, callback);
                     if (test)
-                        Log(Debug::Verbose) << "VSG captured UI frame " << mFrame;
+                        Log(Debug::Verbose) << "VSG captured UI frame " << captureFrame;
                 }
             }
             catch (const vsg::Exception& error)
@@ -550,7 +575,7 @@ namespace MWRender
             if (!options.mCell.empty())
             {
                 scene = std::make_unique<VsgScene>(options, adapter->extent2D(), adapter->surfaceFormat().format);
-                view = vsg::View::create(scene->camera(), scene->root());
+                view = sceneView(scene->camera(), scene->root());
             }
             auto viewer = vsg::Viewer::create();
             viewer->addWindow(adapter);

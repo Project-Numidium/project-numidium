@@ -449,22 +449,26 @@ namespace MWRender
         return changed;
     }
 
-    void VsgScene::attach(vsg::CommandGraph& graph, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background)
+    void VsgScene::attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background)
     {
         auto& impl = *mImpl;
-        impl.mEffects.attach(graph, output, background, impl.mCamera, impl.mRoot, impl.mModels->root(),
+        impl.mEffects.attach(graphs, output, background, impl.mCamera, impl.mRoot, impl.mModels->root(),
             impl.mActors.get(), impl.mTransientRoot, impl.mExterior.get(), impl.mLights);
     }
 
-    bool VsgScene::updateScene(unsigned frame)
+    bool VsgScene::updateScene(unsigned frame, osg::FrameStamp* stamp)
     {
-        const bool actors = mImpl->mActors && mImpl->mActors->update(frame);
+        // The compatibility camera advances emitters only when drawing a background.
+        auto* simulation = mImpl->mLegacy ? nullptr : stamp;
+        const bool actors = mImpl->mActors && mImpl->mActors->update(frame, simulation);
+        if (mImpl->mExterior && !mImpl->mLegacy)
+            mImpl->mExterior->selectPages(mImpl->mLook->eye, stamp ? stamp->getReferenceTime() : 0.);
         const bool pages = mImpl->mExterior && mImpl->mExterior->update(frame);
         const bool grid = std::exchange(mImpl->mGridChanged, false);
         if (mImpl->mSkyTransform)
             mImpl->mSkyTransform->matrix = vsg::translate(mImpl->mLook->eye);
-        const bool weather = mImpl->mWeather && mImpl->mWeather->update(frame);
-        const bool effects = mImpl->mTransient && mImpl->mTransient->update(frame);
+        const bool weather = mImpl->mWeather && mImpl->mWeather->update(frame, simulation);
+        const bool effects = mImpl->mTransient && mImpl->mTransient->update(frame, simulation);
         if (effects)
             Log(Debug::Verbose) << "VSG effect roots: " << mImpl->mTransient->root()->children.size();
         return actors || pages || grid || weather || effects;

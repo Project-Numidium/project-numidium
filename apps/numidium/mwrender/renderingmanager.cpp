@@ -18,6 +18,7 @@
 
 #include <osgViewer/Viewer>
 
+#include <components/myguiplatform/uipresenter.hpp>
 #include <components/nifosg/nifloader.hpp>
 #include <components/sptosg/sptloader.hpp>
 
@@ -308,7 +309,7 @@ namespace MWRender
         mObjects = std::make_unique<Objects>(mResourceSystem, sceneRoot, unrefQueue);
         auto* camera = mViewer->getCamera();
         if (auto* context = camera->getGraphicsContext())
-            if (auto* presenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback()))
+            if (auto* presenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context)))
                 mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
 
         if (getenv("NUMIDIUM_DONT_PRECOMPILE") == nullptr)
@@ -876,7 +877,7 @@ namespace MWRender
         auto* camera = mViewer->getCamera();
         if (auto* context = camera->getGraphicsContext())
         {
-            if (auto* presenter = dynamic_cast<InteriorPresenter*>(context->getSwapCallback()))
+            if (auto* presenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context)))
             {
                 // Both client scene models and projectiles are attached directly
                 // to the lighting root. Free-standing effects own a transform too.

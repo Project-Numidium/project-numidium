@@ -11,6 +11,7 @@
 
 namespace MWRender
 {
+    struct SceneGraphs;
     osg::ref_ptr<MyGUIPlatform::UiPresenter> createVsgUi(const std::filesystem::path& screenshots);
 
     class VsgScene;
@@ -20,11 +21,11 @@ namespace MWRender
     public:
         virtual ~UiPass() = default;
         virtual void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
-            const VsgScene* scene, unsigned slot)
+            const VsgScene* scene, unsigned slot, bool uiOnly)
             = 0;
     };
 
-    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, vsg::CommandGraph& graph,
+    std::shared_ptr<UiPass> addUiPass(vsg::Window& window, vsg::CommandGraph& uploads, const SceneGraphs& graphs,
         VsgScene* scene, const VsgPreviews& previews, std::shared_ptr<UiPass> previous);
 }
 

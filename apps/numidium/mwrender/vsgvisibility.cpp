@@ -66,10 +66,12 @@ namespace MWRender
         vkCmdBindVertexBuffers(
             cmd, 0, static_cast<uint32_t>(data.vkBuffers.size()), data.vkBuffers.data(), data.offsets.data());
         const auto instances = mTransforms->vk(command.deviceID);
-        vkCmdBindVertexBuffers(cmd, 5, 1, &instances, &mTransformOffset);
+        const auto pass = scenePassIndex(command.traversalMask);
+        const auto offset = mTransformOffset + pass * mTransformStride;
+        vkCmdBindVertexBuffers(cmd, 5, 1, &instances, &offset);
         vkCmdBindIndexBuffer(cmd, indices->buffer->vk(command.deviceID), indices->offset, indexType);
-        vkCmdDrawIndexedIndirect(
-            cmd, mCommands->vk(command.deviceID), mCommandOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
+        vkCmdDrawIndexedIndirect(cmd, mCommands->vk(command.deviceID), mCommandOffset + pass * mCommandStride, 1,
+            sizeof(VkDrawIndexedIndirectCommand));
     }
 
     VsgVisibility::VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous)
@@ -151,13 +153,18 @@ namespace MWRender
             return buffer;
         };
         mInput = allocate(mInstances.size() * sizeof(Instance), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-        auto transforms = allocate(mInstances.size() * sizeof(vsg::mat4), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        auto commands
-            = allocate(mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        // One allocation per output, with non-overlapping runs per view.
+        // Switching effects does not invalidate the compiled model resources.
+        const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
+        const VkDeviceSize commandStride = mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand);
+        auto transforms = allocate(3 * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        auto commands = allocate(3 * commandStride, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         mDepth
             = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         for (auto& mesh : mMeshes)
         {
+            mesh->mCommandStride = commandStride;
+            mesh->mTransformStride = transformStride;
             mesh->mTransforms = transforms;
             mesh->mCommands = commands;
         }
@@ -226,7 +233,7 @@ namespace MWRender
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPipeline->vk(command.deviceID));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         static_assert(sizeof(Params) <= 128);
-        Params params{ mClip, mAuxiliary, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0 };
+        Params params{ mClip, static_cast<uint32_t>(mMeshes.size()), mFaceCount, 0, 0, 0 };
         const uint32_t counts[]{ mFaceCount * 64u, 2048, 512, 128, params.mBatches };
         for (params.mPass = mFaceCount ? 0 : 4; params.mPass < 5; ++params.mPass)
         {
@@ -235,6 +242,21 @@ namespace MWRender
             if (params.mPass < 4)
                 barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
         }
+        // Auxiliary views never consult the eye's occlusion pyramid.
+        const auto compact = [&](const std::optional<vsg::mat4>& clip, ScenePass pass) {
+            if (!clip)
+                return;
+            const uint32_t index = static_cast<uint32_t>(pass);
+            params.mClip = *clip;
+            params.mPass = 4;
+            params.mFaces = 0;
+            params.mTransformBase = index * static_cast<uint32_t>(mInstances.size());
+            params.mDrawBase = index * params.mBatches;
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+            vkCmdDispatch(cmd, (params.mBatches + 63) / 64, 1, 1);
+        };
+        compact(mAuxiliary.mReflection, ScenePass::Reflection);
+        compact(mAuxiliary.mShadow, ScenePass::Shadow);
         barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }

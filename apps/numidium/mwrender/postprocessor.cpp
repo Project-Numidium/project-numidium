@@ -15,6 +15,7 @@
 #include <components/misc/pathhelpers.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/misc/strings/lower.hpp>
+#include <components/myguiplatform/uipresenter.hpp>
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/color.hpp>
 #include <components/sceneutil/depth.hpp>
@@ -298,7 +299,17 @@ namespace MWRender
         unsigned frameId = nv.getTraversalNumber() % 2;
 
         if (nv.getVisitorType() == osg::NodeVisitor::CULL_VISITOR)
+        {
+            // The root still contains the GUI and independent RTT cameras.
+            // A save can install an extra readback drawable on the HUD camera.
+            auto* presenter = MyGUIPlatform::UiPresenter::get(mViewer->getCamera()->getGraphicsContext());
+            if (presenter && presenter->ownsWorld() && mHUDCamera->getNumChildren() == mCanvases.size())
+            {
+                mRootNode->accept(nv);
+                return;
+            }
             cull(frameId, static_cast<osgUtil::CullVisitor*>(&nv));
+        }
         else if (nv.getVisitorType() == osg::NodeVisitor::UPDATE_VISITOR)
             update(frameId);
 

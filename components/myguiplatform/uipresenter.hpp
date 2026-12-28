@@ -22,10 +22,17 @@ namespace MyGUIPlatform
         size_t mVertexCount;
     };
 
-    class UiPresenter : public osg::GraphicsContext::SwapCallback
+    class UiPresenter : public osg::Referenced
     {
     public:
         using Screenshot = std::function<void(const osg::Image&)>;
+        static UiPresenter* get(osg::GraphicsContext* context)
+        {
+            return context ? dynamic_cast<UiPresenter*>(context->getUserData()) : nullptr;
+        }
+
+        virtual bool ownsWorld() const = 0;
+        virtual void present(osg::GraphicsContext& context, bool uiOnly) = 0;
         virtual void capture(Screenshot callback) = 0;
         virtual void initialize(SDL_Window* window) = 0;
         virtual void draw(osg::State& state, std::span<const Batch> batches) = 0;

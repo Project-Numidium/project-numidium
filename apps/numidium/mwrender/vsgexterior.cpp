@@ -1,4 +1,5 @@
 #include "vsgexterior.hpp"
+#include "vsgviews.hpp"
 
 #include "vismask.hpp"
 #include "vsgactors.hpp"
@@ -93,6 +94,7 @@ namespace MWRender
                                           vsg::ShaderModule::SPIRV(std::begin(vert), std::end(vert))),
                 vsg::ShaderStage::create(
                     VK_SHADER_STAGE_FRAGMENT_BIT, "main", vsg::ShaderModule::SPIRV(std::begin(frag), std::end(frag))) };
+            stages.back()->mask = colorViews;
             auto input = vsg::VertexInputState::create();
             if (land)
             {
@@ -212,6 +214,10 @@ namespace MWRender
                 = vsg::MatrixTransform::create(vsg::translate(page.mCenter.x() * scale, page.mCenter.y() * scale, 0.0));
             // Sample the source layers even at composite LODs. Split material work at cell boundaries so
             // blend map resolution and layer counts are bounded independently of the mesh LOD.
+            // All materials reference the same stitched mesh. Only the first
+            // draw is needed for depth, without the color shader's region clip.
+            auto passes = vsg::Switch::create();
+            model->addChild(passes);
             const int regions = std::max(1, static_cast<int>(page.mSize));
             const float size = page.mSize / regions;
             const float repeat = static_cast<float>(storage.getTextureTileCount(size, space));
@@ -235,7 +241,7 @@ namespace MWRender
                         auto state
                             = pass(i == 0 ? mBase : mAdd, params, map, masks.empty() ? mWhite : blendMap(masks.at(i)));
                         state->addChild(draw);
-                        model->addChild(state);
+                        passes->addChild(passes->children.empty() ? vsg::MASK_ALL : colorViews, state);
                     }
                 }
             const auto& bound = mesh.getBound();
@@ -360,6 +366,12 @@ namespace MWRender
     void VsgExterior::setFrame(osg::Camera& camera, const ExteriorFrame& frame)
     {
         mImpl->setFrame(camera, frame);
+    }
+
+    void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)
+    {
+        mImpl->mWorld->selectPages(*mImpl->mView,
+            osg::Vec3f(static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)), referenceTime);
     }
 
     bool VsgExterior::update(unsigned frame)

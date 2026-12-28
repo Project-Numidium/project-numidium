@@ -4,6 +4,7 @@
 #include <cstring>
 #include <mutex>
 
+#include <components/myguiplatform/uipresenter.hpp>
 #include <components/stereo/multiview.hpp>
 #include <components/stereo/stereomanager.hpp>
 
@@ -83,7 +84,7 @@ namespace MWRender
             // The legacy framebuffer only has actors when the interior is drawn by Vulkan.
             // Request the world pass of this traversal, with the HUD excluded.
             auto* context = renderInfo.getState()->getGraphicsContext();
-            if (auto* presenter = dynamic_cast<SceneCapture*>(context->getSwapCallback()))
+            if (auto* presenter = dynamic_cast<SceneCapture*>(MyGUIPlatform::UiPresenter::get(context)))
             {
                 if (presenter->captureScene([image = mImage, w = mWidth, h = mHeight](const osg::Image& frame) {
                         const double aspect = double(w) / h;

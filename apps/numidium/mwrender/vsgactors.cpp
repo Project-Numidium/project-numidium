@@ -1,4 +1,5 @@
 #include "vsgactors.hpp"
+#include "vsgviews.hpp"
 
 #include "vismask.hpp"
 #include "vsgtextures.hpp"
@@ -15,7 +16,9 @@
 #include <osg/BlendFunc>
 #include <osg/TexMat>
 #include <osg/Texture2D>
+#include <osgParticle/ParticleProcessor>
 #include <osgParticle/ParticleSystem>
+#include <osgParticle/ParticleSystemUpdater>
 #include <osgUtil/CullVisitor>
 #include <set>
 #include <vsg/all.h>
@@ -108,15 +111,27 @@ namespace MWRender
                 if (auto* rig = dynamic_cast<SceneUtil::RigGeometry*>(mSource.get()))
                 {
                     world.preMult(rig->pose(mPose, frame));
+                    bool changed = false;
                     for (size_t i = 0; i < mPose.size(); ++i)
-                        (*mPalette)[i] = matrix<vsg::mat4>(mPose[i]);
-                    mPalette->dirty();
+                    {
+                        const auto pose = matrix<vsg::mat4>(mPose[i]);
+                        if (pose != (*mPalette)[i])
+                        {
+                            (*mPalette)[i] = pose;
+                            changed = true;
+                        }
+                    }
+                    if (changed)
+                        mPalette->dirty();
                 }
                 if (auto* morph = dynamic_cast<SceneUtil::MorphGeometry*>(mSource.get()))
                 {
                     morph->evaluate(mVertices);
-                    std::memcpy(mPositions->dataPointer(), mVertices.data(), mPositions->dataSize());
-                    mPositions->dirty();
+                    if (std::memcmp(mPositions->dataPointer(), mVertices.data(), mPositions->dataSize()) != 0)
+                    {
+                        std::memcpy(mPositions->dataPointer(), mVertices.data(), mPositions->dataSize());
+                        mPositions->dirty();
+                    }
                 }
                 mRoot->matrix = matrix<vsg::dmat4>(world);
             }
@@ -179,8 +194,9 @@ namespace MWRender
             return { c.r(), c.g(), c.b(), c.a() };
         }
 
-        void updateMaterial(vsg::vec4Array& values, const Surface& surface, bool colored)
+        void updateMaterial(vsg::vec4Array& data, const Surface& surface, bool colored)
         {
+            std::array<vsg::vec4, 7> values{};
             // The actor vertex shader consumes two extra UV rows. NIF effect
             // controllers can replace a StateSet instead of modifying it in place.
             values[5] = vsg::vec4(1, 0, 0, 0);
@@ -213,6 +229,11 @@ namespace MWRender
                 values[4].y = surface.mCutoff;
             }
             values[4].z = surface.mNormal ? 1.f : 0.f;
+            if (!std::equal(values.begin(), values.end(), data.begin()))
+            {
+                std::copy(values.begin(), values.end(), data.begin());
+                data.dirty();
+            }
         }
 
         vsg::ref_ptr<vsg::uintArray> triangles(const osg::Geometry& geom, unsigned count)
@@ -281,6 +302,7 @@ namespace MWRender
                                           vsg::ShaderModule::SPIRV(std::begin(actor_vert), std::end(actor_vert))),
                 vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
                     vsg::ShaderModule::SPIRV(std::begin(interior_frag), std::end(interior_frag))) };
+            addShadowStage(stages);
             auto input = vsg::VertexInputState::create();
             constexpr VkFormat formats[] = { VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT,
                 VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT };
@@ -299,6 +321,7 @@ namespace MWRender
                                                std::begin(particle_vert), std::end(particle_vert))),
                 vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
                     vsg::ShaderModule::SPIRV(std::begin(particle_frag), std::end(particle_frag))) };
+            sprites.back()->mask = colorViews;
             for (int blended : { 0, 1, 2 })
             {
                 auto raster = vsg::RasterizationState::create();
@@ -541,6 +564,25 @@ namespace MWRender
                 data.dirty();
         }
 
+        // Run just the existing NIF simulation nodes in authored order. They use
+        // a cull-type visitor for the frame clock and local-to-world path, but
+        // need neither a GL render stage nor traversal of the world camera.
+        osg::NodeVisitor mSimulation{ osg::NodeVisitor::CULL_VISITOR, osg::NodeVisitor::TRAVERSE_NONE };
+
+        void apply(osg::Node& node) override
+        {
+            if (mSimulation.getFrameStamp()
+                && (dynamic_cast<osgParticle::ParticleProcessor*>(&node)
+                    || dynamic_cast<osgParticle::ParticleSystemUpdater*>(&node)))
+            {
+                mSimulation.getNodePath() = getNodePath();
+                node.traverse(mSimulation);
+                mSimulation.getNodePath().clear();
+            }
+            else
+                traverse(node);
+        }
+
         void apply(osg::Group& group) override
         {
             if (auto* skeleton = dynamic_cast<SceneUtil::Skeleton*>(&group))
@@ -575,7 +617,6 @@ namespace MWRender
                 {
                     surface.inherit(geometry->getStateSet());
                     updateMaterial(*data, surface, geometry->getColorArray() != nullptr);
-                    data->dirty();
                 }
             }
             if (auto* source = dynamic_cast<osgParticle::ParticleSystem*>(&drawable))
@@ -585,8 +626,10 @@ namespace MWRender
 
         void apply(osg::Geometry& geometry) override { apply(static_cast<osg::Drawable&>(geometry)); }
 
-        bool update(unsigned frame)
+        bool update(unsigned frame, osg::FrameStamp* simulation)
         {
+            mSimulation.setFrameStamp(simulation);
+            mSimulation.setTraversalNumber(frame);
             setTraversalNumber(frame);
             mChanged = false;
             for (auto& [path, part] : mParts)
@@ -701,9 +744,9 @@ namespace MWRender
         mImpl->mRoots = { &root };
     }
 
-    bool VsgActors::update(unsigned frame)
+    bool VsgActors::update(unsigned frame, osg::FrameStamp* simulation)
     {
-        return mImpl->update(frame);
+        return mImpl->update(frame, simulation);
     }
     vsg::ref_ptr<vsg::Group> VsgActors::characters() const
     {

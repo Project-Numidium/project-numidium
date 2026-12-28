@@ -35,19 +35,39 @@ namespace MWRender
         };
     }
 
-    VsgFrames::VsgFrames(vsg::Window& window, int family)
-        : mDevice(window.getDevice())
-        , mProfile(std::getenv("NUMIDIUM_VSG_PROFILE") != nullptr)
-        , mWorker([this](std::stop_token stop) {
+    VsgFrames::Recorder::Recorder()
+        : mThread([this](std::stop_token stop) {
             for (;;)
             {
                 mReady.acquire();
                 if (stop.stop_requested())
                     return;
-                auto transfer = std::move(mTransfer);
-                transfer();
+                auto job = std::move(mJob);
+                job();
             }
         })
+    {
+    }
+
+    VsgFrames::Recorder::~Recorder()
+    {
+        mThread.request_stop();
+        mReady.release();
+        mThread.join();
+    }
+
+    std::future<void> VsgFrames::Recorder::start(std::packaged_task<void()> job)
+    {
+        auto done = job.get_future();
+        mJob = std::move(job);
+        mReady.release();
+        return done;
+    }
+
+    VsgFrames::VsgFrames(vsg::Window& window, int family)
+        : mDevice(window.getDevice())
+        , mProfile(std::getenv("NUMIDIUM_VSG_PROFILE") != nullptr)
+        , mSerialViews(std::getenv("NUMIDIUM_VSG_SERIAL_VIEWS") != nullptr)
     {
         const auto physical = window.getPhysicalDevice();
         const auto bits = physical->getQueueFamilyProperties().at(family).timestampValidBits;
@@ -65,9 +85,6 @@ namespace MWRender
 
     VsgFrames::~VsgFrames()
     {
-        mWorker.request_stop();
-        mReady.release();
-        mWorker.join();
         if (mQueries)
             vkDestroyQueryPool(mDevice->vk(), mQueries, nullptr);
     }
@@ -133,28 +150,43 @@ namespace MWRender
         // Only BEFORE_RECORD data is immutable during traversal. VSG handles
         // late data, transfer-consumed semaphores and queue waits in finish().
         auto commands = vsg::RecordedCommandBuffers::create();
-        mTransfer = std::packaged_task([&task, commands, stamp] {
-            auto result = task.transferTask->transferData(vsg::TransferTask::TRANSFER_BEFORE_RECORD_TRAVERSAL);
-            if (result.result == VK_SUCCESS)
-                for (auto& graph : task.commandGraphs)
-                    if (graph->submitOrder < 0)
-                        graph->record(commands, stamp, task.databasePager);
-            return result;
-        });
-        auto completion = mTransfer.get_future();
-        mReady.release();
+        // Each view has its own command pool and traversal. VSG collects the
+        // buffers by submitOrder, independent of the order recording finishes.
+        vsg::TransferTask::TransferResult transfer;
+        std::array<std::future<void>, 3> jobs;
         try
         {
+            jobs[0] = mRecorders[0].start(std::packaged_task([&task, commands, stamp, &transfer] {
+                transfer = task.transferTask->transferData(vsg::TransferTask::TRANSFER_BEFORE_RECORD_TRAVERSAL);
+                if (transfer.result == VK_SUCCESS)
+                    for (auto& graph : task.commandGraphs)
+                        if (graph->submitOrder == Upload)
+                            graph->record(commands, stamp, task.databasePager);
+            }));
             for (auto& graph : task.commandGraphs)
-                if (graph->submitOrder >= 0)
+            {
+                if (graph->submitOrder == Upload || graph->children.empty())
+                    continue;
+                if (graph->submitOrder == Main || mSerialViews)
                     graph->record(commands, stamp, task.databasePager);
+                else
+                {
+                    const auto index = graph->submitOrder - Upload;
+                    jobs.at(index) = mRecorders.at(index).start(std::packaged_task(
+                        [&task, graph, commands, stamp] { graph->record(commands, stamp, task.databasePager); }));
+                }
+            }
+            for (auto& done : jobs)
+                if (done.valid())
+                    done.get();
         }
         catch (...)
         {
-            completion.wait();
+            for (auto& done : jobs)
+                if (done.valid())
+                    done.wait();
             throw;
         }
-        const auto transfer = completion.get();
         if (transfer.result != VK_SUCCESS)
             return transfer.result;
         task.earlyDataTransferredSemaphore = transfer.dataTransferredSemaphore;
