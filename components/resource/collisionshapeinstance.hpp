@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_RESOURCE_COLLISIONSHAPEINSTANCE_HPP
 #define NUMIDIUM_RESOURCE_COLLISIONSHAPEINSTANCE_HPP
 
+#include <components/misc/convert.hpp>
+
 #include <components/physics/navigation.hpp>
 
 #include <algorithm>
@@ -15,11 +17,14 @@ namespace Resource
         osg::BoundingBoxd mSolidBounds;
         osg::BoundingBoxd mAvoidBounds;
 
-        static osg::BoundingBoxd transform(const osg::BoundingBoxd& box, const osg::Matrixd& pose)
+        static osg::BoundingBoxd transform(const osg::BoundingBoxd& box, const glm::dmat4& pose)
         {
             osg::BoundingBoxd result;
             for (unsigned int i = 0; i < 8; ++i)
-                result.expandBy(box.corner(i) * pose);
+            {
+                const glm::dvec4 corner(Misc::Convert::toGlmDouble(box.corner(i)), 1.0);
+                result.expandBy(Misc::Convert::toOsg(glm::dvec3(pose * corner)));
+            }
             return result;
         }
 
@@ -38,17 +43,17 @@ namespace Resource
             osg::BoundingBoxd result;
             for (const auto& child : children)
                 result.expandBy(transform(meshBounds(child.mShape),
-                    osg::Matrixd::scale(osg::Vec3d(child.mScale)) * osg::Matrixd(child.mTransform)));
+                    glm::scale(glm::dmat4(child.mTransform), glm::dvec3(Misc::Convert::toGlm(child.mScale)))));
             return result;
         }
 
         Physics::NavigationShape::Parts parts(bool avoid) const
         {
-            Physics::NavigationShape::Parts result{ { osg::Matrixd(), osg::Vec3d(mScale, mScale, mScale) } };
+            Physics::NavigationShape::Parts result{ { glm::dmat4(1.0), osg::Vec3d(mScale, mScale, mScale) } };
             for (const auto& child : avoid ? mGeometry->mAvoid : mGeometry->mChildren)
             {
-                osg::Matrixd pose(child.mTransform);
-                pose.setTrans(pose.getTrans() * mScale);
+                glm::dmat4 pose(child.mTransform);
+                pose[3] = glm::dvec4(glm::dvec3(pose[3]) * double(mScale), 1.0);
                 result.push_back({ pose, osg::Vec3d(child.mScale) * mScale });
             }
             return result;
@@ -83,9 +88,9 @@ namespace Resource
         bool animate(int index, const osg::Matrixf& matrix, const osg::Vec3f& scale)
         {
             auto& child = mAnimated->mChildren.at(index);
-            if (child.mTransform == matrix && child.mScale == scale)
+            if (child.mTransform == Misc::Convert::toGlm(matrix) && child.mScale == scale)
                 return false;
-            child.mTransform = matrix;
+            child.mTransform = Misc::Convert::toGlm(matrix);
             child.mScale = scale;
             mSolidBounds = localBounds(*mGeometry);
             return true;
@@ -93,9 +98,9 @@ namespace Resource
 
         void setScale(double scale) { mScale = scale; }
 
-        osg::BoundingBoxd bounds(const osg::Matrixd& pose, bool avoid = false) const
+        osg::BoundingBoxd bounds(const glm::dmat4& pose, bool avoid = false) const
         {
-            return transform(avoid ? mAvoidBounds : mSolidBounds, osg::Matrixd::scale(mScale, mScale, mScale) * pose);
+            return transform(avoid ? mAvoidBounds : mSolidBounds, glm::scale(pose, glm::dvec3(mScale)));
         }
 
         static Physics::NavigationInstance navigation(const std::shared_ptr<CollisionShapeInstance>& instance)
@@ -105,7 +110,7 @@ namespace Resource
                 result.mSource = instance->mGeometry;
                 result.mAvoid = avoid;
                 result.mIdentity = avoid ? &instance->mAvoidBounds : &instance->mSolidBounds;
-                result.mBounds = [instance, avoid](const osg::Matrixd& pose) { return instance->bounds(pose, avoid); };
+                result.mBounds = [instance, avoid](const glm::dmat4& pose) { return instance->bounds(pose, avoid); };
                 result.mParts = [instance, avoid] { return instance->parts(avoid); };
                 return result;
             };

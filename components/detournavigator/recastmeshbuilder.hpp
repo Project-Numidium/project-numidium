@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_RECASTMESHBUILDER_H
 #define NUMIDIUM_COMPONENTS_DETOURNAVIGATOR_RECASTMESHBUILDER_H
 
+#include <osg/Matrixd>
+
 #include "recastmesh.hpp"
 #include "tilebounds.hpp"
 
@@ -28,6 +30,9 @@ namespace DetourNavigator
     {
     public:
         explicit RecastMeshBuilder(const TileBounds& bounds) noexcept;
+
+        void addGeometry(const Physics::NavigationShape& shape, const glm::dmat4& transform,
+            AreaType areaType, const ObjectTransform& objectTransform);
 
         void addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
             AreaType areaType, const ObjectTransform& objectTransform);

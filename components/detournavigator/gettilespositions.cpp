@@ -1,4 +1,7 @@
 #include "gettilespositions.hpp"
+
+#include <components/misc/convert.hpp>
+
 #include "settings.hpp"
 #include "settingsutils.hpp"
 #include "tilebounds.hpp"
@@ -33,14 +36,14 @@ namespace DetourNavigator
     TilesPositionsRange makeTilesPositionsRange(
         const Physics::NavigationShape& shape, const osg::Matrixd& transform, const RecastSettings& settings)
     {
-        const TileBounds bounds = makeObjectTileBounds(shape, transform);
+        const TileBounds bounds = makeObjectTileBounds(shape, Misc::Convert::toGlmDouble(transform));
         return makeTilesPositionsRange(bounds.mMin, bounds.mMax, settings);
     }
 
     TilesPositionsRange makeTilesPositionsRange(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
         const TileBounds& bounds, const RecastSettings& settings)
     {
-        if (const auto intersection = getIntersection(bounds, makeObjectTileBounds(shape, transform)))
+        if (const auto intersection = getIntersection(bounds, makeObjectTileBounds(shape, Misc::Convert::toGlmDouble(transform))))
             return makeTilesPositionsRange(intersection->mMin, intersection->mMax, settings);
         return {};
     }

@@ -1,4 +1,7 @@
 #include "scene.hpp"
+
+#include <components/misc/convert.hpp>
+
 #include "shape.hpp"
 #include "runtime.hpp"
 
@@ -354,9 +357,12 @@ namespace Physics::Jolt
                   const auto it = std::ranges::find(shape.mParts, end.mBody, &Resource::RigidPart::mBody);
                   if (it == shape.mParts.end())
                       throw std::invalid_argument("Joint endpoint missing");
-                  pivot = position(transform.mPosition) + world(end.mPivot * it->mFrame) * scale;
-                  twist = world(osg::Matrixf::transform3x3(end.mTwist, it->mFrame)).NormalizedOr(JPH::Vec3::sZero());
-                  plane = world(osg::Matrixf::transform3x3(end.mPlane, it->mFrame));
+                  const auto axis = [&](const osg::Vec3f& v, float w) {
+                      return world(Misc::Convert::toOsg(glm::vec3(it->mFrame * glm::vec4(Misc::Convert::toGlm(v), w))));
+                  };
+                  pivot = position(transform.mPosition) + axis(end.mPivot, 1.f) * scale;
+                  twist = axis(end.mTwist, 0.f).NormalizedOr(JPH::Vec3::sZero());
+                  plane = axis(end.mPlane, 0.f);
                   plane = (plane - twist * plane.Dot(twist)).NormalizedOr(JPH::Vec3::sZero());
                   if (!(pivot.LengthSq() <= 1e16) || !twist.IsNormalized() || !plane.IsNormalized())
                       throw std::invalid_argument("Degenerate joint axes");

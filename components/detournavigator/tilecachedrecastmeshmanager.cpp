@@ -174,7 +174,7 @@ namespace DetourNavigator
                           std::unique_ptr<ObjectData>(new ObjectData{
                               .mObject = RecastMeshObject(shape, transform, areaType),
                               .mRange = range,
-                              .mAabb = CommulativeAabb(revision, shape.getShape().mBounds(transform)),
+                              .mAabb = CommulativeAabb(revision, shape.getShape().mBounds(Misc::Convert::toGlmDouble(transform))),
                               .mGeneration = mGeneration,
                               .mRevision = revision,
                               .mLastNavMeshReportedChange = {},
@@ -205,7 +205,7 @@ namespace DetourNavigator
                 ? it->second->mLastNavMeshReportedChange->mRevision
                 : mRevision;
             const Physics::NavigationShape& shape = it->second->mObject.getShape();
-            if (!it->second->mAabb.update(lastChangeRevision, shape.mBounds(transform)))
+            if (!it->second->mAabb.update(lastChangeRevision, shape.mBounds(Misc::Convert::toGlmDouble(transform))))
                 return false;
             newRange = makeTilesPositionsRange(shape, transform, mSettings);
             oldRange = it->second->mRange;

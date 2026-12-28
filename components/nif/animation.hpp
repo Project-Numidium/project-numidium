@@ -5,11 +5,13 @@
 #include "data.hpp"
 #include "niffile.hpp"
 #include "nifkey.hpp"
-#include <algorithm>
+
 #include <components/render/actor.hpp>
+#include <components/sceneutil/textkeymap.hpp>
+
+#include <algorithm>
 #include <functional>
 #include <map>
-#include <components/sceneutil/textkeymap.hpp>
 #include <type_traits>
 
 namespace Nif
@@ -158,8 +160,8 @@ namespace Nif
                     return a.mValue + ((b.mValue - a.mValue) * fraction);
             }
         }
-        osg::Quat interpolate(
-            const Nif::KeyT<osg::Quat>& a, const Nif::KeyT<osg::Quat>& b, float fraction, unsigned int type) const
+        glm::dquat interpolate(
+            const Nif::KeyT<glm::dquat>& a, const Nif::KeyT<glm::dquat>& b, float fraction, unsigned int type) const
         {
             switch (type)
             {
@@ -168,9 +170,7 @@ namespace Nif
                 // TODO: Implement Quadratic and TBC interpolation
                 default:
                 {
-                    osg::Quat result;
-                    result.slerp(fraction, a.mValue, b.mValue);
-                    return result;
+                    return glm::slerp(a.mValue, b.mValue, static_cast<double>(fraction));
                 }
             }
         }
@@ -211,7 +211,7 @@ namespace Nif
         Nif::NiKeyframeData::AxisOrder mAxisOrder{ Nif::NiKeyframeData::AxisOrder::Order_XYZ };
 
         void setKeys(const Nif::NiKeyframeData* keydata);
-        osg::Quat getXYZRotation(float time) const;
+        glm::dquat getXYZRotation(float time) const;
     };
 
     std::vector<Render::Joint> describeSkeleton(const NIFFile& file);

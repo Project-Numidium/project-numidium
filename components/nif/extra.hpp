@@ -119,7 +119,7 @@ namespace Nif
 
     struct BSInvMarker : public Extra
     {
-        osg::Quat mRotation;
+        glm::dquat mRotation;
         float mScale;
 
         void read(NIFStream* nif) override;

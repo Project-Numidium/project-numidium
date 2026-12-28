@@ -58,12 +58,12 @@ namespace MWPhysics
 
     float Object::lowestPoint() const
     {
-        return static_cast<float>(mShapeInstance->bounds(navigationPose()).zMin());
+        return static_cast<float>(mShapeInstance->bounds(Misc::Convert::toGlmDouble(navigationPose())).zMin());
     }
 
     std::pair<osg::Vec3f, osg::Vec3f> Object::doorConnectionPoints(float distance) const
     {
-        const auto bounds = mShapeInstance->bounds(osg::Matrixd::identity());
+        const auto bounds = mShapeInstance->bounds(glm::dmat4(1.0));
         const auto offset = bounds.xMax() - bounds.xMin() < bounds.yMax() - bounds.yMin()
             ? osg::Vec3d(distance, 0, 0) : osg::Vec3d(0, distance, 0);
         const auto closed = osg::Matrixd::rotate(Misc::Convert::makeOsgQuat(getPtr().getCellRef().getPosition()))
@@ -74,7 +74,7 @@ namespace MWPhysics
     bool Object::intersectsLocalBounds(const osg::Vec3f& from, const osg::Vec3f& to) const
     {
         const auto inverse = osg::Matrixd::inverse(navigationPose());
-        const auto bounds = mShapeInstance->bounds(osg::Matrixd::identity());
+        const auto bounds = mShapeInstance->bounds(glm::dmat4(1.0));
         const auto start = osg::Vec3d(from) * inverse;
         const auto delta = osg::Vec3d(to) * inverse - start;
         double enter = 0;

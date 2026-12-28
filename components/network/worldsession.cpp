@@ -1177,10 +1177,10 @@ namespace Network
         {
             const auto& angles = target.mRotation;
             const float rotation[] = { angles.mX, angles.mY, angles.mZ };
-            const auto orientation = Misc::Convert::makeOsgQuat(rotation);
+            const auto orientation = Misc::Convert::makeGlmQuat(rotation);
             const auto& center = bounds->mCenter;
-            const auto offset = orientation * osg::Vec3f(center.mX, center.mY, center.mZ);
-            point = { point.mX + offset.x(), point.mY + offset.y(), point.mZ + offset.z() };
+            const auto offset = orientation * glm::vec3(center.mX, center.mY, center.mZ);
+            point = { point.mX + offset.x, point.mY + offset.y, point.mZ + offset.z };
             if (reachable(point))
                 return true;
             if (!focus.mHit)
@@ -1189,12 +1189,12 @@ namespace Network
             // At maximum range or behind a shelf lip only the near face may be accessible.
             // Constrain the reported surface to the oriented bounds before trusting it.
             const auto& hit = *focus.mHit;
-            const auto local = orientation.inverse()
-                * osg::Vec3f(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ);
+            const auto local = glm::inverse(orientation)
+                * glm::vec3(hit.mX - point.mX, hit.mY - point.mY, hit.mZ - point.mZ);
             const auto& half = bounds->mHalfExtents;
             constexpr float tolerance = 0.1f;
-            if (std::abs(local.x()) > half.mX + tolerance || std::abs(local.y()) > half.mY + tolerance
-                || std::abs(local.z()) > half.mZ + tolerance)
+            if (std::abs(local.x) > half.mX + tolerance || std::abs(local.y) > half.mY + tolerance
+                || std::abs(local.z) > half.mZ + tolerance)
                 return false;
         }
         else

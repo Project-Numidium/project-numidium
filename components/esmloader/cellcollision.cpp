@@ -55,8 +55,8 @@ namespace EsmLoader
 
             const auto& [x, y, z] = body.mTransform.mPosition;
             const auto& q = body.mTransform.mRotation;
-            auto placement = osg::Matrixf::rotate(osg::Quat(q[0], q[1], q[2], q[3]));
-            placement.setTrans(x, y, z);
+            auto placement = glm::mat4_cast(glm::quat(q[3], q[0], q[1], q[2]));
+            placement[3] = { x, y, z, 1.f };
             const auto count = static_cast<unsigned>(std::ceil(rule.mSeconds * 60));
             using Frame = std::vector<Physics::RigidState>;
             auto frames = std::make_shared<std::vector<Frame>>(count + 1);
@@ -67,33 +67,36 @@ namespace EsmLoader
                 if (channel == channels.end())
                     throw std::runtime_error("Missing " + rule.mSequence + " channel for " + node.mName);
                 const Nif::TransformTrack controller(*channel->second);
-                osg::Matrixf ancestors;
+                glm::mat4 ancestors(1.f);
                 std::size_t depth = 0;
                 for (auto* current = &node; !current->mParents.empty();)
                 {
                     if (++depth > file.mRecords.size())
                         throw std::runtime_error("Cyclic kinematic node hierarchy");
                     current = current->mParents.front();
-                    ancestors *= current->mTransform.toMatrix();
+                    ancestors = current->mTransform.matrix() * ancestors;
                 }
-                const auto rest = node.mTransform.toMatrix();
-                const auto inverse = osg::Matrixf::inverse(rest * ancestors);
+                const auto rest = node.mTransform.matrix();
+                const auto inverse = glm::inverse(ancestors * rest);
                 for (unsigned i = 0; i <= count; ++i)
                 {
                     const auto sample = controller.sample(rule.mSeconds * i / count);
                     auto local = rest;
                     if (sample.mRotation)
-                        local.setRotate(*sample.mRotation);
+                    {
+                        local = glm::mat4_cast(glm::quat(glm::normalize(*sample.mRotation)));
+                        local[3] = rest[3];
+                    }
                     if (sample.mTranslation)
-                        local.setTrans(*sample.mTranslation);
-                    auto delta = inverse * local * ancestors;
-                    delta.setTrans(delta.getTrans() * body.mScale);
-                    const auto world = delta * placement;
-                    const auto p = world.getTrans();
-                    const auto r = world.getRotate();
+                        local[3] = glm::vec4(Misc::Convert::toGlm(*sample.mTranslation), 1.f);
+                    auto delta = ancestors * local * inverse;
+                    delta[3] = glm::vec4(glm::vec3(delta[3]) * body.mScale, 1.f);
+                    const auto world = placement * delta;
+                    const auto p = world[3];
+                    const auto r = glm::quat_cast(world);
                     (*frames)[i].push_back({ part.mNode,
-                        { { float(p.x()), float(p.y()), float(p.z()) },
-                            { float(r.x()), float(r.y()), float(r.z()), float(r.w()) } } });
+                        { { float(p.x), float(p.y), float(p.z) },
+                            { float(r.x), float(r.y), float(r.z), float(r.w) } } });
                 }
             }
             return [frames, count](float progress) {
@@ -123,11 +126,10 @@ namespace EsmLoader
 
         Physics::Transform pose(const ESM::Position& position)
         {
-            // Match MWWorld::Scene. Compose rotations in OSG order.
-            const auto rotation = Misc::Convert::makeOsgQuat(position);
+            const auto rotation = Misc::Convert::placementRotation(position.rot);
             return { { position.pos[0], position.pos[1], position.pos[2] },
-                { static_cast<float>(rotation.x()), static_cast<float>(rotation.y()), static_cast<float>(rotation.z()),
-                    static_cast<float>(rotation.w()) } };
+                { static_cast<float>(rotation.x), static_cast<float>(rotation.y), static_cast<float>(rotation.z),
+                    static_cast<float>(rotation.w) } };
         }
     }
 

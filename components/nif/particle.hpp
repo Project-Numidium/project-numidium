@@ -124,7 +124,7 @@ namespace Nif
 
         std::vector<float> mRadii;
         std::vector<float> mSizes;
-        std::vector<osg::Quat> mRotations;
+        std::vector<glm::dquat> mRotations;
         std::vector<float> mRotationAngles;
         std::vector<osg::Vec3f> mRotationAxes;
 

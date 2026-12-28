@@ -24,6 +24,7 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NIFTYPES_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NIFTYPES_HPP
 
+#include <glm/gtc/quaternion.hpp>
 #include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/Vec3f>
@@ -71,16 +72,20 @@ namespace Nif
         osg::Vec3f mTranslation;
         float mScale;
 
-        osg::Matrixf toMatrix() const
+        glm::mat4 matrix() const
         {
-            osg::Matrixf transform;
-            transform.setTrans(mTranslation);
-
+            glm::mat4 transform(1.f);
+            transform[3] = glm::vec4(mTranslation.x(), mTranslation.y(), mTranslation.z(), 1.f);
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
-                    transform(j, i) = mRotation.mValues[i][j] * mScale; // NB column/row major difference
-
+                    transform[j][i] = mRotation.mValues[i][j] * mScale;
             return transform;
+        }
+
+        osg::Matrixf toMatrix() const
+        {
+            const auto value = matrix();
+            return osg::Matrixf(&value[0][0]);
         }
 
         bool isIdentity() const { return mRotation.isIdentity() && mTranslation == osg::Vec3f() && mScale == 1.f; }
@@ -95,12 +100,12 @@ namespace Nif
     struct NiQuatTransform
     {
         osg::Vec3f mTranslation;
-        osg::Quat mRotation;
+        glm::dquat mRotation;
         float mScale;
 
         osg::Matrixf toMatrix() const
         {
-            osg::Matrixf transform(mRotation);
+            osg::Matrixf transform(osg::Quat(mRotation.x, mRotation.y, mRotation.z, mRotation.w));
             transform.setTrans(mTranslation);
             for (int i = 0; i < 3; i++)
                 transform(i, i) *= mScale;
@@ -108,11 +113,11 @@ namespace Nif
             return transform;
         }
 
-        bool isIdentity() const { return mTranslation == osg::Vec3f() && mRotation == osg::Quat() && mScale == 1.f; }
+        bool isIdentity() const { return mTranslation == osg::Vec3f() && mRotation == glm::dquat() && mScale == 1.f; }
 
         static const NiQuatTransform& getIdentity()
         {
-            static const NiQuatTransform identity = { osg::Vec3f(), osg::Quat(), 1.f };
+            static const NiQuatTransform identity = { osg::Vec3f(), glm::dquat(), 1.f };
             return identity;
         }
     };

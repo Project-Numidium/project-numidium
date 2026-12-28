@@ -1,6 +1,6 @@
 #include "character.hpp"
 
-#include <osg/Quat>
+#include <components/misc/convert.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +10,13 @@ namespace Physics
 {
     namespace
     {
+        osg::Vec3f rotateMovement(const osg::Vec3f& movement, float yaw, float pitch)
+        {
+            const auto heading = glm::angleAxis(-double(yaw), glm::dvec3(0, 0, 1));
+            const auto tilt = glm::angleAxis(-double(pitch), glm::dvec3(1, 0, 0));
+            return Misc::Convert::toOsg(glm::quat(heading * tilt) * Misc::Convert::toGlm(movement));
+        }
+
         osg::Vec3f project(const osg::Vec3f& value, const osg::Vec3f& normal)
         {
             return normal * (value * normal);
@@ -488,8 +495,7 @@ namespace Physics
         }
 
         // Estimate intent before the movement solver updates jump inertia.
-        osg::Vec3d velocity = (osg::Quat(pitch, osg::Vec3f(-1, 0, 0))
-            * osg::Quat(yaw, osg::Vec3f(0, 0, -1))) * movement;
+        osg::Vec3d velocity = rotateMovement(movement, yaw, pitch);
         if (!actor.mIsOnGround || actor.mIsOnSlope)
             velocity += actor.mInertia;
         const osg::Vec3f half(0, 0, settings.mHeight / 2);
@@ -541,11 +547,10 @@ namespace Physics
 
     osg::Vec3f characterVelocity(CharacterMotion& actor, const osg::Vec3f& movement, float yaw, float pitch)
     {
-        const osg::Quat heading(yaw, osg::Vec3f(0, 0, -1));
         if (actor.mPosition.z() < actor.mSwimLevel || actor.mFlying)
-            return (osg::Quat(pitch, osg::Vec3f(-1, 0, 0)) * heading) * movement;
+            return rotateMovement(movement, yaw, pitch);
 
-        auto velocity = heading * movement;
+        auto velocity = rotateMovement(movement, yaw, 0.f);
         if (velocity.z() > 0
             && ((actor.mIsOnGround && !actor.mIsOnSlope)
                 || (actor.mIsOnSlope && velocity.z() + actor.mInertia.z() <= -velocity.z())))

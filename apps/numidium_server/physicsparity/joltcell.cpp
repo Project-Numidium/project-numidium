@@ -1,3 +1,5 @@
+#include <components/misc/convert.hpp>
+
 #include <apps/numidium/mwphysics/clientqueries.hpp>
 #include <apps/numidium/mwphysics/occupancy.hpp>
 #include <apps/numidium/mwphysics/workerqueries.hpp>
@@ -51,16 +53,16 @@ namespace
         mesh->mVertices = { { 0, 0, 0 }, { 8, 0, 0 }, { 0, 4, 0 } };
         mesh->mTriangles = { { 0, 1, 2 } };
         auto source = std::make_shared<Resource::CollisionShape>();
-        source->mChildren.push_back({ mesh, osg::Matrixf::translate(1, 0, 0), { 1, 2, 1 }, 7 });
-        source->mChildren.push_back({ mesh, osg::Matrixf::translate(0, 0, 3), { 1, 1, 1 }, 8 });
-        source->mAvoid.push_back({ mesh, osg::Matrixf::translate(0, 0, -4) });
+        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(1, 0, 0)), { 1, 2, 1 }, 7 });
+        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(0, 0, 3)), { 1, 1, 1 }, 8 });
+        source->mAvoid.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(0, 0, -4)) });
         source->mAnimatedShapes.emplace(7, 0);
         using Instance = Resource::CollisionShapeInstance;
         const auto first = std::make_shared<Instance>(source);
         const auto second = std::make_shared<Instance>(source);
         first->setScale(2);
         const auto nav = Instance::navigation(first);
-        const auto pose = osg::Matrixd::translate(10, 3, 5);
+        const auto pose = glm::translate(glm::dmat4(1.0), glm::dvec3(10, 3, 5));
         const auto initial = nav.mSolid.mBounds(pose);
         if (initial.xMax() != 28 || initial.yMax() != 19 || initial.zMax() != 11
             || nav.mAvoid.mBounds(pose).zMin() != -3 || nav.mAvoid.mIdentity == nav.mSolid.mIdentity
@@ -68,8 +70,8 @@ namespace
             throw std::runtime_error("Incorrect scaled collision placement");
         const auto change = osg::Matrixf::translate(4, 0, 0);
         if (!first->animate(0, change, { 1, 1, 1 }) || first->animate(0, change, { 1, 1, 1 })
-            || nav.mSolid.mBounds(pose).xMax() != 34 || nav.mSolid.mParts().at(1).mTransform.getTrans().x() != 8
-            || second->bounds(pose).xMax() != 19 || source->mChildren[0].mTransform.getTrans().x() != 1)
+            || nav.mSolid.mBounds(pose).xMax() != 34 || nav.mSolid.mParts().at(1).mTransform[3].x != 8
+            || second->bounds(pose).xMax() != 19 || source->mChildren[0].mTransform[3].x != 1)
             throw std::runtime_error("Animated placement changed a shared source or stale navigation view");
         auto world = Jolt::createWorldQueries("overlay");
         const auto handle = world->add(42, *first->mGeometry, { { 10, 3, 5 } }, 2, Layer::World);

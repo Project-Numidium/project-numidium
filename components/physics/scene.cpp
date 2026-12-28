@@ -5,7 +5,7 @@
 #include "navigation.hpp"
 #include "backend/jolt/runtime.hpp"
 
-#include <osg/Quat>
+#include <components/misc/convert.hpp>
 #include <algorithm>
 #include <type_traits>
 #include <atomic>
@@ -44,12 +44,12 @@ namespace Physics
                 throw std::invalid_argument("Invalid query center");
         }
 
-        osg::Quat rotation(const Transform& pose)
+        glm::dquat rotation(const Transform& pose)
         {
             const auto& r = pose.mRotation;
-            const osg::Quat q(r[0], r[1], r[2], r[3]);
+            const glm::dquat q(r[3], r[0], r[1], r[2]);
             validateCenter(pose.mPosition);
-            if (!(std::abs(q.length2() - 1) < 0.001))
+            if (!(std::abs(glm::dot(q, q) - 1) < 0.001))
                 throw std::invalid_argument("Invalid collision transform");
             return q;
         }
@@ -63,16 +63,16 @@ namespace Physics
                 result.mTerrain = std::make_shared<const TriangleMesh>(
                     std::get<Resource::Heightfield>(*source->mRoot).triangulate());
             result.mParts = [source, scale] {
-                NavigationShape::Parts parts{ { osg::Matrixd(), osg::Vec3d(scale, scale, scale) } };
+                NavigationShape::Parts parts{ { glm::dmat4(1.0), osg::Vec3d(scale, scale, scale) } };
                 for (const auto& child : source->mChildren)
                 {
-                    osg::Matrixd pose(child.mTransform);
-                    pose.setTrans(pose.getTrans() * scale);
+                    glm::dmat4 pose(child.mTransform);
+                    pose[3] = glm::dvec4(glm::dvec3(pose[3]) * double(scale), 1.0);
                     parts.push_back({ pose, osg::Vec3d(child.mScale) * scale });
                 }
                 return parts;
             };
-            result.mTriangles = [source, scale](const osg::Matrixd& pose, osg::Vec2f, osg::Vec2f,
+            result.mTriangles = [source, scale](const glm::dmat4& pose, osg::Vec2f, osg::Vec2f,
                                     const NavigationShape::Emit& emit) {
                 const auto* box = source->mRoot ? std::get_if<Box>(&*source->mRoot) : nullptr;
                 if (!box)
@@ -86,8 +86,9 @@ namespace Physics
                     for (std::size_t j = 0; j < 3; ++j)
                     {
                         const int n = indices[i + j];
-                        triangle[j] = osg::Vec3d(n & 1 ? -e.x() : e.x(), n & 2 ? -e.y() : e.y(),
-                            n & 4 ? -e.z() : e.z()) * pose;
+                        const glm::dvec4 corner(n & 1 ? -e.x() : e.x(), n & 2 ? -e.y() : e.y(),
+                            n & 4 ? -e.z() : e.z(), 1.0);
+                        triangle[j] = Misc::Convert::toOsg(glm::vec3(pose * corner));
                     }
                     emit(triangle);
                 }
@@ -99,7 +100,7 @@ namespace Physics
         void updateBounds(NavigationShape& navigation, const Bounds& bounds)
         {
             const osg::BoundingBoxd box(vector(bounds.mMin), vector(bounds.mMax));
-            navigation.mBounds = [box](const osg::Matrixd&) { return box; };
+            navigation.mBounds = [box](const glm::dmat4&) { return box; };
         }
 
         Query hullQuery(Point from, Point to, const QueryShape& shape, const BodyFilter& accepts)
@@ -142,11 +143,10 @@ namespace Physics
 
         const auto a = vector(from.mPosition);
         const auto b = vector(to.mPosition);
-        osg::Quat q;
-        q.slerp(progress, rotation(from), rotation(to));
+        const auto q = glm::slerp(rotation(from), rotation(to), double(progress));
         return { point(a + (b - a) * progress),
-            { static_cast<float>(q.x()), static_cast<float>(q.y()), static_cast<float>(q.z()),
-                static_cast<float>(q.w()) } };
+            { static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z),
+                static_cast<float>(q.w) } };
     }
 
     struct Scene::Impl
@@ -242,10 +242,10 @@ namespace Physics
                 if (!instance.mEnabled || !instance.mParts.empty())
                     continue;
                 const auto& current = instance.mNavigationPose ? *instance.mNavigationPose : instance.mPose;
-                osg::Matrixd pose(rotation(current));
-                pose.setTrans(vector(current.mPosition));
+                glm::dmat4 pose(rotation(current));
+                pose[3] = glm::dvec4(Misc::Convert::toGlmDouble(vector(current.mPosition)), 1.0);
                 if (getIntersection(bounds, DetourNavigator::makeObjectTileBounds(instance.mNavigation, pose)))
-                    builder.addObject(instance.mNavigation, pose, DetourNavigator::AreaType_ground, {});
+                    builder.addGeometry(instance.mNavigation, pose, DetourNavigator::AreaType_ground, {});
             }
             return std::move(builder).create({});
         }

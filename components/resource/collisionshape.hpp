@@ -5,7 +5,7 @@
 #include <components/physics/trianglemesh.hpp>
 #include <components/vfs/pathutil.hpp>
 
-#include <osg/Matrixf>
+#include <glm/mat4x4.hpp>
 
 #include <map>
 #include <memory>
@@ -52,7 +52,7 @@ namespace Resource
 
         Shape mShape;
         // Keep the full normalized basis including reflections. A quaternion would lose negative winding.
-        osg::Matrixf mTransform;
+        glm::mat4 mTransform{ 1.f };
         osg::Vec3f mScale{ 1, 1, 1 };
         int mRecordIndex = -1;
         std::uint32_t mMaterial = 0;
@@ -70,7 +70,7 @@ namespace Resource
         float mRestitution;
         float mLinearDamping;
         float mAngularDamping;
-        osg::Matrixf mFrame;
+        glm::mat4 mFrame{ 1.f };
     };
 
     struct SwingJoint

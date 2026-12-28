@@ -60,7 +60,7 @@ namespace DetourNavigator
                 * static_cast<float>(size) };
     }
 
-    inline TileBounds makeObjectTileBounds(const Physics::NavigationShape& shape, const osg::Matrixd& transform)
+    inline TileBounds makeObjectTileBounds(const Physics::NavigationShape& shape, const glm::dmat4& transform)
     {
         const auto bounds = shape.mBounds(transform);
         return TileBounds{ { static_cast<float>(bounds.xMin()), static_cast<float>(bounds.yMin()) },

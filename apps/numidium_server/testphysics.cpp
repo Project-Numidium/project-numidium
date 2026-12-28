@@ -1,5 +1,7 @@
 #include "physicsparity/prediction.hpp"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <components/esm3/landrecorddata.hpp>
 #include <components/esmloader/cellcollision.hpp>
 #include <components/esmloader/worldcontent.hpp>
@@ -126,7 +128,7 @@ namespace
         source->mVertices = { { 0, 0, 0 }, { 4, 0, 0 }, { 0, 4, 0 } };
         source->mTriangles.push_back({ 0, 1, 2 });
         auto compound = std::make_shared<Resource::CollisionShape>();
-        compound->mChildren.push_back({ source, osg::Matrixf::scale(-1, 1, 1), { 2, 1, 1 }, 42 });
+        compound->mChildren.push_back({ source, glm::scale(glm::mat4(1.f), glm::vec3(-1, 1, 1)), { 2, 1, 1 }, 42 });
         compound->mAnimatedShapes.emplace(42, 0);
         Scene scene({ { 5, compound, {} } });
         require(scene.rayCast({ -5, 1, 10 }, { -5, 1, -10 }) && !scene.rayCast({ 5, 1, 10 }, { 5, 1, -10 }),

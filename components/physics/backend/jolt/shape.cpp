@@ -1,5 +1,7 @@
 #include "shape.hpp"
 
+#include <components/misc/convert.hpp>
+
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -35,7 +37,8 @@ namespace Physics::Jolt
             {
                 // Bake the signed basis into vertices. Reflections cannot be encoded by a rotation.
                 if (child)
-                    vertex = osg::componentMultiply(vertex, child->mScale) * child->mTransform;
+                    vertex = Misc::Convert::toOsg(glm::vec3(child->mTransform
+                        * glm::vec4(Misc::Convert::toGlm(osg::componentMultiply(vertex, child->mScale)), 1.f)));
                 vertices.emplace_back(vertex.x(), vertex.y(), vertex.z());
             }
             JPH::IndexedTriangleList triangles;
@@ -105,10 +108,9 @@ namespace Physics::Jolt
                 continue;
             }
             const auto shape = checked(primitive(child.mShape)->ScaleShape(vector(child.mScale)));
-            const auto q = child.mTransform.getRotate();
-            const JPH::Quat rotation(static_cast<float>(q.x()), static_cast<float>(q.y()),
-                static_cast<float>(q.z()), static_cast<float>(q.w()));
-            compound.AddShape(vector(child.mTransform.getTrans()), rotation.Normalized(), shape);
+            const auto q = glm::quat_cast(child.mTransform);
+            const JPH::Quat rotation(q.x, q.y, q.z, q.w);
+            compound.AddShape(vector(Misc::Convert::toOsg(glm::vec3(child.mTransform[3]))), rotation.Normalized(), shape);
         }
         return checked(compound.Create());
     }

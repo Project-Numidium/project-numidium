@@ -1,4 +1,7 @@
 #include "node.hpp"
+
+#include <glm/gtc/type_ptr.hpp>
+
 #include "triangles.hpp"
 
 #include <cstdint>
@@ -48,11 +51,11 @@ namespace Nif
 
     namespace
     {
-        void readBSDistantObjectInstanceTransform(NIFStream& stream, osg::Matrixf& value)
+        void readBSDistantObjectInstanceTransform(NIFStream& stream, glm::mat4& value)
         {
             std::array<float, 16> mat;
             stream.readArray(mat);
-            value.set(mat.data());
+            value = glm::make_mat4(mat.data());
         }
     }
 
@@ -103,7 +106,7 @@ namespace Nif
             }
             case HALFSPACE_BV:
             {
-                mHalfSpace.mPlane = osg::Plane(nif->get<osg::Vec4f>());
+                mHalfSpace.mPlane = nif->get<osg::Vec4f>();
                 if (nif->getVersion() >= NIFStream::generateVersion(4, 2, 1, 0))
                     nif->read(mHalfSpace.mOrigin);
                 break;

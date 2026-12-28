@@ -1,4 +1,7 @@
 #include "recastmeshbuilder.hpp"
+
+#include <components/misc/convert.hpp>
+
 #include "exceptions.hpp"
 #include <memory>
 
@@ -158,11 +161,17 @@ namespace DetourNavigator
     void RecastMeshBuilder::addObject(const Physics::NavigationShape& shape, const osg::Matrixd& transform,
         AreaType areaType, const ObjectTransform& objectTransform)
     {
+        addGeometry(shape, Misc::Convert::toGlmDouble(transform), areaType, objectTransform);
+    }
+
+    void RecastMeshBuilder::addGeometry(const Physics::NavigationShape& shape, const glm::dmat4& transform,
+        AreaType areaType, const ObjectTransform& objectTransform)
+    {
         const auto emit = [&](const Physics::NavigationShape::Triangle& triangle) {
             mTriangles.push_back({ areaType, triangle });
         };
         const auto addMesh = [&](const Physics::TriangleMesh& mesh, const Physics::NavigationPart& part) {
-            const osg::Matrixd pose = part.mTransform * transform;
+            const auto pose = transform * part.mTransform;
             for (const auto& face : mesh.mTriangles)
             {
                 Physics::NavigationShape::Triangle vertices;
@@ -170,8 +179,8 @@ namespace DetourNavigator
                 for (std::size_t i = 0; i < 3; ++i)
                 {
                     const auto& v = mesh.mVertices.at(face[i]);
-                    const auto point = osg::Vec3d(v.x() * part.mScale.x(), v.y() * part.mScale.y(),
-                        v.z() * part.mScale.z()) * pose;
+                    const auto point = Misc::Convert::toOsg(glm::dvec3(pose
+                        * glm::dvec4(v.x() * part.mScale.x(), v.y() * part.mScale.y(), v.z() * part.mScale.z(), 1.0)));
                     bounds.expandBy(point);
                     // Recast and the source mesh use opposite winding.
                     vertices[2 - i] = point;

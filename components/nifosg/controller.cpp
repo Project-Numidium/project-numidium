@@ -1,5 +1,7 @@
 #include "controller.hpp"
 
+#include <components/misc/convert.hpp>
+
 #include <osg/MatrixTransform>
 #include <osg/Texture2D>
 
@@ -49,7 +51,7 @@ namespace NifOsg
 
         if (rotation)
         {
-            node->setRotation(*rotation);
+            node->setRotation(Misc::Convert::toOsg(*rotation));
         }
         else
         {

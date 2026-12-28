@@ -1,5 +1,7 @@
 #include "animation.hpp"
 
+#include <components/misc/convert.hpp>
+
 #include "extra.hpp"
 #include "node.hpp"
 #include <components/debug/debuglog.hpp>
@@ -209,7 +211,7 @@ namespace Nif
         mAxisOrder = keydata->mAxisOrder;
     }
 
-    osg::Quat TransformTrack::getXYZRotation(float time) const
+    glm::dquat TransformTrack::getXYZRotation(float time) const
     {
         float xrot = 0, yrot = 0, zrot = 0;
         if (!mXRotations.empty())
@@ -218,23 +220,23 @@ namespace Nif
             yrot = mYRotations.interpKey(time);
         if (!mZRotations.empty())
             zrot = mZRotations.interpKey(time);
-        osg::Quat xr(xrot, osg::X_AXIS);
-        osg::Quat yr(yrot, osg::Y_AXIS);
-        osg::Quat zr(zrot, osg::Z_AXIS);
+        const auto xr = glm::angleAxis(double(xrot), glm::dvec3(1, 0, 0));
+        const auto yr = glm::angleAxis(double(yrot), glm::dvec3(0, 1, 0));
+        const auto zr = glm::angleAxis(double(zrot), glm::dvec3(0, 0, 1));
         switch (mAxisOrder)
         {
             case Nif::NiKeyframeData::AxisOrder::Order_XYZ:
-                return xr * yr * zr;
-            case Nif::NiKeyframeData::AxisOrder::Order_XZY:
-                return xr * zr * yr;
-            case Nif::NiKeyframeData::AxisOrder::Order_YZX:
-                return yr * zr * xr;
-            case Nif::NiKeyframeData::AxisOrder::Order_YXZ:
-                return yr * xr * zr;
-            case Nif::NiKeyframeData::AxisOrder::Order_ZXY:
-                return zr * xr * yr;
-            case Nif::NiKeyframeData::AxisOrder::Order_ZYX:
                 return zr * yr * xr;
+            case Nif::NiKeyframeData::AxisOrder::Order_XZY:
+                return yr * zr * xr;
+            case Nif::NiKeyframeData::AxisOrder::Order_YZX:
+                return xr * zr * yr;
+            case Nif::NiKeyframeData::AxisOrder::Order_YXZ:
+                return zr * xr * yr;
+            case Nif::NiKeyframeData::AxisOrder::Order_ZXY:
+                return yr * xr * zr;
+            case Nif::NiKeyframeData::AxisOrder::Order_ZYX:
+                return xr * yr * zr;
             case Nif::NiKeyframeData::AxisOrder::Order_XYX:
                 return xr * yr * xr;
             case Nif::NiKeyframeData::AxisOrder::Order_YZY:
@@ -242,7 +244,7 @@ namespace Nif
             case Nif::NiKeyframeData::AxisOrder::Order_ZXZ:
                 return zr * xr * zr;
         }
-        return xr * yr * zr;
+        return zr * yr * xr;
     }
 
     osg::Vec3f TransformTrack::getTranslation(float time) const
@@ -377,9 +379,9 @@ namespace Nif
             if (sampleSpline(
                     *spline, sample, spline->mRotationHandle, spline->mRotationOffset, spline->mRotationHalfRange, q))
             {
-                osg::Quat rotation(q[1], q[2], q[3], q[0]);
-                if (rotation.length2() > 0)
-                    transform.mRotation = rotation / rotation.length();
+                glm::dquat rotation(q[0], q[1], q[2], q[3]);
+                if (glm::dot(rotation, rotation) > 0)
+                    transform.mRotation = glm::normalize(rotation);
             }
         }
         else if (channel.mKeys)
@@ -392,8 +394,8 @@ namespace Nif
         }
         // Missing KF components use a negative float sentinel. Retain the bind component.
 
-        if (std::abs(transform.mRotation.length2() - 1) < 0.01)
-            matrix.setRotate(transform.mRotation);
+        if (std::abs(glm::dot(transform.mRotation, transform.mRotation) - 1) < 0.01)
+            matrix.setRotate(Misc::Convert::toOsg(transform.mRotation));
         if (transform.mTranslation.length2() < 1e8f)
             matrix.setTrans(transform.mTranslation);
         return matrix;

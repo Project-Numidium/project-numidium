@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_COMPONENTS_MISC_CONVERT_H
 #define NUMIDIUM_COMPONENTS_MISC_CONVERT_H
 
+#include <osg/Matrixd>
+
 #include <components/esm/position.hpp>
 #include <components/esm3/loadpgrd.hpp>
 
@@ -122,11 +124,37 @@ namespace Misc::Convert
         return osg::Quat(q.x, q.y, q.z, q.w);
     }
 
-    // Composes the same rotation as makeOsgQuat but returns it as a glm::quat. Handy at
-    // Lua boundaries where the mod-facing value type is a glm::quat.
+    inline osg::Quat toOsg(const glm::dquat& q)
+    {
+        return osg::Quat(q.x, q.y, q.z, q.w);
+    }
+
+    inline osg::Vec3d toOsg(const glm::dvec3& v)
+    {
+        return { v.x, v.y, v.z };
+    }
+
+    inline glm::dvec3 toGlmDouble(const osg::Vec3d& v)
+    {
+        return { v.x(), v.y(), v.z() };
+    }
+
+    inline glm::dmat4 toGlmDouble(const osg::Matrixd& m)
+    {
+        return glm::make_mat4(m.ptr());
+    }
+
+    // ESM placements apply negative Z, Y, X rotations in that order.
+    inline glm::dquat placementRotation(const float (&rotation)[3])
+    {
+        return glm::angleAxis(-double(rotation[0]), glm::dvec3(1, 0, 0))
+            * glm::angleAxis(-double(rotation[1]), glm::dvec3(0, 1, 0))
+            * glm::angleAxis(-double(rotation[2]), glm::dvec3(0, 0, 1));
+    }
+
     inline glm::quat makeGlmQuat(const float (&rotation)[3])
     {
-        return toGlm(makeOsgQuat(rotation));
+        return glm::quat(placementRotation(rotation));
     }
 
     inline glm::quat makeGlmQuat(const ESM::Position& position)

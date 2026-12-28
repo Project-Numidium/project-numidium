@@ -15,6 +15,9 @@
 
 namespace Nif
 {
+    // Split the scale from the basis without losing reflections in collision meshes.
+    osg::Vec3f extractCollisionScale(glm::mat4& matrix);
+
     struct NiAVObject;
     struct NiNode;
     struct Parent;

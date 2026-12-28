@@ -1,3 +1,5 @@
+#include <components/misc/convert.hpp>
+
 #include "content.hpp"
 #include <components/luav2/gameidentity.hpp>
 
@@ -133,7 +135,7 @@ namespace Network::Content
                 return joints;
             }
 
-            bool append(osg::Matrixf& result, std::string_view name, std::string_view bone, float time, bool animate)
+            bool append(glm::mat4& result, std::string_view name, std::string_view bone, float time, bool animate)
             {
                 const auto& joints = model(name);
                 auto found = std::find_if(joints.begin(), joints.end(),
@@ -144,23 +146,22 @@ namespace Network::Content
                 {
                     const auto& joint = joints[i];
                     auto transform = joint.mBind;
-                    osg::Matrixf local = transform.toMatrix();
+                    auto local = transform.matrix();
                     const auto* controller = animate && joint.mExternal ? joint.mExternal
                         : joint.mEmbedded ? &*joint.mEmbedded : nullptr;
                     if (controller)
                     {
                         const auto pose = controller->mTrack.sample(controller->mTime.calculate(time));
                         transform.mScale = pose.mScale.value_or(transform.mScale);
-                        local = transform.toMatrix();
+                        local = transform.matrix();
                         if (pose.mRotation)
                         {
-                            local.makeRotate(*pose.mRotation);
-                            const float scale = transform.mScale;
-                            local.preMultScale(osg::Vec3f(scale, scale, scale));
+                            local = glm::mat4_cast(glm::quat(glm::normalize(*pose.mRotation)));
+                            local = glm::scale(local, glm::vec3(transform.mScale));
                         }
-                        local.setTrans(pose.mTranslation.value_or(transform.mTranslation));
+                        local[3] = glm::vec4(Misc::Convert::toGlm(pose.mTranslation.value_or(transform.mTranslation)), 1.f);
                     }
-                    result *= local;
+                    result = local * result;
                 }
                 return true;
             }
@@ -168,11 +169,11 @@ namespace Network::Content
             std::optional<LuaV2::Point> operator()(float time, std::string_view actor, std::string_view bone,
                 std::string_view part, std::string_view socket, float partTime)
             {
-                osg::Matrixf matrix;
+                glm::mat4 matrix(1.f);
                 if ((!part.empty() && !append(matrix, part, socket, partTime, false))
                     || !append(matrix, actor, bone, time, true))
                     return std::nullopt;
-                const osg::Vec3f p = matrix.getTrans();
+                const auto p = Misc::Convert::toOsg(glm::vec3(matrix[3]));
                 if (!std::isfinite(p.length2()))
                     return std::nullopt;
                 return LuaV2::Point{ p.x(), p.y(), p.z() };

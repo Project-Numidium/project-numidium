@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_COMPONENTS_PHYSICS_NAVIGATIONLOADER_HPP
 #define NUMIDIUM_COMPONENTS_PHYSICS_NAVIGATIONLOADER_HPP
 
+#include <osg/Matrixd>
+
 #include "navigation.hpp"
 
 #include <components/esm/position.hpp>

@@ -1,3 +1,5 @@
+#include <components/misc/convert.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -243,13 +245,13 @@ namespace
         box.mExtents.set(1, 2, 3);
         Nif::bhkConvexTransformShape offset{};
         offset.mShape = &box;
-        offset.mTransform.makeTranslate(1, 0, 0);
+        offset.mTransform = glm::translate(glm::mat4(1.f), glm::vec3(1, 0, 0));
         Nif::bhkListShape list{};
         list.mSubshapes.emplace_back(&offset);
         body.mShape = &list;
         body.mRecordType = Nif::RC_bhkRigidBodyT;
         body.mInfo.mTranslation.set(2, 0, 0, 0);
-        body.mInfo.mRotation = osg::Quat(std::numbers::pi / 2, osg::Vec3f(0, 0, 1));
+        body.mInfo.mRotation = glm::angleAxis(std::numbers::pi / 2, glm::dvec3(0, 0, 1));
         const auto bounds = Physics::Scene::localBounds(loader.load(file));
         check(std::abs(bounds.mCenter.mX - 17) < 0.01f && std::abs(bounds.mCenter.mY - 7) < 0.01f
                 && std::abs(bounds.mHalfExtents.mX - 14) < 0.01f,
@@ -842,7 +844,7 @@ namespace
             const auto& q = pose.mRotation;
             const auto& [x, y, z] = pose.mPosition;
             return osg::Vec3f(x, y, z)
-                + osg::Quat(q[0], q[1], q[2], q[3]) * ((end.mPivot * part.mFrame) * chains.mScale);
+                + osg::Quat(q[0], q[1], q[2], q[3]) * ((end.mPivot * Misc::Convert::toOsg(part.mFrame)) * chains.mScale);
         };
         const auto* lowest = &chains.mShape->mJoints.front().mA;
         auto bottom = pivot(*lowest);
@@ -1371,6 +1373,13 @@ namespace
 
     void testActorData()
     {
+        // The placement and actor paths compose rotations on opposite sides of the vector.
+        const float angles[] = { 0.37f, -0.18f, 1.31f };
+        const osg::Vec3d point(3.0, 5.0, -2.0);
+        const auto expected = Misc::Convert::makeOsgQuat(angles) * point;
+        const auto actual = Misc::Convert::placementRotation(angles) * Misc::Convert::toGlmDouble(point);
+        check((Misc::Convert::toOsg(actual) - expected).length() < 1e-8, "Placement axis order changed");
+
         Render::Skin skin;
         skin.mBones.resize(5);
         skin.mBones[0].mInvBindMatrix = osg::Matrixf::translate(-2, 0, 0);

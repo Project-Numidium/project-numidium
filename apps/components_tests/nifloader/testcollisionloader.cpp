@@ -1,5 +1,7 @@
 #include "../nif/node.hpp"
 
+#include <components/misc/convert.hpp>
+
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/data.hpp>
 #include <components/nif/extra.hpp>
@@ -25,7 +27,7 @@ namespace
         for (std::size_t i = 0; i < a.size(); ++i)
         {
             for (int j = 0; j < 16; ++j)
-                if (std::abs(a[i].mTransform.ptr()[j] - b[i].mTransform.ptr()[j]) > 1e-5)
+                if (std::abs(glm::value_ptr(a[i].mTransform)[j] - glm::value_ptr(b[i].mTransform)[j]) > 1e-5)
                     return false;
             if ((a[i].mScale - b[i].mScale).length() > 1e-5)
                 return false;
@@ -364,7 +366,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -388,7 +390,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -411,7 +413,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -436,7 +438,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -462,8 +464,8 @@ namespace
         addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
 
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -487,7 +489,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -509,7 +511,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, mTransform, osg::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -534,7 +536,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, mTransformScale4, osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -568,8 +570,8 @@ namespace
         addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, mTransform, osg::Vec3f(3, 3, 3) });
-        shape.push_back({ triangles2, mTransform, osg::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
+        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransform), osg::Vec3f(3, 3, 3) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -597,7 +599,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, mTransformScale4, osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -635,8 +637,8 @@ namespace
         addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles, mTransformScale4, osg::Vec3f(12, 12, 12) });
-        shape.push_back({ triangles2, mTransformScale4, osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransformScale4), osg::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 1 } };
@@ -663,8 +665,8 @@ namespace
         addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -690,7 +692,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
         Resource::CollisionShape expected;
         expected.mAvoid = std::move(compound);
 
@@ -751,7 +753,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -780,7 +782,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -807,7 +809,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -835,7 +837,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -861,7 +863,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -894,7 +896,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -956,7 +958,7 @@ namespace
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         addTriangle(*triangles, osg::Vec3f(1, 0, 0), osg::Vec3f(0, 1, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1045,7 +1047,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1076,8 +1078,8 @@ namespace
         auto triangles2 = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles2, osg::Vec3f(0, 0, 0), osg::Vec3f(1, 0, 0), osg::Vec3f(1, 1, 0));
         std::vector<Resource::CollisionChild> shape;
-        shape.push_back({ triangles1, mTransformScale2, osg::Vec3f(8, 8, 8) });
-        shape.push_back({ triangles2, mTransformScale3, osg::Vec3f(12, 12, 12) });
+        shape.push_back({ triangles1, Misc::Convert::toGlm(mTransformScale2), osg::Vec3f(8, 8, 8) });
+        shape.push_back({ triangles2, Misc::Convert::toGlm(mTransformScale3), osg::Vec3f(12, 12, 12) });
         Resource::CollisionShape expected;
         expected.mChildren = std::move(shape);
         expected.mAnimatedShapes = { { -1, 0 } };
@@ -1131,7 +1133,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1167,8 +1169,8 @@ namespace
         addTriangle(*triangles2, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
 
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles1, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
-        compound.push_back({ triangles2, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles1, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles2, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1204,7 +1206,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);
@@ -1250,7 +1252,7 @@ namespace
         auto triangles = std::make_shared<Physics::TriangleMesh>();
         addTriangle(*triangles, osg::Vec3f(0, 0, 1), osg::Vec3f(1, 0, 1), osg::Vec3f(1, 1, 1));
         std::vector<Resource::CollisionChild> compound;
-        compound.push_back({ triangles, osg::Matrixf::identity(), osg::Vec3f(1, 1, 1) });
+        compound.push_back({ triangles, Misc::Convert::toGlm(osg::Matrixf::identity()), osg::Vec3f(1, 1, 1) });
 
         Resource::CollisionShape expected;
         expected.mChildren = std::move(compound);

@@ -1,4 +1,7 @@
 #include "animblendcontroller.hpp"
+
+#include <components/misc/convert.hpp>
+
 #include "rotatecontroller.hpp"
 
 #include <components/debug/debuglog.hpp>
@@ -357,7 +360,7 @@ namespace MWRender
             if (rotation)
             {
                 osg::Quat lerpedRot;
-                lerpedRot.slerp(mInterpFactor, mBlendStartRot, *rotation);
+                lerpedRot.slerp(mInterpFactor, mBlendStartRot, Misc::Convert::toOsg(*rotation));
                 node->setRotation(lerpedRot);
             }
             else
@@ -378,7 +381,7 @@ namespace MWRender
                 node->setTranslation(*translation);
 
             if (rotation)
-                node->setRotation(*rotation);
+                node->setRotation(Misc::Convert::toOsg(*rotation));
             else
                 node->setRotation(node->mRotationScale);
         }

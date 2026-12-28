@@ -1,4 +1,7 @@
 #include "geometry.hpp"
+
+#include <components/misc/convert.hpp>
+
 #include "operators.hpp"
 #include <memory>
 
@@ -65,9 +68,9 @@ namespace
         mesh->mVertices = { { -1, -1, 0 }, { 1, -1, 0 }, { 1, 1, 0 }, { -1, 1, 0 } };
         mesh->mTriangles = { { 0, 1, 2 }, { 0, 2, 3 } };
         auto source = std::make_shared<Resource::CollisionShape>();
-        source->mChildren.push_back({ mesh, osg::Matrixf::translate(1, 2, 3), { 2, 3, 1 }, 17 });
+        source->mChildren.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::translate(1, 2, 3)), { 2, 3, 1 }, 17 });
         source->mAnimatedShapes.emplace(17, 0);
-        source->mAvoid.push_back({ mesh, osg::Matrixf::scale(-1, 1, 1), { 1, 2, 1 }, 18 });
+        source->mAvoid.push_back({ mesh, Misc::Convert::toGlm(osg::Matrixf::scale(-1, 1, 1)), { 1, 2, 1 }, 18 });
         const auto instance = std::make_shared<Resource::CollisionShapeInstance>(source);
         instance->setScale(2);
         const auto shapes = Resource::CollisionShapeInstance::navigation(instance);
@@ -75,7 +78,7 @@ namespace
         const auto compare = [&](const Physics::NavigationShape& view, AreaType area) {
             auto native = view;
             native.mSource.reset();
-            native.mTriangles = [&](const osg::Matrixd& pose, osg::Vec2f low, osg::Vec2f high,
+            native.mTriangles = [&](const glm::dmat4& transform, osg::Vec2f low, osg::Vec2f high,
                                     const Physics::NavigationShape::Emit& emit) {
                 const auto& child = (view.mAvoid ? instance->mGeometry->mAvoid : instance->mGeometry->mChildren).at(0);
                 for (const auto& face : mesh->mTriangles)
@@ -87,7 +90,8 @@ namespace
                         const auto v = mesh->mVertices[face[i]];
                         const osg::Vec3d scaled(
                             v.x() * child.mScale.x(), v.y() * child.mScale.y(), v.z() * child.mScale.z());
-                        const auto point = ((scaled * osg::Matrixd(child.mTransform)) * 2.) * pose;
+                        const osg::Matrixd local(Misc::Convert::toOsg(child.mTransform));
+                        const auto point = ((scaled * local) * 2.) * osg::Matrixd(glm::value_ptr(transform));
                         triangle[2 - i] = point;
                         bounds.expandBy(point);
                     }

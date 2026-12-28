@@ -1,5 +1,7 @@
 #include "worldspacedata.hpp"
 
+#include <components/misc/convert.hpp>
+
 #include <components/debug/debugging.hpp>
 #include <components/debug/debuglog.hpp>
 #include <components/detournavigator/debug.hpp>
@@ -415,7 +417,7 @@ namespace NavMeshTool
                 cell, esmData, vfs, loadObject, readers, [&](const Physics::NavigationObject& object, const CellRef& cellRef) {
                     const auto& pose = object.mPose;
                     const auto& instance = object.mInstance;
-                    data.mAabb.expandBy(instance.mSolid.mBounds(pose));
+                    data.mAabb.expandBy(instance.mSolid.mBounds(Misc::Convert::toGlmDouble(pose)));
                     const ObjectId objectId(++objectsCounter);
                     const ObjectTransform transform{ cellRef.mPos, cellRef.mScale };
                     const CollisionShape shape(instance.mSolid, transform);
@@ -432,7 +434,7 @@ namespace NavMeshTool
 
                     if (instance.mAvoid.mIdentity)
                     {
-                        data.mAabb.expandBy(instance.mAvoid.mBounds(pose));
+                        data.mAabb.expandBy(instance.mAvoid.mBounds(Misc::Convert::toGlmDouble(pose)));
                         const ObjectId avoidObjectId(++objectsCounter);
                         const CollisionShape avoidShape(instance.mAvoid, transform);
                         if (!manager.addObject(

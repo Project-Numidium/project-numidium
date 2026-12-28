@@ -1,6 +1,8 @@
 #ifndef NUMIDIUM_TESTS_NAVIGATION_GEOMETRY_HPP
 #define NUMIDIUM_TESTS_NAVIGATION_GEOMETRY_HPP
 
+#include <components/misc/convert.hpp>
+
 #include <components/resource/collisionshapeinstance.hpp>
 
 namespace DetourNavigator::Tests
@@ -60,7 +62,7 @@ namespace DetourNavigator::Tests
         void add(const osg::Matrixd& pose, const GeometryFixture& geometry)
         {
             auto child = geometry.mSource->mChildren.at(0);
-            child.mTransform = pose;
+            child.mTransform = glm::mat4(Misc::Convert::toGlmDouble(pose));
             mSource->mChildren.push_back(child);
         }
 
@@ -75,10 +77,10 @@ namespace DetourNavigator::Tests
             result.mParts = [source = mSource, avoid] {
                 Physics::NavigationShape::Parts parts{ { {}, { 1, 1, 1 } } };
                 for (const auto& child : avoid ? source->mAvoid : source->mChildren)
-                    parts.push_back({ osg::Matrixd(child.mTransform), osg::Vec3d(child.mScale) });
+                    parts.push_back({ glm::dmat4(child.mTransform), osg::Vec3d(child.mScale) });
                 return parts;
             };
-            result.mBounds = [source = mSource, avoid](const osg::Matrixd& pose) {
+            result.mBounds = [source = mSource, avoid](const glm::dmat4& pose) {
                 return Resource::CollisionShapeInstance(source).bounds(pose, avoid);
             };
             return result;

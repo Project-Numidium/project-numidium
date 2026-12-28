@@ -126,14 +126,14 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Quat>(osg::Quat& quat)
+    void NIFStream::read<glm::dquat>(glm::dquat& quat)
     {
         std::array<float, 4> data;
         readArray(data);
-        quat.w() = data[0];
-        quat.x() = data[1];
-        quat.y() = data[2];
-        quat.z() = data[3];
+        quat.w = data[0];
+        quat.x = data[1];
+        quat.y = data[2];
+        quat.z = data[3];
     }
 
     template <>
@@ -162,7 +162,7 @@ namespace Nif
         if (!get<bool>())
             transform.mTranslation = osg::Vec3f();
         if (!get<bool>())
-            transform.mRotation = osg::Quat();
+            transform.mRotation = glm::dquat();
         if (!get<bool>())
             transform.mScale = 1.f;
     }
@@ -210,7 +210,7 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::Quat>(osg::Quat* dest, size_t size)
+    void NIFStream::read<glm::dquat>(glm::dquat* dest, size_t size)
     {
         readRange(*this, dest, size);
     }

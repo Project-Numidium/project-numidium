@@ -1,11 +1,12 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 #define NUMIDIUM_COMPONENTS_NIF_NODE_HPP
 
+#include <osg/Vec4f>
+
 #include <array>
 #include <memory>
 #include <unordered_map>
 
-#include <osg/Plane>
 
 #include "base.hpp"
 
@@ -53,7 +54,7 @@ namespace Nif
 
         struct NiHalfSpaceBV
         {
-            osg::Plane mPlane;
+            osg::Vec4f mPlane;
             osg::Vec3f mOrigin;
         };
 
@@ -526,7 +527,7 @@ namespace Nif
     struct BSDistantObjectInstance
     {
         BSResourceID mResourceID;
-        std::vector<osg::Matrixf> mTransforms;
+        std::vector<glm::mat4> mTransforms;
 
         void read(NIFStream* nif);
     };

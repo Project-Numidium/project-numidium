@@ -3,7 +3,7 @@
 
 #include <osg/BoundingSphere>
 #include <osg/Matrixf>
-#include <osg/Quat>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -21,7 +21,7 @@ namespace Render
     struct KeyTransform
     {
         std::optional<osg::Vec3f> mTranslation;
-        std::optional<osg::Quat> mRotation;
+        std::optional<glm::dquat> mRotation;
         std::optional<float> mScale;
     };
 

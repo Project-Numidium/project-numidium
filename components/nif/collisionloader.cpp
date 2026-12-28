@@ -30,6 +30,20 @@ namespace
 
 namespace Nif
 {
+    osg::Vec3f extractCollisionScale(glm::mat4& matrix)
+    {
+        osg::Vec3f scale;
+        for (int row = 0; row < 3; ++row)
+        {
+            const double length = glm::length(glm::dvec3(matrix[0][row], matrix[1][row], matrix[2][row]));
+            scale[row] = static_cast<float>(length);
+            if (length > 0)
+                for (int column = 0; column < 3; ++column)
+                    matrix[column][row] = static_cast<float>(matrix[column][row] / length);
+        }
+        return scale;
+    }
+
 
     std::shared_ptr<Resource::CollisionShape> CollisionLoader::load(Nif::FileView nif)
     {
@@ -324,12 +338,11 @@ namespace Nif
         if (childShape == nullptr)
             return;
 
-        osg::Matrixf transform = geometry.mTransform.toMatrix();
+        glm::mat4 transform = geometry.mTransform.matrix();
         for (const Nif::Parent* parent = nodeParent; parent != nullptr; parent = parent->mParent)
-            transform *= parent->mNiNode.mTransform.toMatrix();
+            transform = parent->mNiNode.mTransform.matrix() * transform;
 
-        const auto scale = transform.getScale();
-        transform.orthoNormalize(transform);
+        const auto scale = extractCollisionScale(transform);
         auto& children = args.mAvoid ? mShape->mAvoid : mShape->mChildren;
         const auto index = static_cast<int>(geometry.mRecordIndex);
         if (!args.mAvoid && args.mAnimated)

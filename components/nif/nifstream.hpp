@@ -21,7 +21,7 @@
 #include <components/misc/float16.hpp>
 
 #include <osg/BoundingSphere>
-#include <osg/Quat>
+#include <glm/gtc/quaternion.hpp>
 #include <osg/Vec3f>
 #include <osg/Vec4f>
 
@@ -221,7 +221,7 @@ namespace Nif
     template <>
     void NIFStream::read<Matrix3>(Matrix3& mat);
     template <>
-    void NIFStream::read<osg::Quat>(osg::Quat& quat);
+    void NIFStream::read<glm::dquat>(glm::dquat& quat);
     template <>
     void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref& sphere);
     template <>
@@ -242,7 +242,7 @@ namespace Nif
     template <>
     void NIFStream::read<Matrix3>(Matrix3* dest, size_t size);
     template <>
-    void NIFStream::read<osg::Quat>(osg::Quat* dest, size_t size);
+    void NIFStream::read<glm::dquat>(glm::dquat* dest, size_t size);
     template <>
     void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref* dest, size_t size);
     template <>

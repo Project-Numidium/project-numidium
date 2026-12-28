@@ -1,5 +1,9 @@
 #include "havokcollision.hpp"
 
+#include <components/misc/convert.hpp>
+
+#include <components/nif/collisionloader.hpp>
+
 #include "data.hpp"
 #include "parent.hpp"
 #include "physics.hpp"
@@ -53,19 +57,18 @@ namespace Nif
                     + " at node " + std::to_string(mNode) + ": " + reason);
             }
 
-            void add(Resource::CollisionChild::Shape shape, osg::Matrixf transform, unsigned material)
+            void add(Resource::CollisionChild::Shape shape, glm::mat4 transform, unsigned material)
             {
-                const auto scale = transform.getScale();
-                if (!transform.valid() || !(scale.x() > 0 && scale.y() > 0 && scale.z() > 0)
-                    || !std::isfinite(scale.length2()) || !std::isfinite(transform.getTrans().length2()))
+                const auto scale = extractCollisionScale(transform);
+                if (!(scale.x() > 0 && scale.y() > 0 && scale.z() > 0)
+                    || !std::isfinite(scale.length2()) || !std::isfinite(glm::dot(transform[3], transform[3])))
                     fail("invalid transform");
-                transform.orthoNormalize(transform);
                 mResult.mChildren.push_back({ std::move(shape), transform, scale, mNode, material });
             }
 
-            void strips(const bhkNiTriStripsShape& shape, const osg::Matrixf& transform)
+            void strips(const bhkNiTriStripsShape& shape, const glm::mat4& transform)
             {
-                const auto basis = osg::Matrixf::scale(xyz(shape.mScale)) * transform;
+                const auto basis = glm::scale(transform, Misc::Convert::toGlm(xyz(shape.mScale)));
                 for (std::size_t i = 0; i < shape.mData.size(); ++i)
                 {
                     if (i < shape.mHavokFilters.size() && !solid(shape.mHavokFilters[i]))
@@ -88,7 +91,7 @@ namespace Nif
                 }
             }
 
-            void append(const bhkShapePtr& link, const osg::Matrixf& transform, unsigned depth = 0)
+            void append(const bhkShapePtr& link, const glm::mat4& transform, unsigned depth = 0)
             {
                 if (link.empty() || depth > 64)
                     fail("missing or cyclic shape link");
@@ -109,8 +112,8 @@ namespace Nif
                 else if (const auto* child = dynamic_cast<const bhkConvexTransformShape*>(shape))
                 {
                     auto local = child->mTransform;
-                    local.setTrans(local.getTrans() * units);
-                    append(child->mShape, local * transform, depth + 1);
+                    local[3] = glm::vec4(glm::vec3(local[3]) * units, 1.f);
+                    append(child->mShape, transform * local, depth + 1);
                 }
                 else if (const auto* vertices = dynamic_cast<const bhkConvexVerticesShape*>(shape))
                 {
@@ -140,12 +143,15 @@ namespace Nif
                     const float radius = capsule->mRadius * units;
                     if (!(radius > 0))
                         fail("invalid capsule radius");
-                    const auto pose = osg::Matrixf::translate(center) * transform;
+                    const auto pose = glm::translate(transform, Misc::Convert::toGlm(center));
                     if (axis.length2() == 0)
                         add(Physics::Sphere{ radius }, pose, capsule->mHavokMaterial.mMaterial);
                     else
+                    {
+                        const glm::quat rotation(glm::vec3(0, 0, 1), glm::normalize(Misc::Convert::toGlm(axis)));
                         add(Physics::Capsule{ radius, axis.length() * units + 2 * radius },
-                            osg::Matrixf::rotate(osg::Vec3f(0, 0, 1), axis) * pose, capsule->mHavokMaterial.mMaterial);
+                            pose * glm::mat4_cast(rotation), capsule->mHavokMaterial.mMaterial);
+                    }
                 }
                 else if (shape->mRecordType == RC_bhkSphereShape)
                 {
@@ -170,17 +176,17 @@ namespace Nif
             || body->bhkEntity::mInfo.mResponseType == HkResponseType::Response_None)
             return;
 
-        osg::Matrixf transform = node.mTransform.toMatrix();
+        glm::mat4 transform = node.mTransform.matrix();
         for (; parent; parent = parent->mParent)
-            transform *= parent->mNiNode.mTransform.toMatrix();
+            transform = parent->mNiNode.mTransform.matrix() * transform;
 
         // Only the transformed body subtype has a local offset. Plain rigid bodies
         // often retain unrelated exporter coordinates in these fields.
         if (body->mRecordType == RC_bhkRigidBodyT)
         {
-            osg::Matrixf local = osg::Matrixf::rotate(body->mInfo.mRotation);
-            local.setTrans(xyz(body->mInfo.mTranslation) * units);
-            transform = local * transform;
+            auto local = glm::mat4_cast(glm::quat(glm::normalize(body->mInfo.mRotation)));
+            local[3] = glm::vec4(Misc::Convert::toGlm(xyz(body->mInfo.mTranslation)) * units, 1.f);
+            transform *= local;
         }
         const auto first = result.mChildren.size();
         Builder{ result, static_cast<int>(node.mRecordIndex) }.append(body->mShape, transform);

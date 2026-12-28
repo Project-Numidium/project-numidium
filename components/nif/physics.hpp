@@ -6,8 +6,7 @@
 #include "record.hpp"
 #include "recordptr.hpp"
 
-#include <osg/Plane>
-#include <osg/Quat>
+#include <glm/gtc/quaternion.hpp>
 #include <osg/Vec3f>
 #include <osg/Vec4f>
 
@@ -119,7 +118,7 @@ namespace Nif
     struct bhkQsTransform
     {
         osg::Vec4f mTranslation;
-        osg::Quat mRotation;
+        glm::dquat mRotation;
 
         void read(NIFStream* nif);
     };
@@ -198,7 +197,7 @@ namespace Nif
         HkResponseType mResponseType;
         uint16_t mProcessContactDelay;
         osg::Vec4f mTranslation;
-        osg::Quat mRotation;
+        glm::dquat mRotation;
         osg::Vec4f mLinearVelocity;
         osg::Vec4f mAngularVelocity;
         Matrix3 mInertiaTensor;
@@ -646,7 +645,7 @@ namespace Nif
         bhkShapePtr mShape;
         HavokMaterial mHavokMaterial;
         float mRadius;
-        osg::Matrixf mTransform;
+        glm::mat4 mTransform;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
@@ -689,7 +688,7 @@ namespace Nif
     // A plane bounded by an AABB
     struct bhkPlaneShape : bhkHeightfieldShape
     {
-        osg::Plane mPlane;
+        osg::Vec4f mPlane;
         osg::Vec4f mExtents;
         osg::Vec4f mCenter;
 
@@ -793,7 +792,7 @@ namespace Nif
     // A ShapePhantom with a transformation
     struct bhkSimpleShapePhantom : bhkShapePhantom
     {
-        osg::Matrixf mTransform;
+        glm::mat4 mTransform;
 
         void read(NIFStream* nif) override;
     };
@@ -938,7 +937,7 @@ namespace Nif
         {
             osg::Vec3f mTranslation;
             // FIXME: this and some other quaternions are meant to be read in direct order
-            osg::Quat mRotation;
+            glm::dquat mRotation;
             osg::Vec3f mScale;
 
             void read(NIFStream* nif);

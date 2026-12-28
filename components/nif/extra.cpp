@@ -77,7 +77,7 @@ namespace Nif
         float rotX = nif->get<uint16_t>() / 1000.f;
         float rotY = nif->get<uint16_t>() / 1000.f;
         float rotZ = nif->get<uint16_t>() / 1000.f;
-        mRotation = osg::Quat(rotX, osg::X_AXIS, rotY, osg::Y_AXIS, rotZ, osg::Z_AXIS);
+        mRotation = glm::dquat(glm::dvec3(rotX, rotY, rotZ));
         nif->read(mScale);
     }
 

@@ -4,7 +4,7 @@
 #include <components/resource/collisionshape.hpp>
 
 #include <osg/BoundingBox>
-#include <osg/Matrixd>
+#include <glm/mat4x4.hpp>
 #include <osg/Vec2f>
 
 #include <array>
@@ -16,7 +16,7 @@ namespace Physics
 {
     struct NavigationPart
     {
-        osg::Matrixd mTransform;
+        glm::dmat4 mTransform;
         osg::Vec3d mScale;
         bool operator==(const NavigationPart&) const = default;
     };
@@ -32,10 +32,10 @@ namespace Physics
         std::shared_ptr<const Resource::CollisionShape> mSource;
         bool mAvoid = false;
         std::shared_ptr<const TriangleMesh> mTerrain;
-        std::function<osg::BoundingBoxd(const osg::Matrixd&)> mBounds;
+        std::function<osg::BoundingBoxd(const glm::dmat4&)> mBounds;
         std::function<Parts()> mParts;
         // Procedural and legacy scene-graph shapes without an indexed source.
-        std::function<void(const osg::Matrixd&, osg::Vec2f, osg::Vec2f, const Emit&)> mTriangles;
+        std::function<void(const glm::dmat4&, osg::Vec2f, osg::Vec2f, const Emit&)> mTriangles;
     };
 
     struct NavigationInstance

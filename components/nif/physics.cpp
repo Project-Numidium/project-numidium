@@ -1,5 +1,7 @@
 #include "physics.hpp"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include "data.hpp"
 #include "node.hpp"
 
@@ -131,7 +133,7 @@ namespace Nif
         nif->read(mTranslation);
         // Rigid bodies store XYZW, unlike the WXYZ rotation keys in a Ni animation.
         const auto rotation = nif->get<osg::Vec4f>();
-        mRotation.set(rotation.x(), rotation.y(), rotation.z(), rotation.w());
+        mRotation = glm::dquat(rotation.w(), rotation.x(), rotation.y(), rotation.z());
         nif->read(mLinearVelocity);
         nif->read(mAngularVelocity);
         // A bit hacky, but this is the only instance where a 3x3 matrix has padding.
@@ -665,7 +667,7 @@ namespace Nif
         nif->skip(8); // Unused
         std::array<float, 16> mat;
         nif->readArray(mat);
-        mTransform.set(mat.data());
+        mTransform = glm::make_mat4(mat.data());
     }
 
     void bhkConvexTransformShape::post(Reader& nif)
@@ -714,7 +716,7 @@ namespace Nif
         bhkHeightfieldShape::read(nif);
 
         nif->skip(12); // Unused
-        mPlane = osg::Plane(nif->get<osg::Vec4f>());
+        mPlane = nif->get<osg::Vec4f>();
         nif->read(mExtents);
         nif->read(mCenter);
     }
@@ -832,7 +834,7 @@ namespace Nif
         nif->skip(8); // Unused
         std::array<float, 16> mat;
         nif->readArray(mat);
-        mTransform.set(mat.data());
+        mTransform = glm::make_mat4(mat.data());
     }
 
     void bhkConstraint::read(NIFStream* nif)

@@ -24,6 +24,8 @@
 #ifndef NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
 #define NUMIDIUM_COMPONENTS_NIF_EFFECT_HPP
 
+#include <osg/Vec4f>
+
 #include "node.hpp"
 
 namespace Nif
@@ -92,7 +94,7 @@ namespace Nif
         TextureType mTextureType;
         CoordGenType mCoordGenType;
         uint8_t mEnableClipPlane;
-        osg::Plane mClipPlane;
+        osg::Vec4f mClipPlane;
 
         void read(NIFStream* nif) override;
         void post(Reader& nif) override;
