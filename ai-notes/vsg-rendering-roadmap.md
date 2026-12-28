@@ -2,9 +2,70 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
-## Current status after phase 6
+## Current status after phase 7.5
 
-OpenGL remains the default. The next task is **phase 7, exteriors**. Start at the Seyda Neen baseline and verify paging across cell boundaries. Keep the standalone viewer available for checking assets without a network session.
+OpenGL remains the default. Next is **phase 8, effects and remaining features**. Begin with the auxiliary passes still visible in outdoor scenes.
+
+### Phase 7.5 performance work
+
+[Frame scheduling](../apps/numidium/mwrender/vsgframe.cpp) uses two in-flight slots with independent UI staging buffers, descriptor lifetimes and timestamp ranges. The worker performs VSG early transfers, prepares dirty placement ranges and records the upload and visibility command graph. The render thread records the preview, world and HUD graph concurrently. Both are submitted in order on one graphics queue. Captures wait for their own submission. Resize and changes to compiled scene resources drain the slots. Shutdown still waits for the device. No asynchronous file streaming or dedicated copy queue is assumed.
+
+The viewer, command graphs and UI pipelines persist. Grid changes retain mesh and material state for models still in use. They rebuild placement lists, including the indirect batch directory. Unchanged frames update only moved, hidden or newly enabled opaque placements. Static mesh and texture sources can be released after staging. Live morph, skin and light data remain available. New scene topology can still cause a synchronous compile and upload spike.
+
+[Visibility](../apps/numidium/mwrender/vsgvisibility.cpp) batches opaque local mesh instances by geometry and material. A [compute shader](../apps/numidium/mwrender/shaders/visibility.comp) builds current-frame reversed-Z coverage from a bounded subset of large solid triangles. Only fully covered cells count. Four levels from 128 by 64 down to 16 by 8 let the shader reject hidden bounding spheres without using last frame's depth, reading a depth buffer on the CPU or trusting alpha-tested occluders. It compacts visible transforms and writes indexed indirect commands. This is a conservative approximation. It can miss opportunities to cull, especially near the camera. Blended shapes retain their individual sorting. Actors, terrain and distant pages still use VSG traversal. Queues without compute and the standalone inspection viewer use direct draws.
+
+Set the client and Morrowind data paths as shown in the exterior checks below. Each visibility mode collects a fresh set of 300 intervals and checks the requested path. The resulting `timings.json` includes the last 120-frame presentation window. The GPU total includes visibility, uploads recorded in the first graph and graphics work. Separate VSG transfer submissions, engine simulation and legacy traversal are outside that GPU interval. A GPU value of -1 means no usable timestamp results.
+
+```powershell
+foreach ($mode in 'direct', 'frustum', 'hierarchical') {
+    python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan --visibility $mode
+}
+```
+
+For ordinary client runs, set `NUMIDIUM_VSG_PROFILE=1` for timings, `NUMIDIUM_VSG_DIRECT=1` for direct submission, `NUMIDIUM_VSG_NO_OCCLUSION=1` for frustum-only compute, or `NUMIDIUM_VSG_LEGACY_LAYER=1` to force the compatibility background in WorldScene. Clear these environment variables to restore defaults.
+
+### Phase 7.5 measurements
+
+One Windows RTX 3080 sample per renderer and scene at 1280 by 720, with 300 measured frame intervals. The table reports median and 95th percentile in milliseconds. These are client frame times, including simulation. Retain OpenGL as the default while exterior frame time and feature parity remain open.
+
+| Scene | Phase 7 Vulkan | Phase 7.5 Vulkan | OpenGL rerun |
+| --- | --- | --- | --- |
+| Seyda Neen | 17.79 / 21.86 | 5.98 / 9.38 | 3.83 / 7.35 |
+| Balmora Guild of Mages | 8.23 / 10.85 | 3.03 / 3.77 | 3.01 / 5.27 |
+
+In the last presentation window at Seyda Neen the GPU interval averaged 1.05 ms, including 0.43 ms of preparation. CPU scene processing averaged 0.54 ms and recording plus submission 0.79 ms. The corresponding guild times were 0.23, 0.08, 0.21 and 0.22 ms. CPU and GPU times overlap. The outdoor run grouped 3,045 opaque mesh placements into 513 indirect commands. The guild grouped 855 into 321. These counts are for the converted models only. Most of the end-to-end improvement appeared after removing the full-frame background copies. The tests do not establish an independent speedup for hierarchical occlusion.
+
+Six laps of the travel test completed 26 server moves, 31 terrain updates, a peak of 110 chunks and 43 distinct captures. Peak working set was 3,476 MiB, down 132 MiB from phase 7. Dedicated GPU memory is outside this measurement. Continue profiling the retained compatibility traversal, asset duplication, page compilation and frame spikes before cutover.
+
+The standard OpenGL profile uses animated water textures. For the optional OpenGL shader comparison, add `--scene seyda --shader-water` to the OpenGL baseline command. The shader-enabled sample measured 4.76 / 9.43 ms. It reflects the opposite bank and trees. The VSG surface currently reflects the sky approximation, so it looks brighter. VSG uses its shader for both settings.
+
+### Exteriors
+
+[WorldScene](../apps/numidium/mwrender/worldscene.cpp) follows the active grid. The [quadtree](../components/terrain/quadtreeworld.cpp) sends the main camera's selection to the [Vulkan exterior pass](../apps/numidium/mwrender/vsgexterior.cpp). Auxiliary cameras and picking retain their own traversal. Both backends share the height samples, normals, colors, stitched indices and placement selection. Caching by geometry preserves terrain uploads when the pager replaces a transform. Grid changes rebuild local placement batches and keep the camera, actors and page cache.
+
+[Terrain shading](../apps/numidium/mwrender/shaders/terrain.frag) uses VFS diffuse maps and the storage provider's blend maps. Large meshes retain their LOD with cell-sized material regions. The [geometry adapter](../apps/numidium/mwrender/vsgactors.cpp) handles paged meshes, facing billboards and instanced groundcover. Frustum bounds apply to static shapes and page geometry. The stock test covers trees and other vegetation. Dedicated groundcover plugins, modded normal maps and TES4 exterior cells need separate comparisons.
+
+Luau determines weather. [The sky adapter](../apps/numidium/mwrender/sky.cpp) supplies cloud textures, orientation, scrolling and transitions. [The atmosphere shader](../apps/numidium/mwrender/shaders/atmosphere.frag) shades the daylight sky, sun and clouds and intersects view rays with the water plane using reversed depth. Water samples the same six moving bands of `textures/numidium/water_nm.png` as [OpenGL](../files/shaders/compatibility/water.frag). Rain changes the wave strengths. The reflected sky is approximate. Scene reflections, refraction, contact ripples, the full atmosphere, stars, moons and particle effects remain for phase 8. Ordinary daylight and guild scenes skip color and depth import. The legacy background is still needed for night, precipitation, underwater views, drawn first-person weapons, unsupported scenes and some UI targets. The offscreen OpenGL context, animation adapters and auxiliary traversals are still present.
+
+Use [the baseline](../scripts/test_render_baseline.py) for clear-weather views, frame intervals and save previews. [The travel check](../scripts/test_vsg_exteriors.py) uses a 20,000-unit view distance, active-grid object paging and a weather transition. It moves the server player through four neighboring exterior cells, enters the Balmora Guild of Mages and returns to Seyda Neen. It checks client positions, renderer transitions, page reuse and nonblank Vulkan captures. Disposable profiles include a resident-memory trace on Windows or Linux. These are repeated cell-entry tests. Walking, flight and long multiplayer sessions need more profiling before cutover.
+
+```powershell
+$client = 'build/msvc2026-x64/RelWithDebInfo/numidium.exe'
+$tes3 = 'C:/Steam/steamapps/common/Morrowind/Data Files'
+foreach ($renderer in 'opengl', 'vulkan') {
+    python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer $renderer
+    python -B scripts/test_vsg_exteriors.py --numidium $client --data $tes3 --renderer $renderer --cycles 6
+}
+```
+
+The phase 7 reference at 1280x720 in clear weather on Windows used 300 frames per scene. These local observations include compatibility overhead.
+
+| Scene | OpenGL median / p95 | Vulkan median / p95 |
+| --- | --- | --- |
+| Seyda Neen | 4.01 / 8.46 ms | 17.79 / 21.86 ms |
+| Balmora Guild of Mages | 2.35 / 4.35 ms | 8.23 / 10.85 ms |
+
+The stock baseline selected 84 terrain chunks and 1,676 local instances. Distant terrain selected 110 chunks and retained 20 on typical cell changes. Both backends completed 26 server moves over six laps, including the guild visit and return. The Vulkan test observed 28 distinct captures. Peak process working set was 3,608 MiB on Vulkan and 2,037 MiB on OpenGL. Vulkan lap peaks were 3,417, 3,531, 3,418, 3,522, 3,608 and 3,566 MiB. This sample includes the existing OpenGL path and excludes dedicated GPU memory. It does not establish long-term stability. Profile page conversion, synchronous graph compilation, transfers, draw counts and the frame fence before switching defaults.
 
 ### Actors and previews
 
@@ -14,7 +75,7 @@ OpenGL remains the default. The next task is **phase 7, exteriors**. Start at th
 
 [Oblivion's Luau policy](../files/data/scripts/numidium-v2/oblivion/actors.lua) chooses the skeleton, clips, outfit parts, attachment joint, texture fallbacks and EGM sidecars. The content catalog exposes the optional SymmetricShapeWeights and AsymmetricShapeWeights arrays on ActorRecord. [EGM evaluation](../components/nif/egm.cpp) applies the NPC's signed offsets to an instance-local mesh before skinning. A larger basis requires a matching TRI neutral mesh and appended vertex count. The stock human head has 1,275 neutral vertices and 461 additional expression vertices. The ears have 742 vertices. Mismatched assets leave the neutral geometry intact. The renderer does not change the simulation, protocol or saved appearance.
 
-This starts FaceGen geometry support for the current prison outfits. Race and sex specific models and coefficients, EGT complexion textures, hair color, normal regeneration, expressions, lip sync and character editing remain separate follow-up work. The stock cast still uses the body and face assets chosen by Luau. Lighting, translucent materials and hair can differ from OpenGL. OSG animation nodes, CPU math, auxiliary passes, maps and the legacy exterior still require the existing dependencies. Do not remove OpenGL yet.
+This starts FaceGen geometry support for the current prison outfits. Race and sex specific models and coefficients, EGT complexion textures, hair color, normal regeneration, expressions, lip sync and character editing remain separate follow-up work. The stock cast still uses the body and face assets chosen by Luau. Lighting, translucent materials and hair can differ from OpenGL. OSG animation nodes, CPU math, auxiliary passes, maps and parts of the sky still require the existing dependencies. Do not remove OpenGL yet.
 
 Run these checks from the repository root in addition to the opening, multiplayer, baseline and UI checks below.
 
@@ -28,15 +89,15 @@ Push-Location ai-tests/vsg
 try { & $check "$tes4/Oblivion.esm" } finally { Pop-Location }
 ```
 
-The actor fixture relocates the Emperor, hides him and restores him. It checks the captured pixels, the skinned and rigid part counts, and the absence of the legacy actor readback. The Windows run went from 38 skins and 19 rigid parts to 33 and 15, then back to 38 and 19. The guild produced 88 skinned, 46 rigid and seven morphing pieces. The 512�1024 inventory preview test checked the visible figure and 125% clipping. The equipment test exercised pickup, slot selection and changes to equipped parts. The stock-data executable also checks joint ordering, looped idle and walk clips, neutral head correspondence and the character record weights.
+The actor fixture relocates the Emperor, hides him and restores him. It checks the captured pixels, the skinned and rigid part counts, and the absence of the legacy actor readback. The Windows run went from 38 skins and 19 rigid parts to 33 and 15, then back to 38 and 19. The guild produced 88 skinned, 46 rigid and seven morphing pieces. The 512Ã—1024 inventory preview test checked the visible figure and 125% clipping. The equipment test exercised pickup, slot selection and changes to equipped parts. The stock-data executable also checks joint ordering, looped idle and walk clips, neutral head correspondence and the character record weights.
 
 ### Live interiors
 
 Select `--renderer=vulkan` and use the ordinary game flow. [InteriorScene](../apps/numidium/mwrender/interiorscene.cpp) forwards placement IDs, enable state, interpolated transforms and rigid part poses from the existing client replica to the [VSG scene](../apps/numidium/mwrender/vsgscene.cpp). The world owns the active layer. Changing cells or restoring a save replaces it. The viewer and client share model conversion and shaders. Each instance has independent visibility and pose state. Each moving shape follows its closest driven NIF ancestor and retains its local offset. The server, Jolt simulation, saves, Luau rules and protocol remain unchanged.
 
-For Morrowind, [WorldInterior](../apps/numidium/mwrender/worldinterior.cpp) tracks compatible NIF objects in ordinary interior cells, including moves, scale changes, removals and dropped items. It assigns local render IDs and suppresses the original meshes only in the main camera, preserving map views and picking. Adding objects or transferring them between cells can rebuild the layer. The original renderer covers animated exceptions, light fixtures, quasi-exteriors and exteriors. Save thumbnails capture the composed scene before the HUD.
+For Morrowind, [WorldScene](../apps/numidium/mwrender/worldscene.cpp) tracks compatible NIF objects in interior and exterior cells, including moves, scale changes, removals and dropped items. It assigns local render IDs and suppresses the original meshes only in the main camera, preserving map views and picking. Adding objects or transferring them between cells can rebuild the layer. Animated props and light fixtures use the actor adapter. Quasi-exteriors retain the original renderer. Save thumbnails capture the composed scene before the HUD.
 
-Desktop OpenGL is still required. A hidden drawable renders remaining legacy objects in Morrowind. The [presenter](../apps/numidium/mwrender/vsgui.cpp) imports color and depth for occlusion, draws the live Vulkan scene, then overlays optional Jolt edges and the Luau UI. Maps still use texture transfers. The client waits for GPU work to finish before reusing staging memory. These transfers and synchronization make this path expensive. Revisit timings after the remaining producers migrate.
+Desktop OpenGL is still required for the hidden compatibility drawable. The [presenter](../apps/numidium/mwrender/vsgui.cpp) imports color and depth on request for remaining legacy world effects. It draws the live Vulkan scene, then overlays optional Jolt edges and the Luau UI. Maps and some other UI targets still use texture transfers. Frame slots protect their own staging memory. Phase 8 should reduce the remaining transfers and auxiliary rendering cost.
 
 The following checks use isolated profiles under `ai-tests/`. The [visibility check](../scripts/test_vsg_dynamic.py) uses a temporary server script to disable and restore the bones under the prison window. It checks the actual model pixels independently of collision lines. Set `NUMIDIUM_DEBUG_COLLISION=1` to inspect the replicated collision shapes manually.
 
@@ -50,7 +111,7 @@ python -B scripts/test_oblivion_sessions.py --numidium $client --data $tes4 --re
 python -B scripts/test_render_baseline.py --numidium $client --data $tes3 --renderer vulkan
 ```
 
-The Windows checks covered the prison opening through stage 20 and reload, private saves, a host and guest, and round-trip travel between ImperialDungeon01 and ImperialDungeon02. The stock hanging chain bound 28 shapes to 28 poses and the moving wall bound two shapes to two poses. The visibility probe measured 2,855, 1,950 and 2,855 wireframe pixels, with 1,408 separate model pixels changing and returning. The Morrowind baseline covered the Balmora guild interior, its HUD-free save image and the legacy Seyda Neen exterior. Use the UI regression below to check live scene selection during pause, travel and inventory use.
+The Windows checks covered the prison opening through stage 20 and reload, private saves, a host and guest, and round-trip travel between ImperialDungeon01 and ImperialDungeon02. The stock hanging chain bound 28 shapes to 28 poses and the moving wall bound two shapes to two poses. The visibility probe measured 2,855, 1,950 and 2,855 wireframe pixels, with 1,408 separate model pixels changing and returning. The Morrowind baseline covered the Balmora guild interior, its HUD-free save image and the Seyda Neen exterior. Use the UI regression below to check live scene selection during pause, travel and inventory use.
 
 ### Client UI
 
@@ -62,7 +123,7 @@ Run the [desktop UI regression](../scripts/test_vsg_ui.py) with the installed ga
 python -B scripts/test_vsg_ui.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe --oblivion 'C:/Steam/steamapps/common/Oblivion/Data' --morrowind 'C:/Steam/steamapps/common/Morrowind/Data Files'
 ```
 
-Local Windows checks covered both title flows, video frames, the prison HUD, pause and travel, and the Morrowind loading panel, subtitles, save/resume and inventory. The scaled preview probe at 800×600 drew a 30×20 pixel rectangle from a 24×16 logical clipping region and used a 512×1024 character texture. The bright magenta rectangle only exists in this fixture. A separate client check minimized and restored the window, resized it during the Bethesda intro and used Escape to advance to the 2K video. Physical gamepad input remains a manual check.
+Local Windows checks covered both title flows, video frames, the prison HUD, pause and travel, and the Morrowind loading panel, subtitles, save/resume and inventory. The scaled preview probe at 800Ã—600 drew a 30Ã—20 pixel rectangle from a 24Ã—16 logical clipping region and used a 512Ã—1024 character texture. The bright magenta rectangle only exists in this fixture. A separate client check minimized and restored the window, resized it during the Bethesda intro and used Escape to advance to the 2K video. Physical gamepad input remains a manual check.
 
 ### Static viewer
 
@@ -85,7 +146,7 @@ Use `cmake --preset msvc2026-x64` and `cmake --build --preset relwithdebinfo`. O
 
 Run `python -B scripts/test_vsg_window.py --numidium build/msvc2026-x64/RelWithDebInfo/numidium.exe` on a Vulkan desktop. It checks invalid options, missing SDL Vulkan support, CLI and config selection, presentation, resize and exit. The stand-alone smoke command is `numidium --renderer=vulkan --vsg-smoke-test`. No game data is required. Keep display-dependent checks separate from headless CTest.
 
-Local Windows verification on an RTX 3080 reported Vulkan 1.4 and three swapchain images. The smoke runs presented six frames across a 640×480 to 800×540 resize. An interactive check exercised minimize, restore, resize and Escape. A separate OpenGL-only configuration generated successfully with Vulkan discovery disabled.
+Local Windows verification on an RTX 3080 reported Vulkan 1.4 and three swapchain images. The smoke runs presented six frames across a 640Ã—480 to 800Ã—540 resize. An interactive check exercised minimize, restore, resize and Escape. A separate OpenGL-only configuration generated successfully with Vulkan discovery disabled.
 
 Run the [interior comparison](../scripts/test_vsg_interiors.py) from the repository root with a Vulkan 1.1 device supporting BC compression. The test uses isolated profiles and reads a frame back directly from the swapchain before resizing. It checks scene statistics, light counts, pixel variation, presentation and clean exit. `--vsg-smoke-test` with a start cell writes `screenshots/vsg-interior.bmp` in the active user data directory.
 
@@ -111,7 +172,8 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 4. **Client UI, complete.** Implement the existing Luau v2 draw interface, fonts, cursors, video textures, clipping, render targets and previews. Verify the intro, title, loading screen, HUD, scaling and pause menus for both games. Retain SDL input semantics.
 5. **Dynamic scenes, complete.** Track placement identity, scene changes, enable state, animated doors, passage, chains, clutter and debug collision. Check travel, pause, save and reload against the same Jolt simulation.
 6. **Actors, complete.** Move skeleton, skin weights, inverse bind data, animation sampling and attachment descriptions out of OSG-specific code. Match idle and walk clips, the prison escort, Morrowind animation, equipment and replicated actors in both backends. Begin FaceGen geometry on the shared actor and preview interfaces. Keep morph data and evaluation reusable across renderers.
-7. **Exteriors.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
+7. **Exteriors, complete.** Compare terrain paging, distant objects, vegetation, weather, water and sky at Seyda Neen and across cell boundaries. Test sustained travel and memory usage.
+7.5. **VSG performance, implemented.** Profile CPU and GPU work, overlap transfers and recording, reuse scene resources, reduce background readbacks, batch opaque draws, test frustum and hierarchical occlusion, and compare frame intervals and memory. Keep parity as a cutover gate.
 8. **Effects and remaining features.** Match shadows, particles, magic effects, post-processing, screenshots, editor and tool workflows. Inventory remaining OSG and OpenGL dependencies and accessibility or platform regressions.
 9. **Cutover.** Measure CPU and GPU frame time, stutter, startup and memory alongside image and gameplay parity. Validate supported platforms, packaging, multiplayer and Morrowind saves. Change the default only after parity. Retire OpenGL and remaining OSG dependencies when all consumers have successors.
 

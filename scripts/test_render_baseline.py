@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import statistics
@@ -65,7 +66,7 @@ end)
 '''
 
 
-def capture(binary, data, profile, name, cell, renderer="opengl"):
+def prepare(binary, data, profile, name, cell, renderer):
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
     entry = resources / "vfs/scripts/numidium-v2/startup.v2.lua"
@@ -97,16 +98,37 @@ def capture(binary, data, profile, name, cell, renderer="opengl"):
     (profile / "settings.cfg").write_text(
         "[Video]\nresolution x = 1280\nresolution y = 720\nwindow maximized = false\nframerate limit = 0\n",
         encoding="utf-8")
+    return entry
+
+
+def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False):
+    prepare(binary, data, profile, name, cell, renderer)
+    if shader_water:
+        with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
+            settings.write("[Water]\nshader = true\n")
+    env = os.environ.copy()
+    if visibility:
+        for key in ("NUMIDIUM_VSG_DIRECT", "NUMIDIUM_VSG_NO_OCCLUSION", "NUMIDIUM_VSG_LEGACY_LAYER"):
+            env.pop(key, None)
+        if visibility == "direct":
+            env["NUMIDIUM_VSG_DIRECT"] = "1"
+        if visibility == "frustum":
+            env["NUMIDIUM_VSG_NO_OCCLUSION"] = "1"
+        env["NUMIDIUM_VSG_PROFILE"] = "1"
     result = subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile,
-                            env={**os.environ, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE",
+                            env={**env, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE",
                                  "NUMIDIUM_OSG_STATS_FILE": str(profile / "stats.txt"),
                                  "NUMIDIUM_OSG_STATS_LIST": "frame_rate;rendering"},
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             encoding="utf-8", errors="replace", timeout=150)
     (profile / "client.log").write_text(result.stdout, encoding="utf-8")
     result.check_returncode()
-    if renderer == "vulkan" and (("VSG client scene: live interior" in result.stdout) != (name == "guild")):
+    scene = "interior" if name == "guild" else "exterior"
+    if renderer == "vulkan" and f"VSG client scene: live {scene}" not in result.stdout:
         raise SystemExit(f"Unexpected renderer for {name} in {profile}")
+    if renderer == "vulkan" and name == "seyda" and (
+            not re.search(r"VSG terrain: [1-9]\d* chunks", result.stdout) or "VSG atmosphere:" not in result.stdout):
+        raise SystemExit(f"Missing landscape or atmosphere in {profile}")
     if renderer == "vulkan" and name == "guild" and "VSG actor parts:" not in result.stdout:
         raise SystemExit(f"Missing guild actors in {profile}")
     samples = [line.split("FRAME_INTERVALS ")[1] for line in result.stdout.splitlines() if "FRAME_INTERVALS " in line]
@@ -125,6 +147,25 @@ def capture(binary, data, profile, name, cell, renderer="opengl"):
     (profile.parent / f"{name}.jpg").write_bytes(image)
     metrics = {"cell": cell, "median_ms": statistics.median(times),
                "p95_ms": statistics.quantiles(times, n=100)[94], "max_ms": max(times)}
+    if visibility:
+        world = result.stdout.split(f"VSG client scene: live {scene}", 1)[1]
+        if "VSG legacy depth" in world:
+            raise SystemExit(f"Unexpected full-frame depth import in {profile}")
+        batches = re.search(r"VSG visibility: (\d+) placements in (\d+) indirect batches, (\d+) occluder", result.stdout)
+        if visibility == "direct":
+            if batches:
+                raise SystemExit("Direct draw override was ignored")
+        else:
+            if not batches:
+                raise SystemExit(f"Missing GPU visibility pass in {profile}")
+            placements, draws, triangles = map(int, batches.groups())
+            if not 0 < draws <= placements or (triangles > 0) != (visibility == "hierarchical"):
+                raise SystemExit(f"Unexpected visibility workload in {profile}")
+            metrics.update(placements=placements, draws=draws, occluders=triangles)
+        timings = re.findall(r"VSG mean ms \(\d+ frames\) (.*)", world)
+        if len(timings) < 2:
+            raise SystemExit(f"Missing steady presentation timings in {profile}")
+        metrics["last_window_ms"] = {k: float(v) for k, v in (field.split("=") for field in timings[-1].split())}
     print(name, metrics, flush=True)
     return metrics
 
@@ -134,12 +175,24 @@ if __name__ == "__main__":
     parser.add_argument("--numidium", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--renderer", choices=("opengl", "vulkan"), default="opengl")
+    parser.add_argument("--scene", choices=SCENES)
+    parser.add_argument("--visibility", choices=("direct", "frustum", "hierarchical"),
+                        help="Check the selected VSG visibility path and collect presentation timings")
+    parser.add_argument("--shader-water", action="store_true",
+                        help="Use the OpenGL water shader instead of the default animated water textures")
     args = parser.parse_args()
+    if args.shader_water and args.renderer != "opengl":
+        parser.error("--shader-water selects the OpenGL reference material")
+    if args.visibility and args.renderer != "vulkan":
+        parser.error("--visibility requires --renderer vulkan")
     scratch = Path(__file__).resolve().parents[1] / "ai-tests"
     scratch.mkdir(exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="render-baseline-", dir=scratch))
     print(output, flush=True)
     results = {}
     for name, cell in SCENES.items():
-        results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell, args.renderer)
+        if args.scene and name != args.scene:
+            continue
+        results[name] = capture(args.numidium.resolve(), args.data.resolve(), output / name, name, cell,
+                                args.renderer, args.visibility, args.shader_water)
     (output / "timings.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
