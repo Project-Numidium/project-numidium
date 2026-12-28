@@ -126,7 +126,7 @@ def check_exploration_save(profile):
 
 
 def run_game(binary, data, profile, scenario, *, full_intro=False, join_port=None, check_run=None,
-             renderer="opengl", scale=1.0):
+             renderer="opengl", scale=1.0, resume_renderer=None):
     # Never install a test script in the player's trusted resource directory.
     resources = profile / "resources"
     shutil.copytree(binary.parent / "resources", resources)
@@ -368,8 +368,11 @@ end)
     if scenario == "map":
         check_exploration_save(profile)
     if chargen or scenario in ("singleplayer", "map"):
+        command = [binary, "--replace=config", "--config", profile]
+        if resume_renderer:
+            command.append(f"--renderer={resume_renderer}")
         replay = subprocess.run(
-            [binary, "--replace=config", "--config", profile], cwd=profile, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            command, cwd=profile, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace", timeout=90,
         )
         if replay.returncode or marker not in replay.stdout or "RESUMED_WORLD" not in replay.stdout or any(

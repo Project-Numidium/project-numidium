@@ -331,16 +331,17 @@ end)
 """
 
 
-def shared(binary, data, profile, renderer="opengl"):
+def shared(binary, data, profile, renderer="opengl", guest_renderer=None):
     import time
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     host, guest = profile / "host", profile / "guest"
-    for folder in (host, guest):
+    backends = {host: renderer, guest: guest_renderer or renderer}
+    for folder, backend in backends.items():
         folder.mkdir()
-        prepare(binary, data, folder, renderer=renderer)
+        prepare(binary, data, folder, renderer=backend)
         scripts = folder / "resources/vfs/scripts/numidium-v2"
         (scripts / "world_ui.v2.lua").write_bytes((binary.parent / "resources/vfs/scripts/numidium-v2/world_ui.v2.lua").read_bytes())
         startup = SHARED.replace("PORT_NUMBER", str(port)).replace("IS_GUEST", str(folder == guest).lower())
@@ -367,12 +368,15 @@ def shared(binary, data, profile, renderer="opengl"):
                         (process.poll() is not None and (process.returncode or "SHARED_PASSED" not in output))):
                     raise SystemExit(f"Multiplayer test failed. See {folder / 'client.log'}")
             if len(processes) == 2 and all(process.poll() == 0 for process in processes.values()):
-                if renderer == "vulkan":
-                    for folder in processes:
-                        text = log(folder)
+                for folder, backend in backends.items():
+                    text = log(folder)
+                    if backend == "vulkan":
                         if ("VSG client scene: live interior" not in text or "VSG actor parts:" not in text
                                 or "VSG legacy depth" in text):
                             raise SystemExit(f"Missing native Vulkan actors in {folder}")
+                    elif "VSG client UI ready" in text:
+                        raise SystemExit(f"Expected an OpenGL client in {folder}")
+                if renderer == "vulkan":
                     parts = [(int(s), int(r)) for s, r in re.findall(
                         r"VSG actor parts: (\d+) skins, (\d+) rigid", log(host))]
                     # Require two complete join/leave cycles, allowing extra updates while assembling a peer.

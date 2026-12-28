@@ -2,6 +2,64 @@
 
 This is the continuation plan for [rendering phase 1](vsg-rendering-phase-1.md). The OpenGL reference is the [Imperial Prison opening](oblivion-imperial-prison.md) through stage 20 at `73b709f7a1`. Preserve it as a playable, selectable reference until the last migration gate. Use the same assets, settings, camera transforms, world snapshots and lighting for comparisons. Keep measurements and captures in `ai-tests/`.
 
+## Phase 9 cutover review
+
+**Decision — keep OpenGL as the default.** The packaged Windows client plays both games with Vulkan. Frame intervals, outdoor appearance and memory use still differ materially. Linux, macOS and additional GPU families have no results from this run. Do not retire the GL compatibility context while VSG still consumes its output.
+
+### Selecting the renderer
+
+The [launcher Graphics page](../apps/launcher/graphicspage.cpp) offers **OpenGL** and **Vulkan (experimental)** in builds with the VSG client. An untouched profile inherits the client default. A saved `renderer=vsg` still works. The launcher writes `renderer=vulkan` or `renderer=opengl` when the choice changes. The command line takes precedence for that launch. Use `--renderer=opengl` for temporary recovery. A build without VSG can also reset an unsupported selection to OpenGL.
+
+### Windows comparison
+
+RelWithDebInfo, Windows 11, RTX 3080, 1280 × 720, uncapped. Each cell in the table is the average of two independent runs of 300 measured intervals after warmup. Both backends ran from the same local CMake install. The second repetition reversed the launch order. The fixture used seed 42, identical camera transforms and clear weather outdoors. See phase 8 for the effects settings. Startup is the time from process launch to the WorldEntered marker. Memory is peak sampled process working set, excluding dedicated GPU memory.
+
+| Scene | Settings | Renderer | Median / p95 / p99 (ms) | CPU (ms) | GPU (ms) | Startup (s) | Peak (MiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Guild | Default | OpenGL | 2.93 / 3.92 / 4.50 | 5.49 | 0.79 | 3.77 | 872 |
+| Guild | Default | Vulkan | 3.64 / 5.39 / 6.29 | 5.68 | 0.28 | 3.61 | 1038 |
+| Guild | Effects | OpenGL | 2.55 / 3.20 / 3.44 | 4.24 | 1.04 | 3.48 | 884 |
+| Guild | Effects | Vulkan | 2.89 / 3.59 / 3.96 | 3.44 | 0.37 | 3.66 | 1052 |
+| Seyda Neen | Default | OpenGL | 4.04 / 8.31 / 9.42 | 13.26 | 1.83 | 4.76 | 1133 |
+| Seyda Neen | Default | Vulkan | 6.29 / 10.65 / 12.02 | 15.16 | 1.18 | 5.00 | 1600 |
+| Seyda Neen | Effects | OpenGL | 5.51 / 9.45 / 11.52 | 18.57 | 3.50 | 4.73 | 1138 |
+| Seyda Neen | Effects | Vulkan | 6.59 / 9.95 / 10.46 | 16.54 | 1.62 | 4.93 | 1599 |
+
+CPU values sum process time across threads per measured frame, including the embedded server. Parallel work can exceed elapsed frame time. The OpenGL number uses OSG camera GPU queries over a late 120-sample window before the save. VSG uses the last 120-frame timestamp report. Their scopes differ, particularly for transfers, compatibility drawing and presentation. Lower GPU timestamps alone cannot establish a frame time advantage. None of the 4,800 sampled intervals exceeded 16.67 ms. Loading, shader compilation on cell changes and saving lie outside those intervals.
+
+The JPEG comparison places OpenGL, Vulkan and the absolute per-channel difference side by side. The guild has similar geometry with differences in illumination. Seyda Neen shows brighter sky, different distant fog, terrain shadows and water materials. Mean absolute RGB error was about 2–3 levels of 255 in the guild and 11–16 outside. These figures include JPEG compression, moving actors and animation phase. Check full-resolution motion before accepting a visual match.
+
+### Compatibility and packaging
+
+- The installed Vulkan client completed the Imperial Prison opening to stage 20, saved and restored. An OpenGL host and Vulkan guest, then a Vulkan host and OpenGL guest, completed the two-client session fixture. It checks joining, leaving and rejoining. The Vulkan host also checks native actor attachments across both cycles.
+- Morrowind saved and restored explored map data across both renderer changes. The same user directory and SQLite snapshot were used across each restart. The resume command overrides the profile's renderer.
+- The Windows local install includes the launcher, embedded VSG shaders, VSG notices and a standalone server. The server install now uses the existing CMake runtime dependency set on non-Apple desktop builds. The launcher does not link VSG. An offscreen Qt check exercised a fresh profile, Vulkan selection, reloading the alias and returning to OpenGL. A second check compiled the graphics page without VSG and verified recovery from a Vulkan profile. The install smoke test ran the server help command and the packaged client window tests. All 22 CTest cases passed.
+- Both renderers completed the three-lap exterior fixture with 14 moves, rain and an interior visit. VSG produced 37 distinct views and reached 110 terrain chunks. Sampled peak working set reached 3289 MiB on Vulkan and 1929 MiB on OpenGL. The travel test ran separately from the frame comparison and overlapped build work. Repeat this run under controlled memory pressure before treating the difference as a stable budget.
+
+### Requirements before changing the default
+
+1. Trace host memory for the same travel sequence across longer sessions. Separate page allocations, staging and retained GL resources, and profile compile stalls at scene transitions.
+2. Compare outdoor fog and sky, animated water with the shader off, reflections, terrain shading and shadow coverage in motion. Include first-person weapons, night, underwater views, arbitrary post chains and map targets that still depend on GL. Keep the OpenGL fallback until those consumers have replacements.
+3. Repeat the packaged runs on additional GPUs, Linux and macOS. Check validation layer output, unsupported devices, mixed DPI, accessibility and the distribution-specific packaging paths in the phase 8 checklist. A successful local install on this development machine only covers Windows. Confirm the default and explicit recovery paths in each package.
+
+### Reproducing the checks
+
+Run from the repository root with `$tes3` and `$tes4` set to the two games' data directories. The comparison script uses Python with Pillow and psutil. Neither is a runtime dependency. It produces `comparison.json`, process samples summarized in `process.json`, raw client logs, save previews and comparison strips under `ai-tests/`. Run benchmarks separately from other workloads.
+
+```powershell
+cmake --preset msvc2026-x64
+cmake --build --preset relwithdebinfo
+ctest --preset relwithdebinfo
+cmake --install build/msvc2026-x64 --config RelWithDebInfo --prefix "$PWD/ai-tests/vsg/desktop"
+$client = "$PWD/ai-tests/vsg/desktop/numidium.exe"
+python -B scripts/test_vsg_window.py --numidium $client --local-install
+python -B scripts/test_renderer_comparison.py --numidium $client --data $tes3 --repeats 2
+python -B scripts/test_renderer_sessions.py --numidium $client --morrowind $tes3 --oblivion $tes4
+python -B scripts/test_oblivion_opening.py --numidium $client --data $tes4 --renderer vulkan
+python -B scripts/test_vsg_exteriors.py --numidium $client --data $tes3 --renderer vulkan --cycles 3
+python -B scripts/test_vsg_exteriors.py --numidium $client --data $tes3 --renderer opengl --cycles 3
+```
+
 ## Phase 8.5 performance and frame ownership
 
 OpenGL remains the default. VSG now presents from the [client frame loop](../apps/numidium/engine.cpp) after the compatibility traversal. The hidden SDL OpenGL window never swaps. A native world frame omits the OpenGL scene and its shadow cameras, and skips the OpenGL post-processing canvas. The UI, offscreen cameras and save readback still run. Menus, loading screens and video can draw UI batches over black without importing a full framebuffer. The startup splash and scenes that request a legacy background keep the import path.
@@ -254,6 +312,11 @@ Luau v2 selects game-specific assets, animations, UI, appearance, camera rules a
 7.5. **VSG performance, implemented.** Profile CPU and GPU work, overlap transfers and recording, reuse scene resources, reduce background readbacks, batch opaque draws, test frustum and hierarchical occlusion, and compare frame intervals and memory. Keep parity as a cutover gate.
 8. **Effects and remaining features, implemented with parity checks outstanding.** See the render pass inventory and cutover gates above.
 8.5. **Frame ownership and performance, implemented.** Skip redundant legacy work, select terrain directly, split visibility by view, specialize shadow drawing, record auxiliary passes concurrently and compare both backends.
-9. **Cutover.** Measure CPU and GPU frame time, stutter, startup and memory alongside image and gameplay parity. Validate supported platforms, packaging, multiplayer and Morrowind saves. Change the default only after parity. Retire OpenGL and remaining OSG dependencies when all consumers have successors.
+9. **Cutover review, Windows checks complete and default switch deferred.** See the phase 9 evidence and requirements above. Preserve explicit renderer selection. Change the default only after platform, performance and visual parity.
+10. **OpenGL retirement.** Replace the remaining client framebuffer imports, native UI targets and compatibility views before removing the hidden context. Preserve independently buildable tools and the headless server.
+11. **OSG runtime retirement.** Move scene extraction, controllers, animation, particle simulation, picking and terrain ownership behind shared engine interfaces. Retain VSG for presentation and Luau v2 for game rules.
+12. **GPU-driven rendering.** Profile more indirect batching, material and descriptor reuse, GPU animation and occlusion on the supported device set.
+13. **Rendering concurrency.** Stream and compile resources asynchronously, snapshot simulation state and bound presentation latency. Test multiplayer and single-player input timing.
+14. **Advanced graphics.** Compare improved lighting, shadows, water, temporal antialiasing and upscaling against the established baselines.
 
 Gameplay work independent of rendering can continue alongside these phases. Do not introduce renderer-specific save, mod or network requirements.

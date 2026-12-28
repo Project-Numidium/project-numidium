@@ -26,6 +26,7 @@ Services.RunService.EngineReady:Connect(function()
     Services.RunService.WorldEntered:Connect(function()
         entered = true
         frame = 0
+        print("BASELINE_ENTERED")
     end)
 
     Network.ConnectionFailed:Connect(function(reason)
@@ -42,9 +43,12 @@ Services.RunService.EngineReady:Connect(function()
         end
 
         frame += 1
-        if frame > 180 and frame <= 480 then
+        if frame == 180 then
+            print("BASELINE_SAMPLE_BEGIN")
+        elseif frame > 180 and frame <= 480 then
             table.insert(samples, string.format('%.4f', dt * 1000))
         elseif frame == 481 then
+            print("BASELINE_SAMPLE_END")
             local camera = Services.CameraService.CurrentCamera
             local eye = camera.Position
 
@@ -122,7 +126,7 @@ EFFECTS = '''
 
 
 def capture(binary, data, profile, name, cell, renderer="opengl", visibility=None, shader_water=False, effects=False,
-            capture_frame=True):
+            capture_frame=True, monitor=None):
     entry = prepare(binary, data, profile, name, cell, renderer)
     if shader_water:
         with (profile / "settings.cfg").open("a", encoding="utf-8") as settings:
@@ -152,12 +156,14 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
         if visibility == "frustum":
             env["NUMIDIUM_VSG_NO_OCCLUSION"] = "1"
         env["NUMIDIUM_VSG_PROFILE"] = "1"
-    result = subprocess.run([binary, "--replace=config", "--config", profile], cwd=profile,
-                            env={**env, "NUMIDIUM_DEBUG_LEVEL": "VERBOSE",
-                                 "NUMIDIUM_OSG_STATS_FILE": str(profile / "stats.txt"),
-                                 "NUMIDIUM_OSG_STATS_LIST": "frame_rate;rendering"},
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            encoding="utf-8", errors="replace", timeout=150)
+    command = [binary, "--replace=config", "--config", profile]
+    env.update(NUMIDIUM_DEBUG_LEVEL="VERBOSE", NUMIDIUM_OSG_STATS_FILE=str(profile / "stats.txt"),
+               NUMIDIUM_OSG_STATS_LIST="frame_rate;rendering")
+    if monitor:
+        result = monitor(command, profile, env, renderer)
+    else:
+        result = subprocess.run(command, cwd=profile, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf-8", errors="replace", timeout=150)
     (profile / "client.log").write_text(result.stdout, encoding="utf-8")
     result.check_returncode()
     scene = "interior" if name == "guild" else "exterior"
@@ -196,8 +202,14 @@ def capture(binary, data, profile, name, cell, renderer="opengl", visibility=Non
     if not image or not image.startswith(b"\xff\xd8"):
         raise SystemExit(f"No JPEG preview in {snapshots[0]}")
     (profile.parent / f"{name}.jpg").write_bytes(image)
-    metrics = {"cell": cell, "median_ms": statistics.median(times),
-               "p95_ms": statistics.quantiles(times, n=100)[94], "max_ms": max(times)}
+    camera = re.search(r"BASELINE_CAMERA ([-0-9.,]+)", result.stdout)
+    if not camera or len(camera[1].split(",")) != 6:
+        raise SystemExit(f"Missing camera transform in {profile}")
+    percentiles = statistics.quantiles(times, n=100)
+    metrics = {"cell": cell, "camera": list(map(float, camera[1].split(","))),
+               "median_ms": statistics.median(times), "p95_ms": percentiles[94], "p99_ms": percentiles[98],
+               "max_ms": max(times), "over_16_67_ms": sum(t > 1000 / 60 for t in times),
+               "over_33_33_ms": sum(t > 1000 / 30 for t in times)}
     if visibility:
         world = result.stdout.split(f"VSG client scene: live {scene}", 1)[1]
         if "VSG legacy depth" in world:
