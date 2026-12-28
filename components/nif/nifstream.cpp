@@ -114,9 +114,21 @@ namespace Nif
     }
 
     template <>
+    void NIFStream::read<glm::vec3>(glm::vec3& vec)
+    {
+        readBufferOfType<3>(mStream, &vec[0]);
+    }
+
+    template <>
     void NIFStream::read<osg::Vec4f>(osg::Vec4f& vec)
     {
         readBufferOfType(mStream, vec._v);
+    }
+
+    template <>
+    void NIFStream::read<glm::vec4>(glm::vec4& vec)
+    {
+        readBufferOfType<4>(mStream, &vec[0]);
     }
 
     template <>
@@ -137,10 +149,10 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref& sphere)
+    void NIFStream::read<Misc::BoundingSphere>(Misc::BoundingSphere& sphere)
     {
-        read(sphere.center());
-        read(sphere.radius());
+        read(sphere.mCenter);
+        read(sphere.mRadius);
     }
 
     template <>
@@ -198,7 +210,19 @@ namespace Nif
     }
 
     template <>
+    void NIFStream::read<glm::vec3>(glm::vec3* dest, size_t size)
+    {
+        readAlignedRange<float, 3>(mStream, dest, size);
+    }
+
+    template <>
     void NIFStream::read<osg::Vec4f>(osg::Vec4f* dest, size_t size)
+    {
+        readAlignedRange<float, 4>(mStream, dest, size);
+    }
+
+    template <>
+    void NIFStream::read<glm::vec4>(glm::vec4* dest, size_t size)
     {
         readAlignedRange<float, 4>(mStream, dest, size);
     }
@@ -216,7 +240,7 @@ namespace Nif
     }
 
     template <>
-    void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref* dest, size_t size)
+    void NIFStream::read<Misc::BoundingSphere>(Misc::BoundingSphere* dest, size_t size)
     {
         readRange(*this, dest, size);
     }

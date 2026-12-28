@@ -24,11 +24,6 @@ namespace Nif
         // and the scene graph already use model units. Placement scale is applied by the scene.
         constexpr float units = 7.f;
 
-        osg::Vec3f xyz(const osg::Vec4f& v)
-        {
-            return { v.x(), v.y(), v.z() };
-        }
-
         bool solid(const HavokFilter& filter)
         {
             // Legacy bhk layer numbers. Phantoms are excluded separately by body type.
@@ -68,7 +63,7 @@ namespace Nif
 
             void strips(const bhkNiTriStripsShape& shape, const glm::mat4& transform)
             {
-                const auto basis = glm::scale(transform, Misc::Convert::toGlm(xyz(shape.mScale)));
+                const auto basis = glm::scale(transform, glm::vec3(shape.mScale));
                 for (std::size_t i = 0; i < shape.mData.size(); ++i)
                 {
                     if (i < shape.mHavokFilters.size() && !solid(shape.mHavokFilters[i]))
@@ -120,8 +115,8 @@ namespace Nif
                     Resource::ConvexHull hull;
                     for (const auto& vertex : vertices->mVertices)
                     {
-                        const auto point = xyz(vertex) * units;
-                        if (!std::isfinite(point.length2()))
+                        const auto point = glm::vec3(vertex) * units;
+                        if (!std::isfinite(glm::dot(point, point)))
                             fail("invalid hull vertex");
                         hull.mVertices.push_back(point);
                     }
@@ -132,9 +127,9 @@ namespace Nif
                 else if (const auto* box = dynamic_cast<const bhkBoxShape*>(shape))
                 {
                     const auto half = box->mExtents * units;
-                    if (!(half.x() > 0 && half.y() > 0 && half.z() > 0))
+                    if (!(half.x > 0 && half.y > 0 && half.z > 0))
                         fail("invalid box");
-                    add(Physics::Box{ { half.x(), half.y(), half.z() } }, transform, box->mHavokMaterial.mMaterial);
+                    add(Physics::Box{ { half.x, half.y, half.z } }, transform, box->mHavokMaterial.mMaterial);
                 }
                 else if (const auto* capsule = dynamic_cast<const bhkCapsuleShape*>(shape))
                 {
@@ -143,13 +138,13 @@ namespace Nif
                     const float radius = capsule->mRadius * units;
                     if (!(radius > 0))
                         fail("invalid capsule radius");
-                    const auto pose = glm::translate(transform, Misc::Convert::toGlm(center));
-                    if (axis.length2() == 0)
+                    const auto pose = glm::translate(transform, center);
+                    if (glm::dot(axis, axis) == 0)
                         add(Physics::Sphere{ radius }, pose, capsule->mHavokMaterial.mMaterial);
                     else
                     {
-                        const glm::quat rotation(glm::vec3(0, 0, 1), glm::normalize(Misc::Convert::toGlm(axis)));
-                        add(Physics::Capsule{ radius, axis.length() * units + 2 * radius },
+                        const glm::quat rotation(glm::vec3(0, 0, 1), glm::normalize(axis));
+                        add(Physics::Capsule{ radius, glm::length(axis) * units + 2 * radius },
                             pose * glm::mat4_cast(rotation), capsule->mHavokMaterial.mMaterial);
                     }
                 }
@@ -185,7 +180,7 @@ namespace Nif
         if (body->mRecordType == RC_bhkRigidBodyT)
         {
             auto local = glm::mat4_cast(glm::quat(glm::normalize(body->mInfo.mRotation)));
-            local[3] = glm::vec4(Misc::Convert::toGlm(xyz(body->mInfo.mTranslation)) * units, 1.f);
+            local[3] = glm::vec4(glm::vec3(body->mInfo.mTranslation) * units, 1.f);
             transform *= local;
         }
         const auto first = result.mChildren.size();
@@ -211,8 +206,8 @@ namespace Nif
             }
             const auto& c = joint->mConstraint;
             const auto end = [](const auto& entity, const auto& frame) {
-                return Resource::SwingJoint::End{ entity->mRecordIndex, xyz(frame.mPivot) * units, xyz(frame.mTwist),
-                    xyz(frame.mPlane) };
+                return Resource::SwingJoint::End{ entity->mRecordIndex, glm::vec3(frame.mPivot) * units,
+                    glm::vec3(frame.mTwist), glm::vec3(frame.mPlane) };
             };
             result.mJoints.push_back({ end(joint->mInfo.mEntityA, c.mDataA), end(joint->mInfo.mEntityB, c.mDataB),
                 c.mConeMaxAngle, c.mPlaneMinAngle, c.mPlaneMaxAngle, c.mTwistMinAngle, c.mTwistMaxAngle,

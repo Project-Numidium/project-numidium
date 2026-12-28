@@ -20,7 +20,7 @@
 #include <components/misc/endianness.hpp>
 #include <components/misc/float16.hpp>
 
-#include <osg/BoundingSphere>
+#include <components/misc/boundingsphere.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <osg/Vec3f>
 #include <osg/Vec4f>
@@ -217,13 +217,17 @@ namespace Nif
     template <>
     void NIFStream::read<osg::Vec3f>(osg::Vec3f& vec);
     template <>
+    void NIFStream::read<glm::vec3>(glm::vec3& vec);
+    template <>
     void NIFStream::read<osg::Vec4f>(osg::Vec4f& vec);
+    template <>
+    void NIFStream::read<glm::vec4>(glm::vec4& vec);
     template <>
     void NIFStream::read<Matrix3>(Matrix3& mat);
     template <>
     void NIFStream::read<glm::dquat>(glm::dquat& quat);
     template <>
-    void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref& sphere);
+    void NIFStream::read<Misc::BoundingSphere>(Misc::BoundingSphere& sphere);
     template <>
     void NIFStream::read<NiTransform>(NiTransform& transform);
     template <>
@@ -238,13 +242,17 @@ namespace Nif
     template <>
     void NIFStream::read<osg::Vec3f>(osg::Vec3f* dest, size_t size);
     template <>
+    void NIFStream::read<glm::vec3>(glm::vec3* dest, size_t size);
+    template <>
     void NIFStream::read<osg::Vec4f>(osg::Vec4f* dest, size_t size);
+    template <>
+    void NIFStream::read<glm::vec4>(glm::vec4* dest, size_t size);
     template <>
     void NIFStream::read<Matrix3>(Matrix3* dest, size_t size);
     template <>
     void NIFStream::read<glm::dquat>(glm::dquat* dest, size_t size);
     template <>
-    void NIFStream::read<osg::BoundingSpheref>(osg::BoundingSpheref* dest, size_t size);
+    void NIFStream::read<Misc::BoundingSphere>(Misc::BoundingSphere* dest, size_t size);
     template <>
     void NIFStream::read<NiTransform>(NiTransform* dest, size_t size);
     template <>

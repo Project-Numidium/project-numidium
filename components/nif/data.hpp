@@ -28,7 +28,7 @@ namespace Nif
         uint16_t mDataFlags{ 0 };
         uint32_t mMaterialHash;
         std::vector<osg::Vec3f> mNormals, mTangents, mBitangents;
-        osg::BoundingSpheref mBoundingSphere;
+        Misc::BoundingSphere mBoundingSphere;
         std::vector<osg::Vec4f> mColors;
         std::vector<std::vector<osg::Vec2f>> mUVList;
         uint16_t mConsistencyType;
@@ -248,7 +248,7 @@ namespace Nif
         struct BoneInfo
         {
             NiTransform mTransform;
-            osg::BoundingSpheref mBoundSphere;
+            Misc::BoundingSphere mBoundSphere;
             std::vector<VertWeight> mWeights;
         };
 
@@ -264,7 +264,7 @@ namespace Nif
     {
         struct BoneInfo
         {
-            osg::BoundingSpheref mBoundSphere;
+            Misc::BoundingSphere mBoundSphere;
             NiTransform mTransform;
 
             void read(NIFStream* nif);
@@ -449,7 +449,7 @@ namespace Nif
 
     struct BSMultiBoundSphere : public BSMultiBoundData
     {
-        osg::BoundingSpheref mSphere;
+        Misc::BoundingSphere mSphere;
 
         void read(NIFStream* nif) override;
     };

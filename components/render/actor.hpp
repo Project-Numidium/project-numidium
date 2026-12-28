@@ -1,7 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_RENDER_ACTOR_HPP
 #define NUMIDIUM_COMPONENTS_RENDER_ACTOR_HPP
 
-#include <osg/BoundingSphere>
+#include <components/misc/boundingsphere.hpp>
 #include <osg/Matrixf>
 #include <glm/gtc/quaternion.hpp>
 
@@ -46,7 +46,7 @@ namespace Render
         struct Bone
         {
             std::string mName;
-            osg::BoundingSpheref mBoundSphere;
+            Misc::BoundingSphere mBoundSphere;
             osg::Matrixf mInvBindMatrix;
         };
 

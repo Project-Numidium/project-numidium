@@ -31,7 +31,7 @@ namespace Resource
 
     struct ConvexHull
     {
-        std::vector<osg::Vec3f> mVertices;
+        std::vector<glm::vec3> mVertices;
     };
 
     struct Heightfield
@@ -78,7 +78,7 @@ namespace Resource
         struct End
         {
             unsigned mBody;
-            osg::Vec3f mPivot, mTwist, mPlane;
+            glm::vec3 mPivot, mTwist, mPlane;
         };
         End mA, mB;
         float mCone, mPlaneMin, mPlaneMax, mTwistMin, mTwistMax, mFriction;

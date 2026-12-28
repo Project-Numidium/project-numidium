@@ -28,7 +28,7 @@ namespace DetourNavigator
             if (const auto* hull = std::get_if<Resource::ConvexHull>(&shape))
             {
                 for (const auto& vertex : hull->mVertices)
-                    bounds.expandBy(vertex);
+                    bounds.expandBy(Misc::Convert::toOsg(vertex));
             }
             else
             {

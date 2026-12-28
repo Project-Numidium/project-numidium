@@ -154,7 +154,7 @@ namespace Nif
 
     struct NiParticleSystem : NiParticles
     {
-        osg::BoundingSpheref mBoundingSphere;
+        Misc::BoundingSphere mBoundingSphere;
         std::array<float, 6> mBoundMinMax;
         BSVertexDesc mVertDesc;
         std::array<uint16_t, 4> mNearFar;

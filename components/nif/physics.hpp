@@ -7,8 +7,6 @@
 #include "recordptr.hpp"
 
 #include <glm/gtc/quaternion.hpp>
-#include <osg/Vec3f>
-#include <osg/Vec4f>
 
 #include <cstdint>
 #include <vector>
@@ -91,7 +89,7 @@ namespace Nif
 
     struct hkpMoppCode
     {
-        osg::Vec4f mOffset;
+        glm::vec4 mOffset;
         uint8_t mBuildType;
         std::vector<uint8_t> mData;
 
@@ -102,7 +100,7 @@ namespace Nif
     {
         std::array<uint16_t, 3> mTriangle;
         uint16_t mWeldingInfo;
-        osg::Vec3f mNormal;
+        glm::vec3 mNormal;
 
         void read(NIFStream* nif);
     };
@@ -117,7 +115,7 @@ namespace Nif
 
     struct bhkQsTransform
     {
-        osg::Vec4f mTranslation;
+        glm::vec4 mTranslation;
         glm::dquat mRotation;
 
         void read(NIFStream* nif);
@@ -134,7 +132,7 @@ namespace Nif
 
     struct bhkCMSChunk
     {
-        osg::Vec4f mTranslation;
+        glm::vec4 mTranslation;
         uint32_t mMaterialIndex;
         uint16_t mReference;
         uint16_t mTransformIndex;
@@ -196,12 +194,12 @@ namespace Nif
         HavokFilter mHavokFilter;
         HkResponseType mResponseType;
         uint16_t mProcessContactDelay;
-        osg::Vec4f mTranslation;
+        glm::vec4 mTranslation;
         glm::dquat mRotation;
-        osg::Vec4f mLinearVelocity;
-        osg::Vec4f mAngularVelocity;
+        glm::vec4 mLinearVelocity;
+        glm::vec4 mAngularVelocity;
         Matrix3 mInertiaTensor;
-        osg::Vec4f mCenter;
+        glm::vec4 mCenter;
         float mMass;
         float mLinearDamping;
         float mAngularDamping;
@@ -298,10 +296,10 @@ namespace Nif
     {
         struct Data
         {
-            osg::Vec4f mPivot;
-            osg::Vec4f mPlane;
-            osg::Vec4f mTwist;
-            osg::Vec4f mMotor;
+            glm::vec4 mPivot;
+            glm::vec4 mPlane;
+            glm::vec4 mTwist;
+            glm::vec4 mMotor;
         };
         Data mDataA;
         Data mDataB;
@@ -318,10 +316,10 @@ namespace Nif
     {
         struct HingeData
         {
-            osg::Vec4f mPivot;
-            osg::Vec4f mAxis;
-            osg::Vec4f mPerpAxis1;
-            osg::Vec4f mPerpAxis2;
+            glm::vec4 mPivot;
+            glm::vec4 mAxis;
+            glm::vec4 mPerpAxis1;
+            glm::vec4 mPerpAxis2;
         };
 
         HingeData mDataA;
@@ -334,10 +332,10 @@ namespace Nif
     {
         struct HingeData
         {
-            osg::Vec4f mPivot;
-            osg::Vec4f mAxis;
-            osg::Vec4f mPerpAxis1;
-            osg::Vec4f mPerpAxis2;
+            glm::vec4 mPivot;
+            glm::vec4 mAxis;
+            glm::vec4 mPerpAxis1;
+            glm::vec4 mPerpAxis2;
         };
 
         HingeData mDataA;
@@ -351,14 +349,14 @@ namespace Nif
 
     struct bhkBallAndSocketConstraintCInfo
     {
-        osg::Vec4f mPivotA, mPivotB;
+        glm::vec4 mPivotA, mPivotB;
 
         void read(NIFStream* nif);
     };
 
     struct bhkStiffSpringConstraintCInfo
     {
-        osg::Vec4f mPivotA, mPivotB;
+        glm::vec4 mPivotA, mPivotB;
         float mLength;
 
         void read(NIFStream* nif);
@@ -368,10 +366,10 @@ namespace Nif
     {
         struct Data
         {
-            osg::Vec4f mSliding;
-            osg::Vec4f mRotation;
-            osg::Vec4f mPlane;
-            osg::Vec4f mPivot;
+            glm::vec4 mSliding;
+            glm::vec4 mRotation;
+            glm::vec4 mPlane;
+            glm::vec4 mPivot;
         };
 
         Data mDataA;
@@ -558,7 +556,7 @@ namespace Nif
         HavokMaterial mHavokMaterial;
         float mRadius;
         uint32_t mGrowBy;
-        osg::Vec4f mScale{ 1.f, 1.f, 1.f, 0.f };
+        glm::vec4 mScale{ 1.f, 1.f, 1.f, 0.f };
         NiTriStripsDataList mData;
         std::vector<HavokFilter> mHavokFilters;
 
@@ -572,7 +570,7 @@ namespace Nif
         std::vector<hkSubPartData> mSubshapes;
         uint32_t mUserData;
         float mRadius;
-        osg::Vec4f mScale;
+        glm::vec4 mScale;
         hkPackedNiTriStripsDataPtr mData;
 
         void read(NIFStream* nif) override;
@@ -583,7 +581,7 @@ namespace Nif
     struct hkPackedNiTriStripsData : public bhkShapeCollection
     {
         std::vector<TriangleData> mTriangles;
-        std::vector<osg::Vec3f> mVertices;
+        std::vector<glm::vec3> mVertices;
         std::vector<hkSubPartData> mSubshapes;
 
         void read(NIFStream* nif) override;
@@ -634,8 +632,8 @@ namespace Nif
     {
         bhkWorldObjCInfoProperty mVerticesProperty;
         bhkWorldObjCInfoProperty mNormalsProperty;
-        std::vector<osg::Vec4f> mVertices;
-        std::vector<osg::Vec4f> mNormals;
+        std::vector<glm::vec4> mVertices;
+        std::vector<glm::vec4> mNormals;
 
         void read(NIFStream* nif) override;
     };
@@ -654,7 +652,7 @@ namespace Nif
     // A box
     struct bhkBoxShape : public bhkConvexShape
     {
-        osg::Vec3f mExtents;
+        glm::vec3 mExtents;
 
         void read(NIFStream* nif) override;
     };
@@ -662,7 +660,7 @@ namespace Nif
     // A capsule
     struct bhkCapsuleShape : public bhkConvexShape
     {
-        osg::Vec3f mPoint1, mPoint2;
+        glm::vec3 mPoint1, mPoint2;
         float mRadius1, mRadius2;
 
         void read(NIFStream* nif) override;
@@ -671,7 +669,7 @@ namespace Nif
     // A cylinder
     struct bhkCylinderShape : public bhkConvexShape
     {
-        osg::Vec4f mVertexA, mVertexB;
+        glm::vec4 mVertexA, mVertexB;
         float mCylinderRadius;
 
         void read(NIFStream* nif) override;
@@ -688,9 +686,9 @@ namespace Nif
     // A plane bounded by an AABB
     struct bhkPlaneShape : bhkHeightfieldShape
     {
-        osg::Vec4f mPlane;
-        osg::Vec4f mExtents;
-        osg::Vec4f mCenter;
+        glm::vec4 mPlane;
+        glm::vec4 mExtents;
+        glm::vec4 mCenter;
 
         void read(NIFStream* nif) override;
     };
@@ -699,7 +697,7 @@ namespace Nif
     struct bhkMeshShape : bhkShape
     {
         float mRadius;
-        osg::Vec4f mScale;
+        glm::vec4 mScale;
         std::vector<bhkWorldObjCInfoProperty> mShapeProperties;
         NiTriStripsDataList mDataList;
 
@@ -714,7 +712,7 @@ namespace Nif
     struct bhkMultiSphereShape : bhkSphereRepShape
     {
         bhkWorldObjCInfoProperty mShapeProperty;
-        std::vector<osg::BoundingSpheref> mSpheres;
+        std::vector<Misc::BoundingSphere> mSpheres;
 
         void read(NIFStream* nif) override;
     };
@@ -737,7 +735,7 @@ namespace Nif
         NiAVObjectPtr mTarget;
         uint32_t mUserData;
         float mRadius;
-        osg::Vec4f mScale;
+        glm::vec4 mScale;
         bhkCompressedMeshShapeDataPtr mData;
 
         void read(NIFStream* nif) override;
@@ -749,12 +747,12 @@ namespace Nif
         uint32_t mBitsPerIndex, mBitsPerWIndex;
         uint32_t mMaskWIndex, mMaskIndex;
         float mError;
-        osg::Vec4f mAabbMin, mAabbMax;
+        glm::vec4 mAabbMin, mAabbMax;
         uint8_t mWeldingType;
         uint8_t mMaterialType;
         std::vector<bhkMeshMaterial> mMaterials;
         std::vector<bhkQsTransform> mChunkTransforms;
-        std::vector<osg::Vec4f> mBigVerts;
+        std::vector<glm::vec4> mBigVerts;
         std::vector<bhkCMSBigTri> mBigTris;
         std::vector<bhkCMSChunk> mChunks;
 
@@ -779,7 +777,7 @@ namespace Nif
     // A Phantom with an AABB
     struct bhkAabbPhantom : bhkPhantom
     {
-        osg::Vec4f mAabbMin, mAabbMax;
+        glm::vec4 mAabbMin, mAabbMax;
 
         void read(NIFStream* nif) override;
     };
@@ -902,8 +900,8 @@ namespace Nif
 
     struct bhkOrientHingedBodyAction : bhkUnaryAction
     {
-        osg::Vec4f mHingeAxisLS;
-        osg::Vec4f mForwardLS;
+        glm::vec4 mHingeAxisLS;
+        glm::vec4 mForwardLS;
         float mStrength;
         float mDamping;
 
@@ -935,10 +933,10 @@ namespace Nif
     {
         struct BoneTransform
         {
-            osg::Vec3f mTranslation;
+            glm::vec3 mTranslation;
             // FIXME: this and some other quaternions are meant to be read in direct order
             glm::dquat mRotation;
-            osg::Vec3f mScale;
+            glm::vec3 mScale;
 
             void read(NIFStream* nif);
         };

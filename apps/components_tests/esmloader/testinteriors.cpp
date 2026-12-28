@@ -207,7 +207,7 @@ namespace
         Nif::bhkRigidBody body{};
         body.mRecordType = Nif::RC_bhkRigidBody;
         body.mHavokFilter.mLayer = 1;
-        body.mInfo.mTranslation.set(20, 0, 0, 0);
+        body.mInfo.mTranslation = { 20, 0, 0, 0 };
         object.mBody = &body;
         root.mCollision = &object;
 
@@ -242,7 +242,7 @@ namespace
         expectError("triangle index", [&] { loader.load(file); });
 
         Nif::bhkBoxShape box{};
-        box.mExtents.set(1, 2, 3);
+        box.mExtents = { 1, 2, 3 };
         Nif::bhkConvexTransformShape offset{};
         offset.mShape = &box;
         offset.mTransform = glm::translate(glm::mat4(1.f), glm::vec3(1, 0, 0));
@@ -250,7 +250,7 @@ namespace
         list.mSubshapes.emplace_back(&offset);
         body.mShape = &list;
         body.mRecordType = Nif::RC_bhkRigidBodyT;
-        body.mInfo.mTranslation.set(2, 0, 0, 0);
+        body.mInfo.mTranslation = { 2, 0, 0, 0 };
         body.mInfo.mRotation = glm::angleAxis(std::numbers::pi / 2, glm::dvec3(0, 0, 1));
         const auto bounds = Physics::Scene::localBounds(loader.load(file));
         check(std::abs(bounds.mCenter.mX - 17) < 0.01f && std::abs(bounds.mCenter.mY - 7) < 0.01f
@@ -843,8 +843,8 @@ namespace
             const auto& pose = found == poses.end() ? chains.mTransform : found->mPose;
             const auto& q = pose.mRotation;
             const auto& [x, y, z] = pose.mPosition;
-            return osg::Vec3f(x, y, z)
-                + osg::Quat(q[0], q[1], q[2], q[3]) * ((end.mPivot * Misc::Convert::toOsg(part.mFrame)) * chains.mScale);
+            const auto local = glm::vec3(part.mFrame * glm::vec4(end.mPivot, 1.f)) * chains.mScale;
+            return glm::vec3(x, y, z) + glm::quat(q[3], q[0], q[1], q[2]) * local;
         };
         const auto* lowest = &chains.mShape->mJoints.front().mA;
         auto bottom = pivot(*lowest);
@@ -852,17 +852,17 @@ namespace
         for (const auto& joint : chains.mShape->mJoints)
         {
             auto p = pivot(joint.mA);
-            if (p.z() < bottom.z())
+            if (p.z < bottom.z)
             {
                 lowest = &joint.mA;
                 bottom = p;
             }
-            gap = std::max(gap, (p - pivot(joint.mB)).length());
+            gap = std::max(gap, glm::distance(p, pivot(joint.mB)));
         }
         check(gap < 2, "Chain separated during settling");
         const auto feet = actor->mState.mPosition;
         const LuaV2::Movement run{
-            .mForward = 1, .mRun = true, .mYaw = std::atan2(bottom.x() - feet.mX, bottom.y() - feet.mY)
+            .mForward = 1, .mRun = true, .mYaw = std::atan2(bottom.x - feet.mX, bottom.y - feet.mY)
         };
         float displacement = 0;
         for (unsigned i = 1; i <= 45; ++i)
@@ -870,11 +870,11 @@ namespace
             session.stepPlayer(player->mActor.mId, MovementIntent{ i, run }, scripts.movement(), movementSeconds);
             session.stepDynamics(movementSeconds);
             for (const auto& joint : chains.mShape->mJoints)
-                gap = std::max(gap, (pivot(joint.mA) - pivot(joint.mB)).length());
-            displacement = std::max(displacement, (pivot(*lowest) - bottom).length());
+                gap = std::max(gap, glm::distance(pivot(joint.mA), pivot(joint.mB)));
+            displacement = std::max(displacement, glm::distance(pivot(*lowest), bottom));
         }
         std::cout << "Chain travel " << displacement << ", maximum joint gap " << gap << '\n';
-        check(displacement > 5 && gap < 4 && actor->mState.mPosition.mY > bottom.y(), "Chain contact failed");
+        check(displacement > 5 && gap < 4 && actor->mState.mPosition.mY > bottom.y, "Chain contact failed");
 
         // Isolate actor contact with the tabletop and floor props from the approach path.
         for (unsigned id : { 0x1fc18, 0x1fc0f })

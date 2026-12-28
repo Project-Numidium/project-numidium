@@ -79,7 +79,7 @@ namespace Physics::Jolt
                 {
                     JPH::Array<JPH::Vec3> points;
                     for (const auto& v : value.mVertices)
-                        points.push_back(vector(v));
+                        points.emplace_back(v.x, v.y, v.z);
                     return checked(JPH::ConvexHullShapeSettings(points).Create());
                 }
                 else if constexpr (std::is_same_v<T, Resource::Heightfield>)

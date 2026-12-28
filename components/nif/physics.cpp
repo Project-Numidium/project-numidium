@@ -132,8 +132,8 @@ namespace Nif
             nif->skip(4); // Unused
         nif->read(mTranslation);
         // Rigid bodies store XYZW, unlike the WXYZ rotation keys in a Ni animation.
-        const auto rotation = nif->get<osg::Vec4f>();
-        mRotation = glm::dquat(rotation.w(), rotation.x(), rotation.y(), rotation.z());
+        const auto rotation = nif->get<glm::vec4>();
+        mRotation = glm::dquat(rotation.w, rotation.x, rotation.y, rotation.z);
         nif->read(mLinearVelocity);
         nif->read(mAngularVelocity);
         // A bit hacky, but this is the only instance where a 3x3 matrix has padding.
@@ -716,7 +716,7 @@ namespace Nif
         bhkHeightfieldShape::read(nif);
 
         nif->skip(12); // Unused
-        mPlane = nif->get<osg::Vec4f>();
+        mPlane = nif->get<glm::vec4>();
         nif->read(mExtents);
         nif->read(mCenter);
     }

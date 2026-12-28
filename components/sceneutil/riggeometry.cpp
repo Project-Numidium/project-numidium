@@ -258,7 +258,8 @@ namespace SceneUtil
             if (bone == nullptr)
                 continue;
 
-            osg::BoundingSpheref bs = info.mBoundSphere;
+            const auto& center = info.mBoundSphere.mCenter;
+            osg::BoundingSpheref bs(osg::Vec3f(center.x, center.y, center.z), info.mBoundSphere.mRadius);
             transformBoundingSphere(bone->mMatrixInSkeletonSpace * transform, bs);
             box.expandBy(bs);
         }

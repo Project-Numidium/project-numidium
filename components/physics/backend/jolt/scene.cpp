@@ -1,6 +1,5 @@
 #include "scene.hpp"
 
-#include <components/misc/convert.hpp>
 
 #include "shape.hpp"
 #include "runtime.hpp"
@@ -351,14 +350,14 @@ namespace Physics::Jolt
 
         const auto& q = transform.mRotation;
         const JPH::Quat rotation(q[0], q[1], q[2], q[3]);
-        const auto world = [&](osg::Vec3f v) { return rotation * JPH::Vec3(v.x(), v.y(), v.z()); };
         const auto frame
             = [&](const Resource::SwingJoint::End& end, JPH::RVec3& pivot, JPH::Vec3& twist, JPH::Vec3& plane) {
                   const auto it = std::ranges::find(shape.mParts, end.mBody, &Resource::RigidPart::mBody);
                   if (it == shape.mParts.end())
                       throw std::invalid_argument("Joint endpoint missing");
-                  const auto axis = [&](const osg::Vec3f& v, float w) {
-                      return world(Misc::Convert::toOsg(glm::vec3(it->mFrame * glm::vec4(Misc::Convert::toGlm(v), w))));
+                  const auto axis = [&](const glm::vec3& v, float w) {
+                      const auto local = it->mFrame * glm::vec4(v, w);
+                      return rotation * JPH::Vec3(local.x, local.y, local.z);
                   };
                   pivot = position(transform.mPosition) + axis(end.mPivot, 1.f) * scale;
                   twist = axis(end.mTwist, 0.f).NormalizedOr(JPH::Vec3::sZero());

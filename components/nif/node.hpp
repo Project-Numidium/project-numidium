@@ -59,7 +59,7 @@ namespace Nif
         };
 
         uint32_t mType{ BASE_BV };
-        osg::BoundingSpheref mSphere;
+        Misc::BoundingSphere mSphere;
         NiBoxBV mBox;
         NiCapsuleBV mCapsule;
         NiLozengeBV mLozenge;
@@ -394,7 +394,7 @@ namespace Nif
 
     struct BSTriShape : NiAVObject
     {
-        osg::BoundingSpheref mBoundingSphere;
+        Misc::BoundingSphere mBoundingSphere;
         std::array<float, 6> mBoundMinMax;
         RecordPtrT<Record> mSkin;
         BSShaderPropertyPtr mShaderProperty;

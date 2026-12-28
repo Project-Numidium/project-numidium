@@ -213,7 +213,7 @@ namespace Nif
     {
         float mGrayscaleToPaletteScale;
         NiTransform mTransform;
-        osg::BoundingSpheref mBoundingSphere;
+        Misc::BoundingSphere mBoundingSphere;
 
         void read(NIFStream* nif);
     };
