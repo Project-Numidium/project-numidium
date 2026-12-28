@@ -2,7 +2,26 @@
 
 The current target is a VulkanSceneGraph client and editor with no OSG or OpenGL dependency. [Phase 1](vsg-rendering-phase-1.md) and the [Imperial Prison opening](oblivion-imperial-prison.md) give the original reference points. Earlier reviews below document historical builds. Their recommendations to keep two selectable renderers are superseded. Verification here covers the local Windows machine.
 
-## Dependency retirement after the lighting pass
+## Asset loading retirement
+
+Runtime file readers no longer use osgDB or its plugins. Model parsing, texture decoding and collision extraction can run in a process with no OSG, OpenGL or Vulkan DLLs. The client and editor still construct OSG nodes after loading. The older dependency lists below describe earlier builds.
+
+- `Resource::readModel` returns parsed NIF, SpeedTree or Collada data from the VFS. Collada uses Assimp 6.0.6, pinned in `extern/assimp.cmake` with just the Collada importer enabled. Windows builds ship its DLL. Texture references resolve through the VFS. The importer does not open external files. The scene adapter handles materials, transforms, skinning, animation tracks and body part metadata.
+- `Resource::ImageManager` caches owned `Render::Texture` data. The loaders cover DDS, KTX 1, TGA, BMP, PNG, JPEG and embedded NIF images. Vulkan receives the decoded texture or compressed mip chain directly. Existing scene consumers use a view that retains the source bytes. Unsupported layouts still take the warning-texture path.
+- Physics and navigation load NIF and Collada collision without constructing a visual scene. Collada prefers authored collision triangles and falls back to the visible mesh. The navigation tool still imports OSG matrix and quaternion functions.
+- The optional legacy component snapshot tests retain OSG serializers. Runtime support for .osg, .osgt, .osgb, .osgx and .osg2 stays retired.
+
+### Windows verification
+
+- The RelWithDebInfo preset built all targets and passed 30 CTests. The recursive dependency checks now include `numidium-asset-test` and `numidium-collisionobjecttool`. The client check rejects a direct osgDB import. Fixtures cover truncated textures, mipmaps, palettes, Collada transforms, weighted body parts, collision selection and sharing static scene state.
+- Run `numidium-asset-test` with BSA paths as positional arguments to exercise the VFS readers. Morrowind.bsa and Oblivion’s compressed texture and mesh archives yielded 23,159 decoded textures and 13,943 parsed models with zero failures. The scan checks decoding and parsing. It does not assess visual fidelity. See `ai-tests/assets/all-archive.log`.
+- A staged client without an OSG plugin directory passed title, prison, equipment, preview, single-player resume, pause and actor checks. The installed Oblivion.esm interior test found 467 references, 389 models, 336 collision entries and four portals. Local logs are in `ai-tests/assets/` under `ui2.log`, `actor.log`, `installed.log` and `finalctest.log`.
+
+### Next dependency to remove
+
+Replace the scene construction and traversal used by `NifOsg`, `SptOsg`, `SceneUtil::instantiateCollada`, `Resource::SceneManager` and the frame extractor. Preserve animation, material state, bounds, picking, character attachments and particles when switching their consumers to native data. Shared math headers, editor views and optional serializer tests also remain before CMake can drop OSG entirely.
+
+## Dependency retirement after the lighting pass (historical)
 
 Status at `10722356b0` on Windows x64. The game presents through VSG and Vulkan. The client, tools and Construction Set still require OSG. The previous phase reviews below describe earlier states.
 

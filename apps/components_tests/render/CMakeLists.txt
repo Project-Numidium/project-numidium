@@ -8,3 +8,8 @@ if(TARGET vsg::vsg)
     target_link_libraries(numidium-render-test PRIVATE vsg::vsg)
     target_compile_definitions(numidium-render-test PRIVATE NUMIDIUM_TEST_VSG)
 endif()
+
+numidium_add_executable(numidium-asset-test testassets.cpp)
+target_link_libraries(numidium-asset-test PRIVATE components)
+numidium_headless_target(numidium-asset-test)
+add_test(NAME numidium-assets COMMAND numidium-asset-test)

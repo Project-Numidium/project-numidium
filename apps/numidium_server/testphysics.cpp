@@ -18,10 +18,9 @@
 #include <components/physics/characterworld.hpp>
 #include <components/resource/collisionshape.hpp>
 #include <components/resource/collisionshapemanager.hpp>
-#include <components/resource/osgcollision.hpp>
+#include <components/resource/colladacollision.hpp>
 
-#include <osg/Geometry>
-#include <osg/MatrixTransform>
+#include <sstream>
 #include <components/sqlite3/db.hpp>
 
 #include <algorithm>
@@ -53,24 +52,27 @@ namespace
     void verifySceneCollision()
     {
         const VFS::Path::NormalizedView name("meshes/scene.dae");
-        osg::ref_ptr<osg::Group> root = new osg::Group;
-        require(!Resource::loadSceneCollision(*root, name), "Empty scene produced a body");
-        osg::ref_ptr<osg::Geometry> triangle = new osg::Geometry;
-        osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array;
-        vertices->push_back({ -2, -2, 0 });
-        vertices->push_back({ 2, -2, 0 });
-        vertices->push_back({ 0, 2, 0 });
-        triangle->setVertexArray(vertices);
-        triangle->addPrimitiveSet(new osg::DrawArrays(GL_TRIANGLES, 0, 3));
-        root->addChild(triangle);
-        osg::ref_ptr<osg::MatrixTransform> authored = new osg::MatrixTransform;
-        authored->setName("Collision");
-        authored->setNodeMask(0);
-        authored->setMatrix(osg::Matrixd::translate(0, 0, 5));
-        root->addChild(authored);
-
-        const auto check = [&](float z) {
-            const auto shape = Resource::loadSceneCollision(*root, name);
+        const auto check = [&](bool authored, float z) {
+            std::ostringstream xml;
+            xml << R"(<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+                <asset><up_axis>Z_UP</up_axis></asset>
+                <library_geometries><geometry id="mesh"><mesh>
+                <source id="pos"><float_array id="xyz" count="9">-2 -2 0 2 -2 0 0 2 0</float_array>
+                <technique_common><accessor source="#xyz" count="3" stride="3">
+                <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>
+                </accessor></technique_common></source>
+                <vertices id="verts"><input semantic="POSITION" source="#pos"/></vertices>
+                <triangles count="1"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles>
+                </mesh></geometry></library_geometries>
+                <library_visual_scenes><visual_scene id="scene"><node id="visible">
+                <instance_geometry url="#mesh"/></node>)";
+            if (authored)
+                xml << R"(<node id="parent"><translate>0 0 2</translate><node id="collision" name="Collision">
+                    <translate>0 0 3</translate><instance_geometry url="#mesh"/></node></node>)";
+            xml << R"(</visual_scene></library_visual_scenes>
+                <scene><instance_visual_scene url="#scene"/></scene></COLLADA>)";
+            std::istringstream data(xml.str());
+            const auto shape = Resource::loadColladaCollision(name, data);
             if (!shape || !shape->mRoot)
                 throw std::runtime_error("No scene collision geometry at expected Z " + std::to_string(z));
             if (shape->mCollisionBox.mCenter.z() != z)
@@ -83,14 +85,8 @@ namespace
             auto hit = scene.rayCast({ 0, 0, 10 }, { 0, 0, -10 });
             require(hit && std::abs(hit->mPosition.mZ - z) < 0.001f, "Incorrect transformed scene collision");
         };
-        check(0);
-        root->removeChild(triangle);
-        authored->addChild(triangle);
-        // The legacy visitor traverses hidden collision geometry, but OSG's
-        // computeLocalToWorld skips masked transforms on the selected path.
-        check(0);
-        authored->setNodeMask(~0u);
-        check(5);
+        check(false, 0);
+        check(true, 5);
     }
 
     void verifyCollisionGeometry()

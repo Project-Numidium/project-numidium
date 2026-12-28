@@ -1,5 +1,6 @@
 #include "../nif/node.hpp"
 
+#include <components/asset/collada.hpp>
 #include <components/esm3/loadligh.hpp>
 #include <components/esm4/loadligh.hpp>
 #include <components/misc/convert.hpp>
@@ -12,10 +13,14 @@
 #include <components/nifosg/nifloader.hpp>
 #include <components/render/image.hpp>
 #include <components/resource/errormarker.hpp>
+#include <components/resource/imagemanager.hpp>
+#include <components/sceneutil/colladascene.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/lightcommon.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/renderdata.hpp>
+#include <components/sceneutil/riggeometryosgaextension.hpp>
+#include <components/sceneutil/sharedstate.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/sanitizerimpl.hpp>
 #include <components/settings/settings.hpp>
@@ -119,6 +124,91 @@ namespace
         const auto minimum = Settings::makeMaxStrictSanitizerVec3f(glm::vec3(0));
         const auto extents = minimum->apply(Manager::getVector3(key, "Game"));
         check(extents.x > 0 && extents.y > 0 && extents.z == 3.5f, "strict pathfinding extent minimum");
+    }
+
+    void checkCollada()
+    {
+        std::istringstream xml(R"(<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+          <asset><up_axis>Z_UP</up_axis></asset>
+          <library_geometries><geometry id="triangle"><mesh>
+          <source id="positions"><float_array id="coords" count="9">0 0 0 1 0 0 0 1 0</float_array>
+          <technique_common><accessor source="#coords" count="3" stride="3">
+          <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>
+          </accessor></technique_common></source>
+          <vertices id="verts"><input semantic="POSITION" source="#positions"/></vertices>
+          <triangles count="1"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles>
+          </mesh></geometry></library_geometries>
+          <library_visual_scenes><visual_scene id="scene"><node id="shape" name="Triangle">
+          <translate>2 3 4</translate><instance_geometry url="#triangle"/>
+          <extra type="Node"><technique profile="OpenSceneGraph"><Descriptions>
+          <Description>bodypart</Description></Descriptions></technique></extra>
+          </node></visual_scene></library_visual_scenes>
+          <scene><instance_visual_scene url="#scene"/></scene></COLLADA>)");
+        VFS::Manager vfs;
+        Resource::ImageManager images(&vfs, 0);
+        const VFS::Path::NormalizedView path("meshes/triangle.dae");
+        auto node = SceneUtil::instantiateCollada(Asset::readCollada(path.value(), xml), path, images);
+        SceneUtil::FindByNameVisitor find("Triangle");
+        node->accept(find);
+        check(find.mFoundNode && find.mFoundNode->getNumDescriptions() == 1, "Collada node metadata");
+        const auto& bound = node->getBound();
+        check(bound.valid() && std::abs(bound.center().z() - 4.f) < .001f, "Collada transform or hierarchy");
+
+        // The same triangle as a weighted attachment. The model's skeleton must be stripped
+        // while the mesh and its influences survive for binding to the character skeleton.
+        std::string skin = xml.str();
+        skin.insert(skin.find("<library_visual_scenes>"), R"(
+          <library_controllers><controller id="skin"><skin source="#triangle">
+          <source id="joints"><Name_array id="names" count="1">Bip01</Name_array>
+          <technique_common><accessor source="#names" count="1" stride="1">
+          <param name="JOINT" type="Name"/></accessor></technique_common></source>
+          <source id="binds"><float_array id="inv" count="16">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</float_array>
+          <technique_common><accessor source="#inv" count="1" stride="16">
+          <param name="TRANSFORM" type="float4x4"/></accessor></technique_common></source>
+          <source id="weights"><float_array id="values" count="1">1</float_array>
+          <technique_common><accessor source="#values" count="1" stride="1">
+          <param name="WEIGHT" type="float"/></accessor></technique_common></source>
+          <joints><input semantic="JOINT" source="#joints"/><input semantic="INV_BIND_MATRIX" source="#binds"/></joints>
+          <vertex_weights count="3"><input semantic="JOINT" source="#joints" offset="0"/>
+          <input semantic="WEIGHT" source="#weights" offset="1"/>
+          <vcount>1 1 1</vcount><v>0 0 0 0 0 0</v></vertex_weights>
+          </skin></controller></library_controllers>)");
+        skin.insert(skin.find("<node"), R"(<node id="root" name="Bip01" sid="Bip01" type="JOINT"/>)");
+        constexpr std::string_view instance = R"(<instance_geometry url="#triangle"/>)";
+        skin.replace(skin.find(instance), instance.size(),
+            R"(<instance_controller url="#skin"><skeleton>#root</skeleton></instance_controller>)");
+        std::istringstream weighted(skin);
+        auto part = SceneUtil::instantiateCollada(Asset::readCollada(path.value(), weighted), path, images);
+        SceneUtil::FindByClassVisitor rigs("RigGeometryHolder");
+        part->accept(rigs);
+        check(rigs.mFoundNodes.size() == 1, "Collada skinned attachment");
+        auto* holder = dynamic_cast<SceneUtil::RigGeometryHolder*>(rigs.mFoundNodes.front());
+        check(holder && holder->getSourceRigGeometry()
+                && holder->getSourceRigGeometry()->getInfluenceMap()
+                && holder->getSourceRigGeometry()->getInfluenceMap()->at("Bip01").size() == 3,
+            "Collada skin weights");
+        SceneUtil::FindByNameVisitor root("Bip01");
+        part->accept(root);
+        check(!root.mFoundNode, "Collada body part retained its source skeleton");
+    }
+
+    void checkSharedState()
+    {
+        osg::ref_ptr<osg::Group> group = new osg::Group;
+        for (int i = 0; i < 3; ++i)
+        {
+            osg::ref_ptr<osg::Group> child = new osg::Group;
+            child->getOrCreateStateSet()->setDataVariance(i < 2 ? osg::Object::STATIC : osg::Object::DYNAMIC);
+            group->addChild(child);
+        }
+        SceneUtil::SharedState shared;
+        group->accept(shared);
+        const auto* first = group->getChild(0)->getStateSet();
+        check(first == group->getChild(1)->getStateSet() && first != group->getChild(2)->getStateSet(),
+            "Sharing must preserve controller-owned state");
+        group = nullptr;
+        shared.prune();
+        check(shared.getNumSharedStateSets() == 0, "Unused state was retained");
     }
 
     void checkImages()
@@ -407,6 +497,8 @@ int main(int argc, char** argv)
     {
         checkVectorSettings();
         checkImages();
+        checkCollada();
+        checkSharedState();
         checkFrameHistory();
         checkMesh();
         checkSurface();
