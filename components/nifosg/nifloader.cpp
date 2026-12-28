@@ -1604,25 +1604,7 @@ namespace NifOsg
                 rig->setSourceGeometry(geom);
 
                 const Nif::NiSkinInstance* skin = niGeometry->mSkin.getPtr();
-                const Nif::NiSkinData* data = skin->mData.getPtr();
-                const Nif::NiAVObjectList& bones = skin->mBones;
-
-                // Assign bone weights
-                std::vector<SceneUtil::RigGeometry::BoneInfo> boneInfo(bones.size());
-                std::vector<SceneUtil::RigGeometry::BoneWeights> influences(geom->getVertexArray()->getNumElements());
-                for (std::size_t i = 0; i < bones.size(); ++i)
-                {
-                    boneInfo[i].mName = Misc::StringUtils::lowerCase(bones[i].getPtr()->mName);
-                    boneInfo[i].mInvBindMatrix = data->mBones[i].mTransform.toMatrix();
-                    boneInfo[i].mBoundSphere = data->mBones[i].mBoundSphere;
-                    for (const auto& [vertex, weight] : data->mBones[i].mWeights)
-                        influences.at(vertex).emplace_back(i, weight);
-                }
-                rig->setBoneInfo(std::move(boneInfo));
-                rig->setInfluences(influences);
-                rig->setTransform(data->mTransform.toMatrix());
-                if (const Nif::NiAVObject* rootBone = skin->mRoot.getPtr())
-                    rig->setRootBone(rootBone->mName);
+                rig->setSkin(Nif::describeSkin(*skin, geom->getVertexArray()->getNumElements()));
 
                 drawable = rig;
 

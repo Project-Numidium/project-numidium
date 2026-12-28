@@ -2,6 +2,7 @@
 #define NUMIDIUM_COMPONENTS_MORPHGEOMETRY_H
 
 #include <osg/Geometry>
+#include <span>
 
 namespace SceneUtil
 {
@@ -52,6 +53,7 @@ namespace SceneUtil
 
         /** Set the MorphGeometry dirty.*/
         void dirty();
+        void evaluate(std::span<osg::Vec3f> vertices) const;
 
         /** Get the list of MorphTargets.*/
         const MorphTargetList& getMorphTargetList() const { return mMorphTargets; }

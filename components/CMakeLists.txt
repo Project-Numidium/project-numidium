@@ -281,7 +281,7 @@ add_component_dir (shader
     shadermanager shadervisitor removedalphafunc
     )
 
-add_component_dir (render scene)
+add_component_dir (render scene actor)
 
 add_component_dir (sceneutil
     renderdata
@@ -295,7 +295,7 @@ add_component_dir (sceneutil
 
 add_component_dir (nif
     renderdata
-    base collisionloader havokcollision controller data effect extra niffile nifkey nifstream niftypes node parent particle physics property record recordptr texture
+    base collisionloader havokcollision controller data effect extra niffile nifkey animation egm nifstream niftypes node parent particle physics property record recordptr texture
     )
 
 add_component_dir (nifosg

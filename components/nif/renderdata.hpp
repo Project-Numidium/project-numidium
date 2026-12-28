@@ -5,8 +5,14 @@
 
 #include <optional>
 
+namespace Render
+{
+    struct Skin;
+}
 namespace Nif
 {
+    struct NiSkinInstance;
+    Render::Skin describeSkin(const NiSkinInstance& skin, size_t vertices);
     struct NiGeometry;
     struct NiMaterialProperty;
     struct NiTexturingProperty;

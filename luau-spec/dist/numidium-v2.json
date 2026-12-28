@@ -5373,10 +5373,47 @@
           }
         },
         {
+          "name": "SymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/ActorRecord.d.luau",
+            "line": 5
+          },
+          "description": "Optional FaceGen geometry weights from the actor's content record.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        },
+        {
+          "name": "AsymmetricShapeWeights",
+          "source": {
+            "file": "src/classes/ActorRecord.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "number"
+              }
+            }
+          }
+        },
+        {
           "name": "Spells",
           "source": {
             "file": "src/classes/ActorRecord.d.luau",
-            "line": 4
+            "line": 7
           },
           "readOnly": true,
           "type": {
@@ -5391,7 +5428,7 @@
           "name": "Contents",
           "source": {
             "file": "src/classes/ActorRecord.d.luau",
-            "line": 5
+            "line": 8
           },
           "readOnly": true,
           "type": {
@@ -6143,6 +6180,14 @@
                 {
                   "kind": "Literal",
                   "value": "InvalidAction"
+                },
+                {
+                  "kind": "Literal",
+                  "value": "Locked"
+                },
+                {
+                  "kind": "Literal",
+                  "value": "Progression"
                 }
               ]
             }
@@ -6235,6 +6280,30 @@
               "kind": "Reference",
               "name": "ActivatorRecord"
             }
+          }
+        },
+        {
+          "name": "IsOpen",
+          "source": {
+            "file": "src/classes/Activator.d.luau",
+            "line": 7
+          },
+          "description": "SERVER may operate authored mechanisms with their linked motion tracks.",
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsMoving",
+          "source": {
+            "file": "src/classes/Activator.d.luau",
+            "line": 8
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
           }
         }
       ],
@@ -9894,6 +9963,25 @@
               "name": "DialogueCondition"
             }
           }
+        },
+        {
+          "name": "Responses",
+          "source": {
+            "file": "src/classes/DialogueInfoRecord.d.luau",
+            "line": 23
+          },
+          "description": "Localized response fragments in playback order for multi-response records.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Array",
+              "element": {
+                "kind": "Primitive",
+                "name": "string"
+              }
+            }
+          }
         }
       ],
       "methods": [],
@@ -10056,6 +10144,18 @@
             "line": 12
           },
           "description": "Writable on SERVER for eligible swinging doors.",
+          "type": {
+            "kind": "Primitive",
+            "name": "boolean"
+          }
+        },
+        {
+          "name": "IsMoving",
+          "source": {
+            "file": "src/classes/Door.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
           "type": {
             "kind": "Primitive",
             "name": "boolean"
@@ -16130,7 +16230,7 @@
       "exported": true,
       "properties": [
         {
-          "name": "Id",
+          "name": "GameId",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
             "line": 2
@@ -16141,7 +16241,7 @@
           }
         },
         {
-          "name": "Name",
+          "name": "Id",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
             "line": 3
@@ -16152,7 +16252,7 @@
           }
         },
         {
-          "name": "StartingCell",
+          "name": "Name",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
             "line": 4
@@ -16163,7 +16263,7 @@
           }
         },
         {
-          "name": "Status",
+          "name": "StartingCell",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
             "line": 5
@@ -16174,10 +16274,21 @@
           }
         },
         {
-          "name": "LastPlayed",
+          "name": "Status",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
             "line": 6
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "LastPlayed",
+          "source": {
+            "file": "src/classes/NetworkWorld.d.luau",
+            "line": 7
           },
           "type": {
             "kind": "Primitive",
@@ -16188,7 +16299,7 @@
           "name": "LastPlayedText",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
-            "line": 7
+            "line": 8
           },
           "type": {
             "kind": "Optional",
@@ -16202,7 +16313,7 @@
           "name": "IsPrivate",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
-            "line": 8
+            "line": 9
           },
           "type": {
             "kind": "Primitive",
@@ -16213,7 +16324,7 @@
           "name": "Files",
           "source": {
             "file": "src/classes/NetworkWorld.d.luau",
-            "line": 9
+            "line": 10
           },
           "type": {
             "kind": "Array",
@@ -18030,10 +18141,33 @@
       "exported": true,
       "properties": [
         {
-          "name": "Files",
+          "name": "GameId",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
             "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Status",
+          "source": {
+            "file": "src/classes/SavedWorld.d.luau",
+            "line": 4
+          },
+          "description": "Empty for a matching file list. PlayWorld also validates the saved fingerprint during preparation.",
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Files",
+          "source": {
+            "file": "src/classes/SavedWorld.d.luau",
+            "line": 5
           },
           "type": {
             "kind": "Array",
@@ -18047,7 +18181,7 @@
           "name": "Id",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
-            "line": 3
+            "line": 6
           },
           "type": {
             "kind": "Primitive",
@@ -18058,7 +18192,7 @@
           "name": "Name",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
-            "line": 3
+            "line": 6
           },
           "type": {
             "kind": "Primitive",
@@ -18069,7 +18203,7 @@
           "name": "LastPlayed",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
-            "line": 3
+            "line": 6
           },
           "type": {
             "kind": "Primitive",
@@ -18080,7 +18214,7 @@
           "name": "LastPlayedText",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
-            "line": 3
+            "line": 6
           },
           "type": {
             "kind": "Optional",
@@ -18094,7 +18228,7 @@
           "name": "Created",
           "source": {
             "file": "src/classes/SavedWorld.d.luau",
-            "line": 3
+            "line": 6
           },
           "type": {
             "kind": "Optional",
@@ -20280,10 +20414,21 @@
       "exported": true,
       "properties": [
         {
-          "name": "Files",
+          "name": "GameId",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
             "line": 2
+          },
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Files",
+          "source": {
+            "file": "src/classes/WorldSnapshot.d.luau",
+            "line": 3
           },
           "type": {
             "kind": "Optional",
@@ -20300,7 +20445,7 @@
           "name": "WorldId",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Primitive",
@@ -20311,7 +20456,7 @@
           "name": "CharacterId",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Primitive",
@@ -20322,7 +20467,7 @@
           "name": "Id",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Optional",
@@ -20336,7 +20481,7 @@
           "name": "Kind",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Primitive",
@@ -20347,7 +20492,7 @@
           "name": "Description",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 3
+            "line": 4
           },
           "type": {
             "kind": "Optional",
@@ -20361,7 +20506,7 @@
           "name": "TimestampText",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 4
+            "line": 5
           },
           "type": {
             "kind": "Optional",
@@ -20375,7 +20520,7 @@
           "name": "HasScreenshot",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 4
+            "line": 5
           },
           "type": {
             "kind": "Primitive",
@@ -20386,7 +20531,7 @@
           "name": "Metadata",
           "source": {
             "file": "src/classes/WorldSnapshot.d.luau",
-            "line": 5
+            "line": 6
           },
           "type": {
             "kind": "Table",
@@ -20550,9 +20695,9 @@
           "name": "Request",
           "source": {
             "file": "src/classes/services/ActivationService.d.luau",
-            "line": 7
+            "line": 9
           },
-          "description": "CLIENT only. Queue one target ID per frame. True means queued. Listen to Resolved for the decision.",
+          "description": "Session CLIENT and replica world UI share one request slot per frame.\nThe server checks the optional world-space hit against the current target and reach.\nTrue means queued. Listen to Resolved for the authoritative decision.",
           "type": {
             "kind": "Optional",
             "value": {
@@ -20571,6 +20716,16 @@
                     "kind": "Primitive",
                     "name": "string"
                   }
+                },
+                {
+                  "name": "hitPosition",
+                  "type": {
+                    "kind": "Optional",
+                    "value": {
+                      "kind": "Reference",
+                      "name": "Vector3"
+                    }
+                  }
                 }
               ],
               "returns": [
@@ -20586,7 +20741,7 @@
           "name": "TravelStarting",
           "source": {
             "file": "src/classes/services/ActivationService.d.luau",
-            "line": 10
+            "line": 12
           },
           "description": "Travelling CLIENT only. Fires after approval, before loading the destination.\nThe target is still in the source cell. Listen to Activated for successful completion.",
           "type": {
@@ -20607,7 +20762,7 @@
           "name": "Resolved",
           "source": {
             "file": "src/classes/services/ActivationService.d.luau",
-            "line": 14
+            "line": 16
           },
           "description": "CLIENT only. Reports the outcome to the initiating player.",
           "type": {
@@ -20632,7 +20787,7 @@
           "name": "Activated",
           "source": {
             "file": "src/classes/services/ActivationService.d.luau",
-            "line": 12
+            "line": 14
           },
           "description": "Successful activations on SERVER and observing CLIENTs. Initial state and restores are silent.",
           "type": {
@@ -20749,11 +20904,15 @@
           "name": "CurrentCamera",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 3
+            "line": 4
           },
+          "description": "Native camera controls are absent when the session supplies its own scene.",
           "type": {
-            "kind": "Reference",
-            "name": "Camera"
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Camera"
+            }
           }
         }
       ],
@@ -20762,7 +20921,7 @@
           "name": "Rotate",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 7
+            "line": 8
           },
           "description": "Submit yaw and pitch deltas in radians once during LookInput.",
           "parameters": [
@@ -20790,7 +20949,7 @@
           "name": "LookInput",
           "source": {
             "file": "src/classes/services/CameraService.d.luau",
-            "line": 5
+            "line": 6
           },
           "description": "Receives the combined input for this frame before gameplay simulation.",
           "type": {
@@ -21927,7 +22086,7 @@
           "name": "GetCellName",
           "source": {
             "file": "src/classes/services/ContentService.d.luau",
-            "line": 5
+            "line": 7
           },
           "description": "CLIENT after ContentLoaded. Resolve a cell ID or a Cell.Id without loading the cell.",
           "parameters": [
@@ -21949,10 +22108,25 @@
       ],
       "functions": [
         {
+          "name": "GetGameId",
+          "source": {
+            "file": "src/classes/services/ContentService.d.luau",
+            "line": 3
+          },
+          "description": "Stable save identity selected by the trusted game registry. Independent of add-ons.",
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "string"
+            }
+          ]
+        },
+        {
           "name": "GetFiles",
           "source": {
             "file": "src/classes/services/ContentService.d.luau",
-            "line": 2
+            "line": 4
           },
           "parameters": [],
           "returns": [
@@ -21969,7 +22143,7 @@
           "name": "HasFile",
           "source": {
             "file": "src/classes/services/ContentService.d.luau",
-            "line": 3
+            "line": 5
           },
           "parameters": [
             {
@@ -26167,7 +26341,7 @@
             "file": "src/classes/services/NetworkService.d.luau",
             "line": 11
           },
-          "description": "Locally created worlds, most recently saved first.",
+          "description": "Locally created private worlds for the active GameId, most recently saved first.",
           "parameters": [],
           "returns": [
             {
@@ -26272,7 +26446,7 @@
             "file": "src/classes/services/NetworkService.d.luau",
             "line": 20
           },
-          "description": "Local private and hosted worlds. LastPlayed is a Unix timestamp. An empty Status means available.",
+          "description": "Local private and hosted worlds for the active GameId. LastPlayed is a Unix timestamp. An empty Status means available.",
           "parameters": [],
           "returns": [
             {
@@ -26383,9 +26557,9 @@
           "name": "SaveAndEnd",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 28
+            "line": 29
           },
-          "description": "Saves characters before shutdown. World checkpoints stay on the five-minute schedule. A save error leaves the host active.",
+          "description": "Saves characters before shutdown. Games can request a final world checkpoint in addition to periodic saves.\nA save error leaves the host active.",
           "parameters": [],
           "returns": []
         },
@@ -26393,7 +26567,7 @@
           "name": "CopyInviteCode",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 29
+            "line": 30
           },
           "parameters": [],
           "returns": [
@@ -26407,7 +26581,7 @@
           "name": "GetInviteCode",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 31
+            "line": 32
           },
           "description": "The private invite for this hosting session. Nil for local games and guests. Never log this value.",
           "parameters": [],
@@ -26425,7 +26599,7 @@
           "name": "GetWorldId",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 33
+            "line": 34
           },
           "description": "Return the current world's UUID after admission, or nil while disconnected or connecting.",
           "parameters": [],
@@ -26443,7 +26617,7 @@
           "name": "Join",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 36
+            "line": 37
           },
           "description": "Connect by IPv4 or IPv6 address. An invite is required for remote hosts, even from the same machine.\nPass true for chooseCharacter to choose or create a character before admission.",
           "parameters": [
@@ -26488,7 +26662,7 @@
           "name": "GetCharacters",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 38
+            "line": 39
           },
           "description": "Read-only list for this account and world during selection. The last played character comes first.",
           "parameters": [],
@@ -26510,7 +26684,7 @@
           "name": "SelectCharacter",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 40
+            "line": 41
           },
           "description": "Request admission with a character from the list.",
           "parameters": [
@@ -26528,7 +26702,7 @@
           "name": "CreateCharacter",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 42
+            "line": 43
           },
           "description": "Request a new character and play it. Names are unique per account in this world, up to 64 UTF-8 bytes.",
           "parameters": [
@@ -26546,7 +26720,7 @@
           "name": "GetCharacterId",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 44
+            "line": 45
           },
           "description": "Return the current character's UUID after admission, or nil.",
           "parameters": [],
@@ -26564,7 +26738,7 @@
           "name": "EnterWorld",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 46
+            "line": 47
           },
           "description": "Start gameplay after WorldPrepared for a new private world, or Connected for multiplayer.",
           "parameters": [],
@@ -26574,7 +26748,7 @@
           "name": "Disconnect",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 48
+            "line": 49
           },
           "description": "Cancel a pending connection or disconnect and stop any embedded server.",
           "parameters": [],
@@ -26582,20 +26756,6 @@
         },
         {
           "name": "IsConnecting",
-          "source": {
-            "file": "src/classes/services/NetworkService.d.luau",
-            "line": 49
-          },
-          "parameters": [],
-          "returns": [
-            {
-              "kind": "Primitive",
-              "name": "boolean"
-            }
-          ]
-        },
-        {
-          "name": "IsConnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
             "line": 50
@@ -26609,10 +26769,24 @@
           ]
         },
         {
-          "name": "IsHosting",
+          "name": "IsConnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
             "line": 51
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Primitive",
+              "name": "boolean"
+            }
+          ]
+        },
+        {
+          "name": "IsHosting",
+          "source": {
+            "file": "src/classes/services/NetworkService.d.luau",
+            "line": 52
           },
           "parameters": [],
           "returns": [
@@ -26629,7 +26803,7 @@
           "name": "CharactersReady",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 53
+            "line": 54
           },
           "description": "Manual selection only. Choose or create a character within two minutes, even when the list is empty.",
           "type": {
@@ -26642,7 +26816,7 @@
           "name": "CharacterRejected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 55
+            "line": 56
           },
           "description": "Selection failed. Retry with a listed character or a different name. Each account can have 16 characters per world.",
           "type": {
@@ -26655,7 +26829,7 @@
           "name": "Connected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 57
+            "line": 58
           },
           "description": "Fired after the server assigns a character and actor.",
           "type": {
@@ -26668,7 +26842,7 @@
           "name": "WorldPrepared",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 59
+            "line": 60
           },
           "description": "The private starting scene is loaded. Simulation stays paused until EnterWorld.",
           "type": {
@@ -26681,7 +26855,7 @@
           "name": "ConnectionFailed",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 61
+            "line": 62
           },
           "description": "Fired when preparation or admission fails.",
           "type": {
@@ -26699,7 +26873,7 @@
           "name": "Disconnected",
           "source": {
             "file": "src/classes/services/NetworkService.d.luau",
-            "line": 63
+            "line": 64
           },
           "description": "Fired after a requested disconnect, cancellation, or loss of the connection.",
           "type": {
@@ -28941,8 +29115,9 @@
           "name": "GetWorlds",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 2
+            "line": 5
           },
+          "description": "Private saves for the active GameId only, including same-game content mismatches.",
           "parameters": [],
           "returns": [
             {
@@ -28958,7 +29133,7 @@
           "name": "GetWorldCharacters",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 3
+            "line": 6
           },
           "parameters": [
             {
@@ -28983,7 +29158,7 @@
           "name": "GetSnapshots",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 4
+            "line": 7
           },
           "parameters": [
             {
@@ -29015,7 +29190,7 @@
           "name": "GetWorldScreenshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 5
+            "line": 8
           },
           "parameters": [
             {
@@ -29057,7 +29232,7 @@
           "name": "PlayWorld",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 7
+            "line": 10
           },
           "description": "Restore the world and its only character together. Omit snapshot to resume the latest save.",
           "parameters": [
@@ -29104,7 +29279,7 @@
           "name": "CanSnapshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 8
+            "line": 11
           },
           "parameters": [],
           "returns": [
@@ -29118,7 +29293,7 @@
           "name": "SaveSnapshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 9
+            "line": 12
           },
           "parameters": [
             {
@@ -29186,7 +29361,7 @@
           "name": "DeleteSnapshot",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 10
+            "line": 13
           },
           "parameters": [
             {
@@ -29229,7 +29404,7 @@
           "name": "GetSuggestedName",
           "source": {
             "file": "src/classes/services/SaveService.d.luau",
-            "line": 11
+            "line": 14
           },
           "parameters": [],
           "returns": [
@@ -29247,8 +29422,9 @@
       "events": [],
       "source": {
         "file": "src/classes/services/SaveService.d.luau",
-        "line": 1
-      }
+        "line": 3
+      },
+      "description": "Available to application scripts after EngineReady, including replica scenes.\nPrivate snapshots can omit the native renderer's thumbnail and calendar suggestion."
     },
     {
       "name": "ScriptSettingsService",

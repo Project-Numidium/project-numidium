@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_SCENEUTIL_KEYFRAME_HPP
 #define NUMIDIUM_COMPONENTS_SCENEUTIL_KEYFRAME_HPP
 
+#include <components/render/actor.hpp>
 #include <map>
 #include <optional>
 
@@ -24,12 +25,7 @@ namespace SceneUtil
 
         std::shared_ptr<float> mTime = std::make_shared<float>(0.0f);
 
-        struct KfTransform
-        {
-            std::optional<osg::Vec3f> mTranslation;
-            std::optional<osg::Quat> mRotation;
-            std::optional<float> mScale;
-        };
+        using KfTransform = Render::KeyTransform;
 
         virtual osg::Vec3f getTranslation(float time) const { return osg::Vec3f(); }
 

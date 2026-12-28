@@ -237,7 +237,9 @@ if players and world and records then
             end
             local record = actor.Record
             if record then
-                print(records:GetRecord(record.RecordId))
+                local symmetric: {number}? = record.SymmetricShapeWeights
+                local asymmetric: {number}? = record.AsymmetricShapeWeights
+                print(records:GetRecord(record.RecordId), symmetric, asymmetric)
             end
         end
     end

@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_COMPONENTS_NIFOSG_RIGGEOMETRY_H
 #define NUMIDIUM_COMPONENTS_NIFOSG_RIGGEOMETRY_H
 
+#include <components/render/actor.hpp>
 #include <osg/Geometry>
 #include <osg/Matrixf>
 
@@ -39,15 +40,12 @@ namespace SceneUtil
         // static parts of the model.
         void compileGLObjects(osg::RenderInfo& renderInfo) const override {}
 
-        struct BoneInfo
-        {
-            std::string mName;
-            osg::BoundingSpheref mBoundSphere;
-            osg::Matrixf mInvBindMatrix;
-        };
-
-        using BoneWeight = std::pair<size_t, float>;
-        using BoneWeights = std::vector<BoneWeight>;
+        using BoneInfo = Render::Skin::Bone;
+        using BoneWeight = Render::Skin::Weight;
+        using BoneWeights = Render::Skin::Weights;
+        void setSkin(Render::Skin skin) { mData = std::make_shared<Render::Skin>(std::move(skin)); }
+        const Render::Skin& skin() const { return *mData; }
+        osg::Matrixf pose(std::span<osg::Matrixf> palette, unsigned int frame) const;
 
         void setBoneInfo(std::vector<BoneInfo>&& bones);
         // Convert influences in bone and weight list per vertex format
@@ -94,15 +92,7 @@ namespace SceneUtil
 
         osg::ref_ptr<osg::RefMatrix> mSkinToSkelMatrix;
 
-        using VertexList = std::vector<unsigned short>;
-        struct InfluenceData
-        {
-            std::vector<BoneInfo> mBones;
-            std::vector<std::pair<BoneWeights, VertexList>> mInfluences;
-            osg::Matrixf mTransform;
-            std::string mRootBone;
-        };
-        std::shared_ptr<InfluenceData> mData;
+        std::shared_ptr<Render::Skin> mData;
         std::vector<Bone*> mNodes;
 
         unsigned int mLastFrameNumber{ 0 };

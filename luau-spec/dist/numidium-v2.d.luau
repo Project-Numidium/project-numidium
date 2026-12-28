@@ -520,6 +520,9 @@ end
 declare extern type ActorRecord extends WorldObjectRecord with
     read Level: number
     read Flags: number
+    --- Optional FaceGen geometry weights from the actor's content record.
+    read SymmetricShapeWeights: {number}?
+    read AsymmetricShapeWeights: {number}?
     read Spells: {string}
     read Contents: {RecordInventoryEntry}
 end
@@ -600,7 +603,7 @@ export type ActivationEvent = {
 -- src/classes/ActivationResult.d.luau
 export type ActivationResult = {
     TargetId: string,
-    Reason: ("Unavailable" | "Busy" | "Stale" | "Controls" | "Interaction" | "Permission" | "Reach" | "Rules" | "Travel" | "InvalidAction")?,
+    Reason: ("Unavailable" | "Busy" | "Stale" | "Controls" | "Interaction" | "Permission" | "Reach" | "Rules" | "Travel" | "InvalidAction" | "Locked" | "Progression")?,
     Result: "Applied" | "Handled" | "Rejected",
 }
 
@@ -610,6 +613,9 @@ declare extern type Activator extends WorldObject with
     read Owner: string
     read Faction: string
     read Record: ActivatorRecord?
+    --- SERVER may operate authored mechanisms with their linked motion tracks.
+    IsOpen: boolean
+    read IsMoving: boolean
 end
 
 -- src/classes/ActivatorRecord.d.luau
@@ -999,6 +1005,8 @@ declare extern type DialogueInfoRecord extends Record with
     read PlayerRank: number
     read ResultScript: string
     read Conditions: {DialogueCondition}
+    --- Localized response fragments in playback order for multi-response records.
+    read Responses: {string}?
 end
 
 -- src/classes/DialogueRecord.d.luau
@@ -1019,6 +1027,7 @@ declare extern type Door extends WorldObject with
     read Record: DoorRecord?
     --- Writable on SERVER for eligible swinging doors.
     IsOpen: boolean
+    read IsMoving: boolean
 end
 
 -- src/classes/DoorRecord.d.luau
@@ -1634,6 +1643,7 @@ export type NetworkSession = {
 
 -- src/classes/NetworkWorld.d.luau
 export type NetworkWorld = {
+    GameId: string,
     Id: string,
     Name: string,
     StartingCell: string,
@@ -1849,6 +1859,9 @@ export type SaveRequest = { Completed: Signal<string> }
 
 -- src/classes/SavedWorld.d.luau
 export type SavedWorld = {
+    GameId: string,
+    --- Empty for a matching file list. PlayWorld also validates the saved fingerprint during preparation.
+    Status: string,
     Files: { string },
     Id: string, Name: string, LastPlayed: number, LastPlayedText: string?, Created: number?,
 }
@@ -2097,6 +2110,7 @@ export type WorldCharacter = {
 
 -- src/classes/WorldSnapshot.d.luau
 export type WorldSnapshot = {
+    GameId: string,
     Files: { string }?,
     WorldId: string, CharacterId: string, Id: string?, Kind: string, Description: string?,
     TimestampText: string?, HasScreenshot: boolean,
@@ -2110,8 +2124,10 @@ export type ActivationService = {
     --- Standard delegates to the game rule. Explicit actions must be valid for the target.
     --- Handled consumes the activation without a default action. Errors reject it.
     RegisterHandler: ((self: ActivationService, handler: (ActivationContext) -> ("Reject" | "Handled" | "Standard" | "Open" | "Close" | "Travel" | "Interact")?) -> ())?,
-    --- CLIENT only. Queue one target ID per frame. True means queued. Listen to Resolved for the decision.
-    Request: ((self: ActivationService, targetId: string) -> boolean)?,
+    --- Session CLIENT and replica world UI share one request slot per frame.
+    --- The server checks the optional world-space hit against the current target and reach.
+    --- True means queued. Listen to Resolved for the authoritative decision.
+    Request: ((self: ActivationService, targetId: string, hitPosition: Vector3?) -> boolean)?,
     --- Travelling CLIENT only. Fires after approval, before loading the destination.
     --- The target is still in the source cell. Listen to Activated for successful completion.
     TravelStarting: Signal<WorldObject>?,
@@ -2132,7 +2148,8 @@ export type AnimationService = {
 -- src/classes/services/CameraService.d.luau
 --- Application CLIENT camera controls.
 export type CameraService = {
-    CurrentCamera: Camera,
+    --- Native camera controls are absent when the session supplies its own scene.
+    CurrentCamera: Camera?,
     --- Receives the combined input for this frame before gameplay simulation.
     LookInput: Signal<LookInput>,
     --- Submit yaw and pitch deltas in radians once during LookInput.
@@ -2196,6 +2213,8 @@ export type CommandService = {
 
 -- src/classes/services/ContentService.d.luau
 export type ContentService = {
+    --- Stable save identity selected by the trusted game registry. Independent of add-ons.
+    GetGameId: () -> string,
     GetFiles: () -> {string},
     HasFile: (name: string) -> boolean,
     --- CLIENT after ContentLoaded. Resolve a cell ID or a Cell.Id without loading the cell.
@@ -2498,7 +2517,7 @@ export type NetworkService = {
     PrepareNewGame: (self: NetworkService, name: string) -> (),
     --- Open a world locally with no listener. Resuming uses the saved position. Extra cells are optional preloads.
     StartSinglePlayer: (self: NetworkService, cell: string | {string}, worldId: string?, name: string?) -> (),
-    --- Locally created worlds, most recently saved first.
+    --- Locally created private worlds for the active GameId, most recently saved first.
     GetSinglePlayerWorlds: (self: NetworkService) -> {string},
     --- Start a local server with the game's ordered content and connect this client to it.
     --- Pass a cell name, Esm3ExteriorCell:x:y, or an ordered list of cells. The first cell is the spawn. Extra cells are optional preloads.
@@ -2507,7 +2526,7 @@ export type NetworkService = {
     --- Defaults to localhost. Supply a LAN IP or 0.0.0.0 to accept players with an invite.
     --- Private worlds require copyPrivate and a new name. The hosted copy has its own character roster.
     Host: (self: NetworkService, port: number, cell: string | {string}, worldId: string?, chooseCharacter: boolean?, bindAddress: string?, name: string?, copyPrivate: boolean?) -> (),
-    --- Local private and hosted worlds. LastPlayed is a Unix timestamp. An empty Status means available.
+    --- Local private and hosted worlds for the active GameId. LastPlayed is a Unix timestamp. An empty Status means available.
     GetWorlds: (self: NetworkService) -> {NetworkWorld},
     GetListenAddresses: (self: NetworkService) -> {string},
     --- Accept numeric addresses or localhost without a port. Wildcards are only allowed for listeners.
@@ -2515,7 +2534,8 @@ export type NetworkService = {
     GetWorldName: (self: NetworkService) -> string,
     GetSessionInfo: (self: NetworkService) -> NetworkSession?,
     GetFailureCode: (self: NetworkService) -> string,
-    --- Saves characters before shutdown. World checkpoints stay on the five-minute schedule. A save error leaves the host active.
+    --- Saves characters before shutdown. Games can request a final world checkpoint in addition to periodic saves.
+    --- A save error leaves the host active.
     SaveAndEnd: (self: NetworkService) -> (),
     CopyInviteCode: (self: NetworkService) -> boolean,
     --- The private invite for this hosting session. Nil for local games and guests. Never log this value.
@@ -2726,7 +2746,10 @@ export type RunService = {
 }
 
 -- src/classes/services/SaveService.d.luau
+--- Available to application scripts after EngineReady, including replica scenes.
+--- Private snapshots can omit the native renderer's thumbnail and calendar suggestion.
 export type SaveService = {
+    --- Private saves for the active GameId only, including same-game content mismatches.
     GetWorlds: (self: SaveService) -> { SavedWorld },
     GetWorldCharacters: (self: SaveService, world: string) -> { WorldCharacter },
     GetSnapshots: (self: SaveService, world: string, character: string) -> { WorldSnapshot },

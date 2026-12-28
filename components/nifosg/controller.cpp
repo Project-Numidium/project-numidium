@@ -81,106 +81,23 @@ namespace NifOsg
         : osg::Object(copy, copyop)
         , SceneUtil::KeyframeController(copy)
         , SceneUtil::NodeCallback<KeyframeController, NifOsg::MatrixTransform*>(copy, copyop)
-        , mRotations(copy.mRotations)
-        , mXRotations(copy.mXRotations)
-        , mYRotations(copy.mYRotations)
-        , mZRotations(copy.mZRotations)
-        , mTranslations(copy.mTranslations)
-        , mScales(copy.mScales)
-        , mAxisOrder(copy.mAxisOrder)
+        , mTrack(copy.mTrack)
     {
     }
 
     KeyframeController::KeyframeController(const Nif::NiKeyframeController* keyctrl)
+        : mTrack(keyctrl)
     {
-        if (!keyctrl->mInterpolator.empty())
-        {
-            if (keyctrl->mInterpolator->mRecordType == Nif::RC_NiTransformInterpolator)
-            {
-                const Nif::NiTransformInterpolator* interp
-                    = static_cast<const Nif::NiTransformInterpolator*>(keyctrl->mInterpolator.getPtr());
-                const Nif::NiQuatTransform& defaultTransform = interp->mDefaultValue;
-                if (!interp->mData.empty())
-                {
-                    mRotations = QuaternionInterpolator(interp->mData->mRotations, defaultTransform.mRotation);
-                    mXRotations = FloatInterpolator(interp->mData->mXRotations);
-                    mYRotations = FloatInterpolator(interp->mData->mYRotations);
-                    mZRotations = FloatInterpolator(interp->mData->mZRotations);
-                    mTranslations = Vec3Interpolator(interp->mData->mTranslations, defaultTransform.mTranslation);
-                    mScales = FloatInterpolator(interp->mData->mScales, defaultTransform.mScale);
-
-                    mAxisOrder = interp->mData->mAxisOrder;
-                }
-                else
-                {
-                    mRotations = QuaternionInterpolator(Nif::QuaternionKeyMapPtr(), defaultTransform.mRotation);
-                    mTranslations = Vec3Interpolator(Nif::Vector3KeyMapPtr(), defaultTransform.mTranslation);
-                    mScales = FloatInterpolator(Nif::FloatKeyMapPtr(), defaultTransform.mScale);
-                }
-            }
-        }
-        else if (!keyctrl->mData.empty())
-            setKeys(keyctrl->mData.getPtr());
     }
 
     KeyframeController::KeyframeController(const Nif::NiKeyframeData& data)
+        : mTrack(data)
     {
-        setKeys(&data);
-    }
-
-    void KeyframeController::setKeys(const Nif::NiKeyframeData* keydata)
-    {
-        mRotations = QuaternionInterpolator(keydata->mRotations);
-        mXRotations = FloatInterpolator(keydata->mXRotations);
-        mYRotations = FloatInterpolator(keydata->mYRotations);
-        mZRotations = FloatInterpolator(keydata->mZRotations);
-        mTranslations = Vec3Interpolator(keydata->mTranslations);
-        mScales = FloatInterpolator(keydata->mScales, 1.f);
-
-        mAxisOrder = keydata->mAxisOrder;
-    }
-
-    osg::Quat KeyframeController::getXYZRotation(float time) const
-    {
-        float xrot = 0, yrot = 0, zrot = 0;
-        if (!mXRotations.empty())
-            xrot = mXRotations.interpKey(time);
-        if (!mYRotations.empty())
-            yrot = mYRotations.interpKey(time);
-        if (!mZRotations.empty())
-            zrot = mZRotations.interpKey(time);
-        osg::Quat xr(xrot, osg::X_AXIS);
-        osg::Quat yr(yrot, osg::Y_AXIS);
-        osg::Quat zr(zrot, osg::Z_AXIS);
-        switch (mAxisOrder)
-        {
-            case Nif::NiKeyframeData::AxisOrder::Order_XYZ:
-                return xr * yr * zr;
-            case Nif::NiKeyframeData::AxisOrder::Order_XZY:
-                return xr * zr * yr;
-            case Nif::NiKeyframeData::AxisOrder::Order_YZX:
-                return yr * zr * xr;
-            case Nif::NiKeyframeData::AxisOrder::Order_YXZ:
-                return yr * xr * zr;
-            case Nif::NiKeyframeData::AxisOrder::Order_ZXY:
-                return zr * xr * yr;
-            case Nif::NiKeyframeData::AxisOrder::Order_ZYX:
-                return zr * yr * xr;
-            case Nif::NiKeyframeData::AxisOrder::Order_XYX:
-                return xr * yr * xr;
-            case Nif::NiKeyframeData::AxisOrder::Order_YZY:
-                return yr * zr * yr;
-            case Nif::NiKeyframeData::AxisOrder::Order_ZXZ:
-                return zr * xr * zr;
-        }
-        return xr * yr * zr;
     }
 
     osg::Vec3f KeyframeController::getTranslation(float time) const
     {
-        if (!mTranslations.empty())
-            return mTranslations.interpKey(time);
-        return osg::Vec3f();
+        return mTrack.getTranslation(time);
     }
 
     void KeyframeController::operator()(NifOsg::MatrixTransform* node, osg::NodeVisitor* nv)
@@ -213,17 +130,7 @@ namespace NifOsg
 
     KeyframeController::KfTransform KeyframeController::sample(float time) const
     {
-        KfTransform out;
-        if (!mRotations.empty())
-            out.mRotation = mRotations.interpKey(time);
-        else if (!mXRotations.empty() || !mYRotations.empty() || !mZRotations.empty())
-            out.mRotation = getXYZRotation(time);
-        if (!mTranslations.empty())
-            out.mTranslation = mTranslations.interpKey(time);
-        if (!mScales.empty())
-            out.mScale = mScales.interpKey(time);
-
-        return out;
+        return mTrack.sample(time);
     }
 
     GeomMorpherController::GeomMorpherController() {}

@@ -55,6 +55,7 @@ namespace SceneUtil
         void setActive(ActiveType active);
 
         bool getActive() const;
+        void markVisible(unsigned int frame) { mLastCullFrameNumber = frame; }
 
         void traverse(osg::NodeVisitor& nv) override;
 

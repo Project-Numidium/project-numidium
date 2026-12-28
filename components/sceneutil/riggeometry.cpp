@@ -134,6 +134,20 @@ namespace SceneUtil
         return true;
     }
 
+    osg::Matrixf RigGeometry::pose(std::span<osg::Matrixf> palette, unsigned int frame) const
+    {
+        if (!mSkeleton || palette.size() != mData->mBones.size())
+            return {};
+        mSkeleton->updateBoneMatrices(frame);
+        mData->palette(palette, [&](size_t index) {
+            const auto* node = mNodes[index];
+            return node ? &node->mMatrixInSkeletonSpace : nullptr;
+        });
+        if (mSkinToSkelMatrix)
+            return *mSkinToSkelMatrix * mData->mTransform;
+        return mData->mTransform;
+    }
+
     void RigGeometry::cull(osg::NodeVisitor* nv)
     {
         if (!mSkeleton)
@@ -157,7 +171,6 @@ namespace SceneUtil
         mLastFrameNumber = traversalNumber;
         osg::Geometry& geom = *getGeometry(mLastFrameNumber);
 
-        mSkeleton->updateBoneMatrices(traversalNumber);
 
         // skinning
         const osg::Vec3Array* positionSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getVertexArray());
@@ -169,21 +182,7 @@ namespace SceneUtil
         osg::Vec4Array* tangentDst = static_cast<osg::Vec4Array*>(geom.getTexCoordArray(7));
 
         std::vector<osg::Matrixf> boneMatrices(mNodes.size());
-        std::vector<Bone*>::const_iterator bone = mNodes.begin();
-        std::vector<BoneInfo>::const_iterator boneInfo = mData->mBones.begin();
-        for (osg::Matrixf& boneMat : boneMatrices)
-        {
-            if (*bone != nullptr)
-                boneMat = boneInfo->mInvBindMatrix * (*bone)->mMatrixInSkeletonSpace;
-            ++bone;
-            ++boneInfo;
-        }
-
-        osg::Matrixf transform;
-        if (mSkinToSkelMatrix)
-            transform = (*mSkinToSkelMatrix) * mData->mTransform;
-        else
-            transform = mData->mTransform;
+        const osg::Matrixf transform = pose(boneMatrices, traversalNumber);
 
         for (const auto& [influences, vertices] : mData->mInfluences)
         {
@@ -202,7 +201,7 @@ namespace SceneUtil
 
             resultMat *= transform;
 
-            for (unsigned short vertex : vertices)
+            for (auto vertex : vertices)
             {
                 (*positionDst)[vertex] = resultMat.preMult((*positionSrc)[vertex]);
                 if (normalDst)
@@ -325,7 +324,7 @@ namespace SceneUtil
     void RigGeometry::setBoneInfo(std::vector<BoneInfo>&& bones)
     {
         if (!mData)
-            mData = std::make_shared<InfluenceData>();
+            mData = std::make_shared<Render::Skin>();
 
         mData->mBones = std::move(bones);
     }
@@ -333,28 +332,22 @@ namespace SceneUtil
     void RigGeometry::setInfluences(const std::vector<BoneWeights>& influences)
     {
         if (!mData)
-            mData = std::make_shared<InfluenceData>();
+            mData = std::make_shared<Render::Skin>();
 
-        std::map<BoneWeights, VertexList> influencesToVertices;
-        for (size_t i = 0; i < influences.size(); i++)
-            influencesToVertices[influences[i]].emplace_back(static_cast<VertexList::value_type>(i));
-        influencesToVertices.erase(BoneWeights());
-
-        mData->mInfluences.reserve(influencesToVertices.size());
-        mData->mInfluences.assign(influencesToVertices.begin(), influencesToVertices.end());
+        mData->setInfluences(influences);
     }
 
     void RigGeometry::setTransform(osg::Matrixf&& transform)
     {
         if (!mData)
-            mData = std::make_shared<InfluenceData>();
+            mData = std::make_shared<Render::Skin>();
         mData->mTransform = transform;
     }
 
     void RigGeometry::setRootBone(std::string_view name)
     {
         if (!mData)
-            mData = std::make_shared<InfluenceData>();
+            mData = std::make_shared<Render::Skin>();
         mData->mRootBone = name;
     }
 

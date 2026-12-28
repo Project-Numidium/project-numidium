@@ -66,6 +66,13 @@ namespace EsmLoader
                 record.mFields["Radius"] = double(value.mData.radius);
                 record.mFields["Flags"] = double(value.mData.flags);
             }
+            if constexpr (std::is_same_v<T, Npc>)
+            {
+                for (float valueSym : value.mSymShapeModeCoefficients)
+                    record.mArrays["SymmetricShapeWeights"].emplace_back(double(valueSym));
+                for (float valueAsym : value.mAsymShapeModeCoefficients)
+                    record.mArrays["AsymmetricShapeWeights"].emplace_back(double(valueAsym));
+            }
             if constexpr (std::is_same_v<T, Sound>)
                 record.mFields["File"] = value.mSoundFile;
             if constexpr (std::is_same_v<T, Door>)

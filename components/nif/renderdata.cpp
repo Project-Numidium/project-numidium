@@ -1,8 +1,12 @@
 #include "renderdata.hpp"
 
 #include "data.hpp"
+#include "node.hpp"
 #include "property.hpp"
 #include "texture.hpp"
+#include <components/misc/strings/lower.hpp>
+#include <components/render/actor.hpp>
+#include <stdexcept>
 
 #include <type_traits>
 
@@ -30,6 +34,30 @@ namespace Nif
         {
             return { color.x(), color.y(), color.z(), alpha };
         }
+    }
+
+    Render::Skin describeSkin(const NiSkinInstance& skin, size_t vertices)
+    {
+        if (skin.mData.empty() || skin.mData->mBones.size() < skin.mBones.size())
+            throw std::runtime_error("Incomplete skin binding");
+        const auto& data = skin.mData.get();
+        Render::Skin result;
+        result.mTransform = data.mTransform.toMatrix();
+        if (!skin.mRoot.empty())
+            result.mRootBone = skin.mRoot->mName;
+        std::vector<Render::Skin::Weights> weights(vertices);
+        for (size_t i = 0; i < skin.mBones.size(); ++i)
+        {
+            if (skin.mBones[i].empty())
+                throw std::runtime_error("Missing bone in skin");
+            const auto& source = data.mBones[i];
+            result.mBones.push_back({ Misc::StringUtils::lowerCase(skin.mBones[i]->mName), source.mBoundSphere,
+                source.mTransform.toMatrix() });
+            for (const auto& [vertex, weight] : source.mWeights)
+                weights.at(vertex).emplace_back(i, weight);
+        }
+        result.setInfluences(weights);
+        return result;
     }
 
     Render::MeshView describeMesh(const NiGeometry& geometry)

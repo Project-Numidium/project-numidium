@@ -17,10 +17,14 @@
 #include <components/network/session.hpp>
 #include <components/network/sessionscripts.hpp>
 #include <components/network/worldprotocol.hpp>
+#include <components/nif/animation.hpp>
 #include <components/nif/collisionloader.hpp>
 #include <components/nif/data.hpp>
+#include <components/nif/egm.hpp>
 #include <components/nif/extra.hpp>
+#include <components/nif/node.hpp>
 #include <components/nif/physics.hpp>
+#include <components/nif/renderdata.hpp>
 #include <components/persistence/database.hpp>
 #include <components/persistence/query.hpp>
 #include <components/resource/collisionshape.hpp>
@@ -29,6 +33,7 @@
 #include <iostream>
 #include <iterator>
 #include <numbers>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 
@@ -1364,6 +1369,91 @@ namespace
             "Restored passage lost state or retained an actor grant");
     }
 
+    void testActorData()
+    {
+        Render::Skin skin;
+        skin.mBones.resize(5);
+        skin.mBones[0].mInvBindMatrix = osg::Matrixf::translate(-2, 0, 0);
+        Render::Skin::Weights weights{ { 0, .2f }, { 1, .2f }, { 2, .2f }, { 3, .2f }, { 4, .2f } };
+        skin.setInfluences({ weights, {}, weights });
+        check(skin.mInfluences.size() == 1 && skin.mInfluences.front().first.size() == 5
+                && skin.mInfluences.front().second == Render::Skin::Vertices{ 0, 2 },
+            "Lost skin influences");
+        const auto pose = osg::Matrixf::translate(7, 0, 0);
+        std::array<osg::Matrixf, 5> palette;
+        skin.palette(palette, [&](size_t) { return &pose; });
+        check(palette[0].getTrans().x() == 5 && palette[1].getTrans().x() == 7, "Incorrect inverse bind");
+        std::string bytes(64, '\0');
+        bytes.replace(0, 8, "FREGM002");
+        bytes[8] = bytes[12] = bytes[16] = 1;
+        // Single vertex, scale 1, signed offsets on two independent axes.
+        bytes.append("\0\0\x80\x3f\x02\0\0\0\0\0", 10);
+        bytes.append("\0\0\x80\x3f\0\0\xfc\xff\0\0", 10);
+        std::istringstream valid(bytes);
+        std::array<float, 1> symmetric{ .5f }, asymmetric{ -.5f };
+        auto offsets = Nif::readEgm(valid, symmetric, asymmetric);
+        std::array<osg::Vec3f, 1> vertex{ osg::Vec3f(1, 1, 1) };
+        Render::applyMorph(vertex, offsets, 1);
+        check(vertex[0] == osg::Vec3f(2, 3, 1), "Signed EGM morph");
+        bytes.pop_back();
+        std::istringstream truncated(bytes);
+        try
+        {
+            Nif::readEgm(truncated, symmetric, asymmetric);
+        }
+        catch (const std::runtime_error&)
+        {
+            return;
+        }
+        throw std::runtime_error("Truncated EGM accepted");
+    }
+
+    void testActorAssets(const VFS::Manager& vfs, const LuaV2::RecordCatalog& records)
+    {
+        const auto load = [&](std::string_view path) {
+            const VFS::Path::Normalized name(path);
+            auto file = std::make_shared<Nif::NIFFile>(name);
+            Nif::Reader(*file, nullptr).parse(vfs.get(name));
+            return file;
+        };
+        const auto joints = Nif::describeSkeleton(*load("meshes/characters/_male/skeleton.nif"));
+        check(!joints.empty(), "Missing skeleton");
+        for (size_t i = 0; i < joints.size(); ++i)
+            check(joints[i].mParent == Render::NoParent || joints[i].mParent < i, "Invalid skeleton ordering");
+        for (const auto* path : { "meshes/characters/_male/idle.kf", "meshes/characters/_male/walkforward.kf" })
+        {
+            Nif::ActorClip clip;
+            clip.load(load(path));
+            bool animated = false;
+            for (const auto& [name, channel] : clip.mTracks)
+            {
+                const auto first = clip.sample(channel, 0, {});
+                const auto later = clip.sample(channel, clip.mDuration * .37f, {});
+                check(first.valid() && later.valid() && first == clip.sample(channel, clip.mDuration, {}), "Clip loop");
+                animated |= first != later;
+            }
+            check(animated, "Static actor clip");
+        }
+        const auto* emperor = records.find("oblivion.esm:0x23f2e");
+        check(emperor && emperor->mArrays.at("SymmetricShapeWeights").size() == 50
+                && emperor->mArrays.at("AsymmetricShapeWeights").size() == 30,
+            "NPC face coefficients");
+        const auto face = load("meshes/characters/imperial/headhuman.nif");
+        for (const auto& record : face->mRecords)
+        {
+            const auto* mesh = dynamic_cast<const Nif::NiGeometry*>(record.get());
+            if (!mesh || mesh->mSkin.empty() || mesh->mData.empty())
+                continue;
+            const auto& vertices = mesh->mData->mVertices;
+            const auto skin = Nif::describeSkin(mesh->mSkin.get(), vertices.size());
+            check(!skin.mBones.empty() && !skin.mInfluences.empty(), "Face weights");
+            auto tri = vfs.get(VFS::Path::NormalizedView("meshes/characters/imperial/headhuman.tri"));
+            check(Nif::matchesNeutralMesh(*tri, vertices, 1736), "Head topology mismatch");
+            return;
+        }
+        throw std::runtime_error("Missing stock head");
+    }
+
     void testInstalled(const std::filesystem::path& path, const std::filesystem::path& dir)
     {
         Network::Content::Config config;
@@ -1379,6 +1469,7 @@ namespace
 
         const auto& records = *session.scripts()->mRecords;
         const auto& data = *world.mTes4;
+        testActorAssets(vfs, records);
         check(world.mRecords == session.scripts()->mRecords, "Server catalog was reloaded");
         const auto interior = describeInterior(world, records);
         check(interior.mLights.size() == 19
@@ -1450,6 +1541,7 @@ int main(int argc, char** argv)
         const auto dir = std::filesystem::temp_directory_path() / "numidium" / "tests"
             / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(dir);
+        testActorData();
         testAuthoredCollision();
         testDynamics();
         testPlugins(dir);

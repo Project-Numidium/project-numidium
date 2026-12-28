@@ -1,4 +1,5 @@
 #include "morphgeometry.hpp"
+#include <components/render/actor.hpp>
 
 #include <osgUtil/CullVisitor>
 
@@ -169,6 +170,22 @@ namespace SceneUtil
         }
     }
 
+    void MorphGeometry::evaluate(std::span<osg::Vec3f> vertices) const
+    {
+        if (mMorphTargets.empty())
+            return;
+        const auto& neutral = *mMorphTargets.front().getOffsets();
+        if (neutral.size() != vertices.size())
+            return;
+        std::copy(neutral.begin(), neutral.end(), vertices.begin());
+        for (size_t i = 1; i < mMorphTargets.size(); ++i)
+        {
+            const auto& target = mMorphTargets[i];
+            if (const auto* offsets = target.getOffsets())
+                Render::applyMorph(vertices, *offsets, target.getWeight());
+        }
+    }
+
     void MorphGeometry::cull(osg::NodeVisitor* nv)
     {
         if (mLastFrameNumber == nv->getTraversalNumber() || !mDirty || mMorphTargets.size() == 0)
@@ -184,22 +201,8 @@ namespace SceneUtil
         mLastFrameNumber = nv->getTraversalNumber();
         osg::Geometry& geom = *getGeometry(mLastFrameNumber);
 
-        const osg::Vec3Array* positionSrc = mMorphTargets[0].getOffsets();
-        osg::Vec3Array* positionDst = static_cast<osg::Vec3Array*>(geom.getVertexArray());
-        assert(positionSrc->size() == positionDst->size());
-        for (unsigned int vertex = 0; vertex < positionSrc->size(); ++vertex)
-            (*positionDst)[vertex] = (*positionSrc)[vertex];
-
-        for (unsigned int i = 1; i < mMorphTargets.size(); ++i)
-        {
-            float weight = mMorphTargets[i].getWeight();
-            if (weight == 0.f)
-                continue;
-            const osg::Vec3Array* offsets = mMorphTargets[i].getOffsets();
-            for (unsigned int vertex = 0; vertex < positionSrc->size(); ++vertex)
-                (*positionDst)[vertex] += (*offsets)[vertex] * weight;
-        }
-
+        auto* positionDst = static_cast<osg::Vec3Array*>(geom.getVertexArray());
+        evaluate(*positionDst);
         positionDst->dirty();
 
         geom.osg::Drawable::dirtyGLObjects();
