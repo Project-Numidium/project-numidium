@@ -19,4 +19,6 @@ declare extern type DialogueInfoRecord extends Record with
     read PlayerRank: number
     read ResultScript: string
     read Conditions: {DialogueCondition}
+    --- Localized response fragments in playback order for multi-response records.
+    read Responses: {string}?
 end

@@ -524,7 +524,8 @@ namespace LuaV2
 
     void World::setOpen(const ObjectPtr& object, bool open)
     {
-        if (!mAuthority || mEvaluating || !object->mValid || !mDoorWriter || object->mState.mKind != Kind::Door)
+        if (!mAuthority || mEvaluating || !object->mValid || !mDoorWriter
+            || (object->mState.mKind != Kind::Door && object->mState.mKind != Kind::Activator))
             throw std::runtime_error("Door cannot be changed here");
         if (open != object->mState.mOpen)
             mDoorWriter(object->mState, open);

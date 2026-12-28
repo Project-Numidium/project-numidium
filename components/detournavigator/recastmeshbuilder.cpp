@@ -14,6 +14,44 @@ namespace DetourNavigator
 {
     namespace
     {
+        // Authored compounds may combine indexed meshes and analytic collision.
+        // Keep boxes exact and conservatively bound curved and convex obstacles
+        // in their own coordinate system before applying the placement transform.
+        Physics::TriangleMesh navigationPrimitive(const Resource::CollisionChild::Shape& shape)
+        {
+            if (const auto* terrain = std::get_if<Resource::Heightfield>(&shape))
+                return terrain->triangulate();
+            osg::BoundingBoxf bounds;
+            if (const auto* hull = std::get_if<Resource::ConvexHull>(&shape))
+            {
+                for (const auto& vertex : hull->mVertices)
+                    bounds.expandBy(vertex);
+            }
+            else
+            {
+                osg::Vec3f half;
+                if (const auto* box = std::get_if<Physics::Box>(&shape))
+                    half.set(box->mHalfExtents.mX, box->mHalfExtents.mY, box->mHalfExtents.mZ);
+                else if (const auto* sphere = std::get_if<Physics::Sphere>(&shape))
+                    half.set(sphere->mRadius, sphere->mRadius, sphere->mRadius);
+                else if (const auto* capsule = std::get_if<Physics::Capsule>(&shape))
+                    half.set(capsule->mRadius, capsule->mRadius, capsule->mHeight / 2);
+                else if (const auto* cylinder = std::get_if<Physics::Cylinder>(&shape))
+                    half.set(cylinder->mRadius, cylinder->mRadius, cylinder->mHeight / 2);
+                else
+                    throw InvalidArgument("Missing navigation mesh");
+                bounds.set(-half, half);
+            }
+            if (!bounds.valid())
+                throw InvalidArgument("Empty navigation hull");
+            Physics::TriangleMesh result;
+            for (unsigned i = 0; i < 8; ++i)
+                result.mVertices.push_back(bounds.corner(i));
+            result.mTriangles = { { 0, 2, 3 }, { 3, 1, 0 }, { 0, 4, 6 }, { 6, 2, 0 }, { 0, 1, 5 }, { 5, 4, 0 },
+                { 7, 5, 1 }, { 1, 3, 7 }, { 7, 3, 2 }, { 2, 6, 7 }, { 7, 6, 4 }, { 4, 5, 7 } };
+            return result;
+        }
+
         float getHeightfieldScale(int cellSize, std::size_t dataSize)
         {
             return static_cast<float>(cellSize) / (dataSize - 1);
@@ -158,9 +196,10 @@ namespace DetourNavigator
             for (std::size_t i = 0; i < children.size(); ++i)
             {
                 const auto* mesh = std::get_if<std::shared_ptr<const Physics::TriangleMesh>>(&children[i].mShape);
-                if (!mesh || !*mesh)
-                    throw InvalidArgument("Expected indexed NIF geometry");
-                addMesh(**mesh, parts[i + 1]);
+                if (mesh && *mesh)
+                    addMesh(**mesh, parts[i + 1]);
+                else
+                    addMesh(navigationPrimitive(children[i].mShape), parts[i + 1]);
             }
         }
         else

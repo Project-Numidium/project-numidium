@@ -321,6 +321,12 @@ namespace Network
                 .mAttributes = { { "PrimaryDoor", true } } });
         }
         mObjects->setDoorWriter([this](const LuaV2::ObjectState& object, bool open) {
+            if (object.mKind == Kind::Activator)
+            {
+                if (!startMechanism(object, open, {}))
+                    throw std::runtime_error("Unavailable mechanism");
+                return;
+            }
             if (object.mAttributes.contains("Teleport") || object.mRevision == std::numeric_limits<std::uint32_t>::max())
                 throw std::runtime_error("Unavailable door");
             setDoorOpen(object, open);

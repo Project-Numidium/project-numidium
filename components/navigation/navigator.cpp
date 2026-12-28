@@ -369,7 +369,18 @@ namespace Navigation
                 agent.mGoal = goal;
                 if (changed)
                     agent.mObstacle.clear();
-                auto route = tryFindRoute(position, goal, wander, queue);
+                // Scripted travel can follow the authored route immediately, even while
+                // the first navmesh tiles are still being built. Collision still applies.
+                std::optional<Route> route;
+                if (policy.mPreferPathgrid && mImpl->mGraph)
+                {
+                    route.emplace();
+                    buildPathgridRoute(
+                        position, goal, *mImpl->mGraph, Misc::CoordinateConverter(0, 0),
+                        [](const auto&, const auto&) { return false; }, std::back_inserter(*route));
+                }
+                if (!route || route->empty())
+                    route = tryFindRoute(position, goal, wander, queue);
                 if (!route)
                 {
                     agent.mRoute.clear();

@@ -7,8 +7,10 @@
 #include <set>
 #include <stdexcept>
 
+#include <components/esm3/loadpgrd.hpp>
 #include <components/esm4/loadachr.hpp>
 #include <components/esm4/loadligh.hpp>
+#include <components/esm4/loadpgrd.hpp>
 #include <components/esm4/model.hpp>
 #include <components/esm4/reader.hpp>
 #include <components/files/openfile.hpp>
@@ -33,7 +35,7 @@ namespace EsmLoader
             {
             }
 
-            ESM4::Reference read(ESM::FormId id, const Tes4Location& location)
+            ESM4::Reader& seek(ESM::FormId id, const Tes4Location& location)
             {
                 const auto& path = mIndex.mFiles.at(location.mFile);
                 auto& reader = mReaders[location.mFile];
@@ -52,6 +54,36 @@ namespace EsmLoader
                     || reader->hdr().record.typeId != location.mType)
                     throw std::runtime_error("TES4 reference changed after indexing: " + mIndex.key(id));
                 reader->getRecordData();
+                return *reader;
+            }
+
+            std::shared_ptr<const ESM::Pathgrid> pathgrid(ESM::FormId id, const Tes4Location& location)
+            {
+                ESM4::Pathgrid grid{};
+                grid.load(seek(id, location));
+                auto result = std::make_shared<ESM::Pathgrid>();
+                for (const auto& node : grid.mNodes)
+                {
+                    if (!(std::abs(node.x) < 1e8 && std::abs(node.y) < 1e8 && std::abs(node.z) < 1e8))
+                        throw std::runtime_error("Invalid navigation point in " + mIndex.key(id));
+                    result->mPoints.emplace_back(std::lround(node.x), std::lround(node.y), std::lround(node.z));
+                }
+                result->mData.mPoints = static_cast<std::uint16_t>(result->mPoints.size());
+                for (const auto& link : grid.mLinks)
+                {
+                    const auto start = static_cast<std::size_t>(link.startNode);
+                    const auto end = static_cast<std::size_t>(link.endNode);
+                    if (start >= grid.mNodes.size() || end >= grid.mNodes.size())
+                        throw std::runtime_error("Invalid navigation link in " + mIndex.key(id));
+                    result->mEdges.push_back({ start, end });
+                    ++result->mPoints[start].mConnectionNum;
+                }
+                return result;
+            }
+
+            ESM4::Reference read(ESM::FormId id, const Tes4Location& location)
+            {
+                auto* reader = &seek(id, location);
                 ESM4::Reference ref{};
                 if (location.mType == ESM4::REC_REFR)
                     ref.load(*reader);
@@ -175,7 +207,10 @@ namespace EsmLoader
             if (location.mType == ESM4::REC_PGRD)
             {
                 if (!location.mDeleted)
+                {
                     ++data->mOtherChildren[location.mType];
+                    cell.mPathgrid = reader.pathgrid(id, location);
+                }
                 continue;
             }
             auto& item = data->mReferences.emplace_back();
@@ -199,7 +234,23 @@ namespace EsmLoader
             if (!reader.enabled(ref))
                 item.mDisposition = Tes4Disposition::Disabled;
             else if (location.mType != ESM4::REC_REFR)
+            {
                 item.mDisposition = Tes4Disposition::Actor;
+                if (base && location.mType == ESM4::REC_ACHR)
+                {
+                    LuaV2::ObjectState actor{ .mId = std::to_string(id.toUint32()),
+                        .mKind = LuaV2::Kind::NPC,
+                        .mName = base->mName,
+                        .mParent = "cell:" + cell.mCellName,
+                        .mRecord = "record:" + item.mBaseKey,
+                        .mPosition = { ref.mPos.pos[0], ref.mPos.pos[1], ref.mPos.pos[2] },
+                        .mRotation = { ref.mPos.rot[0], ref.mPos.rot[1], ref.mPos.rot[2] },
+                        .mNetworkId = id.toUint32() };
+                    actor.mAttributes["ReferenceId"] = item.mKey;
+                    actor.mAttributes["EditorId"] = ref.mEditorId;
+                    cell.mObjects.push_back(std::move(actor));
+                }
+            }
             else if (!base && !item.mBaseType.empty())
                 item.mDisposition = Tes4Disposition::Unsupported;
             else if (!base)
@@ -286,6 +337,14 @@ namespace EsmLoader
             if (*resolved != result.mCellName)
                 result.mAdditionalCells.try_emplace(cellKey(*resolved), result.readCell(*resolved));
         }
+        const auto collect = [&](CellContent& region) {
+            for (auto& actor : region.mObjects)
+                result.mInventory.mPlaced.push_back(std::move(actor));
+            region.mObjects.clear();
+        };
+        collect(result);
+        for (auto& [key, region] : result.mAdditionalCells)
+            collect(region);
         return result;
     }
 }

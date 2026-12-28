@@ -512,8 +512,10 @@ namespace LuaV2
                 else
                     lua_pushstring(lua, "");
             }
-            else if (key == "IsOpen" && state.mKind == Kind::Door)
+            else if (key == "IsOpen" && (state.mKind == Kind::Door || state.mKind == Kind::Activator))
                 lua_pushboolean(lua, state.mOpen);
+            else if (key == "IsMoving" && (state.mKind == Kind::Door || state.mKind == Kind::Activator))
+                lua_pushboolean(lua, state.mMotion.has_value());
             else if (state.mStack)
                 stackProperty(lua, *state.mStack, key);
             else

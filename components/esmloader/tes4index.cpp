@@ -78,6 +78,33 @@ namespace EsmLoader
             records.insert(std::move(record));
         }
 
+        void readResponses(Reader& reader, const Tes4Index& index, LuaV2::RecordCatalog& records)
+        {
+            static constexpr LuaV2::RecordType type{ "INFO", "DialogueInfoRecord", &LuaV2::recordBase };
+            const auto id = index.key(reader.getFormIdFromHeader());
+            if (reader.hdr().record.flags & Rec_Deleted)
+            {
+                records.erase(type, id);
+                reader.skipRecordData();
+                return;
+            }
+            reader.getRecordData();
+            LuaV2::RecordDefinition record{ &type, id };
+            auto& responses = record.mArrays["Responses"];
+            while (reader.getSubRecordHeader())
+            {
+                if (reader.subRecordHeader().typeId == ESM::fourCC("NAM1"))
+                {
+                    std::string text;
+                    reader.getLocalizedString(text);
+                    responses.emplace_back(std::move(text));
+                }
+                else
+                    reader.skipSubRecordData();
+            }
+            records.insert(std::move(record));
+        }
+
         void readCell(Reader& reader, Tes4Index& index)
         {
             const auto id = reader.getFormIdFromHeader();
@@ -107,6 +134,9 @@ namespace EsmLoader
             const auto& header = reader.hdr().record;
             switch (header.typeId)
             {
+                case REC_INFO:
+                    readResponses(reader, index, records);
+                    break;
                 case REC_CELL:
                     if (!interiors || worldGroup)
                         return false;

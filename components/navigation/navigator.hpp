@@ -66,6 +66,7 @@ namespace Navigation
         float mMaxSpeed = 0;
         float mAcceleration = 0;
         float mTurning = 0;
+        bool mPreferPathgrid = false;
     };
 
     struct Steering
