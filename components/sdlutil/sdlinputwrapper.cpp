@@ -4,14 +4,12 @@
 #include <components/debug/debuglog.hpp>
 #include <components/settings/values.hpp>
 
-#include <osgViewer/Viewer>
 
 namespace SDLUtil
 {
 
-    InputWrapper::InputWrapper(SDL_Window* window, osg::ref_ptr<osgViewer::Viewer> viewer, bool grab)
+    InputWrapper::InputWrapper(SDL_Window* window, bool grab)
         : mSDLWindow(window)
-        , mViewer(std::move(viewer))
         , mMouseListener(nullptr)
         , mSensorListener(nullptr)
         , mKeyboardListener(nullptr)
@@ -53,7 +51,6 @@ namespace SDLUtil
 
     void InputWrapper::capture(bool windowEventsOnly)
     {
-        mViewer->getEventQueue()->frame(0.f);
 
         SDL_PumpEvents();
 
@@ -118,22 +115,12 @@ namespace SDLUtil
                 case SDL_EVENT_KEY_DOWN:
                     mKeyboardListener->keyPressed(evt.key);
 
-                    if (!isModifierHeld(SDL_KMOD_ALT) && evt.key.key >= SDLK_F1 && evt.key.key <= SDLK_F12)
-                    {
-                        mViewer->getEventQueue()->keyPress(
-                            osgGA::GUIEventAdapter::KEY_F1 + (evt.key.key - SDLK_F1));
-                    }
-
                     break;
                 case SDL_EVENT_KEY_UP:
                     if (!evt.key.repeat)
                     {
                         mKeyboardListener->keyReleased(evt.key);
 
-                        if (!isModifierHeld(SDL_KMOD_ALT) && evt.key.key >= SDLK_F1
-                            && evt.key.key <= SDLK_F12)
-                            mViewer->getEventQueue()->keyRelease(
-                                osgGA::GUIEventAdapter::KEY_F1 + (evt.key.key - SDLK_F1));
                     }
 
                     break;
@@ -261,16 +248,10 @@ namespace SDLUtil
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 int w, h;
                 SDL_GetWindowSizeInPixels(mSDLWindow, &w, &h);
-                int x, y;
-                SDL_GetWindowPosition(mSDLWindow, &x, &y);
-
-                // Happens when you Alt-Tab out of game
-                if (w == 0 && h == 0)
+                if (w <= 0 || h <= 0)
                     return;
-
-                mViewer->getCamera()->getGraphicsContext()->resized(x, y, w, h);
-
-                mViewer->getEventQueue()->windowResize(x, y, w, h);
+                if (mResize)
+                    mResize(w, h);
 
                 if (mWindowListener)
                     mWindowListener->windowResized(w, h);

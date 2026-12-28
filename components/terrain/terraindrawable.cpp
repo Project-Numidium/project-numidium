@@ -5,7 +5,6 @@
 
 #include <components/sceneutil/lightmanager.hpp>
 
-#include "compositemaprenderer.hpp"
 
 namespace Terrain
 {
@@ -88,12 +87,6 @@ namespace Terrain
         {
             cv->addDrawableAndDepth(this, &matrix, depth);
             return;
-        }
-
-        if (mCompositeMap && mCompositeMapRenderer)
-        {
-            mCompositeMapRenderer->setImmediate(mCompositeMap);
-            mCompositeMapRenderer = nullptr;
         }
 
         bool pushedLight = mLightListCallback && mLightListCallback->pushLightState(this, cv);

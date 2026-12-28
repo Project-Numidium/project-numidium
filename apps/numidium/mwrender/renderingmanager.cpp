@@ -1,6 +1,7 @@
 #include "renderingmanager.hpp"
 #include "../mwworld/worldmodel.hpp"
 #include "worldscene.hpp"
+#include <components/sceneutil/frameloop.hpp>
 
 #include <cstdlib>
 #include <sstream>
@@ -16,7 +17,6 @@
 
 #include <osgUtil/LineSegmentIntersector>
 
-#include <osgViewer/Viewer>
 
 #include <components/myguiplatform/uipresenter.hpp>
 #include <components/nifosg/nifloader.hpp>
@@ -24,8 +24,6 @@
 
 #include <components/debug/debuglog.hpp>
 
-#include <components/stereo/multiview.hpp>
-#include <components/stereo/stereomanager.hpp>
 
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/keyframemanager.hpp>
@@ -42,8 +40,6 @@
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/positionattitudetransform.hpp>
 #include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/rtt.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/stateupdater.hpp>
 #include <components/sceneutil/texmat.hpp>
 #include <components/sceneutil/userdata.hpp>
@@ -58,7 +54,6 @@
 #include <components/esm3/loadcell.hpp>
 #include <components/esm4/loadcell.hpp>
 
-#include <components/debug/debugdraw.hpp>
 #include <components/detournavigator/navigator.hpp>
 #include <components/detournavigator/navmeshcacheitem.hpp>
 
@@ -109,19 +104,6 @@ namespace
             setNodeMaskOverride(~0u);
         }
 
-        void apply(osg::Node& node) override
-        {
-            if (auto* rtt = dynamic_cast<SceneUtil::RTTNode*>(&node))
-            {
-                for (const auto& [_, vdd] : rtt->getViewDependentDataMap())
-                {
-                    traverse(*vdd->mCamera.get());
-                }
-            }
-
-            traverse(node);
-        }
-
         void apply(osg::Group& node) override
         {
             if (auto* lm = dynamic_cast<SceneUtil::LightManager*>(&node))
@@ -146,25 +128,6 @@ namespace
         bool mDoThreadUnsafeOps = false;
     };
 
-    unsigned int getIndoorShadowCastingMask()
-    {
-        unsigned int mask = MWRender::Mask_Scene;
-        if (Settings::shadows().mActorShadows)
-            mask |= MWRender::Mask_Actor;
-        if (Settings::shadows().mPlayerShadows)
-            mask |= MWRender::Mask_Player;
-        return mask;
-    }
-
-    unsigned int getOutdoorShadowCastingMask()
-    {
-        unsigned int mask = getIndoorShadowCastingMask();
-        if (Settings::shadows().mObjectShadows)
-            mask |= (MWRender::Mask_Object | MWRender::Mask_Static);
-        if (Settings::shadows().mTerrainShadows)
-            mask |= MWRender::Mask_Terrain;
-        return mask;
-    }
 }
 
 namespace MWRender
@@ -202,7 +165,7 @@ namespace MWRender
         Resource::ResourceSystem* mResourceSystem;
     };
 
-    RenderingManager::RenderingManager(osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,
+    RenderingManager::RenderingManager(SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
         DetourNavigator::Navigator& navigator, const MWWorld::GroundcoverStore& groundcoverStore,
         SceneUtil::UnrefQueue& unrefQueue)
@@ -217,14 +180,12 @@ namespace MWRender
         , mPageActiveGrid(Settings::terrain().mObjectPagingActiveGrid)
         , mPagingMinSize(Settings::terrain().mObjectPagingMinSize)
         , mNightEyeFactor(0.f)
-        // TODO: Near clip should not need to be bounded like this, but too small values break OSG shadow calculations
         // CPU-side. See issue: #6072
         , mNearClip(Settings::camera().mNearClip)
         , mViewDistance(Settings::camera().mViewingDistance)
         , mFieldOfViewOverridden(false)
         , mFieldOfViewOverride(0.f)
         , mFieldOfView(Settings::camera().mFieldOfView)
-        , mFirstPersonFieldOfView(Settings::camera().mFirstPersonFieldOfView)
         , mGroundCoverStore(groundcoverStore)
     {
         bool reverseZ = SceneUtil::AutoDepth::isReversed();
@@ -239,8 +200,6 @@ namespace MWRender
         resourceSystem->getSceneManager()->setAdjustCoverageForAlphaTest(
             Settings::shaders().mAdjustCoverageForAlphaTest);
 
-        // Let LightManager choose which backend to use based on our hint.
-        // Ultimately dependent on support for various OpenGL extensions.
         osg::ref_ptr<SceneUtil::LightManager> sceneRoot = new SceneUtil::LightManager(
             SceneUtil::LightSettings{
                 .mClusteredLighting = Settings::shaders().mClusteredLighting,
@@ -253,24 +212,15 @@ namespace MWRender
 
         resourceSystem->getSceneManager()->setSupportsClusteredLighting(sceneRoot->isClusteredSupported());
 
-        // Sync clustered lighting setting so it's more intuitive when viewed in the in-game setting panel
-        Settings::shaders().mClusteredLighting.set(sceneRoot->getClusteredLighting());
-
         sceneRoot->setLightingMask(Mask_Lighting);
         mSceneRoot = sceneRoot;
         sceneRoot->setNodeMask(Mask_Scene);
         sceneRoot->setName("Scene Root");
 
-        mShadowManager = std::make_unique<SceneUtil::ShadowManager>(sceneRoot, mRootNode, getOutdoorShadowCastingMask(),
-            getIndoorShadowCastingMask(), Mask_Terrain | Mask_Object | Mask_Static, Settings::shadows(),
-            mResourceSystem->getSceneManager()->getShaderManager());
+        mRootNode->addChild(sceneRoot);
 
         Shader::ShaderManager::DefineMap globalDefines = Shader::getDefaultDefines();
-        mAppliedShadowDefines = mShadowManager->getShadowDefines(Settings::shadows());
         Shader::ShaderManager::DefineMap lightDefines = sceneRoot->getLightDefines();
-
-        for (const auto& [key, value] : mAppliedShadowDefines)
-            globalDefines[key] = value;
 
         globalDefines["forcePPL"] = Settings::shaders().mForcePerPixelLighting ? "1" : "0";
         globalDefines["clamp"] = Settings::shaders().mClampLighting ? "1" : "0";
@@ -297,9 +247,6 @@ namespace MWRender
         // It is unnecessary to stop/start the viewer as no frames are being rendered yet.
         mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(globalDefines);
 
-        // Only set up the shadow casting shaders once our global defines have been set
-        mShadowManager->setupShaders(mResourceSystem->getSceneManager()->getShaderManager());
-
         mNavMesh = std::make_unique<NavMesh>(mRootNode, mWorkQueue, Settings::navigator().mEnableNavMeshRender,
             Settings::navigator().mNavMeshRenderMode);
         mActorsPaths = std::make_unique<ActorsPaths>(mRootNode, Settings::navigator().mEnableAgentsPathsRender);
@@ -308,21 +255,8 @@ namespace MWRender
 
         mObjects = std::make_unique<Objects>(mResourceSystem, sceneRoot, unrefQueue);
         auto* camera = mViewer->getCamera();
-        if (auto* context = camera->getGraphicsContext())
-            if (auto* presenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context)))
-                mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
-
-        if (getenv("NUMIDIUM_DONT_PRECOMPILE") == nullptr)
-        {
-            mViewer->setIncrementalCompileOperation(new osgUtil::IncrementalCompileOperation);
-            mViewer->getIncrementalCompileOperation()->setTargetFrameRate(Settings::cells().mTargetFramerate);
-        }
-
-        mDebugDraw = new Debug::DebugDrawer(mResourceSystem->getSceneManager()->getShaderManager());
-        mDebugDraw->setNodeMask(Mask_Debug);
-        sceneRoot->addChild(mDebugDraw);
-
-        mResourceSystem->getSceneManager()->setIncrementalCompileOperation(mViewer->getIncrementalCompileOperation());
+        if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
+            mObjects->setWorldScene(std::make_unique<WorldScene>(*presenter, *camera, *mResourceSystem));
 
         mEffectManager = std::make_unique<EffectManager>(sceneRoot, mResourceSystem);
 
@@ -352,26 +286,18 @@ namespace MWRender
                 Shader::ShaderManager::Slot::OpaqueColorTexture));
         rootNode->addCullCallback(mPerViewUniformStateUpdater);
 
-        mPostProcessor = new PostProcessor(*this, viewer, mRootNode, resourceSystem->getVFS());
-        resourceSystem->getSceneManager()->setOpaqueDepthTex(
-            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueDepth, 0),
-            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueDepth, 1));
-        resourceSystem->getSceneManager()->setOpaqueColorTex(
-            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueColor, 0),
-            mPostProcessor->getTexture(PostProcessor::Tex_OpaqueColor, 1));
-        resourceSystem->getSceneManager()->setSupportsNormalsRT(mPostProcessor->getSupportsNormalsRT());
+        const auto* viewport = viewer->getCamera()->getViewport();
+        mPostProcessor = std::make_unique<PostProcessor>(
+            *resourceSystem, static_cast<int>(viewport->width()), static_cast<int>(viewport->height()));
         resourceSystem->getSceneManager()->setWeatherParticleOcclusion(Settings::shaders().mWeatherParticleOcclusion);
 
         // water goes after terrain for correct waterculling order
-        mWater = std::make_unique<Water>(
-            sceneRoot->getParent(0), sceneRoot, mResourceSystem, mViewer->getIncrementalCompileOperation());
-        mPostProcessor->setupTransparentBin(mWater.get());
+        mWater = std::make_unique<Water>(*resourceSystem);
 
         mCamera = std::make_unique<Camera>(mViewer->getCamera());
 
         mScreenshotManager = std::make_unique<ScreenshotManager>(viewer);
 
-        mViewer->setLightingMode(osgViewer::View::NO_LIGHT);
 
         mSunLight = std::make_shared<SceneUtil::Light>();
         mSunLight->setDiffuse(osg::Vec4f(0, 0, 0, 1));
@@ -394,22 +320,16 @@ namespace MWRender
         mFog = std::make_unique<FogManager>();
 
         mSky = std::make_unique<SkyManager>(
-            sceneRoot, mRootNode, mViewer->getCamera(), resourceSystem->getSceneManager(), mSkyBlending);
-        if (mSkyBlending)
-        {
-            int skyTextureUnit = mResourceSystem->getSceneManager()->getShaderManager().reserveGlobalTextureUnits(
-                Shader::ShaderManager::Slot::SkyTexture);
-            mPerViewUniformStateUpdater->enableSkyRTT(skyTextureUnit, mSky->getSkyRTT());
-        }
+            sceneRoot, mViewer->getCamera(), resourceSystem->getSceneManager());
 
         osg::Camera::CullingMode cullingMode = osg::Camera::DEFAULT_CULLING | osg::Camera::FAR_PLANE_CULLING;
 
         if (!Settings::camera().mSmallFeatureCulling)
-            cullingMode &= ~(osg::CullStack::SMALL_FEATURE_CULLING);
+            cullingMode &= ~(osg::Camera::SMALL_FEATURE_CULLING);
         else
         {
             mViewer->getCamera()->setSmallFeatureCullingPixelSize(Settings::camera().mSmallFeatureCullingPixelSize);
-            cullingMode |= osg::CullStack::SMALL_FEATURE_CULLING;
+            cullingMode |= osg::Camera::SMALL_FEATURE_CULLING;
         }
 
         mViewer->getCamera()->setComputeNearFarMode(osg::Camera::DO_NOT_COMPUTE_NEAR_FAR);
@@ -457,11 +377,6 @@ namespace MWRender
         mWorkQueue = nullptr;
     }
 
-    osgUtil::IncrementalCompileOperation* RenderingManager::getIncrementalCompileOperation()
-    {
-        return mViewer->getIncrementalCompileOperation();
-    }
-
     MWRender::Objects& RenderingManager::getObjects()
     {
         return *mObjects.get();
@@ -502,7 +417,8 @@ namespace MWRender
 
     std::unique_ptr<LocalMap> RenderingManager::createLocalMap()
     {
-        return std::make_unique<LocalMap>(mRootNode);
+        auto* presenter = mViewer->presenter();
+        return std::make_unique<LocalMap>(mRootNode, dynamic_cast<MapCapture&>(*presenter));
     }
 
     const std::shared_ptr<SceneUtil::WorkQueue>& RenderingManager::getWorkQueue() const
@@ -618,8 +534,6 @@ namespace MWRender
         // This is total nonsense but it's what Morrowind uses
         static const osg::Vec4f interiorSunPos
             = osg::Vec4f(-1.f, osg::DegreesToRadians(45.f), osg::DegreesToRadians(45.f), 0.f);
-        mPostProcessor->getStateUpdater()->setSunPos(interiorSunPos, false);
-        mPostProcessor->getStateUpdater()->setSunVec(-interiorSunPos);
         mSunLight->setPosition(interiorSunPos);
     }
 
@@ -628,9 +542,6 @@ namespace MWRender
         // need to wrap this in a StateUpdater?
         mSunLight->setDiffuse(diffuse);
         mSunLight->setSpecular(osg::Vec4f(specular.x(), specular.y(), specular.z(), specular.w() * sunVis));
-
-        mPostProcessor->getStateUpdater()->setSunColor(diffuse);
-        mPostProcessor->getStateUpdater()->setSunVis(sunVis);
     }
 
     const osg::Vec4f& RenderingManager::getSunLightPosition() const
@@ -651,9 +562,6 @@ namespace MWRender
         mSunLight->setPosition(osg::Vec4f(sunlightPos, 0.f));
 
         mSky->setSunDirection(position);
-
-        mPostProcessor->getStateUpdater()->setSunPos(osg::Vec4f(position, 0.f), mNight);
-        mPostProcessor->getStateUpdater()->setSunVec(osg::Vec4f(-sunlightPos, 0.f));
     }
 
     void RenderingManager::addCell(const MWWorld::CellStore* store)
@@ -662,7 +570,6 @@ namespace MWRender
         if (auto* scene = mObjects->worldScene())
             scene->addCell(store);
 
-        mWater->changeCell(store);
 
         if (store->getCell()->isExterior())
         {
@@ -687,9 +594,7 @@ namespace MWRender
 
     void RenderingManager::enableTerrain(bool enable, ESM::RefId worldspace)
     {
-        if (!enable)
-            mWater->setCullCallback(nullptr);
-        else
+        if (enable)
         {
             WorldspaceChunkMgr& newChunks = getWorldspaceChunkMgr(worldspace);
             if (newChunks.mTerrain.get() != mTerrain)
@@ -705,11 +610,6 @@ namespace MWRender
     void RenderingManager::setSkyEnabled(bool enabled)
     {
         mSky->setEnabled(enabled);
-        if (enabled)
-            mShadowManager->enableOutdoorMode();
-        else
-            mShadowManager->enableIndoorMode(Settings::shadows());
-        mPostProcessor->getStateUpdater()->setIsInterior(!enabled);
     }
 
     bool RenderingManager::toggleBorders()
@@ -744,7 +644,6 @@ namespace MWRender
                 mask |= sToggleWorldMask;
             else
                 mask &= ~sToggleWorldMask;
-            mWater->showWorld(enabled);
             wm->setCullMask(mask);
             return enabled;
         }
@@ -783,9 +682,7 @@ namespace MWRender
     {
         reportStats();
 
-        mResourceSystem->getSceneManager()->getShaderManager().update(*mViewer);
 
-        mWater->setRainIntensity(mSky->getRainRipplesEnabled() ? mSky->getPrecipitationAlpha() : 0.f);
 
         mWater->update(dt, paused);
         if (!paused)
@@ -830,54 +727,26 @@ namespace MWRender
 
         mViewer->getCamera()->setClearColor(isUnderwater ? fogUnderwaterColor : fogColor);
 
-        auto world = MWBase::Environment::get().getWorld();
-        const auto& stateUpdater = mPostProcessor->getStateUpdater();
-
-        stateUpdater->setFogRange(fogStart, fogEnd);
-        stateUpdater->setNearFar(mNearClip, mViewDistance);
-        stateUpdater->setIsUnderwater(isUnderwater);
-        stateUpdater->setFogColor(fogColor);
-        stateUpdater->setGameHour(world->getTimeStamp().getHour());
-        stateUpdater->setWeatherId(world->getCurrentWeatherScriptId());
-        stateUpdater->setNextWeatherId(world->getNextWeatherScriptId());
-        stateUpdater->setWeatherTransition(world->getWeatherTransition());
-        stateUpdater->setWindSpeed(world->getWindSpeed());
-        stateUpdater->setSkyColor(mSky->getSkyColor());
-        mPostProcessor->setUnderwaterFlag(isUnderwater);
-        bool externalWater = false;
+        const auto* viewport = mViewer->getCamera()->getViewport();
+        mPostProcessor->update(static_cast<int>(viewport->width()), static_cast<int>(viewport->height()));
         if (auto* scene = mObjects->worldScene(); scene && scene->active())
         {
             const auto color = [](const osg::Vec4f& c) { return Render::Color{ c.r(), c.g(), c.b(), c.a() }; };
-            const auto frame = mViewer->getFrameStamp()->getFrameNumber() % 2;
             ExteriorFrame exterior;
             exterior.mTerrain = dynamic_cast<Terrain::QuadTreeWorld*>(mTerrain);
-            exterior.mWater = mWater->surfaceRoot();
-            exterior.mWaterHeight = mWater->getHeight();
-            exterior.mRipples = mWater->impulses();
-            exterior.mVisibleWater = mWater->isVisible();
-            exterior.mUnderwater = isUnderwater;
             exterior.mTime = mViewer->getFrameStamp()->getSimulationTime();
+            mWater->describeSurface(exterior);
+            exterior.mUnderwater = isUnderwater;
+            exterior.mSunSpecular = color(mSunLight->getSpecular());
             mSky->describeSky(exterior);
-            // First-person hands still use the separate weapon projection.
-            if (mPlayerAnimation && mCamera->getMode() == Camera::Mode::FirstPerson)
-            {
-                const auto ptr = mPlayerAnimation->getPtr();
-                if (!ptr.isEmpty() && ptr.getClass().isActor()
-                    && ptr.getClass().getCreatureStats(ptr).getDrawState() != MWMechanics::DrawState::Nothing)
-                    exterior.mRequiresBackground = true;
-            }
-            externalWater = scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
+            scene->update(mCamera->getRenderView(), getPerspective(), color(mAmbientColor),
                 color(mSunLight->getDiffuse()), mSunLight->getPosition(),
                 color(isUnderwater ? fogUnderwaterColor : fogColor), isUnderwater ? fogUnderwaterStart : fogStart,
-                isUnderwater ? fogUnderwaterEnd : fogEnd,
-                mPostProcessor->getTexture(PostProcessor::Tex_Depth, frame).get(),
-                mCamera->getMode() == Camera::Mode::FirstPerson ? nullptr : mPlayerNode.get(), exterior);
+                isUnderwater ? fogUnderwaterEnd : fogEnd, mPlayerNode.get(), std::move(exterior));
         }
-        mWater->setExternalSurface(externalWater);
         auto* camera = mViewer->getCamera();
-        if (auto* context = camera->getGraphicsContext())
         {
-            if (auto* presenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context)))
+            if (auto* presenter = dynamic_cast<InteriorPresenter*>(mViewer->presenter()))
             {
                 // Both client scene models and projectiles are attached directly
                 // to the lighting root. Free-standing effects own a transform too.
@@ -945,17 +814,14 @@ namespace MWRender
         mSky->setWaterEnabled(enabled);
         mStateUpdater->setWaterEnabled(mWater->isVisible());
 
-        mPostProcessor->getStateUpdater()->setIsWaterEnabled(enabled);
     }
 
     void RenderingManager::setWaterHeight(float height)
     {
-        mWater->setCullCallback(mTerrain->getHeightCullCallback(height, Mask_Water));
         mWater->setHeight(height);
         mSky->setWaterHeight(height);
         mStateUpdater->setWaterHeight(height);
 
-        mPostProcessor->getStateUpdater()->setWaterHeight(height);
     }
 
     std::vector<char> RenderingManager::screenshot(int w, int h)
@@ -1254,7 +1120,7 @@ namespace MWRender
 
     PostProcessor* RenderingManager::getPostProcessor()
     {
-        return mPostProcessor;
+        return mPostProcessor.get();
     }
 
     void RenderingManager::setupPlayer(const MWWorld::Ptr& player)
@@ -1278,8 +1144,7 @@ namespace MWRender
 
     void RenderingManager::renderPlayer(const MWWorld::Ptr& player)
     {
-        mPlayerAnimation = std::make_unique<NpcAnimation>(player, player.getRefData().getBaseNode(), mResourceSystem, 0,
-            NpcAnimation::VM_Normal, mFirstPersonFieldOfView);
+        mPlayerAnimation = std::make_unique<NpcAnimation>(player, player.getRefData().getBaseNode(), mResourceSystem);
 
         mCamera->setAnimation(mPlayerAnimation.get());
         mCamera->attachTo(player);
@@ -1342,26 +1207,12 @@ namespace MWRender
         mSharedUniformStateUpdater->setNear(perspective.mNear);
         mSharedUniformStateUpdater->setFar(perspective.mFar);
 
-        if (Stereo::getStereo())
-        {
-            auto res = Stereo::Manager::instance().eyeResolution();
-            setScreenRes(res.x(), res.y());
-            Stereo::Manager::instance().setMasterProjectionMatrix(mPerViewUniformStateUpdater->getProjectionMatrix());
-        }
-        else
-        {
-            setScreenRes(perspective.mWidth, perspective.mHeight);
-        }
+        setScreenRes(perspective.mWidth, perspective.mHeight);
 
         const float distance = terrainViewDistance();
         for (auto& [id, chunks] : mWorldspaceChunks)
             chunks.mTerrain->setViewDistance(distance);
 
-        if (mPostProcessor)
-        {
-            mPostProcessor->getStateUpdater()->setProjectionMatrix(mPerViewUniformStateUpdater->getProjectionMatrix());
-            mPostProcessor->getStateUpdater()->setFov(perspective.mVerticalFovDegrees);
-        }
     }
 
     void RenderingManager::setScreenRes(int width, int height)
@@ -1371,16 +1222,13 @@ namespace MWRender
 
     void RenderingManager::updateTextureFiltering()
     {
-        mViewer->stopThreading();
 
         mResourceSystem->getSceneManager()->setFilterSettings(Settings::general().mTextureMagFilter,
             Settings::general().mTextureMinFilter, Settings::general().mTextureMipmap,
             static_cast<float>(Settings::general().mAnisotropy));
 
         mTerrain->updateTextureFiltering();
-        mWater->processChangedSettings({});
 
-        mViewer->startThreading();
     }
 
     void RenderingManager::updateAmbient()
@@ -1392,7 +1240,6 @@ namespace MWRender
 
         mSunLight->setAmbient(color);
 
-        mPostProcessor->getStateUpdater()->setAmbientColor(color);
         mStateUpdater->setAmbientColor(color);
     }
 
@@ -1448,15 +1295,11 @@ namespace MWRender
         const float lodFactor = Settings::terrain().mLodFactor;
         const bool groundcover = Settings::groundcover().mEnabled && worldspace == ESM::Cell::sDefaultWorldspaceId;
         const double expiryDelay = Settings::cells().mCacheExpiryDelay;
-        const int compMapResolution = Settings::terrain().mCompositeMapResolution;
-        const int compMapPower = Settings::terrain().mCompositeMapLevel;
-        const float compMapLevel = static_cast<float>(std::pow(2, compMapPower));
         const int vertexLodMod = Settings::terrain().mVertexLodMod;
-        const float maxCompGeometrySize = Settings::terrain().mMaxCompositeGeometrySize;
         const bool debugChunks = Settings::terrain().mDebugChunks;
-        auto quadTreeWorld = std::make_unique<Terrain::QuadTreeWorld>(mSceneRoot, mRootNode, mResourceSystem,
-            mTerrainStorage.get(), Mask_Terrain, Mask_PreCompile, Mask_Debug, compMapResolution, compMapLevel,
-            lodFactor, vertexLodMod, maxCompGeometrySize, debugChunks, worldspace, expiryDelay);
+        auto quadTreeWorld
+            = std::make_unique<Terrain::QuadTreeWorld>(mSceneRoot, mResourceSystem, mTerrainStorage.get(), Mask_Terrain,
+                Mask_Debug, lodFactor, vertexLodMod, debugChunks, worldspace, expiryDelay);
         // Keep the tracker alive even with paging off so moved and disabled objects stay excluded.
         newChunkMgr.mObjectPaging = std::make_unique<ObjectPaging>(mResourceSystem->getSceneManager(), worldspace);
         quadTreeWorld->addChunkManager(newChunkMgr.mObjectPaging.get());
@@ -1472,7 +1315,6 @@ namespace MWRender
             mResourceSystem->addResourceManager(newChunkMgr.mGroundcover.get());
         }
         newChunkMgr.mTerrain = std::move(quadTreeWorld);
-        newChunkMgr.mTerrain->setTargetFrameRate(Settings::cells().mTargetFramerate);
         configureTerrain(newChunkMgr);
         newChunkMgr.mTerrain->enableHeightCullCallback(Settings::terrain().mWaterCulling);
 
@@ -1514,10 +1356,6 @@ namespace MWRender
             {
                 updateTextureFiltering();
             }
-            else if (it->first == "Water")
-            {
-                mWater->processChangedSettings(changed);
-            }
             else if (it->first == "Shaders" && it->second == "minimum interior brightness")
             {
                 if (MWMechanics::getPlayer().isInCell())
@@ -1527,7 +1365,6 @@ namespace MWRender
                 && (it->second == "force per pixel lighting" || it->second == "classic falloff"
                     || it->second == "clamp lighting"))
             {
-                mViewer->stopThreading();
 
                 auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
                 defines["forcePPL"] = Settings::shaders().mForcePerPixelLighting ? "1" : "0";
@@ -1538,7 +1375,6 @@ namespace MWRender
                 if (MWMechanics::getPlayer().isInCell() && it->second == "classic falloff")
                     configureAmbient(*MWMechanics::getPlayer().getCell()->getCell());
 
-                mViewer->startThreading();
             }
             else if (it->first == "Shaders"
                 && (it->second == "light radius multiplier" || it->second == "maximum light distance"
@@ -1554,7 +1390,6 @@ namespace MWRender
                 if (it->second == "max lights" || it->second == "clustered lighting"
                     || it->second == "particle point lighting")
                 {
-                    mViewer->stopThreading();
 
                     visitor.setDoThreadUnsafeOps(true);
                     mViewer->getSceneData()->accept(visitor);
@@ -1568,36 +1403,10 @@ namespace MWRender
 
                     mStateUpdater->reset();
 
-                    mViewer->startThreading();
                 }
 
                 if (!lightManagersUpdated)
                     mViewer->getSceneData()->accept(visitor);
-            }
-            else if (it->first == "Shadows")
-            {
-                mShadowManager->setupShadowSettings(
-                    Settings::shadows(), mResourceSystem->getSceneManager()->getShaderManager());
-                mShadowManager->setIndoorShadowCastingMask(getIndoorShadowCastingMask());
-                mShadowManager->setOutdoorShadowCastingMask(getOutdoorShadowCastingMask());
-                if (mSky->isEnabled())
-                    mShadowManager->enableOutdoorMode();
-                else
-                    mShadowManager->enableIndoorMode(Settings::shadows());
-
-                Shader::ShaderManager::DefineMap shadowDefines = mShadowManager->getShadowDefines(Settings::shadows());
-                if (mAppliedShadowDefines != shadowDefines)
-                {
-                    auto defines = mResourceSystem->getSceneManager()->getShaderManager().getGlobalDefines();
-                    for (const auto& [key, value] : mAppliedShadowDefines)
-                        defines.erase(key);
-                    for (const auto& [key, value] : shadowDefines)
-                        defines[key] = value;
-                    mViewer->stopThreading();
-                    mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
-                    mViewer->startThreading();
-                    mAppliedShadowDefines = std::move(shadowDefines);
-                }
             }
             else if (it->first == "Post Processing" && it->second == "enabled")
             {

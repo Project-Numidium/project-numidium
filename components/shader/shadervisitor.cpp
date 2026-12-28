@@ -30,7 +30,6 @@
 #include <components/sceneutil/texturetype.hpp>
 #include <components/sceneutil/util.hpp>
 #include <components/settings/settings.hpp>
-#include <components/stereo/stereomanager.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "removedalphafunc.hpp"
@@ -596,7 +595,7 @@ namespace Shader
 
                 // Preventing alpha tested stuff shrinking as lower mip levels are used requires knowing the texture
                 // size
-                if (SceneUtil::getGLExtensions().isGpuShader4Supported)
+                if (SceneUtil::glExtensionsReady() && SceneUtil::getGLExtensions().isGpuShader4Supported)
                     defineMap["useGPUShader4"] = "1";
                 // We could fall back to a texture size uniform if EXT_gpu_shader4 is missing
             }
@@ -659,30 +658,36 @@ namespace Shader
 
         defineMap["softParticles"] = reqs.mSoftParticles ? "1" : "0";
 
-        Stereo::shaderStereoDefines(defineMap);
-
-        std::string shaderPrefix;
-        if (!node.getUserValue("shaderPrefix", shaderPrefix))
-            shaderPrefix = mDefaultShaderPrefix;
-
-        ShaderManager::SamplerBindingMap samplers;
-        for (const auto& [unit, name] : reqs.mTextures)
-            samplers[name] = unit;
-
-        osg::ref_ptr<const osg::Program> programTemplate = mProgramTemplate;
-        if (billboard)
+        // Material discovery, texture bindings and alpha cutoffs also serve native renderers.
+        // Only a consumer with a shader directory needs a program attached to this state set.
+        if (mShaderManager.hasShaderPath())
         {
-            // Only reaches the program the first time it's made, the billboard define keeps it apart from the others
-            const osg::Program* base = programTemplate ? programTemplate.get() : mShaderManager.getProgramTemplate();
-            osg::ref_ptr<osg::Program> billboardTemplate
-                = base ? ShaderManager::cloneProgram(base) : osg::ref_ptr<osg::Program>(new osg::Program);
-            SceneUtil::BillboardGeometry::addAttribLocations(*billboardTemplate);
-            programTemplate = std::move(billboardTemplate);
-        }
+            defineMap["useOVR_multiview"] = "0";
+            defineMap["numViews"] = "1";
 
-        auto program = mShaderManager.getProgram(shaderPrefix, defineMap, programTemplate, samplers);
-        writableStateSet->setAttributeAndModes(program, osg::StateAttribute::ON);
-        addedState->setAttributeAndModes(std::move(program));
+            std::string shaderPrefix;
+            if (!node.getUserValue("shaderPrefix", shaderPrefix))
+                shaderPrefix = mDefaultShaderPrefix;
+
+            ShaderManager::SamplerBindingMap samplers;
+            for (const auto& [unit, name] : reqs.mTextures)
+                samplers[name] = unit;
+
+            osg::ref_ptr<const osg::Program> programTemplate = mProgramTemplate;
+            if (billboard)
+            {
+                // Only reaches the program the first time it's made, the billboard define keeps it apart from the others
+                const osg::Program* base = programTemplate ? programTemplate.get() : mShaderManager.getProgramTemplate();
+                osg::ref_ptr<osg::Program> billboardTemplate
+                    = base ? ShaderManager::cloneProgram(base) : osg::ref_ptr<osg::Program>(new osg::Program);
+                SceneUtil::BillboardGeometry::addAttribLocations(*billboardTemplate);
+                programTemplate = std::move(billboardTemplate);
+            }
+
+            auto program = mShaderManager.getProgram(shaderPrefix, defineMap, programTemplate, samplers);
+            writableStateSet->setAttributeAndModes(program, osg::StateAttribute::ON);
+            addedState->setAttributeAndModes(std::move(program));
+        }
 
         if (!addedState->empty())
         {

@@ -1,14 +1,13 @@
 #ifndef MWRENDER_SCREENSHOTMANAGER_H
 #define MWRENDER_SCREENSHOTMANAGER_H
 
+#include <components/sceneutil/frameloop.hpp>
 #include <functional>
 #include <osg/ref_ptr>
 
-#include <osgViewer/Viewer>
 
 namespace MWRender
 {
-    class NotifyDrawCompletedCallback;
 
     class SceneCapture
     {
@@ -20,14 +19,13 @@ namespace MWRender
     class ScreenshotManager
     {
     public:
-        ScreenshotManager(osgViewer::Viewer* viewer);
+        ScreenshotManager(SceneUtil::FrameLoop* viewer);
         ~ScreenshotManager();
 
         void screenshot(osg::Image* image, int w, int h);
 
     private:
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
-        osg::ref_ptr<NotifyDrawCompletedCallback> mDrawCompleteCallback;
+        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
     };
 }
 

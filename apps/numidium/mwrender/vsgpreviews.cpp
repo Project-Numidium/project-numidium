@@ -2,7 +2,9 @@
 #include "vsgviews.hpp"
 
 #include "characterpreview.hpp"
+#include "localmap.hpp"
 #include "vsgactors.hpp"
+#include "vsgscene.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <vsg/all.h>
@@ -24,8 +26,9 @@ namespace MWRender
             image->mipLevels = image->arrayLayers = 1;
             image->format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
             image->extent = { width, height, 1 };
-            image->usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            image->usage = depth
+                ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             return vsg::createImageView(device, image, depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
         }
 
@@ -67,10 +70,12 @@ namespace MWRender
         VsgActors mActors{ mLights };
         bool mSeen = false;
 
-        Target(osg::Texture2D* texture, vsg::Device* device, const PreviewView& view)
+        vsg::ref_ptr<vsg::Switch> mOnce;
+        vsg::ref_ptr<vsg::Group> mWorld;
+
+        Target(osg::Texture2D* texture, vsg::Device* device, unsigned w, unsigned h)
             : mTexture(texture)
         {
-            const auto w = view.mWidth, h = view.mHeight;
             mColor = attachment(device, w, h, false);
             auto depth = attachment(device, w, h, true);
             mRender->framebuffer
@@ -78,16 +83,38 @@ namespace MWRender
             mRender->renderArea = { { 0, 0 }, { w, h } };
             mRender->windowResizeHandler = {};
             mRender->clearValues.resize(2);
+        }
+
+        Target(osg::Texture2D* texture, vsg::Device* device, const MapView& map, const VsgScene& scene)
+            : Target(texture, device, map.mSize, map.mSize)
+        {
+            mWorld = scene.root();
+            mOnce = vsg::Switch::create();
+            mOnce->addChild(true, mRender);
+            PreviewView view{};
+            view.mProjection = map.mProjection;
+            view.mView = map.mView;
+            view.mClear = osg::Vec4(0, 0, 0, 1);
+            setCamera(view);
+            auto camera
+                = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, map.mSize, map.mSize));
+            mRender->addChild(sceneView(camera, scene.mapRoot(), ScenePass::Map));
+            Log(Debug::Verbose) << "VSG local map tile: " << map.mSize;
+        }
+
+        Target(osg::Texture2D* texture, vsg::Device* device, const PreviewView& view)
+            : Target(texture, device, view.mWidth, view.mHeight)
+        {
+            const auto w = view.mWidth, h = view.mHeight;
             mLights->properties.dataVariance = vsg::DYNAMIC_DATA;
             mActors.setPreview(*view.mRoot);
             auto camera = vsg::Camera::create(mProjection, mLook, vsg::ViewportState::create(0, 0, w, h));
-            mRender->addChild(sceneView(camera, mActors.root()));
+            mRender->addChild(sceneView(camera, unshadowedView(mActors.root())));
             Log(Debug::Verbose) << "VSG actor preview: " << w << "x" << h;
         }
 
-        bool update(const PreviewView& view, unsigned frame)
+        void setCamera(const PreviewView& view)
         {
-            mSeen = true;
             osg::Vec3d eye, center, up;
             view.mView.getLookAt(eye, center, up);
             mLook->eye.set(eye.x(), eye.y(), eye.z());
@@ -102,6 +129,12 @@ namespace MWRender
                 p[i][2] = (p[i][3] - p[i][2]) * 0.5;
                 mRender->clearValues[0].color.float32[i] = view.mClear[i];
             }
+        }
+
+        bool update(const PreviewView& view, unsigned frame)
+        {
+            mSeen = true;
+            setCamera(view);
             auto& data = *mLights;
             const auto direction = view.mDirection * view.mView;
             data[0] = vsg::vec4{ view.mAmbient.r(), view.mAmbient.g(), view.mAmbient.b(), 1 };
@@ -113,15 +146,41 @@ namespace MWRender
         }
     };
 
-    bool VsgPreviews::update(vsg::Window& window, std::span<const MyGUIPlatform::Batch> batches, unsigned frame)
+    bool VsgPreviews::needsMap() const
+    {
+        for (const auto& [texture, target] : mTargets)
+            if (target->mOnce && target->mOnce->children.front().mask)
+                return true;
+        return false;
+    }
+
+    bool VsgPreviews::update(
+        vsg::Window& window, const VsgScene* scene, std::span<const MyGUIPlatform::Batch> batches, unsigned frame)
     {
         bool changed = false;
         for (auto& [texture, target] : mTargets)
+        {
             target->mSeen = false;
+            if (target->mOnce)
+                target->mOnce->setAllChildren(false);
+        }
         for (const auto& batch : batches)
         {
             if (!batch.mTexture || batch.mTexture->getImage())
                 continue;
+            if (auto* map = dynamic_cast<MapView*>(batch.mTexture->getUserData()))
+            {
+                if (!scene)
+                    continue;
+                auto& tile = mTargets[batch.mTexture.get()];
+                if (!tile || tile->mWorld != scene->root())
+                {
+                    tile = std::make_shared<Target>(batch.mTexture.get(), window.getDevice().get(), *map, *scene);
+                    changed = true;
+                }
+                tile->mSeen = true;
+                continue;
+            }
             auto view = describePreview(*batch.mTexture);
             if (!view)
                 continue;
@@ -140,7 +199,10 @@ namespace MWRender
     void VsgPreviews::attach(vsg::CommandGraph& graph) const
     {
         for (const auto& [texture, target] : mTargets)
-            graph.addChild(target->mRender);
+            if (target->mOnce)
+                graph.addChild(target->mOnce);
+            else
+                graph.addChild(target->mRender);
     }
 
     vsg::ref_ptr<vsg::ImageView> VsgPreviews::find(osg::Texture2D* texture) const

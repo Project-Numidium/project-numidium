@@ -157,8 +157,8 @@ namespace MWRender
         // Switching effects does not invalidate the compiled model resources.
         const VkDeviceSize transformStride = mInstances.size() * sizeof(vsg::mat4);
         const VkDeviceSize commandStride = mMeshes.size() * sizeof(VkDrawIndexedIndirectCommand);
-        auto transforms = allocate(3 * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        auto commands = allocate(3 * commandStride, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        auto transforms = allocate(scenePassCount * transformStride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        auto commands = allocate(scenePassCount * commandStride, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         mDepth
             = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         for (auto& mesh : mMeshes)
@@ -186,16 +186,20 @@ namespace MWRender
 
     void VsgVisibility::prepare(const AuxiliaryViews& auxiliary)
     {
-        mAuxiliary = auxiliary;
         // Snapshot before recording the two graphs in parallel. RenderGraph
         // can update the camera viewport while handling a resize.
-        mClip = vsg::mat4(mCamera->projectionMatrix->transform() * mCamera->viewMatrix->transform());
+        const auto clip = vsg::mat4(mCamera->projectionMatrix->transform() * mCamera->viewMatrix->transform());
+        mViewsChanged |= clip != mClip || mAuxiliary != auxiliary;
+        mClip = clip;
+        mAuxiliary = auxiliary;
     }
 
     void VsgVisibility::record(vsg::CommandBuffer& command) const
     {
-        if (!mSet)
+        // Device-local draw and transform ranges persist across submissions.
+        if (!mSet || (!mInitial && !mViewsChanged && mDirty.empty()))
             return;
+        mViewsChanged = false;
         const auto cmd = command.vk();
         constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         constexpr auto graphics = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
@@ -243,10 +247,10 @@ namespace MWRender
                 barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, compute, readWrite);
         }
         // Auxiliary views never consult the eye's occlusion pyramid.
-        const auto compact = [&](const std::optional<vsg::mat4>& clip, ScenePass pass) {
+        const auto compact = [&](const std::optional<vsg::mat4>& clip, ScenePass pass, unsigned layer = 0) {
             if (!clip)
                 return;
-            const uint32_t index = static_cast<uint32_t>(pass);
+            const uint32_t index = static_cast<uint32_t>(pass) + layer;
             params.mClip = *clip;
             params.mPass = 4;
             params.mFaces = 0;
@@ -256,7 +260,12 @@ namespace MWRender
             vkCmdDispatch(cmd, (params.mBatches + 63) / 64, 1, 1);
         };
         compact(mAuxiliary.mReflection, ScenePass::Reflection);
-        compact(mAuxiliary.mShadow, ScenePass::Shadow);
+        for (unsigned i = 0; i < maxCascades; ++i)
+            compact(mAuxiliary.mCascades[i], ScenePass::Shadow, i);
+        // All visible tiles share an unculled range. A zero clip matrix keeps
+        // every enabled instance, including those behind the player.
+        if (mAuxiliary.mMap)
+            compact(vsg::mat4(0.f), ScenePass::Map);
         barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, graphics,
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }

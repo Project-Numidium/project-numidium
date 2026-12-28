@@ -22,10 +22,7 @@
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/material.hpp>
 #include <components/sceneutil/nodecallback.hpp>
-#include <components/sceneutil/rtt.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/settings/values.hpp>
-#include <components/stereo/multiview.hpp>
 
 #include "../mwworld/class.hpp"
 #include "../mwworld/inventorystore.hpp"
@@ -64,9 +61,7 @@ namespace MWRender
 
                 nv->setFrameStamp(fs);
 
-                // Update keyframe controllers in the scene graph first...
-                // RTTNode does not continue update traversal, so manually continue the update traversal since we need
-                // it.
+                // Advance the separate preview graph before evaluating camera callbacks.
                 mSubgraph->accept(*nv);
                 traverse(node, nv);
 
@@ -146,68 +141,34 @@ namespace MWRender
         }
     };
 
-    class CharacterPreviewRTTNode : public SceneUtil::RTTNode
+    // A preview owns an isolated scene and a texture identity for the presenter.
+    // Only picking needs a CPU camera. No graphics context or framebuffer is attached.
+    class PreviewNode final : public osg::Node
     {
     public:
-        CharacterPreviewRTTNode(uint32_t sizeX, uint32_t sizeY)
-            : RTTNode(sizeX, sizeY, Settings::video().mAntialiasing, false, 0,
-                  StereoAwareness::Unaware_MultiViewShaders, shouldAddMSAAIntermediateTarget())
-            , mAspectRatio(static_cast<float>(sizeX) / static_cast<float>(sizeY))
+        PreviewNode(int width, int height)
+            : mAspectRatio(static_cast<float>(width) / static_cast<float>(height))
         {
-            if (SceneUtil::AutoDepth::isReversed())
-                mPerspectiveMatrix = static_cast<osg::Matrixf>(
-                    SceneUtil::getReversedZProjectionMatrixAsPerspective(fovYDegrees, mAspectRatio, znear, zfar));
-            else
-                mPerspectiveMatrix = osg::Matrixf::perspective(fovYDegrees, mAspectRatio, znear, zfar);
-            mGroup->getOrCreateStateSet()->addUniform(new osg::Uniform("projectionMatrix", mPerspectiveMatrix));
-            mViewMatrix = osg::Matrixf::identity();
-            setColorBufferInternalFormat(GL_RGBA);
-            setDepthBufferInternalFormat(GL_DEPTH24_STENCIL8);
+            mTexture->setTextureSize(width, height);
+            mTexture->setInternalFormat(GL_RGBA);
+            mPickingCamera->setReferenceFrame(osg::Camera::ABSOLUTE_RF);
+            mPickingCamera->setViewport(0, 0, width, height);
+            mPickingCamera->addChild(mGroup);
         }
 
-        void setDefaults(osg::Camera* camera) override
+        osg::Matrix projection() const
         {
-            camera->setName("CharacterPreview");
-            camera->setReferenceFrame(osg::Camera::ABSOLUTE_RF);
-            camera->setRenderTargetImplementation(osg::Camera::FRAME_BUFFER_OBJECT, osg::Camera::PIXEL_BUFFER_RTT);
-            camera->setClearColor(osg::Vec4(0.f, 0.f, 0.f, 0.f));
-            camera->setClearMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-            camera->setProjectionMatrixAsPerspective(fovYDegrees, mAspectRatio, znear, zfar);
-            camera->setViewport(0, 0, width(), height());
-            camera->setRenderOrder(osg::Camera::PRE_RENDER);
-            camera->setCullMask(~(Mask_UpdateVisitor));
-            camera->setComputeNearFarMode(osg::Camera::DO_NOT_COMPUTE_NEAR_FAR);
-            SceneUtil::setCameraClearDepth(camera);
-
-            camera->setNodeMask(Mask_RenderToTexture);
-            camera->addChild(mGroup);
-        }
-
-        void apply(osg::Camera* camera) override
-        {
-            if (mCameraStateset)
-                camera->setStateSet(mCameraStateset);
-            camera->setViewMatrix(mViewMatrix);
-            if (mProjection)
-            {
-                camera->setProjectionMatrix(*mProjection);
-                camera->setClearColor(mClear);
-            }
-
-            if (shouldDoTextureArray())
-                Stereo::setMultiviewMatrices(mGroup->getOrCreateStateSet(), { mPerspectiveMatrix, mPerspectiveMatrix });
+            return mProjection.value_or(osg::Matrix::perspective(fovYDegrees, mAspectRatio, znear, zfar));
         }
 
         void addChild(osg::Node* node) { mGroup->addChild(node); }
 
-        void setCameraStateset(osg::StateSet* stateset) { mCameraStateset = stateset; }
-
+        osg::ref_ptr<osg::Texture2D> mTexture = new osg::Texture2D;
+        osg::ref_ptr<osg::Camera> mPickingCamera = new osg::Camera;
         void setViewMatrix(const osg::Matrixf& viewMatrix) { mViewMatrix = viewMatrix; }
 
         osg::ref_ptr<osg::Group> mGroup = new osg::Group;
-        osg::Matrixf mPerspectiveMatrix;
         osg::Matrixf mViewMatrix;
-        osg::ref_ptr<osg::StateSet> mCameraStateset;
         std::optional<osg::Matrix> mProjection;
         osg::Vec4f mClear;
         osg::ref_ptr<SceneUtil::LightManager> mLights;
@@ -239,8 +200,8 @@ namespace MWRender
         mTextureStateSet = new osg::StateSet;
         mTextureStateSet->setAttribute(new osg::BlendFunc(osg::BlendFunc::ONE, osg::BlendFunc::ONE_MINUS_SRC_ALPHA));
 
-        mRTTNode = new CharacterPreviewRTTNode(sizeX, sizeY);
-        mRTTNode->setNodeMask(Mask_RenderToTexture);
+        mPreview = new PreviewNode(sizeX, sizeY);
+        mPreview->setNodeMask(Mask_RenderToTexture);
 
         osg::ref_ptr<SceneUtil::LightManager> lightManager = new SceneUtil::LightManager(
             SceneUtil::LightSettings{
@@ -261,14 +222,13 @@ namespace MWRender
         defaultMat->updateStateSet(stateset);
         stateset->setAttribute(defaultMat);
 
-        SceneUtil::ShadowManager::instance().disableShadowsForStateSet(*stateset);
 
         SceneUtil::disableFog(*stateset, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
 
         // TODO: Clean up this mess of loose uniforms that shaders depend on.
         // turn off sky blending
         stateset->addUniform(new osg::Uniform("far", 10000000.0f));
-        stateset->addUniform(new osg::Uniform("near", CharacterPreviewRTTNode::znear));
+        stateset->addUniform(new osg::Uniform("near", PreviewNode::znear));
         stateset->addUniform(new osg::Uniform("skyBlendingStart", 8000000.0f));
         stateset->addUniform(
             new osg::Uniform("screenRes", osg::Vec2f{ static_cast<float>(sizeX), static_cast<float>(sizeY) }));
@@ -306,14 +266,14 @@ namespace MWRender
         light->setQuadraticAttenuation(0.f);
         lightManager->setSunlight(std::move(light));
 
-        mRTTNode->addChild(lightManager);
+        mPreview->addChild(lightManager);
 
-        mRTTNode->mLights = lightManager;
+        mPreview->mLights = lightManager;
 
-        mDrawOnceCallback = new DrawOnceCallback(mRTTNode->mGroup);
-        mRTTNode->addUpdateCallback(mDrawOnceCallback);
+        mDrawOnceCallback = new DrawOnceCallback(mPreview->mGroup);
+        mPreview->addUpdateCallback(mDrawOnceCallback);
 
-        mParent->addChild(mRTTNode);
+        mParent->addChild(mPreview);
     }
 
     CharacterPreview::~CharacterPreview()
@@ -325,7 +285,7 @@ namespace MWRender
 
     osg::Group& PreviewScene::root()
     {
-        return *mRTTNode->mLights;
+        return *mPreview->mLights;
     }
 
     void CharacterPreview::attachTo(osg::Group& parent)
@@ -336,7 +296,7 @@ namespace MWRender
 
     void PreviewScene::configure(const ViewSettings& settings, double time)
     {
-        auto& node = *mRTTNode;
+        auto& node = *mPreview;
         const float aspect = node.mAspectRatio;
         const double n = settings.mNear;
         const double f = settings.mFar;
@@ -345,25 +305,16 @@ namespace MWRender
         node.mClear.x() *= node.mClear.a();
         node.mClear.y() *= node.mClear.a();
         node.mClear.z() *= node.mClear.a();
-
-        // CPU picking and culling use a conventional projection even with reversed shader depth.
-        const bool reversed = SceneUtil::AutoDepth::isReversed();
         if (settings.mOrthographic)
         {
             const double h = settings.mOrthoHeight * .5;
             const double w = h * aspect;
             node.mProjection = osg::Matrix::ortho(-w, w, -h, h, n, f);
-            node.mPerspectiveMatrix
-                = reversed ? SceneUtil::getReversedZProjectionMatrixAsOrtho(-w, w, -h, h, n, f) : *node.mProjection;
         }
         else
         {
             node.mProjection = osg::Matrix::perspective(settings.mFov, aspect, n, f);
-            node.mPerspectiveMatrix = reversed
-                ? SceneUtil::getReversedZProjectionMatrixAsPerspective(settings.mFov, aspect, n, f)
-                : *node.mProjection;
         }
-        node.mGroup->getOrCreateStateSet()->getUniform("projectionMatrix")->set(node.mPerspectiveMatrix);
         root().getOrCreateStateSet()->getUniform("near")->set(settings.mNear);
         auto light = node.mLights->getSunlight();
         light->setPosition(osg::Vec4f(settings.mDirection, 0));
@@ -383,12 +334,12 @@ namespace MWRender
         osgUtil::UpdateVisitor update;
         update.setFrameStamp(stamp);
         update.setTraversalNumber(stamp->getFrameNumber());
-        mRTTNode->accept(update);
+        mPreview->accept(update);
     }
 
     PreviewScene::~PreviewScene()
     {
-        mParent->removeChild(mRTTNode);
+        mParent->removeChild(mPreview);
     }
 
     int PreviewScene::getTextureWidth() const
@@ -422,7 +373,7 @@ namespace MWRender
         // Texture ownership stays with the UI. A resized or closed scene invalidates the link.
         struct PreviewLink final : osg::Referenced
         {
-            osg::observer_ptr<CharacterPreviewRTTNode> mNode;
+            osg::observer_ptr<PreviewNode> mNode;
         };
     }
 
@@ -433,20 +384,20 @@ namespace MWRender
             return std::nullopt;
         auto& node = *link->mNode;
         const auto light = node.mLights->getSunlight();
-        const auto projection = node.mProjection.value_or(
-            osg::Matrix::perspective(node.fovYDegrees, node.mAspectRatio, node.znear, node.zfar));
+        const auto projection = node.projection();
         return PreviewView{ node.mGroup.get(), node.mViewMatrix, osg::Matrixf(projection),
             node.mProjection ? node.mClear : osg::Vec4f(), light->getAmbient(), light->getDiffuse(),
-            light->getPosition(), node.width(), node.height() };
+            light->getPosition(), static_cast<unsigned>(node.mTexture->getTextureWidth()),
+            static_cast<unsigned>(node.mTexture->getTextureHeight()) };
     }
 
     std::unique_ptr<MyGUI::ITexture> PreviewScene::makeGuiTexture()
     {
-        auto* texture = static_cast<osg::Texture2D*>(mRTTNode->getColorTexture(nullptr));
+        auto* texture = mPreview->mTexture.get();
         if (!texture->getUserData())
         {
             osg::ref_ptr<PreviewLink> link = new PreviewLink;
-            link->mNode = mRTTNode;
+            link->mNode = mPreview;
             texture->setUserData(link);
         }
         return std::make_unique<MyGUIPlatform::OSGTexture>(texture, mTextureStateSet);
@@ -466,7 +417,7 @@ namespace MWRender
 
     void PreviewScene::redraw()
     {
-        mRTTNode->setNodeMask(Mask_RenderToTexture);
+        mPreview->setNodeMask(Mask_RenderToTexture);
         mDrawOnceCallback->redrawNextFrame();
     }
 
@@ -484,12 +435,7 @@ namespace MWRender
         sizeX = std::max(sizeX, 0);
         sizeY = std::max(sizeY, 0);
 
-        // NB Camera::setViewport has threading issues
-        osg::ref_ptr<osg::StateSet> stateset = new osg::StateSet;
-        // This expects Y-down convention; historically the origin was (0, mSizeY - sizeY)
         mViewport = new osg::Viewport(0, 0, std::min(mSizeX, sizeX), std::min(mSizeY, sizeY));
-        stateset->setAttributeAndModes(mViewport);
-        mRTTNode->setCameraStateset(stateset);
 
         redraw();
     }
@@ -593,11 +539,11 @@ namespace MWRender
         // works correctly
         visitor.setTraversalNumber(mDrawOnceCallback->getLastRenderedFrame());
 
-        auto* camera = mRTTNode->getCamera(nullptr);
-        osg::Node::NodeMask nodeMask = camera->getNodeMask();
-        camera->setNodeMask(~0u);
+        // Picking must also work before any render traversal has applied the view.
+        auto* camera = mPreview->mPickingCamera.get();
+        camera->setViewMatrix(mPreview->mViewMatrix);
+        camera->setProjectionMatrix(mPreview->projection());
         camera->accept(visitor);
-        camera->setNodeMask(nodeMask);
 
         if (intersector->containsIntersections())
         {
@@ -622,7 +568,7 @@ namespace MWRender
         mNode->setScale(scale);
 
         auto viewMatrix = osg::Matrixf::lookAt(mPosition * scale.z(), mLookAt * scale.z(), osg::Vec3f(0, 0, 1));
-        mRTTNode->setViewMatrix(viewMatrix);
+        mPreview->setViewMatrix(viewMatrix);
     }
 
     // --------------------------------------------------------------------------------------------------
@@ -652,7 +598,7 @@ namespace MWRender
         rebuild();
     }
 
-    class UpdateCameraCallback : public SceneUtil::NodeCallback<UpdateCameraCallback, CharacterPreviewRTTNode*>
+    class UpdateCameraCallback : public SceneUtil::NodeCallback<UpdateCameraCallback, PreviewNode*>
     {
     public:
         UpdateCameraCallback(
@@ -663,7 +609,7 @@ namespace MWRender
         {
         }
 
-        void operator()(CharacterPreviewRTTNode* node, osg::NodeVisitor* nv)
+        void operator()(PreviewNode* node, osg::NodeVisitor* nv)
         {
             // Update keyframe controllers in the scene graph first...
             traverse(node, nv);
@@ -694,13 +640,13 @@ namespace MWRender
 
         // attach camera to follow the head node
         if (mUpdateCameraCallback)
-            mRTTNode->removeUpdateCallback(mUpdateCameraCallback);
+            mPreview->removeUpdateCallback(mUpdateCameraCallback);
 
         const osg::Node* head = mAnimation->getNode("Bip01 Head");
         if (head)
         {
             mUpdateCameraCallback = new UpdateCameraCallback(head, mPosition, mLookAt);
-            mRTTNode->addUpdateCallback(mUpdateCameraCallback);
+            mPreview->addUpdateCallback(mUpdateCameraCallback);
         }
         else
             Log(Debug::Error) << "Error: Bip01 Head node not found";

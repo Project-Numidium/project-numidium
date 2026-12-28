@@ -10,7 +10,7 @@ endif()
 include(jolt.cmake)
 numidium_add_jolt()
 
-if(BUILD_NUMIDIUM AND NUMIDIUM_ENABLE_VSG)
+if(BUILD_NUMIDIUM)
     include(vsg.cmake)
     numidium_add_vsg()
     set(NUMIDIUM_VSG_NOTICES "${NUMIDIUM_VSG_NOTICES}" PARENT_SCOPE)

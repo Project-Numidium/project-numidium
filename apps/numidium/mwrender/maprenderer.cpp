@@ -47,7 +47,7 @@ namespace MWRender
     {
         if (mWorld)
             return;
-        auto world = std::make_unique<GlobalMap>(mLocal.getRoot(), mQueue);
+        auto world = std::make_unique<GlobalMap>(mQueue, mLocal.capture());
         world->render(palette, pixelsPerCell);
         mWorld = std::move(world);
         ++mRevision;
@@ -103,8 +103,6 @@ namespace MWRender
     {
         mPosition = position;
         mDirection = direction;
-        if (mWorld)
-            mWorld->cleanupCameras();
         const auto now = std::chrono::steady_clock::now();
         if (mMultiplayer && now >= mNextSave)
         {

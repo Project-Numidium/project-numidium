@@ -103,13 +103,17 @@ namespace MWRender
 
     VsgTextures::Image VsgTextures::load(const std::string& path, bool wrapS, bool wrapT)
     {
-        auto& result = mTextures[{ path, wrapS, wrapT }];
-        if (!result)
+        const auto key = std::tuple{ path, wrapS, wrapT };
         {
-            auto image = mImages.getImage(VFS::Path::Normalized(path));
-            result = sample(copyVsgPixels(*image), wrapS, wrapT);
+            std::lock_guard lock(mMutex);
+            if (auto it = mTextures.find(key); it != mTextures.end())
+                return it->second;
         }
-        return result;
+        // Decode outside the cache lock. Concurrent misses publish a single sampler.
+        auto image = mImages.getImage(VFS::Path::Normalized(path));
+        auto result = sample(copyVsgPixels(*image), wrapS, wrapT);
+        std::lock_guard lock(mMutex);
+        return mTextures.try_emplace(key, result).first->second;
     }
 
     void VsgTextures::prune()

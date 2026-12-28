@@ -20,8 +20,8 @@ namespace MWRender
     {
     public:
         virtual ~UiPass() = default;
-        virtual void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
-            const VsgScene* scene, unsigned slot, bool uiOnly)
+        virtual void prepare(
+            std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent, const VsgScene* scene, unsigned slot)
             = 0;
     };
 

@@ -153,7 +153,7 @@ namespace MWRender
         // Each view has its own command pool and traversal. VSG collects the
         // buffers by submitOrder, independent of the order recording finishes.
         vsg::TransferTask::TransferResult transfer;
-        std::array<std::future<void>, 3> jobs;
+        std::array<std::future<void>, Main - Upload> jobs;
         try
         {
             jobs[0] = mRecorders[0].start(std::packaged_task([&task, commands, stamp, &transfer] {

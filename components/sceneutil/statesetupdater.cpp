@@ -1,6 +1,5 @@
 #include "statesetupdater.hpp"
 
-#include <components/stereo/stereomanager.hpp>
 
 #include <osg/Node>
 #include <osg/NodeVisitor>
@@ -42,15 +41,6 @@ namespace SceneUtil
     {
         auto stateset = getCvDependentStateset(cv);
         apply(stateset, cv);
-
-        if (Stereo::getStereo())
-        {
-            auto& sm = Stereo::Manager::instance();
-            if (sm.getEye(cv) == Stereo::Eye::Left)
-                applyLeft(stateset, cv);
-            if (sm.getEye(cv) == Stereo::Eye::Right)
-                applyRight(stateset, cv);
-        }
 
         cv->pushStateSet(stateset);
         traverse(node, cv);

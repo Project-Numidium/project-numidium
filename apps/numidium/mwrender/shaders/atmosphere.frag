@@ -1,13 +1,12 @@
 #version 450
 layout(location=0) in vec3 ray;
-layout(location=1) flat in vec3 camera;
-layout(location=2) flat in vec2 depthParams;
-layout(location=3) flat in vec3 sunDirection;
+layout(location=1) in vec3 uvAlpha;
+layout(location=2) flat in int layer;
 layout(location=0) out vec4 outColor;
-layout(binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation; } env;
-layout(binding=2) uniform sampler2D surfaceMap;
-layout(binding=3) uniform sampler2D nextClouds;
+layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+layout(set=1,binding=1) uniform Environment { vec4 sky, cloud, weather, water, rotation, sun, disc; } env;
+layout(set=1,binding=2) uniform sampler2D surfaceMap;
+layout(set=1,binding=3) uniform sampler2D nextClouds;
 
 vec3 encode(vec3 rgb)
 {
@@ -15,26 +14,28 @@ vec3 encode(vec3 rgb)
     return mix(rgb/12.92,pow((max(rgb,vec3(0))+.055)/1.055,vec3(2.4)),greaterThan(rgb,vec3(.04045)));
 }
 
-vec2 cloudUV(vec3 dir, vec2 axis)
-{
-    vec2 rotated = vec2(dot(dir.xy,axis), dot(dir.xy,vec2(-axis.y,axis.x)));
-    return .5 + rotated / (1.5 + dir.z) + vec2(0,env.weather.x);
-}
-
 void main()
 {
-    vec3 dir = normalize(ray);
-    gl_FragDepth = 0;
-    vec4 c = mix(texture(surfaceMap,cloudUV(dir,env.rotation.xy)),
-        texture(nextClouds,cloudUV(dir,env.rotation.zw)),env.weather.y);
-    float cover = c.a * smoothstep(.01,.25,dir.z);
-    if (env.sky.a > 0)
+    if (layer == 0 && env.water.z > .5)
     {
-        outColor = vec4(encode(c.rgb * env.cloud.rgb),cover);
+        outColor = vec4(encode(scene.fog.rgb),1);
         return;
     }
-    vec3 sky = mix(scene.fog.rgb,env.sky.rgb,smoothstep(0,.45,dir.z));
-    float sun = max(0,dot(dir,sunDirection));
-    sky += scene.sun.rgb * (.3*pow(sun,64) + smoothstep(.9994,.9997,sun));
-    outColor = vec4(encode(mix(sky,c.rgb * env.cloud.rgb,cover)),1);
+    if (layer >= 2)
+    {
+        vec4 cloud = layer == 2 ? texture(surfaceMap,uvAlpha.xy) : texture(nextClouds,uvAlpha.xy);
+        float opacity = layer == 2 ? 1-env.weather.y : env.weather.y;
+        vec3 color = mix(scene.fog.rgb,clamp(cloud.rgb*env.cloud.rgb,0,1),uvAlpha.z);
+        outColor = vec4(encode(color),cloud.a*opacity*uvAlpha.z);
+        return;
+    }
+    vec3 dir = normalize(ray);
+    // The atmosphere mesh interpolates the transition from fog at the
+    // horizon to the current weather colour. Fill the zenith above it.
+    float fade = layer == 1 ? uvAlpha.z : smoothstep(0,.45,dir.z);
+    float alignment = max(0,dot(dir,env.sun.xyz/max(.00001,length(env.sun.xyz))));
+    float halo = .3*pow(alignment,64)*env.sun.w;
+    vec3 sky = mix(scene.fog.rgb,env.sky.rgb,fade) + scene.sun.rgb*halo;
+    sky = mix(sky,env.disc.rgb,env.disc.a*smoothstep(.9994,.9997,alignment));
+    outColor = vec4(encode(sky),1);
 }

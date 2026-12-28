@@ -69,8 +69,6 @@ namespace MWRender
         int mPartPriorities[ESM::PRT_Count];
 
         osg::Vec3f mFirstPersonOffset;
-        // Field of view to use when rendering first person meshes
-        float mFirstPersonFieldOfView;
 
         std::shared_ptr<HeadAnimationTime> mHeadAnimationTime;
         std::shared_ptr<WeaponAnimationTime> mWeaponAnimationTime;
@@ -97,7 +95,6 @@ namespace MWRender
         void addPartGroup(int group, int priority, const std::vector<ESM::PartReference>& parts,
             bool enchantedGlow = false, osg::Vec4f* glowColor = nullptr);
 
-        void setRenderBin();
 
         osg::ref_ptr<RotateController> mFirstPersonNeckController;
 
@@ -120,8 +117,7 @@ namespace MWRender
          * @param viewMode
          */
         NpcAnimation(const MWWorld::Ptr& ptr, osg::ref_ptr<osg::Group> parentNode,
-            Resource::ResourceSystem* resourceSystem, bool disableSounds = false, ViewMode viewMode = VM_Normal,
-            float firstPersonFieldOfView = 55.f);
+            Resource::ResourceSystem* resourceSystem, bool disableSounds = false, ViewMode viewMode = VM_Normal);
         virtual ~NpcAnimation();
 
         void enableHeadAnimation(bool enable) override;

@@ -26,8 +26,8 @@ namespace Terrain
 
     class DebugChunkManager;
 
-    // A second renderer can consume the exact stitched geometry selected during
-    // main-view culling. Auxiliary views still traverse their own page selection.
+    // A caller-owned snapshot of the selected, stitched pages. Never
+    // populated as a side effect of a render or intersection traversal.
     struct PageView
     {
         struct Page
@@ -36,7 +36,7 @@ namespace Terrain
             osg::Vec2f mCenter;
             float mSize;
         };
-        osg::Object* mCamera = nullptr;
+        osg::ref_ptr<osg::Object> mViewKey = new osg::Group;
         std::vector<Page> mPages;
     };
 
@@ -45,10 +45,9 @@ namespace Terrain
         : public TerrainGrid // note: derived from TerrainGrid is only to render default cells (see loadCell)
     {
     public:
-        QuadTreeWorld(osg::Group* parent, osg::Group* compileRoot, Resource::ResourceSystem* resourceSystem,
-            Storage* storage, unsigned int nodeMask, unsigned int preCompileMask, unsigned int borderMask,
-            int compMapResolution, float comMapLevel, float lodFactor, int vertexLodMod, float maxCompGeometrySize,
-            bool debugChunks, ESM::RefId worldspace, double expiryDelay);
+        QuadTreeWorld(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
+            unsigned int nodeMask, unsigned int borderMask, float lodFactor, int vertexLodMod, bool debugChunks,
+            ESM::RefId worldspace, double expiryDelay);
 
         ~QuadTreeWorld();
 
@@ -70,7 +69,6 @@ namespace Terrain
             Loading::Reporter& reporter) override;
         void rebuildViews() override;
 
-        void reportStats(unsigned int frameNumber, osg::Stats* stats) override;
 
         class ChunkManager
         {
@@ -103,12 +101,10 @@ namespace Terrain
         };
         void addChunkManager(ChunkManager*);
         void selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime);
-        void setPageView(const std::shared_ptr<PageView>& view) { mPageView = view; }
 
     private:
         void visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
             osg::NodeVisitor* visitor, PageView* pages);
-        std::weak_ptr<PageView> mPageView;
         void ensureQuadTreeBuilt();
         void loadRenderingNode(
             ViewDataEntry& entry, ViewData* vd, float cellWorldSize, const osg::Vec4i& gridbounds, bool compile);

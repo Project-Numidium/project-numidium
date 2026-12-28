@@ -32,7 +32,7 @@ namespace MWRender
 
     class NpcAnimation;
     class DrawOnceCallback;
-    class CharacterPreviewRTTNode;
+    class PreviewNode;
 
     struct ViewSettings
     {
@@ -94,7 +94,7 @@ namespace MWRender
         Resource::ResourceSystem* mResourceSystem;
         osg::ref_ptr<osg::StateSet> mTextureStateSet;
         osg::ref_ptr<DrawOnceCallback> mDrawOnceCallback;
-        osg::ref_ptr<CharacterPreviewRTTNode> mRTTNode;
+        osg::ref_ptr<PreviewNode> mPreview;
         int mSizeX;
         int mSizeY;
     };

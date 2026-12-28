@@ -10,7 +10,6 @@
 
 #include <components/vfs/pathutil.hpp>
 
-#include "precipitationocclusion.hpp"
 #include "skyutil.hpp"
 
 namespace osg
@@ -34,7 +33,6 @@ namespace Resource
 
 namespace SceneUtil
 {
-    class RTTNode;
     class Material;
 }
 
@@ -48,8 +46,8 @@ namespace MWRender
     class SkyManager
     {
     public:
-        SkyManager(osg::Group* parentNode, osg::Group* rootNode, osg::Camera* camera,
-            Resource::SceneManager* sceneManager, bool enableSkyRTT);
+        SkyManager(
+            osg::Group* parentNode, osg::Camera* camera, Resource::SceneManager* sceneManager);
         ~SkyManager();
 
         void update(float duration);
@@ -103,7 +101,6 @@ namespace MWRender
 
         void setSunglare(bool enabled);
 
-        SceneUtil::RTTNode* getSkyRTT() { return mSkyRTT.get(); }
 
         void describeSky(ExteriorFrame& frame) const;
         osg::Vec4f getSkyColor() const { return mSkyColour; }
@@ -144,6 +141,9 @@ namespace MWRender
         osg::ref_ptr<AtmosphereUpdater> mAtmosphereUpdater;
 
         std::unique_ptr<Sun> mSun;
+        osg::Vec3f mSunDirection;
+        osg::Vec4f mSunDisc;
+        bool mSunVisible = true;
         std::unique_ptr<Moon> mMasser;
         std::unique_ptr<Moon> mSecunda;
 
@@ -153,7 +153,6 @@ namespace MWRender
         osg::ref_ptr<RainCounter> mCounter;
         osg::ref_ptr<RainShooter> mRainShooter;
 
-        std::unique_ptr<PrecipitationOccluder> mPrecipitationOccluder;
 
         float mCloudAnimationTimer;
 
@@ -187,9 +186,7 @@ namespace MWRender
 
         osg::Vec4f mMoonScriptColor;
 
-        osg::ref_ptr<SceneUtil::RTTNode> mSkyRTT;
 
-        bool mPrecipitationOcclusion = false;
         bool mParticleOcclusion = false;
         bool mCreated = false;
         bool mIsStorm = false;

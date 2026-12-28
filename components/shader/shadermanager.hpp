@@ -14,11 +14,6 @@
 #include <osg/Shader>
 #include <osg/ref_ptr>
 
-namespace osgViewer
-{
-    class Viewer;
-}
-
 namespace Shader
 {
     struct HotReloadManager;
@@ -32,6 +27,7 @@ namespace Shader
         ~ShaderManager();
 
         void setShaderPath(const std::filesystem::path& path);
+        bool hasShaderPath() const { return !mPath.empty(); }
 
         typedef std::map<std::string, std::string> DefineMap;
 
@@ -90,7 +86,8 @@ namespace Shader
 
         int reserveGlobalTextureUnits(Slot slot, int count = 1);
 
-        void update(osgViewer::Viewer& viewer);
+        // Call only while shader consumers are idle.
+        void update();
         void setHotReloadEnabled(bool value);
         void triggerShaderReload();
 

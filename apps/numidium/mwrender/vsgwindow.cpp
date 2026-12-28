@@ -1,6 +1,7 @@
 #include "vsgwindow.hpp"
 #include "vsgviews.hpp"
 
+#include "localmap.hpp"
 #include "screenshotmanager.hpp"
 #include "vsgframe.hpp"
 #include "vsgpreviews.hpp"
@@ -92,6 +93,15 @@ namespace MWRender
             return { static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
         }
 
+        VkPresentModeKHR presentMode(SDLUtil::VSyncMode mode)
+        {
+            if (mode == SDLUtil::VSyncMode::Disabled)
+                return VK_PRESENT_MODE_IMMEDIATE_KHR;
+            if (mode == SDLUtil::VSyncMode::Adaptive)
+                return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+
         vsg::ref_ptr<vsg::WindowAdapter> createSurface(
             SDL_Window* window, bool hasScene, bool capture, bool client = false)
         {
@@ -109,11 +119,7 @@ namespace MWRender
             traits->width = extent.width;
             traits->height = extent.height;
             traits->instanceExtensionNames.assign(extensions, extensions + count);
-            const SDLUtil::VSyncMode sync = Settings::video().mVsyncMode;
-            if (sync == SDLUtil::VSyncMode::Disabled)
-                traits->swapchainPreferences.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-            else if (sync == SDLUtil::VSyncMode::Adaptive)
-                traits->swapchainPreferences.presentMode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+            traits->swapchainPreferences.presentMode = presentMode(Settings::video().mVsyncMode);
 
             const auto instance
                 = vsg::Instance::create(traits->instanceExtensionNames, traits->requestedLayers, traits->vulkanVersion);
@@ -338,12 +344,78 @@ namespace MWRender
             void apply(vsg::Command& node) override { mNodes.emplace_back(&node); }
         };
 
-        class ClientPresenter final : public MyGUIPlatform::UiPresenter, public InteriorPresenter, public SceneCapture
+        struct TileCopy final : vsg::Inherit<vsg::Command, TileCopy>
+        {
+            vsg::ref_ptr<vsg::Image> mImage;
+            vsg::ref_ptr<vsg::Buffer> mBuffer;
+            osg::ref_ptr<osg::Image> mPixels;
+            MapCapture::Receive mReceive;
+
+            TileCopy(vsg::Device* device, vsg::ImageView& view, MapCapture::Receive receive)
+                : mImage(view.image)
+                , mPixels(new osg::Image)
+                , mReceive(std::move(receive))
+            {
+                mPixels->allocateImage(mImage->extent.width, mImage->extent.height, 1, GL_RGBA, GL_UNSIGNED_BYTE);
+                mBuffer = vsg::createBufferAndMemory(device, mPixels->getTotalSizeInBytes(),
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            }
+
+            void record(vsg::CommandBuffer& cmd) const override
+            {
+                VkImageMemoryBarrier barrier{};
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.image = mImage->vk(cmd.deviceID);
+                barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+                barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(cmd.vk(),
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                VkBufferImageCopy region{};
+                region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+                region.imageExtent = mImage->extent;
+                vkCmdCopyImageToBuffer(
+                    cmd.vk(), barrier.image, barrier.newLayout, mBuffer->vk(cmd.deviceID), 1, &region);
+                std::swap(barrier.oldLayout, barrier.newLayout);
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                VkMemoryBarrier host{};
+                host.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+                host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+                vkCmdPipelineBarrier(cmd.vk(), VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &host, 0, nullptr, 1,
+                    &barrier);
+            }
+
+            void finish(uint32_t device)
+            {
+                auto* memory = mBuffer->getDeviceMemory(device);
+                void* pixels = nullptr;
+                if (memory->map(0, VK_WHOLE_SIZE, 0, &pixels) != VK_SUCCESS)
+                    throw std::runtime_error("Vulkan map readback failed");
+                std::memcpy(mPixels->data(), pixels, mPixels->getTotalSizeInBytes());
+                memory->unmap();
+                mReceive(*mPixels);
+                Log(Debug::Verbose) << "VSG atlas tile captured";
+            }
+        };
+
+        class ClientPresenter final : public MyGUIPlatform::UiPresenter,
+                                      public InteriorPresenter,
+                                      public SceneCapture,
+                                      public MapCapture
         {
             SDL_Window* mWindow = nullptr;
             vsg::ref_ptr<vsg::WindowAdapter> mAdapter;
             vsg::ref_ptr<vsg::Viewer> mViewer;
-            vsg::ref_ptr<vsg::CommandGraph> mGraph, mReflection, mShadow;
+            vsg::ref_ptr<vsg::CommandGraph> mGraph, mReflection;
+            vsg::CommandGraphs mShadows;
             vsg::ref_ptr<vsg::CommandGraph> mUploads;
             VsgPreviews mPreviews;
             std::shared_ptr<UiPass> mPass;
@@ -352,8 +424,14 @@ namespace MWRender
 
             std::unique_ptr<VsgFrames> mFrames;
             SceneResources mResources;
+            std::vector<std::pair<osg::ref_ptr<osg::Texture2D>, MapCapture::Receive>> mMapRequests;
 
-            void configure(VsgScene* scene, bool rebuild)
+            void captureTile(osg::Texture2D& texture, MapCapture::Receive receive) override
+            {
+                mMapRequests.emplace_back(&texture, std::move(receive));
+            }
+
+            std::future<void> configure(VsgScene* scene, bool rebuild)
             {
                 mFrames->drain();
                 mResources.mNodes.clear();
@@ -361,35 +439,85 @@ namespace MWRender
                 {
                     mGraph->children.clear();
                     mReflection->children.clear();
-                    mShadow->children.clear();
+                    for (auto& shadow : mShadows)
+                        shadow->children.clear();
                     mUploads->children.clear();
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Start);
                     mPass
-                        = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, *mShadow }, scene, mPreviews, mPass);
+                        = addUiPass(*mAdapter, *mUploads, { *mGraph, *mReflection, mShadows }, scene, mPreviews, mPass);
                     mFrames->attach(*mUploads, VsgFrames::TimestampPoint::Prepared);
                     mFrames->attach(*mGraph, VsgFrames::TimestampPoint::Rendered);
                     // Compile contexts are specific to the set of views.
                     mViewer->compileManager = {};
                 }
                 if (mViewer->recordAndSubmitTasks.empty())
-                    mViewer->assignRecordAndSubmitTaskAndPresentation({ mUploads, mReflection, mShadow, mGraph });
+                {
+                    vsg::CommandGraphs graphs{ mUploads };
+                    graphs.insert(graphs.end(), mShadows.begin(), mShadows.end());
+                    graphs.push_back(mReflection);
+                    graphs.push_back(mGraph);
+                    mViewer->assignRecordAndSubmitTaskAndPresentation(graphs);
+                }
                 if (mViewer->presentations.empty() || mViewer->recordAndSubmitTasks.empty())
                     throw std::runtime_error("VSG did not configure client presentation");
-                if (const auto result = mViewer->compile(); !result)
-                    throw std::runtime_error(result.message);
-                mReflection->accept(mResources);
-                mShadow->accept(mResources);
-                mGraph->accept(mResources);
-                mUploads->accept(mResources);
                 if (mDisplayed.get() != (scene ? scene->root().get() : nullptr))
                     Log(Debug::Verbose) << "VSG client scene: "
-                                        << (!scene                     ? "legacy background"
+                                        << (!scene                     ? "interface"
                                                    : scene->exterior() ? "live exterior"
                                                                        : "live interior");
                 mDisplayed = scene ? scene->root() : vsg::ref_ptr<vsg::Group>{};
+                // The detached frame graph is read-only until the compile finishes.
+                // UI staging uses a separate context and does not mutate graph topology.
+                return std::async(std::launch::async, [this] {
+                    if (const auto result = mViewer->compile(); !result)
+                        throw std::runtime_error(result.message);
+                    mReflection->accept(mResources);
+                    for (auto& shadow : mShadows)
+                        shadow->accept(mResources);
+                    mGraph->accept(mResources);
+                    mUploads->accept(mResources);
+                });
             }
+            // A latency-sensitive client waits for the previous submission before
+            // sampling SDL, rather than queuing another frame of stale input.
+            bool mSingleFrame = std::getenv("NUMIDIUM_VSG_LOW_LATENCY") != nullptr;
+            bool mProfile = std::getenv("NUMIDIUM_VSG_PROFILE") != nullptr;
+            std::chrono::steady_clock::time_point mInputTime{};
+            double mInputTotal = 0;
+            unsigned mInputSamples = 0;
+
+            void beforeInput() override
+            {
+                if (mSingleFrame)
+                    mFrames->drain();
+                if (mProfile)
+                    mInputTime = std::chrono::steady_clock::now();
+            }
+
+            void measureInput()
+            {
+                if (!mProfile || mInputTime == std::chrono::steady_clock::time_point{})
+                    return;
+                const auto elapsed = std::chrono::steady_clock::now() - mInputTime;
+                mInputTime = {};
+                mInputTotal += std::chrono::duration<double, std::milli>(elapsed).count();
+                if (++mInputSamples == 120)
+                    reportInput();
+            }
+
+            void reportInput()
+            {
+                if (!mInputSamples)
+                    return;
+                Log(Debug::Info) << "VSG input to present mean ms: " << mInputTotal / mInputSamples
+                                 << " samples=" << mInputSamples << " max frames in flight=" << (mSingleFrame ? 1 : 2);
+                mInputSamples = 0;
+                mInputTotal = 0;
+            }
+
             std::vector<MyGUIPlatform::Batch> mBatches;
             bool mRebuild = false;
+            SDLUtil::VSyncMode mSync = Settings::video().mVsyncMode;
             std::deque<Screenshot> mPendingScreenshots;
             Screenshot mSceneCapture;
             std::filesystem::path mScreenshots;
@@ -417,6 +545,7 @@ namespace MWRender
 
             ~ClientPresenter() override
             {
+                reportInput();
                 if (mViewer)
                     mViewer->deviceWaitIdle();
             }
@@ -463,20 +592,26 @@ namespace MWRender
                 mGraph = vsg::CommandGraph::create(mAdapter);
                 mUploads = vsg::CommandGraph::create(mAdapter);
                 mReflection = vsg::CommandGraph::create(mAdapter);
-                mShadow = vsg::CommandGraph::create(mAdapter);
+                for (int i = VsgFrames::Shadow; i < VsgFrames::Reflection; ++i)
+                {
+                    auto shadow = vsg::CommandGraph::create(mAdapter);
+                    shadow->submitOrder = i;
+                    mShadows.push_back(shadow);
+                }
                 mUploads->submitOrder = VsgFrames::Upload;
                 mReflection->submitOrder = VsgFrames::Reflection;
-                mShadow->submitOrder = VsgFrames::Shadow;
                 mFrames = std::make_unique<VsgFrames>(*mAdapter, mGraph->queueFamily);
-                configure(nullptr, true);
-                Log(Debug::Info) << "VSG client UI ready with offscreen OpenGL scene and preview targets";
+                configure(nullptr, true).get();
+                if (SDL_GL_GetCurrentContext())
+                    throw std::runtime_error("Unexpected OpenGL context on Vulkan client thread");
+                Log(Debug::Info) << "VSG client UI ready with native Vulkan targets";
             }
             catch (const vsg::Exception& error)
             {
                 throw std::runtime_error("VSG UI initialization: " + error.message);
             }
 
-            void draw(osg::State&, std::span<const MyGUIPlatform::Batch> batches) override
+            void draw(std::span<const MyGUIPlatform::Batch> batches) override
             {
                 mBatches.insert(mBatches.end(), batches.begin(), batches.end());
             }
@@ -484,10 +619,10 @@ namespace MWRender
             bool ownsWorld() const override
             {
                 auto scene = mActive.lock();
-                return scene && !scene->legacyVisible();
+                return scene != nullptr;
             }
 
-            void present(osg::GraphicsContext& context, bool uiOnly) override
+            void present(osg::FrameStamp* stamp, bool uiOnly) override
             try
             {
                 const auto size = pixelSize(mWindow);
@@ -495,6 +630,12 @@ namespace MWRender
                 {
                     mBatches.clear();
                     return;
+                }
+                if (mSync != Settings::video().mVsyncMode.get())
+                {
+                    mSync = Settings::video().mVsyncMode;
+                    mAdapter->traits()->swapchainPreferences.presentMode = presentMode(mSync);
+                    mRebuild = true;
                 }
                 if (mRebuild || size.width != mAdapter->extent2D().width || size.height != mAdapter->extent2D().height)
                 {
@@ -505,24 +646,43 @@ namespace MWRender
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
                 const auto slot = mFrames->begin();
-                // Startup splash and unconverted worlds still need the GL background.
-                // Loading screens, menus and video already supply complete UI batches.
                 const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
-                auto* stamp = context.getState()->getFrameStamp();
-                const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D());
                 const bool partsChanged = scene && scene->updateScene(stamp ? stamp->getFrameNumber() : mFrame, stamp);
+                if (scene)
+                    for (auto& request : mMapRequests)
+                        mBatches.push_back({ request.first, {}, {}, 0 });
                 const bool previewsChanged
-                    = mPreviews.update(*mAdapter, mBatches, stamp ? stamp->getFrameNumber() : mFrame);
+                    = mPreviews.update(*mAdapter, scene.get(), mBatches, stamp ? stamp->getFrameNumber() : mFrame);
+                const bool passesChanged = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap());
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);
+                std::future<void> compile;
                 if (partsChanged || rebuild)
-                    configure(scene.get(), rebuild);
-                mFrames->mark(VsgFrames::Compile);
+                    compile = configure(scene.get(), rebuild);
                 if (mSceneCapture)
                     mBatches.clear();
-                mPass->prepare(*context.getState(), mBatches, mAdapter->extent2D(), scene.get(), slot, uiOnly);
+                mPass->prepare(mBatches, mAdapter->extent2D(), scene.get(), slot);
                 mBatches.clear();
+                mFrames->mark(VsgFrames::Ui);
+                if (compile.valid())
+                    compile.get();
+                mFrames->mark(VsgFrames::Compile);
+                const auto commands = mGraph->children.size();
+                std::vector<vsg::ref_ptr<TileCopy>> copies;
+                if (scene)
+                {
+                    for (auto& [tile, receive] : mMapRequests)
+                    {
+                        auto view = mPreviews.find(tile.get());
+                        if (!view)
+                            throw std::runtime_error("Missing requested map tile");
+                        auto copy = TileCopy::create(mAdapter->getDevice().get(), *view, std::move(receive));
+                        mGraph->addChild(copy);
+                        copies.push_back(copy);
+                    }
+                    mMapRequests.clear();
+                }
                 vsg::ref_ptr<Capture> capture;
                 // Loading frames depend on IO and can outnumber the entire gameplay test.
                 ++mFrame;
@@ -535,14 +695,17 @@ namespace MWRender
                     capture = Capture::create(mAdapter);
                     mGraph->addChild(capture);
                 }
-                mFrames->mark(VsgFrames::Ui);
                 mRebuild = !presentFrame(*mViewer, mFrames.get());
                 mFrames->mark(VsgFrames::Present);
-                mFrames->finish(capture.valid());
+                if (scene && !mSceneCapture && !mRebuild)
+                    measureInput();
+                mFrames->finish(capture.valid() || !copies.empty());
+                for (auto& copy : copies)
+                    copy->finish(mAdapter->getDevice()->deviceID);
+                mGraph->children.resize(commands);
                 mResources.releaseSources(mAdapter->getDevice()->deviceID);
                 if (capture)
                 {
-                    mGraph->children.pop_back();
                     const auto path = test ? mScreenshots / ("vsg-ui-" + std::to_string(captureFrame) + ".bmp")
                                            : std::filesystem::path{};
                     // A save renders an extra frame without the HUD. Keep normal
@@ -575,7 +738,7 @@ namespace MWRender
             if (!options.mCell.empty())
             {
                 scene = std::make_unique<VsgScene>(options, adapter->extent2D(), adapter->surfaceFormat().format);
-                view = sceneView(scene->camera(), scene->root());
+                view = sceneView(scene->camera(), unshadowedView(scene->root()));
             }
             auto viewer = vsg::Viewer::create();
             viewer->addWindow(adapter);
@@ -679,7 +842,7 @@ namespace MWRender
         {
             Log(Debug::Error) << "VSG: " << error.what();
         }
-        Log(Debug::Error) << "Check your Vulkan driver or start with --renderer=opengl.";
+        Log(Debug::Error) << "Check the Vulkan driver and display configuration.";
         return 1;
     }
 }

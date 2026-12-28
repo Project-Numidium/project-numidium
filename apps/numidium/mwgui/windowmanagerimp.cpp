@@ -1,4 +1,5 @@
 #include "windowmanagerimp.hpp"
+#include <components/sceneutil/frameloop.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -8,7 +9,6 @@
 
 #include <osg/Image>
 #include <osg/ref_ptr>
-#include <osgViewer/Viewer>
 
 #include <MyGUI_ClipboardManager.h>
 #include <MyGUI_FactoryManager.h>
@@ -144,12 +144,12 @@ namespace MWGui
         }
     }
 
-    WindowManager::WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
+    WindowManager::WindowManager(SDL_Window* window, SceneUtil::FrameLoop* viewer,
         Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
         const std::filesystem::path& logpath, const std::filesystem::path& resources,
-        Translation::Storage& translationDataStorage,
-        ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
-        Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame)
+        Translation::Storage& translationDataStorage, ToUTF8::FromType encoding, bool exportFonts,
+        const std::string& versionDescription, Files::ConfigurationManager& cfgMgr,
+        std::function<void(bool render)> stepFrame)
         : mOldUpdateMask(0)
         , mOldCullMask(0)
         , mStore(nullptr)
@@ -199,7 +199,7 @@ namespace MWGui
     {
         mScalingFactor = Settings::gui().mScalingFactor * SDL_GetWindowPixelDensity(window);
         constexpr VFS::Path::NormalizedView resourcePath("mygui");
-        mGuiPlatform = std::make_unique<MyGUIPlatform::Platform>(viewer, guiRoot, resourceSystem->getImageManager(),
+        mGuiPlatform = std::make_unique<MyGUIPlatform::Platform>(viewer, resourceSystem->getImageManager(),
             resourceSystem->getVFS(), mScalingFactor, resourcePath, logpath / "MyGUI.log");
 
         mGui = std::make_unique<MyGUI::Gui>();
@@ -284,10 +284,9 @@ namespace MWGui
         MyGUI::ClipboardManager::getInstance().eventClipboardRequested
             += MyGUI::newDelegate(this, &WindowManager::onClipboardRequested);
 
-        mVideoWrapper = std::make_unique<SDLUtil::VideoWrapper>(window, viewer);
+        mVideoWrapper = std::make_unique<SDLUtil::VideoWrapper>(window);
         mVideoWrapper->setGammaContrast(Settings::video().mGamma, Settings::video().mContrast);
 
-        mGuiPlatform->getRenderManagerPtr()->enableShaders(mResourceSystem->getSceneManager()->getShaderManager());
 
         mStatsWatcher = std::make_unique<StatsWatcher>();
     }
@@ -1053,9 +1052,6 @@ namespace MWGui
 
         mToolTips->onFrame(frameDuration);
 
-        if (mLocalMapRender)
-            mLocalMapRender->cleanupCameras();
-
         mDebugWindow->onFrame(frameDuration);
 
 
@@ -1242,8 +1238,6 @@ namespace MWGui
                     || setting.second == "window mode" || setting.second == "window border"))
                 changeRes = true;
 
-            else if (setting.first == "Video" && setting.second == "vsync mode")
-                mVideoWrapper->setSyncToVBlank(Settings::video().mVsyncMode);
             else if (setting.first == "Video" && (setting.second == "gamma" || setting.second == "contrast"))
                 mVideoWrapper->setGammaContrast(Settings::video().mGamma, Settings::video().mContrast);
         }

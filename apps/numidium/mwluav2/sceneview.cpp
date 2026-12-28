@@ -1,4 +1,5 @@
 #include "sceneview.hpp"
+#include <components/sceneutil/frameloop.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
@@ -230,7 +231,7 @@ namespace LuaV2
         }
     };
 
-    SceneView::SceneView(osgViewer::Viewer& viewer, Network::Session& session, Client& client, unsigned id)
+    SceneView::SceneView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id)
         : mImpl(std::make_unique<Impl>(session, id, client.runtime()))
     {
         auto& view = *mImpl;
@@ -353,7 +354,7 @@ namespace LuaV2
         }
     }
 
-    void SceneView::present(osgViewer::Viewer& viewer, Client& client)
+    void SceneView::present(SceneUtil::FrameLoop& viewer, Client& client)
     {
         if (mImpl->waiting())
             return;

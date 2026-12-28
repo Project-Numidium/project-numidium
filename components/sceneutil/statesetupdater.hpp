@@ -48,10 +48,8 @@ namespace SceneUtil
 
         /// Apply any state specific to the Left view. Default implementation does nothing. Called after apply() \note
         /// requires the updater be a cull callback
-        virtual void applyLeft(osg::StateSet* stateset, osgUtil::CullVisitor* nv) {}
         /// Apply any state specific to the Right view. Default implementation does nothing. Called after apply() \note
         /// requires the updater be a cull callback
-        virtual void applyRight(osg::StateSet* stateset, osgUtil::CullVisitor* nv) {}
 
         /// Set default state - optionally override in derived classes
         /// @par May be used e.g. to allocate StateAttributes.

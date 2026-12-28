@@ -7,9 +7,9 @@
 #include <osg/Vec2f>
 #include <span>
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 namespace Network
 {
@@ -24,11 +24,11 @@ namespace LuaV2
     class SceneView
     {
     public:
-        SceneView(osgViewer::Viewer& viewer, Network::Session& session, Client& client, unsigned id);
+        SceneView(SceneUtil::FrameLoop& viewer, Network::Session& session, Client& client, unsigned id);
         ~SceneView();
         void beginGameplay(Client& client);
         void advance(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);
-        void present(osgViewer::Viewer& viewer, Client& client);
+        void present(SceneUtil::FrameLoop& viewer, Client& client);
         std::optional<Physics::Hit> cast(const Physics::Query& query) const;
 
     private:

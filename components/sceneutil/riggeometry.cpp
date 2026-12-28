@@ -138,6 +138,7 @@ namespace SceneUtil
     {
         if (!mSkeleton || palette.size() != mData->mBones.size())
             return {};
+        mPoseFrame = frame;
         mSkeleton->updateBoneMatrices(frame);
         mData->palette(palette, [&](size_t index) {
             const auto* node = mNodes[index];
@@ -159,18 +160,19 @@ namespace SceneUtil
                 return;
         }
 
-        unsigned int traversalNumber = nv->getTraversalNumber();
-        if (mLastFrameNumber == traversalNumber || (mLastFrameNumber != 0 && !mSkeleton->getActive()))
-        {
-            osg::Geometry& geom = *getGeometry(mLastFrameNumber);
-            nv->pushOntoNodePath(&geom);
-            nv->apply(geom);
-            nv->popFromNodePath();
+        deform(nv->getTraversalNumber());
+        osg::Geometry& geom = *getGeometry(mLastFrameNumber);
+        nv->pushOntoNodePath(&geom);
+        nv->apply(geom);
+        nv->popFromNodePath();
+    }
+
+    void RigGeometry::deform(unsigned int traversalNumber) const
+    {
+        if (!mSkeleton || mLastFrameNumber == traversalNumber || (mLastFrameNumber != 0 && !mSkeleton->getActive()))
             return;
-        }
         mLastFrameNumber = traversalNumber;
         osg::Geometry& geom = *getGeometry(mLastFrameNumber);
-
 
         // skinning
         const osg::Vec3Array* positionSrc = static_cast<osg::Vec3Array*>(mSourceGeometry->getVertexArray());
@@ -224,10 +226,6 @@ namespace SceneUtil
             tangentDst->dirty();
 
         geom.osg::Drawable::dirtyGLObjects();
-
-        nv->pushOntoNodePath(&geom);
-        nv->apply(geom);
-        nv->popFromNodePath();
     }
 
     void RigGeometry::updateBounds(osg::NodeVisitor* nv)
@@ -381,6 +379,9 @@ namespace SceneUtil
 
     void RigGeometry::accept(osg::PrimitiveFunctor& func) const
     {
+        // GPU skinning leaves the CPU mesh untouched until a precise pick needs it.
+        if (mPoseFrame != mLastFrameNumber)
+            deform(mPoseFrame);
         getGeometry(mLastFrameNumber)->accept(func);
     }
 

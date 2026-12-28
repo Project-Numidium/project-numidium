@@ -7,11 +7,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-option(NUMIDIUM_GL4ES_MANUAL_INIT "Manually initialize gl4es. This is more reliable on platforms without a windowing system. Requires gl4es to be configured with -DNOEGL=ON -DNO_LOADER=ON -DNO_INIT_CONSTRUCTOR=ON." OFF)
-if(NUMIDIUM_GL4ES_MANUAL_INIT)
-    add_compile_definitions(NUMIDIUM_GL4ES_MANUAL_INIT)
-endif()
-
 if (APPLE OR WIN32)
     set(DEPLOY_QT_TRANSLATIONS_DEFAULT ON)
     set(deploy_runtime_dependencies_default ON)
@@ -25,7 +20,6 @@ option(NUMIDIUM_DEPLOY_RUNTIME_DEPENDENCIES "Deploy runtime dependency libraries
 
 # Apps and tools
 option(BUILD_NUMIDIUM             "Build Numidium" ON)
-option(NUMIDIUM_ENABLE_VSG "Build the experimental VulkanSceneGraph client renderer" OFF)
 option(BUILD_NUMIDIUM_SERVER      "Build the standalone headless server executable" ${BUILD_NUMIDIUM})
 option(BUILD_LAUNCHER           "Build Launcher" ON)
 option(BUILD_WIZARD             "Build Installation Wizard" ON)
@@ -45,7 +39,6 @@ option(BUILD_OPENCS_TESTS       "Build Numidium Construction Set tests" OFF)
 option(BUILD_NUMIDIUM_TESTS       "Build Numidium tests" OFF)
 option(PRECOMPILE_HEADERS_WITH_MSVC "Precompile most common used headers with MSVC (alternative to ccache)" ON)
 
-set(OpenGL_GL_PREFERENCE LEGACY)  # Use LEGACY as we use GL2; GLNVD is for GL3 and up.
 
 if (BUILD_LAUNCHER OR BUILD_OPENCS OR BUILD_WIZARD OR BUILD_OPENCS_TESTS)
     set(USE_QT TRUE)
@@ -261,14 +254,7 @@ if (WIN32)
 endif()
 
 # Dependencies
-if (APPLE)
-    # Force CMake to use the installed version of OpenGL on macOS
-    set(_SAVE_CMAKE_FIND_FRAMEWORK ${CMAKE_FIND_FRAMEWORK})
-    set(CMAKE_FIND_FRAMEWORK ONLY)
-    find_package(OpenGL REQUIRED)
-    set(CMAKE_FIND_FRAMEWORK ${_SAVE_CMAKE_FIND_FRAMEWORK})
-    unset(_SAVE_CMAKE_FIND_FRAMEWORK)
-else()
+if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)
     find_package(OpenGL REQUIRED)
 endif()
 
@@ -276,22 +262,25 @@ find_package(LZ4 REQUIRED)
 
 if (USE_QT)
     find_package(QT REQUIRED COMPONENTS Core NAMES Qt6)
-    find_package(Qt6 COMPONENTS Core Widgets Network OpenGL OpenGLWidgets LinguistTools Svg REQUIRED)
+    find_package(Qt6 COMPONENTS Core Widgets Network LinguistTools Svg REQUIRED)
+    if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)
+        find_package(Qt6 COMPONENTS OpenGL OpenGLWidgets REQUIRED)
+    endif()
     message(STATUS "Using Qt${QT_VERSION}")
 endif()
 
 set(USED_OSG_COMPONENTS
     osgAnimation
     osgDB
-    osgGA
     osgFX
     osgParticle
     osgText
     osgUtil
-    osgShadow
     osgSim
-    osgViewer
     )
+if (BUILD_OPENCS OR BUILD_OPENCS_TESTS)
+    list(APPEND USED_OSG_COMPONENTS osgGA osgViewer)
+endif()
 set(USED_OSG_PLUGINS
     osgdb_bmp
     osgdb_dae
@@ -480,11 +469,6 @@ if(OSG_STATIC)
     add_compile_definitions(OSG_LIBRARY_STATIC)
 endif()
 
-include(cmake/CheckOsgMultiview.cmake)
-if(HAVE_MULTIVIEW)
-    add_compile_definitions(OSG_HAS_MULTIVIEW)
-endif(HAVE_MULTIVIEW)
-
 set(BOOST_COMPONENTS iostreams program_options)
 
 find_package(Boost 1.70.0 CONFIG REQUIRED COMPONENTS ${BOOST_COMPONENTS} OPTIONAL_COMPONENTS ${BOOST_OPTIONAL_COMPONENTS})
@@ -501,7 +485,6 @@ include(cmake/NumidiumLuau.cmake)
 
 include_directories(
     BEFORE SYSTEM
-    ${OPENGL_INCLUDE_DIR}
     ${ICU_INCLUDE_DIRS}
 )
 include_directories(".")

@@ -15,7 +15,6 @@
 #include <osg/GraphicsContext>
 #include <osg/Texture2D>
 #include <osg/Version>
-#include <osgViewer/GraphicsWindow>
 
 #include <components/debug/debuglog.hpp>
 

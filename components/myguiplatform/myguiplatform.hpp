@@ -7,9 +7,9 @@
 
 #include <components/vfs/pathutil.hpp>
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 namespace osg
 {
@@ -38,8 +38,8 @@ namespace MyGUIPlatform
     class Platform
     {
     public:
-        Platform(osgViewer::Viewer* viewer, osg::Group* guiRoot, Resource::ImageManager* imageManager,
-            const VFS::Manager* vfs, float uiScalingFactor, VFS::Path::NormalizedView resourcePath,
+        Platform(SceneUtil::FrameLoop* viewer, Resource::ImageManager* imageManager, const VFS::Manager* vfs,
+            float uiScalingFactor, VFS::Path::NormalizedView resourcePath,
             const std::filesystem::path& logName = "MyGUI.log");
 
         ~Platform();

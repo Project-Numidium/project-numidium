@@ -31,6 +31,8 @@ namespace Settings
         SettingValue<int> mWindowY{ mIndex, "Video", "window y" };
         SettingValue<int> mWindowWidth{ mIndex, "Video", "window width" };
         SettingValue<int> mWindowHeight{ mIndex, "Video", "window height" };
+        SettingValue<float> mRenderScale{ mIndex, "Video", "render scale", makeClampSanitizerFloat(0.5f, 1.f) };
+        SettingValue<bool> mTemporalAntialiasing{ mIndex, "Video", "temporal antialiasing" };
         SettingValue<int> mAntialiasing{ mIndex, "Video", "antialiasing", makeMaxSanitizerInt(0) };
         SettingValue<SDLUtil::VSyncMode> mVsyncMode{ mIndex, "Video", "vsync mode" };
         SettingValue<float> mFramerateLimit{ mIndex, "Video", "framerate limit", makeMaxSanitizerFloat(0) };

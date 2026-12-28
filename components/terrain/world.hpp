@@ -35,7 +35,6 @@ namespace Terrain
 
     class TextureManager;
     class ChunkManager;
-    class CompositeMapRenderer;
     class View;
     class HeightCullCallback;
 
@@ -46,18 +45,21 @@ namespace Terrain
     class World
     {
     public:
+        // Paged Vulkan views sample layer data directly. The editor requests material passes.
+        enum class Materials
+        {
+            SourceLayers,
+            DrawablePasses
+        };
+
         /// @note takes ownership of \a storage
         /// @param storage Storage instance to get terrain data from (heights, normals, colors, textures..)
         /// @param nodeMask mask for the terrain root
-        /// @param preCompileMask mask for pre compiling textures
-        explicit World(osg::Group* parent, osg::Group* compileRoot, Resource::ResourceSystem* resourceSystem,
-            Storage* storage, unsigned int nodeMask, unsigned int preCompileMask, unsigned int borderMask,
-            ESM::RefId worldspace, double expiryDelay);
+        explicit World(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
+            unsigned int nodeMask, Materials materials, unsigned int borderMask, ESM::RefId worldspace,
+            double expiryDelay);
         World(osg::Group* parent, Storage* storage, unsigned int nodeMask, ESM::RefId worldspace);
         virtual ~World();
-
-        /// See CompositeMapRenderer::setTargetFrameRate
-        void setTargetFrameRate(float rate);
 
         /// Apply the scene manager's texture filtering settings to all cached textures.
         /// @note Thread safe.
@@ -118,8 +120,6 @@ namespace Terrain
         osg::ref_ptr<osg::Group> mParent;
         osg::ref_ptr<osg::Group> mTerrainRoot;
 
-        osg::ref_ptr<osg::Group> mCompositeMapCamera;
-        osg::ref_ptr<CompositeMapRenderer> mCompositeMapRenderer;
 
         Resource::ResourceSystem* mResourceSystem;
 

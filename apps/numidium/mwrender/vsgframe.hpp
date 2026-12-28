@@ -43,7 +43,9 @@ namespace MWRender
             ~Recorder();
             std::future<void> start(std::packaged_task<void()> job);
         };
-        std::array<Recorder, 3> mRecorders;
+        // Bound the worker count independently of the number of depth layers.
+        static constexpr int shadowWorkers = 3;
+        std::array<Recorder, 2 + shadowWorkers> mRecorders;
         bool mSerialViews;
 
         void wait(unsigned slot);
@@ -51,9 +53,9 @@ namespace MWRender
     public:
         enum Order
         {
-            Upload = -3,
-            Reflection = -2,
-            Shadow = -1,
+            Upload = -2 - shadowWorkers,
+            Shadow = Upload + 1,
+            Reflection = -1,
             Main = 0
         };
         enum Stage

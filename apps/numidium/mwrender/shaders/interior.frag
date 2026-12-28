@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 layout(location=0) in vec3 eyePosition;
 layout(location=1) in vec3 eyeNormal;
 layout(location=2) in vec4 tint;
@@ -9,7 +10,7 @@ layout(location=0) out vec4 outColor;
 #endif
 
 struct PointLight { vec4 positionRadius; vec4 color; };
-layout(binding=0) uniform Lighting
+layout(set=1,binding=0) uniform Lighting
 {
     vec4 ambient;
     vec4 sun;
@@ -18,7 +19,7 @@ layout(binding=0) uniform Lighting
     vec4 range;
     PointLight lights[128];
 } scene;
-layout(binding=1) uniform Material
+layout(set=1,binding=1) uniform Material
 {
     vec4 diffuse;
     vec4 ambient;
@@ -26,9 +27,13 @@ layout(binding=1) uniform Material
     vec4 specular;
     vec4 flags;
 } material;
-layout(binding=2) uniform sampler2D baseMap;
-layout(binding=3) uniform sampler2D normalMap;
-layout(binding=4) uniform sampler2D glowMap;
+layout(set=1,binding=2) uniform sampler2D baseMap;
+layout(set=1,binding=3) uniform sampler2D normalMap;
+layout(set=1,binding=4) uniform sampler2D glowMap;
+
+#if !defined(DEPTH_ONLY) && !defined(LOCAL_MAP)
+#include "environment.glsl"
+#endif
 
 bool acceptAlpha(int mode, float a, float threshold)
 {
@@ -47,17 +52,31 @@ bool acceptAlpha(int mode, float a, float threshold)
 void main()
 {
 #ifdef DEPTH_ONLY
+    if (material.flags.z < 0 || (material.flags.w >= 4 && material.flags.x == 0)) discard;
     if (material.flags.x != 0.0)
     {
-        float alpha = texture(baseMap, texCoord).a * material.diffuse.a * (int(material.flags.w) == 2 ? tint.a : 1.0);
+        float alpha = texture(baseMap, texCoord).a * material.diffuse.a * ((int(material.flags.w) & 3) == 2 ? tint.a : 1.0);
         if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
     }
 #else
     vec4 base = texture(baseMap, texCoord);
+    if (material.flags.z < 0)
+    {
+        vec3 rgb = base.rgb * tint.rgb;
+        if (scene.range.z > .5) rgb = pow(max(rgb, vec3(0)), vec3(2.2));
+        outColor = vec4(rgb, base.a * tint.a * clamp(-1-material.flags.z,0,1));
+        return;
+    }
     vec3 dx = dFdx(eyePosition), dy = dFdy(eyePosition);
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 n = length(eyeNormal) > 0.001 ? normalize(eyeNormal) : normalize(cross(dy,dx));
     if (!gl_FrontFacing) n = -n;
+#ifdef LOCAL_MAP
+    vec4 albedo = base * material.diffuse * ((int(material.flags.w) & 3) == 2 ? tint : vec4(1));
+    if (!acceptAlpha(int(material.flags.x), albedo.a, material.flags.y)) discard;
+    outColor = vec4(albedo.rgb * (.3 + .7 * max(dot(n, normalize(vec3(-.3,-.3,.7))),0)), albedo.a);
+#else
+    vec3 geometric = normalize(mat3(atmosphere.toMain)*n);
     vec4 bump = texture(normalMap, texCoord);
     if (material.flags.z > 0.5)
     {
@@ -72,16 +91,22 @@ void main()
             n = normalize((m.x*t - m.y*b)*inversesqrt(scale) + m.z*n);
         }
     }
-    int vertexMode = int(material.flags.w);
+    n = mat3(atmosphere.toMain)*n;
+    vec3 position = (atmosphere.toMain*vec4(eyePosition,1)).xyz;
+    int vertexMode = int(material.flags.w) & 3;
     float alpha = base.a * material.diffuse.a * (vertexMode == 2 ? tint.a : 1.0);
     if (!acceptAlpha(int(material.flags.x), alpha, material.flags.y)) discard;
-    vec3 lighting = scene.sun.rgb * max(dot(n,scene.directionCount.xyz),0.0);
+    vec3 view = mat3(atmosphere.toMain)*normalize(-eyePosition);
+    float cosine = max(dot(n,scene.directionCount.xyz),0);
+    vec3 sunlight = scene.sun.rgb * (cosine > 0 ? visibility(position,geometric) : 0);
+    vec3 lighting = sunlight * cosine;
     vec3 spec = vec3(0);
-    vec3 view = normalize(-eyePosition);
+    if (material.specular.a > 0 && cosine > 0)
+        spec = sunlight*pow(max(dot(n,normalize(scene.directionCount.xyz+view)),0),material.specular.a);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
         vec4 pos = scene.lights[i].positionRadius;
-        vec3 delta = pos.xyz - eyePosition;
+        vec3 delta = pos.xyz - position;
         float dist = length(delta);
         if (dist >= pos.w) continue;
         vec3 l = delta / max(0.0001,dist);
@@ -98,13 +123,10 @@ void main()
     vec3 emission = material.emissive.rgb * material.emissive.a;
     if (vertexMode == 1) emission = tint.rgb;
     if (vertexMode == 2) surface *= tint.rgb;
-    vec3 rgb = base.rgb * (surface + emission) + texture(glowMap,glowCoord).rgb;
+    vec3 rgb = base.rgb * clampLighting(surface + emission) + texture(glowMap,glowCoord).rgb;
     rgb += spec * material.specular.rgb * bump.a;
-    float fog = clamp((length(eyePosition)-scene.range.x) / max(1.0,scene.range.y-scene.range.x),0.0,1.0);
-    rgb = max(mix(rgb,scene.fog.rgb,fog),vec3(0));
-    // Stock diffuse maps and light values are authored in display space.
-    if (scene.range.z > 0.5)
-        rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
+    rgb = fogged(rgb,eyePosition,material.flags.w >= 8);
     outColor = vec4(rgb,alpha);
+#endif
 #endif
 }

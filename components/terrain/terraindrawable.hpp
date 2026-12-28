@@ -23,8 +23,6 @@ namespace SceneUtil
 namespace Terrain
 {
 
-    class CompositeMap;
-    class CompositeMapRenderer;
 
     /**
      * Subclass of Geometry that supports built in multi-pass rendering and built in LightListCallback.
@@ -61,9 +59,6 @@ namespace Terrain
         void setupWaterBoundingBox(float waterheight, float margin);
         const osg::BoundingBox& getWaterBoundingBox() const { return mWaterBoundingBox; }
 
-        void setCompositeMap(const std::shared_ptr<CompositeMap>& map) { mCompositeMap = map; }
-        const std::shared_ptr<CompositeMap>& getCompositeMap() const { return mCompositeMap; }
-        void setCompositeMapRenderer(CompositeMapRenderer* renderer) { mCompositeMapRenderer = renderer; }
 
     private:
         osg::BoundingBox mWaterBoundingBox;
@@ -72,8 +67,6 @@ namespace Terrain
         osg::ref_ptr<osg::ClusterCullingCallback> mClusterCullingCallback;
 
         osg::ref_ptr<SceneUtil::LightListCallback> mLightListCallback;
-        std::shared_ptr<CompositeMap> mCompositeMap;
-        osg::ref_ptr<CompositeMapRenderer> mCompositeMapRenderer;
     };
 
 }

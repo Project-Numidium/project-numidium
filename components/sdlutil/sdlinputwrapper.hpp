@@ -3,17 +3,10 @@
 
 #include <functional>
 
-#include <osg/ref_ptr>
-
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_version.h>
 
 #include "events.hpp"
-
-namespace osgViewer
-{
-    class Viewer;
-}
 
 namespace SDLUtil
 {
@@ -21,8 +14,9 @@ namespace SDLUtil
     class InputWrapper
     {
     public:
-        InputWrapper(SDL_Window* window, osg::ref_ptr<osgViewer::Viewer> viewer, bool grab);
+        InputWrapper(SDL_Window* window, bool grab);
         ~InputWrapper();
+        void setResizeCallback(std::function<void(int, int)> callback) { mResize = std::move(callback); }
 
         void setMouseEventCallback(MouseListener* listen) { mMouseListener = listen; }
         void setSensorEventCallback(SensorListener* listen) { mSensorListener = listen; }
@@ -53,7 +47,7 @@ namespace SDLUtil
         void _setWindowScale();
 
         SDL_Window* mSDLWindow;
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
+        std::function<void(int, int)> mResize;
 
         MouseListener* mMouseListener;
         SensorListener* mSensorListener;

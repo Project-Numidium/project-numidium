@@ -15,7 +15,6 @@
 #include <osg/Program>
 #include <osg/Uniform>
 #include <osg/buffered_value>
-#include <osgViewer/Viewer>
 
 #include <components/debug/debuglog.hpp>
 #include <components/files/conversion.hpp>
@@ -211,32 +210,24 @@ namespace Shader
             }
         }
 
-        void update(ShaderManager& manager, osgViewer::Viewer& viewer)
+        void update(ShaderManager& manager)
         {
             auto timeSinceLastCheckMillis = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::filesystem::file_time_type::clock::now() - mLastAutoRecompileTime);
             if ((mHotReloadEnabled && timeSinceLastCheckMillis.count() > 200) || mTriggerReload == true)
             {
-                reloadTouchedShaders(manager, viewer);
+                reloadTouchedShaders(manager);
             }
             mTriggerReload = false;
         }
 
-        void reloadTouchedShaders(ShaderManager& manager, osgViewer::Viewer& viewer)
+        void reloadTouchedShaders(ShaderManager& manager)
         {
-            bool threadsRunningToStop = false;
             for (auto& [pathShaderToTest, shaderKeys] : mShaderFiles)
             {
                 const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(pathShaderToTest);
                 if (writeTime.time_since_epoch() > mLastAutoRecompileTime.time_since_epoch())
                 {
-                    if (!threadsRunningToStop)
-                    {
-                        threadsRunningToStop = viewer.areThreadsRunning();
-                        if (threadsRunningToStop)
-                            viewer.stopThreading();
-                    }
-
                     for (const auto& [templateName, shaderDefines] : shaderKeys)
                     {
                         ShaderManager::ShaderMap::iterator shaderIt
@@ -285,8 +276,6 @@ namespace Shader
                     }
                 }
             }
-            if (threadsRunningToStop)
-                viewer.startThreading();
             mLastAutoRecompileTime = std::filesystem::file_time_type::clock::now();
         }
     };
@@ -841,9 +830,9 @@ namespace Shader
         return unit.index;
     }
 
-    void ShaderManager::update(osgViewer::Viewer& viewer)
+    void ShaderManager::update()
     {
-        mHotReloadManager->update(*this, viewer);
+        mHotReloadManager->update(*this);
     }
 
     void ShaderManager::setHotReloadEnabled(bool value)
@@ -859,6 +848,13 @@ namespace Shader
     ShaderManager::DefineMap getDefaultDefines()
     {
         return {
+            { "shadows_enabled", "0" },
+            { "shadow_texture_unit_list", "" },
+            { "useShadowDebugOverlay", "0" },
+            { "perspectiveShadowMaps", "0" },
+            { "disableNormalOffsetShadows", "0" },
+            { "shadowNormalOffset", "0.0" },
+            { "limitShadowMapDistance", "0" },
             { "forcePPL", "0" },
             { "clamp", "1" },
             { "preLightEnv", "0" },

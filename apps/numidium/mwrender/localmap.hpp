@@ -2,15 +2,17 @@
 #define GAME_RENDER_LOCALMAP_H
 
 #include <cstdint>
-#include <string>
-#include <string_view>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <MyGUI_Types.h>
 #include <osg/BoundingBox>
+#include <osg/Matrixf>
 #include <osg/Quat>
 #include <osg/ref_ptr>
 
@@ -40,8 +42,22 @@ namespace osg
 
 namespace MWRender
 {
+    // The map tile outlives the one-shot camera that described it.
+    struct MapView final : osg::Referenced
+    {
+        osg::Matrixf mProjection, mView;
+        unsigned mSize;
+    };
+
+    class MapCapture
+    {
+    public:
+        using Receive = std::function<void(const osg::Image&)>;
+        virtual ~MapCapture() = default;
+        virtual void captureTile(osg::Texture2D& texture, Receive receive) = 0;
+    };
+
     class Atlas;
-    class LocalMapRenderToTexture;
 
     ///
     /// \brief Local map rendering
@@ -49,7 +65,8 @@ namespace MWRender
     class LocalMap
     {
     public:
-        LocalMap(osg::Group* root);
+        LocalMap(osg::Group* root, MapCapture& capture);
+        MapCapture& capture() const { return mCapture; }
         ~LocalMap();
 
         /**
@@ -77,13 +94,6 @@ namespace MWRender
         std::unique_ptr<MyGUI::ITexture> makeFogOfWarGuiTexture(int x, int y);
 
         /**
-         * Removes cameras that have already been rendered. Should be called every frame to ensure that
-         * we do not render the same map more than once. Note, this cleanup is difficult to implement in an
-         * automated fashion, since we can't alter the scene graph structure from within an update callback.
-         */
-        void cleanupCameras();
-
-        /**
          * Set the position & direction of the player, and returns the position in map space through the reference
          * parameters.
          * @remarks This is used to draw a "fog of war" effect
@@ -109,17 +119,14 @@ namespace MWRender
 
         osg::Vec2f interiorMapToWorldPosition(float nX, float nY, int x, int y) const;
 
-        osg::Group* getRoot();
 
         MyGUI::IntRect getInteriorGrid() const;
         void setAtlas(Atlas* atlas, std::string_view interior);
 
     private:
-        osg::ref_ptr<osg::Group> mRoot;
+        MapCapture& mCapture;
         osg::ref_ptr<osg::Node> mSceneRoot;
 
-        typedef std::vector<osg::ref_ptr<LocalMapRenderToTexture>> RTTVector;
-        RTTVector mLocalMapRTTs;
 
         enum NeighbourCellFlag : std::uint8_t
         {

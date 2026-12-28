@@ -9,21 +9,18 @@
 #include "display.hpp"
 
 #include <components/debug/debuglog.hpp>
-#include <components/sdlutil/sdlgraphicswindow.hpp>
 #include <components/settings/values.hpp>
 
 #include <algorithm>
 #include <cmath>
-#include <osgViewer/Viewer>
 
 #include <SDL3/SDL_video.h>
 
 namespace SDLUtil
 {
 
-    VideoWrapper::VideoWrapper(SDL_Window* window, osg::ref_ptr<osgViewer::Viewer> viewer)
+    VideoWrapper::VideoWrapper(SDL_Window* window)
         : mWindow(window)
-        , mViewer(std::move(viewer))
         , mGamma(1.f)
         , mContrast(1.f)
         , mHasSetGammaContrast(false)
@@ -44,22 +41,6 @@ namespace SDLUtil
         if (mHasSetGammaContrast)
             SetDeviceGammaRamp(static_cast<HDC>(mGammaDC), mOldSystemGammaRamp);
 #endif
-    }
-
-    void VideoWrapper::setSyncToVBlank(VSyncMode vsyncMode)
-    {
-        osgViewer::Viewer::Windows windows;
-        mViewer->getWindows(windows);
-        mViewer->stopThreading();
-        for (osgViewer::Viewer::Windows::iterator it = windows.begin(); it != windows.end(); ++it)
-        {
-            osgViewer::GraphicsWindow* win = *it;
-            if (GraphicsWindowSDL* sdlWindow = dynamic_cast<GraphicsWindowSDL*>(win))
-                sdlWindow->setSyncToVBlank(vsyncMode);
-            else
-                win->setSyncToVBlank(vsyncMode != VSyncMode::Disabled);
-        }
-        mViewer->startThreading();
     }
 
     void VideoWrapper::setGammaContrast(float gamma, float contrast)

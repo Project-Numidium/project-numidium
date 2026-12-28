@@ -3,21 +3,16 @@
 
 #include <MyGUI_RenderManager.h>
 
-#include <osg/ref_ptr>
+#include "uipresenter.hpp"
 
 namespace Resource
 {
     class ImageManager;
 }
 
-namespace Shader
+namespace SceneUtil
 {
-    class ShaderManager;
-}
-
-namespace osgViewer
-{
-    class Viewer;
+    class FrameLoop;
 }
 
 namespace osg
@@ -31,14 +26,12 @@ namespace osg
 namespace MyGUIPlatform
 {
 
-    class Drawable;
     class OSGTexture;
 
     class RenderManager : public MyGUI::RenderManager, public MyGUI::IRenderTarget
     {
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
-        osg::ref_ptr<osg::Group> mSceneRoot;
-        osg::ref_ptr<Drawable> mDrawable;
+        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        std::vector<Batch> mBatches;
         Resource::ImageManager* mImageManager;
 
         MyGUI::IntSize mViewSize;
@@ -50,23 +43,17 @@ namespace MyGUIPlatform
 
         bool mIsInitialise;
 
-        osg::ref_ptr<osg::Camera> mGuiRoot;
 
         float mInvScalingFactor;
 
         osg::StateSet* mInjectState;
 
     public:
-        RenderManager(osgViewer::Viewer* viewer, osg::Group* sceneroot, Resource::ImageManager* imageManager,
-            float scalingFactor);
+        RenderManager(SceneUtil::FrameLoop* viewer, Resource::ImageManager* imageManager, float scalingFactor);
         virtual ~RenderManager();
 
         void initialise();
         void shutdown();
-
-        void enableShaders(Shader::ShaderManager& shaderManager);
-
-        osg::Camera* getCamera() const { return mGuiRoot.get(); }
 
         static RenderManager& getInstance() { return *getInstancePtr(); }
         static RenderManager* getInstancePtr()

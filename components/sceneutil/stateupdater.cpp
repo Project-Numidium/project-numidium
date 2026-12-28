@@ -4,13 +4,10 @@
 #include <osg/PolygonMode>
 
 #include "depth.hpp"
-#include "rtt.hpp"
 #include "statesetupdater.hpp"
 
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/fog.hpp>
-#include <components/stereo/multiview.hpp>
-#include <components/stereo/stereomanager.hpp>
 
 namespace SceneUtil
 {
@@ -25,36 +22,17 @@ namespace SceneUtil
     void PerViewUniformStateUpdater::setDefaults(osg::StateSet* stateset)
     {
         stateset->addUniform(new osg::Uniform("projectionMatrix", osg::Matrixf{}));
-        if (mSkyRTT)
-            stateset->addUniform(new osg::Uniform("sky", mSkyTextureUnit));
     }
 
     void PerViewUniformStateUpdater::apply(osg::StateSet* stateset, osg::NodeVisitor* nv)
     {
         stateset->getUniform("projectionMatrix")->set(mProjectionMatrix);
-        if (mSkyRTT && nv->getVisitorType() == osg::NodeVisitor::CULL_VISITOR)
-        {
-            osg::Texture* skyTexture = mSkyRTT->getColorTexture(static_cast<osgUtil::CullVisitor*>(nv));
-            stateset->setTextureAttribute(
-                mSkyTextureUnit, skyTexture, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
-        }
-
         if (mOpaqueTextureUnit > 0)
             stateset->setTextureAttribute(mOpaqueTextureUnit,
                 mSceneManager->getOpaqueDepthTex(nv->getTraversalNumber()), osg::StateAttribute::ON);
         if (mOpaqueColorTextureUnit > 0)
             stateset->setTextureAttribute(mOpaqueColorTextureUnit,
                 mSceneManager->getOpaqueColorTex(nv->getTraversalNumber()), osg::StateAttribute::ON);
-    }
-
-    void PerViewUniformStateUpdater::applyLeft(osg::StateSet* stateset, osgUtil::CullVisitor* nv)
-    {
-        stateset->getUniform("projectionMatrix")->set(getEyeProjectionMatrix(0));
-    }
-
-    void PerViewUniformStateUpdater::applyRight(osg::StateSet* stateset, osgUtil::CullVisitor* nv)
-    {
-        stateset->getUniform("projectionMatrix")->set(getEyeProjectionMatrix(1));
     }
 
     void PerViewUniformStateUpdater::setProjectionMatrix(const osg::Matrixf& projectionMatrix)
@@ -65,17 +43,6 @@ namespace SceneUtil
     const osg::Matrixf& PerViewUniformStateUpdater::getProjectionMatrix() const
     {
         return mProjectionMatrix;
-    }
-
-    void PerViewUniformStateUpdater::enableSkyRTT(int skyTextureUnit, RTTNode* skyRTT)
-    {
-        mSkyTextureUnit = skyTextureUnit;
-        mSkyRTT = skyRTT;
-    }
-
-    osg::Matrixf PerViewUniformStateUpdater::getEyeProjectionMatrix(int view)
-    {
-        return Stereo::Manager::instance().computeEyeProjection(view, AutoDepth::isReversed());
     }
 
     SharedUniformStateUpdater::SharedUniformStateUpdater(float skyBlendingStartCoef)

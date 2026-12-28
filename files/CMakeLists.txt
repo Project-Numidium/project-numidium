@@ -1,4 +1,8 @@
-add_subdirectory(shaders)
+# The desktop client embeds its SPIR-V. Only the editor and its asset tests
+# consume the compatibility shader directory.
+if (BUILD_OPENCS OR BUILD_OPENCS_TESTS OR BUILD_COMPONENTS_TESTS)
+    add_subdirectory(shaders)
+endif()
 add_subdirectory(data)
 add_subdirectory(data-mw)
 add_subdirectory(lua_api)

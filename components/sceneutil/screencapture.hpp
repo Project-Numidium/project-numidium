@@ -3,8 +3,7 @@
 
 #include <components/misc/guarded.hpp>
 
-#include <osg/ref_ptr>
-#include <osgViewer/ViewerEventHandlers>
+#include <functional>
 
 #include <filesystem>
 #include <memory>
@@ -24,13 +23,13 @@ namespace SceneUtil
     std::filesystem::path writeScreenshotToFile(
         const std::filesystem::path& screenshotPath, const std::string& screenshotFormat, const osg::Image& image);
 
-    class WriteScreenshotToFileOperation : public osgViewer::ScreenCaptureHandler::CaptureOperation
+    class WriteScreenshotToFileOperation
     {
     public:
         WriteScreenshotToFileOperation(const std::filesystem::path& screenshotPath, const std::string& screenshotFormat,
             std::function<void(std::string)> callback);
 
-        void operator()(const osg::Image& image, unsigned int contextId) override;
+        void operator()(const osg::Image& image);
 
     private:
         const std::filesystem::path mScreenshotPath;
@@ -38,21 +37,21 @@ namespace SceneUtil
         const std::function<void(std::string)> mCallback;
     };
 
-    class AsyncScreenCaptureOperation : public osgViewer::ScreenCaptureHandler::CaptureOperation
+    class AsyncScreenCaptureOperation
     {
     public:
-        AsyncScreenCaptureOperation(std::shared_ptr<SceneUtil::WorkQueue> queue,
-            osg::ref_ptr<osgViewer::ScreenCaptureHandler::CaptureOperation> impl);
+        AsyncScreenCaptureOperation(
+            std::shared_ptr<SceneUtil::WorkQueue> queue, std::shared_ptr<WriteScreenshotToFileOperation> impl);
 
         ~AsyncScreenCaptureOperation();
 
         void stop();
 
-        void operator()(const osg::Image& image, unsigned int contextId) override;
+        void operator()(const osg::Image& image);
 
     private:
         const std::shared_ptr<SceneUtil::WorkQueue> mQueue;
-        const osg::ref_ptr<osgViewer::ScreenCaptureHandler::CaptureOperation> mImpl;
+        const std::shared_ptr<WriteScreenshotToFileOperation> mImpl;
         Misc::ScopeGuarded<std::vector<std::shared_ptr<SceneUtil::WorkItem>>> mWorkItems;
     };
 }

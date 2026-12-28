@@ -1,31 +1,17 @@
 #ifndef NUMIDIUM_MWRENDER_WATER_H
 #define NUMIDIUM_MWRENDER_WATER_H
 
-#include <array>
 #include <memory>
-#include <span>
 #include <vector>
 
-#include <osg/Vec3d>
 #include <osg/Vec3f>
 #include <osg/ref_ptr>
 
-#include <components/settings/settings.hpp>
 #include <components/vfs/pathutil.hpp>
 
 namespace osg
 {
-    class Group;
-    class PositionAttitudeTransform;
-    class Drawable;
-    class Geometry;
-    class Node;
-    class Callback;
-}
-
-namespace osgUtil
-{
-    class IncrementalCompileOperation;
+    class Image;
 }
 
 namespace Resource
@@ -39,61 +25,23 @@ namespace MWWorld
     class Ptr;
 }
 
-namespace Fallback
-{
-    class Map;
-}
-
 namespace MWRender
 {
-
-    class Reflection;
     class RippleSimulation;
-    class RainSettingsUpdater;
-    class Ripples;
+    struct ExteriorFrame;
 
-    /// Water rendering
     class Water
     {
-        osg::ref_ptr<RainSettingsUpdater> mRainSettingsUpdater;
-
-        osg::ref_ptr<osg::Group> mParent;
-        osg::ref_ptr<osg::Group> mSceneRoot;
-        osg::ref_ptr<osg::PositionAttitudeTransform> mWaterNode;
-        osg::ref_ptr<osg::Geometry> mWaterGeom;
-        Resource::ResourceSystem* mResourceSystem;
-        osg::ref_ptr<osgUtil::IncrementalCompileOperation> mIncrementalCompileOperation;
-
         std::unique_ptr<RippleSimulation> mSimulation;
-
-        osg::ref_ptr<Reflection> mReflection;
-        osg::ref_ptr<Ripples> mRipples;
-
-        bool mEnabled;
-        bool mToggled;
-        bool mExternalSurface = false;
-        float mTop;
-        bool mInterior;
-        bool mShowWorld;
-
-        osg::Callback* mCullCallback;
-        osg::ref_ptr<osg::Callback> mShaderWaterStateSetUpdater;
-
-        osg::Vec3f getSceneNodeCoordinates(int gridX, int gridY);
-        void updateVisible();
-
-        void createSimpleWaterStateSet(osg::Node* node, float alpha);
-
-        void createShaderWaterStateSet(osg::Node* node);
-
-        void updateWaterMaterial();
+        std::vector<osg::ref_ptr<osg::Image>> mFrames;
+        bool mEnabled = true;
+        bool mToggled = true;
+        float mTop = 0;
+        float mFrameRate = 0;
 
     public:
-        Water(osg::Group* parent, osg::Group* sceneRoot, Resource::ResourceSystem* resourceSystem,
-            osgUtil::IncrementalCompileOperation* ico);
+        explicit Water(Resource::ResourceSystem& resources);
         ~Water();
-
-        void setCullCallback(osg::Callback* callback);
 
         void listAssetsToPreload(std::vector<VFS::Path::Normalized>& textures);
 
@@ -115,24 +63,12 @@ namespace MWRender
 
         void clearRipples();
 
-        void changeCell(const MWWorld::CellStore* store);
         void setHeight(const float height);
-        void setRainIntensity(const float rainIntensity);
 
         void update(float dt, bool paused);
 
-        osg::Vec3d getPosition() const;
-
-        osg::Group* surfaceRoot() const;
-        void setExternalSurface(bool enabled);
-        std::span<const std::array<float, 3>> impulses() const;
+        void describeSurface(ExteriorFrame& frame) const;
         float getHeight() const { return mTop; }
-
-        osg::Drawable* getDrawable() const;
-
-        void processChangedSettings(const Settings::CategorySettingVector& settings);
-
-        void showWorld(bool show);
     };
 
 }

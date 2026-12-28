@@ -1,7 +1,8 @@
 #include <components/files/configurationmanager.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/shadow.hpp>
+#include <components/sceneutil/lightmanager.hpp>
+#include <components/shader/shadermanager.hpp>
 #include <components/toutf8/toutf8.hpp>
 #include <components/vfs/manager.hpp>
 
@@ -25,14 +26,11 @@ namespace
 
         auto defines = Shader::getDefaultDefines();
 
-        auto shadowDefines = SceneUtil::ShadowManager::getShadowsDisabledDefines();
 
         osg::ref_ptr<SceneUtil::LightManager> lightManager
             = new SceneUtil::LightManager(SceneUtil::LightSettings{}, &resourceSystem);
         auto lightDefines = lightManager->getLightDefines();
 
-        for (const auto& define : shadowDefines)
-            defines[define.first] = define.second;
         for (const auto& define : lightDefines)
             defines[define.first] = define.second;
 

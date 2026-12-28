@@ -5,10 +5,10 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 color;
 layout(location=3) in vec2 uv;
 layout(location=4) in uvec2 influences;
-layout(binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
-layout(std430, binding=5) readonly buffer Palette { mat4 joints[]; };
-layout(std430, binding=6) readonly buffer Weights { vec2 weights[]; };
+layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+layout(set=1,binding=1) uniform Material { vec4 diffuse, ambient, emissive, specular, flags, uvX, uvY; } material;
+layout(std430, set=1,binding=5) readonly buffer Palette { mat4 joints[]; };
+layout(std430, set=1,binding=6) readonly buffer Weights { vec2 weights[]; };
 layout(location=0) out vec3 eyePosition;
 layout(location=1) out vec3 eyeNormal;
 layout(location=2) out vec4 tint;
@@ -50,6 +50,7 @@ void main()
     }
     vec4 eye = matrices.modelView * vertex;
     gl_Position = matrices.projection * eye;
+    if (material.flags.z < 0) gl_Position.z = 1e-8 * gl_Position.w;
     eyePosition = eye.xyz;
     // Cofactors preserve the winding of mirrored parts and handle nonuniform actor scale.
     // The fragment shader orients the normal using gl_FrontFacing. UI targets retain

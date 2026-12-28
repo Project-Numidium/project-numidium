@@ -15,8 +15,6 @@
 #include <components/sceneutil/controller.hpp>
 #include <components/sceneutil/depth.hpp>
 #include <components/sceneutil/material.hpp>
-#include <components/sceneutil/rtt.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/visitor.hpp>
 
 #include <components/resource/imagemanager.hpp>
@@ -25,7 +23,6 @@
 #include <components/vfs/manager.hpp>
 
 #include <components/misc/resourcehelpers.hpp>
-#include <components/stereo/stereomanager.hpp>
 
 #include <components/nifosg/particle.hpp>
 
@@ -206,37 +203,13 @@ namespace
         const float& mAlpha;
     };
 
-    class SkyRTT : public SceneUtil::RTTNode
-    {
-    public:
-        SkyRTT(osg::Vec2f size, osg::Group* earlyRenderBinRoot)
-            : RTTNode(static_cast<int>(size.x()), static_cast<int>(size.y()), 0, false, 1, StereoAwareness::Aware,
-                MWRender::shouldAddMSAAIntermediateTarget())
-            , mEarlyRenderBinRoot(earlyRenderBinRoot)
-        {
-            setDepthBufferInternalFormat(GL_DEPTH24_STENCIL8);
-        }
-
-        void setDefaults(osg::Camera* camera) override
-        {
-            camera->setReferenceFrame(osg::Camera::RELATIVE_RF);
-            camera->setName("SkyCamera");
-            camera->setNodeMask(MWRender::Mask_RenderToTexture);
-            camera->setCullMask(MWRender::Mask_Sky);
-            camera->addChild(mEarlyRenderBinRoot);
-            SceneUtil::ShadowManager::instance().disableShadowsForStateSet(*camera->getOrCreateStateSet());
-        }
-
-    private:
-        osg::ref_ptr<osg::Group> mEarlyRenderBinRoot;
-    };
 
 }
 
 namespace MWRender
 {
-    SkyManager::SkyManager(osg::Group* parentNode, osg::Group* rootNode, osg::Camera* camera,
-        Resource::SceneManager* sceneManager, bool enableSkyRTT)
+    SkyManager::SkyManager(
+        osg::Group* parentNode, osg::Camera* camera, Resource::SceneManager* sceneManager)
         : mSceneManager(sceneManager)
         , mCamera(camera)
         , mCloudAnimationTimer(0.f)
@@ -259,21 +232,11 @@ namespace MWRender
         mSkyRootNode = new CameraRelativeTransform;
         mSkyRootNode->setName("Sky Root");
         mSceneManager->setUpNormalsRTForStateSet(mSkyRootNode->getOrCreateStateSet(), false);
-        SceneUtil::ShadowManager::instance().disableShadowsForStateSet(*mSkyRootNode->getOrCreateStateSet());
         parentNode->addChild(mSkyRootNode);
 
         mEarlyRenderBinRoot = new osg::Group;
         // render before the world is rendered
         mEarlyRenderBinRoot->getOrCreateStateSet()->setRenderBinDetails(RenderBin_Sky, "RenderBin");
-        // Prevent unwanted clipping by water reflection camera's clipping plane
-        mEarlyRenderBinRoot->getOrCreateStateSet()->setMode(GL_CLIP_PLANE0, osg::StateAttribute::OFF);
-
-        if (enableSkyRTT)
-        {
-            mSkyRTT = new SkyRTT(Settings::fog().mSkyRttResolution, mEarlyRenderBinRoot);
-            mSkyRootNode->addChild(mSkyRTT);
-        }
-
         mSkyNode = new osg::Group;
         mSkyNode->setNodeMask(Mask_Sky);
         mSkyNode->addChild(mEarlyRenderBinRoot);
@@ -281,8 +244,6 @@ namespace MWRender
 
         mUnderwaterSwitch = new UnderwaterSwitchCallback(mSkyRootNode);
 
-        mPrecipitationOcclusion = Settings::shaders().mWeatherParticleOcclusion;
-        mPrecipitationOccluder = std::make_unique<PrecipitationOccluder>(mSkyRootNode, parentNode, rootNode, camera);
     }
 
     void SkyManager::create()
@@ -345,17 +306,6 @@ namespace MWRender
         mCloudMesh->accept(modClouds);
         mNextCloudMesh->accept(modClouds);
 
-        Shader::ShaderManager::DefineMap defines = {};
-        Stereo::shaderStereoDefines(defines);
-        auto program = mSceneManager->getShaderManager().getProgram("sky", defines);
-        mEarlyRenderBinRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("pass", -1));
-        mEarlyRenderBinRoot->getOrCreateStateSet()->setAttributeAndModes(
-            program, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
-
-        osg::ref_ptr<osg::Depth> depth = new SceneUtil::AutoDepth;
-        depth->setWriteMask(false);
-        mEarlyRenderBinRoot->getOrCreateStateSet()->setAttributeAndModes(depth);
-        mEarlyRenderBinRoot->getOrCreateStateSet()->setMode(GL_BLEND, osg::StateAttribute::ON);
 
         mMoonScriptColor = Fallback::Map::getColour("Moons_Script_Color");
 
@@ -447,8 +397,6 @@ namespace MWRender
         mSceneManager->recreateShaders(mRainNode);
 
         mSkyNode->addChild(mRainNode);
-        if (mPrecipitationOcclusion)
-            mPrecipitationOccluder->enable();
     }
 
     void SkyManager::destroyRain()
@@ -462,7 +410,6 @@ namespace MWRender
         mCounter = nullptr;
         mRainParticleSystem = nullptr;
         mRainShooter = nullptr;
-        mPrecipitationOccluder->disable();
     }
 
     SkyManager::~SkyManager()
@@ -546,7 +493,6 @@ namespace MWRender
             const double rollAngle = timeManager.getGameTime() * osg::DegreesToRadians(-360.0) / (3600.0 * 96.0);
             mAtmosphereNightNode->setAttitude(osg::Quat(rollAngle, osg::Vec3f(0, 0, 1)));
         }
-        mPrecipitationOccluder->update();
     }
 
     void SkyManager::setEnabled(bool enabled)
@@ -590,7 +536,6 @@ namespace MWRender
             mPlacer->setZRange(-rainRange.z() / 2, rainRange.z() / 2);
 
             mCounter->setNumberOfParticlesPerSecondToCreate(mRainMaxRaindrops / mRainEntranceSpeed * 20);
-            mPrecipitationOccluder->updateRange(rainRange);
         }
     }
 
@@ -660,10 +605,6 @@ namespace MWRender
                     mSkyNode->removeChild(mParticleNode);
                     mParticleNode = nullptr;
                 }
-                if (mRainEffect.empty())
-                {
-                    mPrecipitationOccluder->disable();
-                }
             }
             else
             {
@@ -715,11 +656,6 @@ namespace MWRender
 
                 mSceneManager->recreateShaders(mParticleNode);
 
-                if (mPrecipitationOcclusion && mParticleOcclusion)
-                {
-                    mPrecipitationOccluder->enable();
-                    mPrecipitationOccluder->updateRange(defaultWrapRange);
-                }
             }
         }
 
@@ -796,6 +732,8 @@ namespace MWRender
         mMasser->adjustTransparency(weather.mGlareView);
         mSecunda->adjustTransparency(weather.mGlareView);
 
+        mSunDisc = weather.mSunDiscColor;
+        mSunDisc.a() *= weather.mGlareView;
         mSun->setColor(weather.mSunDiscColor);
         mSun->adjustTransparency(weather.mGlareView * weather.mSunDiscColor.a());
 
@@ -823,7 +761,18 @@ namespace MWRender
     {
         if (!mCreated || !mEnabled)
             return;
-        frame.mClouds = mCloudNode.get();
+        frame.mSkyEnabled = true;
+        frame.mAtmosphere = mAtmosphereDay.get();
+        // The visible solar orbit and the directional light can differ.
+        frame.mSunDirection = { mSunDirection.x(), mSunDirection.y(), mSunDirection.z(), 0.f };
+        frame.mSunDisc = { mSunDisc.r(), mSunDisc.g(), mSunDisc.b(), mSunVisible ? mSunDisc.a() : 0.f };
+        frame.mClouds = mCloudMesh->getChild(0);
+        if (!frame.mUnderwater && mAtmosphereNightNode->getNodeMask() != 0)
+        {
+            frame.mStars = mAtmosphereNightNode.get();
+            frame.mWeather.push_back(frame.mStars);
+            frame.mStarOpacity = mStarsOpacity;
+        }
         frame.mCloudMap = mClouds.value();
         frame.mNextCloudMap = mNextClouds.value();
         frame.mCloudBlend = mCloudBlendFactor;
@@ -842,7 +791,6 @@ namespace MWRender
             if (mParticleNode)
                 frame.mWeather.push_back(mParticleNode.get());
         }
-        frame.mRequiresBackground = mAtmosphereNightNode->getNodeMask() != 0;
     }
 
     float SkyManager::getBaseWindSpeed() const
@@ -866,6 +814,7 @@ namespace MWRender
         if (!mCreated)
             return;
 
+        mSunVisible = true;
         mSun->setVisible(true);
     }
 
@@ -874,6 +823,7 @@ namespace MWRender
         if (!mCreated)
             return;
 
+        mSunVisible = false;
         mSun->setVisible(false);
     }
 
@@ -882,6 +832,7 @@ namespace MWRender
         if (!mCreated)
             return;
 
+        mSunDirection = direction;
         mSun->setDirection(direction);
     }
 

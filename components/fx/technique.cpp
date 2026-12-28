@@ -15,7 +15,6 @@
 #include <components/files/conversion.hpp>
 #include <components/misc/strings/algorithm.hpp>
 #include <components/resource/imagemanager.hpp>
-#include <components/stereo/multiview.hpp>
 #include <components/vfs/manager.hpp>
 
 #include "parseconstants.hpp"
@@ -84,7 +83,7 @@ namespace Fx
         mDescription = {};
         mVersion = {};
         mGLSLExtensions.clear();
-        mGLSLVersion = (mUBO || Stereo::getMultiview()) ? 330 : 120;
+        mGLSLVersion = mUBO ? 330 : 120;
         mGLSLProfile.clear();
         mDynamic = false;
     }
@@ -151,13 +150,6 @@ namespace Fx
                 }
                 else
                     mLastAppliedType = it->second->mType;
-
-                if (Stereo::getMultiview())
-                {
-                    mGLSLExtensions.insert("GL_OVR_multiview");
-                    mGLSLExtensions.insert("GL_OVR_multiview2");
-                    mGLSLExtensions.insert("GL_EXT_texture_array");
-                }
 
                 it->second->compile(*this, mShared);
 

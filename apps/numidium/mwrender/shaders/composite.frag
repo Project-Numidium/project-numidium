@@ -1,70 +1,90 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 outColor;
-layout(binding=0) uniform Frame
+layout(set=1,binding=0) uniform Frame
 {
-    mat4 inverseView, shadowMatrix;
+    mat4 inverseView, view;
     vec4 projection, offset, enabled, adjust, bloom, filterParams;
+    mat4 previousFromCurrent;
+    vec4 reconstruction;
 } fx;
-layout(binding=1) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
-layout(binding=2) uniform Environment
+layout(set=1,binding=1) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; vec4 lights[256]; } scene;
+layout(set=1,binding=2) uniform Environment
 {
-    vec4 sky, cloud, weather, water, rotation, rippleCount, ripples[32];
+    vec4 sky, cloud, weather, water, rotation, rippleCount, ripples[32], sunSpecular;
 } env;
-layout(binding=3) uniform sampler2D worldColor;
-layout(binding=4) uniform sampler2D worldDepth;
-layout(binding=5) uniform sampler2D mirrorColor;
-layout(binding=6) uniform sampler2D mirrorDepth;
-layout(binding=7) uniform sampler2D shadowDepth;
-layout(binding=8) uniform sampler2D surfaceMap;
+layout(set=1,binding=3) uniform sampler2D worldColor;
+layout(set=1,binding=4) uniform sampler2D worldDepth;
+layout(set=1,binding=5) uniform sampler2D mirrorColor;
+layout(set=1,binding=8) uniform sampler2D surfaceMap;
+layout(set=1,binding=9) uniform sampler2D lastColor;
+layout(set=1,binding=10) uniform sampler2D lastDepth;
 
-vec3 encode(vec3 rgb)
-{
-    if (scene.range.z < .5) return rgb;
-    return mix(rgb/12.92,pow((max(rgb,vec3(0))+.055)/1.055,vec3(2.4)),greaterThan(rgb,vec3(.04045)));
-}
+#include "environment.glsl"
+#include "../../../../files/shaders/lib/water/fresnel.glsl"
+#include "rain.glsl"
 
 float distanceAt(float depth)
 {
     return fx.projection.z / max(1e-8,depth-fx.projection.w);
 }
 
-vec3 shadow(vec3 position, float distanceToEye)
+vec3 highlights(vec3 eye, vec3 normal)
 {
-    vec3 p = (fx.shadowMatrix * vec4(position,1)).xyz;
-    vec2 texel = 1.0/textureSize(shadowDepth,0);
-    float bias = min(.005, .6*fwidth(p.z)) + .65*texel.x;
-    if (max(abs(p.x),abs(p.y))>1 || p.z<=0 || p.z>=1) return vec3(1);
-    float shade = 0;
-    for (int i=-1; i<=1; ++i)
-        for (int j=-1; j<=1; ++j)
-            shade += float(p.z+bias < texture(shadowDepth,p.xy*.5+.5+texel*vec2(i,j)).r);
-    float fade = smoothstep(min(fx.offset.w,.999),1,distanceToEye/fx.offset.z);
-    vec3 direct = max(scene.sun.rgb,vec3(0));
-    return 1 - shade/9 * (1-fade) * direct / max(direct+scene.ambient.rgb,vec3(.01));
+    vec3 specular = vec3(0);
+    vec3 reflection = reflect(normalize(eye),normal);
+    for (int i=0; i<int(scene.directionCount.w); ++i)
+    {
+        vec4 light = scene.lights[2*i];
+        vec3 delta = light.xyz-eye;
+        float d = length(delta)/light.w;
+        if (d>=1) continue;
+        float edge = max(0.0,(d-.75)*4);
+        float fade = 1-edge*edge;
+        specular += max(scene.lights[2*i+1].rgb,vec3(0)) * (fade*fade/max(.001,3*d))
+            * pow(max(0,dot(reflection,normalize(delta))),256);
+    }
+    return 1.5*specular;
 }
 
 vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
 {
     vec3 dir = normalize(ray);
+    vec3 eye = mat3(fx.view)*ray*t;
+    Fog fog = computeFog(eye,true,uv);
+    float light = visibility(eye,mat3(fx.view)[2]);
     vec3 sunDirection = mat3(fx.inverseView)*scene.directionCount.xyz;
     vec2 pos = camera.xy + ray.xy*t;
+    if (env.rippleCount.w > 0)
+    {
+        vec4 surface = texture(surfaceMap, pos * vec2(1,-1) * env.rippleCount.z);
+        vec3 lighting = scene.ambient.rgb + scene.sun.rgb * light * max(sunDirection.z,0);
+        vec3 color = encode(surface.rgb*lighting*fog.scale + fog.offset);
+        return mix(below,color,clamp(surface.a*env.rippleCount.y,0,1));
+    }
     // Match the world-space bands of the compatibility water material.
     vec2 waveUV = pos * (3.0*75.0/(8192.0*5.0));
     const float scales[6] = float[](.05,.1,.25,.5,1,2);
     const float speeds[6] = float[](.04,.08,.07,.09,.4,.7);
     const vec2 drift[6] = vec2[](vec2(-.015,-.005),vec2(.02,.015),vec2(-.04,-.03),
         vec2(.03,.04),vec2(-.02,.1),vec2(.1,-.06));
-    vec3 previous = vec3(0,0,1), sum = vec3(0);
+    vec3 previous = vec3(0,0,1), sum = vec3(0), scatter = vec3(0), midWave = vec3(0);
     float rain = clamp(env.weather.w,0,1);
     for (int i=0; i<6; ++i)
     {
         vec2 coord = waveUV*scales[i] + (vec2(.1,-.16)*speeds[i]+drift[i])*env.water.y
             - .05*previous.xy/max(.05,previous.z);
-        previous = texture(surfaceMap,coord).rgb*2-1;
-        sum += previous*(1+rain*float(i/2));
+        // Use the undistorted footprint so dependent wave offsets do not
+        // cause abrupt mip changes on adjacent pixels at grazing angles.
+        previous = textureGrad(surfaceMap,coord,dFdx(waveUV)*scales[i],dFdy(waveUV)*scales[i]).rgb*2-1;
+        vec3 wave = previous*(1+rain*float(i/2));
+        sum += wave;
+        scatter += wave*(i<2 ? .5 : (i<4 ? .2 : .1));
+        if (i==2) midWave = previous;
     }
-    vec3 n = normalize(vec3(-sum.xy*mix(.5,2.5,rain),sum.z));
+    vec4 drops = rain > .01 ? rainCombined(pos/1000,env.water.y)*rain : vec4(0);
+    vec3 ripple = drops.xyz*100;
     for (int i=0; i<int(env.rippleCount.x); ++i)
     {
         vec3 impulse = env.ripples[i].xyz;
@@ -72,36 +92,60 @@ vec3 water(vec3 camera, vec3 ray, float t, float depth, vec3 below)
         float r = length(radial);
         float front = r-impulse.z*85;
         float amplitude = (1-smoothstep(0,2,impulse.z))*exp(-front*front*.002);
-        n.xy += .17*amplitude*cos(front*.45)*radial/max(1,r);
+        ripple.xy -= 2*amplitude*cos(front*.45)*radial/max(1,r);
     }
-    n = normalize(n);
-    float fresnel = .15+.85*pow(1-clamp(abs(dot(dir,n)),0,1),4);
-    float glint = pow(max(dot(reflect(dir,n),sunDirection),0),96);
-    vec3 reflected = encode(mix(scene.fog.rgb,env.sky.rgb,clamp(reflect(dir,n).z*2,0,1)));
-    vec2 distortion = n.xy*.08;
+    float bump = mix(.5,2.5,rain);
+    vec3 n = normalize((sum+ripple)*vec3(-bump,-bump,1));
+    bool submerged = env.water.z > .5;
+    float fresnel = clamp(fresnel_dielectric(dir,n,submerged ? 1/1.333 : 1.333),0,1);
+    vec2 distortion = n.xy*vec2(.1,-.1);
+    vec3 reflected = mix(scene.fog.rgb,env.sky.rgb,clamp(reflect(dir,n).z*2,0,1));
     if (fx.enabled.y>0)
     {
-        vec2 coord = vec2(1-uv.x,uv.y)+distortion;
-        if (texture(mirrorDepth,coord).r>0)
-            reflected = texture(mirrorColor,coord).rgb;
+        vec2 coord = uv+distortion;
+        coord.x = 1-coord.x;
+        reflected = toDisplay(textureLod(mirrorColor,coord,0).rgb);
     }
-    vec3 deep = encode(scene.ambient.rgb*vec3(.19,.39,.45));
-    float fog = clamp((length(ray)*t-scene.range.x)/max(1,scene.range.y-scene.range.x),0,1);
+    reflected = reflected*fog.scale+fog.offset;
+
+    // Geometry behind the surface already has distance and water-depth fog.
+    float thickness = max(0,distanceAt(textureLod(worldDepth,uv,0).r)-t);
+    vec2 coord = uv;
     if (fx.enabled.z>0)
     {
-        vec2 coord = uv+distortion*.5;
-        float sampleDepth = texture(worldDepth,coord).r;
-        if (sampleDepth<depth)
-            below = texture(worldColor,coord).rgb;
-        else
-            sampleDepth = texture(worldDepth,uv).r;
-        float thickness = max(distanceAt(sampleDepth)-t,0)*length(ray);
-        deep = mix(deep,below,exp(-thickness*vec3(.008,.004,.003)));
+        vec2 displaced = uv-distortion*clamp(thickness/300,0,1);
+        if (textureLod(worldDepth,displaced,0).r < depth) coord = displaced;
     }
-    vec3 rgb = mix(deep,reflected,fresnel)+glint*encode(scene.sun.rgb);
-    if (env.water.z > .5) rgb = mix(rgb,encode(scene.fog.rgb),.65);
-    rgb = mix(rgb,encode(scene.fog.rgb),fog);
-    return fx.enabled.z>0 ? rgb : mix(below,rgb,mix(.55,1,max(fresnel,fog)));
+    vec3 raw = toDisplay(coord == uv ? below : textureLod(worldColor,coord,0).rgb);
+    vec3 refracted = raw;
+    float sunFade = length(scene.ambient.rgb);
+    if (submerged) refracted = min(raw*1.5,vec3(1));
+    else if (textureLod(worldDepth,coord,0).r == 0)
+        refracted = waterColor*sunFade*fog.scale+fog.offset;
+
+    vec3 specNormal = normalize(n*vec3(5,5,1));
+    float phong = max(dot(reflect(dir,specNormal),sunDirection),0);
+    float sunVisibility = clamp(env.sunSpecular.a/.15,0,1)*light;
+    float specular = clamp(1.5*pow(atan(phong*1.55),256),0,1)*sunVisibility;
+    if (fx.offset.z > 0 && sunDirection.z > 0)
+    {
+        vec3 sn = normalize((scatter+ripple)*vec3(-bump,-bump,1));
+        vec3 color = mix(vec3(0,.4,0),vec3(0,1,.95),1-exp(-sunDirection.z*vec3(.45,.55,.68)));
+        float lambert = max(dot(sunDirection,sn)*.7+.3,0);
+        float angle = max(dot(reflect(sunDirection,sn),dir)*2-1.2,0);
+        float amount = lambert*angle*.3*sunFade*(1-exp(-sunDirection.z))*sunVisibility;
+        refracted = mix(refracted,color*fog.scale+fog.offset,amount);
+    }
+    float rainSpec = abs(drops.w)*mix(max(0,mix(-.3,1,sunFade)),1,.05)*.5*clamp(fresnel*6+specular,0,1);
+    vec3 rgb = mix(refracted,reflected,fresnel)
+        + (specular*env.sunSpecular.rgb + rainSpec + highlights(eye,mat3(fx.view)*specNormal))*fog.scale;
+    if (fx.offset.w > 0)
+    {
+        float factor = mix(abs(dir.z),1,.2);
+        float shore = (thickness*factor-(midWave.x+rain*drops.x+.15)*8)*min(1,1000/t)*factor;
+        rgb = mix(raw,rgb,clamp(mix(shore,1,clamp(t/6200,0,1)),0,1));
+    }
+    return encode(rgb);
 }
 
 vec3 adjustments(vec3 rgb)
@@ -134,18 +178,42 @@ vec3 post(vec3 rgb, float depth)
     return rgb;
 }
 
+vec3 reconstruct(float depth)
+{
+    vec3 current = texture(worldColor,uv).rgb;
+    if (fx.reconstruction.xy == vec2(0)) return current;
+    vec2 pixel = 1.0 / textureSize(worldColor,0);
+    vec3 lo = current, hi = current, total = vec3(0);
+    const vec2 offsets[] = vec2[](vec2(1,0),vec2(0,1),vec2(-1,0),vec2(0,-1));
+    for (int i=0; i<4; ++i)
+    {
+        vec3 c = textureLod(worldColor,uv+offsets[i]*pixel,0).rgb;
+        lo = min(lo,c);
+        hi = max(hi,c);
+        total += c;
+    }
+    // Recover contrast lost to bilinear upsampling without introducing halos.
+    if (fx.reconstruction.y>0)
+        current = clamp(current + .35*(current-total*.25),lo,hi);
+    if (fx.reconstruction.x==0 || depth<=0) return current;
+    vec4 previous = fx.previousFromCurrent * vec4(uv*2-1,depth,1);
+    if (previous.w<=0) return current;
+    vec3 p = previous.xyz / previous.w;
+    if (any(greaterThan(abs(p.xy),vec2(1))) || p.z<=0 || p.z>1) return current;
+    vec2 coord = p.xy*.5+.5;
+    float old = textureLod(lastDepth,coord,0).r;
+    if (abs(p.z-old) > max(1e-6,.015*p.z)) return current;
+    vec3 history = clamp(textureLod(lastColor,coord,0).rgb,lo,hi);
+    float motion = length((coord-uv)/pixel);
+    return mix(current,history,.5*(1-smoothstep(1,20,motion)));
+}
+
 void main()
 {
     vec3 camera = fx.inverseView[3].xyz;
     vec3 ray = mat3(fx.inverseView)*vec3((2*uv-1+fx.offset.xy)/fx.projection.xy,-1);
     float depth = texture(worldDepth,uv).r;
-    vec3 rgb = texture(worldColor,uv).rgb;
-    if (fx.enabled.w>0)
-    {
-        float t = distanceAt(depth);
-        vec3 light = shadow(camera+ray*t,length(ray)*t);
-        if (depth>0) rgb *= light;
-    }
+    vec3 rgb = reconstruct(depth);
     if (fx.enabled.x>0 && abs(ray.z)>1e-6)
     {
         float t = (env.water.x-camera.z)/ray.z;

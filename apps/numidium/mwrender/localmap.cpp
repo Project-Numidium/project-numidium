@@ -21,11 +21,8 @@
 #include <components/sceneutil/fog.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/nodecallback.hpp>
-#include <components/sceneutil/rtt.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/visitor.hpp>
 #include <components/settings/values.hpp>
-#include <components/stereo/multiview.hpp>
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/windowmanager.hpp"
@@ -55,29 +52,8 @@ namespace
 
 namespace MWRender
 {
-    class LocalMapRenderToTexture : public SceneUtil::RTTNode
-    {
-    public:
-        LocalMapRenderToTexture(osg::Node* sceneRoot, int res, int mapWorldSize, float x, float y,
-            const osg::Vec3d& upVector, float zmin, float zmax);
-
-        void setDefaults(osg::Camera* camera) override;
-
-        osg::Node* mSceneRoot;
-        osg::Matrix mProjectionMatrix;
-        osg::Matrix mViewMatrix;
-        bool mActive;
-    };
-
-    class CameraLocalUpdateCallback
-        : public SceneUtil::NodeCallback<CameraLocalUpdateCallback, LocalMapRenderToTexture*>
-    {
-    public:
-        void operator()(LocalMapRenderToTexture* node, osg::NodeVisitor* nv);
-    };
-
-    LocalMap::LocalMap(osg::Group* root)
-        : mRoot(root)
+    LocalMap::LocalMap(osg::Group* root, MapCapture& capture)
+        : mCapture(capture)
         , mMapResolution(static_cast<int>(
               Settings::map().mLocalMapResolution * MWBase::Environment::get().getWindowManager()->getScalingFactor()))
         , mMapWorldSize(Constants::CellSizeInUnits)
@@ -85,17 +61,13 @@ namespace MWRender
         , mInterior(false)
     {
         SceneUtil::FindByNameVisitor find("Scene Root");
-        mRoot->accept(find);
+        root->accept(find);
         mSceneRoot = find.mFoundNode;
         if (!mSceneRoot)
             throw std::runtime_error("no scene root found");
     }
 
-    LocalMap::~LocalMap()
-    {
-        for (auto& rtt : mLocalMapRTTs)
-            mRoot->removeChild(rtt);
-    }
+    LocalMap::~LocalMap() = default;
 
     const osg::Vec2f LocalMap::rotatePoint(const osg::Vec2f& point, const osg::Vec2f& center, const float angle) const
     {
@@ -186,14 +158,20 @@ namespace MWRender
     void LocalMap::setupRenderToTexture(
         int segmentX, int segmentY, float left, float top, const osg::Vec3d& upVector, float zmin, float zmax)
     {
-        mLocalMapRTTs.emplace_back(
-            new LocalMapRenderToTexture(mSceneRoot, mMapResolution, mMapWorldSize, left, top, upVector, zmin, zmax));
-
-        mRoot->addChild(mLocalMapRTTs.back());
-
         MapSegment& segment = mInterior ? mInteriorSegments[std::make_pair(segmentX, segmentY)]
                                         : mExteriorSegments[std::make_pair(segmentX, segmentY)];
-        segment.mMapTexture = static_cast<osg::Texture2D*>(mLocalMapRTTs.back()->getColorTexture(nullptr));
+        // Native views use a texture handle without an OSG camera or framebuffer.
+        // The presenter converts conventional clip depth to its own depth range.
+        const auto half = mMapWorldSize / 2;
+        osg::ref_ptr<MapView> view = new MapView;
+        view->mSize = mMapResolution;
+        view->mProjection.makeOrtho(-half, half, -half, half, 5, (zmax - zmin) + 10);
+        view->mView.makeLookAt(osg::Vec3d(left, top, zmax + 5), osg::Vec3d(left, top, zmin), upVector);
+        segment.mMapTexture = new osg::Texture2D;
+        segment.mMapTexture->setTextureSize(mMapResolution, mMapResolution);
+        segment.mMapTexture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
+        segment.mMapTexture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
+        segment.mMapTexture->setUserData(view);
     }
 
     void LocalMap::requestMap(const MWWorld::CellStore* cell)
@@ -261,21 +239,6 @@ namespace MWRender
         if (found == segments.end() || !found->second.mFogOfWarTexture)
             return nullptr;
         return std::make_unique<MyGUIPlatform::OSGTexture>(found->second.mFogOfWarTexture);
-    }
-
-    void LocalMap::cleanupCameras()
-    {
-        auto it = mLocalMapRTTs.begin();
-        while (it != mLocalMapRTTs.end())
-        {
-            if (!(*it)->mActive)
-            {
-                mRoot->removeChild(*it);
-                it = mLocalMapRTTs.erase(it);
-            }
-            else
-                it++;
-        }
     }
 
     void LocalMap::requestExteriorMap(const MWWorld::CellStore* cell, MapSegment& segment)
@@ -477,11 +440,6 @@ namespace MWRender
 
         pos = rotatePoint(pos, mCenter, -mAngle);
         return pos;
-    }
-
-    osg::Group* LocalMap::getRoot()
-    {
-        return mRoot;
     }
 
     void LocalMap::updatePlayer(const osg::Vec3f& position, const osg::Quat& orientation, float& u, float& v, int& x,
@@ -695,97 +653,6 @@ namespace MWRender
 
         std::string data = ostream.str();
         fog.mImageData = std::vector<char>(data.begin(), data.end());
-    }
-
-    LocalMapRenderToTexture::LocalMapRenderToTexture(osg::Node* sceneRoot, int res, int mapWorldSize, float x, float y,
-        const osg::Vec3d& upVector, float zmin, float zmax)
-        : RTTNode(res, res, 0, false, 0, StereoAwareness::Unaware_MultiViewShaders, shouldAddMSAAIntermediateTarget())
-        , mSceneRoot(sceneRoot)
-        , mActive(true)
-    {
-        setNodeMask(Mask_RenderToTexture);
-
-        if (SceneUtil::AutoDepth::isReversed())
-            mProjectionMatrix = SceneUtil::getReversedZProjectionMatrixAsOrtho(
-                -mapWorldSize / 2, mapWorldSize / 2, -mapWorldSize / 2, mapWorldSize / 2, 5, (zmax - zmin) + 10);
-        else
-            mProjectionMatrix.makeOrtho(
-                -mapWorldSize / 2, mapWorldSize / 2, -mapWorldSize / 2, mapWorldSize / 2, 5, (zmax - zmin) + 10);
-
-        mViewMatrix.makeLookAt(osg::Vec3d(x, y, zmax + 5), osg::Vec3d(x, y, zmin), upVector);
-
-        setUpdateCallback(new CameraLocalUpdateCallback);
-        setDepthBufferInternalFormat(GL_DEPTH24_STENCIL8);
-    }
-
-    void LocalMapRenderToTexture::setDefaults(osg::Camera* camera)
-    {
-        // Disable small feature culling, it's not going to be reliable for this camera
-        osg::Camera::CullingMode cullingMode
-            = (osg::Camera::DEFAULT_CULLING | osg::Camera::FAR_PLANE_CULLING) & ~(osg::Camera::SMALL_FEATURE_CULLING);
-        camera->setCullingMode(cullingMode);
-
-        SceneUtil::setCameraClearDepth(camera);
-        camera->setComputeNearFarMode(osg::Camera::DO_NOT_COMPUTE_NEAR_FAR);
-        camera->setReferenceFrame(osg::Camera::ABSOLUTE_RF_INHERIT_VIEWPOINT);
-        camera->setRenderTargetImplementation(osg::Camera::FRAME_BUFFER_OBJECT, osg::Camera::PIXEL_BUFFER_RTT);
-        camera->setClearColor(osg::Vec4(0.f, 0.f, 0.f, 1.f));
-        camera->setClearMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-        camera->setRenderOrder(osg::Camera::PRE_RENDER);
-
-        camera->setCullMask(Mask_Scene | Mask_SimpleWater | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
-        camera->setCullMaskLeft(
-            Mask_Scene | Mask_SimpleWater | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
-        camera->setCullMaskRight(
-            Mask_Scene | Mask_SimpleWater | Mask_Terrain | Mask_Object | Mask_Static | Mask_Billboard);
-        camera->setNodeMask(Mask_RenderToTexture);
-        camera->setProjectionMatrix(mProjectionMatrix);
-        camera->setViewMatrix(mViewMatrix);
-
-        auto* stateset = camera->getOrCreateStateSet();
-
-        stateset->setAttribute(new osg::PolygonMode(osg::PolygonMode::FRONT_AND_BACK, osg::PolygonMode::FILL),
-            osg::StateAttribute::OVERRIDE);
-        stateset->addUniform(new osg::Uniform("projectionMatrix", static_cast<osg::Matrixf>(mProjectionMatrix)),
-            osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
-
-        if (Stereo::getMultiview())
-            Stereo::setMultiviewMatrices(stateset, { mProjectionMatrix, mProjectionMatrix });
-
-        SceneUtil::disableFog(*stateset, osg::StateAttribute::ON | osg::StateAttribute::OVERRIDE);
-
-        // turn of sky blending
-        stateset->addUniform(new osg::Uniform("far", 10000000.0f));
-        stateset->addUniform(new osg::Uniform("skyBlendingStart", 8000000.0f));
-        stateset->addUniform(new osg::Uniform("screenRes", osg::Vec2f{ 1, 1 }));
-
-        SceneUtil::Light light;
-        light.setPosition(osg::Vec4(-0.3f, -0.3f, 0.7f, 0.f));
-        light.setDiffuse(osg::Vec4(0.7f, 0.7f, 0.7f, 1.f));
-        light.setAmbient(osg::Vec4(0.3f, 0.3f, 0.3f, 1.f));
-        light.setSpecular(osg::Vec4(0, 0, 0, 0));
-        light.setConstantAttenuation(1.f);
-        light.setLinearAttenuation(0.f);
-        light.setQuadraticAttenuation(0.f);
-
-        SceneUtil::ShadowManager::instance().disableShadowsForStateSet(*stateset);
-
-        // override sun for local map
-        SceneUtil::configureStateSetSunOverride(&light, stateset);
-
-        camera->addChild(mSceneRoot);
-    }
-
-    void CameraLocalUpdateCallback::operator()(LocalMapRenderToTexture* node, osg::NodeVisitor* nv)
-    {
-        if (!node->mActive)
-            node->setNodeMask(0);
-
-        node->mActive = false;
-
-        // Rtt-nodes do not forward update traversal to their cameras so we can traverse safely.
-        // Traverse in case there are nested callbacks.
-        traverse(node, nv);
     }
 
 }

@@ -7,14 +7,15 @@
 #include <optional>
 #include <string>
 
-#include <osg/ref_ptr>
+#include <osg/Texture2D>
 #include <osg/Timer>
+#include <osg/ref_ptr>
 
 #include <components/loadinglistener/loadinglistener.hpp>
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 
 namespace Resource
@@ -35,12 +36,11 @@ namespace LuaV2
 
 namespace MWGui
 {
-    class CopyFramebufferToTextureCallback;
 
     class LoadingScreen : public Loading::Listener
     {
     public:
-        LoadingScreen(Resource::ResourceSystem* resourceSystem, osgViewer::Viewer* viewer);
+        LoadingScreen(Resource::ResourceSystem* resourceSystem, SceneUtil::FrameLoop* viewer);
         void setLoadingService(LuaV2::LoadingService* service) { mLoadingService = service; }
         ~LoadingScreen() override;
 
@@ -62,11 +62,11 @@ namespace MWGui
     private:
         bool needToDrawLoadingScreen();
 
-        void addFrameCopyCallbacks();
+        osg::ref_ptr<osg::Texture2D> createBackdrop();
         void requestFrameCopy();
 
         Resource::ResourceSystem* mResourceSystem;
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
+        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
 
         double mTargetFrameRate;
 
@@ -88,13 +88,9 @@ namespace MWGui
         double mDisplayedProgress = 0;
 
         bool mShowWallpaper;
-        double mOldIcoMin = 0.0;
-        unsigned int mOldIcoMax = 0;
 
         LuaV2::LoadingService* mLoadingService = nullptr;
 
-        osg::ref_ptr<CopyFramebufferToTextureCallback> mCopyBeforeGui;
-        osg::ref_ptr<CopyFramebufferToTextureCallback> mCopyAfterGui;
         std::optional<unsigned int> mCopiedFrame;
         std::shared_ptr<MyGUI::ITexture> mGuiTexture;
 

@@ -32,9 +32,9 @@ namespace osg
     class Group;
 }
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 
 namespace Resource
@@ -196,7 +196,7 @@ namespace MWWorld
         void finishLoading(Loading::Listener* listener);
 
         // Must be called after `loadData`.
-        void init(Debug::Level maxRecastLogLevel, osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,
+        void init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
             const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue);
 
         virtual ~World();

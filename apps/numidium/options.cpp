@@ -20,13 +20,11 @@ namespace Numidium
         auto addOption = desc.add_options();
         addOption("help", "print help message");
         addOption("version", "print version information and quit");
-        addOption("renderer", bpo::value<std::string>()->default_value("opengl"),
-            "client renderer: opengl or vulkan (experimental VSG client, static preview with --vsg-smoke-test "
-            "--start)");
+        addOption("renderer", bpo::value<std::string>()->default_value("vulkan"),
+            "Compatibility setting for existing profiles. The client uses Vulkan.");
         addOption("vsg-camera", bpo::value<std::string>(),
             "interior preview x,y,z,yaw,pitch,verticalFOV (world units, radians, FOV in degrees)");
-        addOption("vsg-smoke-test",
-            "with --renderer=vulkan, present frames, resize and exit. With --start, save screenshots/vsg-interior.bmp");
+        addOption("vsg-smoke-test", "present frames, resize and exit. With --start, save screenshots/vsg-interior.bmp");
 
         addOption("data",
             bpo::value<Files::MaybeQuotedPathContainer>()

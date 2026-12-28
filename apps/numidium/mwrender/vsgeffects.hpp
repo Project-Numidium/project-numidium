@@ -2,6 +2,8 @@
 #define NUMIDIUM_MWRENDER_VSGEFFECTS_HPP
 
 #include "vsgvisibility.hpp"
+#include <vector>
+#include <vsg/state/ImageInfo.h>
 
 #include <vsg/app/Camera.h>
 #include <vsg/app/CommandGraph.h>
@@ -19,23 +21,36 @@ namespace MWRender
         {
             unsigned mWidth = 0, mHeight = 0;
             unsigned mReflection = 0, mShadow = 0;
+            unsigned mCascades = 0, mSkyWidth = 0, mSkyHeight = 0;
+            float mBias = 0, mSlope = 0;
+            bool mCullFront = false;
             int mDetail = 0;
             bool mWater = false, mObjects = false, mActors = false, mPlayer = false, mTerrain = false;
             bool mPost = false;
+            bool mTemporal = false;
+            unsigned mOutputWidth = 0, mOutputHeight = 0;
+            bool offscreen() const
+            {
+                return mWater || mPost || mShadow || mTemporal || mOutputWidth != mWidth || mOutputHeight != mHeight;
+            }
             bool operator==(const Configuration&) const = default;
         } mConfig;
 
-        vsg::ref_ptr<vsg::Camera> mReflection, mShadow;
+        vsg::ref_ptr<vsg::Camera> mReflection;
+        std::vector<vsg::ref_ptr<vsg::Camera>> mCascades;
+        vsg::ref_ptr<vsg::vec4Array> mViewData, mMirrorData;
         vsg::ref_ptr<vsg::vec4Array> mData;
         AuxiliaryViews mAuxiliary;
+        const vsg::ImageInfo* mBoundSurface = nullptr;
+        vsg::dmat4 mPreviousClip;
+        vsg::dvec3 mPreviousEye;
 
     public:
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }
-        void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
-            vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models,
-            const VsgActors* actors, vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior,
-            vsg::ref_ptr<vsg::vec4Array> lights);
+        void attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
+            vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,
+            vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior, vsg::ref_ptr<vsg::vec4Array> lights);
     };
 }
 #endif

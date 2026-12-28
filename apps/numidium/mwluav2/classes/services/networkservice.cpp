@@ -1,4 +1,5 @@
 #include "networkservice.hpp"
+#include <components/sceneutil/frameloop.hpp>
 
 #include "../../../mwbase/environment.hpp"
 #include "../../../mwbase/statemanager.hpp"
@@ -68,7 +69,7 @@ namespace LuaV2
         Network::Session mSession;
         WorldSaves mSaves{ mSession };
         std::unique_ptr<NetworkView> mView;
-        osgViewer::Viewer* mViewer = nullptr;
+        SceneUtil::FrameLoop* mViewer = nullptr;
         std::unique_ptr<SceneView> mScene;
         bool hasView() const { return mView || mScene; }
         bool mPlaying = false;
@@ -101,7 +102,7 @@ namespace LuaV2
             [this](const Physics::Query& query) -> std::optional<Physics::Hit> { return sceneCast(query); }, raycast);
     }
 
-    void NetworkService::useReplicaScene(osgViewer::Viewer& viewer)
+    void NetworkService::useReplicaScene(SceneUtil::FrameLoop& viewer)
     {
         mImpl->mViewer = &viewer;
     }

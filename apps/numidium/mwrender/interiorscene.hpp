@@ -12,11 +12,12 @@ namespace osg
 {
     class Camera;
     class Group;
-    class Texture;
+    class Image;
+    class Node;
 }
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 namespace Physics
 {
@@ -43,8 +44,15 @@ namespace MWRender
     {
         Terrain::QuadTreeWorld* mTerrain = nullptr;
         std::vector<osg::Group*> mWeather;
-        osg::Group* mClouds = nullptr;
-        osg::Group* mWater = nullptr;
+        bool mSkyEnabled = false;
+        osg::Node* mAtmosphere = nullptr;
+        osg::Node* mClouds = nullptr;
+        Render::Color mSunSpecular{}, mSunDirection{}, mSunDisc{};
+        osg::Group* mStars = nullptr;
+        float mStarOpacity = 0;
+        const osg::Image* mSurface = nullptr;
+        float mSurfaceAlpha = 0;
+        float mSurfaceScale = 0;
         std::string_view mCloudMap, mNextCloudMap;
         Render::Color mSky{}, mCloudTint{};
         float mCloudBlend = 0;
@@ -55,7 +63,6 @@ namespace MWRender
         float mWind = 0;
         float mRain = 0;
         bool mUnderwater = false;
-        bool mRequiresBackground = false;
         bool mVisibleWater = false;
         double mTime = 0;
     };
@@ -76,8 +83,6 @@ namespace MWRender
             = 0;
         virtual void drawCollision(const Physics::Scene& scene) = 0;
         virtual void setActors(osg::Camera& camera, std::span<osg::Group* const> roots) = 0;
-        // Auxiliary rendering and unconverted effects can still supply color and depth.
-        virtual void setLegacyLayer(bool visible, osg::Texture* depth) = 0;
     };
 
     class InteriorPresenter
@@ -95,7 +100,7 @@ namespace MWRender
     class InteriorScene
     {
     public:
-        InteriorScene(osgViewer::Viewer& viewer, Resource::ResourceSystem& resources,
+        InteriorScene(SceneUtil::FrameLoop& viewer, Resource::ResourceSystem& resources,
             const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern);
         ~InteriorScene();
         void attach();

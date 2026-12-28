@@ -11,7 +11,6 @@
 #include <components/sceneutil/texmat.hpp>
 #include <components/sceneutil/util.hpp>
 #include <components/shader/shadermanager.hpp>
-#include <components/stereo/stereomanager.hpp>
 
 #include <mutex>
 
@@ -264,7 +263,8 @@ namespace Terrain
                 defineMap["specularMap"] = it->mSpecular ? "1" : "0";
                 defineMap["parallax"] = parallax ? "1" : "0";
                 defineMap["reconstructNormalZ"] = reconstructNormalZ ? "1" : "0";
-                Stereo::shaderStereoDefines(defineMap);
+                defineMap["useOVR_multiview"] = "0";
+                defineMap["numViews"] = "1";
 
                 stateset->setAttributeAndModes(shaderManager.getProgram("terrain", defineMap));
                 stateset->addUniform(UniformCollection::value().mColorMode);

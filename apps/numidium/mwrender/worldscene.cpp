@@ -14,56 +14,24 @@
 #include <components/settings/values.hpp>
 #include <components/vfs/manager.hpp>
 
-#include <osgUtil/CullVisitor>
-
 #include <cmath>
-#include <cstdlib>
 #include <numbers>
 #include <utility>
 
 namespace MWRender
 {
-    namespace
-    {
-        // Skip the converted model only for the main view. Map and reflection
-        // cameras, intersections and the update visitor still see the original.
-        struct AuxiliaryViews final : osg::NodeCallback
-        {
-            osg::Camera& mCamera;
-            bool mConverted = false;
-
-            explicit AuxiliaryViews(osg::Camera& camera)
-                : mCamera(camera)
-            {
-            }
-
-            void operator()(osg::Node* node, osg::NodeVisitor* visitor) override
-            {
-                auto* cull = visitor->asCullVisitor();
-                if (!mConverted || !cull || cull->getCurrentCamera() != &mCamera)
-                    traverse(node, visitor);
-            }
-        };
-    }
-
     struct WorldScene::Entry
     {
         const MWWorld::CellStore* mCell;
         std::uint32_t mId;
         osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mNode;
-        osg::ref_ptr<AuxiliaryViews> mFilter;
+        bool mConverted = false;
         VFS::Path::Normalized mModel;
         std::optional<Render::Light> mLight;
         Physics::Transform mPose{};
         float mScale = 0;
         bool mVisible = false;
         bool mActor = false;
-
-        ~Entry()
-        {
-            if (mFilter)
-                mNode->removeCullCallback(mFilter);
-        }
     };
 
     WorldScene::WorldScene(InteriorPresenter& presenter, osg::Camera& camera, Resource::ResourceSystem& resources)
@@ -77,8 +45,6 @@ namespace MWRender
 
     void WorldScene::addCell(const MWWorld::CellStore* cell)
     {
-        if (!cell->isExterior() && cell->getCell()->isQuasiExterior())
-            return;
         mCells.insert(cell);
         mDirty = true;
     }
@@ -96,8 +62,6 @@ namespace MWRender
 
     void WorldScene::insert(const MWWorld::Ptr& ptr, const std::string& mesh, bool animated, bool allowLight)
     {
-        if (!ptr.getCell()->isExterior() && ptr.getCell()->getCell()->isQuasiExterior())
-            return;
         auto entry = std::make_unique<Entry>();
         entry->mCell = ptr.getCell();
         entry->mNode = ptr.getRefData().getBaseNode();
@@ -117,8 +81,6 @@ namespace MWRender
             if (!path.starts_with("meshes/"))
                 return;
             entry->mModel = VFS::Path::Normalized(path.substr(7));
-            entry->mFilter = new AuxiliaryViews(mCamera);
-            entry->mNode->addCullCallback(entry->mFilter);
         }
         else if (animated)
             entry->mActor = true;
@@ -130,8 +92,6 @@ namespace MWRender
 
     void WorldScene::insertActor(const MWWorld::Ptr& ptr)
     {
-        if (!ptr.getCell()->isExterior() && ptr.getCell()->getCell()->isQuasiExterior())
-            return;
         auto entry = std::make_unique<Entry>();
         entry->mCell = ptr.getCell();
         entry->mNode = ptr.getRefData().getBaseNode();
@@ -157,15 +117,14 @@ namespace MWRender
             return;
         entry.key() = current.mRef;
         entry.mapped()->mCell = current.getCell();
-        if (entry.mapped()->mFilter)
-            entry.mapped()->mFilter->mConverted = false;
+        entry.mapped()->mConverted = false;
         mEntries.insert(std::move(entry));
         mDirty = true;
     }
 
-    bool WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
+    void WorldScene::update(const Render::CameraView& view, const Render::Perspective& projection,
         const Render::Color& ambient, const Render::Color& sun, const osg::Vec4f& direction, const Render::Color& fog,
-        float fogStart, float fogEnd, osg::Texture* depth, osg::Group* player, const ExteriorFrame& exterior)
+        float fogStart, float fogEnd, osg::Group* player, ExteriorFrame exterior)
     {
         const bool rebuild = std::exchange(mDirty, false);
         const auto* current = *mCells.begin();
@@ -192,32 +151,19 @@ namespace MWRender
             const std::string& pattern = Settings::shaders().mNormalMapPattern;
             if (!outside)
                 mLayer.reset();
-            if (outside || !cell.mPlacements.empty())
-            {
-                try
-                {
-                    const auto suffix
-                        = Settings::shaders().mAutoUseObjectNormalMaps ? std::string_view(pattern) : std::string_view{};
-                    if (mLayer)
-                        mLayer->updateGrid(mResources, cell, room, suffix);
-                    else
-                        mLayer = mPresenter.prepareInterior(mResources, cell, room, suffix);
-                }
-                catch (const std::exception& error)
-                {
-                    mLayer.reset();
-                    Log(Debug::Warning) << "Keeping original scene for " << cell.mCellName << ": " << error.what();
-                }
-            }
+            const auto suffix
+                = Settings::shaders().mAutoUseObjectNormalMaps ? std::string_view(pattern) : std::string_view{};
+            if (mLayer)
+                mLayer->updateGrid(mResources, cell, room, suffix);
+            else
+                mLayer = mPresenter.prepareInterior(mResources, cell, room, suffix);
             for (const auto& [key, entry] : mEntries)
-                if (entry->mFilter)
-                    entry->mFilter->mConverted
-                        = mLayer && mCells.contains(entry->mCell) && mLayer->hasModel(entry->mId);
+                entry->mConverted = mLayer && mCells.contains(entry->mCell) && mLayer->hasModel(entry->mId);
             if (mLayer)
                 mPresenter.showInterior(mLayer);
         }
         if (!mLayer)
-            return false;
+            return;
         std::vector<osg::Group*> actors;
         if (player)
             actors.push_back(player);
@@ -230,7 +176,7 @@ namespace MWRender
                 actors.push_back(entry->mNode);
                 continue;
             }
-            if (entry->mLight || (entry->mFilter && !entry->mFilter->mConverted))
+            if (entry->mLight || !entry->mConverted)
                 actors.push_back(entry->mNode);
             const auto& node = *entry->mNode;
             const auto& p = node.getPosition();
@@ -249,14 +195,10 @@ namespace MWRender
             }
         }
         mLayer->setActors(mCamera, actors);
-        static const bool forceBackground = std::getenv("NUMIDIUM_VSG_LEGACY_LAYER") != nullptr;
-        const bool legacy = forceBackground || exterior.mRequiresBackground
-            || (outside
-                && (!exterior.mTerrain || !exterior.mClouds || exterior.mCloudMap.empty() || exterior.mUnderwater));
-        mLayer->setLegacyLayer(legacy, legacy ? depth : nullptr);
-        if (outside && exterior.mTerrain)
-            mLayer->setExterior(mCamera, exterior, room);
+        // Interior pools and open-roof cells also need the environment passes.
+        if (!outside)
+            exterior.mTerrain = nullptr;
+        mLayer->setExterior(mCamera, exterior, room);
         mLayer->setCamera(view, projection);
-        return outside && exterior.mTerrain;
     }
 }

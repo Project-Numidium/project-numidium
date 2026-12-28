@@ -6,21 +6,14 @@
 #include <components/misc/convert.hpp>
 
 #include <components/debug/debuglog.hpp>
+#include <components/sceneutil/frameextractor.hpp>
 #include <components/sceneutil/material.hpp>
-#include <components/sceneutil/morphgeometry.hpp>
-#include <components/sceneutil/riggeometry.hpp>
-#include <components/sceneutil/skeleton.hpp>
 
 #include <bit>
 #include <osg/AlphaFunc>
 #include <osg/BlendFunc>
 #include <osg/TexMat>
 #include <osg/Texture2D>
-#include <osgParticle/ParticleProcessor>
-#include <osgParticle/ParticleSystem>
-#include <osgParticle/ParticleSystemUpdater>
-#include <osgUtil/CullVisitor>
-#include <set>
 #include <vsg/all.h>
 
 #include <algorithm>
@@ -36,39 +29,6 @@ namespace MWRender
 {
     namespace
     {
-        // Keep the update traversal, picking and secondary cameras (including equipment previews).
-        struct ActorCull final : osg::NodeCallback
-        {
-            osg::Camera* mMain;
-            std::set<osg::Node*> mSimulated;
-            explicit ActorCull(osg::Camera& camera)
-                : mMain(&camera)
-            {
-            }
-            void operator()(osg::Node* node, osg::NodeVisitor* visitor) override
-            {
-                auto* cull = visitor->asCullVisitor();
-                if (!cull || cull->getCurrentCamera() != mMain || mSimulated.contains(node))
-                    traverse(node, visitor);
-            }
-        };
-
-        // Emitters, operators and updaters advance during cull. Let that
-        // traversal through and suppress just their drawables in the main view.
-        struct EffectCull final : osg::DrawableCullCallback
-        {
-            osg::Camera* mMain;
-            explicit EffectCull(osg::Camera* main)
-                : mMain(main)
-            {
-            }
-            bool cull(osg::NodeVisitor* nv, osg::Drawable*, osg::RenderInfo*) const override
-            {
-                auto* cull = nv->asCullVisitor();
-                return cull && cull->getCurrentCamera() == mMain;
-            }
-        };
-
         template <class T, class U>
         T matrix(const U& source)
         {
@@ -91,12 +51,10 @@ namespace MWRender
         // Geometry can be shared by several bones. Each distinct path is a separate instance.
         struct Part
         {
-            osg::ref_ptr<osg::Drawable> mSource;
+            SceneUtil::MeshInstance mMesh;
             vsg::ref_ptr<vsg::MatrixTransform> mRoot;
             vsg::ref_ptr<vsg::mat4Array> mPalette;
             vsg::ref_ptr<vsg::vec3Array> mPositions;
-            std::vector<osg::Matrixf> mPose;
-            std::vector<osg::Vec3f> mVertices;
             vsg::ref_ptr<vsg::vec4Array> mAnimatedMaterial;
             vsg::ref_ptr<vsg::Draw> mSprites;
             vsg::ref_ptr<vsg::vec4Array> mParticles;
@@ -107,14 +65,13 @@ namespace MWRender
                 mSeen = true;
                 if (!mRoot)
                     return;
-                auto world = osg::computeLocalToWorld(path);
-                if (auto* rig = dynamic_cast<SceneUtil::RigGeometry*>(mSource.get()))
+                const auto world = mMesh.sample(path, frame);
+                if (!mMesh.mPose.empty())
                 {
-                    world.preMult(rig->pose(mPose, frame));
                     bool changed = false;
-                    for (size_t i = 0; i < mPose.size(); ++i)
+                    for (size_t i = 0; i < mMesh.mPose.size(); ++i)
                     {
-                        const auto pose = matrix<vsg::mat4>(mPose[i]);
+                        const auto pose = matrix<vsg::mat4>(mMesh.mPose[i]);
                         if (pose != (*mPalette)[i])
                         {
                             (*mPalette)[i] = pose;
@@ -124,14 +81,11 @@ namespace MWRender
                     if (changed)
                         mPalette->dirty();
                 }
-                if (auto* morph = dynamic_cast<SceneUtil::MorphGeometry*>(mSource.get()))
+                if (mPositions
+                    && std::memcmp(mPositions->dataPointer(), mMesh.mVertices.data(), mPositions->dataSize()) != 0)
                 {
-                    morph->evaluate(mVertices);
-                    if (std::memcmp(mPositions->dataPointer(), mVertices.data(), mPositions->dataSize()) != 0)
-                    {
-                        std::memcpy(mPositions->dataPointer(), mVertices.data(), mPositions->dataSize());
-                        mPositions->dirty();
-                    }
+                    std::memcpy(mPositions->dataPointer(), mMesh.mVertices.data(), mPositions->dataSize());
+                    mPositions->dirty();
                 }
                 mRoot->matrix = matrix<vsg::dmat4>(world);
             }
@@ -194,7 +148,7 @@ namespace MWRender
             return { c.r(), c.g(), c.b(), c.a() };
         }
 
-        void updateMaterial(vsg::vec4Array& data, const Surface& surface, bool colored)
+        void updateMaterial(vsg::vec4Array& data, const Surface& surface, bool colored, float starOpacity)
         {
             std::array<vsg::vec4, 7> values{};
             // The actor vertex shader consumes two extra UV rows. NIF effect
@@ -228,65 +182,69 @@ namespace MWRender
                     values[4].x = static_cast<float>(tests[op]);
                 values[4].y = surface.mCutoff;
             }
-            values[4].z = surface.mNormal ? 1.f : 0.f;
+            // Negative values select an unlit, camera-relative star field.
+            values[4].z = starOpacity >= 0 ? -1.f - starOpacity : (surface.mNormal ? 1.f : 0.f);
+            // Low two bits select vertex colours, the next two describe blending.
+            if (surface.mBlend)
+                values[4].w += surface.mAdditive ? 8.f : 4.f;
             if (!std::equal(values.begin(), values.end(), data.begin()))
             {
                 std::copy(values.begin(), values.end(), data.begin());
                 data.dirty();
             }
         }
-
-        vsg::ref_ptr<vsg::uintArray> triangles(const osg::Geometry& geom, unsigned count)
-        {
-            std::vector<unsigned> result;
-            for (unsigned p = 0; p < geom.getNumPrimitiveSets(); ++p)
-            {
-                const auto& set = *geom.getPrimitiveSet(p);
-                const bool strip = set.getMode() == GL_TRIANGLE_STRIP;
-                if (!strip && set.getMode() != GL_TRIANGLES)
-                    continue;
-                for (unsigned i = 2; i < set.getNumIndices(); i += strip ? 1 : 3)
-                {
-                    auto a = set.index(i - 2), b = set.index(i - 1), c = set.index(i);
-                    if (a == b || a == c || b == c || std::max({ a, b, c }) >= count)
-                        continue;
-                    if (strip && i % 2)
-                        std::swap(a, b);
-                    result.insert(result.end(), { a, b, c });
-                }
-            }
-            auto indices = vsg::uintArray::create(static_cast<uint32_t>(result.size()));
-            std::copy(result.begin(), result.end(), indices->begin());
-            return indices;
-        }
     }
 
-    struct VsgActors::Impl : osg::NodeVisitor
+    vsg::ref_ptr<vsg::uintArray> triangleIndices(const osg::Geometry& geom, unsigned count)
+    {
+        std::vector<unsigned> result;
+        for (unsigned p = 0; p < geom.getNumPrimitiveSets(); ++p)
+        {
+            const auto& set = *geom.getPrimitiveSet(p);
+            const bool strip = set.getMode() == GL_TRIANGLE_STRIP;
+            if (!strip && set.getMode() != GL_TRIANGLES)
+                continue;
+            for (unsigned i = 2; i < set.getNumIndices(); i += strip ? 1 : 3)
+            {
+                auto a = set.index(i - 2), b = set.index(i - 1), c = set.index(i);
+                if (a == b || a == c || b == c || std::max({ a, b, c }) >= count)
+                    continue;
+                if (strip && i % 2)
+                    std::swap(a, b);
+                result.insert(result.end(), { a, b, c });
+            }
+        }
+        auto indices = vsg::uintArray::create(static_cast<uint32_t>(result.size()));
+        std::copy(result.begin(), result.end(), indices->begin());
+        return indices;
+    }
+
+    struct VsgActors::Impl : SceneUtil::FrameExtractor
     {
         std::map<osg::NodePath, Part> mParts;
         std::map<osg::Node*, vsg::ref_ptr<vsg::CullGroup>> mBounds;
         std::vector<osg::ref_ptr<osg::Group>> mRoots;
-        osg::ref_ptr<ActorCull> mFilter;
+        unsigned mMask = ~0u;
+        bool mGroupByRoot = false;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         // Share each compiled part with auxiliary views that need just one category.
         vsg::ref_ptr<vsg::Group> mCharacters = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mPlayer = vsg::Group::create();
+        vsg::ref_ptr<vsg::Group> mFirstPerson = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mObjects = vsg::Group::create();
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout;
         vsg::ref_ptr<vsg::BindGraphicsPipeline> mPipelines[3], mParticlePipelines[2];
         vsg::ref_ptr<vsg::PipelineLayout> mParticleLayout;
-        osg::ref_ptr<EffectCull> mEffectCull;
-        std::set<osg::ref_ptr<osg::Drawable>> mFiltered;
         std::map<osg::ref_ptr<const osg::Image>, vsg::ref_ptr<vsg::ImageInfo>> mImages;
         bool mChanged = false;
+        osg::Group* mStarField = nullptr;
+        float mStarOpacity = 0;
         bool mPaging = false;
-        bool mFiltersChanged = false;
         vsg::ref_ptr<vsg::ImageInfo> mSolid[2];
 
         explicit Impl(vsg::ref_ptr<vsg::vec4Array> lights)
-            : osg::NodeVisitor(TRAVERSE_ACTIVE_CHILDREN)
-            , mLights(vsg::DescriptorBuffer::create(lights, 0))
+            : mLights(vsg::DescriptorBuffer::create(lights, 0))
         {
             vsg::DescriptorSetLayoutBindings bindings;
             for (uint32_t i = 0; i < 5; ++i)
@@ -295,9 +253,9 @@ namespace MWRender
                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
             for (uint32_t i : { 5u, 6u })
                 bindings.push_back({ i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr });
-            mLayout
-                = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ vsg::DescriptorSetLayout::create(bindings) },
-                    vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
+            mLayout = vsg::PipelineLayout::create(
+                vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
             vsg::ShaderStages stages{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                           vsg::ShaderModule::SPIRV(std::begin(actor_vert), std::end(actor_vert))),
                 vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
@@ -312,9 +270,10 @@ namespace MWRender
                 input->vertexBindingDescriptions.push_back({ i, strides[i], VK_VERTEX_INPUT_RATE_VERTEX });
                 input->vertexAttributeDescriptions.push_back({ i, i, formats[i], 0 });
             }
-            const vsg::DescriptorSetLayoutBindings particleBindings{ bindings[0], bindings[2], bindings[5] };
+            const vsg::DescriptorSetLayoutBindings particleBindings{ bindings[0], bindings[1], bindings[2],
+                bindings[5] };
             mParticleLayout = vsg::PipelineLayout::create(
-                vsg::DescriptorSetLayouts{ vsg::DescriptorSetLayout::create(particleBindings) },
+                vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(particleBindings) },
                 mLayout->pushConstantRanges);
             vsg::ShaderStages sprites{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                            vsg::ShaderModule::SPIRV(
@@ -345,21 +304,6 @@ namespace MWRender
             }
         }
 
-        void clearFilters()
-        {
-            for (const auto& drawable : mFiltered)
-                drawable->removeCullCallback(mEffectCull);
-            mFiltered.clear();
-        }
-
-        ~Impl() override
-        {
-            clearFilters();
-            if (mFilter)
-                for (auto& root : mRoots)
-                    root->removeCullCallback(mFilter);
-        }
-
         vsg::ref_ptr<vsg::ImageInfo> image(const osg::Image* pixels, bool black = false)
         {
             if (!pixels)
@@ -383,35 +327,31 @@ namespace MWRender
             return result;
         }
 
-        void create(Part& part, osg::Drawable& drawable)
+        void create(Part& part, osg::Drawable& drawable, const osg::NodePath& path)
         {
-            part.mSource = &drawable;
-            auto* rig = dynamic_cast<SceneUtil::RigGeometry*>(&drawable);
-            auto* morph = dynamic_cast<SceneUtil::MorphGeometry*>(&drawable);
-            auto* geom = rig ? rig->getSourceGeometry().get()
-                : morph      ? morph->getSourceGeometry().get()
-                             : drawable.asGeometry();
+            part.mMesh.bind(drawable);
+            const auto* skin = part.mMesh.skin();
+            const bool morph = !part.mMesh.mVertices.empty();
+            auto* geom = part.mMesh.geometry();
             if (!geom || !dynamic_cast<const osg::Vec3Array*>(geom->getVertexArray()))
                 return;
             const unsigned count = geom->getVertexArray()->getNumElements();
-            auto indices = triangles(*geom, count);
+            auto indices = triangleIndices(*geom, count);
             if (indices->size() == 0)
                 return;
             Surface surface;
-            for (const auto* node : getNodePath())
+            for (const auto* node : path)
                 surface.inherit(node->getStateSet());
             surface.inherit(geom->getStateSet());
             auto ranges = vsg::uivec2Array::create(count, vsg::uivec2(0, 0));
             std::vector<vsg::vec2> weights;
-            if (rig)
+            if (skin)
             {
-                const auto& skin = rig->skin();
-                part.mPose.resize(skin.mBones.size());
-                for (const auto& [influences, vertices] : skin.mInfluences)
+                for (const auto& [influences, vertices] : skin->mInfluences)
                 {
                     const auto offset = static_cast<uint32_t>(weights.size());
                     for (const auto& [joint, weight] : influences)
-                        if (joint < skin.mBones.size())
+                        if (joint < skin->mBones.size())
                             weights.emplace_back(static_cast<float>(joint), weight);
                     for (auto vertex : vertices)
                         if (vertex < count)
@@ -422,7 +362,7 @@ namespace MWRender
                 weights.emplace_back(0.f, 0.f);
             auto data = vsg::vec2Array::create(static_cast<uint32_t>(weights.size()));
             std::copy(weights.begin(), weights.end(), data->begin());
-            part.mPalette = vsg::mat4Array::create(std::max(1u, static_cast<unsigned>(part.mPose.size())));
+            part.mPalette = vsg::mat4Array::create(std::max(1u, static_cast<unsigned>(part.mMesh.mPose.size())));
             unsigned instances = 1;
             if (mPaging && geom->getNumVertexAttribArrays() > 7)
             {
@@ -432,7 +372,7 @@ namespace MWRender
                 {
                     // Both instanced paths share attributes 6/7. Groundcover stores rotation angles.
                     const bool grass = std::ranges::any_of(
-                        getNodePath(), [](const osg::Node* node) { return node->getNodeMask() == Mask_Groundcover; });
+                        path, [](const osg::Node* node) { return node->getNodeMask() == Mask_Groundcover; });
                     instances = static_cast<unsigned>(origins->size());
                     part.mPalette = vsg::mat4Array::create(instances);
                     for (auto& range : *ranges)
@@ -457,16 +397,11 @@ namespace MWRender
                     }
                 }
             }
-            if (rig)
+            if (skin)
                 part.mPalette->properties.dataVariance = vsg::DYNAMIC_DATA;
             part.mPositions = stream<vsg::vec3Array>(geom->getVertexArray(), count);
             if (morph)
-            {
-                part.mVertices.resize(count);
-                std::memcpy(
-                    part.mVertices.data(), geom->getVertexArray()->getDataPointer(), part.mPositions->dataSize());
                 part.mPositions->properties.dataVariance = vsg::DYNAMIC_DATA;
-            }
             auto draw = vsg::VertexIndexDraw::create();
             draw->assignArrays(vsg::DataList{ part.mPositions, stream<vsg::vec3Array>(geom->getNormalArray(), count),
                 stream<vsg::vec4Array>(geom->getColorArray(), count, vsg::vec4(1, 1, 1, 1)),
@@ -477,7 +412,10 @@ namespace MWRender
             draw->indexCount = static_cast<uint32_t>(indices->size());
             draw->instanceCount = instances;
             auto material = vsg::vec4Array::create(7U, vsg::vec4{});
-            updateMaterial(*material, surface, geom->getColorArray() != nullptr);
+            const bool stars = path.front() == mStarField;
+            if (stars)
+                surface.mBlend = surface.mAdditive = true;
+            updateMaterial(*material, surface, geom->getColorArray() != nullptr, stars ? mStarOpacity : -1.f);
             if (!mPaging
                 && (surface.mBlend || surface.mTextureMatrix
                     || (surface.mMaterial && surface.mMaterial->getDataVariance() == osg::Object::DYNAMIC)))
@@ -493,7 +431,7 @@ namespace MWRender
                 vsg::DescriptorBuffer::create(data, 6, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) };
             auto state = vsg::StateGroup::create();
             state->add(mPipelines[surface.mBlend && surface.mAdditive ? 2 : surface.mBlend]);
-            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 0, descriptors));
+            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, descriptors));
             state->addChild(draw);
             part.mRoot = vsg::MatrixTransform::create();
             const auto& bound = geom->getBound();
@@ -503,60 +441,46 @@ namespace MWRender
                 part.mRoot->addChild(surface.mBlend
                         ? vsg::ref_ptr<vsg::Node>(vsg::DepthSorted::create(10, sphere, state))
                         : vsg::ref_ptr<vsg::Node>(vsg::CullNode::create(sphere, state)));
-            else if (surface.mBlend)
+            else if (surface.mBlend && !stars)
                 part.mRoot->addChild(vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
             else
                 part.mRoot->addChild(state);
         }
 
-        void particles(Part& part, osgParticle::ParticleSystem& source)
+        void particles(Part& part, const osg::NodePath& path, std::span<const Render::Particle> sprites)
         {
-            osgParticle::ParticleSystem::ScopedReadLock lock(*source.getReadWriteMutex());
-            const unsigned count = source.numParticles();
+            const auto count = static_cast<unsigned>(sprites.size());
             constexpr unsigned stride = 5;
             if (!part.mParticles || count > part.mParticles->size() / stride)
             {
                 Surface surface;
-                for (const auto* node : getNodePath())
+                for (const auto* node : path)
                     surface.inherit(node->getStateSet());
                 // Stable instance storage as particles are born and expire.
                 const auto capacity = std::bit_ceil(std::max(count, 64u));
                 part.mParticles = vsg::vec4Array::create(capacity * stride);
                 part.mParticles->properties.dataVariance = vsg::DYNAMIC_DATA;
-                vsg::Descriptors descriptors{ mLights, vsg::DescriptorImage::create(image(surface.mBase), 2),
+                vsg::Descriptors descriptors{ mLights,
+                    vsg::DescriptorBuffer::create(vsg::vec4Value::create(float(surface.mAdditive), 0.f, 0.f, 0.f), 1),
+                    vsg::DescriptorImage::create(image(surface.mBase), 2),
                     vsg::DescriptorBuffer::create(part.mParticles, 5, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) };
                 auto state = vsg::StateGroup::create();
                 state->add(mParticlePipelines[surface.mAdditive]);
                 state->add(vsg::BindDescriptorSet::create(
-                    VK_PIPELINE_BIND_POINT_GRAPHICS, mParticleLayout.get(), 0, descriptors));
+                    VK_PIPELINE_BIND_POINT_GRAPHICS, mParticleLayout.get(), 1, descriptors));
                 part.mSprites = vsg::Draw::create(6, 0, 0, 0);
                 state->addChild(part.mSprites);
                 part.mRoot = vsg::MatrixTransform::create();
-                part.mRoot->addChild(vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
+                auto passes = vsg::Switch::create();
+                passes->addChild(colorViews, vsg::DepthSorted::create(10, vsg::dsphere(0., 0., 0., 100.), state));
+                part.mRoot->addChild(passes);
                 mChanged = true;
             }
-            const bool fixed = source.getParticleAlignment() == osgParticle::ParticleSystem::FIXED;
             auto& data = *part.mParticles;
-            unsigned alive = 0;
-            for (unsigned i = 0; i < count; ++i)
-            {
-                const auto& particle = *source.getParticle(i);
-                if (!particle.isAlive())
-                    continue;
-                const auto& p = particle.getPosition();
-                const auto& angle = particle.getAngle();
-                const osg::Quat rotation(angle.x(), osg::X_AXIS, angle.y(), osg::Y_AXIS, angle.z(), osg::Z_AXIS);
-                const auto x = rotation * source.getAlignVectorX();
-                const auto y = rotation * source.getAlignVectorY();
-                const unsigned base = stride * alive++;
-                data[base] = vsg::vec4(p.x(), p.y(), p.z(), particle.getCurrentSize());
-                data[base + 1] = color(particle.getCurrentColor());
-                data[base + 1].a *= particle.getCurrentAlpha();
-                data[base + 2] = vsg::vec4(
-                    particle.getSTexCoord(), particle.getTTexCoord(), particle.getSTexTile(), particle.getTTexTile());
-                data[base + 3] = vsg::vec4(x.x(), x.y(), x.z(), float(fixed));
-                data[base + 4] = vsg::vec4(y.x(), y.y(), y.z(), 0);
-            }
+            static_assert(sizeof(Render::Particle) == stride * sizeof(vsg::vec4));
+            const unsigned alive = count;
+            if (alive)
+                std::memcpy(data.dataPointer(), sprites.data(), sprites.size_bytes());
             if (alive && !part.mSprites->instanceCount)
                 Log(Debug::Verbose) << "VSG live particles: " << alive;
             part.mSprites->instanceCount = alive;
@@ -564,43 +488,17 @@ namespace MWRender
                 data.dirty();
         }
 
-        // Run just the existing NIF simulation nodes in authored order. They use
-        // a cull-type visitor for the frame clock and local-to-world path, but
-        // need neither a GL render stage nor traversal of the world camera.
-        osg::NodeVisitor mSimulation{ osg::NodeVisitor::CULL_VISITOR, osg::NodeVisitor::TRAVERSE_NONE };
-
-        void apply(osg::Node& node) override
-        {
-            if (mSimulation.getFrameStamp()
-                && (dynamic_cast<osgParticle::ParticleProcessor*>(&node)
-                    || dynamic_cast<osgParticle::ParticleSystemUpdater*>(&node)))
-            {
-                mSimulation.getNodePath() = getNodePath();
-                node.traverse(mSimulation);
-                mSimulation.getNodePath().clear();
-            }
-            else
-                traverse(node);
-        }
-
-        void apply(osg::Group& group) override
-        {
-            if (auto* skeleton = dynamic_cast<SceneUtil::Skeleton*>(&group))
-                skeleton->markVisible(getTraversalNumber());
-            traverse(group);
-        }
-
-        void apply(osg::Drawable& drawable) override
+        void emit(osg::Drawable& drawable, const osg::NodePath& path, unsigned frame,
+            const std::vector<Render::Particle>* sprites) override
         {
             // The page transform is recreated on grid refresh. Its child is keyed by the
             // pager's world center and LOD and remains stable until the contents change.
-            const auto& path = getNodePath();
             auto [it, inserted] = mPaging && path.size() > 1
                 ? mParts.try_emplace(osg::NodePath(path.begin() + 1, path.end()))
                 : mParts.try_emplace(path);
             if (inserted)
             {
-                create(it->second, drawable);
+                create(it->second, drawable, path);
                 mChanged = true;
             }
             if (auto& data = it->second.mAnimatedMaterial; data && !inserted)
@@ -608,49 +506,26 @@ namespace MWRender
                 Surface surface;
                 for (const auto* node : path)
                     surface.inherit(node->getStateSet());
-                auto* geometry = drawable.asGeometry();
-                if (auto* rig = dynamic_cast<SceneUtil::RigGeometry*>(&drawable))
-                    geometry = rig->getSourceGeometry().get();
-                else if (auto* morph = dynamic_cast<SceneUtil::MorphGeometry*>(&drawable))
-                    geometry = morph->getSourceGeometry().get();
+                auto* geometry = it->second.mMesh.geometry();
                 if (geometry)
                 {
                     surface.inherit(geometry->getStateSet());
-                    updateMaterial(*data, surface, geometry->getColorArray() != nullptr);
+                    updateMaterial(*data, surface, geometry->getColorArray() != nullptr,
+                        path.front() == mStarField ? mStarOpacity : -1.f);
                 }
             }
-            if (auto* source = dynamic_cast<osgParticle::ParticleSystem*>(&drawable))
-                particles(it->second, *source);
-            it->second.update(getNodePath(), getTraversalNumber());
+            if (sprites)
+                particles(it->second, path, *sprites);
+            it->second.update(path, frame);
         }
-
-        void apply(osg::Geometry& geometry) override { apply(static_cast<osg::Drawable&>(geometry)); }
 
         bool update(unsigned frame, osg::FrameStamp* simulation)
         {
-            mSimulation.setFrameStamp(simulation);
-            mSimulation.setTraversalNumber(frame);
-            setTraversalNumber(frame);
             mChanged = false;
             for (auto& [path, part] : mParts)
                 part.mSeen = false;
-            for (const auto& root : mRoots)
-                root->accept(*this);
+            extract(mRoots, mMask, frame, simulation);
             const auto removed = std::erase_if(mParts, [](const auto& entry) { return !entry.second.mSeen; });
-            if (mFilter && (mFiltersChanged || mChanged || removed))
-            {
-                mFiltersChanged = false;
-                clearFilters();
-                auto& simulated = mFilter->mSimulated;
-                simulated.clear();
-                for (const auto& [path, part] : mParts)
-                    if (part.mSprites)
-                        simulated.insert(path.front());
-                for (const auto& [path, part] : mParts)
-                    if (simulated.contains(path.front()) && !part.mSource->getCullCallback()
-                        && mFiltered.insert(part.mSource).second)
-                        part.mSource->addCullCallback(mEffectCull);
-            }
             const auto updateBounds = [&] {
                 for (const auto& [node, group] : mBounds)
                 {
@@ -670,6 +545,7 @@ namespace MWRender
             mRoot->children.clear();
             mCharacters->children.clear();
             mPlayer->children.clear();
+            mFirstPerson->children.clear();
             mObjects->children.clear();
             size_t skins = 0, morphs = 0, rigid = 0;
             for (auto& [path, part] : mParts)
@@ -678,7 +554,11 @@ namespace MWRender
                     continue;
                 // Cull a live actor and its attachments together. Paged
                 // geometry already has individual bounds, previews use a separate camera.
-                if (mFilter)
+                if (mGroupByRoot && std::ranges::any_of(path, [](const osg::Node* node) {
+                        return node->getNodeMask() == Mask_FirstPerson;
+                    }))
+                    mFirstPerson->addChild(part.mRoot);
+                else if (mGroupByRoot)
                 {
                     auto& group = mBounds[path.front()];
                     if (!group)
@@ -692,15 +572,26 @@ namespace MWRender
                     group->addChild(part.mRoot);
                 }
                 else
+                {
                     mRoot->addChild(part.mRoot);
-                if (!part.mPose.empty())
+                    // Distant billboards and wind-bent groundcover do not represent
+                    // the geometry of a static caster.
+                    if (mPaging && !std::ranges::any_of(path, [](const osg::Node* node) {
+                            const auto mask = node->getNodeMask();
+                            return mask == Mask_Billboard || mask == Mask_Groundcover;
+                        }))
+                        mObjects->addChild(part.mRoot);
+                }
+                if (!part.mMesh.mPose.empty())
                     ++skins;
-                else if (!part.mVertices.empty())
+                else if (!part.mMesh.mVertices.empty())
                     ++morphs;
                 else
                     ++rigid;
             }
             updateBounds();
+            if (mStarField && mBounds.contains(mStarField))
+                Log(Debug::Verbose) << "VSG star field parts: " << mBounds.at(mStarField)->children.size();
             std::erase_if(mImages, [](const auto& image) { return image.second->referenceCount() == 1; });
             Log(Debug::Verbose) << (mPaging ? "VSG paged parts: " : "VSG actor parts: ") << skins << " skins, " << rigid
                                 << " rigid, " << morphs << " morphs";
@@ -717,25 +608,23 @@ namespace MWRender
     void VsgActors::setRoots(osg::Camera& camera, std::span<osg::Group* const> roots)
     {
         auto& impl = *mImpl;
-        impl.setTraversalMask(camera.getCullMask());
-        if (impl.mFilter && impl.mFilter->mMain == &camera
-            && std::ranges::equal(roots, impl.mRoots, {}, std::identity{}, [](const auto& r) { return r.get(); }))
+        impl.mMask = camera.getCullMask();
+        impl.mGroupByRoot = true;
+        if (std::ranges::equal(roots, impl.mRoots, {}, std::identity{}, [](const auto& r) { return r.get(); }))
             return;
-        for (auto& root : impl.mRoots)
-            root->removeCullCallback(impl.mFilter);
-        impl.clearFilters();
-        impl.mFilter = new ActorCull(camera);
-        impl.mEffectCull = new EffectCull(&camera);
-        impl.mFiltersChanged = true;
         impl.mRoots.assign(roots.begin(), roots.end());
-        for (auto& root : impl.mRoots)
-            root->addCullCallback(impl.mFilter);
+    }
+
+    void VsgActors::setStarField(osg::Group* root, float opacity)
+    {
+        mImpl->mStarField = root;
+        mImpl->mStarOpacity = opacity;
     }
 
     void VsgActors::setPages(std::span<osg::Group* const> roots, unsigned mask)
     {
         mImpl->mPaging = true;
-        mImpl->setTraversalMask(mask & (Mask_Static | Mask_Groundcover | Mask_Billboard));
+        mImpl->mMask = mask & (Mask_Static | Mask_Groundcover | Mask_Billboard);
         mImpl->mRoots.assign(roots.begin(), roots.end());
     }
 
@@ -752,6 +641,11 @@ namespace MWRender
     {
         return mImpl->mCharacters;
     }
+    vsg::ref_ptr<vsg::Group> VsgActors::firstPerson() const
+    {
+        return mImpl->mFirstPerson;
+    }
+
     vsg::ref_ptr<vsg::Group> VsgActors::player() const
     {
         return mImpl->mPlayer;

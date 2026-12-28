@@ -1,17 +1,22 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 layout(location=0) in vec3 eye;
 layout(location=1) in vec3 n;
 layout(location=2) in vec3 tint;
 layout(location=3) in vec2 st;
 layout(location=0) out vec4 outColor;
-layout(binding=0) uniform Lighting
+layout(set=1,binding=0) uniform Lighting
 {
     vec4 ambient, sun, directionCount, fog, range;
     vec4 lights[256];
 } scene;
-layout(binding=1) uniform Tile { vec4 uv; vec4 blend; } tile;
-layout(binding=2) uniform sampler2D diffuseMap;
-layout(binding=3) uniform sampler2D blendMap;
+layout(set=1,binding=1) uniform Tile { vec4 uv; vec4 blend; } tile;
+layout(set=1,binding=2) uniform sampler2D diffuseMap;
+layout(set=1,binding=3) uniform sampler2D blendMap;
+
+#ifndef LOCAL_MAP
+#include "environment.glsl"
+#endif
 
 void main()
 {
@@ -24,20 +29,23 @@ void main()
     if (any(lessThan(local,vec2(0))) || any(greaterThanEqual(local,vec2(1)))) discard;
     if (tile.blend.w > 0 && weight == 0) discard;
     vec3 normal = normalize(n);
-    vec3 light = scene.ambient.rgb + scene.sun.rgb * max(dot(normal,scene.directionCount.xyz),0);
+#ifdef LOCAL_MAP
+    outColor = vec4(base.rgb*tint*(.3 + .7*max(dot(normal,normalize(vec3(-.3,-.3,.7))),0)), tile.blend.w>0 ? weight : 1);
+#else
+    normal = mat3(atmosphere.toMain)*normal;
+    vec3 position = (atmosphere.toMain*vec4(eye,1)).xyz;
+    float cosine = max(dot(normal,scene.directionCount.xyz),0);
+    vec3 light = scene.ambient.rgb + scene.sun.rgb * (cosine > 0 ? cosine*visibility(position,normal) : 0);
     for (int i=0; i<int(scene.directionCount.w); ++i)
     {
         vec4 p = scene.lights[2*i];
-        vec3 delta = p.xyz - eye;
+        vec3 delta = p.xyz - position;
         float d = length(delta) / p.w;
         if (d >= 1) continue;
         float edge = max(0.0, (d-.75)*4);
         float fade = 1-edge*edge;
         light += scene.lights[2*i+1].rgb * (fade*fade/max(.001,3*d)) * max(dot(normal,normalize(delta)),0);
     }
-    float fog = clamp((length(eye)-scene.range.x)/max(1.0,scene.range.y-scene.range.x),0,1);
-    vec3 rgb = max(mix(base.rgb*tint*light,scene.fog.rgb,fog),vec3(0));
-    if (scene.range.z > .5)
-        rgb = mix(rgb/12.92,pow((rgb+.055)/1.055,vec3(2.4)),greaterThan(rgb,vec3(.04045)));
-    outColor = vec4(rgb,weight);
+    outColor = vec4(fogged(base.rgb*clampLighting(tint*light),eye,false),weight);
+#endif
 }

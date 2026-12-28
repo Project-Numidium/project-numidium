@@ -22,8 +22,8 @@ add_numidium_dir (mwrender
     creatureanimation effectmanager util renderinginterface pathgrid rendermode weaponanimation screenshotmanager
     atlas maprenderer globalmap characterpreview camera localmap water terrainstorage ripplesimulation
     renderbin actoranimation landmanager navmesh actorspaths recastmesh fogmanager objectpaging groundcover
-    postprocessor pingpongcull luminancecalculator pingpongcanvas transparentpass opaqueblit waterawaretransparentbin precipitationocclusion ripples
-    actorutil distortion animationpriority bonegroup blendmask animblendcontroller texturereport
+    postprocessor
+    actorutil animationpriority bonegroup blendmask animblendcontroller texturereport
     )
 
 add_numidium_dir (mwinput
@@ -193,47 +193,56 @@ if(BUILD_NUMIDIUM)
     endif()
 
     target_link_libraries(numidium numidium-lib)
-    if(NUMIDIUM_ENABLE_VSG)
-        target_sources(numidium PRIVATE
-            mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
-            mwrender/vsgframe.cpp mwrender/vsgframe.hpp
-            mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp mwrender/vsgviews.hpp
-            mwrender/vsgscene.cpp mwrender/vsgscene.hpp
-            mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
-            mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
-            mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
-            mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
-            mwrender/vsgactors.cpp mwrender/vsgactors.hpp
-            mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
-            mwrender/vsgui.cpp mwrender/vsgui.hpp)
-        foreach(shader particle.vert particle.frag composite.vert composite.frag visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag layer.frag collision.vert collision.frag)
-            string(REPLACE "." "_" symbol "${shader}")
-            set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
-            set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")
-            add_custom_command(OUTPUT "${output}"
-                COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "${symbol}" -o "${output}" "${source}"
-                DEPENDS "${source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-            target_sources(numidium PRIVATE "${output}")
-        endforeach()
-        set(indirect_vertex "${CMAKE_CURRENT_BINARY_DIR}/indirect.vert.hpp")
-        set(vertex_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.vert")
-        add_custom_command(OUTPUT "${indirect_vertex}"
-            COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDIRECT=1 --vn indirect_vert -o "${indirect_vertex}" "${vertex_source}"
-            DEPENDS "${vertex_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-        set(shadow_fragment "${CMAKE_CURRENT_BINARY_DIR}/shadow.frag.hpp")
-        set(fragment_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.frag")
-        add_custom_command(OUTPUT "${shadow_fragment}"
-            COMMAND "${NUMIDIUM_GLSLANG}" -V -DDEPTH_ONLY=1 --vn shadow_frag -o "${shadow_fragment}" "${fragment_source}"
-            DEPENDS "${fragment_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
-        target_sources(numidium PRIVATE "${indirect_vertex}" "${shadow_fragment}")
-        target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-        target_compile_definitions(numidium PRIVATE NUMIDIUM_ENABLE_VSG)
-        target_link_libraries(numidium vsg::vsg)
-        if(MSVC)
-            # SDL checks for a working system loader before the first Vulkan call.
-            target_link_options(numidium PRIVATE /DELAYLOAD:vulkan-1.dll)
-            target_link_libraries(numidium delayimp)
-        endif()
+    target_sources(numidium PRIVATE
+        mwrender/vsgwindow.cpp mwrender/vsgwindow.hpp
+        mwrender/vsgframe.cpp mwrender/vsgframe.hpp
+        mwrender/vsgvisibility.cpp mwrender/vsgvisibility.hpp mwrender/vsgviews.hpp
+        mwrender/vsgscene.cpp mwrender/vsgscene.hpp
+        mwrender/vsgtextures.cpp mwrender/vsgtextures.hpp
+        mwrender/vsgmodels.cpp mwrender/vsgmodels.hpp
+        mwrender/vsgeffects.cpp mwrender/vsgeffects.hpp
+        mwrender/vsgexterior.cpp mwrender/vsgexterior.hpp
+        mwrender/vsgactors.cpp mwrender/vsgactors.hpp
+        mwrender/vsgpreviews.cpp mwrender/vsgpreviews.hpp
+        mwrender/vsgui.cpp mwrender/vsgui.hpp)
+    set(environment_shaders
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/environment.glsl"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/rain.glsl"
+        "${CMAKE_SOURCE_DIR}/files/shaders/lib/water/fresnel.glsl")
+    foreach(shader particle.vert particle.frag composite.vert composite.frag visibility.comp terrain.vert terrain.frag atmosphere.vert atmosphere.frag actor.vert interior.vert interior.frag ui.vert ui.frag collision.vert collision.frag)
+        string(REPLACE "." "_" symbol "${shader}")
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${shader}")
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/${shader}.hpp")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V --vn "${symbol}" -o "${output}" "${source}"
+            DEPENDS "${source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${output}")
+    endforeach()
+    foreach(surface interior terrain)
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/${surface}.frag")
+        set(output "${CMAKE_CURRENT_BINARY_DIR}/map_${surface}.frag.hpp")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${NUMIDIUM_GLSLANG}" -V -DLOCAL_MAP=1 --vn "map_${surface}" -o "${output}" "${source}"
+            DEPENDS "${source}" ${environment_shaders} "${NUMIDIUM_GLSLANG}" VERBATIM)
+        target_sources(numidium PRIVATE "${output}")
+    endforeach()
+    set(indirect_vertex "${CMAKE_CURRENT_BINARY_DIR}/indirect.vert.hpp")
+    set(vertex_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.vert")
+    add_custom_command(OUTPUT "${indirect_vertex}"
+        COMMAND "${NUMIDIUM_GLSLANG}" -V -DINDIRECT=1 --vn indirect_vert -o "${indirect_vertex}" "${vertex_source}"
+        DEPENDS "${vertex_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+    set(shadow_fragment "${CMAKE_CURRENT_BINARY_DIR}/shadow.frag.hpp")
+    set(fragment_source "${CMAKE_CURRENT_SOURCE_DIR}/mwrender/shaders/interior.frag")
+    add_custom_command(OUTPUT "${shadow_fragment}"
+        COMMAND "${NUMIDIUM_GLSLANG}" -V -DDEPTH_ONLY=1 --vn shadow_frag -o "${shadow_fragment}" "${fragment_source}"
+        DEPENDS "${fragment_source}" "${NUMIDIUM_GLSLANG}" VERBATIM)
+    target_sources(numidium PRIVATE "${indirect_vertex}" "${shadow_fragment}")
+    target_include_directories(numidium PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(numidium vsg::vsg)
+    if(MSVC)
+        # SDL checks for a working system loader before the first Vulkan call.
+        target_link_options(numidium PRIVATE /DELAYLOAD:vulkan-1.dll)
+        target_link_libraries(numidium delayimp)
     endif()
     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
     # NOTE: it's unclear whether the broken behavior is spec-compliant
@@ -254,9 +263,6 @@ target_link_libraries(numidium-lib
     # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
     # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
     ${OSGPARTICLE_LIBRARIES}
-    ${OSGVIEWER_LIBRARIES}
-    ${OSGGA_LIBRARIES}
-    ${OSGSHADOW_LIBRARIES}
     ${OSGDB_LIBRARIES}
     ${OSGUTIL_LIBRARIES}
     ${OSG_LIBRARIES}
@@ -275,13 +281,10 @@ if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
     target_precompile_headers(numidium-lib PRIVATE
         <boost/program_options/options_description.hpp>
 
-
         <osg/StateSet>
         <osg/Node>
         <osg/Drawable>
         <osg/Camera>
-
-        <osgViewer/Viewer>
 
         <MyGUI_Widget.h>
 
@@ -346,6 +349,12 @@ if (NOT APPLE AND BUILD_NUMIDIUM)
 endif()
 
 if(BUILD_TESTING AND NOT ANDROID)
+    if(TARGET numidium AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        add_test(NAME numidium-client-graphics-imports
+            COMMAND "${CMAKE_COMMAND}" "-DLINKER=${CMAKE_LINKER}" "-DCLIENT=$<TARGET_FILE:numidium>"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/../numidium_tests/checkclientimports.cmake")
+    endif()
+
     numidium_add_executable(numidium-voice-test ../numidium_tests/mwluav2/testvoice.cpp)
     target_link_libraries(numidium-voice-test PRIVATE numidium-lib)
     add_test(NAME numidium-voice-lifetime COMMAND numidium-voice-test)

@@ -9,9 +9,9 @@
 #include <osg/Vec2f>
 #include <span>
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 namespace MWState { class StateManager; }
 namespace MWWorld { class Ptr; }
@@ -58,7 +58,7 @@ namespace LuaV2
             Leaving
         };
         Phase phase() const;
-        void useReplicaScene(osgViewer::Viewer& viewer);
+        void useReplicaScene(SceneUtil::FrameLoop& viewer);
         bool usesReplicaScene() const;
         std::optional<Physics::Hit> sceneCast(const Physics::Query& query) const;
         void advanceScene(Client& client, float dt, std::span<const int> presses, osg::Vec2f look);

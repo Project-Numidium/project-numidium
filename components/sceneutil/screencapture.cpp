@@ -22,11 +22,10 @@ namespace
     class ScreenCaptureWorkItem : public SceneUtil::WorkItem
     {
     public:
-        ScreenCaptureWorkItem(const osg::ref_ptr<osgViewer::ScreenCaptureHandler::CaptureOperation>& impl,
-            const osg::Image& image, unsigned int contextId)
+        ScreenCaptureWorkItem(
+            const std::shared_ptr<SceneUtil::WriteScreenshotToFileOperation>& impl, const osg::Image& image)
             : mImpl(impl)
             , mImage(new osg::Image(image))
-            , mContextId(contextId)
         {
             assert(mImpl != nullptr);
         }
@@ -38,7 +37,7 @@ namespace
 
             try
             {
-                (*mImpl)(*mImage, mContextId);
+                (*mImpl)(*mImage);
             }
             catch (const std::exception& e)
             {
@@ -49,9 +48,8 @@ namespace
         void abort() override { mAborted = true; }
 
     private:
-        const osg::ref_ptr<osgViewer::ScreenCaptureHandler::CaptureOperation> mImpl;
+        const std::shared_ptr<SceneUtil::WriteScreenshotToFileOperation> mImpl;
         const osg::ref_ptr<const osg::Image> mImage;
-        const unsigned int mContextId;
         std::atomic_bool mAborted{ false };
     };
 }
@@ -109,7 +107,7 @@ namespace SceneUtil
     {
     }
 
-    void WriteScreenshotToFileOperation::operator()(const osg::Image& image, const unsigned int /*contextId*/)
+    void WriteScreenshotToFileOperation::operator()(const osg::Image& image)
     {
         std::filesystem::path fileName;
         try
@@ -131,7 +129,7 @@ namespace SceneUtil
     }
 
     AsyncScreenCaptureOperation::AsyncScreenCaptureOperation(
-        std::shared_ptr<WorkQueue> queue, osg::ref_ptr<CaptureOperation> impl)
+        std::shared_ptr<WorkQueue> queue, std::shared_ptr<WriteScreenshotToFileOperation> impl)
         : mQueue(std::move(queue))
         , mImpl(std::move(impl))
     {
@@ -153,9 +151,9 @@ namespace SceneUtil
             item->waitTillDone();
     }
 
-    void AsyncScreenCaptureOperation::operator()(const osg::Image& image, const unsigned int contextId)
+    void AsyncScreenCaptureOperation::operator()(const osg::Image& image)
     {
-        std::shared_ptr<SceneUtil::WorkItem> item = std::make_shared<ScreenCaptureWorkItem>(mImpl, image, contextId);
+        std::shared_ptr<SceneUtil::WorkItem> item = std::make_shared<ScreenCaptureWorkItem>(mImpl, image);
         mQueue->addWorkItem(item);
         const auto isDone = [](const std::shared_ptr<SceneUtil::WorkItem>& v) { return v->isDone(); };
         const auto workItems = mWorkItems.lock();

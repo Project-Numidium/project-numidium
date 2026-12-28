@@ -1,5 +1,7 @@
 #include "vsgeffects.hpp"
 
+#include "map_interior.frag.hpp"
+#include "map_terrain.frag.hpp"
 #include "shadow.frag.hpp"
 #include "vsgactors.hpp"
 #include "vsgexterior.hpp"
@@ -20,13 +22,31 @@
 
 namespace MWRender
 {
+    void addMapStage(vsg::ShaderStages& stages, bool terrain)
+    {
+        auto map = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
+            terrain ? vsg::ShaderModule::SPIRV(std::begin(map_terrain), std::end(map_terrain))
+                    : vsg::ShaderModule::SPIRV(std::begin(map_interior), std::end(map_interior)));
+        map->mask = sceneMask(ScenePass::Map);
+        stages.push_back(map);
+    }
+
     void addShadowStage(vsg::ShaderStages& stages)
     {
         stages.back()->mask = colorViews;
         auto shadow = vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
             vsg::ShaderModule::SPIRV(std::begin(shadow_frag), std::end(shadow_frag)));
-        shadow->mask = sceneMask(ScenePass::Shadow);
+        shadow->mask = shadowViews;
         stages.push_back(shadow);
+        addMapStage(stages, false);
+    }
+
+    vsg::ref_ptr<vsg::DescriptorSetLayout> environmentLayout()
+    {
+        return vsg::DescriptorSetLayout::create(vsg::DescriptorSetLayoutBindings{
+            { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+            { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+            { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr } });
     }
 
     namespace
@@ -39,6 +59,60 @@ namespace MWRender
             vsg::dmat4 transform() const override { return mMatrix; }
         };
 
+        // Keep the view block in lockstep with environment.glsl.
+        vsg::ref_ptr<vsg::vec4Array> viewData()
+        {
+            auto data = vsg::vec4Array::create(9u + 4u * maxCascades, vsg::vec4{});
+            (*data)[0].w = -1;
+            for (unsigned i = 0; i < 4; ++i)
+                (*data)[4 + i][i] = 1;
+            return data;
+        }
+
+        vsg::ref_ptr<vsg::Group> litView(
+            vsg::ref_ptr<vsg::Node> root, vsg::ref_ptr<vsg::vec4Array> data, Image shadows = {}, Image sky = {})
+        {
+            // Vulkan requires valid descriptors even when an effect is disabled.
+            const auto fallback = [](VkImageViewType type) {
+                auto pixel = vsg::ubvec4Array2D::create(1, 1, vsg::ubvec4(0, 0, 0, 0));
+                pixel->properties.format = VK_FORMAT_R8G8B8A8_UNORM;
+                pixel->properties.imageViewType = static_cast<int8_t>(type);
+                return vsg::ImageInfo::create(vsg::Sampler::create(), pixel);
+            };
+            auto layout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ environmentLayout() },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
+            auto group = vsg::StateGroup::create();
+            group->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout.get(), 0,
+                vsg::Descriptors{ vsg::DescriptorBuffer::create(data, 0),
+                    vsg::DescriptorImage::create(shadows ? shadows : fallback(VK_IMAGE_VIEW_TYPE_2D_ARRAY), 1),
+                    vsg::DescriptorImage::create(sky ? sky : fallback(VK_IMAGE_VIEW_TYPE_2D), 2) }));
+            group->addChild(root);
+            return group;
+        }
+
+        Image shadowArray(vsg::Device* device, unsigned size, unsigned layers)
+        {
+            auto image = vsg::Image::create();
+            image->imageType = VK_IMAGE_TYPE_2D;
+            image->mipLevels = 1;
+            image->arrayLayers = layers;
+            image->format = VK_FORMAT_D32_SFLOAT;
+            image->extent = { size, size, 1 };
+            image->usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            image->compile(device);
+            image->allocateAndBindMemory(device);
+            auto view = vsg::ImageView::create(image, VK_IMAGE_ASPECT_DEPTH_BIT);
+            view->viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+            view->subresourceRange.layerCount = layers;
+            view->compile(device);
+            auto sampler = vsg::Sampler::create();
+            sampler->addressModeU = sampler->addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sampler->minFilter = sampler->magFilter = VK_FILTER_NEAREST;
+            sampler->mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+            sampler->maxLod = 0;
+            return vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+
         // Attachments stay on the graphics queue. Before the next pass writes
         // them, wait for the last frame's fragment reads to finish.
         struct Target
@@ -46,7 +120,8 @@ namespace MWRender
             vsg::ref_ptr<vsg::RenderGraph> mGraph = vsg::RenderGraph::create();
             Image mColor, mDepth;
 
-            Target(vsg::Window& window, unsigned w, unsigned h, bool depthOnly = false)
+            Target(vsg::Window& window, unsigned w, unsigned h, bool temporal = false, Image array = {},
+                unsigned layer = 0)
             {
                 auto* device = window.getDevice().get();
                 const auto format = window.surfaceFormat().format;
@@ -58,6 +133,8 @@ namespace MWRender
                     image->extent = { w, h, 1 };
                     image->usage = VK_IMAGE_USAGE_SAMPLED_BIT
                         | (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+                    if (temporal)
+                        image->usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
                     auto view = vsg::createImageView(
                         device, image, depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
                     auto sampler = vsg::Sampler::create();
@@ -70,9 +147,20 @@ namespace MWRender
                     }
                     return vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 };
-                if (!depthOnly)
+                const bool depthOnly = bool(array);
+                if (depthOnly)
+                {
+                    auto slice = vsg::ImageView::create(array->imageView->image, VK_IMAGE_ASPECT_DEPTH_BIT);
+                    slice->subresourceRange.baseArrayLayer = layer;
+                    slice->subresourceRange.layerCount = 1;
+                    slice->compile(device);
+                    mDepth = vsg::ImageInfo::create(array->sampler, slice, array->imageLayout);
+                }
+                else
+                {
                     mColor = create(false);
-                mDepth = create(true);
+                    mDepth = create(true);
+                }
                 auto color = vsg::defaultColorAttachment(format);
                 auto depth = vsg::defaultDepthAttachment(VK_FORMAT_D32_SFLOAT);
                 depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -109,14 +197,97 @@ namespace MWRender
             }
         };
 
+        // Snapshot the previous world before its attachments are reused. The history
+        // never contains menus, HUD, bloom or the screen-space water composite.
+        struct History final : vsg::Inherit<vsg::Command, History>
+        {
+            struct Pair
+            {
+                Image mCurrent, mPrevious;
+                VkImageAspectFlags mAspect;
+            };
+            Pair mColor, mDepth;
+            mutable bool mFirst = true;
+
+            History(vsg::Device* device, const Target& world)
+            {
+                const auto pair = [device](Image source, VkImageAspectFlags aspect) {
+                    const auto& original = *source->imageView->image;
+                    auto image = vsg::Image::create();
+                    image->imageType = VK_IMAGE_TYPE_2D;
+                    image->format = original.format;
+                    image->extent = original.extent;
+                    image->mipLevels = image->arrayLayers = 1;
+                    image->usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+                    auto view = vsg::createImageView(device, image, aspect);
+                    return Pair{ source,
+                        vsg::ImageInfo::create(source->sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+                        aspect };
+                };
+                mColor = pair(world.mColor, VK_IMAGE_ASPECT_COLOR_BIT);
+                mDepth = pair(world.mDepth, VK_IMAGE_ASPECT_DEPTH_BIT);
+            }
+
+            void record(vsg::CommandBuffer& cmd) const override
+            {
+                constexpr auto sample = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                constexpr auto src = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                constexpr auto shader = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                constexpr auto copy = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                constexpr auto writes = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                    | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+                const auto snapshot = [&](const Pair& pair) {
+                    const auto& current = *pair.mCurrent->imageView->image;
+                    const auto from = current.vk(cmd.deviceID);
+                    const auto to = pair.mPrevious->imageView->image->vk(cmd.deviceID);
+                    const auto transition = [&](VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
+                                                VkPipelineStageFlags before, VkPipelineStageFlags after,
+                                                VkAccessFlags read, VkAccessFlags write) {
+                        VkImageMemoryBarrier barrier{};
+                        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                        barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        barrier.image = image;
+                        barrier.subresourceRange = { pair.mAspect, 0, 1, 0, 1 };
+                        barrier.oldLayout = oldLayout;
+                        barrier.newLayout = newLayout;
+                        barrier.srcAccessMask = read;
+                        barrier.dstAccessMask = write;
+                        vkCmdPipelineBarrier(cmd.vk(), before, after, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                    };
+                    if (mFirst)
+                    {
+                        transition(to, VK_IMAGE_LAYOUT_UNDEFINED, sample, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, shader, 0,
+                            VK_ACCESS_SHADER_READ_BIT);
+                        return;
+                    }
+                    transition(from, sample, src, shader | writes, copy,
+                        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                            | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_ACCESS_TRANSFER_READ_BIT);
+                    transition(to, sample, dst, shader, copy, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                    VkImageCopy region{};
+                    region.srcSubresource = region.dstSubresource = { pair.mAspect, 0, 0, 1 };
+                    region.extent = current.extent;
+                    vkCmdCopyImage(cmd.vk(), from, src, to, dst, 1, &region);
+                    transition(to, dst, sample, copy, shader, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+                    transition(from, src, sample, copy, writes, VK_ACCESS_TRANSFER_READ_BIT,
+                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                };
+                snapshot(mColor);
+                snapshot(mDepth);
+                mFirst = false;
+            }
+        };
+
         vsg::ref_ptr<vsg::StateGroup> composite(const vsg::Descriptors& descriptors)
         {
             vsg::DescriptorSetLayoutBindings bindings;
             for (const auto& d : descriptors)
                 bindings.push_back({ d->dstBinding, d->descriptorType, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
-            auto layout
-                = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ vsg::DescriptorSetLayout::create(bindings) },
-                    vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
+            auto layout = vsg::PipelineLayout::create(
+                vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
             auto stages = vsg::ShaderStages{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                                  vsg::ShaderModule::SPIRV(
                                                      std::begin(composite_vert), std::end(composite_vert))),
@@ -131,7 +302,7 @@ namespace MWRender
                       raster, vsg::MultisampleState::create(), vsg::ColorBlendState::create(), depth };
             auto state = vsg::StateGroup::create();
             state->add(vsg::BindGraphicsPipeline::create(vsg::GraphicsPipeline::create(layout, stages, states)));
-            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout.get(), 0, descriptors));
+            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout.get(), 1, descriptors));
             state->addChild(vsg::Draw::create(3, 1, 0, 0));
             return state;
         }
@@ -166,8 +337,8 @@ namespace MWRender
             static_cast<Projection&>(*camera.projectionMatrix).mMatrix = projection;
         }
 
-        vsg::dmat4 shadowCamera(
-            vsg::Camera& camera, const vsg::dvec3& eye, vsg::dvec3 sun, double radius, unsigned resolution)
+        vsg::dmat4 shadowCamera(vsg::Camera& camera, const vsg::dvec3& eye, vsg::dvec3 sun, double radius, double reach,
+            unsigned resolution)
         {
             if (vsg::length(sun) < 1e-6)
                 sun = { 0., 0., 1. };
@@ -184,11 +355,51 @@ namespace MWRender
                 const double pos = vsg::dot(eye, axis);
                 look.center += axis * (std::round(pos / pitch) * pitch - pos);
             }
-            look.eye = look.center + sun * (radius * 2);
+            look.eye = look.center + sun * reach;
             const auto projection
-                = vsg::Orthographic::create(-radius, radius, -radius, radius, 1., radius * 4)->transform();
+                = vsg::Orthographic::create(-radius, radius, -radius, radius, 1., reach * 2)->transform();
             static_cast<Projection&>(*camera.projectionMatrix).mMatrix = projection;
             return projection * look.transform();
+        }
+
+        // Bound each slice by a sphere so rotating the camera cannot change
+        // its texel scale. Extend towards the light to include off-screen casters.
+        void fitCascades(const std::vector<vsg::ref_ptr<vsg::Camera>>& cameras, vsg::vec4Array& data,
+            const vsg::dmat4& inverse, const vsg::dmat4& projection, vsg::dvec3 sun, unsigned resolution,
+            double nearPlane, double farPlane, AuxiliaryViews* culling)
+        {
+            const auto& settings = Settings::shadows();
+            const double limit = settings.mMaximumShadowMapDistance;
+            const double distance = limit > 0 ? std::clamp(limit, nearPlane, farPlane) : farPlane;
+
+            // Quantize the off-centre guard band to keep subpixel temporal jitter
+            // from changing the shadow texel scale each frame.
+            const auto guard = [](double offset) { return 1 + std::ceil(std::abs(offset) * 64) / 64; };
+            const double x = guard(projection[2][0]) / std::abs(projection[0][0]);
+            const double y = guard(projection[2][1]) / std::abs(projection[1][1]);
+            const double reach = std::max(64., 2 * distance * std::sqrt(1 + x * x + y * y));
+            data[3] = vsg::vec4(float(cameras.size()), float(limit), float(limit * settings.mShadowFadeStart.get()),
+                settings.mNormalOffsetDistance.get());
+            double start = nearPlane;
+            for (size_t i = 0; i < cameras.size(); ++i)
+            {
+                const double fraction = double(i + 1) / cameras.size();
+                const double uniform = std::lerp(nearPlane, distance, fraction);
+                const double logarithmic = nearPlane * std::pow(distance / nearPlane, fraction);
+                const double split = std::lerp(uniform, logarithmic, settings.mSplitPointUniformLogarithmicRatio.get())
+                    + settings.mSplitPointBias.get();
+                const double end = i + 1 == cameras.size() ? distance : std::clamp(split, start, distance);
+                const double mid = (start + end) * .5;
+                const auto center = (inverse * vsg::dvec4(0., 0., -mid, 1.)).xyz;
+                const double radius = std::ceil(1.06 * std::hypot(end * x, end * y, end - mid));
+                const auto worldClip = shadowCamera(*cameras[i], center, sun, radius, reach, resolution);
+                if (culling)
+                    culling->mCascades[i] = vsg::mat4(worldClip);
+                const auto clip = worldClip * inverse;
+                for (unsigned col = 0; col < 4; ++col)
+                    data[8 + i * 4 + col] = vsg::vec4(clip[col]);
+                start = end;
+            }
         }
 
         void postSettings(vsg::vec4Array& data)
@@ -234,13 +445,23 @@ namespace MWRender
         }
     }
 
+    vsg::ref_ptr<vsg::Group> unshadowedView(vsg::ref_ptr<vsg::Node> scene)
+    {
+        return litView(scene, viewData());
+    }
+
     bool VsgEffects::prepare(
         VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior)
     {
         Configuration config;
-        config.mWidth = extent.width;
-        config.mHeight = extent.height;
-        config.mWater = exterior && exterior->normals();
+        config.mOutputWidth = extent.width;
+        config.mOutputHeight = extent.height;
+        const double scale = Settings::video().mRenderScale;
+        config.mWidth = std::max(1u, static_cast<unsigned>(std::round(extent.width * scale)));
+        config.mHeight = std::max(1u, static_cast<unsigned>(std::round(extent.height * scale)));
+        config.mTemporal = Settings::video().mTemporalAntialiasing;
+        camera.viewportState->set(0, 0, config.mWidth, config.mHeight);
+        config.mWater = exterior && exterior->surfaceMap();
         const auto& water = Settings::water();
         const auto& shadows = Settings::shadows();
         config.mPost = Settings::postProcessing().mEnabled && !Settings::postProcessing().mChain.get().empty();
@@ -250,81 +471,182 @@ namespace MWRender
             if (config.mDetail > 0)
                 config.mReflection = std::clamp(water.mRttSize.get(), 1, 4096);
         }
-        if (shadows.mEnableShadows && (exterior || shadows.mEnableIndoorShadows))
+        const bool outside = exterior && exterior->hasTerrain();
+        if (shadows.mEnableShadows && (outside || shadows.mEnableIndoorShadows))
         {
-            config.mTerrain = exterior && shadows.mTerrainShadows;
+            config.mTerrain = outside && shadows.mTerrainShadows;
             config.mActors = shadows.mActorShadows;
             config.mPlayer = shadows.mPlayerShadows;
-            config.mObjects = exterior && shadows.mObjectShadows;
+            // Closed interior shells would occlude the entire scene in a directional shadow map.
+            config.mObjects = outside && shadows.mObjectShadows;
             if (config.mTerrain || config.mActors || config.mObjects || config.mPlayer)
+            {
                 config.mShadow = std::clamp(shadows.mShadowMapResolution.get(), 64, 4096);
+                config.mCascades = std::min<unsigned>(shadows.mNumberOfShadowMaps.get(), maxCascades);
+                config.mSlope = shadows.mPolygonOffsetFactor;
+                config.mBias = shadows.mPolygonOffsetUnits;
+                config.mCullFront = shadows.mUseFrontFaceCulling;
+            }
         }
-        const bool changed = config != mConfig;
+        const auto& fog = Settings::fog();
+        if (fog.mSkyBlending && exterior && !exterior->sky()->children.empty() && !(*exterior->water())[3].z)
+        {
+            const auto size = fog.mSkyRttResolution.get();
+            config.mSkyWidth = static_cast<unsigned>(std::clamp(size.x(), 1.f, 4096.f));
+            config.mSkyHeight = static_cast<unsigned>(std::clamp(size.y(), 1.f, 4096.f));
+        }
+        const auto* surface = config.mWater ? exterior->surfaceMap().get() : nullptr;
+        const bool changed = config != mConfig || mBoundSurface != surface;
+        mBoundSurface = surface;
         mConfig = config;
         if (changed)
         {
             mReflection = config.mReflection ? secondary(config.mReflection) : nullptr;
-            mShadow = config.mShadow ? secondary(config.mShadow) : nullptr;
-            mData = vsg::vec4Array::create(14u);
+            mCascades.clear();
+            for (unsigned i = 0; i < config.mCascades; ++i)
+                mCascades.push_back(secondary(config.mShadow));
+            mViewData = viewData();
+            mMirrorData = viewData();
+            mViewData->properties.dataVariance = mMirrorData->properties.dataVariance = vsg::DYNAMIC_DATA;
+            mData = vsg::vec4Array::create(19u);
             mData->properties.dataVariance = vsg::DYNAMIC_DATA;
         }
         const float height = config.mWater ? (*exterior->water())[3].x : 0;
         mAuxiliary = {};
-        if (!config.mWater && !config.mPost && !mShadow)
-            return changed;
-        auto& data = *mData;
         const auto& look = static_cast<const vsg::LookAt&>(*camera.viewMatrix);
         const auto inverse = vsg::inverse(look.transform());
         const auto projection = camera.projectionMatrix->transform();
+        const auto& perspective = static_cast<const vsg::Perspective&>(*camera.projectionMatrix);
+        const float farPlane = static_cast<float>(perspective.farDistance);
+        auto& view = *mViewData;
+        view[0] = vsg::vec4(float(fog.mRadialFog || fog.mExponentialFog), float(fog.mExponentialFog.get()), farPlane,
+            config.mSkyWidth ? farPlane * fog.mSkyBlendingStart.get() : -1.f);
+        view[1] = vsg::vec4(vsg::dvec4(inverse[0].z, inverse[1].z, inverse[2].z, look.eye.z - height));
+        view[2] = vsg::vec4(1.f / config.mWidth, 1.f / config.mHeight, float(config.mWater), 0);
+        view[3] = vsg::vec4{};
+        view[8 + 4 * maxCascades] = vsg::vec4(float(Settings::shaders().mClampLighting.get()), 0, 0, 0);
+        if (config.mShadow)
+        {
+            fitCascades(mCascades, view, inverse, projection, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
+                config.mShadow, perspective.nearDistance, perspective.farDistance,
+                config.mObjects ? &mAuxiliary : nullptr);
+        }
+        view.dirty();
+        if (!config.offscreen())
+            return changed;
+        auto& data = *mData;
         if (mReflection)
+        {
             mirrorCamera(*mReflection, look, height, projection);
-        vsg::dmat4 shadow;
-        float distance = shadows.mMaximumShadowMapDistance;
-        if (distance <= 0)
-            distance = Settings::camera().mViewingDistance;
-        distance = std::max(distance, 64.f);
-        if (mShadow)
-            shadow = shadowCamera(*mShadow, look.eye, (inverse * vsg::dvec4(vsg::dvec3(lights[2].xyz), 0.)).xyz,
-                distance, config.mShadow);
-        if (mShadow && config.mObjects)
-            mAuxiliary.mShadow = vsg::mat4(shadow);
+            auto& mirror = *mMirrorData;
+            std::copy(view.begin(), view.end(), mirror.begin());
+            mirror[0].w = -1;
+            mirror[2].w = 1;
+            const auto transform = look.transform() * vsg::inverse(mReflection->viewMatrix->transform());
+            for (unsigned i = 0; i < 4; ++i)
+                mirror[4 + i] = vsg::vec4(transform[i]);
+            mirror.dirty();
+        }
         if (mReflection && config.mDetail >= 2)
             mAuxiliary.mReflection
                 = vsg::mat4(mReflection->projectionMatrix->transform() * mReflection->viewMatrix->transform());
         for (unsigned i = 0; i < 4; ++i)
         {
             data[i] = vsg::vec4(inverse[i]);
-            data[i + 4] = vsg::vec4(shadow[i]);
+            data[i + 4] = vsg::vec4(look.transform()[i]);
         }
         data[8] = vsg::vec4(vsg::dvec4(projection[0][0], projection[1][1], projection[3][2], -projection[2][2]));
-        data[9]
-            = vsg::vec4{ float(projection[2][0]), float(projection[2][1]), distance, shadows.mShadowFadeStart.get() };
+        data[9] = vsg::vec4{ float(projection[2][0]), float(projection[2][1]), float(water.mSunlightScattering.get()),
+            float(water.mWobblyShores.get()) };
         data[10] = vsg::vec4{ float(config.mWater), float(bool(mReflection)), float(water.mShader && water.mRefraction),
-            float(bool(mShadow)) };
+            float(water.mRainRippleDetail.get()) };
+        const auto clip = projection * look.transform();
+        const bool reuse = config.mTemporal && !changed && vsg::length(look.eye - mPreviousEye) < 512.;
+        const auto reprojection = reuse ? mPreviousClip * vsg::inverse(clip) : vsg::dmat4{};
+        for (unsigned i = 0; i < 4; ++i)
+            data[14 + i] = vsg::vec4(reprojection[i]);
+        data[18] = vsg::vec4(float(reuse), float(config.mWidth != extent.width), 0, 0);
+        mPreviousClip = clip;
+        mPreviousEye = look.eye;
         postSettings(data);
         mData->dirty();
         return changed;
     }
 
-    void VsgEffects::attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background,
-        vsg::ref_ptr<vsg::Camera> camera, vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models,
-        const VsgActors* actors, vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior,
-        vsg::ref_ptr<vsg::vec4Array> lights)
+    void VsgEffects::attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Camera> camera,
+        vsg::ref_ptr<vsg::Group> scene, vsg::ref_ptr<vsg::Group> models, const VsgActors* actors,
+        vsg::ref_ptr<vsg::Group> effects, const VsgExterior* exterior, vsg::ref_ptr<vsg::vec4Array> lights)
     {
         const auto& config = mConfig;
-        if (!config.mWater && !config.mPost && !mShadow)
+        auto& window = *graphs.mMain.window;
+        Image sky, shadows;
+        if (config.mSkyWidth)
         {
-            output.addChild(background);
-            output.addChild(sceneView(camera, scene));
+            Target background(window, config.mSkyWidth, config.mSkyHeight);
+            auto skyCamera = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
+                vsg::ViewportState::create(0, 0, config.mSkyWidth, config.mSkyHeight));
+            background.mGraph->addChild(sceneView(skyCamera, exterior->sky()));
+            graphs.mMain.addChild(background.mGraph);
+            sky = background.mColor;
+        }
+        if (!config.offscreen())
+        {
+            output.addChild(sceneView(camera, litView(scene, mViewData, {}, sky)));
             return;
         }
-        auto& window = *graphs.mMain.window;
-        Target world(window, config.mWidth, config.mHeight);
-        Image mirrorColor = world.mColor, mirrorDepth = world.mDepth, shadowDepth = world.mDepth;
+        Target world(window, config.mWidth, config.mHeight, config.mTemporal);
+        Image lastColor = world.mColor, lastDepth = world.mDepth;
+        if (config.mTemporal)
+        {
+            auto history = History::create(window.getDevice().get(), world);
+            lastColor = history->mColor.mPrevious;
+            lastDepth = history->mDepth.mPrevious;
+            graphs.mMain.addChild(history);
+            (*mData)[18].x = 0;
+            mData->dirty();
+        }
+        Image mirrorColor = world.mColor;
+        if (config.mShadow)
+        {
+            shadows = shadowArray(window.getDevice().get(), config.mShadow, config.mCascades);
+            auto group = vsg::Group::create();
+            if (config.mTerrain)
+                group->addChild(exterior->terrain());
+            if (config.mObjects)
+            {
+                group->addChild(models);
+                group->addChild(exterior->casters());
+            }
+            if (config.mObjects && actors)
+                group->addChild(actors->objects());
+            if (config.mActors && actors)
+                group->addChild(actors->characters());
+            if (config.mPlayer && actors)
+                group->addChild(actors->player());
+            auto blend = vsg::ColorBlendState::create();
+            blend->attachments.clear();
+            auto raster = vsg::RasterizationState::create();
+            raster->cullMode = config.mCullFront ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE;
+            // Reverse depth moves casters away from the light with negative bias.
+            raster->depthBiasEnable = VK_TRUE;
+            raster->depthBiasConstantFactor = -config.mBias;
+            raster->depthBiasSlopeFactor = -config.mSlope;
+            auto depth = vsg::DepthStencilState::create();
+            for (unsigned layer = 0; layer < config.mCascades; ++layer)
+            {
+                Target caster(window, config.mShadow, config.mShadow, false, shadows, layer);
+                auto view = sceneView(mCascades[layer], group, ScenePass::Shadow);
+                view->mask <<= layer;
+                view->overridePipelineStates = { blend, raster, depth };
+                caster.mGraph->addChild(view);
+                graphs.mShadows[layer % graphs.mShadows.size()]->addChild(caster.mGraph);
+            }
+        }
         if (mReflection)
         {
             Target reflection(window, config.mReflection, config.mReflection);
             auto group = vsg::Group::create();
+            group->addChild(exterior->sky());
             group->addChild(exterior->terrain());
             if (config.mDetail >= 2)
             {
@@ -342,48 +664,27 @@ namespace MWRender
                 group->addChild(actors->characters());
                 group->addChild(actors->player());
             }
-            reflection.mGraph->addChild(sceneView(mReflection, group, ScenePass::Reflection));
+            reflection.mGraph->addChild(
+                sceneView(mReflection, litView(group, mMirrorData, shadows), ScenePass::Reflection));
             graphs.mReflection.addChild(reflection.mGraph);
             mirrorColor = reflection.mColor;
-            mirrorDepth = reflection.mDepth;
         }
-        if (mShadow)
-        {
-            Target caster(window, config.mShadow, config.mShadow, true);
-            auto group = vsg::Group::create();
-            if (config.mTerrain)
-                group->addChild(exterior->terrain());
-            if (config.mObjects)
-            {
-                group->addChild(models);
-                group->addChild(exterior->objects());
-            }
-            if (config.mObjects && actors)
-                group->addChild(actors->objects());
-            if (config.mActors && actors)
-                group->addChild(actors->characters());
-            if (config.mPlayer && actors)
-                group->addChild(actors->player());
-            auto view = sceneView(mShadow, group, ScenePass::Shadow);
-            auto blend = vsg::ColorBlendState::create();
-            blend->attachments.clear();
-            view->overridePipelineStates.push_back(blend);
-            caster.mGraph->addChild(view);
-            graphs.mShadow.addChild(caster.mGraph);
-            shadowDepth = caster.mDepth;
-        }
-        world.mGraph->addChild(background);
-        world.mGraph->addChild(sceneView(camera, scene));
+        world.mGraph->addChild(sceneView(camera, litView(scene, mViewData, shadows, sky)));
         graphs.mMain.addChild(world.mGraph);
-        auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(38u, vsg::vec4{});
-        auto normals = config.mWater ? exterior->normals() : world.mColor;
+        auto environment = config.mWater ? exterior->water() : vsg::vec4Array::create(39u, vsg::vec4{});
+        auto surface = config.mWater ? exterior->surfaceMap() : world.mColor;
         auto pass = composite({ vsg::DescriptorBuffer::create(mData, 0), vsg::DescriptorBuffer::create(lights, 1),
             vsg::DescriptorBuffer::create(environment, 2), vsg::DescriptorImage::create(world.mColor, 3),
             vsg::DescriptorImage::create(world.mDepth, 4), vsg::DescriptorImage::create(mirrorColor, 5),
-            vsg::DescriptorImage::create(mirrorDepth, 6), vsg::DescriptorImage::create(shadowDepth, 7),
-            vsg::DescriptorImage::create(normals, 8) });
-        output.addChild(sceneView(camera, pass));
+            vsg::DescriptorImage::create(surface, 8), vsg::DescriptorImage::create(lastColor, 9),
+            vsg::DescriptorImage::create(lastDepth, 10) });
+        auto screen = vsg::Camera::create(camera->projectionMatrix, camera->viewMatrix,
+            vsg::ViewportState::create(0, 0, config.mOutputWidth, config.mOutputHeight));
+        output.addChild(sceneView(screen, litView(pass, mViewData, shadows, sky)));
         Log(Debug::Verbose) << "VSG effects: water=" << config.mWater << " reflection=" << config.mReflection
-                            << " shadow=" << config.mShadow << " post=" << config.mPost;
+                            << " shadow=" << config.mShadow << " post=" << config.mPost
+                            << " cascades=" << config.mCascades << " sky=" << config.mSkyWidth << "x"
+                            << config.mSkyHeight << " world=" << config.mWidth << "x" << config.mHeight
+                            << " temporal=" << config.mTemporal;
     }
 }

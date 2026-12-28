@@ -3,6 +3,7 @@
 
 #include "vsgviews.hpp"
 
+#include <array>
 #include <optional>
 #include <vsg/app/Camera.h>
 #include <vsg/nodes/VertexIndexDraw.h>
@@ -13,7 +14,10 @@ namespace MWRender
 {
     struct AuxiliaryViews
     {
-        std::optional<vsg::mat4> mReflection, mShadow;
+        std::optional<vsg::mat4> mReflection;
+        std::array<std::optional<vsg::mat4>, maxCascades> mCascades;
+        bool mMap = false;
+        bool operator==(const AuxiliaryViews&) const = default;
     };
 
     struct IndirectMesh final : vsg::Inherit<vsg::VertexIndexDraw, IndirectMesh>
@@ -60,6 +64,7 @@ namespace MWRender
         uint32_t mFaceCount = 0;
         uint32_t mNext = 0;
         mutable bool mInitial = true;
+        mutable bool mViewsChanged = true;
         bool mOcclusion;
 
     public:

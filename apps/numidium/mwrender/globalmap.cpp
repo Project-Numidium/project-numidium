@@ -1,6 +1,5 @@
 #include "globalmap.hpp"
 
-#include <osg/Geometry>
 #include <osg/Group>
 #include <osg/Image>
 #include <osg/Texture2D>
@@ -20,7 +19,6 @@
 #include <components/shader/shadermanager.hpp>
 
 #include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/nodecallback.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/vfs/pathutil.hpp>
@@ -33,76 +31,12 @@
 #include "../mwworld/esmstore.hpp"
 
 #include "localmap.hpp"
-#include "vismask.hpp"
 
 #include <exception>
 #include <utility>
 
 namespace
 {
-
-    // Create a screen-aligned quad with given texture coordinates.
-    // Assumes a top-left origin of the sampled image.
-    osg::ref_ptr<osg::Geometry> createTexturedQuad(
-        float leftTexCoord, float topTexCoord, float rightTexCoord, float bottomTexCoord)
-    {
-        osg::ref_ptr<osg::Geometry> geom = new osg::Geometry;
-
-        osg::ref_ptr<osg::Vec3Array> verts = new osg::Vec3Array;
-        verts->push_back(osg::Vec3f(-1, -1, 0));
-        verts->push_back(osg::Vec3f(-1, 1, 0));
-        verts->push_back(osg::Vec3f(1, 1, 0));
-        verts->push_back(osg::Vec3f(1, -1, 0));
-
-        geom->setVertexArray(verts);
-
-        osg::ref_ptr<osg::Vec2Array> texcoords = new osg::Vec2Array;
-        texcoords->push_back(osg::Vec2f(leftTexCoord, 1.f - bottomTexCoord));
-        texcoords->push_back(osg::Vec2f(leftTexCoord, 1.f - topTexCoord));
-        texcoords->push_back(osg::Vec2f(rightTexCoord, 1.f - topTexCoord));
-        texcoords->push_back(osg::Vec2f(rightTexCoord, 1.f - bottomTexCoord));
-
-        osg::ref_ptr<osg::Vec4Array> colors = new osg::Vec4Array;
-        colors->push_back(osg::Vec4(1.f, 1.f, 1.f, 1.f));
-        geom->setColorArray(colors, osg::Array::BIND_OVERALL);
-
-        geom->setTexCoordArray(0, texcoords, osg::Array::BIND_PER_VERTEX);
-
-        geom->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::QUADS, 0, 4));
-
-        return geom;
-    }
-
-    class CameraUpdateGlobalCallback : public SceneUtil::NodeCallback<CameraUpdateGlobalCallback, osg::Camera*>
-    {
-    public:
-        CameraUpdateGlobalCallback(MWRender::GlobalMap* parent)
-            : mRendered(false)
-            , mParent(parent)
-        {
-        }
-
-        void operator()(osg::Camera* node, osg::NodeVisitor* nv)
-        {
-            if (mRendered)
-            {
-                if (mParent->copyResult(node, nv->getTraversalNumber()))
-                {
-                    node->setNodeMask(0);
-                    mParent->markForRemoval(node);
-                }
-                return;
-            }
-
-            traverse(node, nv);
-
-            mRendered = true;
-        }
-
-    private:
-        bool mRendered;
-        MWRender::GlobalMap* mParent;
-    };
 
     std::vector<char> writePng(const osg::Image& overlayImage)
     {
@@ -260,8 +194,8 @@ namespace MWRender
         }
     };
 
-    GlobalMap::GlobalMap(osg::Group* root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue)
-        : mRoot(new osg::Group)
+    GlobalMap::GlobalMap(const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, MapCapture& capture)
+        : mCapture(capture)
         , mWorkQueue(workQueue)
         , mWidth(0)
         , mHeight(0)
@@ -270,33 +204,10 @@ namespace MWRender
         , mMinY(0)
         , mMaxY(0)
     {
-        root->addChild(mRoot);
-
-        // Bind a dummy alpha texture at top of map subgraph
-        osg::ref_ptr<osg::Image> fallbackImage = new osg::Image;
-        fallbackImage->allocateImage(1, 1, 1, GL_ALPHA, GL_UNSIGNED_BYTE);
-        *fallbackImage->data(0, 0) = 0xFF;
-
-        osg::ref_ptr<osg::Texture2D> dummyTex = new osg::Texture2D(fallbackImage);
-        dummyTex->setWrap(osg::Texture2D::WRAP_S, osg::Texture2D::REPEAT);
-        dummyTex->setWrap(osg::Texture2D::WRAP_T, osg::Texture2D::REPEAT);
-        dummyTex->setFilter(osg::Texture2D::MIN_FILTER, osg::Texture2D::NEAREST);
-        dummyTex->setFilter(osg::Texture2D::MAG_FILTER, osg::Texture2D::NEAREST);
-        dummyTex->setInternalFormat(GL_ALPHA);
-
-        mRoot->getOrCreateStateSet()->addUniform(new osg::Uniform("alphaMap", 1));
-        mRoot->getOrCreateStateSet()->setTextureAttribute(1, dummyTex);
     }
 
     GlobalMap::~GlobalMap()
     {
-        while (mRoot->getNumParents())
-            mRoot->getParent(0)->removeChild(mRoot);
-        for (auto& camera : mCamerasPendingRemoval)
-            removeCamera(camera);
-        for (auto& camera : mActiveCameras)
-            removeCamera(camera);
-
         if (mWorkItem)
             mWorkItem->waitTillDone();
     }
@@ -355,86 +266,44 @@ namespace MWRender
         osg::ref_ptr<osg::Texture2D> texture, bool clear, bool cpuCopy, float srcLeft, float srcTop, float srcRight,
         float srcBottom)
     {
-        osg::ref_ptr<osg::Camera> camera(new osg::Camera);
-        camera->setNodeMask(Mask_RenderToTexture);
-        camera->setReferenceFrame(osg::Camera::ABSOLUTE_RF);
-        camera->setViewMatrix(osg::Matrix::identity());
-        camera->setProjectionMatrix(osg::Matrix::identity());
-        camera->setProjectionResizePolicy(osg::Camera::FIXED);
-        camera->setRenderOrder(osg::Camera::PRE_RENDER, 1); // Make sure the global map is rendered after the local map
-        y = mHeight - y - height; // convert top-left origin to bottom-left
-        camera->setViewport(x, y, width, height);
-
+        // Keep one backing image for Luau, the atlas encoder and the native UI.
+        // Only newly explored tiles need a transfer back from the GPU.
         if (clear)
         {
-            camera->setClearMask(GL_COLOR_BUFFER_BIT);
-            camera->setClearColor(osg::Vec4(0, 0, 0, 0));
+            mPendingTiles = std::make_shared<unsigned>(0);
+            mOverlayTexture->setImage(mOverlayImage);
+            mOverlayImage->dirty();
         }
-        else
-            camera->setClearMask(GL_NONE);
-
-        camera->setUpdateCallback(new CameraUpdateGlobalCallback(this));
-
-        camera->setRenderTargetImplementation(osg::Camera::FRAME_BUFFER_OBJECT, osg::Camera::PIXEL_BUFFER_RTT);
-        camera->attach(osg::Camera::COLOR_BUFFER, mOverlayTexture);
-
-        // no need for a depth buffer
-        camera->setImplicitBufferAttachmentMask(osg::DisplaySettings::IMPLICIT_COLOR_BUFFER_ATTACHMENT);
-
-        if (cpuCopy)
-        {
-            // Attach an image to copy the render back to the CPU when finished
-            osg::ref_ptr<osg::Image> image(new osg::Image);
-            image->setPixelFormat(mOverlayImage->getPixelFormat());
-            image->setDataType(mOverlayImage->getDataType());
-            camera->attach(osg::Camera::COLOR_BUFFER, image);
-
-            ImageDest imageDest;
-            imageDest.mImage = image;
-            imageDest.mX = x;
-            imageDest.mY = y;
-            mPendingImageDest[camera] = std::move(imageDest);
-        }
-
-        // Create a quad rendering the updated texture
-        if (texture)
-        {
-            osg::ref_ptr<osg::Geometry> geom = createTexturedQuad(srcLeft, srcTop, srcRight, srcBottom);
-            osg::ref_ptr<osg::Depth> depth = new SceneUtil::AutoDepth;
-            depth->setWriteMask(false);
-            osg::StateSet* stateset = geom->getOrCreateStateSet();
-            stateset->setAttribute(depth);
-            stateset->setTextureAttribute(0, texture, osg::StateAttribute::ON);
-            stateset->addUniform(new osg::Uniform("diffuseMap", 0));
-            stateset->setMode(GL_DEPTH_TEST, osg::StateAttribute::OFF);
-
-            if (mAlphaTexture)
+        if (!texture || !cpuCopy || width <= 0 || height <= 0)
+            return;
+        ++*mPendingTiles;
+        auto receive = [image = mOverlayImage, alpha = mAlphaTexture, token = std::weak_ptr(mPendingTiles), x,
+                           bottom = mHeight - y - height, width, height, srcLeft, srcRight, srcTop,
+                           srcBottom](const osg::Image& source) {
+            auto pending = token.lock();
+            if (!pending)
+                return;
+            --*pending;
+            for (int row = 0; row < height; ++row)
             {
-                osg::ref_ptr<osg::Vec2Array> texcoords = new osg::Vec2Array;
-
-                float x1 = x / static_cast<float>(mWidth);
-                float x2 = (x + width) / static_cast<float>(mWidth);
-                float y1 = y / static_cast<float>(mHeight);
-                float y2 = (y + height) / static_cast<float>(mHeight);
-                texcoords->push_back(osg::Vec2f(x1, y1));
-                texcoords->push_back(osg::Vec2f(x1, y2));
-                texcoords->push_back(osg::Vec2f(x2, y2));
-                texcoords->push_back(osg::Vec2f(x2, y1));
-                geom->setTexCoordArray(1, texcoords, osg::Array::BIND_PER_VERTEX);
-
-                stateset->setTextureAttribute(1, mAlphaTexture, osg::StateAttribute::ON);
+                const float v = 1.f - srcBottom + (row + .5f) * (srcBottom - srcTop) / height;
+                for (int column = 0; column < width; ++column)
+                {
+                    const int px = x + column, py = bottom + row;
+                    if (px < 0 || py < 0 || px >= image->s() || py >= image->t())
+                        continue;
+                    const float u = srcLeft + (column + .5f) * (srcRight - srcLeft) / width;
+                    auto pixel = source.getColor(osg::Vec2(u, v));
+                    pixel.a() *= alpha->getImage()->getColor(px, py).a();
+                    image->setColor(pixel, px, py);
+                }
             }
-
-            auto& shaderManager = MWBase::Environment::get().getResourceSystem()->getSceneManager()->getShaderManager();
-
-            geom->getOrCreateStateSet()->setAttributeAndModes(shaderManager.getProgram("globalmap"));
-
-            camera->addChild(geom);
-        }
-
-        mRoot->addChild(camera);
-
-        mActiveCameras.push_back(camera);
+            image->dirty();
+        };
+        if (texture->getImage())
+            receive(*texture->getImage());
+        else
+            mCapture.captureTile(*texture, std::move(receive));
     }
 
     void GlobalMap::exploreCell(int cellX, int cellY, LocalMap& localMap)
@@ -463,10 +332,6 @@ namespace MWRender
 
         memset(mOverlayImage->data(), 0, mOverlayImage->getTotalSizeInBytes());
 
-        mPendingImageDest.clear();
-
-        // just push a Camera to clear the FBO, instead of setImage()/dirty()
-        // easier, since we don't need to worry about synchronizing access :)
         requestOverlayTextureUpdate(0, 0, mWidth, mHeight, osg::ref_ptr<osg::Texture2D>(), true, false);
     }
 
@@ -595,8 +460,6 @@ namespace MWRender
         else
         {
             // Dimensions don't match. This could mean a changed map region, or a changed map resolution.
-            // In the latter case, we'll want filtering.
-            // Create a RTT Camera and draw the image onto mOverlayImage in the next frame.
             requestOverlayTextureUpdate(destBox.mLeft, destBox.mTop, destBox.mRight - destBox.mLeft,
                 destBox.mBottom - destBox.mTop, std::move(texture), true, true, srcBox.mLeft / float(imageWidth),
                 srcBox.mTop / float(imageHeight), srcBox.mRight / float(imageWidth),
@@ -631,55 +494,6 @@ namespace MWRender
 
             mWorkItem = nullptr;
         }
-    }
-
-    bool GlobalMap::copyResult(osg::Camera* camera, unsigned int frame)
-    {
-        ImageDestMap::iterator it = mPendingImageDest.find(camera);
-        if (it == mPendingImageDest.end())
-            return true;
-        else
-        {
-            ImageDest& imageDest = it->second;
-            if (imageDest.mFrameDone == 0)
-                imageDest.mFrameDone
-                    = frame + 2; // wait an extra frame to ensure the draw thread has completed its frame.
-            if (imageDest.mFrameDone > frame)
-            {
-                ++it;
-                return false;
-            }
-
-            mOverlayImage->copySubImage(imageDest.mX, imageDest.mY, 0, imageDest.mImage);
-            mPendingImageDest.erase(it);
-            return true;
-        }
-    }
-
-    void GlobalMap::markForRemoval(osg::Camera* camera)
-    {
-        CameraVector::iterator found = std::find(mActiveCameras.begin(), mActiveCameras.end(), camera);
-        if (found == mActiveCameras.end())
-        {
-            Log(Debug::Error) << "Error: GlobalMap trying to remove an inactive camera";
-            return;
-        }
-        mActiveCameras.erase(found);
-        mCamerasPendingRemoval.push_back(camera);
-    }
-
-    void GlobalMap::cleanupCameras()
-    {
-        for (auto& camera : mCamerasPendingRemoval)
-            removeCamera(camera);
-
-        mCamerasPendingRemoval.clear();
-    }
-
-    void GlobalMap::removeCamera(osg::Camera* cam)
-    {
-        cam->removeChildren(0, cam->getNumChildren());
-        mRoot->removeChild(cam);
     }
 
     void GlobalMap::asyncWritePng()

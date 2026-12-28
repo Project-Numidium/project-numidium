@@ -230,9 +230,6 @@ if(APPLE AND BUILD_OPENCS)
 endif()
 
 # Playtesting launches the client as a separate process. The editor has no Vulkan link dependency.
-if (NUMIDIUM_ENABLE_VSG)
-    set_property(SOURCE model/prefs/state.cpp model/doc/runner.cpp APPEND PROPERTY COMPILE_DEFINITIONS NUMIDIUM_ENABLE_VSG)
-endif()
 
 target_link_libraries(numidium-cs-lib PUBLIC
     # CMake's built-in OSG finder does not use pkgconfig, so we have to
@@ -250,7 +247,7 @@ target_link_libraries(numidium-cs-lib PUBLIC
     components_qt
 )
 
-target_link_libraries(numidium-cs-lib PUBLIC Qt::Widgets Qt::Core Qt::Network Qt::OpenGL Qt::OpenGLWidgets Qt::Svg)
+target_link_libraries(numidium-cs-lib PUBLIC Qt::Widgets Qt::Core Qt::Network OpenGL::GL Qt::OpenGL Qt::OpenGLWidgets Qt::Svg)
 
 if (WIN32)
     target_sources(numidium-cs PRIVATE ${CMAKE_SOURCE_DIR}/files/windows/other-apps.manifest)

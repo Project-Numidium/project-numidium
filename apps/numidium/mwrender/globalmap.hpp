@@ -14,8 +14,6 @@ namespace osg
 {
     class Texture2D;
     class Image;
-    class Group;
-    class Camera;
 }
 
 namespace MyGUI
@@ -38,11 +36,12 @@ namespace MWRender
 
     class CreateMapWorkItem;
     class LocalMap;
+    class MapCapture;
 
     class GlobalMap
     {
     public:
-        GlobalMap(osg::Group* root, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue);
+        GlobalMap(const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, MapCapture& capture);
         ~GlobalMap();
 
         void render(std::string_view palette, int pixelsPerCell);
@@ -59,22 +58,6 @@ namespace MWRender
         /// Clears the overlay
         void clear();
 
-        /**
-         * Removes cameras that have already been rendered. Should be called every frame to ensure that
-         * we do not render the same map more than once. Note, this cleanup is difficult to implement in an
-         * automated fashion, since we can't alter the scene graph structure from within an update callback.
-         */
-        void cleanupCameras();
-
-        void removeCamera(osg::Camera* cam);
-
-        bool copyResult(osg::Camera* cam, unsigned int frame);
-
-        /**
-         * Mark a camera for cleanup in the next update. For internal use only.
-         */
-        void markForRemoval(osg::Camera* camera);
-
         void write(ESM::GlobalMap& map, bool refresh);
         void read(ESM::GlobalMap& map);
 
@@ -86,7 +69,7 @@ namespace MWRender
         void asyncWritePng();
         bool writingPng() const { return mWritePng != nullptr; }
         bool pngReady() const;
-        bool overlayPending() const { return !mPendingImageDest.empty(); }
+        bool overlayPending() const { return *mPendingTiles != 0; }
 
     private:
         int mPixelsPerCell = 0;
@@ -102,30 +85,12 @@ namespace MWRender
             bool clear, bool cpuCopy, float srcLeft = 0.f, float srcTop = 0.f, float srcRight = 1.f,
             float srcBottom = 1.f);
 
-        osg::ref_ptr<osg::Group> mRoot;
-
-        typedef std::vector<osg::ref_ptr<osg::Camera>> CameraVector;
-        CameraVector mActiveCameras;
-
-        CameraVector mCamerasPendingRemoval;
-
-        struct ImageDest
-        {
-            osg::ref_ptr<osg::Image> mImage;
-            int mX = 0;
-            int mY = 0;
-            unsigned int mFrameDone = 0;
-        };
-
-        typedef std::map<osg::ref_ptr<osg::Camera>, ImageDest> ImageDestMap;
-
-        ImageDestMap mPendingImageDest;
-
+        MapCapture& mCapture;
+        // A new token invalidates callbacks on clear, reload and destruction.
+        std::shared_ptr<unsigned> mPendingTiles = std::make_shared<unsigned>(0);
         osg::ref_ptr<osg::Texture2D> mBaseTexture;
         osg::ref_ptr<osg::Texture2D> mAlphaTexture;
 
-        // GPU copy of overlay
-        // Note, uploads are pushed through a Camera, instead of through mOverlayImage
         osg::ref_ptr<osg::Texture2D> mOverlayTexture;
 
         // CPU copy of overlay

@@ -15,7 +15,6 @@
 #include <components/sceneutil/positionattitudetransform.hpp>
 
 #include "chunkmanager.hpp"
-#include "compositemaprenderer.hpp"
 #include "heightcull.hpp"
 #include "quadtreenode.hpp"
 #include "storage.hpp"
@@ -280,12 +279,11 @@ namespace Terrain
         unsigned int mNodeMask;
     };
 
-    QuadTreeWorld::QuadTreeWorld(osg::Group* parent, osg::Group* compileRoot, Resource::ResourceSystem* resourceSystem,
-        Storage* storage, unsigned int nodeMask, unsigned int preCompileMask, unsigned int borderMask,
-        int compMapResolution, float compMapLevel, float lodFactor, int vertexLodMod, float maxCompGeometrySize,
-        bool debugChunks, ESM::RefId worldspace, double expiryDelay)
+    QuadTreeWorld::QuadTreeWorld(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage,
+        unsigned int nodeMask, unsigned int borderMask, float lodFactor, int vertexLodMod, bool debugChunks,
+        ESM::RefId worldspace, double expiryDelay)
         : TerrainGrid(
-            parent, compileRoot, resourceSystem, storage, nodeMask, worldspace, expiryDelay, preCompileMask, borderMask)
+            parent, resourceSystem, storage, nodeMask, worldspace, expiryDelay, Materials::SourceLayers, borderMask)
         , mViewDataMap(std::make_unique<ViewDataMap>())
         , mQuadTreeBuilt(false)
         , mLodFactor(lodFactor)
@@ -294,10 +292,6 @@ namespace Terrain
         , mMinSize(ESM::isEsm4Ext(worldspace) ? 1 / 2.f : 1 / 8.f)
         , mDebugTerrainChunks(debugChunks)
     {
-        mChunkManager->setCompositeMapSize(compMapResolution);
-        mChunkManager->setCompositeMapLevel(
-            ESM::isEsm4Ext(worldspace) ? compMapLevel * 2 /*because cells are twice smaller*/ : compMapLevel);
-        mChunkManager->setMaxCompositeGeometrySize(maxCompGeometrySize);
         mChunkManagers.push_back(mChunkManager.get());
 
         if (mDebugTerrainChunks)
@@ -479,17 +473,14 @@ namespace Terrain
             return;
 
         osg::Object* viewer = isCullVisitor ? static_cast<osgUtil::CullVisitor*>(&nv)->getCurrentCamera() : nullptr;
-        auto pages = mPageView.lock();
-        if (!viewer || (pages && pages->mCamera != viewer))
-            pages.reset();
         visitPages(viewer, viewer ? nv.getViewPoint() : nv.getEyePoint(),
-            nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0., &nv, pages.get());
+            nv.getFrameStamp() ? nv.getFrameStamp()->getReferenceTime() : 0., &nv, nullptr);
     }
 
     void QuadTreeWorld::selectPages(PageView& pages, const osg::Vec3f& eye, double referenceTime)
     {
         ensureQuadTreeBuilt();
-        visitPages(pages.mCamera, eye, referenceTime, nullptr, &pages);
+        visitPages(pages.mViewKey.get(), eye, referenceTime, nullptr, &pages);
     }
 
     void QuadTreeWorld::visitPages(osg::Object* viewer, const osg::Vec3f& viewPoint, double referenceTime,
@@ -588,13 +579,6 @@ namespace Terrain
             loadRenderingNode(entry, vd, cellWorldSize, grid, true);
             reporter.addProgress(1);
         }
-    }
-
-    void QuadTreeWorld::reportStats(unsigned int frameNumber, osg::Stats* stats)
-    {
-        if (mCompositeMapRenderer)
-            stats->setAttribute(
-                frameNumber, "Composite", static_cast<double>(mCompositeMapRenderer->getCompileSetSize()));
     }
 
     void QuadTreeWorld::loadCell(int x, int y)

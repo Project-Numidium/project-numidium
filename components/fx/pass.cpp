@@ -14,7 +14,6 @@
 #include <components/resource/scenemanager.hpp>
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/settings/values.hpp>
-#include <components/stereo/multiview.hpp>
 #include <components/version/version.hpp>
 
 #include "stateupdater.hpp"
@@ -23,19 +22,6 @@
 namespace
 {
     constexpr char s_DefaultVertex[] = R"GLSL(
-#if OMW_USE_BINDINGS
-    omw_In vec2 omw_Vertex;
-#endif
-omw_Out vec2 omw_TexCoord;
-
-void main()
-{
-    omw_Position = vec4(omw_Vertex.xy, 0.0, 1.0);
-    omw_TexCoord = omw_Position.xy * 0.5 + 0.5;
-})GLSL";
-
-    constexpr char s_DefaultVertexMultiview[] = R"GLSL(
-layout(num_views = 2) in;
 #if OMW_USE_BINDINGS
     omw_In vec2 omw_Vertex;
 #endif
@@ -273,12 +259,10 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
         const std::vector<std::pair<std::string, std::string>> defines
             = { { "@pointLightCount", std::to_string(SceneUtil::PPLightBuffer::sMaxPPLightsArraySize) },
                   { "@apiVersion", std::to_string(Version::getPostprocessingApiRevision()) },
-                  { "@version", std::to_string(technique.getGLSLVersion()) },
-                  { "@multiview", Stereo::getMultiview() ? "1" : "0" },
-                  { "@builtinSampler", Stereo::getMultiview() ? "sampler2DArray" : "sampler2D" },
-                  { "@profile", technique.getGLSLProfile() }, { "@extensions", extBlock.str() },
-                  { "@uboStruct", StateUpdater::getStructDefinition() }, { "@ubo", mUBO ? "1" : "0" },
-                  { "@normals", technique.getNormals() ? "1" : "0" },
+                  { "@version", std::to_string(technique.getGLSLVersion()) }, { "@multiview", "0" },
+                  { "@builtinSampler", "sampler2D" }, { "@profile", technique.getGLSLProfile() },
+                  { "@extensions", extBlock.str() }, { "@uboStruct", StateUpdater::getStructDefinition() },
+                  { "@ubo", mUBO ? "1" : "0" }, { "@normals", technique.getNormals() ? "1" : "0" },
                   { "@reverseZ", SceneUtil::AutoDepth::isReversed() ? "1" : "0" },
                   { "@radialFog", Settings::fog().mRadialFog ? "1" : "0" },
                   { "@exponentialFog", Settings::fog().mExponentialFog ? "1" : "0" },
@@ -362,8 +346,7 @@ float omw_EstimateFogCoverageFromUV(vec2 uv)
         if (mType == Type::Pixel)
         {
             if (!mVertex)
-                mVertex = new osg::Shader(
-                    osg::Shader::VERTEX, Stereo::getMultiview() ? s_DefaultVertexMultiview : s_DefaultVertex);
+                mVertex = new osg::Shader(osg::Shader::VERTEX, s_DefaultVertex);
 
             mVertex->setShaderSource(getPassHeader(technique, preamble).append(mVertex->getShaderSource()));
             mFragment->setShaderSource(getPassHeader(technique, preamble, true).append(mFragment->getShaderSource()));

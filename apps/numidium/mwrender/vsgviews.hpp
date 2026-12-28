@@ -1,9 +1,11 @@
 #ifndef NUMIDIUM_MWRENDER_VSGVIEWS_HPP
 #define NUMIDIUM_MWRENDER_VSGVIEWS_HPP
 
+#include <bit>
 #include <vsg/app/Camera.h>
 #include <vsg/app/CommandGraph.h>
 #include <vsg/app/View.h>
+#include <vsg/state/DescriptorSetLayout.h>
 #include <vsg/state/ShaderStage.h>
 
 namespace MWRender
@@ -12,7 +14,7 @@ namespace MWRender
     {
         vsg::CommandGraph& mMain;
         vsg::CommandGraph& mReflection;
-        vsg::CommandGraph& mShadow;
+        const vsg::CommandGraphs& mShadows;
     };
 
     // Each world view selects both its pipeline stages and its range of indirect draws.
@@ -20,6 +22,7 @@ namespace MWRender
     {
         Main,
         Reflection,
+        Map,
         Shadow
     };
 
@@ -30,13 +33,13 @@ namespace MWRender
 
     constexpr vsg::Mask colorViews = sceneMask(ScenePass::Main) | sceneMask(ScenePass::Reflection);
 
+    constexpr unsigned maxCascades = 8;
+    constexpr unsigned scenePassCount = static_cast<unsigned>(ScenePass::Shadow) + maxCascades;
+    constexpr vsg::Mask shadowViews = ((1u << maxCascades) - 1) * sceneMask(ScenePass::Shadow);
+
     constexpr uint32_t scenePassIndex(vsg::Mask mask)
     {
-        if (mask == sceneMask(ScenePass::Shadow))
-            return static_cast<uint32_t>(ScenePass::Shadow);
-        if (mask == sceneMask(ScenePass::Reflection))
-            return static_cast<uint32_t>(ScenePass::Reflection);
-        return static_cast<uint32_t>(ScenePass::Main);
+        return std::has_single_bit(mask) && mask < (1u << scenePassCount) ? std::countr_zero(mask) : 0;
     }
 
     inline vsg::ref_ptr<vsg::View> sceneView(
@@ -47,6 +50,11 @@ namespace MWRender
         return view;
     }
 
+    // Set zero is common to all lit pipelines. Set one belongs to each material.
+    vsg::ref_ptr<vsg::DescriptorSetLayout> environmentLayout();
+    vsg::ref_ptr<vsg::Group> unshadowedView(vsg::ref_ptr<vsg::Node> scene);
+
+    void addMapStage(vsg::ShaderStages& stages, bool terrain);
     void addShadowStage(vsg::ShaderStages& stages);
 }
 

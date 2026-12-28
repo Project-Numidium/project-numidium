@@ -1,5 +1,5 @@
 #include "worldimp.hpp"
-
+#include <components/sceneutil/frameloop.hpp>
 
 #include <charconv>
 #include <vector>
@@ -257,7 +257,7 @@ namespace MWWorld
         mSwimHeightScale = mStore.get<ESM::GameSetting>().find("fSwimHeightScale")->mValue.getFloat();
     }
 
-    void World::init(Debug::Level maxRecastLogLevel, osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,
+    void World::init(Debug::Level maxRecastLogLevel, SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
         const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, SceneUtil::UnrefQueue& unrefQueue)
     {
         mPhysics = std::make_unique<MWPhysics::PhysicsSystem>(mResourceSystem,

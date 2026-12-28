@@ -16,8 +16,11 @@
 #include <vsg/all.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <functional>
+#include <future>
+#include <mutex>
 #include <set>
 
 #include "indirect.vert.hpp"
@@ -163,7 +166,10 @@ namespace MWRender
             vsg::ShaderStages mStages;
             using Key = std::tuple<int, int, bool, bool, Nif::NiStencilProperty::DrawMode>;
             std::map<Key, vsg::ref_ptr<vsg::BindGraphicsPipeline>> mPipelines;
-            std::set<const Nif::NiAVObject*> mParents;
+            using Material = std::tuple<const vsg::ImageInfo*, const vsg::ImageInfo*, const vsg::ImageInfo*,
+                std::array<uint32_t, 20>>;
+            std::map<Material, vsg::ref_ptr<vsg::BindDescriptorSet>> mMaterials;
+            std::mutex mCacheMutex;
 
             vsg::ref_ptr<vsg::BindGraphicsPipeline> pipeline(const Properties& props)
             {
@@ -262,6 +268,7 @@ namespace MWRender
                 auto emission = mTextures.texture(glow ? &*glow : nullptr, true);
                 auto values = vsg::vec4Array::create(5U);
                 auto& data = *values;
+                std::fill(data.begin(), data.end(), vsg::vec4{});
                 data[0] = data[1] = vsg::vec4(1, 1, 1, 1);
                 if (props.mMaterial)
                 {
@@ -289,14 +296,29 @@ namespace MWRender
                     data[1] = vsg::vec4();
                 }
                 data[4].w = mesh.mColors.size() == count ? static_cast<float>(mode) : 0.f;
-                vsg::Descriptors descriptors{ mLights, vsg::DescriptorBuffer::create(values, 1),
-                    vsg::DescriptorImage::create(diffuse, 2),
-                    vsg::DescriptorImage::create(normal ? normal : mTextures.texture(nullptr, false), 3),
-                    vsg::DescriptorImage::create(emission, 4) };
+                if (props.blended())
+                    data[4].w += blendFactor(props.mAlpha->destinationBlendMode()) == VK_BLEND_FACTOR_ONE ? 8.f : 4.f;
+                if (!normal)
+                    normal = mTextures.texture(nullptr, false);
+                // Key the exact shader payload, including alpha tests, glow and vertex color mode.
+                // Do not compare floats numerically or merge samplers with different wrapping.
+                Material key{ diffuse.get(), normal.get(), emission.get(), {} };
+                std::memcpy(std::get<3>(key).data(), values->dataPointer(), sizeof(std::get<3>(key)));
                 auto state = vsg::StateGroup::create();
-                state->add(pipeline(props));
-                state->add(
-                    vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 0, descriptors));
+                {
+                    std::lock_guard lock(mCacheMutex);
+                    state->add(pipeline(props));
+                    auto& binding = mMaterials[key];
+                    if (!binding)
+                    {
+                        vsg::Descriptors descriptors{ mLights, vsg::DescriptorBuffer::create(values, 1),
+                            vsg::DescriptorImage::create(diffuse, 2), vsg::DescriptorImage::create(normal, 3),
+                            vsg::DescriptorImage::create(emission, 4) };
+                        binding = vsg::BindDescriptorSet::create(
+                            VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, descriptors);
+                    }
+                    state->add(binding);
+                }
                 state->addChild(draw);
                 vsg::dbox box;
                 for (const auto& position : *positions)
@@ -338,7 +360,7 @@ namespace MWRender
                         { i, i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                             VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
                 mLayout = vsg::PipelineLayout::create(
-                    vsg::DescriptorSetLayouts{ vsg::DescriptorSetLayout::create(bindings) },
+                    vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
                     vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
                 mStages = { vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                 vsg::ShaderModule::SPIRV(std::begin(interior_vert), std::end(interior_vert))),
@@ -347,14 +369,20 @@ namespace MWRender
                 addShadowStage(mStages);
             }
 
-            void prune() { mTextures.prune(); }
+            void prune()
+            {
+                std::erase_if(mMaterials, [](const auto& item) { return item.second->referenceCount() == 1; });
+                mTextures.prune();
+            }
+            size_t materials() const { return mMaterials.size(); }
             size_t textures() const { return mTextures.size(); }
 
             template <class Emit>
             void append(const Nif::NiAVObject& node, Properties props, std::vector<unsigned>& path,
                 const vsg::dmat4& parent, const Emit& emit)
             {
-                if (node.isHidden() || node.mRecordType == Nif::RC_RootCollisionNode || !mParents.insert(&node).second)
+                if (node.isHidden() || node.mRecordType == Nif::RC_RootCollisionNode
+                    || std::ranges::find(path, node.mRecordIndex) != path.end())
                     return;
                 props.inherit(node);
                 path.push_back(node.mRecordIndex);
@@ -376,7 +404,6 @@ namespace MWRender
                     }
                 }
                 path.pop_back();
-                mParents.erase(&node);
             }
         };
 
@@ -423,31 +450,57 @@ namespace MWRender
         };
         std::map<const Shape*, std::vector<Pending>> batches;
         std::set<VFS::Path::Normalized> used;
-        builder.prune();
+        // Resolve stable slots before starting workers. Each job owns one shape list,
+        // and only immutable NIF data crosses the resource-manager boundary.
+        using Job = std::pair<VFS::Path::Normalized, std::vector<Shape>*>;
+        std::vector<Job> jobs;
+        std::vector<std::vector<Shape>*> resolved;
+        resolved.reserve(placements.size());
         for (const auto& placement : placements)
         {
             const auto path = Misc::ResourceHelpers::correctMeshPath(placement.mModel);
             used.insert(path);
             auto [model, inserted] = mModels.try_emplace(path);
+            resolved.push_back(&model->second);
             if (inserted)
+                jobs.emplace_back(path, &model->second);
+        }
+        std::erase_if(mModels, [&](const auto& item) { return !used.contains(item.first); });
+        builder.prune();
+        std::atomic_size_t cursor = 0;
+        const auto build = [&] {
+            for (auto i = cursor.fetch_add(1); i < jobs.size(); i = cursor.fetch_add(1))
             {
+                const auto& [path, shapes] = jobs[i];
                 auto file = files.get(path);
                 std::vector<unsigned> indices;
                 for (const auto* object : file->mRoots)
                     if (const auto* node = dynamic_cast<const Nif::NiAVObject*>(object))
                         builder.append(*node, Properties(*file, *node), indices, vsg::dmat4{},
                             [&](const auto& bind, const auto& records, const auto& geometry) {
-                                model->second.push_back(
+                                shapes->push_back(
                                     { bind, records, geometry.mNode, geometry.mMesh, geometry.mTriangles });
                             });
             }
-            if (model->second.empty())
+        };
+        // Join before publishing the grid, including on exceptions. Small edits stay inline.
+        std::vector<std::future<void>> workers;
+        for (size_t i = 0; i < std::min<size_t>(3, jobs.size() / 16); ++i)
+            workers.push_back(std::async(std::launch::async, build));
+        build();
+        for (auto& worker : workers)
+            worker.get();
+        size_t placementIndex = 0;
+        for (const auto& placement : placements)
+        {
+            const auto& shapes = *resolved[placementIndex++];
+            if (shapes.empty())
                 continue;
             auto [it, unique] = mInstances.try_emplace(placement.mId);
             if (!unique)
                 throw std::runtime_error("Duplicate interior placement");
             auto& instance = it->second;
-            instance.mShapes = model->second;
+            instance.mShapes = shapes;
             instance.mDraws.reserve(instance.mShapes.size());
             instance.mScale = placement.mScale;
             const auto scale = placement.mScale;
@@ -469,9 +522,18 @@ namespace MWRender
                 instance.mVisible->addChild(true, draw.mDirect);
             }
         }
-        std::erase_if(mModels, [&](const auto& item) { return !used.contains(item.first); });
-        for (const auto& [shape, entries] : batches)
+        // Keep the placement order in each indirect batch, but group opaque
+        // commands by pipeline and descriptor to reduce redundant state binds.
+        std::vector<const Shape*> ordered;
+        for (auto& [shape, entries] : batches)
+            ordered.push_back(shape);
+        std::ranges::sort(ordered, {}, [](const Shape* shape) {
+            const auto& commands = static_cast<const vsg::StateGroup&>(*shape->mGeometry).stateCommands;
+            return std::pair{ commands[0].get(), commands[1].get() };
+        });
+        for (const Shape* shape : ordered)
         {
+            const auto& entries = batches.at(shape);
             mRoot->addChild(shape->mGeometry);
             mVisibility->batch(*shape->mMesh, static_cast<uint32_t>(entries.size()));
             for (const auto& entry : entries)
@@ -485,7 +547,9 @@ namespace MWRender
             for (const auto& shape : model)
                 triangles += shape.mTriangles;
         Log(Debug::Info) << "VSG scene: " << mInstances.size() << " instances, " << mModels.size() << " models, "
-                         << triangles << " unique triangles, " << builder.textures() << " textures";
+                         << triangles << " unique triangles, " << builder.textures() << " textures, "
+                         << builder.materials() << " material sets, " << jobs.size() << " new models on "
+                         << workers.size() + 1 << " threads";
     }
 
     void VsgModels::transformDraw(Instance& instance, size_t i, const vsg::dmat4& matrix)

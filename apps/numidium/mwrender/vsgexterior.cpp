@@ -7,12 +7,13 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/esm/util.hpp>
-#include <components/terrain/compositemaprenderer.hpp>
 #include <components/terrain/quadtreeworld.hpp>
 #include <components/terrain/storage.hpp>
 #include <components/terrain/terraindrawable.hpp>
 
-#include <osgUtil/CullVisitor>
+#include <osg/Geometry>
+#include <osg/Image>
+#include <osg/Transform>
 #include <vsg/all.h>
 
 #include <algorithm>
@@ -32,33 +33,6 @@ namespace MWRender
         using Image = vsg::ref_ptr<vsg::ImageInfo>;
         using Pipeline = vsg::ref_ptr<vsg::BindGraphicsPipeline>;
 
-        // Hide only the replaced pass. Reflection, picking and map cameras still
-        // traverse the source graph, including its weather and animation updates.
-        struct AuxiliaryOnly final : osg::NodeCallback
-        {
-            osg::ref_ptr<osg::Group> mSource;
-            osg::Camera* mCamera = nullptr;
-
-            void attach(osg::Camera* camera, osg::Group* node)
-            {
-                mCamera = camera;
-                if (mSource == node)
-                    return;
-                if (mSource)
-                    mSource->removeCullCallback(this);
-                mSource = node;
-                if (mSource)
-                    mSource->addCullCallback(this);
-            }
-
-            void operator()(osg::Node* node, osg::NodeVisitor* visitor) override
-            {
-                auto* cv = visitor->asCullVisitor();
-                if (!cv || cv->getCurrentCamera() != mCamera)
-                    traverse(node, visitor);
-            }
-        };
-
         template <class Array>
         vsg::ref_ptr<Array> vertices(const osg::Array* source, unsigned count)
         {
@@ -68,6 +42,70 @@ namespace MWRender
             std::memcpy(result->dataPointer(), source->getDataPointer(), result->dataSize());
             return result;
         }
+
+        // The source sky already carries its horizon alpha and texture coordinates.
+        // Flatten the small meshes once. Weather and sun changes only update uniforms.
+        struct SkyMesh final : osg::NodeVisitor
+        {
+            std::vector<vsg::vec4> mPositions, mAttributes;
+            float mLayer = 0;
+
+            SkyMesh()
+                : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN)
+            {
+                // Background covers any gaps in the skydome and the underwater view.
+                mPositions = { { -1, -1, 0, 0 }, { 3, -1, 0, 0 }, { -1, 3, 0, 0 } };
+                mAttributes.resize(3);
+            }
+
+            void apply(osg::Geometry& geometry) override
+            {
+                auto* vertices = dynamic_cast<osg::Vec3Array*>(geometry.getVertexArray());
+                auto* colors = dynamic_cast<osg::Vec4Array*>(geometry.getColorArray());
+                auto* uv = dynamic_cast<osg::Vec2Array*>(geometry.getTexCoordArray(0));
+                if (!vertices)
+                    return;
+                const auto transform = osg::computeLocalToWorld(getNodePath());
+                const auto indices = triangleIndices(geometry, vertices->getNumElements());
+                for (const auto index : *indices)
+                {
+                    const auto p = (*vertices)[index] * transform;
+                    const auto st = uv && index < uv->size() ? (*uv)[index] : osg::Vec2f();
+                    const auto alpha = colors && index < colors->size() ? (*colors)[index].a() : 1.f;
+                    mPositions.emplace_back(float(p.x()), float(p.y()), float(p.z()), mLayer);
+                    mAttributes.emplace_back(st.x(), st.y(), alpha, 0.f);
+                }
+            }
+
+            vsg::ref_ptr<vsg::VertexDraw> draw(const ExteriorFrame& frame, bool clouds)
+            {
+                if (frame.mAtmosphere && !frame.mUnderwater)
+                {
+                    mLayer = 1;
+                    frame.mAtmosphere->accept(*this);
+                }
+                if (frame.mClouds && clouds)
+                {
+                    mLayer = 2;
+                    frame.mClouds->accept(*this);
+                    if (!frame.mNextCloudMap.empty())
+                    {
+                        mLayer = 3;
+                        frame.mClouds->accept(*this);
+                    }
+                }
+                const auto count = static_cast<unsigned>(mPositions.size());
+                auto positions = vsg::vec4Array::create(count);
+                auto attributes = vsg::vec4Array::create(count);
+                std::copy(mPositions.begin(), mPositions.end(), positions->begin());
+                std::copy(mAttributes.begin(), mAttributes.end(), attributes->begin());
+                auto result = vsg::VertexDraw::create();
+                result->assignArrays(vsg::DataList{ positions, attributes });
+                result->vertexCount = count;
+                result->instanceCount = 1;
+                return result;
+            }
+        };
 
         Image blendMap(const osg::Image* source)
         {
@@ -95,6 +133,8 @@ namespace MWRender
                 vsg::ShaderStage::create(
                     VK_SHADER_STAGE_FRAGMENT_BIT, "main", vsg::ShaderModule::SPIRV(std::begin(frag), std::end(frag))) };
             stages.back()->mask = colorViews;
+            if (land)
+                addMapStage(stages, true);
             auto input = vsg::VertexInputState::create();
             if (land)
             {
@@ -105,6 +145,14 @@ namespace MWRender
                 {
                     input->vertexBindingDescriptions.push_back({ i, strides[i], VK_VERTEX_INPUT_RATE_VERTEX });
                     input->vertexAttributeDescriptions.push_back({ i, i, formats[i], 0 });
+                }
+            }
+            else
+            {
+                for (unsigned i = 0; i < 2; ++i)
+                {
+                    input->vertexBindingDescriptions.push_back({ i, 16, VK_VERTEX_INPUT_RATE_VERTEX });
+                    input->vertexAttributeDescriptions.push_back({ i, i, VK_FORMAT_R32G32B32A32_SFLOAT, 0 });
                 }
             }
             auto raster = vsg::RasterizationState::create();
@@ -131,26 +179,26 @@ namespace MWRender
         VsgTextures mTextures;
         VsgActors mObjects;
         Terrain::QuadTreeWorld* mWorld = nullptr;
-        std::shared_ptr<Terrain::PageView> mView = std::make_shared<Terrain::PageView>();
+        Terrain::PageView mView;
         // Grid changes rebuild parent transforms even when the stitched terrain mesh is unchanged.
         std::map<osg::ref_ptr<osg::Node>, vsg::ref_ptr<vsg::Node>> mTiles;
         std::vector<osg::ref_ptr<osg::Group>> mPageRoots;
         unsigned mMask = 0;
         bool mDirty = true;
-        osg::ref_ptr<AuxiliaryOnly> mCloudFilter = new AuxiliaryOnly;
-        osg::ref_ptr<AuxiliaryOnly> mWaterFilter = new AuxiliaryOnly;
         vsg::ref_ptr<vsg::Group> mRoot = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mLand = vsg::Group::create();
         vsg::ref_ptr<vsg::Group> mClouds = vsg::Group::create();
-        Image mNormals;
+        Image mSurfaceMap;
+        osg::ref_ptr<const osg::Image> mLastFrame;
+        bool mAnimated = false;
         vsg::ref_ptr<vsg::DescriptorBuffer> mLights;
         vsg::ref_ptr<vsg::PipelineLayout> mLayout;
         Pipeline mBase, mAdd, mSurface;
         Image mWhite = blendMap(nullptr);
         std::string mCurrent, mNext;
-        bool mDrawWater = false;
-        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(5u);
-        vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(38u);
+        bool mDrawWater = false, mDrawSky = false, mUnderwater = false;
+        vsg::ref_ptr<vsg::vec4Array> mSkyData = vsg::vec4Array::create(7u);
+        vsg::ref_ptr<vsg::vec4Array> mWaterData = vsg::vec4Array::create(39u);
 
         Impl(const VFS::Manager& vfs, vsg::ref_ptr<vsg::vec4Array> lights)
             : mTextures(vfs)
@@ -162,9 +210,9 @@ namespace MWRender
                 bindings.push_back(
                     { i, i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
-            mLayout
-                = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ vsg::DescriptorSetLayout::create(bindings) },
-                    vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
+            mLayout = vsg::PipelineLayout::create(
+                vsg::DescriptorSetLayouts{ environmentLayout(), vsg::DescriptorSetLayout::create(bindings) },
+                vsg::PushConstantRanges{ { VK_SHADER_STAGE_VERTEX_BIT, 0, 128 } });
             mBase = pipeline(mLayout, terrain_vert, terrain_frag, true, false);
             mAdd = pipeline(mLayout, terrain_vert, terrain_frag, true, true);
             mSurface = pipeline(mLayout, atmosphere_vert, atmosphere_frag, false, false);
@@ -174,19 +222,13 @@ namespace MWRender
             mRoot->addChild(mObjects.root());
         }
 
-        ~Impl()
-        {
-            mCloudFilter->attach(nullptr, nullptr);
-            mWaterFilter->attach(nullptr, nullptr);
-        }
-
         vsg::ref_ptr<vsg::StateGroup> pass(Pipeline program, vsg::ref_ptr<vsg::vec4Array> params, Image map, Image mask)
         {
             vsg::Descriptors bindings{ mLights, vsg::DescriptorBuffer::create(params, 1),
                 vsg::DescriptorImage::create(map, 2), vsg::DescriptorImage::create(mask, 3) };
             auto state = vsg::StateGroup::create();
             state->add(program);
-            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 0, bindings));
+            state->add(vsg::BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, mLayout.get(), 1, bindings));
             return state;
         }
 
@@ -241,7 +283,8 @@ namespace MWRender
                         auto state
                             = pass(i == 0 ? mBase : mAdd, params, map, masks.empty() ? mWhite : blendMap(masks.at(i)));
                         state->addChild(draw);
-                        passes->addChild(passes->children.empty() ? vsg::MASK_ALL : colorViews, state);
+                        passes->addChild(
+                            passes->children.empty() ? vsg::MASK_ALL : colorViews | sceneMask(ScenePass::Map), state);
                     }
                 }
             const auto& bound = mesh.getBound();
@@ -257,47 +300,81 @@ namespace MWRender
             if (mWorld != frame.mTerrain)
             {
                 mWorld = frame.mTerrain;
-                mView = std::make_shared<Terrain::PageView>();
-                mWorld->setPageView(mView);
+                mView = {};
+                mTiles.clear();
                 mDirty = true;
             }
-            mView->mCamera = &camera;
             const unsigned mask = camera.getCullMask();
             if (mMask != mask)
             {
                 mMask = mask;
                 mDirty = true;
             }
-            const bool clouds = frame.mClouds && !frame.mUnderwater && !frame.mCloudMap.empty() && (mask & Mask_Sky);
-            const bool water = frame.mWater && frame.mVisibleWater && (mask & (Mask_Water | Mask_SimpleWater));
-            mCloudFilter->attach(&camera, clouds ? frame.mClouds : nullptr);
-            mWaterFilter->attach(&camera, water ? frame.mWater : nullptr);
+            const bool sky = (mask & Mask_Sky) && (frame.mSkyEnabled || frame.mUnderwater);
+            const bool clouds = sky && !frame.mUnderwater && !frame.mCloudMap.empty();
+            const bool water = frame.mVisibleWater && (mask & (Mask_Water | Mask_SimpleWater));
             const std::string_view current = clouds ? frame.mCloudMap : std::string_view{};
             const std::string_view next = clouds ? frame.mNextCloudMap : std::string_view{};
-            if (current != mCurrent || next != mNext || water != mDrawWater)
+            const bool animated = water && frame.mSurface;
+            if (current != mCurrent || next != mNext || water != mDrawWater || sky != mDrawSky
+                || frame.mUnderwater != mUnderwater || animated != mAnimated)
             {
                 mCurrent = current;
                 mNext = next;
                 mDrawWater = water;
+                mDrawSky = sky;
+                mUnderwater = frame.mUnderwater;
                 mClouds->children.clear();
-                mNormals = {};
-                if (clouds)
+                mSurfaceMap = {};
+                mLastFrame = nullptr;
+                mAnimated = animated;
+                if (sky)
                 {
-                    auto base = mTextures.load(mCurrent);
+                    auto base = clouds ? mTextures.load(mCurrent) : mTextures.texture(nullptr, false);
                     auto state = pass(mSurface, mSkyData, base, mNext.empty() ? base : mTextures.load(mNext));
-                    state->addChild(vsg::Draw::create(3, 1, 0, 0));
+                    state->addChild(SkyMesh().draw(frame, clouds));
                     mClouds->addChild(state);
                 }
-                if (water)
+                if (water && !animated)
                 {
-                    mNormals = mTextures.load("textures/numidium/water_nm.png");
-                    mNormals->sampler->maxLod = VK_LOD_CLAMP_NONE;
+                    mSurfaceMap = mTextures.load("textures/numidium/water_nm.png");
+                    mSurfaceMap->sampler->maxLod = VK_LOD_CLAMP_NONE;
                 }
                 mDirty = true;
                 Log(Debug::Verbose) << "VSG atmosphere: clouds=" << current << " next=" << next << " water=" << water;
             }
+            if (animated && mLastFrame != frame.mSurface)
+            {
+                auto pixels = copyVsgPixels(*frame.mSurface);
+                auto previous = mSurfaceMap ? mSurfaceMap->imageView->image->data : vsg::ref_ptr<vsg::Data>{};
+                if (previous && previous->properties.format == pixels->properties.format
+                    && previous->width() == pixels->width() && previous->height() == pixels->height()
+                    && previous->dataSize() == pixels->dataSize())
+                {
+                    std::memcpy(previous->dataPointer(), pixels->dataPointer(), pixels->dataSize());
+                    previous->dirty();
+                }
+                else
+                {
+                    pixels->properties.dataVariance = vsg::DYNAMIC_DATA;
+                    auto sampler = vsg::Sampler::create();
+                    sampler->maxLod = static_cast<float>(pixels->properties.mipLevels);
+                    mSurfaceMap = vsg::ImageInfo::create(sampler, pixels);
+                    mDirty = true;
+                    Log(Debug::Verbose) << "VSG animated surface: " << frame.mSurface->s() << "x"
+                                        << frame.mSurface->t();
+                }
+                mLastFrame = frame.mSurface;
+            }
+            const auto& sun = frame.mSunDirection;
+            (*mSkyData)[5] = vsg::vec4(sun[0], sun[1], sun[2], frame.mSunSpecular[3]);
+            const auto& disc = frame.mSunDisc;
+            (*mSkyData)[6] = vsg::vec4(disc[0], disc[1], disc[2], disc[3]);
+            const auto& spec = frame.mSunSpecular;
+            (*mWaterData)[38] = vsg::vec4(spec[0], spec[1], spec[2], spec[3]);
             const size_t count = std::min<size_t>(32, frame.mRipples.size());
-            (*mWaterData)[5] = vsg::vec4(static_cast<float>(count), 0, 0, 0);
+            (*mWaterData)[5]
+                = vsg::vec4(static_cast<float>(count), frame.mSurfaceAlpha, frame.mSurfaceScale, float(animated));
             for (size_t i = 0; i < count; ++i)
             {
                 const auto& ripple = frame.mRipples[i];
@@ -305,7 +382,7 @@ namespace MWRender
             }
             for (auto data : { mSkyData, mWaterData })
             {
-                (*data)[0] = vsg::vec4{ frame.mSky[0], frame.mSky[1], frame.mSky[2], float(frame.mRequiresBackground) };
+                (*data)[0] = vsg::vec4{ frame.mSky[0], frame.mSky[1], frame.mSky[2], float(clouds) };
                 (*data)[1] = vsg::vec4{ frame.mCloudTint[0], frame.mCloudTint[1], frame.mCloudTint[2], 1 };
                 (*data)[2] = vsg::vec4{ frame.mCloudOffset, frame.mCloudBlend, frame.mWind, frame.mRain };
                 (*data)[3] = vsg::vec4{ frame.mWaterHeight, static_cast<float>(frame.mTime), float(frame.mUnderwater),
@@ -318,7 +395,7 @@ namespace MWRender
 
         bool update(unsigned frame)
         {
-            const auto& pages = mView->mPages;
+            const auto& pages = mView.mPages;
             if (!mDirty && std::ranges::equal(pages, mPageRoots, {}, &Page::mRoot))
                 return false;
             mDirty = false;
@@ -368,10 +445,17 @@ namespace MWRender
         mImpl->setFrame(camera, frame);
     }
 
+    bool VsgExterior::hasTerrain() const
+    {
+        return mImpl->mWorld != nullptr;
+    }
+
     void VsgExterior::selectPages(const vsg::dvec3& eye, double referenceTime)
     {
-        mImpl->mWorld->selectPages(*mImpl->mView,
-            osg::Vec3f(static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)), referenceTime);
+        if (mImpl->mWorld)
+            mImpl->mWorld->selectPages(mImpl->mView,
+                osg::Vec3f(static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)),
+                referenceTime);
     }
 
     bool VsgExterior::update(unsigned frame)
@@ -379,17 +463,27 @@ namespace MWRender
         return mImpl->update(frame);
     }
 
+    vsg::ref_ptr<vsg::Group> VsgExterior::sky() const
+    {
+        return mImpl->mClouds;
+    }
+
     vsg::ref_ptr<vsg::Group> VsgExterior::terrain() const
     {
         return mImpl->mLand;
     }
+    vsg::ref_ptr<vsg::Group> VsgExterior::casters() const
+    {
+        return mImpl->mObjects.objects();
+    }
+
     vsg::ref_ptr<vsg::Group> VsgExterior::objects() const
     {
         return mImpl->mObjects.root();
     }
-    vsg::ref_ptr<vsg::ImageInfo> VsgExterior::normals() const
+    vsg::ref_ptr<vsg::ImageInfo> VsgExterior::surfaceMap() const
     {
-        return mImpl->mNormals;
+        return mImpl->mSurfaceMap;
     }
     vsg::ref_ptr<vsg::vec4Array> VsgExterior::water() const
     {

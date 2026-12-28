@@ -41,7 +41,6 @@
 #include <components/misc/strings/lower.hpp>
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/shader/shadermanager.hpp>
 #include <components/vfs/manager.hpp>
 #include <components/vfs/registerarchives.hpp>
@@ -157,14 +156,11 @@ CSMWorld::Data::Data(ToUTF8::FromType encoding, const Files::PathContainer& data
 
     defines["classicFalloff"] = "1";
 
-    auto shadowDefines = SceneUtil::ShadowManager::getShadowsDisabledDefines();
 
     osg::ref_ptr<SceneUtil::LightManager> lightManager
         = new SceneUtil::LightManager(SceneUtil::LightSettings{}, mResourceSystem.get());
     auto lightDefines = lightManager->getLightDefines();
 
-    for (const auto& define : shadowDefines)
-        defines[define.first] = define.second;
     for (const auto& define : lightDefines)
         defines[define.first] = define.second;
     mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);

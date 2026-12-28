@@ -1,4 +1,7 @@
 #include "engine.hpp"
+#include <MyGUI_VertexData.h>
+#include <components/sceneutil/frameloop.hpp>
+#include <components/sceneutil/screencapture.hpp>
 
 #include <components/myguiplatform/uipresenter.hpp>
 
@@ -14,15 +17,11 @@
 #include <future>
 #include <system_error>
 
-#include <osg/BlendFunc>
-#include <osg/Geometry>
 #include <osg/Stats>
 #include <osg/Texture2D>
 #include <osg/Timer>
 #include <osgDB/ReaderWriter>
 #include <osgDB/Registry>
-#include <osgViewer/Renderer>
-#include <osgViewer/ViewerEventHandlers>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -31,7 +30,6 @@
 #include <glm/vec2.hpp>
 
 #include <components/debug/debuglog.hpp>
-#include <components/debug/gldebug.hpp>
 #include <components/esm/gameformat.hpp>
 
 #include <components/misc/framestats.hpp>
@@ -41,19 +39,15 @@
 #include <components/vfs/registerarchives.hpp>
 
 #include <components/sdlutil/imagetosurface.hpp>
-#include <components/sdlutil/sdlgraphicswindow.hpp>
 #include <components/sdlutil/sdlinputwrapper.hpp>
 #include <components/sdlutil/sdlvideowrapper.hpp>
 
 #include <components/resource/resourcesystem.hpp>
 #include <components/resource/scenemanager.hpp>
-#include <components/resource/stats.hpp>
 
 #include <components/compiler/extensions0.hpp>
 
-#include <components/stereo/stereomanager.hpp>
 
-#include <components/sceneutil/glextensions.hpp>
 #include <components/sceneutil/workqueue.hpp>
 
 #include <components/files/configurationmanager.hpp>
@@ -69,7 +63,6 @@
 
 #include <components/sceneutil/color.hpp>
 #include <components/sceneutil/depth.hpp>
-#include <components/sceneutil/screencapture.hpp>
 #include <components/sceneutil/unrefqueue.hpp>
 #include <components/sceneutil/util.hpp>
 
@@ -173,15 +166,6 @@ namespace
     // side of the window. The shader keeps it square.
     constexpr float sLogoSize = 0.5f;
 
-    osg::ref_ptr<osg::Geometry> createLogoQuad(osg::Texture2D* texture)
-    {
-        osg::ref_ptr<osg::Geometry> quad = osg::createTexturedQuadGeometry(
-            osg::Vec3f(-sLogoSize / 2, -sLogoSize / 2, 0), osg::Vec3f(sLogoSize, 0, 0), osg::Vec3f(0, sLogoSize, 0));
-        quad->getOrCreateStateSet()->setTextureAttribute(0, texture);
-
-        return quad;
-    }
-
     // Center of the star in the texture coordinates of star.png.
     constexpr glm::vec2 sStarCenter(0.6122f, 0.4926f);
     constexpr double sStarTurnDuration = 2.4;
@@ -199,95 +183,26 @@ namespace
         std::atomic<bool> mProgressed{ false };
     };
 
-    // All render entries, including loading screens and save previews, end
-    // here. The offscreen GL context remains current for texture imports.
-    class ClientViewer final : public osgViewer::Viewer
-    {
-    public:
-        void renderingTraversals() override
-        {
-            auto* camera = getCamera();
-            auto* context = camera->getGraphicsContext();
-            auto* presenter = MyGUIPlatform::UiPresenter::get(context);
-            if (!presenter)
-                return osgViewer::Viewer::renderingTraversals();
-            const auto mask = camera->getCullMask();
-            if (presenter->ownsWorld())
-                camera->setCullMask(mask & ~MWRender::Mask_Scene);
-            try
-            {
-                osgViewer::Viewer::renderingTraversals();
-            }
-            catch (...)
-            {
-                camera->setCullMask(mask);
-                throw;
-            }
-            camera->setCullMask(mask);
-            if (!done())
-                presenter->present(*context, mask == MWRender::sUiOnlyMask);
-        }
-    };
-
     // The game data is not available while the VFS is being initialized, so the screen is limited to the logo
     // stored outside of the VFS.
     class StartupScreen
     {
     public:
-        StartupScreen(osgViewer::Viewer& viewer, SDL_Window* window, const std::filesystem::path& resDir)
+        StartupScreen(SceneUtil::FrameLoop& viewer, SDL_Window* window, const std::filesystem::path& resDir)
             : mViewer(viewer)
             , mWindow(window)
         {
-            mCamera = new osg::Camera;
-            mCamera->setReferenceFrame(osg::Transform::ABSOLUTE_RF);
-            mCamera->setProjectionMatrix(osg::Matrix::identity());
-            mCamera->setViewMatrix(osg::Matrix::identity());
-            mCamera->setClearColor(osg::Vec4f(0, 0, 0, 1));
-            mCamera->setRenderOrder(osg::Camera::POST_RENDER);
-            mCamera->setCullingActive(false);
-
-            Shader::ShaderManager shaderManager;
-            shaderManager.setShaderPath(resDir / "shaders");
-
-            osg::StateSet* stateSet = mCamera->getOrCreateStateSet();
-            // The aspect ratio is changed in place when the window is resized, so a frame has to be drawn before the
-            // next one starts.
-            stateSet->setDataVariance(osg::Object::DYNAMIC);
-            stateSet->setAttributeAndModes(shaderManager.getProgram("logo"));
-            stateSet->addUniform(new osg::Uniform("logo", 0));
-            mAspectRatio = new osg::Uniform("aspectRatio", 1.f);
-            stateSet->addUniform(mAspectRatio);
-            // Only the star turns.
-            stateSet->addUniform(new osg::Uniform("turnSpeed", 0.f));
-            stateSet->setMode(GL_DEPTH_TEST, osg::StateAttribute::OFF);
-            stateSet->setAttributeAndModes(new osg::BlendFunc);
-
             osg::ref_ptr<osg::Texture2D> moon = readLogoTexture(resDir / "logo" / "moon.png");
             osg::ref_ptr<osg::Texture2D> star = readLogoTexture(resDir / "logo" / "star.png");
-            if (moon != nullptr && star != nullptr)
+            mPresenter = viewer.presenter();
+            if (moon && star)
             {
-                osg::ref_ptr<osg::Geometry> starQuad = createLogoQuad(star);
-                osg::StateSet* starStateSet = starQuad->getOrCreateStateSet();
-                const glm::vec2 turnCenter = (sStarCenter - 0.5f) * sLogoSize;
-                starStateSet->addUniform(new osg::Uniform("turnCenter", osg::Vec2f(turnCenter.x, turnCenter.y)));
-                starStateSet->addUniform(
-                    new osg::Uniform("turnSpeed", static_cast<float>(-2 * osg::PI / sStarTurnDuration)));
-
-                mCamera->addChild(createLogoQuad(moon));
-                mCamera->addChild(starQuad);
+                mMoon = moon;
+                mStar = star;
             }
             else
-                mCamera->addChild(createLogoQuad(createSadFaceTexture()));
-
-            int width = 0;
-            int height = 0;
-            SDL_GetWindowSizeInPixels(mWindow, &width, &height);
-            setSize(width, height);
-
-            mViewer.getSceneData()->asGroup()->addChild(mCamera);
+                mMoon = createSadFaceTexture();
         }
-
-        ~StartupScreen() { mViewer.getSceneData()->asGroup()->removeChild(mCamera); }
 
         // Keeps the window responding while the function is running in another thread and reporting its progress to the
         // given listener.
@@ -313,13 +228,31 @@ namespace
         }
 
     private:
+        MyGUIPlatform::UiPresenter* mPresenter = nullptr;
+        osg::ref_ptr<osg::Texture2D> mMoon, mStar;
+
+        void drawLogo(osg::Texture2D* texture, float angle)
+        {
+            const glm::vec2 center = (sStarCenter - 0.5f) * sLogoSize;
+            const float c = std::cos(angle);
+            const float s = std::sin(angle);
+            const auto vertex = [&](float u, float v) {
+                const auto p = (glm::vec2(u, v) - 0.5f) * sLogoSize - center;
+                const glm::vec2 q = center + glm::vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+                return MyGUI::Vertex{ q.x * std::min(1.f, float(mHeight) / mWidth),
+                    q.y * std::min(1.f, float(mWidth) / mHeight), 0, 0xffffffff, u, v };
+            };
+            const MyGUI::Vertex quad[]
+                = { vertex(0, 0), vertex(1, 0), vertex(1, 1), vertex(1, 1), vertex(0, 1), vertex(0, 0) };
+            const MyGUIPlatform::Batch batch{ texture,
+                std::make_shared<std::vector<MyGUI::Vertex>>(std::begin(quad), std::end(quad)), {}, std::size(quad) };
+            mPresenter->draw({ &batch, 1 });
+        }
+
         void setSize(int width, int height)
         {
             mWidth = width;
             mHeight = height;
-
-            mCamera->setViewport(0, 0, width, height);
-            mAspectRatio->set(static_cast<float>(width) / height);
         }
 
         void draw()
@@ -334,35 +267,20 @@ namespace
 
             // Moves the frame time the shaders animate the logo by, but leaves the simulation time to Engine::go().
             mViewer.advance(mViewer.getFrameStamp()->getSimulationTime());
-            mViewer.renderingTraversals();
+            if (mWidth <= 0 || mHeight <= 0)
+                return;
+            auto* stamp = mViewer.getFrameStamp();
+            drawLogo(mMoon, 0);
+            if (mStar)
+                drawLogo(mStar, static_cast<float>(-2 * osg::PI * stamp->getReferenceTime() / sStarTurnDuration));
+            mPresenter->present(stamp, true);
         }
 
-        osgViewer::Viewer& mViewer;
+        SceneUtil::FrameLoop& mViewer;
         SDL_Window* mWindow;
         int mWidth = 0;
         int mHeight = 0;
-        osg::ref_ptr<osg::Camera> mCamera;
-        osg::ref_ptr<osg::Uniform> mAspectRatio;
     };
-
-    void initStatsHandler(Resource::Profiler& profiler)
-    {
-        const osg::Vec4f textColor(1.f, 1.f, 1.f, 1.f);
-        const osg::Vec4f barColor(1.f, 1.f, 1.f, 1.f);
-        const float multiplier = 1000;
-        const bool average = true;
-        const bool averageInInverseSpace = false;
-        const float maxValue = 10000;
-
-        NUMIDIUM::forEachUserStatsValue([&](const NUMIDIUM::UserStats& v) {
-            profiler.addUserStatsLine(v.mLabel, textColor, barColor, v.mTaken, multiplier, average,
-                averageInInverseSpace, v.mBegin, v.mEnd, maxValue);
-        });
-        // the forEachUserStatsValue loop is "run" at compile time, hence the settings manager is not available.
-        // Unconditionnally add the async physics stats, and then remove it at runtime if necessary
-        if (Settings::physics().mAsyncNumThreads == 0)
-            profiler.removeUserStatsLine(" -Async");
-    }
 
     struct ScreenCaptureMessageBox
     {
@@ -389,33 +307,6 @@ namespace
         void operator()(std::string) const {}
     };
 
-    class IdentifyOpenGLOperation : public osg::GraphicsOperation
-    {
-    public:
-        IdentifyOpenGLOperation()
-            : GraphicsOperation("IdentifyOpenGLOperation", false)
-        {
-        }
-
-        void operator()(osg::GraphicsContext* graphicsContext) override
-        {
-            Log(Debug::Info) << "OpenGL Vendor: " << glGetString(GL_VENDOR);
-            Log(Debug::Info) << "OpenGL Renderer: " << glGetString(GL_RENDERER);
-            Log(Debug::Info) << "OpenGL Version: " << glGetString(GL_VERSION);
-            glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &mMaxTextureImageUnits);
-        }
-
-        int getMaxTextureImageUnits() const
-        {
-            if (mMaxTextureImageUnits == 0)
-                throw std::logic_error("mMaxTextureImageUnits is not initialized");
-            return mMaxTextureImageUnits;
-        }
-
-    private:
-        int mMaxTextureImageUnits = 0;
-    };
-
     class OsgFrameStats final : public Misc::FrameStats
     {
     public:
@@ -435,13 +326,9 @@ namespace
         osg::ref_ptr<osg::Stats> mStats;
     };
 
-    void reportStats(unsigned frameNumber, osgViewer::Viewer& viewer, std::ostream& stream)
+    void reportStats(unsigned frameNumber, SceneUtil::FrameLoop& viewer, std::ostream& stream)
     {
         viewer.getViewerStats()->report(stream, frameNumber);
-        osgViewer::Viewer::Cameras cameras;
-        viewer.getCameras(cameras);
-        for (osg::Camera* camera : cameras)
-            camera->getStats()->report(stream, frameNumber);
     }
 }
 
@@ -470,6 +357,7 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
         // update input
         {
             ScopedProfile<UserStatsType::Input> profile(statsEpoch, frameNumber, frameStats);
+            mPresenter->beforeInput();
             mInputManager->update(frametime, false);
         }
 
@@ -575,13 +463,11 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
         stats->setAttribute(frameNumber, "StringRefId Count", static_cast<double>(ESM::StringRefId::totalCount()));
     }
 
-    mStereoManager->updateSettings(Settings::camera().mNearClip, Settings::camera().mViewingDistance);
 
-    mViewer->eventTraversal();
     // Equipment updates can attach skinned meshes. The update traversal must bind them
     // to the player's skeleton before the first cull, even while the inventory pauses play.
     mClient->updateNetwork(frametime);
-    mViewer->updateTraversal();
+    mViewer->update();
 
     MWWorld::Ptr focus;
     {
@@ -595,7 +481,7 @@ bool NUMIDIUM::Engine::frame(unsigned frameNumber, float frametime)
     if (!mStateManager->hasWorldSession())
         mLuaWorker->allowUpdate(statsEpoch, frameNumber, frameStats);
 
-    mViewer->renderingTraversals();
+    mViewer->present();
 
     if (!mStateManager->hasWorldSession())
         mLuaWorker->finishUpdate(statsEpoch, frameNumber, frameStats);
@@ -611,9 +497,6 @@ NUMIDIUM::Engine::Engine(Files::ConfigurationManager& configurationManager)
     : mWindow(nullptr)
     , mEncoding(ToUTF8::WINDOWS_1252)
     , mScreenCaptureOperation(nullptr)
-    , mSelectDepthFormatOperation(new SceneUtil::SelectDepthFormatOperation())
-    , mSelectColorFormatOperation(new SceneUtil::Color::SelectColorFormatOperation())
-    , mStereoManager(nullptr)
     , mSkipMenu(false)
     , mUseSound(true)
     , mCompileAll(false)
@@ -625,10 +508,7 @@ NUMIDIUM::Engine::Engine(Files::ConfigurationManager& configurationManager)
     , mRandomSeed(0)
     , mNewGame(false)
     , mCfgMgr(configurationManager)
-    , mGlMaxTextureImageUnits(0)
 {
-    SDL_SetHint(SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH, "1");
-
     Uint32 flags
         = SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_SENSOR;
     if (SDL_WasInit(flags) == 0)
@@ -648,7 +528,6 @@ NUMIDIUM::Engine::~Engine()
         mScreenCaptureOperation->stop();
         mScreenCaptureOperation = nullptr;
     }
-    mScreenCaptureHandler = nullptr;
 
     mLuaWorker = nullptr;
     mMechanicsManager = nullptr;
@@ -662,7 +541,6 @@ NUMIDIUM::Engine::~Engine()
     mWindowManager = nullptr;
     mScriptManager = nullptr;
     mWorld = nullptr;
-    mStereoManager = nullptr;
     mSoundManager = nullptr;
     mInputManager = nullptr;
     mStateManager = nullptr;
@@ -674,8 +552,6 @@ NUMIDIUM::Engine::~Engine()
     mUnrefQueue = nullptr;
     mWorkQueue = nullptr;
 
-    if (mPresenter && mViewer && mViewer->getCamera()->getGraphicsContext())
-        mViewer->getCamera()->getGraphicsContext()->setUserData(nullptr);
     mPresenter = nullptr;
     mViewer = nullptr;
 
@@ -752,12 +628,9 @@ void NUMIDIUM::Engine::createWindow()
     const int height = Settings::video().mResolutionY;
     const Settings::WindowMode windowMode = Settings::video().mWindowMode;
     const bool windowBorder = Settings::video().mWindowBorder;
-    const SDLUtil::VSyncMode vsync = Settings::video().mVsyncMode;
-    unsigned antialiasing = static_cast<unsigned>(Settings::video().mAntialiasing);
-
     const auto display = SDLUtil::displayId(screen);
-    SDL_WindowFlags flags = (mPresenter ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) | SDL_WINDOW_HIDDEN
-        | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags
+        = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
     // Allows for Windows snapping features to properly work in borderless window
     SDL_SetHint("SDL_BORDERLESS_WINDOWED_STYLE", "1");
@@ -768,181 +641,24 @@ void NUMIDIUM::Engine::createWindow()
 
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, Settings::video().mMinimizeOnFocusLoss ? "1" : "0");
 
-    checkSDLError(SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8));
-    checkSDLError(SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8));
-    checkSDLError(SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8));
-    checkSDLError(SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0));
-    checkSDLError(SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24));
-    if (Debug::shouldDebugOpenGL())
-        checkSDLError(SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG));
+    mWindow = SDL_CreateWindow("Project Numidium", width, height, flags);
+    if (!mWindow)
+        throw std::runtime_error(std::string("Creating the SDL Vulkan window failed: ") + SDL_GetError());
+    const int center = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
+    SDL_SetWindowPosition(mWindow, center, center);
+    if (windowMode == Settings::WindowMode::Fullscreen || windowMode == Settings::WindowMode::WindowedFullscreen)
+        checkSDLError(SDLUtil::enterFullscreen(mWindow, width, height, windowMode == Settings::WindowMode::Fullscreen));
+    else
+        SDLUtil::restoreWindow(mWindow, width, height, true);
+    SDL_ShowWindow(mWindow);
+    SDL_SyncWindow(mWindow);
 
-    if (antialiasing > 0)
-    {
-        checkSDLError(SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1));
-        checkSDLError(SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, antialiasing));
-    }
+    setWindowIcon();
 
-    osg::ref_ptr<SDLUtil::GraphicsWindowSDL> graphicsWindow;
-    while (!graphicsWindow || !graphicsWindow->valid())
-    {
-        while (!mWindow)
-        {
-            mWindow = SDL_CreateWindow("Project Numidium", width, height, flags);
-            if (!mWindow)
-            {
-                // Try with a lower AA
-                if (antialiasing > 0)
-                {
-                    Log(Debug::Warning) << "Warning: " << antialiasing << "x antialiasing not supported, trying "
-                                        << antialiasing / 2;
-                    antialiasing /= 2;
-                    Settings::video().mAntialiasing.set(antialiasing);
-                    checkSDLError(SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, antialiasing));
-                    continue;
-                }
-                else
-                {
-                    std::stringstream error;
-                    error << "Failed to create SDL window: " << SDL_GetError();
-                    throw std::runtime_error(error.str());
-                }
-            }
-        }
-
-        const int center = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
-        SDL_SetWindowPosition(mWindow, center, center);
-        if (windowMode == Settings::WindowMode::Fullscreen || windowMode == Settings::WindowMode::WindowedFullscreen)
-            checkSDLError(SDLUtil::enterFullscreen(mWindow, width, height, windowMode == Settings::WindowMode::Fullscreen));
-        else
-            SDLUtil::restoreWindow(mWindow, width, height, true);
-        SDL_ShowWindow(mWindow);
-        SDL_SyncWindow(mWindow);
-
-        setWindowIcon();
-
-        osg::ref_ptr<osg::GraphicsContext::Traits> traits = new osg::GraphicsContext::Traits;
-        SDL_GetWindowPosition(mWindow, &traits->x, &traits->y);
-        SDL_GetWindowSizeInPixels(mWindow, &traits->width, &traits->height);
-        traits->windowName = SDL_GetWindowTitle(mWindow);
-        traits->windowDecoration = !(SDL_GetWindowFlags(mWindow) & SDL_WINDOW_BORDERLESS);
-        traits->screenNum = screen;
-        traits->vsync = 0;
-        traits->inheritedWindowData = new SDLUtil::GraphicsWindowSDL::WindowData(mWindow);
-
-        graphicsWindow = new SDLUtil::GraphicsWindowSDL(traits, vsync);
-        if (!graphicsWindow->valid())
-            throw std::runtime_error("Failed to create GraphicsContext");
-
-        if (traits->samples < antialiasing)
-        {
-            Log(Debug::Warning) << "Warning: Framebuffer MSAA level is only " << traits->samples << "x instead of "
-                                << antialiasing << "x. Trying " << antialiasing / 2 << "x instead.";
-            graphicsWindow->closeImplementation();
-            SDL_DestroyWindow(mWindow);
-            mWindow = nullptr;
-            antialiasing /= 2;
-            Settings::video().mAntialiasing.set(antialiasing);
-            checkSDLError(SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, antialiasing));
-            continue;
-        }
-
-        if (traits->red < 8)
-            Log(Debug::Warning) << "Warning: Framebuffer only has a " << traits->red << " bit red channel.";
-        if (traits->green < 8)
-            Log(Debug::Warning) << "Warning: Framebuffer only has a " << traits->green << " bit green channel.";
-        if (traits->blue < 8)
-            Log(Debug::Warning) << "Warning: Framebuffer only has a " << traits->blue << " bit blue channel.";
-        if (traits->depth < 24)
-            Log(Debug::Warning) << "Warning: Framebuffer only has " << traits->depth << " bits of depth precision.";
-
-        traits->alpha = 0; // set to 0 to stop ScreenCaptureHandler reading the alpha channel
-    }
-
-    osg::ref_ptr<osg::Camera> camera = mViewer->getCamera();
-    if (mPresenter)
-    {
-        mPresenter->initialize(mWindow);
-        graphicsWindow->setUserData(mPresenter);
-    }
-    camera->setGraphicsContext(graphicsWindow);
-    camera->setViewport(0, 0, graphicsWindow->getTraits()->width, graphicsWindow->getTraits()->height);
-
-    osg::ref_ptr<SceneUtil::OperationSequence> realizeOperations = new SceneUtil::OperationSequence(false);
-    mViewer->setRealizeOperation(realizeOperations);
-    osg::ref_ptr<IdentifyOpenGLOperation> identifyOp = new IdentifyOpenGLOperation();
-    realizeOperations->add(identifyOp);
-    realizeOperations->add(new SceneUtil::GetGLExtensionsOperation());
-
-    if (Debug::shouldDebugOpenGL())
-        realizeOperations->add(new Debug::EnableGLDebugOperation());
-
-    realizeOperations->add(mSelectDepthFormatOperation);
-    realizeOperations->add(mSelectColorFormatOperation);
-
-    if (Stereo::getStereo())
-    {
-        Stereo::Settings settings;
-
-        settings.mMultiview = Settings::stereo().mMultiview;
-        settings.mAllowDisplayListsForMultiview = Settings::stereo().mAllowDisplayListsForMultiview;
-        settings.mSharedShadowMaps = Settings::stereo().mSharedShadowMaps;
-
-        if (Settings::stereo().mUseCustomView)
-        {
-            const osg::Vec3 leftEyeOffset(Settings::stereoView().mLeftEyeOffsetX,
-                Settings::stereoView().mLeftEyeOffsetY, Settings::stereoView().mLeftEyeOffsetZ);
-
-            const osg::Quat leftEyeOrientation(Settings::stereoView().mLeftEyeOrientationX,
-                Settings::stereoView().mLeftEyeOrientationY, Settings::stereoView().mLeftEyeOrientationZ,
-                Settings::stereoView().mLeftEyeOrientationW);
-
-            const osg::Vec3 rightEyeOffset(Settings::stereoView().mRightEyeOffsetX,
-                Settings::stereoView().mRightEyeOffsetY, Settings::stereoView().mRightEyeOffsetZ);
-
-            const osg::Quat rightEyeOrientation(Settings::stereoView().mRightEyeOrientationX,
-                Settings::stereoView().mRightEyeOrientationY, Settings::stereoView().mRightEyeOrientationZ,
-                Settings::stereoView().mRightEyeOrientationW);
-
-            settings.mCustomView = Stereo::CustomView{
-                .mLeft = Stereo::View{
-                    .pose = Stereo::Pose{
-                        .position = leftEyeOffset,
-                        .orientation = leftEyeOrientation,
-                    },
-                    .fov = Stereo::FieldOfView{
-                        .angleLeft = Settings::stereoView().mLeftEyeFovLeft,
-                        .angleRight = Settings::stereoView().mLeftEyeFovRight,
-                        .angleUp = Settings::stereoView().mLeftEyeFovUp,
-                        .angleDown = Settings::stereoView().mLeftEyeFovDown,
-                    },
-                },
-                .mRight = Stereo::View{
-                    .pose = Stereo::Pose{
-                        .position = rightEyeOffset,
-                        .orientation = rightEyeOrientation,
-                    },
-                    .fov = Stereo::FieldOfView{
-                        .angleLeft = Settings::stereoView().mRightEyeFovLeft,
-                        .angleRight = Settings::stereoView().mRightEyeFovRight,
-                        .angleUp = Settings::stereoView().mRightEyeFovUp,
-                        .angleDown = Settings::stereoView().mRightEyeFovDown,
-                    },
-                },
-            };
-        }
-
-        if (Settings::stereo().mUseCustomEyeResolution)
-            settings.mEyeResolution
-                = osg::Vec2i(Settings::stereoView().mEyeResolutionX, Settings::stereoView().mEyeResolutionY);
-
-        realizeOperations->add(new Stereo::InitializeStereoOperation(settings));
-    }
-
-    mViewer->realize();
-    mGlMaxTextureImageUnits = identifyOp->getMaxTextureImageUnits();
-
-    mViewer->getEventQueue()->getCurrentEventState()->setWindowRectangle(
-        0, 0, graphicsWindow->getTraits()->width, graphicsWindow->getTraits()->height);
+    int pixelWidth, pixelHeight;
+    checkSDLError(SDL_GetWindowSizeInPixels(mWindow, &pixelWidth, &pixelHeight));
+    mPresenter->initialize(mWindow);
+    mViewer->resize(pixelWidth, pixelHeight);
 }
 
 void NUMIDIUM::Engine::setWindowIcon()
@@ -972,10 +688,6 @@ void NUMIDIUM::Engine::setWindowIcon()
 
 void NUMIDIUM::Engine::prepareEngine()
 {
-    const bool stereoEnabled = Settings::stereo().mStereoEnabled || osg::DisplaySettings::instance().get()->getStereo();
-    mStereoManager = std::make_unique<Stereo::Manager>(
-        mViewer, stereoEnabled, Settings::camera().mNearClip, Settings::camera().mViewingDistance);
-
     osg::ref_ptr<osg::Group> rootNode(new osg::Group);
     mViewer->setSceneData(rootNode);
 
@@ -996,7 +708,7 @@ void NUMIDIUM::Engine::prepareEngine()
 
     mResourceSystem = std::make_unique<Resource::ResourceSystem>(
         mVFS.get(), Settings::cells().mCacheExpiryDelay, &mEncoder.get()->getStatelessEncoder());
-    mResourceSystem->getSceneManager()->getShaderManager().setMaxTextureUnits(mGlMaxTextureImageUnits);
+    mResourceSystem->getSceneManager()->getShaderManager().setMaxTextureUnits(16);
     mResourceSystem->getSceneManager()->setUnRefImageDataAfterApply(
         false); // keep to Off for now to allow better state sharing
     mResourceSystem->getSceneManager()->setFilterSettings(Settings::general().mTextureMagFilter,
@@ -1007,15 +719,11 @@ void NUMIDIUM::Engine::prepareEngine()
     mWorkQueue = std::make_shared<SceneUtil::WorkQueue>(Settings::cells().mPreloadNumThreads);
     mUnrefQueue = std::make_unique<SceneUtil::UnrefQueue>();
 
-    mScreenCaptureOperation = new SceneUtil::AsyncScreenCaptureOperation(mWorkQueue,
-        new SceneUtil::WriteScreenshotToFileOperation(mCfgMgr.getScreenshotPath(),
+    mScreenCaptureOperation = std::make_unique<SceneUtil::AsyncScreenCaptureOperation>(mWorkQueue,
+        std::make_shared<SceneUtil::WriteScreenshotToFileOperation>(mCfgMgr.getScreenshotPath(),
             Settings::general().mScreenshotFormat,
             Settings::general().mNotifyOnSavedScreenshot ? std::function<void(std::string)>(ScreenCaptureMessageBox{})
                                                          : std::function<void(std::string)>(IgnoreString{})));
-
-    mScreenCaptureHandler = new osgViewer::ScreenCaptureHandler(mScreenCaptureOperation);
-
-    mViewer->addEventHandler(mScreenCaptureHandler);
 
     mL10nManager = std::make_unique<L10n::Manager>(mVFS.get());
     mL10nManager->setPreferredLocales(Settings::general().mPreferredLocales, Settings::general().mGmstOverridesL10n);
@@ -1069,31 +777,13 @@ void NUMIDIUM::Engine::prepareEngine()
     }
     // else if it doesn't exist, pass in an empty path
 
-    // gui needs our shaders path before everything else
-    mResourceSystem->getSceneManager()->setShaderPath(mResDir / "shaders");
-
-    osg::GLExtensions& exts = SceneUtil::getGLExtensions();
-
-#if OSG_VERSION_LESS_THAN(3, 6, 6)
-    // hack fix for https://github.com/openscenegraph/OpenSceneGraph/issues/1028
-    if (!osg::isGLExtensionSupported(exts.contextID, "NV_framebuffer_multisample_coverage"))
-        exts.glRenderbufferStorageMultisampleCoverageNV = nullptr;
-#endif
-
-    osg::ref_ptr<osg::Group> guiRoot = new osg::Group;
-    guiRoot->setName("GUI Root");
-    guiRoot->setNodeMask(MWRender::Mask_GUI);
-    mStereoManager->disableStereoForNode(guiRoot);
-    rootNode->addChild(guiRoot);
-
-    mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, guiRoot, mResourceSystem.get(),
-        mWorkQueue, mCfgMgr.getLogPath(), mResDir, mTranslationDataStorage, mEncoding, mExportFonts,
+    mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, mResourceSystem.get(), mWorkQueue,
+        mCfgMgr.getLogPath(), mResDir, mTranslationDataStorage, mEncoding, mExportFonts,
         Version::getNumidiumVersionDescription(), mCfgMgr, [viewer = mViewer.get()](bool render) {
             if (render)
             {
-                viewer->eventTraversal();
-                viewer->updateTraversal();
-                viewer->renderingTraversals();
+                viewer->update();
+                viewer->present();
             }
             // at the time this function is called we are in the middle of a frame,
             // so out of order calls are necessary to get a correct frameNumber for the next frame.
@@ -1102,16 +792,10 @@ void NUMIDIUM::Engine::prepareEngine()
         });
     mEnvironment.setWindowManager(*mWindowManager);
 
-    auto takeScreenshot = [this] {
-        if (mPresenter)
-        {
-            mPresenter->capture([this](const osg::Image& frame) { (*mScreenCaptureOperation)(frame, 0); });
-            return;
-        }
-        mScreenCaptureHandler->setFramesToCapture(1);
-        mScreenCaptureHandler->captureNextFrame(*mViewer);
-    };
-    auto inputWrapper = std::make_unique<SDLUtil::InputWrapper>(mWindow, mViewer, mGrab);
+    auto takeScreenshot
+        = [this] { mPresenter->capture([this](const osg::Image& frame) { (*mScreenCaptureOperation)(frame); }); };
+    auto inputWrapper = std::make_unique<SDLUtil::InputWrapper>(mWindow, mGrab);
+    inputWrapper->setResizeCallback([this](int width, int height) { mViewer->resize(width, height); });
     inputWrapper->setInputObserver([this](const SDL_Event& event) { mClient->ui().observeInput(event); });
     mInputManager = std::make_unique<MWInput::InputManager>(mWindow, std::move(inputWrapper), takeScreenshot,
         keybinderUser, keybinderUserExists, userGameControllerdb, gameControllerdb);
@@ -1264,6 +948,7 @@ bool NUMIDIUM::Engine::applicationFrame(float dt)
 {
     mEnvironment.setFrameDuration(dt);
     auto& network = mClient->network();
+    mPresenter->beforeInput();
     mInputManager->update(dt, network.phase() != LuaV2::NetworkService::Phase::Playing, false);
     if (!mWindowManager->isWindowVisible())
     {
@@ -1280,10 +965,9 @@ bool NUMIDIUM::Engine::applicationFrame(float dt)
     network.syncWorld(*mStateManager, *mClient);
     mWorld->getTimeManager()->updateIsPaused(network.pauseRequested(mClient->ui()));
     mUnrefQueue->flush(*mWorkQueue);
-    mViewer->eventTraversal();
-    mViewer->updateTraversal();
+    mViewer->update();
     mClient->preRender(dt, {});
-    mViewer->renderingTraversals();
+    mViewer->present();
     return true;
 }
 
@@ -1306,16 +990,10 @@ void NUMIDIUM::Engine::go()
     // Create encoder
     mEncoder = std::make_unique<ToUTF8::Utf8Encoder>(mEncoding);
 
-    // Setup viewer
-    mViewer = new ClientViewer;
-    if (mPresenter)
-        mViewer->setThreadingModel(osgViewer::Viewer::SingleThreaded);
-    mViewer->getCamera()->getOrCreateStateSet()->removeAttribute(osg::StateAttribute::MATERIAL);
-    SceneUtil::disableFFPStateForRenderer(static_cast<osgViewer::Renderer*>(mViewer->getCamera()->getRenderer()));
-    mViewer->setReleaseContextAtEndOfFrameHint(false);
+    if (!mPresenter)
+        throw std::logic_error("A Vulkan presenter is required");
 
-    // Do not try to outsmart the OS thread scheduler (see bug #4785).
-    mViewer->setUseConfigureAffinity(false);
+    mViewer = new SceneUtil::FrameLoop(mPresenter, MWRender::Mask_GUI, MWRender::sUiOnlyMask);
 
     mEnvironment.setFrameRateLimit(Settings::video().mFramerateLimit);
 
@@ -1342,18 +1020,9 @@ void NUMIDIUM::Engine::go()
                                 << "\": " << std::generic_category().message(errno);
     }
 
-    // Setup profiler
-    osg::ref_ptr<Resource::Profiler> statsHandler = new Resource::Profiler(stats.is_open(), *mVFS);
-
-    initStatsHandler(*statsHandler);
-
-    mViewer->addEventHandler(statsHandler);
-
-    osg::ref_ptr<Resource::StatsHandler> resourcesHandler = new Resource::StatsHandler(stats.is_open(), *mVFS);
-    mViewer->addEventHandler(resourcesHandler);
-
     if (stats.is_open())
-        Resource::collectStatistics(*mViewer);
+        for (const char* group : { "frame_rate", "engine", "resource", "update" })
+            mViewer->getViewerStats()->collectStats(group, true);
 
     // Replica sessions start through the application scripts, including skip-menu startup.
     if (mClient->network().usesReplicaScene())
@@ -1367,7 +1036,7 @@ void NUMIDIUM::Engine::go()
     MWWorld::DateTimeManager& timeManager = *mWorld->getTimeManager();
     Misc::FrameRateLimiter frameRateLimiter = Misc::makeFrameRateLimiter(mEnvironment.getFrameRateLimit());
     const std::chrono::steady_clock::duration maxSimulationInterval(std::chrono::milliseconds(200));
-    while (!mViewer->done() && !mStateManager->hasQuitRequest())
+    while (!mStateManager->hasQuitRequest())
     {
         const double dt = std::chrono::duration_cast<std::chrono::duration<double>>(
                               std::min(frameRateLimiter.getLastFrameDuration(), maxSimulationInterval))

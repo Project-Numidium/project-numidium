@@ -8,13 +8,16 @@
 
 namespace MWRender
 {
+    class VsgScene;
     class VsgPreviews
     {
         struct Target;
         std::map<osg::Texture2D*, std::shared_ptr<Target>> mTargets;
 
     public:
-        bool update(vsg::Window& window, std::span<const MyGUIPlatform::Batch> batches, unsigned frame);
+        bool needsMap() const;
+        bool update(
+            vsg::Window& window, const VsgScene* scene, std::span<const MyGUIPlatform::Batch> batches, unsigned frame);
         void attach(vsg::CommandGraph& graph) const;
         vsg::ref_ptr<vsg::ImageView> find(osg::Texture2D* texture) const;
     };

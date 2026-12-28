@@ -20,7 +20,6 @@ namespace Resource
 
 namespace SceneUtil
 {
-    class RTTNode;
 
     class PerViewUniformStateUpdater final : public StateSetUpdater
     {
@@ -32,22 +31,16 @@ namespace SceneUtil
 
         void apply(osg::StateSet* stateset, osg::NodeVisitor* nv) override;
 
-        void applyLeft(osg::StateSet* stateset, osgUtil::CullVisitor* nv) override;
 
-        void applyRight(osg::StateSet* stateset, osgUtil::CullVisitor* nv) override;
 
         void setProjectionMatrix(const osg::Matrixf& projectionMatrix);
 
         const osg::Matrixf& getProjectionMatrix() const;
 
-        void enableSkyRTT(int skyTextureUnit, RTTNode* skyRTT);
 
     private:
-        osg::Matrixf getEyeProjectionMatrix(int view);
 
         osg::Matrixf mProjectionMatrix;
-        int mSkyTextureUnit = -1;
-        RTTNode* mSkyRTT = nullptr;
 
         Resource::SceneManager* mSceneManager;
         int mOpaqueTextureUnit = -1;

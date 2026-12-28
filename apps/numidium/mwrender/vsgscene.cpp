@@ -27,6 +27,8 @@
 #include <set>
 
 #include <SDL3/SDL.h>
+#include <vsg/app/Window.h>
+#include <vsg/commands/ClearAttachments.h>
 #include <vsg/maths/transform.h>
 #include <vsg/nodes/MatrixTransform.h>
 
@@ -42,8 +44,11 @@ namespace MWRender
 
         struct Projection final : vsg::Inherit<vsg::Perspective, Projection>
         {
-            vsg::dvec3 mOffset;
-            vsg::dmat4 transform() const override { return vsg::translate(mOffset) * vsg::Perspective::transform(); }
+            vsg::dvec3 mOffset{}, mJitter{};
+            vsg::dmat4 transform() const override
+            {
+                return vsg::translate(mOffset + mJitter) * vsg::Perspective::transform();
+            }
         };
 
         struct Preview
@@ -160,10 +165,11 @@ namespace MWRender
         std::set<std::uint32_t> mHidden;
         bool mDebug = std::getenv("NUMIDIUM_DEBUG_COLLISION") != nullptr;
         std::vector<vsg::vec3> mLines;
+        vsg::ref_ptr<Projection> mHandsProjection = Projection::create();
+        bool mDrawHands = false;
+        unsigned mSample = 0;
         bool mGridChanged = false;
-        bool mLegacy = false;
         bool mIndirect = false;
-        osg::ref_ptr<osg::Texture> mDepth;
         vsg::ref_ptr<vsg::Camera> mCamera;
         vsg::ref_ptr<vsg::LookAt> mLook = vsg::LookAt::create();
         vsg::ref_ptr<vsg::vec4Array> mLights = vsg::vec4Array::create(static_cast<uint32_t>(5 + 2 * maxLights));
@@ -233,7 +239,7 @@ namespace MWRender
             data[1] = color(mRoom.mDirectional);
             data[3] = color(mRoom.mFog);
             const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
-            data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar > mRoom.mFogNear ? mRoom.mFogFar : 1e6f,
+            data[4] = vsg::vec4{ mRoom.mFogNear, mRoom.mFogFar == 0 && mRoom.mFogNear == 0 ? 1e6f : mRoom.mFogFar,
                 srgb ? 1.f : 0.f, 0.f };
             mModels
                 = std::make_unique<VsgModels>(vfs, meshes, placements, suffix, mLights, mIndirect ? mCamera : nullptr);
@@ -329,12 +335,6 @@ namespace MWRender
         mImpl->updateView(view);
     }
 
-    void VsgScene::setLegacyLayer(bool visible, osg::Texture* depth)
-    {
-        mImpl->mLegacy = visible;
-        mImpl->mDepth = depth;
-    }
-
     void VsgScene::setEffects(osg::Camera& camera, std::span<osg::Group* const> effects)
     {
         auto& impl = *mImpl;
@@ -388,12 +388,25 @@ namespace MWRender
 
     bool VsgScene::exterior() const
     {
-        return mImpl->mExterior != nullptr;
+        return mImpl->mExterior && mImpl->mExterior->hasTerrain();
     }
 
     void VsgScene::setExterior(osg::Camera& camera, const ExteriorFrame& frame, const EsmLoader::Interior& lighting)
     {
         auto& impl = *mImpl;
+        impl.mRoom.mAzimuth = lighting.mAzimuth;
+        impl.mRoom.mElevation = lighting.mElevation;
+        auto& data = *impl.mLights;
+        data[0] = color(lighting.mAmbient);
+        data[1] = color(lighting.mDirectional);
+        data[3] = color(lighting.mFog);
+        data[4].x = lighting.mFogNear;
+        data[4].y = lighting.mFogFar;
+        // The instanced groundcover vertex path uses the otherwise unused alpha and range components.
+        data[0].w = frame.mWind;
+        data[4].w = static_cast<float>(frame.mTime);
+        if (!impl.mExterior && !frame.mTerrain && !frame.mSkyEnabled && !frame.mVisibleWater)
+            return;
         if (!impl.mExterior)
         {
             impl.mExterior = std::make_unique<VsgExterior>(*impl.mVfs, impl.mLights);
@@ -407,28 +420,32 @@ namespace MWRender
             impl.mRoot->addChild(impl.mSkyTransform);
         }
         if (impl.mWeather)
+        {
+            impl.mWeather->setStarField(frame.mStars, frame.mStarOpacity);
             impl.mWeather->setRoots(camera, frame.mWeather);
-        auto environment = frame;
-        environment.mRequiresBackground = impl.mLegacy;
-        impl.mExterior->setFrame(camera, environment);
-        impl.mRoom.mAzimuth = lighting.mAzimuth;
-        impl.mRoom.mElevation = lighting.mElevation;
-        auto& data = *impl.mLights;
-        data[0] = color(lighting.mAmbient);
-        data[1] = color(lighting.mDirectional);
-        data[3] = color(lighting.mFog);
-        data[4].x = lighting.mFogNear;
-        data[4].y = lighting.mFogFar;
-        // The instanced groundcover vertex path uses the otherwise unused alpha and range components.
-        data[0].w = frame.mWind;
-        data[4].w = static_cast<float>(frame.mTime);
+        }
+        impl.mExterior->setFrame(camera, frame);
     }
 
-    bool VsgScene::prepareEffects(VkExtent2D extent)
+    vsg::ref_ptr<vsg::Group> VsgScene::mapRoot() const
+    {
+        auto group = vsg::Group::create();
+        group->addChild(mImpl->mModels->root());
+        if (mImpl->mExterior)
+        {
+            group->addChild(mImpl->mExterior->terrain());
+            group->addChild(mImpl->mExterior->objects());
+        }
+        return group;
+    }
+
+    bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap)
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
-        impl.mCamera->viewportState->set(0, 0, extent.width, extent.height);
+        const double offset = Settings::video().mTemporalAntialiasing ? ((impl.mSample++ & 1) ? 0.5 : -0.5) : 0.;
+        const double scale = Settings::video().mRenderScale;
+        impl.mProjection->mJitter = { offset / (scale * extent.width), -offset / (scale * extent.height), 0. };
         auto& lights = *impl.mLights;
         size_t count = impl.mRoomLightCount;
         for (const auto& [pos, color] : impl.mEffectLights)
@@ -445,43 +462,61 @@ namespace MWRender
             impl.mLights->dirty();
         }
         const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get());
-        impl.mModels->prepare(impl.mEffects.auxiliary());
-        return changed;
+        auto auxiliary = impl.mEffects.auxiliary();
+        auxiliary.mMap = drawMap;
+        impl.mModels->prepare(auxiliary);
+        const bool hands = impl.mActors && !impl.mActors->firstPerson()->children.empty();
+        if (hands)
+        {
+            auto& projection = *impl.mHandsProjection;
+            projection.fieldOfViewY = Settings::camera().mFirstPersonFieldOfView;
+            projection.nearDistance = impl.mProjection->nearDistance;
+            projection.farDistance = impl.mProjection->farDistance;
+            projection.aspectRatio = impl.mProjection->aspectRatio;
+            projection.mOffset = impl.mProjection->mOffset;
+        }
+        const bool previous = std::exchange(impl.mDrawHands, hands);
+        return changed || hands != previous;
     }
 
-    void VsgScene::attach(const SceneGraphs& graphs, vsg::RenderGraph& output, vsg::ref_ptr<vsg::Node> background)
+    void VsgScene::attach(const SceneGraphs& graphs, vsg::RenderGraph& output)
     {
         auto& impl = *mImpl;
-        impl.mEffects.attach(graphs, output, background, impl.mCamera, impl.mRoot, impl.mModels->root(),
-            impl.mActors.get(), impl.mTransientRoot, impl.mExterior.get(), impl.mLights);
+        impl.mEffects.attach(graphs, output, impl.mCamera, impl.mRoot, impl.mModels->root(), impl.mActors.get(),
+            impl.mTransientRoot, impl.mExterior.get(), impl.mLights);
+        if (impl.mDrawHands)
+        {
+            // The view model uses its own FOV and fresh reverse depth. Never
+            // include it in the shadow, map, reflection or temporal history.
+            const auto extent = graphs.mMain.window->extent2D();
+            VkClearAttachment depth{};
+            depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            depth.clearValue.depthStencil = { 0, 0 };
+            output.addChild(vsg::ClearAttachments::create(vsg::ClearAttachments::Attachments{ depth },
+                vsg::ClearAttachments::Rects{ { { { 0, 0 }, extent }, 0, 1 } }));
+            auto camera = vsg::Camera::create(
+                impl.mHandsProjection, impl.mLook, vsg::ViewportState::create(0, 0, extent.width, extent.height));
+            output.addChild(sceneView(camera, unshadowedView(impl.mActors->firstPerson())));
+            Log(Debug::Verbose) << "VSG first person view: " << impl.mHandsProjection->fieldOfViewY;
+        }
     }
 
     bool VsgScene::updateScene(unsigned frame, osg::FrameStamp* stamp)
     {
-        // The compatibility camera advances emitters only when drawing a background.
-        auto* simulation = mImpl->mLegacy ? nullptr : stamp;
-        const bool actors = mImpl->mActors && mImpl->mActors->update(frame, simulation);
-        if (mImpl->mExterior && !mImpl->mLegacy)
+        const bool actors = mImpl->mActors && mImpl->mActors->update(frame, stamp);
+        if (mImpl->mExterior)
             mImpl->mExterior->selectPages(mImpl->mLook->eye, stamp ? stamp->getReferenceTime() : 0.);
         const bool pages = mImpl->mExterior && mImpl->mExterior->update(frame);
         const bool grid = std::exchange(mImpl->mGridChanged, false);
         if (mImpl->mSkyTransform)
             mImpl->mSkyTransform->matrix = vsg::translate(mImpl->mLook->eye);
-        const bool weather = mImpl->mWeather && mImpl->mWeather->update(frame, simulation);
-        const bool effects = mImpl->mTransient && mImpl->mTransient->update(frame, simulation);
+        const bool weather = mImpl->mWeather && mImpl->mWeather->update(frame, stamp);
+        const bool effects = mImpl->mTransient && mImpl->mTransient->update(frame, stamp);
         if (effects)
             Log(Debug::Verbose) << "VSG effect roots: " << mImpl->mTransient->root()->children.size();
         return actors || pages || grid || weather || effects;
     }
 
-    bool VsgScene::legacyVisible() const
-    {
-        return mImpl->mLegacy;
-    }
-    osg::Texture* VsgScene::depth() const
-    {
-        return mImpl->mDepth.get();
-    }
     std::span<const vsg::vec3> VsgScene::lines() const
     {
         return mImpl->mLines;

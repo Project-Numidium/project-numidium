@@ -6,6 +6,7 @@
 #include <vsg/state/ImageInfo.h>
 
 #include <map>
+#include <mutex>
 #include <tuple>
 
 namespace MWRender
@@ -18,6 +19,7 @@ namespace MWRender
         const VFS::Manager& mVfs;
         Resource::ImageManager mImages;
         std::map<std::tuple<std::string, bool, bool>, Image> mTextures;
+        std::mutex mMutex;
         Image mWhite;
         Image mBlack;
 

@@ -8,7 +8,6 @@
 #include <components/settings/values.hpp>
 
 #include "chunkmanager.hpp"
-#include "compositemaprenderer.hpp"
 #include "heightcull.hpp"
 #include "storage.hpp"
 #include "texturemanager.hpp"
@@ -16,9 +15,8 @@
 namespace Terrain
 {
 
-    World::World(osg::Group* parent, osg::Group* compileRoot, Resource::ResourceSystem* resourceSystem,
-        Storage* storage, unsigned int nodeMask, unsigned int preCompileMask, unsigned int borderMask,
-        ESM::RefId worldspace, double expiryDelay)
+    World::World(osg::Group* parent, Resource::ResourceSystem* resourceSystem, Storage* storage, unsigned int nodeMask,
+        Materials materials, unsigned int borderMask, ESM::RefId worldspace, double expiryDelay)
         : mStorage(storage)
         , mParent(parent)
         , mResourceSystem(resourceSystem)
@@ -29,38 +27,24 @@ namespace Terrain
         mTerrainRoot->setNodeMask(nodeMask);
         mTerrainRoot->setName("Terrain Root");
 
-        osg::ref_ptr<osg::Camera> compositeCam = new osg::Camera;
-        compositeCam->setRenderOrder(osg::Camera::PRE_RENDER, -1);
-        compositeCam->setProjectionMatrix(osg::Matrix::identity());
-        compositeCam->setViewMatrix(osg::Matrix::identity());
-        compositeCam->setReferenceFrame(osg::Camera::ABSOLUTE_RF);
-        compositeCam->setClearMask(0);
-        compositeCam->setNodeMask(preCompileMask);
-        mCompositeMapCamera = compositeCam;
-
-        compileRoot->addChild(compositeCam);
-
-        mCompositeMapRenderer = new CompositeMapRenderer;
-        compositeCam->addChild(mCompositeMapRenderer);
-
         mParent->addChild(mTerrainRoot);
 
-        mTextureManager = std::make_unique<TextureManager>(mResourceSystem->getSceneManager(), expiryDelay);
-        mChunkManager = std::make_unique<ChunkManager>(mStorage, mResourceSystem->getSceneManager(),
-            mTextureManager.get(), mCompositeMapRenderer, mWorldspace, expiryDelay);
+        if (materials == Materials::DrawablePasses)
+            mTextureManager = std::make_unique<TextureManager>(mResourceSystem->getSceneManager(), expiryDelay);
+        mChunkManager = std::make_unique<ChunkManager>(
+            mStorage, mResourceSystem->getSceneManager(), mTextureManager.get(), mWorldspace, expiryDelay);
         mChunkManager->setNodeMask(nodeMask);
         mCellBorder
             = std::make_unique<CellBorder>(this, mTerrainRoot.get(), borderMask, mResourceSystem->getSceneManager());
 
         mResourceSystem->addResourceManager(mChunkManager.get());
-        mResourceSystem->addResourceManager(mTextureManager.get());
+        if (mTextureManager)
+            mResourceSystem->addResourceManager(mTextureManager.get());
     }
 
     World::World(osg::Group* parent, Storage* storage, unsigned int nodeMask, ESM::RefId worldspace)
         : mStorage(storage)
         , mParent(parent)
-        , mCompositeMapCamera(nullptr)
-        , mCompositeMapRenderer(nullptr)
         , mResourceSystem(nullptr)
         , mTextureManager(nullptr)
         , mChunkManager(nullptr)
@@ -83,11 +67,6 @@ namespace Terrain
 
         mParent->removeChild(mTerrainRoot);
 
-        if (mCompositeMapCamera && mCompositeMapRenderer)
-        {
-            mCompositeMapCamera->removeChild(mCompositeMapRenderer);
-            mCompositeMapCamera->getParent(0)->removeChild(mCompositeMapCamera);
-        }
     }
 
     void World::setBordersVisible(bool visible)
@@ -119,11 +98,6 @@ namespace Terrain
         mLoadedCells.erase(std::pair<int, int>(x, y));
     }
 
-    void World::setTargetFrameRate(float rate)
-    {
-        mCompositeMapRenderer->setTargetFrameRate(rate);
-    }
-
     float World::getHeightAt(const osg::Vec3f& worldPos)
     {
         return mStorage->getHeightAt(worldPos, mWorldspace);
@@ -133,8 +107,6 @@ namespace Terrain
     {
         if (mTextureManager)
             mTextureManager->updateTextureFiltering();
-        if (mChunkManager)
-            mChunkManager->updateTextureFiltering();
     }
 
     void World::clearAssociatedCaches()

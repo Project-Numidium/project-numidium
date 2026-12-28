@@ -4,14 +4,11 @@
 #include "vsgscene.hpp"
 #include "vsgtextures.hpp"
 #include "vsgviews.hpp"
-#include <components/sceneutil/depth.hpp>
 
 #include <components/debug/debuglog.hpp>
 
 #include <MyGUI_VertexData.h>
 #include <osg/BlendFunc>
-#include <osg/GLExtensions>
-#include <osg/State>
 #include <vsg/all.h>
 
 #include <cstring>
@@ -23,7 +20,6 @@
 
 #include "collision.frag.hpp"
 #include "collision.vert.hpp"
-#include "layer.frag.hpp"
 #include "ui.frag.hpp"
 #include "ui.vert.hpp"
 
@@ -33,27 +29,7 @@ namespace MWRender
     {
         using Vertex = MyGUI::Vertex;
 
-        enum class Blend
-        {
-            Opaque,
-            Alpha,
-            Additive,
-            Premultiplied,
-        };
-
-        Blend blendMode(const MyGUIPlatform::Batch& batch)
-        {
-            if (batch.mStateSet)
-            {
-                const auto* blend = dynamic_cast<const osg::BlendFunc*>(
-                    batch.mStateSet->getAttribute(osg::StateAttribute::BLENDFUNC));
-                if (blend && blend->getDestination() == GL_ONE)
-                    return Blend::Additive;
-                if (blend && blend->getSource() == GL_ONE)
-                    return Blend::Premultiplied;
-            }
-            return Blend::Alpha;
-        }
+        using MyGUIPlatform::Blend;
 
         struct Texture
         {
@@ -79,53 +55,6 @@ namespace MWRender
             uint32_t mCount;
         };
 
-        // Only scene and preview targets still produced by OSG cross this boundary.
-        // Font atlases, image assets and decoder frames go directly from CPU to Vulkan.
-        class PixelPack
-        {
-            GLint mAlignment = 4;
-#ifndef OSG_GLES2_AVAILABLE
-            GLint mRowLength = 0;
-            GLint mSkipRows = 0;
-            GLint mSkipPixels = 0;
-            GLint mPixelBuffer = 0;
-            osg::GLExtensions* mExtensions = nullptr;
-#endif
-
-        public:
-            explicit PixelPack(osg::State& state)
-            {
-                glGetIntegerv(GL_PACK_ALIGNMENT, &mAlignment);
-                glPixelStorei(GL_PACK_ALIGNMENT, 1);
-#ifndef OSG_GLES2_AVAILABLE
-                glGetIntegerv(GL_PACK_ROW_LENGTH, &mRowLength);
-                glGetIntegerv(GL_PACK_SKIP_ROWS, &mSkipRows);
-                glGetIntegerv(GL_PACK_SKIP_PIXELS, &mSkipPixels);
-                glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &mPixelBuffer);
-                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-                glPixelStorei(GL_PACK_SKIP_ROWS, 0);
-                glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-                if (mPixelBuffer)
-                {
-                    mExtensions = state.get<osg::GLExtensions>();
-                    mExtensions->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-                }
-#endif
-            }
-
-            ~PixelPack()
-            {
-                glPixelStorei(GL_PACK_ALIGNMENT, mAlignment);
-#ifndef OSG_GLES2_AVAILABLE
-                glPixelStorei(GL_PACK_ROW_LENGTH, mRowLength);
-                glPixelStorei(GL_PACK_SKIP_ROWS, mSkipRows);
-                glPixelStorei(GL_PACK_SKIP_PIXELS, mSkipPixels);
-                if (mPixelBuffer)
-                    mExtensions->glBindBuffer(GL_PIXEL_PACK_BUFFER, mPixelBuffer);
-#endif
-            }
-        };
-
         class Renderer final : public UiPass
         {
             const VsgPreviews& mPreviews;
@@ -133,17 +62,12 @@ namespace MWRender
             vsg::ref_ptr<vsg::PipelineLayout> mLayout;
             vsg::ref_ptr<vsg::DescriptorSetLayout> mSetLayout;
             std::map<Blend, vsg::ref_ptr<vsg::GraphicsPipeline>> mPipelines;
-            std::map<std::tuple<bool, bool, bool>, vsg::ref_ptr<vsg::Sampler>> mSamplers;
+            std::map<std::pair<bool, bool>, vsg::ref_ptr<vsg::Sampler>> mSamplers;
             std::unordered_map<const osg::Texture2D*, Texture> mTextures;
-            Texture mWorld;
-            Texture mDepth;
-            vsg::ref_ptr<vsg::GraphicsPipeline> mLayerPipeline;
             vsg::ref_ptr<vsg::GraphicsPipeline> mLinesPipeline;
-            bool mLayer = false;
             uint32_t mLineCount = 0;
             VkDeviceSize mLineOffset = 0;
             vsg::mat4 mViewProjection;
-            bool mLoggedLayer = false;
             bool mLoggedLines = false;
             Texture mWhite;
             VkExtent2D mExtent{};
@@ -161,16 +85,15 @@ namespace MWRender
             vsg::ref_ptr<vsg::Buffer> mBuffer;
             bool mLoggedUi = false;
             bool mLoggedVideo = false;
-            bool mLoggedTarget = false;
 
             void buildPipelines()
             {
                 const vsg::DescriptorSetLayoutBindings bindings{ { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr } };
                 mSetLayout = vsg::DescriptorSetLayout::create(bindings);
-                mLayout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ mSetLayout, mSetLayout },
+                mLayout = vsg::PipelineLayout::create(vsg::DescriptorSetLayouts{ mSetLayout },
                     vsg::PushConstantRanges{
-                        { VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8 }, { VK_SHADER_STAGE_VERTEX_BIT, 16, 64 } });
+                        { VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 }, { VK_SHADER_STAGE_VERTEX_BIT, 16, 64 } });
                 const vsg::ShaderStages stages{ vsg::ShaderStage::create(VK_SHADER_STAGE_VERTEX_BIT, "main",
                                                     vsg::ShaderModule::SPIRV(std::begin(ui_vert), std::end(ui_vert))),
                     vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
@@ -184,10 +107,10 @@ namespace MWRender
                 raster->cullMode = VK_CULL_MODE_NONE;
                 auto depth = vsg::DepthStencilState::create();
                 depth->depthTestEnable = depth->depthWriteEnable = false;
-                for (Blend mode : { Blend::Opaque, Blend::Alpha, Blend::Additive, Blend::Premultiplied })
+                for (Blend mode : { Blend::Alpha, Blend::Additive, Blend::Premultiplied })
                 {
                     auto blend = vsg::ColorBlendState::create();
-                    blend->configureAttachments(mode != Blend::Opaque);
+                    blend->configureAttachments(true);
                     auto& attachment = blend->attachments.front();
                     // Only RGB is composited. The desktop surface stays opaque.
                     attachment.colorWriteMask
@@ -205,8 +128,6 @@ namespace MWRender
                     mPipelines.emplace(mode, pipeline);
                 }
 
-                auto layerDepth = vsg::DepthStencilState::create();
-                layerDepth->depthCompareOp = VK_COMPARE_OP_ALWAYS;
                 const auto makePipeline
                     = [&](vsg::ShaderStages shaders, vsg::ref_ptr<vsg::VertexInputState> vertices,
                           VkPrimitiveTopology topology, vsg::ref_ptr<vsg::DepthStencilState> depthState) {
@@ -220,11 +141,6 @@ namespace MWRender
                           pipeline->compile(*mContext);
                           return pipeline;
                       };
-                mLayerPipeline
-                    = makePipeline({ stages[0],
-                                       vsg::ShaderStage::create(VK_SHADER_STAGE_FRAGMENT_BIT, "main",
-                                           vsg::ShaderModule::SPIRV(std::begin(layer_frag), std::end(layer_frag))) },
-                        input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, layerDepth);
                 auto lines = vsg::VertexInputState::create();
                 lines->vertexBindingDescriptions = { { 0, sizeof(vsg::vec3), VK_VERTEX_INPUT_RATE_VERTEX } };
                 lines->vertexAttributeDescriptions = { { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 } };
@@ -252,8 +168,7 @@ namespace MWRender
                 };
                 const bool wrapS = repeats(osg::Texture::WRAP_S);
                 const bool wrapT = repeats(osg::Texture::WRAP_T);
-                const bool depth = format == VK_FORMAT_R32_SFLOAT;
-                auto& sampler = mSamplers[{ wrapS, wrapT, depth }];
+                auto& sampler = mSamplers[{ wrapS, wrapT }];
                 if (!sampler)
                 {
                     sampler = vsg::Sampler::create();
@@ -261,11 +176,6 @@ namespace MWRender
                         = wrapS ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                     sampler->addressModeV
                         = wrapT ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-                    if (depth)
-                    {
-                        sampler->minFilter = sampler->magFilter = VK_FILTER_NEAREST;
-                        sampler->mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-                    }
                     sampler->maxLod = 0.f;
                 }
                 auto info = vsg::ImageInfo::create(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -293,61 +203,7 @@ namespace MWRender
                 return mBytes.data() + region.bufferOffset;
             }
 
-            void readDepth(osg::State& state, osg::Texture* source)
-            {
-#ifndef OSG_GLES2_AVAILABLE
-                if (auto* object = source ? source->getTextureObject(state.getContextID()) : nullptr)
-                {
-                    GLint previous = 0, w = 0, h = 0;
-                    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
-                    glBindTexture(GL_TEXTURE_2D, object->id());
-                    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
-                    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-                    if (w > 0 && h > 0)
-                    {
-                        glGetTexImage(
-                            GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, stage(mDepth, w, h, VK_FORMAT_R32_SFLOAT));
-                        glBindTexture(GL_TEXTURE_2D, previous);
-                        if (!std::exchange(mLoggedLayer, true))
-                            Log(Debug::Verbose) << "VSG legacy depth target: " << w << "x" << h;
-                        return;
-                    }
-                    glBindTexture(GL_TEXTURE_2D, previous);
-                }
-#endif
-                glReadPixels(0, 0, mExtent.width, mExtent.height, GL_DEPTH_COMPONENT, GL_FLOAT,
-                    stage(mDepth, mExtent.width, mExtent.height, VK_FORMAT_R32_SFLOAT));
-                if (!std::exchange(mLoggedLayer, true))
-                    Log(Debug::Verbose) << "VSG legacy depth from actor camera";
-            }
-
-            void importTarget(osg::State& state, Texture& target)
-            {
-                // Live render targets have no CPU image. Read their actual storage,
-                // which may differ from the logical viewport size.
-#ifndef OSG_GLES2_AVAILABLE
-                auto* object = target.mSource->getTextureObject(state.getContextID());
-                if (!object)
-                    return;
-                GLint previous = 0, width = 0, height = 0;
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
-                glBindTexture(GL_TEXTURE_2D, object->id());
-                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
-                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-                if (width > 0 && height > 0)
-                {
-                    PixelPack pack(state);
-                    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, stage(target, width, height));
-                    if (!std::exchange(mLoggedTarget, true))
-                        Log(Debug::Verbose) << "VSG UI render target: " << width << "x" << height;
-                }
-                glBindTexture(GL_TEXTURE_2D, previous);
-#else
-                throw std::runtime_error("Importing legacy UI render targets needs desktop OpenGL");
-#endif
-            }
-
-            Texture& texture(osg::State& state, osg::Texture2D* source)
+            Texture& texture(osg::Texture2D* source)
             {
                 if (!source)
                     return mWhite;
@@ -372,8 +228,10 @@ namespace MWRender
                             target.mDescriptor->compile(*mContext);
                         }
                     }
-                    else
-                        importTarget(state, target);
+                    else if (source->getTextureWidth() && source->getTextureHeight() && !target.mDescriptor
+                        && !target.mRevision++)
+                        Log(Debug::Warning) << "Unregistered VSG UI target " << source->getName() << " "
+                                            << source->getTextureWidth() << "x" << source->getTextureHeight();
                     return target;
                 }
                 const bool dynamic = source->getDataVariance() == osg::Object::DYNAMIC;
@@ -415,8 +273,8 @@ namespace MWRender
                 buildPipelines();
             }
 
-            void prepare(osg::State& state, std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent,
-                const VsgScene* scene, unsigned slot, bool uiOnly) override
+            void prepare(std::span<const MyGUIPlatform::Batch> batches, VkExtent2D extent, const VsgScene* scene,
+                unsigned slot) override
             {
                 auto& staging = mSlots.at(slot);
                 staging.mDescriptors.clear();
@@ -425,33 +283,12 @@ namespace MWRender
                 mExtent = extent;
                 mUploads.clear();
                 mDraws.clear();
-                constexpr uint32_t white = 0xffffffff;
-                constexpr Vertex background[]
-                    = { { -1, -1, 0, white, 0, 0 }, { 1, -1, 0, white, 1, 0 }, { 1, 1, 0, white, 1, 1 },
-                          { 1, 1, 0, white, 1, 1 }, { -1, 1, 0, white, 0, 1 }, { -1, -1, 0, white, 0, 0 } };
-                size_t bytes = sizeof(background);
+                size_t bytes = 0;
                 for (const auto& batch : batches)
                     bytes += batch.mVertexCount * sizeof(Vertex);
                 mBytes.resize(bytes);
-                std::memcpy(mBytes.data(), background, sizeof(background));
                 if (!mWhite.mImage)
                     std::memset(stage(mWhite, 1, 1), 255, 4);
-                mLayer = scene && scene->legacyVisible();
-                const bool importBackground = !scene && !uiOnly;
-                if (importBackground || mLayer)
-                {
-                    PixelPack pack(state);
-                    glReadPixels(0, 0, extent.width, extent.height, GL_RGBA, GL_UNSIGNED_BYTE,
-                        stage(mWorld, extent.width, extent.height));
-                    staging.mDescriptors.push_back(mWorld.mDescriptor);
-                    if (mLayer)
-                    {
-                        readDepth(state, scene->depth());
-                        staging.mDescriptors.push_back(mDepth.mDescriptor);
-                    }
-                    else
-                        mDraws.push_back({ Blend::Opaque, mWorld.mDescriptor->vk(mContext->deviceID), 0, 6 });
-                }
                 mLineCount = 0;
                 if (scene && !scene->lines().empty())
                 {
@@ -466,21 +303,28 @@ namespace MWRender
                     if (!std::exchange(mLoggedLines, true))
                         Log(Debug::Verbose) << "VSG collision edges: " << mLineCount / 2;
                 }
-                uint32_t first = 6;
+                uint32_t first = 0;
                 for (const auto& batch : batches)
                 {
-                    if (!batch.mVertexCount || !batch.mArray)
+                    if (!batch.mVertexCount || !batch.mVertices)
                         continue;
-                    auto& image = texture(state, batch.mTexture.get());
+                    auto& image = texture(batch.mTexture.get());
                     if (!image.mDescriptor)
                         continue;
                     const size_t size = batch.mVertexCount * sizeof(Vertex);
-                    if (size > batch.mArray->getTotalDataSize())
+                    if (batch.mVertexCount > batch.mVertices->size())
                         throw std::runtime_error("UI batch exceeds its vertex array");
-                    std::memcpy(mBytes.data() + first * sizeof(Vertex), batch.mArray->getDataPointer(), size);
+                    std::memcpy(mBytes.data() + first * sizeof(Vertex), batch.mVertices->data(), size);
                     const auto count = static_cast<uint32_t>(batch.mVertexCount);
-                    staging.mDescriptors.push_back(image.mDescriptor);
-                    mDraws.push_back({ blendMode(batch), image.mDescriptor->vk(mContext->deviceID), first, count });
+                    const auto blend = batch.mBlend;
+                    const auto descriptor = image.mDescriptor->vk(mContext->deviceID);
+                    if (!mDraws.empty() && mDraws.back().mDescriptor == descriptor && mDraws.back().mBlend == blend)
+                        mDraws.back().mCount += count;
+                    else
+                    {
+                        staging.mDescriptors.push_back(image.mDescriptor);
+                        mDraws.push_back({ blend, descriptor, first, count });
+                    }
                     first += count;
                 }
                 std::erase_if(mTextures, [&](const auto& pair) { return pair.second.mLastFrame + 3 < mFrame; });
@@ -489,10 +333,10 @@ namespace MWRender
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
                 staging.mBuffer = mBuffer;
-                mBuffer->getDeviceMemory(mContext->deviceID)->copy(0, mBytes.size(), mBytes.data());
+                if (!mBytes.empty())
+                    mBuffer->getDeviceMemory(mContext->deviceID)->copy(0, mBytes.size(), mBytes.data());
                 if (first > 6 && !std::exchange(mLoggedUi, true))
-                    Log(Debug::Info) << "VSG UI: " << mDraws.size() - (importBackground ? 1 : 0) << " batches, "
-                                     << first - 6 << " vertices";
+                    Log(Debug::Info) << "VSG UI: " << mDraws.size() << " batches, " << first << " vertices";
             }
 
             void upload(vsg::CommandBuffer& cmd) const
@@ -531,9 +375,9 @@ namespace MWRender
                     0, nullptr, 0, nullptr, count, barriers.data());
             }
 
-            void draw(vsg::CommandBuffer& cmd, bool beforeScene) const
+            void draw(vsg::CommandBuffer& cmd) const
             {
-                if (beforeScene && !mLayer)
+                if (!mLineCount && mDraws.empty())
                     return;
                 const auto layout = mLayout->vk(cmd.deviceID);
                 const auto buffer = mBuffer->vk(cmd.deviceID);
@@ -544,17 +388,7 @@ namespace MWRender
                 vkCmdSetViewport(cmd.vk(), 0, 1, &viewport);
                 vkCmdSetScissor(cmd.vk(), 0, 1, &scissor);
                 vkCmdBindVertexBuffers(cmd.vk(), 0, 1, &buffer, &offset);
-                const uint32_t flags[] = { mSrgb, SceneUtil::AutoDepth::isReversed() ? 1u : 0u };
-                vkCmdPushConstants(cmd.vk(), layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(flags), flags);
-                if (beforeScene)
-                {
-                    vkCmdBindPipeline(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, mLayerPipeline->vk(0));
-                    const VkDescriptorSet sets[]
-                        = { mWorld.mDescriptor->vk(cmd.deviceID), mDepth.mDescriptor->vk(cmd.deviceID) };
-                    vkCmdBindDescriptorSets(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr);
-                    vkCmdDraw(cmd.vk(), 6, 1, 0, 0);
-                    return;
-                }
+                vkCmdPushConstants(cmd.vk(), layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(mSrgb), &mSrgb);
                 if (mLineCount)
                 {
                     vkCmdBindPipeline(cmd.vk(), VK_PIPELINE_BIND_POINT_GRAPHICS, mLinesPipeline->vk(0));
@@ -606,10 +440,9 @@ namespace MWRender
         render->setClearValues({ { 0.f, 0.f, 0.f, 1.f } });
         if (scene)
         {
-            scene->attach(
-                graphs, *render, UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, true); }));
+            scene->attach(graphs, *render);
         }
-        render->addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd, false); }));
+        render->addChild(UiCommand::create([renderer](vsg::CommandBuffer& cmd) { renderer->draw(cmd); }));
         graphs.mMain.addChild(render);
         return renderer;
     }

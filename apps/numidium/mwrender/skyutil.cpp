@@ -18,8 +18,6 @@
 #include <osgParticle/Particle>
 
 #include <components/misc/rng.hpp>
-#include <components/stereo/multiview.hpp>
-#include <components/stereo/stereomanager.hpp>
 
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/scenemanager.hpp>
@@ -582,56 +580,6 @@ namespace MWRender
         stateset->getUniform("diffuseColor")->set(mEmissionColor);
     }
 
-    class SkyStereoStatesetUpdater : public SceneUtil::StateSetUpdater
-    {
-    public:
-        SkyStereoStatesetUpdater() {}
-
-    protected:
-        void setDefaults(osg::StateSet* stateset) override
-        {
-            if (!Stereo::getMultiview())
-                stateset->addUniform(
-                    new osg::Uniform(osg::Uniform::FLOAT_MAT4, "projectionMatrix"), osg::StateAttribute::OVERRIDE);
-        }
-
-        void apply(osg::StateSet* stateset, osg::NodeVisitor* /*nv*/) override
-        {
-            if (Stereo::getMultiview())
-            {
-                std::array<osg::Matrix, 2> projectionMatrices;
-                auto& sm = Stereo::Manager::instance();
-
-                for (int view : { 0, 1 })
-                {
-                    auto projectionMatrix = sm.computeEyeProjection(view, SceneUtil::AutoDepth::isReversed());
-                    auto viewOffsetMatrix = sm.computeEyeViewOffset(view);
-                    for (int col : { 0, 1, 2 })
-                        viewOffsetMatrix(3, col) = 0;
-
-                    projectionMatrices[view] = viewOffsetMatrix * projectionMatrix;
-                }
-
-                Stereo::setMultiviewMatrices(stateset, projectionMatrices);
-            }
-        }
-        void applyLeft(osg::StateSet* stateset, osgUtil::CullVisitor* /*cv*/) override
-        {
-            auto& sm = Stereo::Manager::instance();
-            auto* projectionMatrixUniform = stateset->getUniform("projectionMatrix");
-            auto projectionMatrix = sm.computeEyeProjection(0, SceneUtil::AutoDepth::isReversed());
-            projectionMatrixUniform->set(projectionMatrix);
-        }
-        void applyRight(osg::StateSet* stateset, osgUtil::CullVisitor* /*cv*/) override
-        {
-            auto& sm = Stereo::Manager::instance();
-            auto* projectionMatrixUniform = stateset->getUniform("projectionMatrix");
-            auto projectionMatrix = sm.computeEyeProjection(1, SceneUtil::AutoDepth::isReversed());
-            projectionMatrixUniform->set(projectionMatrix);
-        }
-
-    private:
-    };
 
     CameraRelativeTransform::CameraRelativeTransform()
     {
@@ -641,8 +589,6 @@ namespace MWRender
         setCullingActive(false);
 
         addCullCallback(new CameraRelativeTransformCullCallback);
-        if (Stereo::getStereo())
-            addCullCallback(new SkyStereoStatesetUpdater);
     }
 
     CameraRelativeTransform::CameraRelativeTransform(const CameraRelativeTransform& copy, const osg::CopyOp& copyop)

@@ -12,7 +12,6 @@
 #include <osgAnimation/BasicAnimationManager>
 #include <osgParticle/ParticleProcessor>
 #include <osgParticle/ParticleSystemUpdater>
-#include <osgUtil/IncrementalCompileOperation>
 
 #include <components/esm/gameformat.hpp>
 #include <components/esm/path.hpp>
@@ -178,7 +177,7 @@ namespace MWRender
     }
 
     osg::ref_ptr<osg::Node> ObjectPaging::getChunk(float size, const osg::Vec2f& center, unsigned char /*lod*/,
-        unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool compile)
+        unsigned int lodFlags, bool activeGrid, const osg::Vec3f& viewPoint, bool /*compile*/)
     {
         if (!mEnabled || (activeGrid && !mActiveGrid))
             return nullptr;
@@ -189,7 +188,7 @@ namespace MWRender
             return static_cast<osg::Node*>(obj.get());
 
         const unsigned char lod = static_cast<unsigned char>(lodFlags >> (4 * 4));
-        osg::ref_ptr<osg::Node> node = createChunk(size, center, activeGrid, viewPoint, compile, lod);
+        osg::ref_ptr<osg::Node> node = createChunk(size, center, activeGrid, viewPoint, lod);
         mCache->addEntryToObjectCache(id, node.get());
         return node;
     }
@@ -712,8 +711,8 @@ namespace MWRender
         }
     }
 
-    osg::ref_ptr<osg::Node> ObjectPaging::createChunk(float size, const osg::Vec2f& center, bool activeGrid,
-        const osg::Vec3f& viewPoint, bool compile, unsigned char lod)
+    osg::ref_ptr<osg::Node> ObjectPaging::createChunk(
+        float size, const osg::Vec2f& center, bool activeGrid, const osg::Vec3f& viewPoint, unsigned char lod)
     {
         const osg::Vec2i startCell(static_cast<int>(std::floor(center.x() - size / 2.f)),
             static_cast<int>(std::floor(center.y() - size / 2.f)));
@@ -756,7 +755,6 @@ namespace MWRender
         {
             std::vector<const PagedCellRef*> mInstances;
             AnalyzeVisitor::Result mAnalyzeResult;
-            bool mNeedCompile = false;
         };
         typedef std::map<osg::ref_ptr<const osg::Node>, InstanceList> NodeMap;
         NodeMap nodes;
@@ -900,7 +898,6 @@ namespace MWRender
                 // const-trickery required because there is no const version of NodeVisitor
                 const_cast<osg::Node*>(nodePtr)->accept(analyzeVisitor);
                 emplaced.first->second.mAnalyzeResult = analyzeVisitor.retrieveResult();
-                emplaced.first->second.mNeedCompile = compile && nodePtr->referenceCount() <= 2;
             }
             else
                 analyzeVisitor.addInstance(emplaced.first->second.mAnalyzeResult);
@@ -912,7 +909,6 @@ namespace MWRender
         osg::ref_ptr<osg::Group> group = new osg::Group;
         osg::ref_ptr<osg::Group> mergeGroup = new osg::Group;
         std::vector<osg::ref_ptr<const osg::Node>> templateRefs;
-        osgUtil::StateToCompile stateToCompile(0, nullptr);
         CopyOp copyop(activeGrid, copyMask);
         for (const auto& pair : nodes)
         {
@@ -1006,15 +1002,6 @@ namespace MWRender
                 // add a ref to the original template to help verify the safety of shallow cloning operations
                 // in addition, we hint to the cache that it's still being used and should be kept in cache
                 templateRefs.emplace_back(cnode);
-
-                if (pair.second.mNeedCompile)
-                {
-                    int mode = osgUtil::GLObjectsVisitor::COMPILE_STATE_ATTRIBUTES;
-                    if (!merge)
-                        mode |= osgUtil::GLObjectsVisitor::COMPILE_DISPLAY_LISTS;
-                    stateToCompile._mode = mode;
-                    const_cast<osg::Node*>(cnode)->accept(stateToCompile);
-                }
             }
         }
 
@@ -1041,19 +1028,6 @@ namespace MWRender
                 DebugVisitor dv;
                 mergeGroup->accept(dv);
             }
-            if (compile)
-            {
-                stateToCompile._mode = osgUtil::GLObjectsVisitor::COMPILE_DISPLAY_LISTS;
-                mergeGroup->accept(stateToCompile);
-            }
-        }
-
-        osgUtil::IncrementalCompileOperation* const ico = mSceneManager->getIncrementalCompileOperation();
-        if (!stateToCompile.empty() && ico)
-        {
-            auto compileSet = new osgUtil::IncrementalCompileOperation::CompileSet(group);
-            compileSet->buildCompileMap(ico->getContextSet(), stateToCompile);
-            ico->add(compileSet, false);
         }
 
         group->getBound();

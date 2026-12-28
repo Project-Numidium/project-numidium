@@ -81,6 +81,8 @@ namespace SceneUtil
 
     private:
         void cull(osg::NodeVisitor* nv);
+        void deform(unsigned int frame) const;
+        mutable unsigned int mPoseFrame = 0;
         void updateBounds(osg::NodeVisitor* nv);
 
         osg::ref_ptr<osg::Geometry> mGeometry[2];
@@ -95,7 +97,7 @@ namespace SceneUtil
         std::shared_ptr<Render::Skin> mData;
         std::vector<Bone*> mNodes;
 
-        unsigned int mLastFrameNumber{ 0 };
+        mutable unsigned int mLastFrameNumber{ 0 };
         bool mBoundsFirstFrame{ true };
 
         bool initFromParentSkeleton(osg::NodeVisitor* nv);

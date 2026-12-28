@@ -10,7 +10,6 @@
 #include <osg/NodeVisitor>
 #include <osgUtil/CullVisitor>
 #include <osgUtil/RenderStage>
-#include <osgViewer/Renderer>
 
 #include <components/resource/imagemanager.hpp>
 #include <components/resource/scenemanager.hpp>
@@ -398,19 +397,5 @@ namespace SceneUtil
             return static_cast<const SceneUtil::TextureType*>(type)->getName();
 
         return texture.getName();
-    }
-
-    void disableFFPStateForRenderer(osgViewer::Renderer* renderer)
-    {
-        auto disableFFPState = [](osgUtil::SceneView* sceneView) {
-            sceneView->setDefaults(osgUtil::SceneView::NO_SCENEVIEW_LIGHT);
-            sceneView->getGlobalStateSet()->removeMode(GL_LIGHT0);
-            sceneView->getGlobalStateSet()->removeAttribute(osg::StateAttribute::LIGHTMODEL);
-            sceneView->getGlobalStateSet()->removeAttribute(osg::StateAttribute::MATERIAL);
-            sceneView->getGlobalStateSet()->removeAttribute(osg::StateAttribute::ALPHAFUNC);
-        };
-
-        disableFFPState(renderer->getSceneView(0));
-        disableFFPState(renderer->getSceneView(1));
     }
 }

@@ -76,9 +76,9 @@ namespace osg
 {
     class Group;
 }
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 
 namespace Resource
@@ -131,10 +131,9 @@ namespace MWGui
         typedef std::pair<std::string, int> Faction;
         typedef std::vector<Faction> FactionList;
 
-        WindowManager(SDL_Window* window, osgViewer::Viewer* viewer, osg::Group* guiRoot,
-            Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
-            const std::filesystem::path& logpath, const std::filesystem::path& resourcePath,
-            Translation::Storage& translationDataStorage,
+        WindowManager(SDL_Window* window, SceneUtil::FrameLoop* viewer, Resource::ResourceSystem* resourceSystem,
+            const std::shared_ptr<SceneUtil::WorkQueue>& workQueue, const std::filesystem::path& logpath,
+            const std::filesystem::path& resourcePath, Translation::Storage& translationDataStorage,
             ToUTF8::FromType encoding, bool exportFonts, const std::string& versionDescription,
             Files::ConfigurationManager& cfgMgr, std::function<void(bool render)> stepFrame);
         virtual ~WindowManager();
@@ -414,7 +413,7 @@ namespace MWGui
         std::shared_ptr<SceneUtil::WorkQueue> mWorkQueue;
 
         std::unique_ptr<MyGUIPlatform::Platform> mGuiPlatform;
-        osgViewer::Viewer* mViewer;
+        SceneUtil::FrameLoop* mViewer;
         SDL_Window* mSDLWindow;
         /// Runs one frame outside Engine::go(), for loops that block it; renders only if render is true
         std::function<void(bool render)> mStepFrame;

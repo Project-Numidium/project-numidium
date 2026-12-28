@@ -13,9 +13,7 @@
 #include "options.hpp"
 
 #include "mwrender/vsgwindow.hpp"
-#ifdef NUMIDIUM_ENABLE_VSG
 #include "mwrender/vsgui.hpp"
-#endif
 
 #include <boost/program_options/variables_map.hpp>
 
@@ -78,25 +76,16 @@ Startup parseOptions(
 
     const auto& renderer = variables["renderer"].as<std::string>();
     const bool smokeTest = variables.count("vsg-smoke-test") != 0;
-    const bool vulkan = renderer == "vulkan" || renderer == "vsg";
-    if (!vulkan && (renderer != "opengl" || smokeTest || variables.count("vsg-camera")))
+    if (renderer == "opengl")
+        Log(Debug::Warning) << "The OpenGL renderer has been retired. Using Vulkan.";
+    else if (renderer != "vulkan" && renderer != "vsg")
     {
-        Log(Debug::Error) << "Expected --renderer=opengl or --renderer=vulkan. "
-                          << "Using --vsg-smoke-test or --vsg-camera requires the Vulkan renderer.";
+        Log(Debug::Error) << "Expected --renderer=vulkan.";
         return Startup::Error;
     }
 
-    const bool inspect = smokeTest || variables.count("vsg-camera")
-        || (!variables["skip-menu"].as<bool>() && !variables["start"].as<std::string>().empty());
-#ifndef NUMIDIUM_ENABLE_VSG
-    if (vulkan)
-    {
-        Log(Debug::Error) << "Vulkan support is disabled. Configure with -DNUMIDIUM_ENABLE_VSG=ON "
-                             "or use --renderer=opengl.";
-        return Startup::Error;
-    }
-#endif
-    if (!vulkan || !inspect)
+    const bool inspect = smokeTest || variables.count("vsg-camera");
+    if (!inspect)
         MWGui::DebugWindow::startLogRecording();
 
     engine.setGrabMouse(!variables["no-grab"].as<bool>());
@@ -131,7 +120,7 @@ Startup parseOptions(
     }
 
     StringsVector content = variables["content"].as<StringsVector>();
-    if (vulkan && inspect)
+    if (inspect)
     {
         preview.mSmokeTest = smokeTest;
         preview.mScreenshots = cfgMgr.getScreenshotPath();
@@ -196,10 +185,7 @@ Startup parseOptions(
     engine.enableFontExport(variables["export-fonts"].as<bool>());
     engine.setRandomSeed(variables["random-seed"].as<unsigned int>());
 
-#ifdef NUMIDIUM_ENABLE_VSG
-    if (vulkan)
-        engine.setUiPresenter(MWRender::createVsgUi(cfgMgr.getScreenshotPath()).get());
-#endif
+    engine.setUiPresenter(MWRender::createVsgUi(cfgMgr.getScreenshotPath()).get());
     return Startup::Client;
 }
 
@@ -274,11 +260,7 @@ int runApplication(int argc, char* argv[])
         case Startup::Error:
             return 1;
         case Startup::VulkanPreview:
-#ifdef NUMIDIUM_ENABLE_VSG
             return MWRender::runVsgWindow(preview);
-#else
-            return 1; // parseOptions already rejects Vulkan in OpenGL-only builds.
-#endif
         case Startup::Client:
             if (!Misc::checkRequiredOSGPluginsArePresent())
                 return 1;

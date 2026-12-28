@@ -10,7 +10,6 @@
 
 #include <osg/ref_ptr>
 
-#include <osgUtil/IncrementalCompileOperation>
 
 #include <deque>
 #include <map>
@@ -36,9 +35,9 @@ namespace Resource
     class ResourceSystem;
 }
 
-namespace osgViewer
+namespace SceneUtil
 {
-    class Viewer;
+    class FrameLoop;
 }
 
 namespace ESM
@@ -60,7 +59,6 @@ namespace Fallback
 
 namespace SceneUtil
 {
-    class ShadowManager;
     class WorkQueue;
     class LightManager;
     class UnrefQueue;
@@ -82,11 +80,6 @@ namespace MWWorld
     class GroundcoverStore;
     class Cell;
     class WeatherStore;
-}
-
-namespace Debug
-{
-    struct DebugDrawer;
 }
 
 namespace Render
@@ -123,13 +116,12 @@ namespace MWRender
     class RenderingManager : public MWRender::RenderingInterface
     {
     public:
-        RenderingManager(osgViewer::Viewer* viewer, osg::ref_ptr<osg::Group> rootNode,
+        RenderingManager(SceneUtil::FrameLoop* viewer, osg::ref_ptr<osg::Group> rootNode,
             Resource::ResourceSystem* resourceSystem, const std::shared_ptr<SceneUtil::WorkQueue>& workQueue,
             DetourNavigator::Navigator& navigator, const MWWorld::GroundcoverStore& groundcoverStore,
             SceneUtil::UnrefQueue& unrefQueue);
         ~RenderingManager();
 
-        osgUtil::IncrementalCompileOperation* getIncrementalCompileOperation();
 
         MWRender::Objects& getObjects() override;
 
@@ -165,7 +157,6 @@ namespace MWRender
         const osg::Vec4f& getSunLightPosition() const;
         void setSunDirection(const osg::Vec3f& direction);
         void setSunColour(const osg::Vec4f& diffuse, const osg::Vec4f& specular, float sunVis);
-        void setNight(bool isNight) { mNight = isNight; }
 
         void configureAmbient(const MWWorld::Cell& cell);
         void configureFog(const MWWorld::Cell& cell);
@@ -279,8 +270,6 @@ namespace MWRender
         void exportSceneGraph(
             const MWWorld::Ptr& ptr, const std::filesystem::path& filename, const std::string& format);
 
-        Debug::DebugDrawer& getDebugDrawer() const { return *mDebugDraw; }
-
         LandManager* getLandManager() const;
 
         bool toggleBorders();
@@ -340,7 +329,7 @@ namespace MWRender
 
         osg::ref_ptr<IntersectionVisitorWithIgnoreList> mIntersectionVisitor;
 
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
+        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
         osg::ref_ptr<osg::Group> mRootNode;
         osg::ref_ptr<SceneUtil::LightManager> mSceneRoot;
         Resource::ResourceSystem* mResourceSystem;
@@ -370,12 +359,10 @@ namespace MWRender
         std::unique_ptr<FogManager> mFog;
         std::unique_ptr<ScreenshotManager> mScreenshotManager;
         std::unique_ptr<EffectManager> mEffectManager;
-        std::unique_ptr<SceneUtil::ShadowManager> mShadowManager;
-        osg::ref_ptr<PostProcessor> mPostProcessor;
+        std::unique_ptr<PostProcessor> mPostProcessor;
         std::unique_ptr<NpcAnimation> mPlayerAnimation;
         osg::ref_ptr<SceneUtil::PositionAttitudeTransform> mPlayerNode;
         std::unique_ptr<Camera> mCamera;
-        osg::ref_ptr<Debug::DebugDrawer> mDebugDraw;
 
         osg::ref_ptr<SceneUtil::StateUpdater> mStateUpdater;
         osg::ref_ptr<SceneUtil::SharedUniformStateUpdater> mSharedUniformStateUpdater;
@@ -389,12 +376,9 @@ namespace MWRender
         bool mFieldOfViewOverridden;
         float mFieldOfViewOverride;
         float mFieldOfView;
-        float mFirstPersonFieldOfView;
         bool mUpdateProjectionMatrix = false;
-        bool mNight = false;
         osg::Vec2f mProjectionOffset;
         const MWWorld::GroundcoverStore& mGroundCoverStore;
-        std::map<std::string, std::string> mAppliedShadowDefines;
 
         void operator=(const RenderingManager&);
         RenderingManager(const RenderingManager&);

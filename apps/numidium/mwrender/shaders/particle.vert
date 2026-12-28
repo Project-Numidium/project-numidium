@@ -1,10 +1,12 @@
 #version 450
 layout(push_constant) uniform Matrices { mat4 projection; mat4 modelView; } matrices;
-layout(binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
+layout(set=1,binding=0) uniform Lighting { vec4 ambient, sun, directionCount, fog, range; } scene;
 struct Particle { vec4 centerSize, tint, tile, rightAxis, upAxis; };
-layout(std430,binding=5) readonly buffer Instances { Particle particles[]; };
+layout(std430,set=1,binding=5) readonly buffer Instances { Particle particles[]; };
 layout(location=0) out vec2 texCoord;
 layout(location=1) out vec4 color;
+
+layout(location=2) out vec3 eyePosition;
 
 void main()
 {
@@ -21,5 +23,5 @@ void main()
     gl_Position = matrices.projection*eye;
     texCoord = p.tile.xy + corner*p.tile.zw;
     color = p.tint;
-    color.a *= 1-clamp((length(eye.xyz)-scene.range.x)/max(1,scene.range.y-scene.range.x),0,1);
+    eyePosition = eye.xyz;
 }

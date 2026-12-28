@@ -37,7 +37,6 @@
 
 #include "../mwrender/camera.hpp"
 #include "../mwrender/landmanager.hpp"
-#include "../mwrender/postprocessor.hpp"
 #include "../mwrender/renderingmanager.hpp"
 
 #include "../mwphysics/actor.hpp"
@@ -709,9 +708,6 @@ namespace MWWorld
 
     void Scene::testExteriorCells()
     {
-        // Note: temporary disable ICO to decrease memory usage
-        mRendering.getResourceSystem()->getSceneManager()->setIncrementalCompileOperation(nullptr);
-
         mRendering.getResourceSystem()->setExpiryDelay(1.f);
 
         const MWWorld::Store<ESM::Cell>& cells = mWorld.getStore().get<ESM::Cell>();
@@ -768,16 +764,11 @@ namespace MWWorld
             i++;
         }
 
-        mRendering.getResourceSystem()->getSceneManager()->setIncrementalCompileOperation(
-            mRendering.getIncrementalCompileOperation());
         mRendering.getResourceSystem()->setExpiryDelay(Settings::cells().mCacheExpiryDelay);
     }
 
     void Scene::testInteriorCells()
     {
-        // Note: temporary disable ICO to decrease memory usage
-        mRendering.getResourceSystem()->getSceneManager()->setIncrementalCompileOperation(nullptr);
-
         mRendering.getResourceSystem()->setExpiryDelay(1.f);
 
         const MWWorld::Store<ESM::Cell>& cells = mWorld.getStore().get<ESM::Cell>();
@@ -826,8 +817,6 @@ namespace MWWorld
             i++;
         }
 
-        mRendering.getResourceSystem()->getSceneManager()->setIncrementalCompileOperation(
-            mRendering.getIncrementalCompileOperation());
         mRendering.getResourceSystem()->setExpiryDelay(Settings::cells().mCacheExpiryDelay);
     }
 
@@ -976,7 +965,6 @@ namespace MWWorld
 
         MWBase::Environment::get().getWindowManager()->changeCell(mCurrentCell);
 
-        MWBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(cell.getCell()->isQuasiExterior());
     }
 
     void Scene::changeToExteriorCell(
@@ -997,7 +985,6 @@ namespace MWWorld
         if (changeEvent)
             MWBase::Environment::get().getWindowManager()->fadeScreenIn(0.5);
 
-        MWBase::Environment::get().getWorld()->getPostProcessor()->setExteriorFlag(true);
     }
 
     CellStore* Scene::getCurrentCell()

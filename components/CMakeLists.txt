@@ -274,7 +274,7 @@ add_component_dir (vfs
 
 add_component_dir (resource
     scenemanager keyframemanager imagemanager animblendrulesmanager collisionshape collisionshapemanager osgcollision niffilemanager objectcache resourcesystem
-    resourcemanager stats animation errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
+    resourcemanager animation errormarker selectionmarker cachestats bgsmfilemanager sptfilemanager
     )
 
 add_component_dir (shader
@@ -287,8 +287,8 @@ add_component_dir (sceneutil
     renderdata
     clone attach visitor util statesetupdater stateupdater controller skeleton riggeometry morphgeometry lightcontroller
     lightmanager lightutil positionattitudetransform workqueue pathgridutil waterutil writescene serialize optimizer
-    detourdebugdraw navmesh agentpath animblendrules shadow mwshadowtechnique recastmesh shadowsbin osgacontroller rtt
-    screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon clearcolor
+    detourdebugdraw navmesh agentpath animblendrules recastmesh osgacontroller
+    screencapture depth color riggeometryosgaextension extradata unrefqueue lightcommon
     cullsafeboundsvisitor keyframe nodecallback templateref textkeymap userdata glextensions fog texmat material
     billboardgeometry viewportprojection
     )
@@ -457,12 +457,8 @@ add_component_dir (misc/strings
     algorithm conversion format lower
     )
 
-add_component_dir (stereo
-    frustum multiview stereomanager types
-    )
-
 add_component_dir (debug
-    debugging debuglog gldebug debugdraw writeflags
+    debugging debuglog writeflags
     )
 add_component_dir (files
     linuxpath androidpath windowspath macospath fixedpath multidircollection collections configurationmanager
@@ -495,7 +491,7 @@ add_component_dir (translation
     )
 
 add_component_dir (terrain
-    storage world buffercache defs terraingrid material terraindrawable texturemanager chunkmanager compositemaprenderer
+    storage world buffercache defs terraingrid material terraindrawable texturemanager chunkmanager
     quadtreeworld quadtreenode viewdata cellborder view heightcull
     )
 
@@ -518,10 +514,8 @@ add_component_dir (fontloader
 add_component_dir (sdlutil
     display
     events
-    gl4esinit
     imagetosurface
     sdlcursormanager
-    sdlgraphicswindow
     sdlinputwrapper
     sdlmappings
     sdlvideowrapper
@@ -771,10 +765,7 @@ target_link_libraries(components
     # This only makes a difference with `-DNUMIDIUM_USE_SYSTEM_OSG=ON -DOSG_STATIC=ON`.
     # https://gitlab.kitware.com/cmake/cmake/-/issues/21701
     ${OSGPARTICLE_LIBRARIES}
-    ${OSGVIEWER_LIBRARIES}
-    ${OSGSHADOW_LIBRARIES}
     ${OSGANIMATION_LIBRARIES}
-    ${OSGGA_LIBRARIES}
     ${OSGTEXT_LIBRARIES}
     ${OSGDB_LIBRARIES}
     ${OSGUTIL_LIBRARIES}
@@ -786,7 +777,6 @@ target_link_libraries(components
     Boost::iostreams
 
     SDL3::SDL3
-    ${OPENGL_gl_LIBRARY}
     ${MyGUI_LIBRARIES}
     Luau.VM
     Luau.Compiler
@@ -892,7 +882,6 @@ if (MSVC AND PRECOMPILE_HEADERS_WITH_MSVC)
     )
 
     target_precompile_headers(components PRIVATE
-        <osgViewer/Viewer>
 
         <boost/program_options/options_description.hpp>
     )

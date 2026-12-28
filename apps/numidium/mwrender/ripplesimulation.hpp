@@ -2,33 +2,12 @@
 #define NUMIDIUM_MWRENDER_RIPPLESIMULATION_H
 
 #include <array>
-#include <osg/ref_ptr>
 #include <span>
+#include <vector>
+
+#include <osg/Vec3f>
 
 #include "../mwworld/ptr.hpp"
-
-#include "ripples.hpp"
-
-namespace osg
-{
-    class Group;
-    class PositionAttitudeTransform;
-}
-
-namespace osgParticle
-{
-    class ParticleSystem;
-}
-
-namespace Resource
-{
-    class ResourceSystem;
-}
-
-namespace Fallback
-{
-    class Map;
-}
 
 namespace MWRender
 {
@@ -45,9 +24,6 @@ namespace MWRender
     class RippleSimulation
     {
     public:
-        RippleSimulation(osg::Group* parent, Resource::ResourceSystem* resourceSystem);
-        ~RippleSimulation();
-
         /// @param dt Time since the last frame
         void update(float dt);
 
@@ -66,26 +42,11 @@ namespace MWRender
         void clear();
 
         std::span<const std::array<float, 3>> impulses() const { return mImpulses; }
-        void setExternalSurface(bool enabled)
-        {
-            mExternalSurface = enabled;
-            mImpulses.clear();
-        }
-        void setRipples(Ripples* ripples) { mRipples = ripples; }
 
     private:
-        osg::ref_ptr<osg::Group> mParent;
-
-        osg::ref_ptr<osgParticle::ParticleSystem> mParticleSystem;
-        osg::ref_ptr<osg::PositionAttitudeTransform> mParticleNode;
-
+        float mHeight = 0;
         std::vector<Emitter> mEmitters;
         std::vector<std::array<float, 3>> mImpulses;
-
-        bool mExternalSurface = false;
-        Ripples* mRipples = nullptr;
-
-        int mMaxNumberRipples;
     };
 
 }

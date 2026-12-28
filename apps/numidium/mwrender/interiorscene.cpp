@@ -1,4 +1,5 @@
 #include "interiorscene.hpp"
+#include <components/sceneutil/frameloop.hpp>
 
 #include "collisiondebugdraw.hpp"
 #include "vismask.hpp"
@@ -17,7 +18,6 @@
 #include <components/sceneutil/lightmanager.hpp>
 #include <components/sceneutil/lightutil.hpp>
 #include <components/sceneutil/renderdata.hpp>
-#include <components/sceneutil/shadow.hpp>
 #include <components/sceneutil/stateupdater.hpp>
 #include <components/sceneutil/texmat.hpp>
 #include <components/settings/values.hpp>
@@ -26,13 +26,12 @@
 #include <osg/ClipControl>
 #include <osg/MatrixTransform>
 #include <osg/PositionAttitudeTransform>
-#include <osgViewer/Viewer>
 
 namespace MWRender
 {
     struct InteriorScene::Impl
     {
-        osgViewer::Viewer& mViewer;
+        SceneUtil::FrameLoop& mViewer;
         osg::ref_ptr<osg::Group> mRoot = new osg::Group;
         osg::ref_ptr<SceneUtil::LightManager> mLights;
         osg::ref_ptr<osg::Group> mActors = new osg::Group;
@@ -78,7 +77,7 @@ namespace MWRender
         double mPreviousDepth = 1;
         std::unique_ptr<DebugDrawer> mDebug;
 
-        Impl(osgViewer::Viewer& viewer, Resource::ResourceSystem& resources, std::string_view normalMapPattern)
+        Impl(SceneUtil::FrameLoop& viewer, Resource::ResourceSystem& resources, std::string_view normalMapPattern)
             : mViewer(viewer)
             , mLights(new SceneUtil::LightManager(
                   SceneUtil::LightSettings{ .mMaxLights = Settings::shaders().mMaxLights }, &resources))
@@ -91,7 +90,6 @@ namespace MWRender
             mLights->setLightingMask(Mask_Lighting);
             const bool reversed = SceneUtil::AutoDepth::isReversed();
             auto defines = Shader::getDefaultDefines();
-            defines.merge(SceneUtil::ShadowManager::getShadowsDisabledDefines());
             for (const auto& [key, value] : mLights->getLightDefines())
                 defines[key] = value;
             defines["reverseZ"] = reversed ? "1" : "0";
@@ -135,12 +133,11 @@ namespace MWRender
         }
     };
 
-    InteriorScene::InteriorScene(osgViewer::Viewer& viewer, Resource::ResourceSystem& resources,
+    InteriorScene::InteriorScene(SceneUtil::FrameLoop& viewer, Resource::ResourceSystem& resources,
         const EsmLoader::CellContent& cell, const EsmLoader::Interior& interior, std::string_view normalMapPattern)
         : mImpl(std::make_unique<Impl>(viewer, resources, normalMapPattern))
     {
-        if (auto* context = viewer.getCamera()->getGraphicsContext())
-            mImpl->mPresenter = dynamic_cast<InteriorPresenter*>(MyGUIPlatform::UiPresenter::get(context));
+        mImpl->mPresenter = dynamic_cast<InteriorPresenter*>(viewer.presenter());
         if (mImpl->mPresenter)
             mImpl->mLayer = mImpl->mPresenter->prepareInterior(resources, cell, interior, normalMapPattern);
         mImpl->mLights->addChild(mImpl->mActors);

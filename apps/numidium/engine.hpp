@@ -1,6 +1,7 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 
+#include <components/sceneutil/frameloop.hpp>
 #include <filesystem>
 #include <memory>
 
@@ -11,8 +12,6 @@
 #include <components/settings/settings.hpp>
 #include <components/translation/translation.hpp>
 
-#include <osgViewer/Viewer>
-#include <osgViewer/ViewerEventHandlers>
 
 #include "mwbase/environment.hpp"
 
@@ -54,29 +53,10 @@ namespace Misc
     class FrameStats;
 }
 
-namespace Stereo
-{
-    class Manager;
-}
 
 namespace Files
 {
     struct ConfigurationManager;
-}
-
-namespace osgViewer
-{
-    class ScreenCaptureHandler;
-}
-
-namespace SceneUtil
-{
-    class SelectDepthFormatOperation;
-
-    namespace Color
-    {
-        class SelectColorFormatOperation;
-    }
 }
 
 namespace MWState
@@ -166,16 +146,12 @@ namespace NUMIDIUM
         Files::PathContainer mDataDirs;
         std::vector<std::string> mArchives;
         std::filesystem::path mResDir;
-        osg::ref_ptr<osgViewer::Viewer> mViewer;
-        osg::ref_ptr<osgViewer::ScreenCaptureHandler> mScreenCaptureHandler;
-        osg::ref_ptr<SceneUtil::AsyncScreenCaptureOperation> mScreenCaptureOperation;
-        osg::ref_ptr<SceneUtil::SelectDepthFormatOperation> mSelectDepthFormatOperation;
-        osg::ref_ptr<SceneUtil::Color::SelectColorFormatOperation> mSelectColorFormatOperation;
+        osg::ref_ptr<SceneUtil::FrameLoop> mViewer;
+        std::unique_ptr<SceneUtil::AsyncScreenCaptureOperation> mScreenCaptureOperation;
         std::string mCellName;
         std::vector<std::string> mContentFiles;
         std::vector<std::string> mGroundcoverFiles;
 
-        std::unique_ptr<Stereo::Manager> mStereoManager;
 
         bool mSkipMenu;
         bool mUseSound;
@@ -200,7 +176,6 @@ namespace NUMIDIUM
         bool mNewGame;
 
         Files::ConfigurationManager& mCfgMgr;
-        int mGlMaxTextureImageUnits;
 
         // not implemented
         Engine(const Engine&);
