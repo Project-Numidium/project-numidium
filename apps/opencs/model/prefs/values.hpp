@@ -261,6 +261,12 @@ namespace CSMPrefs
 
         static constexpr std::string_view sName = "Rendering";
 
+        static constexpr std::array<EnumValueView, 3> sPlaytestRendererValues{
+            EnumValueView{ "Client default", "Use the renderer selected by the client configuration." },
+            EnumValueView{ "OpenGL", "Launch the game with the compatibility renderer." },
+            EnumValueView{ "Vulkan", "Launch the game with the VulkanSceneGraph renderer." },
+        };
+        EnumSettingValue mPlaytestRenderer{ mIndex, sName, "playtest-renderer", sPlaytestRendererValues, 0 };
         Settings::SettingValue<int> mFramerateLimit{ mIndex, sName, "framerate-limit", 60 };
         Settings::SettingValue<int> mCameraFov{ mIndex, sName, "camera-fov", 90 };
         Settings::SettingValue<bool> mCameraOrtho{ mIndex, sName, "camera-ortho", false };

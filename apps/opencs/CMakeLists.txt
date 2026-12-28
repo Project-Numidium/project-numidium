@@ -229,6 +229,11 @@ if(APPLE AND BUILD_OPENCS)
         COMMAND cp "${Numidium_BINARY_DIR}/resources/version" "${OPENCS_BUNDLE_RESOURCES_DIR}/resources")
 endif()
 
+# Playtesting launches the client as a separate process. The editor has no Vulkan link dependency.
+if (NUMIDIUM_ENABLE_VSG)
+    set_property(SOURCE model/prefs/state.cpp model/doc/runner.cpp APPEND PROPERTY COMPILE_DEFINITIONS NUMIDIUM_ENABLE_VSG)
+endif()
+
 target_link_libraries(numidium-cs-lib PUBLIC
     # CMake's built-in OSG finder does not use pkgconfig, so we have to
     # manually ensure the order is correct for inter-library dependencies.
