@@ -1,5 +1,18 @@
 --!strict
 
+local function _performance()
+    local service = Numidium.Services.PerformanceService
+    if service then
+        service:SetMonitoring(true, true, true)
+        local snapshot: PerformanceSnapshot = service:GetSnapshot()
+        local frame: number? = snapshot.FrameTimes[1]
+        local gpu: number? = snapshot.GPU
+        service:SetMonitoring(false, false, false)
+        return frame, gpu
+    end
+    return nil, nil
+end
+
 local function _windowLayout(window: TitledWindow)
     local ui = Numidium.Services.UIService
     local name = "Example.Tools.Inspector"

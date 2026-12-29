@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MWRENDER_VSGFRAME_HPP
 #define NUMIDIUM_MWRENDER_VSGFRAME_HPP
 
+#include <components/misc/performance.hpp>
 #include <vsg/app/Viewer.h>
 #include <vsg/vk/Fence.h>
 
@@ -20,12 +21,17 @@ namespace MWRender
         struct Slot
         {
             vsg::ref_ptr<vsg::Fence> mFence;
+            bool mTimed = false;
             std::vector<vsg::ref_ptr<vsg::Node>> mRetired;
         };
         vsg::ref_ptr<vsg::Device> mDevice;
         std::array<Slot, 2> mSlots;
         unsigned mIndex = 0;
         bool mProfile;
+        bool mMeasure = false;
+        bool mTrackPresent = false;
+        std::array<double, 7> mCpu{};
+        std::optional<Misc::Performance::RenderTimes::Gpu> mGpu;
         VkQueryPool mQueries = VK_NULL_HANDLE;
         uint64_t mTimestampMask = 0;
         double mPeriod = 0;
@@ -79,7 +85,8 @@ namespace MWRender
         ~VsgFrames();
         void retire(std::vector<vsg::ref_ptr<vsg::Node>> resources);
         void drain();
-        unsigned begin();
+        unsigned begin(bool trackPresent = false, bool detailed = false);
+        void publish(Misc::Performance& performance) const;
         void mark(Stage stage);
         enum class TimestampPoint : unsigned
         {

@@ -138,3 +138,12 @@ test('signal owner type expressions survive export', () => {
     const owner = connect.parameters.find(param => param.name === 'owner');
     assert.equal(owner.type.value.name, 'typeof(Numidium.UI.Root)');
 });
+
+test('performance snapshots expose read-only timings and application shortcuts', () => {
+    assert.equal(types.get('PerformanceService').kind, 'Service');
+    assert.equal(member('PerformanceService', 'methods', 'GetSnapshot').returns[0].name, 'PerformanceSnapshot');
+    for (const name of ['FrameTimes', 'GPU', 'LocalSimulation', 'Triangles', 'Resources']) {
+        assert.equal(member('PerformanceSnapshot', 'properties', name).readOnly, true);
+    }
+    assert.ok(member('UserInputService', 'properties', 'ReservedKeyDown'));
+});

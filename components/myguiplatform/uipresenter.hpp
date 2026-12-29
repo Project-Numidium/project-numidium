@@ -1,6 +1,7 @@
 #ifndef NUMIDIUM_MYGUIPLATFORM_UIPRESENTER_HPP
 #define NUMIDIUM_MYGUIPLATFORM_UIPRESENTER_HPP
 
+#include <components/misc/performance.hpp>
 #include <components/render/image.hpp>
 #include <components/render/scenesource.hpp>
 
@@ -17,6 +18,7 @@ namespace MyGUIPlatform
     class UiPresenter
     {
     public:
+        Misc::Performance mPerformance;
         using Screenshot = std::function<void(Render::ImagePtr)>;
         virtual ~UiPresenter() = default;
         virtual void beforeInput() = 0;

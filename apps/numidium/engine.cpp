@@ -652,12 +652,18 @@ void NUMIDIUM::Engine::prepareEngine()
         [&] {
             // The VM and bundled sources are independent of archive indexing. Scripts
             // first access the VFS in Client::initialize, after MyGUI and input exist.
-            mClient = std::make_unique<LuaV2::Client>(*mVFS, mResDir, mContentFiles);
+            mClient = std::make_unique<LuaV2::Client>(*mVFS, mResDir, mContentFiles, mPresenter->mPerformance);
         });
 
     mResourceSystem = std::make_unique<Resource::ResourceSystem>(
         mVFS.get(), Settings::cells().mCacheExpiryDelay, &mEncoder.get()->getStatelessEncoder());
     mEnvironment.setResourceSystem(*mResourceSystem);
+    mPresenter->mPerformance.mReadResources = [this](Misc::Performance::Resources& resources) {
+        mResourceSystem->reportStats(mViewer->time().mFrame, &resources);
+        resources.mValues["Queued"] = static_cast<double>(mWorkQueue->getNumItems());
+        resources.mValues["Workers"] = static_cast<double>(mWorkQueue->getNumActiveThreads());
+        resources.mValues["Releases"] = static_cast<double>(mUnrefQueue->getSize());
+    };
 
     mWorkQueue = std::make_shared<SceneUtil::WorkQueue>(Settings::cells().mPreloadNumThreads);
     mUnrefQueue = std::make_unique<SceneUtil::UnrefQueue>();
@@ -989,6 +995,7 @@ void NUMIDIUM::Engine::go()
                               .count()
             * timeManager.getSimulationTimeScale();
 
+        Misc::Performance::Frame profile(mPresenter->mPerformance);
         mViewer->advance(timeManager.getRenderingSimulationTime());
 
         const unsigned frameNumber = mViewer->time().mFrame;

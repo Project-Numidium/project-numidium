@@ -11,6 +11,11 @@
 #include "classes/services/networkservice.hpp"
 #include "classes/services/playercontrolservice.hpp"
 
+namespace Misc
+{
+    struct Performance;
+}
+
 namespace MWBase
 {
     class World;
@@ -29,10 +34,11 @@ namespace LuaV2
     class Client
     {
     public:
-        Client(
-            const VFS::Manager& vfs, const std::filesystem::path& resources, const std::vector<std::string>& content);
+        Client(const VFS::Manager& vfs, const std::filesystem::path& resources, const std::vector<std::string>& content,
+            Misc::Performance& performance);
         ~Client();
 
+        Misc::Performance& performance() { return mPerformance; }
         Runtime& runtime() { return mRuntime; }
         Physics::Cast& cast() { return mCast; }
         ClientRaycast& raycast() { return mRaycast; }
@@ -58,6 +64,7 @@ namespace LuaV2
         void preRender(float dt, const MWWorld::Ptr& focus);
 
     private:
+        Misc::Performance& mPerformance;
         const VFS::Manager& mVfs;
         std::filesystem::path mResources;
         std::shared_ptr<const Bundle> mScripts;

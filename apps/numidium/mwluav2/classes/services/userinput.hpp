@@ -52,6 +52,7 @@ namespace LuaV2
         FocusLost,
         LastInputDeviceChanged,
         PreferredInputChanged,
+        ReservedKeyDown,
         Count
     };
 
@@ -66,6 +67,7 @@ namespace LuaV2
         bool mChangesLastDevice = false;
         SDL_SensorType mSensorType = SDL_SENSOR_UNKNOWN;
         bool mConsumed = false;
+        bool isReservedPress() const;
     };
 
     struct InputCoordinates

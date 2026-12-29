@@ -10,6 +10,8 @@ export type UserInputService = {
     InputChanged: Signal<InputEvent>,
     InputEnded: Signal<InputEvent>,
     KeyDown: Signal<InputEvent>,
+    --- Application CLIENT only. Non-repeating engine-reserved shortcuts, including during modal capture.
+    ReservedKeyDown: Signal<InputEvent>?,
     KeyUp: Signal<InputEvent>,
     KeyRepeated: Signal<InputEvent>,
     TextInput: Signal<InputEvent>,

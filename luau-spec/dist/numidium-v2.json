@@ -26895,6 +26895,630 @@
       "description": "Available to menu scripts in builds with networking enabled.\nHost and Join require the current single-player game to be closed."
     },
     {
+      "name": "PerformanceSnapshot",
+      "kind": "Service",
+      "exported": true,
+      "properties": [
+        {
+          "name": "Device",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 4
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "string"
+          }
+        },
+        {
+          "name": "Width",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 5
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "Height",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 6
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Primitive",
+            "name": "number"
+          }
+        },
+        {
+          "name": "FrameTimes",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 8
+          },
+          "description": "Last 120 completed presentation intervals, oldest first.",
+          "readOnly": true,
+          "type": {
+            "kind": "Array",
+            "element": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Wait",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 9
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Scene",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 10
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Compile",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 11
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "UI",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 12
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Acquire",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 13
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "RecordSubmit",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 14
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Present",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 15
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "LocalSimulation",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 17
+          },
+          "description": "Private session only. Rigid body simulation is part of the local simulation.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "PlayerMovement",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 18
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "RigidBodyPhysics",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 19
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ClientPreRender",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 20
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "GPU",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 22
+          },
+          "description": "Completed timestamp queries can trail the CPU by two frames.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "GPUPrepare",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 23
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "GPUShadows",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 24
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "GPUReflection",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 25
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "GPUMain",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 26
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "CachedCascades",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 27
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Cascades",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 28
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ReflectionCoverage",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 30
+          },
+          "description": "Fraction of the reflection target covered by the current viewport.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Visible",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 32
+          },
+          "description": "Main-view indirect models and opaque or alpha-tested paged geometry. Draws counts nonempty runs.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Culled",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 33
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Triangles",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 34
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Draws",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 35
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ModelPlacements",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 37
+          },
+          "description": "Loaded indirect model and page runs. Placement counts are per mesh part.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Pages",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 38
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Placements",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 39
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "DrawGroups",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 40
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Runs",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 41
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TerrainChunks",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 42
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "TerrainTextures",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 43
+          },
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "ResidentBytes",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 45
+          },
+          "description": "Process resident memory in bytes, where available.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Primitive",
+              "name": "number"
+            }
+          }
+        },
+        {
+          "name": "Resources",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 48
+          },
+          "description": "Cache counters keyed by resource name and Count, Hit, Get or Expired.\nQueued, Workers and Releases describe the client work and release queues.",
+          "readOnly": true,
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Table",
+              "fields": [],
+              "indexer": {
+                "key": {
+                  "kind": "Primitive",
+                  "name": "string"
+                },
+                "value": {
+                  "kind": "Primitive",
+                  "name": "number"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "methods": [],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/PerformanceService.d.luau",
+        "line": 3
+      },
+      "description": "Frozen client statistics. Durations are milliseconds. Optional fields are absent\nwhen disabled, unsupported or awaiting a completed sample."
+    },
+    {
+      "name": "PerformanceService",
+      "kind": "Service",
+      "exported": true,
+      "properties": [],
+      "methods": [
+        {
+          "name": "SetMonitoring",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 53
+          },
+          "description": "Select client-wide monitoring. Disabling frame history clears its samples.",
+          "parameters": [
+            {
+              "name": "frames",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            },
+            {
+              "name": "detailed",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            },
+            {
+              "name": "resources",
+              "type": {
+                "kind": "Primitive",
+                "name": "boolean"
+              }
+            }
+          ],
+          "returns": []
+        },
+        {
+          "name": "GetSnapshot",
+          "source": {
+            "file": "src/classes/services/PerformanceService.d.luau",
+            "line": 54
+          },
+          "parameters": [],
+          "returns": [
+            {
+              "kind": "Reference",
+              "name": "PerformanceSnapshot"
+            }
+          ]
+        }
+      ],
+      "functions": [],
+      "events": [],
+      "source": {
+        "file": "src/classes/services/PerformanceService.d.luau",
+        "line": 51
+      }
+    },
+    {
       "name": "PersistenceScope",
       "kind": "Service",
       "exported": true,
@@ -32267,6 +32891,27 @@
             "kind": "Primitive",
             "name": "boolean"
           }
+        },
+        {
+          "name": "ReservedKeyDown",
+          "source": {
+            "file": "src/classes/services/UserInputService.d.luau",
+            "line": 14
+          },
+          "description": "Application CLIENT only. Non-repeating engine-reserved shortcuts, including during modal capture.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "Signal",
+              "arguments": [
+                {
+                  "kind": "Reference",
+                  "name": "InputEvent"
+                }
+              ]
+            }
+          }
         }
       ],
       "methods": [
@@ -32435,7 +33080,7 @@
           "name": "KeyUp",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 13
+            "line": 15
           },
           "type": {
             "kind": "Reference",
@@ -32452,7 +33097,7 @@
           "name": "KeyRepeated",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 14
+            "line": 16
           },
           "type": {
             "kind": "Reference",
@@ -32469,7 +33114,7 @@
           "name": "TextInput",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 15
+            "line": 17
           },
           "type": {
             "kind": "Reference",
@@ -32486,7 +33131,7 @@
           "name": "CompositionChanged",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 16
+            "line": 18
           },
           "type": {
             "kind": "Reference",
@@ -32503,7 +33148,7 @@
           "name": "PointerDown",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 17
+            "line": 19
           },
           "type": {
             "kind": "Reference",
@@ -32520,7 +33165,7 @@
           "name": "PointerUp",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 18
+            "line": 20
           },
           "type": {
             "kind": "Reference",
@@ -32537,7 +33182,7 @@
           "name": "PointerMove",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 19
+            "line": 21
           },
           "type": {
             "kind": "Reference",
@@ -32554,7 +33199,7 @@
           "name": "PointerWheel",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 20
+            "line": 22
           },
           "type": {
             "kind": "Reference",
@@ -32571,7 +33216,7 @@
           "name": "PointerEntered",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 21
+            "line": 23
           },
           "type": {
             "kind": "Reference",
@@ -32588,7 +33233,7 @@
           "name": "PointerLeft",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 22
+            "line": 24
           },
           "type": {
             "kind": "Reference",
@@ -32605,7 +33250,7 @@
           "name": "TouchDown",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 23
+            "line": 25
           },
           "type": {
             "kind": "Reference",
@@ -32622,7 +33267,7 @@
           "name": "TouchUp",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 24
+            "line": 26
           },
           "type": {
             "kind": "Reference",
@@ -32639,7 +33284,7 @@
           "name": "TouchMove",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 25
+            "line": 27
           },
           "type": {
             "kind": "Reference",
@@ -32656,7 +33301,7 @@
           "name": "GamepadConnected",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 26
+            "line": 28
           },
           "type": {
             "kind": "Reference",
@@ -32673,7 +33318,7 @@
           "name": "GamepadDisconnected",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 27
+            "line": 29
           },
           "type": {
             "kind": "Reference",
@@ -32690,7 +33335,7 @@
           "name": "GamepadRemapped",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 28
+            "line": 30
           },
           "type": {
             "kind": "Reference",
@@ -32707,7 +33352,7 @@
           "name": "GamepadButtonDown",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 29
+            "line": 31
           },
           "type": {
             "kind": "Reference",
@@ -32724,7 +33369,7 @@
           "name": "GamepadButtonUp",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 30
+            "line": 32
           },
           "type": {
             "kind": "Reference",
@@ -32741,7 +33386,7 @@
           "name": "GamepadAxisChanged",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 31
+            "line": 33
           },
           "type": {
             "kind": "Reference",
@@ -32758,7 +33403,7 @@
           "name": "GamepadTouchDown",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 32
+            "line": 34
           },
           "type": {
             "kind": "Reference",
@@ -32775,7 +33420,7 @@
           "name": "GamepadTouchUp",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 33
+            "line": 35
           },
           "type": {
             "kind": "Reference",
@@ -32792,7 +33437,7 @@
           "name": "GamepadTouchMove",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 34
+            "line": 36
           },
           "type": {
             "kind": "Reference",
@@ -32809,7 +33454,7 @@
           "name": "GamepadSensorChanged",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 35
+            "line": 37
           },
           "type": {
             "kind": "Reference",
@@ -32826,7 +33471,7 @@
           "name": "SensorChanged",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 36
+            "line": 38
           },
           "type": {
             "kind": "Reference",
@@ -32843,7 +33488,7 @@
           "name": "FocusGained",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 37
+            "line": 39
           },
           "type": {
             "kind": "Reference",
@@ -32860,7 +33505,7 @@
           "name": "FocusLost",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 38
+            "line": 40
           },
           "type": {
             "kind": "Reference",
@@ -32877,7 +33522,7 @@
           "name": "LastInputDeviceChanged",
           "source": {
             "file": "src/classes/services/UserInputService.d.luau",
-            "line": 39
+            "line": 41
           },
           "type": {
             "kind": "Reference",
@@ -37374,10 +38019,25 @@
           }
         },
         {
+          "name": "PerformanceService",
+          "source": {
+            "file": "src/Services.d.luau",
+            "line": 5
+          },
+          "description": "Application CLIENT from EngineReady, independent of the loaded game.",
+          "type": {
+            "kind": "Optional",
+            "value": {
+              "kind": "Reference",
+              "name": "PerformanceService"
+            }
+          }
+        },
+        {
           "name": "UIService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 4
+            "line": 6
           },
           "type": {
             "kind": "Reference",
@@ -37388,7 +38048,7 @@
           "name": "NetworkService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 5
+            "line": 7
           },
           "type": {
             "kind": "Optional",
@@ -37402,7 +38062,7 @@
           "name": "MultiplayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 7
+            "line": 9
           },
           "description": "Available in single-player and multiplayer world scripts. Absent in application menus.",
           "type": {
@@ -37417,7 +38077,7 @@
           "name": "ActivationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 9
+            "line": 11
           },
           "description": "Available only to world scripts.",
           "type": {
@@ -37432,7 +38092,7 @@
           "name": "PersistenceService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 10
+            "line": 12
           },
           "type": {
             "kind": "Optional",
@@ -37446,7 +38106,7 @@
           "name": "ReplicationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 11
+            "line": 13
           },
           "type": {
             "kind": "Optional",
@@ -37460,7 +38120,7 @@
           "name": "MWScriptService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 12
+            "line": 14
           },
           "type": {
             "kind": "Optional",
@@ -37474,7 +38134,7 @@
           "name": "TimeService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 13
+            "line": 15
           },
           "type": {
             "kind": "Optional",
@@ -37488,7 +38148,7 @@
           "name": "WeatherService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 14
+            "line": 16
           },
           "type": {
             "kind": "Optional",
@@ -37502,7 +38162,7 @@
           "name": "CombatService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 15
+            "line": 17
           },
           "type": {
             "kind": "Optional",
@@ -37516,7 +38176,7 @@
           "name": "CommandService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 16
+            "line": 18
           },
           "type": {
             "kind": "Optional",
@@ -37530,7 +38190,7 @@
           "name": "AnimationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 17
+            "line": 19
           },
           "type": {
             "kind": "Optional",
@@ -37544,7 +38204,7 @@
           "name": "SimulationService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 18
+            "line": 20
           },
           "type": {
             "kind": "Optional",
@@ -37558,7 +38218,7 @@
           "name": "InteractionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 19
+            "line": 21
           },
           "type": {
             "kind": "Optional",
@@ -37572,7 +38232,7 @@
           "name": "InventoryService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 20
+            "line": 22
           },
           "type": {
             "kind": "Optional",
@@ -37586,7 +38246,7 @@
           "name": "InteractionViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 21
+            "line": 23
           },
           "type": {
             "kind": "Optional",
@@ -37600,7 +38260,7 @@
           "name": "MapService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 22
+            "line": 24
           },
           "type": {
             "kind": "Optional",
@@ -37614,7 +38274,7 @@
           "name": "InventoryViewService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 23
+            "line": 25
           },
           "type": {
             "kind": "Optional",
@@ -37628,7 +38288,7 @@
           "name": "MorrowindCharacterService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 24
+            "line": 26
           },
           "type": {
             "kind": "Optional",
@@ -37642,7 +38302,7 @@
           "name": "RenderTextureService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 25
+            "line": 27
           },
           "type": {
             "kind": "Optional",
@@ -37656,7 +38316,7 @@
           "name": "WorldService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 26
+            "line": 28
           },
           "type": {
             "kind": "Optional",
@@ -37670,7 +38330,7 @@
           "name": "RecordService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 27
+            "line": 29
           },
           "type": {
             "kind": "Optional",
@@ -37684,7 +38344,7 @@
           "name": "PlayerService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 28
+            "line": 30
           },
           "type": {
             "kind": "Optional",
@@ -37698,7 +38358,7 @@
           "name": "RunService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 29
+            "line": 31
           },
           "type": {
             "kind": "Reference",
@@ -37709,7 +38369,7 @@
           "name": "LoadingService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 31
+            "line": 33
           },
           "description": "Only available to application CLIENT scripts.",
           "type": {
@@ -37724,7 +38384,7 @@
           "name": "ContentService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 32
+            "line": 34
           },
           "type": {
             "kind": "Reference",
@@ -37735,7 +38395,7 @@
           "name": "VFSService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 33
+            "line": 35
           },
           "type": {
             "kind": "Reference",
@@ -37746,7 +38406,7 @@
           "name": "L10NService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 35
+            "line": 37
           },
           "description": "CLIENT scripts can read fallback strings before RunService.ContentLoaded.",
           "type": {
@@ -37761,7 +38421,7 @@
           "name": "FontService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 36
+            "line": 38
           },
           "type": {
             "kind": "Reference",
@@ -37772,7 +38432,7 @@
           "name": "SettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 37
+            "line": 39
           },
           "type": {
             "kind": "Reference",
@@ -37783,7 +38443,7 @@
           "name": "SaveService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 38
+            "line": 40
           },
           "type": {
             "kind": "Optional",
@@ -37797,7 +38457,7 @@
           "name": "UserInputService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 39
+            "line": 41
           },
           "type": {
             "kind": "Reference",
@@ -37808,7 +38468,7 @@
           "name": "InputActionService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 40
+            "line": 42
           },
           "type": {
             "kind": "Reference",
@@ -37819,7 +38479,7 @@
           "name": "PlayerControlService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 42
+            "line": 44
           },
           "description": "Bundled CLIENT input controllers.",
           "type": {
@@ -37834,7 +38494,7 @@
           "name": "CameraService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 43
+            "line": 45
           },
           "type": {
             "kind": "Optional",
@@ -37848,7 +38508,7 @@
           "name": "MovementService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 45
+            "line": 47
           },
           "description": "Available to admitted world clients and servers.",
           "type": {
@@ -37863,7 +38523,7 @@
           "name": "PhysicsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 47
+            "line": 49
           },
           "description": "CLIENT and SERVER worlds with collision geometry.",
           "type": {
@@ -37878,7 +38538,7 @@
           "name": "ProjectileService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 48
+            "line": 50
           },
           "type": {
             "kind": "Optional",
@@ -37892,7 +38552,7 @@
           "name": "ScriptSettingsService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 49
+            "line": 51
           },
           "type": {
             "kind": "Optional",
@@ -37906,7 +38566,7 @@
           "name": "CursorService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 50
+            "line": 52
           },
           "type": {
             "kind": "Reference",
@@ -37917,7 +38577,7 @@
           "name": "DisplayService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 51
+            "line": 53
           },
           "type": {
             "kind": "Reference",
@@ -37928,7 +38588,7 @@
           "name": "RenderService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 52
+            "line": 54
           },
           "type": {
             "kind": "Optional",
@@ -37942,7 +38602,7 @@
           "name": "SoundService",
           "source": {
             "file": "src/Services.d.luau",
-            "line": 54
+            "line": 56
           },
           "description": "Available to application scripts after RunService.ContentLoaded.",
           "type": {

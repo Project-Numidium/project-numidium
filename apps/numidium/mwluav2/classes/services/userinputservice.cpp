@@ -49,6 +49,7 @@ namespace LuaV2
             "FocusLost",
             "LastInputDeviceChanged",
             "PreferredInputChanged",
+            "ReservedKeyDown",
         };
 
         static_assert(inputSignalNames.size() == static_cast<std::size_t>(InputSignal::Count));
@@ -66,6 +67,8 @@ namespace LuaV2
         lua_newtable(lua);
         for (std::size_t index = 0; index < inputSignalNames.size(); ++index)
         {
+            if (index == static_cast<size_t>(InputSignal::ReservedKeyDown) && !getBindingContext(*screen).mApplication)
+                continue;
             auto& signal = signals[index];
             signal = std::make_shared<Signal>();
             pushUserdata(lua, signalType, SignalHandle{ screen, signal });

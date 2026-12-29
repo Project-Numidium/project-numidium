@@ -5,6 +5,7 @@
 #include "vismask.hpp"
 #include "vsgactors.hpp"
 #include "vsgtextures.hpp"
+#include "vsgvisibility.hpp"
 
 #include <components/debug/debuglog.hpp>
 #include <components/render/hierarchy.hpp>
@@ -450,6 +451,11 @@ namespace MWRender
 
     void VsgExterior::prepare(const AuxiliaryViews& views, unsigned slot)
     {
+        if (views.mStats)
+        {
+            views.mStats->mTerrain = static_cast<unsigned>(mImpl->mTiles.size());
+            views.mStats->mTextures = static_cast<unsigned>(mImpl->mTextures.size());
+        }
         mImpl->mObjects.prepare(views, slot);
     }
 

@@ -575,7 +575,11 @@ namespace MWRender
                 completed.get();
                 mRebuild = mResult.mRebuild;
                 if (!mRebuild)
+                {
                     measureInput();
+                    mPerformance.presented(mResult.mPresented);
+                    mFrames->publish(mPerformance);
+                }
                 mResources.releaseSources(mAdapter->getDevice()->deviceID);
             }
 
@@ -712,6 +716,7 @@ namespace MWRender
             {
                 mWindow = window;
                 mAdapter = createSurface(window, true, true, true);
+                mPerformance.mDevice = mAdapter->getPhysicalDevice()->getProperties().deviceName;
                 mViewer = vsg::Viewer::create();
                 mViewer->addWindow(mAdapter);
                 mGraph = vsg::CommandGraph::create(mAdapter);
@@ -771,7 +776,17 @@ namespace MWRender
                     mRebuild = false;
                     Log(Debug::Verbose) << "VSG UI resize: " << size.width << "x" << size.height;
                 }
-                const auto slot = mFrames->begin();
+                const auto slot = mFrames->begin(mPerformance.mFrames, mPerformance.mDetailed);
+                auto* stats = mPerformance.mDetailed || mPerformance.mResources ? &mPerformance : nullptr;
+                if (stats)
+                {
+                    stats->mWidth = mAdapter->extent2D().width;
+                    stats->mHeight = mAdapter->extent2D().height;
+                    stats->mPages = {};
+                    stats->mModels = {};
+                    stats->mCascadeCount = stats->mCascadeHits = stats->mTerrain = stats->mTextures = 0;
+                    stats->mReflectionCoverage = 0;
+                }
                 const auto scene = uiOnly && !mSceneCapture ? nullptr : mActive.lock();
                 auto changes = scene ? scene->updateScene(frameTime) : std::vector<VsgScene::Change>{};
                 if (scene)
@@ -779,7 +794,7 @@ namespace MWRender
                         mBatches.push_back({ .mTexture = request.first });
                 const bool previewsChanged = mPreviews.update(*mAdapter, scene.get(), mBatches, frameTime.mFrame);
                 const bool passesChanged
-                    = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot);
+                    = scene && scene->prepareEffects(mAdapter->extent2D(), mPreviews.needsMap(), slot, stats);
                 mFrames->mark(VsgFrames::Scene);
                 const bool rebuild
                     = passesChanged || previewsChanged || mDisplayed.get() != (scene ? scene->root().get() : nullptr);

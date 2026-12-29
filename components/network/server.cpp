@@ -1,4 +1,5 @@
 #include "server.hpp"
+#include <components/misc/performance.hpp>
 
 #include "endpoint.hpp"
 #include "securechannel.hpp"
@@ -1118,6 +1119,7 @@ namespace Network
     Server::LocalPose Server::advanceLocal(
         double seconds, std::optional<LuaV2::Movement> input, std::uint32_t travel, bool paused)
     {
+        Misc::Performance::Timer timer(&Misc::Performance::Cpu::mSimulation);
         auto& server = *mImpl;
         if (server.mListen != k_HSteamListenSocket_Invalid || !server.mWorld)
             throw std::logic_error("Direct movement requires a private world");

@@ -2,6 +2,7 @@
 #include "actorpresentation.hpp"
 #include <components/luav2/activation.hpp>
 #include <components/luav2/simulation.hpp>
+#include <components/misc/performance.hpp>
 #include <components/misc/vector.hpp>
 
 #include <MyGUI_RenderManager.h>
@@ -163,9 +164,10 @@ namespace LuaV2
         }
     }
 
-    Client::Client(
-        const VFS::Manager& vfs, const std::filesystem::path& resources, const std::vector<std::string>& content)
-        : mVfs(vfs)
+    Client::Client(const VFS::Manager& vfs, const std::filesystem::path& resources,
+        const std::vector<std::string>& content, Misc::Performance& performance)
+        : mPerformance(performance)
+        , mVfs(vfs)
         , mResources(resources)
         , mScripts(readApplicationScripts(resources, content))
         , mRuntime(Role::Client, std::make_shared<Bundle>())
@@ -400,7 +402,10 @@ namespace LuaV2
                     }
                     view.setFocus(target);
                 }
-                mUi.preRender(lua, dt);
+                {
+                    Misc::Performance::Timer timer(&Misc::Performance::Cpu::mScripts);
+                    mUi.preRender(lua, dt);
+                }
                 if (auto presentation = mPresentation.lock(); presentation && mUi.mWorldScope)
                     presentation->render();
             });

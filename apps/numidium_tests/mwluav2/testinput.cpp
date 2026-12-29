@@ -156,6 +156,24 @@ namespace
         check(!input.devices().contains({ InputDevice::Controller, second }), "Stale gamepad after reconnection");
         check(SDL_DetachVirtualJoystick(reconnected), "Failed to detach reconnected gamepad");
 
+        event = {};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.windowID = SDL_GetWindowID(window);
+        for (SDL_Scancode key : { SDL_SCANCODE_F3, SDL_SCANCODE_F4 })
+        {
+            event.key.scancode = key;
+            event.key.repeat = false;
+            const auto* press = input.observe(event);
+            check(press && press->isReservedPress(), "Missing reserved key press");
+            event.key.repeat = true;
+            check(!input.observe(event)->isReservedPress(), "Held shortcut repeated");
+            event.key.repeat = false;
+            check(!input.observe(event, true)->isReservedPress(), "Rebinding triggered a shortcut");
+        }
+        event.key.scancode = SDL_SCANCODE_A;
+        check(!input.observe(event)->isReservedPress(), "Ordinary key escaped modal input");
+        input.takeEvents();
+
         char text[] = "abc";
         event = {};
         event.type = SDL_EVENT_TEXT_INPUT;

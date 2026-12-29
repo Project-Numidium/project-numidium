@@ -123,7 +123,7 @@ add_numidium_dir (mwluav2
     )
 
 add_numidium_dir (mwluav2/classes/services
-    cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice mapservice playercontrolservice l10nservice loadingservice menuservice networkservice
+    cameraservice contentservice cursorservice displayservice fontservice inputactionservice interactionviewservice inventoryviewservice mapservice performanceservice playercontrolservice l10nservice loadingservice menuservice networkservice
     characterreview morrowindcharacterservice renderservice rendertextureservice runservice saveservice scriptsettingsservice settingsservice settingsstore soundservice
     uiservice userinput userinputservice vfsservice windowlayouts
     )
@@ -374,6 +374,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         ../numidium_tests/mwluav2/testinput.cpp
         mwluav2/classes/services/userinput.cpp
     )
+    target_include_directories(numidium-input-test PRIVATE "${CMAKE_SOURCE_DIR}")
     target_link_libraries(numidium-input-test PRIVATE SDL3::SDL3)
     if(TARGET numidium-sdl-runtime)
         add_dependencies(numidium-input-test numidium-sdl-runtime)

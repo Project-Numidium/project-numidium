@@ -38,6 +38,19 @@ namespace MWRender
         unsigned mHits = 0, mRequests = 0;
     };
 
+    void VsgEffects::report(Misc::Performance& stats) const
+    {
+        stats.mCascadeCount = static_cast<unsigned>(mCascades.size());
+        if (mCache)
+            for (unsigned i = 0; i < stats.mCascadeCount; ++i)
+                stats.mCascadeHits += !mCache->mLayers[i].mDirty;
+        if (mReflection)
+        {
+            const auto area = mReflection->viewportState->scissors.front().extent;
+            stats.mReflectionCoverage = double(area.width) * area.height / (mConfig.mReflection * mConfig.mReflection);
+        }
+    }
+
     void VsgEffects::invalidateShadows()
     {
         if (mCache)

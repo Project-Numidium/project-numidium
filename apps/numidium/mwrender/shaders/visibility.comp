@@ -16,7 +16,7 @@ struct Page { vec4 sphere; uint visible[12]; };
 layout(std430,binding=5) buffer Regions { Page pages[]; };
 layout(std430,binding=4) buffer SortInput { uvec4 keys[]; };
 #endif
-layout(std430,binding=3) buffer Depth { uint z[10880]; Triangle triangles[]; };
+layout(std430,binding=3) buffer Depth { uint z[10880]; uvec4 counts; Triangle triangles[]; };
 layout(push_constant) uniform Params { mat4 clip; uint batches, faces, pass, transformBase, drawBase, pageCount, instanceCount, view, counter, countBase; } pc;
 
 float area(vec2 a, vec2 b) { return a.x*b.y-a.y*b.x; }
@@ -88,7 +88,7 @@ bool visible(vec4 bound)
                 return true;
 #ifdef PAGED
     if (pc.counter != 0)
-        atomicAdd(keys[pc.counter].x,1u);
+        atomicAdd(counts.x,1u);
 #endif
     return false;
 }
@@ -116,6 +116,16 @@ void orderBlend(uint i)
 }
 #endif
 
+// Count nonempty main-view commands only. One shared counter record is
+// copied to the completed frame slot after the visibility pass.
+void measure(uint count, uint indices)
+{
+    if (pc.counter == 0 || pc.view != 0 || count == 0) return;
+    atomicAdd(counts.y, count);
+    atomicAdd(counts.z, count * (indices / 3u));
+    atomicAdd(counts.w, 1u);
+}
+
 void main()
 {
     uint i = gl_GlobalInvocationID.x;
@@ -140,6 +150,7 @@ void main()
         for (uint j=run.x; j<end; ++j)
             if (visible(objects[j].sphere))
                 transforms[pc.transformBase+run.x+count++] = objects[j].model;
+    measure(count, run.y);
     uint target = pc.drawBase+i;
     if (pc.countBase != 0)
     {
@@ -156,6 +167,7 @@ void main()
     for (uint j=batch.x; j<batch.y; ++j)
         if (visible(objects[j].sphere))
             transforms[pc.transformBase+batch.x+count++] = objects[j].model;
+    measure(count, batch.z);
     draws[pc.drawBase+i] = Draw(batch.z,count,0,0,0);
 #endif
 }

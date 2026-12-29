@@ -1,6 +1,8 @@
 export type Services = {
     --- Application CLIENT, from RunService.EngineReady onward.
     MenuService: MenuService?,
+    --- Application CLIENT from EngineReady, independent of the loaded game.
+    PerformanceService: PerformanceService?,
     UIService: UIService,
     NetworkService: NetworkService?,
     --- Available in single-player and multiplayer world scripts. Absent in application menus.

@@ -51,6 +51,7 @@ namespace MWRender
         vsg::dvec3 mPreviousEye;
 
     public:
+        void report(Misc::Performance& stats) const;
         void invalidateShadows();
         bool prepare(VkExtent2D extent, vsg::Camera& camera, const vsg::vec4Array& lights, const VsgExterior* exterior);
         const AuxiliaryViews& auxiliary() const { return mAuxiliary; }

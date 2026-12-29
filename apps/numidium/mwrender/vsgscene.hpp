@@ -11,6 +11,11 @@
 #include <vsg/app/RenderGraph.h>
 #include <vsg/nodes/Group.h>
 
+namespace Misc
+{
+    struct Performance;
+}
+
 namespace MWRender
 {
     struct SceneGraphs;
@@ -42,7 +47,7 @@ namespace MWRender
         void setExterior(unsigned mask, const ExteriorFrame& frame, const EsmLoader::Interior& lighting) override;
         bool exterior() const;
         vsg::ref_ptr<vsg::Group> mapRoot() const;
-        bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot);
+        bool prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, Misc::Performance* stats = nullptr);
         void attach(const SceneGraphs& graphs, vsg::RenderGraph& output);
         struct Change
         {

@@ -497,7 +497,7 @@ namespace MWRender
         return group;
     }
 
-    bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot)
+    bool VsgScene::prepareEffects(VkExtent2D extent, bool drawMap, unsigned slot, Misc::Performance* stats)
     {
         auto& impl = *mImpl;
         impl.mProjection->aspectRatio = double(extent.width) / extent.height;
@@ -509,7 +509,10 @@ namespace MWRender
         const bool changed = impl.mEffects.prepare(extent, *impl.mCamera, *impl.mLights, impl.mExterior.get());
         auto auxiliary = impl.mEffects.auxiliary();
         auxiliary.mMap = drawMap;
-        impl.mModels->prepare(auxiliary);
+        auxiliary.mStats = stats;
+        impl.mModels->prepare(auxiliary, slot);
+        if (stats)
+            impl.mEffects.report(*stats);
         if (impl.mExterior)
             impl.mExterior->prepare(auxiliary, slot);
         const bool hands = impl.mActors && !impl.mActors->firstPerson()->children.empty();

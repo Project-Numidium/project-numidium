@@ -20,14 +20,18 @@ namespace MWRender
             VkQueryPool mPool;
             const unsigned& mSlot;
             VsgFrames::TimestampPoint mPoint;
-            Timestamp(VkQueryPool pool, const unsigned& slot, VsgFrames::TimestampPoint point)
+            const bool& mEnabled;
+            Timestamp(VkQueryPool pool, const unsigned& slot, VsgFrames::TimestampPoint point, const bool& enabled)
                 : mPool(pool)
                 , mSlot(slot)
                 , mPoint(point)
+                , mEnabled(enabled)
             {
             }
             void record(vsg::CommandBuffer& cmd) const override
             {
+                if (!mEnabled)
+                    return;
                 const bool start = mPoint == VsgFrames::TimestampPoint::Start;
                 if (start)
                     vkCmdResetQueryPool(cmd.vk(), mPool, mSlot * queryCount, queryCount);
@@ -74,7 +78,7 @@ namespace MWRender
     {
         const auto physical = window.getPhysicalDevice();
         const auto bits = physical->getQueueFamilyProperties().at(family).timestampValidBits;
-        if (!mProfile || !bits)
+        if (!bits)
             return;
         mPeriod = physical->getProperties().limits.timestampPeriod * 1e-6;
         mTimestampMask = UINT64_MAX >> (64 - bits);
@@ -95,7 +99,7 @@ namespace MWRender
     void VsgFrames::attach(vsg::CommandGraph& graph, TimestampPoint point)
     {
         if (mQueries)
-            graph.addChild(Timestamp::create(mQueries, mIndex, point));
+            graph.addChild(Timestamp::create(mQueries, mIndex, point, mMeasure));
     }
 
     void VsgFrames::wait(unsigned slot)
@@ -108,17 +112,24 @@ namespace MWRender
         fence = {};
         mSlots[slot].mRetired.clear();
         uint64_t ticks[queryCount]{};
-        if (mQueries
+        if (mQueries && std::exchange(mSlots[slot].mTimed, false)
             && vkGetQueryPoolResults(mDevice->vk(), mQueries, slot * queryCount, queryCount, sizeof(ticks), ticks,
                    sizeof(uint64_t), VK_QUERY_RESULT_64_BIT)
                 == VK_SUCCESS)
         {
             // Submission order is upload, shadow workers, reflection, then main.
             // Use adjacent bottom-of-pipe stamps without serializing the queues.
-            for (unsigned i = 1; i < queryCount; ++i)
-                mTotals[GpuPrepare + i - 1] += ((ticks[i] - ticks[i - 1]) & mTimestampMask) * mPeriod;
-            mTotals[Gpu] += ((ticks[queryCount - 1] - ticks[0]) & mTimestampMask) * mPeriod;
-            ++mGpuSamples;
+            auto ms = [&](unsigned first, unsigned last) {
+                return ((ticks[last] - ticks[first]) & mTimestampMask) * mPeriod;
+            };
+            mGpu = Misc::Performance::RenderTimes::Gpu{ ms(0, 4), ms(0, 1), ms(1, 2), ms(2, 3), ms(3, 4) };
+            if (mProfile)
+            {
+                for (unsigned i = 1; i < queryCount; ++i)
+                    mTotals[GpuPrepare + i - 1] += ms(i - 1, i);
+                mTotals[Gpu] += mGpu->mTotal;
+                ++mGpuSamples;
+            }
         }
     }
 
@@ -137,21 +148,36 @@ namespace MWRender
             wait(i);
     }
 
-    unsigned VsgFrames::begin()
+    void VsgFrames::publish(Misc::Performance& performance) const
     {
-        if (mProfile)
+        if (mMeasure && performance.mDetailed)
+            performance.mRender = { mCpu[Wait], mCpu[Scene], mCpu[Compile], mCpu[Ui], mCpu[Acquire], mCpu[Submit],
+                mCpu[Present], mGpu };
+    }
+
+    unsigned VsgFrames::begin(bool trackPresent, bool detailed)
+    {
+        // begin is called after joining the previous recording. These flags stay
+        // constant through all parallel views even if the UI toggles mid-packet.
+        mMeasure = mProfile || detailed;
+        mTrackPresent = mProfile || trackPresent;
+        mGpu.reset();
+        if (mMeasure)
             mLast = Clock::now();
         wait(mIndex);
+        mSlots[mIndex].mTimed = mMeasure;
         mark(Wait);
         return mIndex;
     }
 
     void VsgFrames::mark(Stage stage)
     {
-        if (!mProfile)
+        if (!mMeasure)
             return;
         const auto now = Clock::now();
-        mTotals[stage] += std::chrono::duration<double, std::milli>(now - mLast).count();
+        mCpu[stage] = std::chrono::duration<double, std::milli>(now - mLast).count();
+        if (mProfile)
+            mTotals[stage] += mCpu[stage];
         mLast = now;
     }
 
@@ -238,8 +264,7 @@ namespace MWRender
                         throw vsg::Exception{ "Vulkan presentation failed", status };
                 }
                 mark(Present);
-                if (mProfile)
-                    result.mPresented = Clock::now();
+                result.mPresented = mTrackPresent ? Clock::now() : Clock::time_point{};
                 finish(packet.mReadback);
             }))
             .share();

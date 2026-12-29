@@ -435,7 +435,7 @@ add_component_dir (esm4
 )
 
 add_component_dir (misc
-    barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory
+    barrier boundingsphere budgetmeasurement color compression constants convert coordinateconverter display endianness float16 frameratelimiter framestats framehistory performance
     guarded math mathutil vector bounds rotation messageformatparser notnullptr objectpool progressreporter resourcehelpers
     rng strongtypedef thread timeconvert timer tuplehelpers tuplemeta utf8stream weakcache windows
     )
@@ -502,7 +502,7 @@ add_component_dir (sdlutil
     imagetosurface
     sdlcursormanager
     sdlinputwrapper
-    sdlmappings
+    reservedkeys sdlmappings
     sdlvideowrapper
     vsyncmode
     )

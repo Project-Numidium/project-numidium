@@ -562,6 +562,13 @@ namespace LuaV2
         {
             const auto previous = mUserInput->preferredInput();
             const auto changed = mUserInput->apply(event);
+            // Reserved, non-repeating application shortcuts remain available during
+            // a modal capture. Ordinary input stays confined to the focused scope.
+            if (event.isReservedPress())
+                for (const auto& screen : screens)
+                    if (const auto& signal
+                        = screen->mContext.mInputSignals[static_cast<size_t>(InputSignal::ReservedKeyDown)])
+                        signal->emit(lua, &event);
             if (!changed
                 || (event.mConsumed && event.mSignal != InputSignal::FocusLost
                     && event.mSignal != InputSignal::GamepadDisconnected))

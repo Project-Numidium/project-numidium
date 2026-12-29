@@ -6,14 +6,15 @@
 #include "classes/services/displayservice.hpp"
 #include "classes/services/fontservice.hpp"
 #include "classes/services/inputactionservice.hpp"
-#include "classes/services/inventoryviewservice.hpp"
-#include "classes/services/mapservice.hpp"
 #include "classes/services/interactionviewservice.hpp"
+#include "classes/services/inventoryviewservice.hpp"
 #include "classes/services/l10nservice.hpp"
 #include "classes/services/loadingservice.hpp"
+#include "classes/services/mapservice.hpp"
 #include "classes/services/menuservice.hpp"
 #include "classes/services/morrowindcharacterservice.hpp"
 #include "classes/services/networkservice.hpp"
+#include "classes/services/performanceservice.hpp"
 #include "classes/services/playercontrolservice.hpp"
 #include "classes/services/renderservice.hpp"
 #include "classes/services/rendertextureservice.hpp"
@@ -136,6 +137,7 @@ namespace LuaV2
         services.push(lua);
         lua_setreadonly(lua, -1, false);
         registerMenuService(lua);
+        registerPerformanceService(lua, client.performance());
         if (!client.network().usesReplicaScene())
         {
             registerRenderService(lua);

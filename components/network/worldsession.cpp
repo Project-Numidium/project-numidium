@@ -1,6 +1,7 @@
 #include "worldsession.hpp"
 #include <components/luav2/bundle.hpp>
 #include <components/luav2/sessionrules.hpp>
+#include <components/misc/performance.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -756,7 +757,10 @@ namespace Network
                 actors.push_back({ { state.mPosition, state.mBounds }, previous });
                 next.emplace(state.mId, std::pair(cell, state.mPosition));
             }
-            scene->simulate(static_cast<float>(seconds), actors);
+            {
+                Misc::Performance::Timer timer(&Misc::Performance::Cpu::mPhysics);
+                scene->simulate(static_cast<float>(seconds), actors);
+            }
             for (const auto& [placement, poses] : scene->rigidPoses())
             {
                 const auto node = mObjects->find(std::to_string(placement));
@@ -1399,8 +1403,11 @@ namespace Network
         auto& remainder = active.mRemainder;
         const Physics::Point position{ static_cast<float>(actor.mX + remainder.mX),
             static_cast<float>(actor.mY + remainder.mY), static_cast<float>(actor.mZ + remainder.mZ) };
-        const auto delta = rules.simulate(input ? input->mInput : LuaV2::Movement{}, seconds, position, actor.mInertia,
-            "actor:" + std::to_string(id), actor.mRecovery);
+        const auto delta = [&] {
+            Misc::Performance::Timer timer(&Misc::Performance::Cpu::mMovement);
+            return rules.simulate(input ? input->mInput : LuaV2::Movement{}, seconds, position, actor.mInertia,
+                "actor:" + std::to_string(id), actor.mRecovery);
+        }();
         if (!delta)
             return {};
 

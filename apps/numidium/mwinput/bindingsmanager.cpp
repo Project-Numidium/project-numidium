@@ -9,6 +9,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/files/conversion.hpp>
+#include <components/sdlutil/reservedkeys.hpp>
 #include <components/sdlutil/sdlmappings.hpp>
 
 #include "../mwbase/environment.hpp"
@@ -86,7 +87,7 @@ namespace MWInput
             }
 
             // Disallow binding reserved keys
-            if (key == SDL_SCANCODE_F3 || key == SDL_SCANCODE_F4 || key == SDL_SCANCODE_F10)
+            if (SDLUtil::isReservedKey(key))
                 return;
 
 #ifndef __APPLE__

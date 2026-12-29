@@ -2,6 +2,7 @@
 #define NUMIDIUM_MWRENDER_VSGVISIBILITY_HPP
 
 #include "vsgviews.hpp"
+#include <components/misc/performance.hpp>
 
 #include <array>
 #include <optional>
@@ -21,6 +22,7 @@ namespace MWRender
         std::optional<float> mWaterHeight;
         bool mAbove = false;
         bool mMap = false;
+        Misc::Performance* mStats = nullptr;
         bool operator==(const AuxiliaryViews&) const = default;
     };
 
@@ -97,9 +99,12 @@ namespace MWRender
         mutable bool mViewsChanged = true;
         bool mOcclusion;
         bool mMeasureOcclusion;
+        bool mMeasureDraws = false;
+        mutable std::array<bool, 2> mPending{};
+        std::optional<vsg::uivec4> mCounts;
         uint64_t mRejected = 0;
         uint32_t mSamples = 0;
-        uint32_t counter() const { return 4 * (1 + mBlendCount) + mSlot; }
+        uint32_t counter() const { return (mRegions ? 4 * (1 + mBlendCount) : 0) + mSlot; }
 
     public:
         VsgVisibility(vsg::ref_ptr<vsg::Camera> camera, const VsgVisibility* previous,

@@ -1,5 +1,7 @@
 #include "userinput.hpp"
 
+#include <components/sdlutil/reservedkeys.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -12,6 +14,11 @@
 
 namespace LuaV2
 {
+    bool InputEvent::isReservedPress() const
+    {
+        return !mConsumed && mSignal == InputSignal::KeyDown && SDLUtil::isReservedKey(mRaw.key.scancode);
+    }
+
     namespace
     {
         using enum InputSignal;

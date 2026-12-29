@@ -20,7 +20,8 @@ namespace MWRender
     namespace
     {
         // See visibility.comp for the level offsets. Keep the triangle tail aligned to vec4.
-        constexpr VkDeviceSize hierarchyBytes = 10880 * sizeof(uint32_t);
+        constexpr VkDeviceSize counterOffset = 10880 * sizeof(uint32_t);
+        constexpr VkDeviceSize hierarchyBytes = counterOffset + sizeof(vsg::uivec4);
 
         void upload(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, const void* src, size_t bytes)
         {
@@ -253,29 +254,35 @@ namespace MWRender
             Log(Debug::Verbose) << "VSG compact indirect groups: " << mMeshes.size();
         }
         mCommands = allocate(commandBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-        mDepth
-            = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        mDepth = allocate(hierarchyBytes + mFaces.size() * sizeof(IndirectMesh::Face),
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        // The two fenced readback records follow any transparent order lists.
+        // Non-paged models need no additional shader binding or storage descriptor.
+        constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        VkDeviceSize readbackBytes = 2 * sizeof(vsg::uivec4);
         if (!mPages.empty())
         {
-            // Two frame slots, each with a main and a reflection list. The first
-            // record in each list also supplies VkDispatchIndirectCommand.
             if (mBatches >= (1u << 22))
                 throw std::runtime_error("Too many transparent page runs");
-            const auto bytes = (4ull * (1 + mBlendCount) + 2) * sizeof(vsg::uivec4);
-            mOrder = allocate(bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            readbackBytes += 4ull * (1 + mBlendCount) * sizeof(vsg::uivec4);
+            mOrder
+                = allocate(readbackBytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, host);
             mRegions = allocate(mPages.size() * sizeof(Page), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-            const auto id = context.device->deviceID;
-            mMemory = mOrder->getDeviceMemory(id);
-            void* mapped = nullptr;
-            if (mMemory->map(mOrder->getMemoryOffset(id), bytes, 0, &mapped) != VK_SUCCESS)
-                throw std::runtime_error("Cannot map VSG transparent sort input");
-            mMapped = static_cast<vsg::uivec4*>(mapped);
-            for (unsigned i = 0; i < 2; ++i)
-                mMapped[4 * (1 + mBlendCount) + i].x = 0;
+        }
+        else
+            mOrder = vsg::createBufferAndMemory(
+                context.device.get(), readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, host);
+        if (!mOrder)
+            throw std::runtime_error("Cannot allocate visibility readback");
+        const auto id = context.device->deviceID;
+        mMemory = mOrder->getDeviceMemory(id);
+        void* mapped = nullptr;
+        if (mMemory->map(mOrder->getMemoryOffset(id), readbackBytes, 0, &mapped) != VK_SUCCESS)
+            throw std::runtime_error("Cannot map visibility buffer");
+        mMapped = static_cast<vsg::uivec4*>(mapped);
+        if (mRegions)
             for (unsigned i = 0; i < 4; ++i)
                 mMapped[i * (1 + mBlendCount)] = vsg::uivec4{ 0, 1, 1, 0 };
-        }
         for (auto& mesh : mMeshes)
         {
             if (!mPages.empty())
@@ -351,10 +358,40 @@ namespace MWRender
         mSlot = slot;
         // Read only the completed frame slot. No extra waits or readbacks
         // are introduced when the optional diagnostic is off.
-        if (mMapped && mMeasureOcclusion && mFaceCount)
+        const bool measure = (auxiliary.mStats && auxiliary.mStats->mDetailed)
+            || (mMeasureOcclusion && (!mBounds.empty() || mRegions));
+        if (measure != mMeasureDraws)
         {
-            mRejected += mMapped[counter()].x;
-            mMapped[counter()].x = 0;
+            mMeasureDraws = measure;
+            mViewsChanged = true;
+            mPending.fill(false);
+            mCounts.reset();
+        }
+        if (mMapped && mPending[slot])
+        {
+            mCounts = mMapped[counter()];
+            if (mMeasureOcclusion && mRegions)
+                mRejected += mCounts->x;
+            mPending[slot] = false;
+        }
+        if (auto* stats = auxiliary.mStats)
+        {
+            auto& pages = mBounds.empty() && !mRegions ? stats->mModels : stats->mPages;
+            pages.mPlacements = static_cast<unsigned>(mInstances.size());
+            pages.mOpaque = pages.mPlacements - mBlendCount;
+            pages.mRuns = mBatches;
+            pages.mGroups = static_cast<unsigned>(mMeshes.size());
+            pages.mRegions = static_cast<unsigned>(mPages.size());
+            if (mCounts)
+            {
+                pages.mReady = true;
+                pages.mVisible = mCounts->y;
+                pages.mTriangles = mCounts->z;
+                pages.mDraws = mCounts->w;
+            }
+        }
+        if (mRegions && mMeasureOcclusion && mFaceCount)
+        {
             if (++mSamples == 120)
             {
                 Log(Debug::Info) << "VSG paged Hi-Z: rejected=" << mRejected << " samples=" << mSamples;
@@ -362,7 +399,7 @@ namespace MWRender
                 mRejected = 0;
             }
         }
-        if (mMapped)
+        if (mRegions)
             for (unsigned view = 0; view < 2; ++view)
                 mMapped[orderBase(view)] = vsg::uivec4{ 0, 1, 1, 0 };
         // Snapshot before recording the two graphs in parallel. RenderGraph
@@ -381,13 +418,15 @@ namespace MWRender
         const bool recull = mInitial || mViewsChanged || !mDirty.empty();
         if (!mSet || (!mBlendCount && !recull))
             return;
+        if (recull && mMeasureDraws)
+            mPending[mSlot] = true;
         mViewsChanged = false;
         const auto cmd = command.vk();
         constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         constexpr auto graphics = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
         constexpr auto readWrite = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        barrier(cmd, graphics | compute, VK_ACCESS_SHADER_WRITE_BIT, compute | VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_WRITE_BIT | readWrite);
+        barrier(cmd, graphics | compute | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+            compute | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | readWrite);
         const auto input = mInput->vk(command.deviceID);
         const auto depth = mDepth->vk(command.deviceID);
         if (mInitial)
@@ -417,6 +456,8 @@ namespace MWRender
                 VK_WHOLE_SIZE, 0);
         if (recull && mFaceCount)
             vkCmdFillBuffer(cmd, depth, 0, hierarchyBytes, 0);
+        else if (recull && mMeasureDraws)
+            vkCmdFillBuffer(cmd, depth, counterOffset, sizeof(vsg::uivec4), 0);
         barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, compute, readWrite);
 
         const auto layout = mPipeline->layout->vk(command.deviceID);
@@ -425,7 +466,7 @@ namespace MWRender
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         static_assert(sizeof(Params) <= 128);
         Params params{ mClip, mBatches, mFaceCount, 0, 0, 0, static_cast<uint32_t>(mPages.size()),
-            static_cast<uint32_t>(mInstances.size()), 0, mMeasureOcclusion && mRegions ? counter() : 0, mCountBase };
+            static_cast<uint32_t>(mInstances.size()), 0, recull && mMeasureDraws ? 1u : 0u, mCountBase };
         auto dispatch = [&](uint32_t count) {
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
             vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
@@ -483,7 +524,15 @@ namespace MWRender
             }
         }
         if (params.mCounter)
-            barrier(cmd, compute, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
+        {
+            barrier(cmd, compute | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT);
+            const VkBufferCopy copy{ counterOffset, counter() * sizeof(vsg::uivec4), sizeof(vsg::uivec4) };
+            vkCmdCopyBuffer(cmd, depth, mOrder->vk(command.deviceID), 1, &copy);
+            barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                VK_ACCESS_HOST_READ_BIT);
+        }
         // A group with no survivors reads the transfer clear directly, without
         // an intervening compute write to its count.
         barrier(cmd, compute | VK_PIPELINE_STAGE_TRANSFER_BIT,
