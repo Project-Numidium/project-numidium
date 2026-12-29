@@ -4,7 +4,7 @@ The current target is a VulkanSceneGraph client and editor with no OSG or OpenGL
 
 ## Scene construction and traversal
 
-The Vulkan renderer now builds and traverses native scene data. The client still links OSG for legacy simulation and presentation objects. The asset-loading review below describes the starting point at `0c0d205ab4`.
+The game renders through VulkanSceneGraph and Vulkan. The shared runtime uses GLM for CPU math. The Construction Set keeps its existing Qt and OSG viewport until the separate editor migration. The asset-loading review below describes the starting point at `0c0d205ab4`.
 
 ### Native paths
 
@@ -122,10 +122,23 @@ The client uses VulkanSceneGraph to render the world with Vulkan. Numidium keeps
 - Windows RelWithDebInfo x64 built successfully. All 31 CTests passed, including the scene cache, light selection and client import checks. The staged client ran with just `osg.dll` from OSG and no OSG plugins. All three interior captures matched the build before the last postprocessing callback removal byte for byte. Balmora guild with effects measured 2.67 ms median and 3.54 ms p95 in one run. See `ai-tests/scene/lighting5-ctest.log` and `ai-tests/scene/*-lighting5.log`.
 - The wider Vulkan checks before that callback removal passed for title, scene travel, resume, pause, previews, equipment, weapons, race selection, actor restoration and collision overlay restoration. Nighttime exterior travel completed 14 moves in 46.2 seconds at 2,776 MiB peak resident memory and 110 peak chunks. See `ai-tests/scene/*-lighting4.log`. The Construction Set built but was not tested interactively.
 
-### Remaining dependencies
+### Runtime dependency retirement
 
-1. Finish the client debug drawing paths for collision, navigation and paths. Remove their remaining OSG geometry and state. Verify modded controllers and weather particle spaces.
-2. Separate the remaining UI texture handles, effect parser objects and OSG math from game code. Convert Construction Set views and their terrain and model adapters to VSG. Retire optional OSG serializer fixtures before removing build and packaging dependencies. The client's remaining direct OSG import is `osg.dll`.
+- Physics, navigation tiles, Recast meshes, agent routes and path grids publish colored line and triangle batches. VSG draws those batches directly. A completed navigation tile can be replaced without mutating the geometry of a submitted frame.
+- UI batches retain file textures and live map and preview targets by shared ownership. SDL cursor and palette reads decode the top mip of RGBA8, BC1, BC2 and BC3 images on the CPU. The Vulkan upload path handles additional formats. Effect declarations keep typed sampler and shader data without legacy graphics objects.
+- Packed GLM coordinates, bounds and rotations replace OSG values in game code, shared assets, navigation, physics, networking, script bindings and persistence. Gameplay rotations compose in application order. Saved quaternion components remain in W, X, Y, Z order. Luau API signatures are unchanged.
+- The game and dedicated server use the shared components library. The Construction Set and its graph fixtures link the separate numidium-editor-graphics library. With BUILD_OPENCS and BUILD_OPENCS_TESTS off, the game, server and standalone render tests build without OSG or OpenGL discovery. The Windows import checks walk application-local DLLs recursively. The client must import Vulkan and the server must stay graphics-free.
+
+### Windows verification of runtime retirement
+
+- Built RelWithDebInfo x64 with the Construction Set enabled. All 31 CTests passed. Built the client, server and standalone renderer tests again in an independent configuration with editor targets disabled and both OpenSceneGraph and OpenGL package discovery disabled. All four focused CTests passed. In each build, MSVC input tracking showed zero OSG, OpenThreads or GL headers for components, the client library, the client executable, networking and the server. See `ai-tests/scene/values9-ctest.log` and `ai-tests/scene/noedit4-ctest.log`.
+- Compiled the changed optional GoogleTest sources with the local GoogleTest 1.11 sources and the project's test main. All 365 tests passed, including collision loading, navigation, math, effect parsing and editor model fixtures. See `ai-tests/scene/optional/run2.log`. The Construction Set opened and closed its startup window using a disposable profile. Interactive editing was not exercised.
+- Without OSG or OpenThreads DLLs, the three fixed interior captures matched the pre-migration lighting build byte for byte. The in-game runs passed title, scene travel, pause, single-player resume, equipment, previews, weapons, race selection, actors and collision overlay restoration. The nighttime exterior route completed 14 moves in 47.1 seconds at 2,895 MiB peak resident memory and 110 peak chunks. The independent build passed window checks, Morrowind map restoration and Oblivion multiplayer joins and departures. See `ai-tests/scene/*-values6.log` and `ai-tests/scene/*-noedit3.log`.
+- After correcting the first-frame edge counter, the navigation run reported 12,413 edges and collision restoration passed again. With compilation finished, the Balmora guild run with effects measured 2.62 ms median and 3.30 ms p95. This is one local sample. See `ai-tests/scene/*-values9.log`.
+
+### Remaining editor work
+
+The Construction Set retains its current renderer by request. A separate editor migration needs a VSG surface for Qt, document views and camera controls, model and terrain previews, picking and selection handles, brush drawing and path grids. Retire the editor graphics library, Qt OpenGL widget, editor fixtures and packaging dependencies after those views work. Keep modded controllers and weather particle spaces on the gameplay verification list.
 
 ## Asset loading retirement (historical)
 
